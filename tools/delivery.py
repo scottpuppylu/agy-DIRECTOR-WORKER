@@ -6,7 +6,8 @@ condition has its own judgment in every environment.
                      [--director DIRECTOR] [--repo REPO]
   delivery.py judge  --ac AC-n [--env NAME] --kind auto|manual|review|po --outcome PASS|FAIL|NOT_RUN
                      --evidence PATH [--by WHO] [--director DIRECTOR]
-  delivery.py check  [--director DIRECTOR] [--repo REPO] [--delivered SHA] [--skip-old-e2e]
+  delivery.py check  [--director DIRECTOR] [--repo REPO] [--delivered SHA] [--skip-old-e2e] [--config CFG]
+  delivery.py ci     [--director DIRECTOR] [--repo REPO] [--runs-json FILE --workflows-json FILE]
 
 The record is DIRECTOR/evidence/DELIVERY.json. --director defaults to DIRECTOR/ under the current folder, --repo to the
 git checkout that holds it (R3 layout).
@@ -38,14 +39,30 @@ check   candidate == delivered (`DELIVERY_SHA`); the delivered commit is still t
         --skip-old-e2e (3.0.0 B12, from agy 2.6.0-agy.5; off by default): an E2E record whose `CANDIDATE:` names
         another commit is an old run, left out with a note `E2E_SKIPPED` instead of `E2E_OTHER_CANDIDATE`; a record
         without `CANDIDATE:` still fails. Without the switch nothing changes: move old records out by hand.
+        CI receipt (4.0.0 B8b, C5): when the record has a `ci` block, or director_work.json (--config, else the one in
+        DIRECTOR/ or the folder above) says `"delivery": {"ci_receipt": true}`, the receipt is checked too: none while
+        required is `CI_RECEIPT_MISSING`, another commit `CI_OTHER_COMMIT`, a status that does not follow from its
+        runs `CI_RECEIPT_INVALID`, a workflow file whose sha256 is not the one in the delivered commit
+        `CI_WORKFLOW_CHANGED`, a status other than PASS `CI_NOT_PASSED`. NOT_AVAILABLE (no CI) is a note.
+ci      (4.0.0 B8b, C5; off unless run) the CI result of the delivered commit, kept as a receipt in the record's `ci`
+        block: `gh workflow list --all --json id,name,path` and `gh run list --commit <delivered> --json ...` (or the
+        saved outputs --workflows-json / --runs-json, for tests and offline use; DW_GH names another gh program, a
+        .py file is run with this Python, DW_GH=off means no gh). The newest attempt per workflow is kept with its run
+        id, attempt, status, conclusion, url and the sha256 of its workflow file in the delivered commit.
+        `DELIVERY_CI: PASS` every run success / neutral / skipped; `FAIL` one failed, was cancelled or timed out;
+        `PENDING` one still runs; `NO_RUN` workflows but no run of this commit; `NOT_AVAILABLE` the project has no
+        workflow (exit 0, not a failure). No gh, gh failing or output that is not a JSON list is INVALID and nothing
+        is written.
 
-Last line `DELIVERY_RECORD|DELIVERY_JUDGE|DELIVERY_CHECK: DONE|PASS|FAIL|INVALID`. Exit 0 pass, 1 fail, 2 invalid input
+Last line `DELIVERY_RECORD|DELIVERY_JUDGE|DELIVERY_CHECK|DELIVERY_CI: DONE|PASS|FAIL|INVALID` (ci also PENDING,
+NO_RUN, NOT_AVAILABLE). Exit 0 pass, 1 fail, 2 invalid input
 (no record, broken JSON, not UTF-8, a bad argument): no result is never a pass.
 """
 import argparse
 import datetime
 import hashlib
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -66,6 +83,11 @@ NEEDS = {"AUTO": "auto", "REVIEW": "review", "PO": "po"}
 CANDIDATE_LINE = re.compile(r"^[ \t]*CANDIDATE[ \t]*[:=][ \t]*`?([0-9a-fA-F]{7,40})\b", re.M)
 CANDIDATE_HEAD = re.compile(r"^[ \t]*CANDIDATE_HEAD[ \t]*[:=][ \t]*`?([0-9a-fA-F]{7,40})\b", re.M)
 DIRECT = re.compile(r"^[ \t]*GOVERNANCE[ \t]*[:=][ \t]*`?Direct\b", re.M | re.I)
+# 4.0.0 B8b (C5): GitHub Actions run conclusions (gh run list --json conclusion)
+CI_FAILED = ("failure", "cancelled", "timed_out", "action_required", "startup_failure", "stale")
+CI_PASSED = ("success", "neutral", "skipped")
+CI_RUN_FIELDS = "databaseId,attempt,conclusion,status,workflowName,workflowDatabaseId,headSha,url"
+CI_EXIT = {"PASS": 0, "NOT_AVAILABLE": 0, "FAIL": 1, "PENDING": 1, "NO_RUN": 1}
 
 
 class Invalid(Exception):
@@ -96,12 +118,30 @@ def relative(text, root, what):
     return pathlib.PurePosixPath(*path.parts).as_posix()
 
 
+def git_failed(done, what):
+    """4.0.0 B9e: Invalid that says which git call failed, its exit code and the end of git's own stderr."""
+    said = done.stderr.decode("utf-8", "replace") if isinstance(done.stderr, bytes) else (done.stderr or "")
+    code = done.returncode
+    code = f"{code} (0x{code & 0xFFFFFFFF:08X})" if code < 0 or code >= 0x80000000 else str(code)
+    return Invalid(f"git {what} failed (exit {code}): {' '.join(said.split())[-300:] or 'no output'}")
+
+
 def committed(repo, sha, path):
-    """The bytes of path in commit sha, or None when the commit does not hold it."""
-    code, kind = git(repo, "cat-file", "-t", f"{sha}:{path}")
-    if code or kind.strip() != "blob":
+    """The bytes of path in commit sha, or None when the commit does not hold it. 4.0.0 B9e: a git call that fails is
+    Invalid with git's own words, never "the commit does not hold it" (that skipped the DIRTY check and recorded the
+    build's version as if the file were not in the commit)."""
+    run = lambda *args: subprocess.run([shutil.which("git") or "git", "-C", str(repo), *args],  # noqa: E731
+                                       capture_output=True)
+    listed = run("ls-tree", "-z", sha, "--", path)
+    if listed.returncode != 0:
+        raise git_failed(listed, f"ls-tree {sha[:12]} -- {path}")
+    entry = listed.stdout.split(b"\0")[0].split(b"\t")[0].split()
+    if len(entry) < 2 or entry[1] != b"blob":
         return None
-    return git(repo, "cat-file", "blob", f"{sha}:{path}", binary=True)[1]
+    blob = run("cat-file", "blob", f"{sha}:{path}")
+    if blob.returncode != 0:
+        raise git_failed(blob, f"cat-file blob {sha[:12]}:{path}")
+    return blob.stdout
 
 
 def expand(repo, names):
@@ -227,12 +267,16 @@ def cmd_record(a, director, repo):
         old = load(director)
     except Invalid:
         old = None
+    keep_ci = None
     if old and old.get("candidate") == candidate:
         judgments = old["judgments"]
+        keep_ci = old.get("ci")  # 4.0.0 B8b (C5): the CI receipt is about the same commit
     elif old and old["judgments"]:
         print(f"  ~ JUDGMENTS_RESET {len(old['judgments'])}: 舊的判定是候選 {str(old.get('candidate'))[:12]} 的，不沿用")
     record = {"schema": SCHEMA, "order": a.order, "candidate": candidate, "delivered": head, "verdict": verdict,
               "recorded": now(), "environments": envs, "files": files, "judgments": judgments}
+    if keep_ci is not None:
+        record["ci"] = keep_ci
     write_json_atomic(director / RECORD, record)
     print(f"DELIVERY_RECORD: DONE files={len(files)} candidate={candidate[:12]} environments={','.join(envs)}")
     return 0
@@ -298,7 +342,162 @@ def old_e2e_records(director):
     return old
 
 
-def check_delivery(director, repo=None, shipped=None, skip_old_e2e=False):
+def gh_program():
+    """The gh command as a list: DW_GH (a program, a .py file run with this Python, or off), else gh on PATH."""
+    chosen = os.environ.get("DW_GH", "")
+    if chosen.lower() == "off":
+        return None
+    if chosen:
+        if not pathlib.Path(chosen).is_file():
+            return None
+        return [sys.executable, "-I", chosen] if chosen.lower().endswith(".py") else [chosen]
+    found = shutil.which("gh")
+    return [found] if found else None
+
+
+def gh_json(argv, repo, saved):
+    """A JSON list from gh (run in repo), or from a saved output file; Invalid when there is none to read."""
+    what = "gh " + " ".join(argv[:2])
+    if saved:
+        try:
+            data = json.loads(pathlib.Path(saved).read_bytes().decode("utf-8-sig"))
+        except (OSError, UnicodeDecodeError, ValueError) as error:
+            raise Invalid(f"{saved}: 讀不到 {what} 的 JSON（{error}）")
+    else:
+        program = gh_program()
+        if program is None:
+            raise Invalid("gh 不能用（PATH 上沒有 gh，或 DW_GH=off／指的檔不存在）：拿不到 CI 結果，不是 CI 沒過")
+        try:
+            done = subprocess.run([*program, *argv], cwd=str(repo), capture_output=True, timeout=120,
+                                  encoding="utf-8", errors="replace")
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise Invalid(f"{what} 跑不起來（{error}）")
+        if done.returncode:
+            raise Invalid(f"{what} 失敗 exit={done.returncode}：{(done.stderr or done.stdout).strip()[:200]}"
+                          "（沒登入、沒網路或不是 GitHub repo）")
+        try:
+            data = json.loads(done.stdout)
+        except ValueError as error:
+            raise Invalid(f"{what} 的輸出不是 JSON（{error}）")
+    if not isinstance(data, list) or not all(isinstance(row, dict) for row in data):
+        raise Invalid(f"{what} 的輸出不是物件清單")
+    return data
+
+
+def ci_status(runs):
+    """PASS / FAIL / PENDING / NO_RUN of the newest run of each workflow."""
+    if not runs:
+        return "NO_RUN"
+    conclusions = [str(r.get("conclusion") or "").lower() for r in runs]
+    if any(c in CI_FAILED for c in conclusions):
+        return "FAIL"
+    if any(str(r.get("status") or "").lower() != "completed" for r in runs):
+        return "PENDING"
+    return "PASS" if all(c in CI_PASSED for c in conclusions) else "FAIL"
+
+
+def cmd_ci(a, director, repo):
+    """4.0.0 B8b (C5): write the CI receipt of the delivered commit into the record."""
+    data = load(director)
+    delivered = str(data.get("delivered", "")).lower()
+    if not HEX40.fullmatch(delivered):
+        raise Invalid("交付紀錄的 delivered 不是 40 位 commit")
+    if repo is None or git(repo, "rev-parse", "--git-dir")[0]:
+        raise Invalid("找不到 git repo（給 --repo）：要讀 workflow 檔在交付 commit 裡的內容")
+    workflows = gh_json(["workflow", "list", "--all", "--json", "id,name,path", "--limit", "200"], repo,
+                        a.workflows_json)
+    receipt = {"commit": delivered, "recorded": now(), "source": "file" if a.runs_json else "gh", "runs": []}
+    if not workflows:
+        receipt["status"] = "NOT_AVAILABLE"
+    else:
+        rows = gh_json(["run", "list", "--commit", delivered, "--json", CI_RUN_FIELDS, "--limit", "100"], repo,
+                       a.runs_json)
+        paths = {str(w.get("id")): str(w.get("path") or "") for w in workflows}
+        newest = {}
+        for row in rows:
+            if str(row.get("headSha", "")).lower() != delivered:
+                continue  # another commit: not this delivery's CI
+            if not isinstance(row.get("databaseId"), int) or not isinstance(row.get("attempt", 1), int):
+                raise Invalid(f"gh run list 的一筆沒有整數 databaseId／attempt：{json.dumps(row)[:120]}")
+            key = str(row.get("workflowDatabaseId") or row.get("workflowName"))
+            rank = (row.get("attempt", 1), row["databaseId"])
+            if key not in newest or rank > newest[key][0]:
+                newest[key] = (rank, row)
+        for key, (_, row) in sorted(newest.items()):
+            path = paths.get(str(row.get("workflowDatabaseId")), "")
+            body = committed(repo, delivered, path) if path else None
+            receipt["runs"].append({"id": row["databaseId"], "attempt": row.get("attempt", 1),
+                                    "workflow": row.get("workflowName", ""), "workflow_id": row.get("workflowDatabaseId"),
+                                    "path": path, "workflow_sha256": digest(body)["sha256"] if body is not None else None,
+                                    "status": row.get("status", ""), "conclusion": row.get("conclusion", ""),
+                                    "url": row.get("url", "")})
+        receipt["status"] = ci_status(receipt["runs"])
+    data["ci"] = receipt
+    write_json_atomic(director / RECORD, data)
+    for run in receipt["runs"]:
+        print(f"  ~ run {run['id']} attempt={run['attempt']} {run['workflow']}: {run['status']} {run['conclusion']}"
+              + ("" if run["workflow_sha256"] else f"（workflow 檔 {run['path'] or '?'} 不在交付 commit 裡）"))
+    if receipt["status"] == "NOT_AVAILABLE":
+        print("  ~ 這個專案沒有 CI workflow：記成 NOT_AVAILABLE，不算失敗")
+    print(f"DELIVERY_CI: {receipt['status']} commit={delivered[:12]} runs={len(receipt['runs'])}")
+    return CI_EXIT[receipt["status"]]
+
+
+def ci_required(director, config, notes):
+    """director_work.json's delivery.ci_receipt (--config, else in DIRECTOR/ or the folder above); default False."""
+    found = [pathlib.Path(config)] if config else [director / "director_work.json", director.parent / "director_work.json"]
+    path = next((f for f in found if f.is_file()), None)
+    if path is None:
+        return False
+    try:
+        data = json.loads(path.read_bytes().decode("utf-8-sig"))
+        value = (data.get("delivery") or {}).get("ci_receipt", False)
+    except (OSError, UnicodeDecodeError, ValueError, AttributeError) as error:
+        notes.append(f"{path.name}: 讀不到 delivery.ci_receipt（{error}）；當成沒開")
+        return False
+    if not isinstance(value, bool):
+        notes.append(f"{path.name}: delivery.ci_receipt 要 true 或 false，現在是 {value!r}；當成沒開")
+        return False
+    return value
+
+
+def ci_problems(data, repo, required, notes):
+    """4.0.0 B8b (C5): what is wrong with the record's CI receipt."""
+    ci = data.get("ci")
+    if ci is None:
+        return ["CI_RECEIPT_MISSING: director_work.json 開了 delivery.ci_receipt，交付紀錄卻沒有 CI 收據；"
+                "下一步：CI 跑完後跑 delivery.py ci"] if required else []
+    delivered = str(data.get("delivered", "")).lower()
+    if not isinstance(ci, dict) or not isinstance(ci.get("runs"), list) \
+            or not all(isinstance(r, dict) for r in ci["runs"]):
+        return ["CI_RECEIPT_INVALID: 交付紀錄的 ci 區格式不對；重跑 delivery.py ci"]
+    if str(ci.get("commit", "")).lower() != delivered:
+        return [f"CI_OTHER_COMMIT: CI 收據是 {str(ci.get('commit'))[:12]} 的，不是交付的 {delivered[:12]}；"
+                "下一步：等交付的 commit 跑完 CI，再跑 delivery.py ci"]
+    if ci.get("status") == "NOT_AVAILABLE" and not ci["runs"]:
+        notes.append("CI NOT_AVAILABLE: 這個專案沒有 CI workflow（不算失敗）")
+        return []
+    problems = []
+    status = ci_status(ci["runs"])
+    if status != ci.get("status"):
+        problems.append(f"CI_RECEIPT_INVALID: 收據寫 {ci.get('status')}，但它記的 run 算出來是 {status}")
+    elif status != "PASS":
+        problems.append(f"CI_NOT_PASSED: 交付的 commit 在 CI 上是 {status}；下一步：修好或等 CI 跑完，再跑 delivery.py ci")
+    for run in ci["runs"]:
+        recorded = run.get("workflow_sha256")
+        if not run.get("path") or recorded is None or repo is None:
+            notes.append(f"CI run {run.get('id')}: workflow 檔沒有記雜湊，沒核對")
+            continue
+        body = committed(repo, delivered, run["path"])
+        if body is None or digest(body)["sha256"] != recorded:
+            problems.append(f"CI_WORKFLOW_CHANGED {run['path']}: 收據記的 workflow 檔和交付 commit 裡的不同；"
+                            "下一步：重跑 delivery.py ci")
+    if not problems:
+        notes.append(f"CI {status}: {len(ci['runs'])} 個 workflow 的最新一次 run（delivery.py ci 收據）")
+    return problems
+
+
+def check_delivery(director, repo=None, shipped=None, skip_old_e2e=False, config=None):
     """(problems, notes) of DIRECTOR/evidence/DELIVERY.json. A missing or unreadable record is a problem here
     (gate_check --final); delivery.py check turns it into INVALID. shipped: the commit to be pushed (default the
     repo's HEAD), which must still be the delivered one. skip_old_e2e (3.0.0 B12): an E2E record of another
@@ -317,6 +516,7 @@ def check_delivery(director, repo=None, shipped=None, skip_old_e2e=False):
     if not data["files"]:
         problems.append("DELIVERY_FILES: 紀錄沒有列任何交付的檔")
     repo = pathlib.Path(repo) if repo else default_repo(director)
+    problems += ci_problems(data, repo, ci_required(director, config, notes), notes)  # 4.0.0 B8b (C5)
     if repo is None:
         problems.append("NOT_CHECKED files: 找不到 git repo 來核對交付的檔（給 --repo）")
     elif git(repo, "cat-file", "-e", f"{delivered}^{{commit}}")[0]:
@@ -417,7 +617,7 @@ def check_delivery(director, repo=None, shipped=None, skip_old_e2e=False):
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("action", choices=("record", "judge", "check"))
+    ap.add_argument("action", choices=("record", "judge", "check", "ci"))
     ap.add_argument("--director", default="DIRECTOR", metavar="DIR")
     ap.add_argument("--repo", metavar="DIR")
     ap.add_argument("--candidate", metavar="SHA")
@@ -432,14 +632,26 @@ def main(argv=None):
     ap.add_argument("--delivered", metavar="SHA", help="check: the commit to be pushed (default HEAD)")
     ap.add_argument("--skip-old-e2e", action="store_true",
                     help="check (3.0.0 B12): leave out E2E records of another CANDIDATE instead of failing")
+    ap.add_argument("--config", metavar="director_work.json",
+                    help="check (4.0.0 B8b): read delivery.ci_receipt here (default: DIRECTOR/ or the folder above)")
+    ap.add_argument("--runs-json", metavar="FILE", help="ci: saved `gh run list --json` output instead of gh")
+    ap.add_argument("--workflows-json", metavar="FILE", help="ci: saved `gh workflow list --json` output instead of gh")
     a = ap.parse_args(argv)
-    tag = {"record": "DELIVERY_RECORD", "judge": "DELIVERY_JUDGE", "check": "DELIVERY_CHECK"}[a.action]
+    tag = {"record": "DELIVERY_RECORD", "judge": "DELIVERY_JUDGE", "check": "DELIVERY_CHECK", "ci": "DELIVERY_CI"}[a.action]
     try:
         director = pathlib.Path(a.director)
         if not director.is_dir():
             raise Invalid(f"沒有總監資料夾 {director}")
         if a.skip_old_e2e and a.action != "check":  # 3.0.0 B12
             raise Invalid("--skip-old-e2e 只配 check")
+        if (a.runs_json or a.workflows_json) and a.action != "ci":
+            raise Invalid("--runs-json／--workflows-json 只配 ci")
+        if bool(a.runs_json) != bool(a.workflows_json):
+            raise Invalid("--runs-json 和 --workflows-json 要一起給（離線讀存好的 gh 輸出）")
+        if a.config and a.action != "check":
+            raise Invalid("--config 只配 check")
+        if a.config and not pathlib.Path(a.config).is_file():
+            raise Invalid(f"--config 的檔不存在：{a.config}")
         if a.action == "judge":
             if len(a.env) > 1 or not a.kind or not a.outcome:
                 raise Invalid("judge 要 --ac、--kind、--outcome，--env 最多一個")
@@ -450,8 +662,10 @@ def main(argv=None):
             if repo is None or git(repo, "rev-parse", "--git-dir")[0]:
                 raise Invalid("找不到 git repo（給 --repo）")
             return cmd_record(a, director, repo)
+        if a.action == "ci":
+            return cmd_ci(a, director, repo)
         load(director)  # no record, broken JSON or not UTF-8: INVALID, not FAIL
-        problems, notes = check_delivery(director, repo, a.delivered, a.skip_old_e2e)
+        problems, notes = check_delivery(director, repo, a.delivered, a.skip_old_e2e, a.config)
         for line in [f"  - {p}" for p in problems] + [f"  ~ {n}" for n in notes]:
             print(line)
         print(f"{tag}: {'FAIL' if problems else 'PASS'}")

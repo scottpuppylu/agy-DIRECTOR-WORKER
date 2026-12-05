@@ -2,6 +2,7 @@
 
 ```text
 首行：<一句話結論>
+給 PO 看的摘要照 templates/PO_MESSAGE.md
 TASK_ID / WORKER / MODEL / BRANCH / BASE / HEAD / WORKTREE_CLEAN(yes|no)
 WORKTREE: <照抄 scope_check.py 印的 WORKTREE: 那一行（隔離 worktree / 共用 checkout），不自己寫（2.2.5）>
   HEAD 寫 git rev-parse HEAD 的完整 40 位（Strict 一定要 40 位，總監拿它和審查的 commit 比）
@@ -35,10 +36,17 @@ COMMON_SENSE_GATE: 表格路徑（成品類必附）
 UNVERIFIED:
 KNOWN_ISSUES:
 FAILED_ATTEMPTS: 試過但失敗的方法（避免下一個人重試）
+RESEARCH: C0 檔路徑（或「工單 C0 節」），ROUTINE 寫 N/A
+REFERENCES_TRIED: 試過的外部做法和結果；回報做不到、GAP 時必填
 PACKS: 路徑 + SHA-256
 DECISIONS_NEEDED: 送總監（技術）或標明「PO 保留」；要 PO 看的圖片路徑
 NEXT: 下一步與資源需求（重資源分鐘數）
+DOWNSTREAM_SYNC: （有 DOWNSTREAMS 清單、又修了 P0／P1 時必填）<repo> pending | done | n/a
+RESEARCH_COST: （有外部研究時）用了哪些 AI／工具、幾輪、花多少時間
+CONCLUSION_CLASS: （有研究結論時）每條結論標 立即修／先建模型／等資料
 ```
 
 不寫分數或 PASS 進盲審層；中途進度寫 RESUME_STATE，不另外發訊息。
 摘要段＝首行到 RESULT 那幾行（2.2.5）：lead 預設只讀這段和 HANDOFF.md（`templates/HANDOFF.md`），要查細節才往下讀，所以結論和缺口都要寫在這段。
+
+數值帶單位（4.0.0，L-400-22）：ACCEPTANCE 的「實際」和報告裡其他給機器讀的數值寫單位（`200 ms`、`5 %`），不寫裸數字；結束碼和版本號除外。工程、功能之外，「領域正確」另寫一項狀態（`docs/02`）。

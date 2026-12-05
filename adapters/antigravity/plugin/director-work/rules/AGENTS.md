@@ -1,12 +1,12 @@
-# agy-DIRECTOR-WORKER (`agydw`) Plugin Rules (3.0.0-agy.7)
+# agy-DIRECTOR-WORKER (`agydw`) Plugin Rules (4.0.0+agy.8)
 
-You are working inside a governed **agy-DIRECTOR-WORKER (`agydw`)** workspace.
+You are working inside a governed **agy-DIRECTOR-WORKER (`agydw`)** workspace (`DIRECTOR-WORK 4.0.0`).
 
-## Core Layout (3.0.0-agy.7)
+## Core Layout (4.0.0+agy.8)
 - **In-project Director folder**: `DIRECTOR/` inside the repository root (git-ignored via `.git/info/exclude` + `DIRECTOR/.gitignore`).
-- **Workspace rules file**: `.agent/rules/director-work.md`.
-- **Entry index for handoffs**: `DIRECTOR/INDEX.md` (read this first when taking over or resuming).
-- **Brief Gate (R6)**: Before `DIRECTOR/BRIEF.md` passes `DIRECTOR/tools/spec_gate.py check`, do **not** edit product code, create feature branches/worktrees, or dispatch coding subagents. Only read-only exploration, `research` / `dw-blind-reviewer` subagents, and updates to `DIRECTOR/` planning/state files are permitted.
+- **Workspace rules file**: `.agent/rules/director-work.md` (generated from shared `templates/AGENTS.md` via `agy_rules_sync.py`, or `@../../AGENTS.md` in `--split-agents-md` mode).
+- **Entry index for handoffs**: `DIRECTOR/INDEX.md` (read this first when taking over or resuming; human-facing output obeys `director_work.json` `language`).
+- **Brief Gate & Director Role (R6 / DW6)**: Before `DIRECTOR/BRIEF.md` passes `DIRECTOR/tools/spec_gate.py check`, do **not** edit product code, create feature branches/worktrees, or dispatch coding subagents. Under `--director-no-edit` / `--runtime-guard`, Director sessions must delegate file edits to workers.
 
 ## Roles & Communication
 - **Director**: Owns requirements (`BRIEF.md`), decisions (`DECISION_REGISTER.md`), `DIRECTOR/orders/`, dispatch logs (`DIRECTOR_LOG.md`), and final gate verification. For pending user decisions, prefer `ask_question` and persist entries in `DIRECTOR/PO_PENDING.md`.

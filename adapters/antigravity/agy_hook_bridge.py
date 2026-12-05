@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Antigravity lifecycle hook bridge (SessionStart / PostToolUse / PreInvocation / Stop, 3.0.0-agy.7).
+"""Antigravity lifecycle hook bridge (SessionStart / PostToolUse / PreInvocation / Stop, 4.0.0+agy.8).
 
 Provides unified single-process PostToolUse dispatch (`post-tool --audit-log --inject-scan`),
-SessionStart resume header injection, PreInvocation queued-warning + compaction re-injection,
-and worktree-aware Stop freshness enforcement using `tools/_common.py` `same_repo` (G6).
+SessionStart resume header injection (with P-LANG + N6 NOW line and optional N11 rules-load
+recording via `doctor.py --rules-load-record`), PreInvocation queued-warning + compaction
+re-injection + optional P-LANG prompt reminder, and Stop checks wiring base 4.0.0 hooks
+(`lang_check --hook stop`, `stop_gate --hook stop`, `round_check --hook stop`) plus
+worktree-aware RESUME_STATE freshness (G6).
 """
 import argparse
 import datetime
@@ -95,15 +98,138 @@ def drain_alerts(state_dir, conv_id):
     return messages
 
 
-def render_resume_text(resume_path, max_bytes=2048):
-    """Render RESUME_STATE header + open sections via base `tools/resume_inject.py`."""
+def render_resume_text(resume_path, max_bytes=2048, config=None):
+    """Render RESUME_STATE header + open sections via base `tools/resume_inject.py` (with LANG + NOW)."""
     ri = load_sibling("resume_inject")
     path = pathlib.Path(resume_path)
     try:
         text = path.read_text(encoding="utf-8-sig", errors="replace")
     except OSError as err:
         return f"[agy_hook_bridge] no RESUME_STATE read from {path.as_posix()} ({type(err).__name__}); inspect project state manually."
-    return ri.render(text, path.as_posix(), max_bytes, ri.DEFAULT_SECTIONS).rstrip("\n")
+    lang_str = None
+    if config:
+        try:
+            lc = load_sibling("lang_check")
+            settings, problems = lc.load_config(config)
+            if settings and not problems:
+                lang_str = ri.lang_line(text, settings)
+        except Exception:
+            lang_str = None
+    now_str = ri.now_text() if hasattr(ri, "now_text") else None
+    return ri.render(text, path.as_posix(), max_bytes, ri.DEFAULT_SECTIONS, lang=lang_str, now=now_str).rstrip(chr(10))
+
+
+def _extract_msg_text(obj):
+    if not isinstance(obj, dict):
+        return ""
+    msg = obj.get("message") if isinstance(obj.get("message"), dict) else obj
+    for key in ("content", "text", "response"):
+        val = msg.get(key)
+        if isinstance(val, str) and val.strip():
+            return val
+        if isinstance(val, list):
+            parts = [b["text"] for b in val if isinstance(b, dict) and b.get("type") == "text" and isinstance(b.get("text"), str)]
+            joined = chr(10).join(parts)
+            if joined.strip():
+                return joined
+    return ""
+
+
+def extract_last_assistant_message(payload):
+    """Extract latest assistant reply from hook payload or Antigravity/Claude transcriptPath."""
+    direct = payload.get("last_assistant_message")
+    if isinstance(direct, str) and direct.strip():
+        return direct
+    tp = payload.get("transcriptPath") or payload.get("transcript_path")
+    if not isinstance(tp, str) or not tp.strip():
+        return ""
+    p = pathlib.Path(tp)
+    if not p.is_file():
+        return ""
+    try:
+        raw = p.read_bytes()[-2_000_000:]
+    except OSError:
+        return ""
+    entries = []
+    for line in raw.decode("utf-8", errors="replace").splitlines():
+        if not line.strip():
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(obj, dict):
+            entries.append(obj)
+    parts = []
+    for obj in reversed(entries):
+        src = str(obj.get("source") or "").upper()
+        typ = str(obj.get("type") or "").upper()
+        msg = obj.get("message") if isinstance(obj.get("message"), dict) else obj
+        role = str(msg.get("role") or "").lower()
+        txt = _extract_msg_text(obj)
+        is_assistant = (src == "MODEL" or typ in ("PLANNER_RESPONSE", "ASSISTANT_RESPONSE") or role == "assistant")
+        is_user = (src in ("USER_EXPLICIT", "USER") or typ == "USER_INPUT" or role == "user")
+        if is_assistant and txt.strip():
+            parts.append(txt)
+        elif is_user and txt.strip() and parts:
+            break
+    return (chr(10) * 2).join(reversed(parts))
+
+
+def _record_rules_load_via_doctor(log_path, session_id, agent_id, file_path=""):
+    """Invoke frozen `tools/doctor.py --rules-load-record` (N11). Never raises or blocks."""
+    try:
+        doctor_py = _COMMON.find_base_tools(HERE) / "doctor.py"
+        row = {"session_id": str(session_id or "default"), "agent_id": str(agent_id or "")}
+        if file_path:
+            row["file_path"] = str(file_path)
+        subprocess.run(
+            [sys.executable, "-B", "-I", "-X", "utf8", str(doctor_py), "--rules-load-record", str(log_path)],
+            input=json.dumps(row, ensure_ascii=False),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+        )
+    except Exception:
+        pass
+
+
+def _has_valid_rule_trigger(rule_path):
+    try:
+        text = pathlib.Path(rule_path).read_text(encoding="utf-8-sig", errors="replace").replace(chr(13) + chr(10), chr(10))
+    except OSError:
+        return False
+    lines = text.split(chr(10))
+    if not lines or lines[0].strip() != "---":
+        return False
+    found_trigger = False
+    for line in lines[1:]:
+        s = line.strip()
+        if s == "---":
+            return found_trigger
+        if re.match(r"^trigger\s*:\s*(always_on|model_decision|glob|manual)\s*(?:#.*)?$", s):
+            found_trigger = True
+    return False
+
+
+def _discover_workspace_rules(repo_dir):
+    rp = pathlib.Path(repo_dir)
+    if not rp.is_dir():
+        return []
+    found = []
+    for name in ("AGENTS.md", "GEMINI.md"):
+        cand = rp / name
+        if cand.is_file():
+            found.append(name)
+    for rel_dir in (".agent/rules", ".agents/rules"):
+        rdir = rp / rel_dir
+        if rdir.is_dir():
+            for md in sorted(rdir.glob("*.md")):
+                if md.is_file() and _has_valid_rule_trigger(md):
+                    found.append(f"{rel_dir}/{md.name}")
+    return found
 
 
 def _scan_tail_step(path, step_idx, max_scan_bytes=2 * 1024 * 1024):
@@ -224,8 +350,9 @@ def cmd_session_start(args):
     """Handle Antigravity SessionStart hook."""
     payload = read_stdin_json()
     steps = []
+    cfg_path = getattr(args, "config", None)
     if args.resume:
-        text = render_resume_text(args.resume, args.max_bytes)
+        text = render_resume_text(args.resume, args.max_bytes, config=cfg_path)
         steps.append({"systemMessage": {"systemMessage": text}})
     if args.banner:
         ws = payload.get("workspacePaths") or []
@@ -242,6 +369,31 @@ def cmd_session_start(args):
         meta_file = folder / f"compaction_{safe_cid(payload.get('conversationId'))}.json"
         cur, off, hsha, hlen, _ = _track_checkpoints_state(payload.get("transcriptPath"), 0, 0, None, None)
         _COMMON.write_text_atomic(meta_file, json.dumps({"checkpoints": cur, "offset": off, "head_sha": hsha, "head_len": hlen}))
+
+    # Optional N11 rules-load recording (SessionStart fallback since Antigravity has no InstructionsLoaded event)
+    rules_log = getattr(args, "rules_load_log", None)
+    sess_log = getattr(args, "sessions_log", None)
+    if cfg_path and (not rules_log or not sess_log):
+        try:
+            rt = load_sibling("_runtime")
+            settings, base = rt.load_runtime(cfg_path)
+            rl_cfg = settings.get("rules_load") or {}
+            if not rules_log and rl_cfg.get("log"):
+                rules_log = str(rt.at(base, rl_cfg.get("log")))
+            if not sess_log and rl_cfg.get("sessions_log"):
+                sess_log = str(rt.at(base, rl_cfg.get("sessions_log")))
+        except Exception:
+            pass
+    if rules_log or sess_log:
+        cid = payload.get("conversationId") or payload.get("session_id") or "default"
+        agent_id = payload.get("agentId") or payload.get("subagentId") or payload.get("agent_id") or ""
+        if sess_log:
+            _record_rules_load_via_doctor(sess_log, cid, agent_id)
+        if rules_log:
+            repo_dir = getattr(args, "repo", None) or payload.get("cwd") or ((payload.get("workspacePaths") or [None])[0]) or "."
+            for rel_rule in _discover_workspace_rules(repo_dir):
+                _record_rules_load_via_doctor(rules_log, cid, agent_id, file_path=rel_rule)
+
     print(json.dumps({"injectSteps": steps} if steps else {}, ensure_ascii=False))
     return 0
 
@@ -316,10 +468,11 @@ def cmd_post_tool(args):
 
 
 def cmd_pre_invocation(args):
-    """Handle Antigravity PreInvocation hook: drain queued alerts + detect compaction checkpoints."""
+    """Handle Antigravity PreInvocation hook: drain queued alerts + detect compaction + optional P-LANG prompt remind."""
     payload = read_stdin_json()
     conv_id = payload.get("conversationId")
     messages = drain_alerts(args.state_dir, conv_id) if args.state_dir else []
+    cfg_path = getattr(args, "config", None)
 
     if args.resume and args.state_dir and payload.get("transcriptPath"):
         folder = pathlib.Path(args.state_dir)
@@ -338,9 +491,42 @@ def cmd_pre_invocation(args):
         )
         if cur > prev or (rotated and cur > 0):
             _COMMON.write_text_atomic(meta_file, json.dumps({"checkpoints": cur, "offset": new_off, "head_sha": cur_head, "head_len": cur_hlen}))
-            messages.insert(0, "[compaction detected] " + render_resume_text(args.resume, args.max_bytes))
+            messages.insert(0, "[compaction detected] " + render_resume_text(args.resume, args.max_bytes, config=cfg_path))
         elif new_off != prev_off or cur_head != prev_head or cur_hlen != prev_hlen or not meta_file.is_file():
             _COMMON.write_text_atomic(meta_file, json.dumps({"checkpoints": cur, "offset": new_off, "head_sha": cur_head, "head_len": cur_hlen}))
+
+    if getattr(args, "lang_hook", False):
+        last_txt = extract_last_assistant_message(payload)
+        if last_txt.strip():
+            reply_hash = hashlib.sha256(last_txt.encode("utf-8", errors="replace")).hexdigest()[:16]
+            prompt_state = pathlib.Path(args.state_dir) / f"lang_prompt_{safe_cid(conv_id)}.json"
+            already_checked = False
+            try:
+                if prompt_state.is_file():
+                    prev_s = json.loads(prompt_state.read_text(encoding="utf-8"))
+                    already_checked = isinstance(prev_s, dict) and prev_s.get("hash") == reply_hash
+            except (OSError, ValueError):
+                already_checked = False
+            if not already_checked:
+                pathlib.Path(args.state_dir).mkdir(parents=True, exist_ok=True)
+                _COMMON.write_text_atomic(prompt_state, json.dumps({"hash": reply_hash}))
+                try:
+                    lc = load_sibling("lang_check")
+                    if cfg_path:
+                        settings, problems = lc.load_config(cfg_path) if pathlib.Path(cfg_path).is_file() else (None, ["missing config"])
+                    else:
+                        settings, problems = lc.default_settings(None), []
+                    if settings and not problems and settings.get("check") != "off":
+                        res = lc.analyze(last_txt, settings)
+                        if res.get("drift"):
+                            label = settings["label"]
+                            why = "；".join(
+                                line[len("~ WARN "):] for line in res.get("lines", [])
+                                if line.startswith("~ WARN ") and "LANG_TERMS" not in line
+                            )
+                            messages.append(f"上一則回覆{lc.what_off(res, label)}，接下來改回 {label}（{why}）。")
+                except Exception:
+                    pass
 
     steps = [{"systemMessage": {"systemMessage": "\n\n".join(messages)}}] if messages else []
     print(json.dumps({"injectSteps": steps} if steps else {}, ensure_ascii=False))
@@ -505,9 +691,112 @@ def resolve_stop_repo(cli_repo, payload):
     return cli_repo or "."
 
 
+def _stop_term_eligible(payload):
+    reason = str(payload.get("terminationReason") or "").strip().upper()
+    if reason in STOP_TERMINATION_REASONS:
+        return True
+    return not reason and payload.get("fullyIdle") is True
+
+
+def _run_b7_stop_tool(script_name, extra_args, b7_payload):
+    """Run base 4.0.0 `--hook stop` tool; return (block_reason, remind_lines)."""
+    tools_dir = _COMMON.find_base_tools(HERE)
+    cmd = [sys.executable, "-B", "-I", "-X", "utf8", str(tools_dir / script_name), *extra_args]
+    try:
+        proc = subprocess.run(
+            cmd,
+            input=json.dumps(b7_payload, ensure_ascii=False),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=15,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return None, [f"~ WARN {script_name} invoke failed: {exc}"]
+
+    reminds = []
+    block_reason = None
+    for raw_line in (proc.stdout or "").splitlines():
+        s = raw_line.strip()
+        if not s:
+            continue
+        if s.startswith("{"):
+            try:
+                obj = json.loads(s)
+                if isinstance(obj, dict):
+                    if obj.get("decision") == "block":
+                        block_reason = str(obj.get("reason") or f"blocked by {script_name}")
+                        continue
+                    if isinstance(obj.get("systemMessage"), str) and obj["systemMessage"].strip():
+                        reminds.append(obj["systemMessage"].strip())
+                        continue
+            except ValueError:
+                pass
+        if "REMIND" in s or "INVALID" in s:
+            reminds.append(s)
+    if block_reason is None and proc.returncode == 2:
+        block_reason = (proc.stderr or proc.stdout or f"blocked by {script_name}").strip()
+    return block_reason, reminds
+
+
 def cmd_stop_check(args):
-    """Handle Antigravity Stop hook: enforce Director RESUME_STATE freshness once per fingerprint."""
+    """Handle Antigravity Stop hook: 4.0.0 B7 stop hooks + RESUME_STATE freshness once per fingerprint."""
     payload = read_stdin_json()
+    conv_id = payload.get("conversationId")
+    term_ok = _stop_term_eligible(payload)
+    cfg_path = getattr(args, "config", None)
+
+    if term_ok and (getattr(args, "lang_hook", False) or getattr(args, "stop_gate", False) or getattr(args, "round_guard", False)):
+        b7_stop = {
+            "session_id": conv_id or "",
+            "stop_hook_active": bool(payload.get("continuationActive")),
+            "last_assistant_message": extract_last_assistant_message(payload),
+            "transcript_path": payload.get("transcriptPath") or "",
+            "cwd": payload.get("cwd") or resolve_stop_repo(args.repo, payload),
+        }
+        if getattr(args, "lang_hook", False):
+            lc_args = ["--hook", "stop"]
+            if cfg_path:
+                lc_args += ["--config", str(cfg_path)]
+            if args.state_dir:
+                lc_args += ["--state", str(pathlib.Path(args.state_dir) / "lang_stop.json")]
+            blk, rems = _run_b7_stop_tool("lang_check.py", lc_args, b7_stop)
+            if blk:
+                print(json.dumps({"decision": "continue", "reason": blk}, ensure_ascii=False))
+                return 0
+            for r in rems:
+                if args.state_dir:
+                    queue_alert(args.state_dir, conv_id, r)
+        if getattr(args, "stop_gate", False):
+            sg_args = ["--hook", "stop", "--hook-format", "json"]
+            if cfg_path:
+                sg_args += ["--config", str(cfg_path)]
+            blk, rems = _run_b7_stop_tool("stop_gate.py", sg_args, b7_stop)
+            if blk:
+                print(json.dumps({"decision": "continue", "reason": blk}, ensure_ascii=False))
+                return 0
+            for r in rems:
+                if args.state_dir:
+                    queue_alert(args.state_dir, conv_id, r)
+        if getattr(args, "round_guard", False):
+            rg_args = ["--hook", "stop", "--hook-format", "json"]
+            if cfg_path:
+                rg_args += ["--config", str(cfg_path)]
+            if args.resume:
+                rp = pathlib.Path(args.resume)
+                if rp.is_file() and rp.name.startswith("RESUME_STATE"):
+                    rg_args += ["--across", str(rp.parent)]
+                elif rp.is_file() or rp.is_dir():
+                    rg_args += ["--across", str(rp)]
+            blk, rems = _run_b7_stop_tool("round_check.py", rg_args, b7_stop)
+            if blk:
+                print(json.dumps({"decision": "continue", "reason": blk}, ensure_ascii=False))
+                return 0
+            for r in rems:
+                if args.state_dir:
+                    queue_alert(args.state_dir, conv_id, r)
+
     if not is_stop_check_eligible(payload) or not args.enforce_resume or not args.resume:
         print(json.dumps({"decision": "allow"}))
         return 0
@@ -577,10 +866,14 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    s1 = sub.add_parser("session-start", help="SessionStart hook: inject RESUME_STATE header + open items")
+    s1 = sub.add_parser("session-start", help="SessionStart hook: inject RESUME_STATE header + open items + optional N11 log")
     s1.add_argument("--resume", help="path to RESUME_STATE.md")
     s1.add_argument("--max-bytes", type=int, default=2048, help="max injected UTF-8 bytes (default 2048)")
     s1.add_argument("--state-dir", help="bridge state directory for compaction tracking")
+    s1.add_argument("--config", help="4.0.0: director_work.json for P-LANG and runtime.rules_load")
+    s1.add_argument("--rules-load-log", help="4.0.0 N11: JSONL log for doctor.py --rules-load-record")
+    s1.add_argument("--sessions-log", help="4.0.0 N11: session start JSONL log for doctor.py --rules-load-record")
+    s1.add_argument("--repo", help="4.0.0 N11: repo root to discover workspace rule files")
     s1.add_argument("--banner", action="store_true", help="include user-only markdown badge (0 model tokens)")
 
     s2 = sub.add_parser("post-tool", help="Unified PostToolUse hook: audit append + poll_hint + inject_scan")
@@ -594,12 +887,18 @@ def main(argv=None):
     s3.add_argument("--state-dir", required=True)
     s3.add_argument("--resume", help="RESUME_STATE.md to re-inject on new CHECKPOINT")
     s3.add_argument("--max-bytes", type=int, default=2048)
+    s3.add_argument("--config", help="4.0.0: director_work.json for P-LANG and compaction LANG line")
+    s3.add_argument("--lang-hook", action="store_true", help="4.0.0 P-LANG: run lang_check --hook prompt once per reply")
 
-    s4 = sub.add_parser("stop-check", help="Stop hook: ensure RESUME_STATE updated (never loops)")
+    s4 = sub.add_parser("stop-check", help="Stop hook: 4.0.0 B7 stop hooks + RESUME_STATE freshness (never loops)")
     s4.add_argument("--resume")
     s4.add_argument("--repo")
     s4.add_argument("--sessions")
     s4.add_argument("--state-dir")
+    s4.add_argument("--config", help="4.0.0: director_work.json for stop_gate / lang_check / round_check")
+    s4.add_argument("--lang-hook", action="store_true", help="4.0.0 P-LANG: run lang_check --hook stop")
+    s4.add_argument("--stop-gate", action="store_true", help="4.0.0 N13/N16/N17/N2: run stop_gate --hook stop")
+    s4.add_argument("--round-guard", action="store_true", help="4.0.0 R-05: run round_check --hook stop")
     s4.add_argument("--enforce-resume", action="store_true")
 
     try:

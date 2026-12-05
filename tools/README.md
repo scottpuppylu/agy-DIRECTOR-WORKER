@@ -12,15 +12,15 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `usage_mix.py`（1.3.0） | 額度花在哪：每次呼叫依它選的動作歸成五大類（讀和查、協調、看圖與審查、實際動手、等待），對照門檻，各 session 的比例，以及開新 session 划不划算（RESTART 行）；2.4.0 在 RESULT 前加一行 LOOPS（loop_guard 各類次數，`--no-loops` 省掉，大量 transcript 約多 30 秒）；2.5.0 LOOPS 照 `--until` 算、樣本不足印 NOT_ENOUGH_DATA、`--reads` 列最常重讀的路徑 | 不寫 | 不花；只印比例，不印訊息內容 |
 | `memory_size_check.py` | 檢查記憶索引大小，超過門檻 exit 1；2.2.2 起 `--kind resume` 一次量多份 RESUME_STATE（`--file` 多次、`--glob`、`--workstreams`），每檔一行並印可搬 bytes；3.0.0 起 `--chain` 量整條必讀鏈（合計 ≤ 24 KB、列出跨檔重複段落） | 不寫 | 不花 |
 | `resume_archive.py`（2.2.2） | RESUME_STATE 瘦身：把很多輪以前的段落和表頭 `Before:` 舊紀錄原文搬到同資料夾 `RESUME_HISTORY_<YYYYMMDD>.md`；近期、現況、未結不動；預設 dry-run | 只有 `--execute` 才寫：先寫 `.bak`，再改 RESUME_STATE 和歷史檔；驗證不過就還原 | 不花 |
-| `gate_check.py` | 檢查 RESUME_STATE（2.2.2 起含大小，shadow）、工單（2.2.2 起含 BASE_REF 新鮮度，會 `git fetch`）、TASK REPORT、裁決的欄位和用詞；`--match` 逐條對照報告和工單的驗收條件，加 `--evidence-dir` 再核對證據紀錄；`--hash` 印工單雜湊（3.0.0：工單的初衷卡沒過 `spec_gate` 就不印 DISPATCH 行）；2.2.4 `--after-verdict` 列出最後一份裁決之後動到 SCOPE 外程式碼的 commit（shadow） | 不寫 | 不花 |
+| `gate_check.py` | 檢查 RESUME_STATE（2.2.2 起含大小，shadow）、工單（2.2.2 起含 BASE_REF 新鮮度，會 `git fetch`）、TASK REPORT、裁決的欄位和用詞；`--match` 逐條對照報告和工單的驗收條件，加 `--evidence-dir` 再核對證據紀錄；`--hash` 印工單雜湊（3.0.0：工單的初衷卡沒過 `spec_gate` 就不印 DISPATCH 行）；2.2.4 `--after-verdict` 列出最後一份裁決之後動到 SCOPE 外程式碼的 commit（shadow）；4.0.0 `--order` 查 C0 既有做法調查（`NO_PRIOR_ART`、`PRIOR_ART_TOO_THIN`，舊單只 WARN） | 不寫 | 不花 |
 | `release.py`（2.2.2） | 發版一次到位：fetch → 工作樹乾淨 → 比對遠端主線（落後停、分岔停或 `--merge`）→ HEAD 的 VERSION 與 CHANGELOG 最上段一致、tag 排序高於遠端所有 tag → README 各節（3.0.0）→ selftest → 公開掃描 → 全樹隱私掃描（3.0.0）→ 交付紀錄比對（3.0.0，`DELIVERY.json`）→ push 驗過的那個 SHA（遠端在驗證後動了就停）→ annotated tag → `gh release create --latest` → repo 說明換成新版號（3.0.0，沒有 gh 印 SKIP），每步用 ls-remote／`gh release view` 驗。預設 dry run | 只有 `--execute` 動遠端；`--merge --execute` 開本機分支 | 不花 |
 | `privacy_scan.py`（3.0.0） | 整棵樹的隱私掃描：磁碟代號路徑、使用者資料夾、email、token 格式、擁有者其他專案代號和帳號名（公開 repo 網址除外）、`privacy_banned.local.txt` 的詞；允許清單 `tools/privacy_allow.txt` 每條都要理由。`release.py` 發版前跑，有 HIT 就停；release 的公開掃描也直接用這裡的規則（3.0.0 B9） | 不寫 | 不花 |
-| `base_sync_check.py`（3.0.0） | 變體是不是「基板原樣＋轉接」：基板的每個檔（`install.py manifest` 同一份清單）在變體裡 bytes 相同（CRLF 當 LF），除非登記檔 `adapters/<平台>/BASE_SYNC.json` 列成覆寫（要理由和審過的基板 sha256）或拿掉；另查 VERSION／BASE_VERSION／CHANGELOG-upstream。原本在 cld 的 `adapters/claude/`，B6 升到基板 | 不寫 | 不花 |
+| `base_sync_check.py`（3.0.0） | 變體是不是「基板原樣＋轉接」：基板的每個檔（`install.py manifest` 同一份清單）在變體裡 bytes 相同（CRLF 當 LF），除非登記檔 `adapters/<平台>/BASE_SYNC.json` 列成覆寫（要理由和審過的基板 sha256）或拿掉；另查 VERSION／BASE_VERSION／CHANGELOG-upstream。原本在 cld 的 `adapters/claude/`，B6 升到基板；4.0.0 `--sync` 查變體的版本同步表（`VARIANT_SYNC.md`）落後基板幾版 | 不寫 | 不花 |
 | `readme_check.py`（3.0.0） | DW 系列 README 的必要節：標題和開頭說明、「所屬系列」（每個 repo 一列，含網址和版號）、跨變體借用／換手提示詞／版號規則／CHANGELOG／致謝；變體另要基板版號、凍結 SHA 和新增／沿用上游／拿掉／安裝。缺節、空節都 FAIL（沒內容寫「無」）。`release.py` 的 readme 步驟用 `--rev HEAD` 跑 | 不寫 | 不花 |
 | `setup_check.py`（2.2.0） | 建置完成的檢查：`DIRECTOR_STATE.md` 的 `PO_PAGE_URL` 和 `PO_PAGE_PINNED` 兩行是不是三種合法寫法之一；2.2.1 起另查旁邊的 `PO_PENDING.md`、`RESUME_STATE.md` 表頭（2.2.2 加大小）、`director_work.json`（shadow，`--strict` 才失敗） | 不寫 | 不花 |
 | `dispatch_check.py`（2.5.0） | 派工紀錄：DISPATCH 行沒寫難度類別和 effort、或 effort 不在 `docs/05` 的表裡，印 WARN；`--dup` 派工前比對各線 NEXT_STEP 和最近 commit，重疊高就 WARN；3.0.0 起 log 有 DISPATCH 行而初衷卡沒過 `spec_gate` 是 FAIL | 不寫 | 不花 |
 | `delete_guard.py`（2.5.0） | 刪除前：候選路徑還有沒有被追蹤檔（`git grep -F`）或 RESUME_STATE／計畫檔（`--refs`）提到；有就 exit 1。從不刪檔 | 不寫 | 不花 |
-| `round_check.py`（1.3.0） | 修正輪數：RESUME_STATE 的 `FIX_ROUNDS:` 到第 4 輪（之後每組）沒有根因研究就 FAIL；2.3.0 研究沒有「測試條件 vs 參考條件」表印 WARN | 不寫 | 不花 |
+| `round_check.py`（1.3.0） | 修正輪數：RESUME_STATE 的 `FIX_ROUNDS:` 到第 4 輪（之後每組）沒有根因研究就 FAIL；2.3.0 研究沒有「測試條件 vs 參考條件」表印 WARN；4.0.0 第 2 組開始前找不到 C0 印 `NO_PRIOR_ART_BEFORE_SET2` WARN | 不寫 | 不花 |
 | `report_vs_audit.py`（1.3.0） | 用動作紀錄核對 TASK REPORT：報告說跑過的指令（`RAN:` 和 TESTS / EVIDENCE / DONE 裡的 selftest、Unity、Blender、雜湊檢查）紀錄裡有沒有、exit 和時間對不對；2.2.1 修截斷的長指令（引號、反斜線）比不到；2.2.3 比對多行腳本、省略寫法、多個 AC 編號，印 scope_check 時序 WARN；2.2.4 展開變數、`git -C`、字中 `...`、短 hex、HH:MM:SS、截斷覆蓋 | 不寫 | 不花 |
 | `transcript_audit.py`（2.2.1） | 沒裝 hook 時，從本機 Claude Code transcript（含 subagents）重建一份 hook 格式的動作紀錄，第 1 行標明是重建的；`sources` 記每個檔的名稱、SHA-256、行數和位元組數（3.0.0） | 只寫 `--out`（已存在要 `--force`） | 不花 |
 | `ran_line.py`（2.2.5） | 從時鐘和指令本身的 exit code 產生 RAN 行（代跑或補記）和 `YYYY-MM-DD HH:MM` 時間戳，不手打；2.3.0 指令行照作業系統引號（POSIX 用單引號） | 只寫 `--to` 指定的檔 | 不花 |
@@ -33,14 +33,15 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `ruler_check.py`（2.6.0） | 量尺自己看得到嗎：對到 0 筆、少於預期、對不上實際輸出的一行、trace 被截斷都是 INVALID，不是 FAIL；列出找過的副檔名 | 不寫 | 不花 |
 | `run_plan_check.py`（2.6.0） | 測試計畫的開關和輸出項都有程式位置、在要跑的 commit 裡；跑完比對 log 的啟動參數 | 不寫 | 不花 |
 | `handoff.py`（3.0.0） | 換總監（換平台、換帳號）：`export` 先查 `DIRECTOR/INDEX.md` 有沒有指到規格、決策、進度、待決、日誌五個檔，再把派工紀錄、還沒派出的草稿、沒 commit 的工作、候選分支、stash 和外部狀態（待決頁網址、GUARDS、工作線）寫成 `DIRECTOR/HANDOFF_MANIFEST.md`（路徑都是相對的）；`verify` 重新收集比對，export 之後有變動是 STALE；`quiz` 從紀錄抽 15 題、答案寫到總監資料夾外的 key；`score` 計分，15 題對 14 題才過。缺檔、壞 JSON、不是 UTF-8 是 INVALID（exit 2） | `export` 寫清單，`quiz` 寫 key | 不花 |
-| `delivery.py`（3.0.0） | 交付合約（C2 硬底線、C4）：`record` 只在候選 commit 就是要交付的 HEAD、也是工單最新裁決（檔名有 VERDICT 和工單 ID）的 `CANDIDATE_HEAD` 時寫 `DIRECTOR/evidence/DELIVERY.json`（`--order` 必填，Direct 工單是唯一不用裁決的例外），記每個交付檔的大小和 SHA-256（commit 裡的檔取 commit 的版本，有沒 commit 的改動是 DIRTY；建置產物取磁碟上的）；`judge` 每個驗收條件、每個環境、每種判定（auto 自動跑／manual 手動 E2E／review／po）各記一筆，附證據檔雜湊；`check` 重新核對，也比目前的 HEAD（或 `--delivered SHA`）：`HEAD_MOVED`、`VERDICT_MISMATCH`、`NO_ORDER`、`UNKNOWN_KIND`、`NO_CONDITIONS`、`AMBIGUOUS_ORDER`、`E2E_NO_CANDIDATE` 都 FAIL；`check --skip-old-e2e`（3.0.0 B12，預設關）把 `CANDIDATE:` 是別的 commit 的 E2E 舊紀錄改成 `E2E_SKIPPED` 提示，不算 `E2E_OTHER_CANDIDATE`；`gate_check.py --final` 也跑它 | `record`、`judge` 寫紀錄 | 不花 |
+| `delivery.py`（3.0.0） | 交付合約（C2 硬底線、C4）：`record` 只在候選 commit 就是要交付的 HEAD、也是工單最新裁決（檔名有 VERDICT 和工單 ID）的 `CANDIDATE_HEAD` 時寫 `DIRECTOR/evidence/DELIVERY.json`（`--order` 必填，Direct 工單是唯一不用裁決的例外），記每個交付檔的大小和 SHA-256（commit 裡的檔取 commit 的版本，有沒 commit 的改動是 DIRTY；建置產物取磁碟上的）；`judge` 每個驗收條件、每個環境、每種判定（auto 自動跑／manual 手動 E2E／review／po）各記一筆，附證據檔雜湊；`check` 重新核對，也比目前的 HEAD（或 `--delivered SHA`）：`HEAD_MOVED`、`VERDICT_MISMATCH`、`NO_ORDER`、`UNKNOWN_KIND`、`NO_CONDITIONS`、`AMBIGUOUS_ORDER`、`E2E_NO_CANDIDATE` 都 FAIL；`check --skip-old-e2e`（3.0.0 B12，預設關）把 `CANDIDATE:` 是別的 commit 的 E2E 舊紀錄改成 `E2E_SKIPPED` 提示，不算 `E2E_OTHER_CANDIDATE`；`gate_check.py --final` 也跑它；`ci`（4.0.0 B8b，C5）用 `gh run list`／`gh workflow list` 的 JSON（或 `--runs-json`、`--workflows-json` 存好的檔）把交付 commit 的 CI 結果記成收據（run id、attempt、結論、workflow 檔雜湊），沒有 CI 是 `NOT_AVAILABLE`、gh 不能用是 `INVALID`；有收據或 `director_work.json` 開了 `delivery.ci_receipt` 時 `check` 才核對（`CI_NOT_PASSED`、`CI_OTHER_COMMIT`、`CI_WORKFLOW_CHANGED`、`CI_RECEIPT_MISSING`） | `record`、`judge`、`ci` 寫紀錄 | 不花 |
 | `worktree.py`（3.0.0） | 每個 worker 一個 git worktree（D3）：`open` 在專案旁邊（預設 `<REPO>/../wt/<工單>`）開分支 `wt/<工單>`，開在專案資料夾裡面或資料夾已存在都拒絕；`status` 印報告要抄的 `WORKTREE:` 行；`cwd` 開工第一步確認目前資料夾就是工作區，不是就 BLOCKED；`temp` 把 TEMP / TMP / TMPDIR 指到 `<工作資料夾>/tmp`；`same` 判斷兩個資料夾是不是同一個 repo（G6，看 git common dir） | `open` 開 worktree，`temp` 建資料夾 | 不花 |
-| `install.py`（3.0.0） | 安裝或升級 `DIRECTOR/tools/`（C7）：`manifest` 列出版號和每個檔的大小、SHA-256；`install` 預設只列 ADD / UPDATE / REMOVE，`--execute` 才裝：先拿鎖、在暫存資料夾組好並驗雜湊、舊資料夾整個改名成備份並驗過、再換上新的，失敗就放回舊的；專案自己加的檔保留；`check` 照安裝紀錄核對。3.0.0 B11：只有 Claude 用的 `hook_guard.py`、`transcript_audit.py`、`context_probe.py`、`browser_check.py` 在清單標 `optional`（`MANIFEST:` 行多 `optional=N`），`install --skip-optional` 不裝它們（以前裝過的會 REMOVE，備份留著），紀錄寫在 `skipped_optional` | `--execute` 寫 `DIRECTOR/tools/` 和備份 | 不花 |
+| `install.py`（3.0.0） | 安裝或升級 `DIRECTOR/tools/`（C7）：`manifest` 列出版號和每個檔的大小、SHA-256；`install` 預設只列 ADD / UPDATE / REMOVE，`--execute` 才裝：先拿鎖、在暫存資料夾組好並驗雜湊、舊資料夾整個改名成備份並驗過、再換上新的，失敗就放回舊的；專案自己加的檔保留；`check` 照安裝紀錄核對。3.0.0 B11：只有 Claude 用的 `transcript_audit.py`、`context_probe.py`、`browser_check.py` 在清單標 `optional`（`hook_guard.py` 從 4.0.0 B7 起是各平台共用的檢查器，B8g 起不再是選用）（`MANIFEST:` 行多 `optional=N`），`install --skip-optional` 不裝它們（以前裝過的會 REMOVE，備份留著），紀錄寫在 `skipped_optional` | `--execute` 寫 `DIRECTOR/tools/` 和備份 | 不花 |
 | `hash_check.py`（2.3.0） | 雜湊比對少一個案例就 FAIL；build 新不新用內容雜湊判斷（不看檔案時間）；印實際跑的組件路徑和雜湊 | 只有 `stamp` 寫 `--out` | 不花 |
 | `flag_check.py`（2.3.0） | 開關有沒有真的被讀到：log 第一個 frame 前每個開關一行 `flag X read = 值`，型別和值都對；缺行就停、不判定 | 不寫 | 不花 |
 | `loop_guard.py`（2.4.0） | 找出在原地打轉的呼叫：同一呼叫重複、同一錯誤重試、兩個呼叫輪流、輪詢結果不變、參數一直被拒、subagent 失敗沒人處理；設定的 `wait_tools`（等 subagent 的工具）不算打轉（3.0.0）；`scan` 讀動作紀錄或 transcript，事後列出；`hook_guard.py --loop-guard` 在呼叫前提醒（不擋）；只印工具名、雜湊和次數；`scan --out FILE` 另把 JSON 寫成 UTF-8 檔，給 `status_gen.py` 的 LOOPS 段讀（3.0.0 B10）；`--transcript` 要選用工具 `transcript_audit.py`，沒裝就是輸入錯誤，請改用 `--audit`（3.0.0 B11）；3.0.0 B17（取自 dshdw ds.7）：兩個呼叫輪流但其中一個的結果有變（建好再檢查）算有進展，不報 ping_pong；讀 transcript 時，同一錯誤重試只算中間 agent 沒寫任何文字的那幾次（寫了字＝看到錯誤並說明了），動作紀錄沒有文字，照舊每次都算 | 只寫 `--out` 那一個檔 | 不花 |
 | `resume_inject.py`（2.4.0） | SessionStart hook（resume / compact）：把 RESUME_STATE 的表頭四行和未結事項放進上下文，上限 2 KB（`--max-bytes`）；`setup_project_settings.py --resume-inject FILE` 才裝 | 不寫 | 不花 |
 | `inject_scan.py`（2.4.0） | PostToolUse hook：工具帶回的文字裡有像在下指令的內容（忽略先前指示、改寫角色、隱藏字元、可讀的 base64、要你把金鑰送出去）時，在結果旁附警告，不擋、不改輸出；`scan` 掃檔案；`setup_project_settings.py --inject-scan` 才裝 | 不寫 | 不花 |
+| `lang_check.py`（4.0.0） | 語言檢查（P-LANG）：文字是不是用 `director_work.json` 的 `language` 寫的；後半換了語言印 `~ WARN LANG_DRIFT`（含行號），繁中夾簡體字印 `LANG_SCRIPT`，大陸用語印 `LANG_TERMS`；`--po` 時前兩種是 ERROR、exit 1。也當 Stop／UserPromptSubmit hook（`setup_project_settings.py --lang-hook`）。字表在 `vocabulary.json`，由 `lang_vocab_gen.py` 從 OpenCC 字表產生。4.0.0 `--plain`（P-PLAIN）提醒給 PO 的文字裡沒附白話的代號和名詞、英文太多或太長的句子，只提醒 | 不寫（hook 模式寫一個小紀錄檔到暫存資料夾） | 不花 |
 | `trace_report.py` | 從工單、報告、裁決產生追溯表：需求 → 工單 → AC → 證據 → 裁決 | 不寫 | 不花 |
 | `metrics_report.py` | 從總監的檔案數出 `PURPOSE.md` 的成效數字：返工、中斷後重做、PO 介入、導入卡住，以及規格審查的花費；`--run` 另數接手演練的決策、重問、PO 操作和第一個可用預覽的時間 | 不寫 | 不花 |
 | `vocabulary.json` | 判定、下一步、RESULT、治理模式、證據等級等固定用詞的唯一來源；`gate_check.py` 讀它 | — | — |
@@ -58,6 +59,8 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `guard_rules.json` | `hook_guard.py --rules` 的規則檔：每條規則的類別、worker / director 的結論、比對方式、正反例子和要寫進 settings 的權限規則 | — | — |
 | `_common.py`（3.0.0） | 共用函式庫，不單獨執行：原子寫入（先寫暫存檔再取代，寫到一半當掉也不留壞檔）、只讀檔判斷 `.git` 和 worktree（用 git common dir 認出同一個 repo 的 worktree，沒裝 git 也能用）、一次讀完紀錄檔尾端、用量數字的共用規則（D7：不是非負數的值算 0 並標成 partial）。其他工具用路徑載入它（`-I` 不從工具資料夾載入模組） | 不寫（呼叫它的工具才寫） | 不花 |
 | `selftest.py` | 用正反案例測 gate_check、trace_report、metrics_report、scope_check、evidence_record、hook_guard（含 `--review`，用假的 claude）、pause_ctl、audit_log、doctor（假的 claude 版本、暫存的設定層）和 `--hooks`、`--runtime-guard` 安裝；查用詞、必讀文件大小、`PURPOSE.md` 結構和 CHANGELOG 的「對齊初衷」 | 只寫暫存資料夾，結束刪除 | 不花 |
+| `reset_time.py`（4.0.0） | 額度重置後什麼時候醒：依序讀平台官方欄位、額度訊息裡的時間、用量工具算的值（標「推算」），印 `RESET_AT: <時間> wake_at=<重置 + 3 分鐘>`；都讀不到印 `RESET_AT: UNKNOWN poll_every=1800s`。其他工具 import `wake_plan()` | 不寫 | 不花 |
+| `repeat_groups.py`（4.0.0） | 新測試連跑幾次（預設 3）：selftest 組名或 `-- <命令>`，每次是新的程序；結果不同印 `REPEAT: FLAKY`，都過印 PASS，都一樣失敗印 FAIL | 只寫暫存資料夾，結束刪除 | 不花 |
 
 ## setup_project_settings.py
 
@@ -118,7 +121,7 @@ python -I -X utf8 setup_project_settings.py --runtime-guard --protect-director <
 - `--sessions <檔>`（1.3.0，要配 `--rules`）：同一個資料夾啟動的 session 共用一份 settings，所以依 hook 輸入的 `session_id` 選 profile。檔案格式見 `templates/guard_sessions.json`：`sessions` 是 `session_id` → `director` / `worker` / `cleaner`（或 `{profile, name}`），`default` 給沒列到的，`protected` 是任何角色都不能刪或搬的路徑。cleaner = worker 但刪除規則不套用。總監的 session 不受暫停旗標影響。檔案讀不到或格式錯就 exit 1。安裝：`setup_project_settings.py --hooks --rules --session-map <檔> --apply`，權限清單取各角色最寬鬆的那個。hook 輸入只有 `session_id`，沒有 session 名稱，所以要先從 Desktop 或對話紀錄查到 id 再寫進檔案。
 - 只是安全帶，不是安全邊界：寫在腳本檔裡或執行時才組出來的指令看不到。PO 在對話裡核准 push 之後，AI 直接執行：remind 模式照跑、ask 模式由使用者當場點頭；不必移除 hook。只有 block 模式會擋下已核准的動作，所以工作線預設不裝 block。
 - `--protect <DIRECTOR>`：Write / Edit 的 `file_path` 落在 `<DIRECTOR>/orders/` 底下或就是 `<DIRECTOR>/DIRECTOR_LOG.md` 時 exit 2。相對路徑以 hook 輸入的 `cwd` 為準；兩邊都先 resolve（展開 junction、symlink、`..`），Windows 再展開 8.3 短檔名、不分大小寫比對。
-- Windows 路徑先正規化：去掉 `\\?\` 和 `\\.\` 前綴（磁碟或 UNC 路徑）；NTFS 資料流（`DIRECTOR_LOG.md::$DATA`、`x.md:note`）視為檔案本身。其他裝置路徑（GLOBALROOT、volume GUID）不比對，一律擋下並請改用磁碟或 UNC 路徑。
+- Windows 路徑先正規化：去掉 `\\?\` 和 `\\.\` 字首（磁碟或 UNC 路徑）；NTFS 資料流（`DIRECTOR_LOG.md::$DATA`、`x.md:note`）視為檔案本身。其他裝置路徑（GLOBALROOT、volume GUID）不比對，一律擋下並請改用磁碟或 UNC 路徑。
 - 目標或它的上層資料夾已存在時，再用檔案識別（磁碟序號＋檔案編號）和 `DIRECTOR_LOG.md`、`orders/` 底下的每個檔案和資料夾比對，所以同一個物件換個名字（UNC 別名、既有檔案的 hardlink）也會擋下。
 - `--protect` 只防手誤，擋不到：用 Bash / PowerShell 寫檔、MultiEdit、NotebookEdit、MCP 工具寫檔、經由別名（網路磁碟、`subst` 磁碟代號、UNC 共用）建立還不存在的 `DIRECTOR_LOG.md` 或 `orders/` 資料夾，以及 hook 執行時目標還不存在的 junction。symlink 會先 resolve，但一般帳號沒有建立 symlink 的權限（WinError 1314），selftest 只測 junction。真的要擋，請用作業系統的寫入權限保護 DIRECTOR 資料夾。
 
@@ -152,6 +155,7 @@ hook_guard.py --rules <tools>/guard_rules.json --profile worker|director [--prot
 | G02 | push | deny | deny | `git push` 各種寫法、`git send-pack`、`git http-push`（含 `git-push`、`git-send-pack` 執行檔）、`gh repo sync`；設定 alias 的 `git -c alias.*=`、`--config-env=alias.*`、`git config alias.*`（查詢的 `--get`、`-l`、`--unset` 除外），因為 alias 可以把 push 換個名字執行 |
 | G10 | 刪除 | deny | ask | `rm`、`rmdir`、`rd`、`del`、`erase`、`unlink`、`shred`、`Remove-Item`、`ri`、`find -delete` |
 | G11 | 刪除 | deny | ask | MCP 動作含 delete、trash、destroy、purge、wipe、erase、uninstall |
+| G12 | 磁碟 | deny | deny | 格式化或清空磁碟：`format`、`mkfs*`、`diskpart`、`Format-Volume`、`Clear-Disk`、`Initialize-Disk`、`Remove-Partition`、`dd of=/dev/…`（4.0.0 N7） |
 | G20 | 送出 | deny | ask | `gh pr/issue/release/gist/repo` 的寫入子指令、`gh api` 帶寫入方法或欄位、`npm/pnpm/yarn/cargo publish`、`twine upload`、`docker/podman/gem push` |
 | G21 | 送出 | deny | ask | MCP 動作含 send、post、publish、share、reply、comment、merge、create_pr、deploy、upload 等 |
 | G30 | 付費 | deny | deny | MCP 動作含 buy、purchase、checkout、payment、pay、order、subscribe、transfer、renew |
@@ -206,6 +210,7 @@ hook_guard.py --rules <tools>/guard_rules.json --profile worker --pause-flag <DI
 - 自動暫停（規則檔 `auto_pause`，只在 `--mode block`）：worker 在 600 秒內被擋 5 次（規則擋下和內建擋法都算），第 5 次就由 hook 自己寫入旗標，第一行是 `PAUSE by hook_guard at 時間: auto: 5 denies in 600s (G02 G50 ...)`，擋下訊息後面多一行 `AUTO-PAUSED ...`。次數記在旗標旁的 `<旗標>.denies`，暫停後清空；已經暫停時的擋下不再計數。director 是 `null`，不開。解除照舊由總監跑 `pause_ctl.py off`，暫停中的 worker 只放行 `pause_ctl.py status`。`.denies` 讀寫失敗時照常擋下、不暫停，不會卡住。setup 的 hook 測試不帶 `--pause-flag`，測試的擋下不計數。`auto_pause` 格式錯（缺身分、次數或秒數不是正整數）：exit 1。
 - 給了 `--pause-flag` 卻沒給 `--rules`，或規則檔沒有 `pause` 段、`pause` 段格式錯：exit 1（配合 `onFailure: block` 等於全部擋下）。
 - 限制：旗標只擋**新的**工具呼叫，已經在跑的程式（背景批次、子程序）照跑，要依 `docs/02` 停整條程序樹，再用 `pause_ctl.py procs` 確認；含空白的路徑在 allowlist regex 裡比不到 `\S+`，會被擋（寧可多擋）。
+- 另一個暫停 hook：`pause_ctl.py hook pre-tool`（4.0.0，見〈4.0.0 執行期防護〉）。cld 用這裡的 `--pause-flag`；`pause_ctl.py hook` 給沒有 hook_guard 的變體。放行清單不同：這裡照規則檔 `pause` 段（讀檔、唯讀 MCP、寫進度檔、`allow_shell` 的唯讀指令、內部回報）；`pause_ctl.py hook` 只放行讀檔工具（`--allow-tool` 可再加）和 `pause_ctl.py status|procs|stop`，進度檔也不能寫。兩個都裝不衝突，任一個擋就擋。
 
 ### pause_ctl.py（1.1.0）
 
@@ -272,7 +277,12 @@ python -I -X utf8 audit_log.py recover --log <檔案>                    # 2.2.0
 python -I -X utf8 doctor.py [--repo <worktree>]                 # 讀設定、跑一次 hook，不寫任何檔
 python -I -X utf8 doctor.py --probe                              # 在 Claude 的 Bash 工具裡跑：看子程序實際拿到的環境
 python -I -X utf8 doctor.py --probe --director <DIRECTOR>        # 容器裡：再查隔離六項
+python -I -X utf8 doctor.py --rules-load [--config director_work.json]   # 4.0.0 B7（N11）：規則真的有載入嗎
+python -I -X utf8 doctor.py --rules-load-record <LOG>            # 4.0.0 B7（N11）：接在平台「載入規則」事件上的 hook
 ```
+
+- **規則載入（4.0.0 B7，N11）**：讀 `runtime.rules_load` 的兩份 JSONL：`log` 是平台每載入一個規則檔寫的一筆（`--rules-load-record LOG` 把 hook 的 stdin JSON 加上 `recorded_at` 寫進去，永遠 exit 0），`sessions_log` 是這段時間跑過的 session 和子代理（同一支記錄器接在 session 開始的事件上，或 `audit_log.py` 的紀錄）。欄位名在 `fields`（預設 `session_id`、`agent_id`、`file_path`）；基板不寫死平台，Claude Code 的 InstructionsLoaded 類事件欄位 NOT_VERIFIED。每個沒有載入紀錄的 session／子代理印 `✗ FAIL RULES_NOT_LOADED session=.. agent=..: no rule-load record`；`expect` 列了檔名時，少載入的印 `not loaded: <檔名>`。最後一行 `RULES_LOAD: OK sessions=n`、`MISSING k of n`（exit 1）或 `UNKNOWN`。沒設來源、或紀錄檔不在：`~ WARN RULES_LOAD_UNKNOWN ...`，UNKNOWN，exit 0。一般的 `doctor.py` 找得到 `director_work.json` 時也跑這一項，結果算 WARN。
+- **pre-tool hook（4.0.0）**：`hook_guard.py --hook pre-tool` 的項目自己算一項 `hook_guard pre-tool`，不當成原本帶 profile 的 hook_guard：實際跑一次（`git status` 要放行、強制推送要擋），都對 ENFORCED，不對 NOT_ENFORCED；`disableAllHooks` 為 true 是 NOT_ENFORCED；沒裝印一行 INFO。
 
 - 每項一行，等級：
   - `ENFORCED`：生效，而且這次查過（hook 實際跑過、紀錄鏈驗過）。
@@ -339,7 +349,7 @@ python -I -X utf8 memory_size_check.py --chain README.md BOOTSTRAP.md ... --rule
 - `--kind resume` 上限 20480 bytes、單行 4096 bytes（`--config` 讀 `resume.max_bytes`、`resume.max_line_bytes`；`--max-bytes`、`--max-line-bytes` 優先）。`--kind memory` 上限 6144、不查單行。token 是 bytes / 2 的估計。
 - `--workstreams` 讀 ACTIVE_WORKSTREAMS.md 表格裡表頭含 RESUME 的那一欄（沒有就找文字裡的 `...RESUME_STATE*.md`）；相對路徑從那份檔案的資料夾算；NONE、`-`、`<...>` 略過。glob 找不到檔、登記的路徑不存在都算 missing。
 - `--chain FILE...`（3.0.0，D4，取自 dshdw）：開工前一起讀的那幾個檔算一條鏈。每檔一行 `CHAIN <路徑>: <bytes> bytes (LF n), ~<token> tokens`（CRLF 檔才印 LF），再列兩個檔共有、連續 3 行以上的段落 `DUP a:行-行 = b:行-行 (n lines)`（空行略過，只有標點的行不當開頭），最後一行 `CHAIN: PASS|FAIL|INVALID|MISSING files=n bytes=N (limit M) lf_bytes=N ~tokens=N dups=n [invalid=n] [missing=n]`。上限預設 24576（24 KB 必讀上限），`--max-bytes` 可改；超過是 FAIL，空檔或不是 UTF-8 是 INVALID，找不到是 MISSING，都 exit 1。重複段落只列出，不算失敗：照「加一條就併掉一條」自己決定留哪份。只能和 `--max-bytes`、`--rules-file` 一起用。只讀。
-- `--rules-file FILE`（3.0.0 B19，配 `--chain`，可給多次）：平台每輪都載入的規則檔（`AGENTS.md`、`CLAUDE.md`、`.agent/rules/*.md`）裡的 DW 段落也算進鏈：從第一個寫著「總監制」「Director mode」或「DIRECTOR-WORK」的標題，到下一個同級或更高級標題的前一行（沒有就到檔尾），``` / ~~~ 圍起來的標題不算。那一行印 `CHAIN <路徑> [DW section lines a-b]: ...`；找不到這種標題就整檔算（`[whole file: no DW heading]`）。最後一行多 `rules=n`。基板的共用必讀檔（`BOOTSTRAP.md` 和每輪必讀的 docs）以 CRLF 量，要留至少 2,560 bytes 給這一段（selftest `test_chain_size_300`；目前約 2,893）。變體裡這組改量「變體自己的鏈＋它的規則檔段落 ≤ 24 KB」：段落在 `adapters/<名>/VARIANT.json` 用 `"rules_section": "<checkout 內的路徑>"` 指定，沒寫就量 `templates/CLAUDE_PROJECT_SECTION.md`。
+- `--rules-file FILE`（3.0.0 B19，配 `--chain`，可給多次）：平台每輪都載入的規則檔（`AGENTS.md`、`CLAUDE.md`、`.agent/rules/*.md`）裡的 DW 段落也算進鏈：從第一個寫著「總監制」「Director mode」或「DIRECTOR-WORK」的標題，到下一個同級或更高級標題的前一行（沒有就到檔尾），``` / ~~~ 圍起來的標題不算。那一行印 `CHAIN <路徑> [DW section lines a-b]: ...`；找不到這種標題就整檔算（`[whole file: no DW heading]`）。最後一行多 `rules=n`。4.0.0 B7（N10）：規則檔裡的 `@路徑` 匯入（Claude Code 的寫法，例如 `CLAUDE.md` 的 `@AGENTS.md`）跟著算：匯入的檔一樣只量 DW 段落（沒有就整檔），印 `CHAIN <路徑> [imported by <檔名>] ...`，最多跟 4 層，同一個檔只算一次；``` 區塊和行內 code 裡的不算，路徑要有副檔名，找不到的檔算 MISSING；最後一行多 `imports=n`。基板的共用必讀檔（`BOOTSTRAP.md` 和每輪必讀的 docs）以 CRLF 量，要留至少 2,560 bytes 給這一段（selftest `test_chain_size_300`；目前約 2,893）。變體裡這組改量「變體自己的鏈＋它的規則檔段落 ≤ 24 KB」：段落在 `adapters/<名>/VARIANT.json` 用 `"rules_section": "<checkout 內的路徑>"` 指定，沒寫就量 `templates/CLAUDE_PROJECT_SECTION.md`。
 
 ## resume_archive.py（2.2.2）
 
@@ -371,6 +381,7 @@ python -I -X utf8 gate_check.py --hash <WO.md>                # 印工單 SHA-25
 python -I -X utf8 gate_check.py --report-skeleton <WO.md> [--repo <checkout>] [--evidence-dir <證據資料夾>] [--out <報告.md>]   # 3.0.0 B8：印 TASK REPORT 骨架和收尾指令
 python -I -X utf8 gate_check.py --preflight <報告.md> <WO.md> --evidence-dir <證據資料夾> --dispatch-log <DIRECTOR_LOG.md> --repo <受信任的 checkout>   # 舊審查升到新 Strict 前缺什麼
 python -I -X utf8 gate_check.py --order <WO.md> --repo <專案 checkout> [--strict-base] [--config director_work.json]   # 2.2.2：BASE_REF 新鮮度
+python -I -X utf8 gate_check.py --order <WO.md> [--strict]   # 4.0.0：C0 既有做法調查；--strict 連沒有 DW_RULES 的舊單也擋
 python -I -X utf8 gate_check.py --after-verdict <裁決.md> [<裁決.md> ...] --repo <專案 checkout> [--orders <工單資料夾>] [--warn]   # 2.2.4，2.2.5 起預設 FAIL
 python -I -X utf8 gate_check.py --sequence <WO.md> [<WO.md> ...] --dispatch-log <DIRECTOR_LOG.md> --repo <專案 checkout>   # 2.2.5：閘門順序
 python -I -X utf8 gate_check.py --final <DIRECTOR 資料夾>   # 2.2.5：最終驗收的端到端證據
@@ -379,6 +390,7 @@ python -I -X utf8 gate_check.py --final <DIRECTOR 資料夾>   # 2.2.5：最終�
 - 每個檔案印一行 `OK` / `FAIL`，有問題逐條列出；任何一個失敗就 exit 1。
 - `--resume`（2.2.2）：檔案超過 `resume.max_bytes`（20480）或任一行超過 `resume.max_line_bytes`（4096）時印 `~ shadow: RESUME_SIZE <bytes> ... ~<token> tokens, longest line <行號>: <bytes>`，exit code 不變；加 `--strict` 才判不過。上限從 `--config`、檔案旁邊的 `director_work.json`、預設值依序取。瘦身用 `resume_archive.py`。
 - `--order` 的 BASE_REF 新鮮度（2.2.2，從 DW-DS ds.3 移植）：在 `--repo`（預設是工單所在資料夾）先 `git fetch <remote>`（同一 repo 和 remote 一次執行只 fetch 一次），再拿 BASE_REF 的 commit 比遠端分支：一樣印 `~ BASE_REF <commit> = origin/main (fetched now)`；commit 不存在或落後印 `~ WARN BASE_REF: ...`（落後幾個 commit、該從哪裡開工），加 `--strict-base` 判不過。fetch 失敗、資料夾不是 git checkout、沒有 remote，都印 `not compared with the remote: ...`，不當作通過。BASE_REF 沒寫 commit（7–40 位十六進位）就不檢查、不印。開關：`director_work.json` 的 `"base_ref": {"check": true, "fetch": true, "strict": false}`，讀 `--config`，否則工單資料夾或上一層的 `director_work.json`。
+- `--order` 的 C0 既有做法調查（4.0.0，P-RESEARCH）：`RESEARCH_CLASS = NEEDS_RESEARCH`（沒寫也算）的工單要有「## C0」節或 `PRIOR_ART = <檔>`（相對工單資料夾），至少 3 個候選列；缺了印 `✗ NO_PRIOR_ART`，太少印 `✗ PRIOR_ART_TOO_THIN`。檔頭有 `DW_RULES = 4.0.0`（或更新）才擋，沒有的舊單印 `~ WARN`，加 `--strict` 照擋。欄位空白、判定不在清單、全部落選卻沒寫 `BORROWED_FROM:` 印 WARN；`ROUTINE` 工單在 C0 以外碰到 `vocabulary.json` 的 `research_triggers` 印 `~ WARN RESEARCH_CLASS_SUSPECT`。規則見 `docs/06b`。
 - `--after-verdict`（2.2.4，shadow）：在 `--repo` 解出每份裁決的 `CANDIDATE_HEAD:`，取其他候選都在它之前的那個（分不出就取 commit 時間最新的）當最後一份裁決。從它到 HEAD 的每個 commit，只要改到裁決 `ORDER:` 那張工單 SCOPE 以外、又不是文件的檔，就印 `~ WARN LATE_COMMIT <sha> <標題>: <檔案>`，exit code 不變；加 `--strict` 印 FAIL、exit 1。文件指 `DIRECTOR/` 資料夾底下的檔，和 `.md`、`.rst`、`.txt`。工單依序在 `--orders`、裁決所在資料夾、`../orders` 找；找不到就把每個非文件的檔都算進去，並在標題寫明。候選解不出、HEAD 不含候選，印 `NOT_CHECKED`，不當作通過。只讀（`git rev-parse`、`rev-list`、`diff`、`log`）。
 - `--after-verdict` 2.2.5 起（WO-DW-225 B4）：預設 FAIL（`~ FAIL LATE_COMMIT`，exit 1），工單 SCOPE 裡的程式碼也算；文件多了頂層 `docs/` 資料夾。裁決的 `CANDIDATE_HEAD` 已不在 HEAD 的歷史裡（分支被改寫）印 `~ FAIL REWRITTEN`。`--warn` 回到 WARN、exit 0（導入舊專案用）；`--strict` 照收，等於預設。**這是有意改變的行為**：2.2.4 會過的「裁決後只改 SCOPE 內程式碼」現在不過，要再審、寫指向新 commit 的裁決。
 - `--sequence`（2.2.5，B3，Standard / Strict；Direct 印 SKIP）：
@@ -390,6 +402,7 @@ python -I -X utf8 gate_check.py --final <DIRECTOR 資料夾>   # 2.2.5：最終�
 - 長路徑（2.2.5，B11）：git 報 `Filename too long` 時，`gate_check` 和 `scope_check` 印一行 `path too long for git on Windows: <路徑> (<n> characters, <m> over the 259 Windows allows)`，再附處理方式（換短一點的 origin／worktree 資料夾），不只轉出 git 原本的 fatal。
 - 沒填的範本一定不過（`<...>` 算沒填）。工單的 SCOPE / FORBIDDEN 不能寫 `**` 或「相關檔案」這類話。
 - RESULT 寫 PASS 但有 `NOT_RUN` 的測試、越界或沒查範圍，都不過。
+- 4.0.0 B7（N13，BREAKING）：RESULT 寫 PASS 還要附實際輸出：報告寫到的檔案真的存在（從報告所在資料夾或目前資料夾找：log、證據紀錄、截圖），或貼一段 ``` 指令輸出（裡面有報告自己 RESULT 行的那段不算）。兩樣都沒有：`RESULT PASS with no real output`，不過。分頁內容（L-400-02）：報告寫著還有下一頁（`has_more: true`、`next_cursor` / `next_offset` / `next_page` 有值、`page 1 of 3`、`第 1 頁／共 3 頁`），又沒寫 `PAGES: n/n` 或「最後一頁」，PASS 也不過。
 - 只查格式和用詞，內容對不對要看證據。
 - `  ~ ` 開頭的是提示，不會讓檔案失敗：舊格式工單沒有「類型」欄、沒有 REVISION 或 TRACES_TO、驗收表還有結果欄，報告沒有 ACCEPTANCE 表。照新範本補上就不會再出現。
 - 工單有 `REVISION` 就要是數字；大於 1 時 H 節變更紀錄要有 2 到 n 每一版的列。「類型」只能是 `AUTO / REVIEW / PO`。
@@ -399,7 +412,7 @@ python -I -X utf8 gate_check.py --final <DIRECTOR 資料夾>   # 2.2.5：最終�
 - `--evidence-dir <資料夾>`（配 `--match`）：AUTO 條件填 PASS 時，證據欄要寫 `evidence_record.py` 產生的 `.json` 檔名，檔案在這個資料夾裡；紀錄的指令 exit 0、沒逾時、產物沒有缺；紀錄的 git HEAD 要和報告的 HEAD 相同，所以最後一次 commit 之後再記。檔案要有 `run` 寫的每個欄位而且型別正確（`schema, label, command, cwd, started, finished, exit_code, timed_out, git, artifacts`），缺一個或型別不對就不算證據，例如只有 `{"exit_code": 0}` 的檔案會失敗；沒有 `schema` 的舊紀錄照舊讀。舊紀錄、沒有 git HEAD 的紀錄、紀錄時有未提交的改動、label 不是這條 AC：Strict 失敗，Standard 只印提示；一份紀錄要給兩條 AC 共用，label 寫兩個（`--label "AC-1 AC-2"`）。Strict 另外要 `schema` 是這版讀得懂的（Standard 提示），`git.dirty` 要明寫 false。紀錄列出的產物會重新算雜湊（相對路徑以紀錄的 cwd 為準），不見或變了：Strict 失敗，Standard 提示；沒有 cwd 的舊紀錄不重算，只提示。報告的 HEAD 要是 7 到 40 位十六進位：Strict 失敗，Standard 和 `--report` 只印提示。工單有 CHECKS 時，紀錄的 command 要和這條 AC 核准的指令完全相同：Strict 失敗，Standard 提示。用 `run --order <WO.md>` 記的紀錄有 `order` 欄（工單 ID、REVISION、雜湊；雜湊和 `--hash` 印給 DISPATCH 行的是同一個），要和工單現在的 ID、版次、雜湊相同；工單改版後要沿用舊證據，總監在 `--dispatch-log` 寫整行 `EVIDENCE_EQUIVALENT <WO-ID> rev=<舊> sha=<舊雜湊> to rev=<新>`（和 DISPATCH 行一樣只認整行，引文、縮排、code fence、寫在別的句子裡都不算），否則 Strict 失敗、Standard 提示。沒有 `order` 欄的紀錄：REVISION 1 照收，印 `WARN evidence not bound to the order`（下一個 MAJOR 起必填 `--order`）；REVISION 2 以上 Strict 失敗、Standard 提示。不加這個參數就和以前一樣，只查有沒有寫證據。這裡只讀紀錄、不重跑；只有 `evidence_record.py verify --rerun --order ...` 才算重跑驗證。紀錄是 worker 自己寫的 JSON，只證明指令跑過而且通過，不證明它測對了東西。
 - `--dispatch-log <DIRECTOR_LOG.md>`（配 `--match`）：LOG 裡要有 `DISPATCH <WO-ID> rev=<n> sha=<64 位雜湊>` 一行（`--hash` 會印好給你貼；WO-ID 是工單標題第一個字或檔名，同一工單以最新一行為準），工單現在的雜湊要和它相同。worker 改工單（放寬條件、刪 REVIEW / PO 列、把 REVIEW 改成 AUTO）後重算 `ORDER_SHA256`，報告和工單彼此一致，只有這條會查出來。DISPATCH 必須獨占一行（前面可有 `<日期> |` 欄、後面可有 `| <依據>` 欄）；寫在說明裡、縮排、`>` 引用或 ``` / ~~~ 圍欄裡的都不算。LOG 沒有這張工單的紀錄：各治理模式都失敗。工單標題和檔名的編號要一致，報告 ORDER 行也要指向這張工單。最新一行的 `rev=` 要等於工單的 REVISION，不同就失敗。
 - 報告的 `ORDER: <檔名> REVISION <n>` 要和工單的 REVISION 相同，不同就失敗（報告回答的是另一版工單）；沒寫 REVISION：Strict 失敗，Standard 提示。
-- `--candidate <40 位>`（配 `--match`）：審查的 commit，總監自己用 `git rev-parse <worker 分支>` 取得，不抄報告。報告的 HEAD 要是它（Strict 以外前綴相同即可），每份證據紀錄的 git HEAD 也要是它（Strict 要完全相同）。不是 40 位十六進位就 exit 2。
+- `--candidate <40 位>`（配 `--match`）：審查的 commit，總監自己用 `git rev-parse <worker 分支>` 取得，不抄報告。報告的 HEAD 要是它（Strict 以外字首相同即可），每份證據紀錄的 git HEAD 也要是它（Strict 要完全相同）。不是 40 位十六進位就 exit 2。
 - **Strict 的審查綁在一個 commit 上**：Strict 工單做 `--match` 時，沒給 `--candidate`、沒給 `--dispatch-log`、有 AUTO 列填 PASS 卻沒給 `--evidence-dir`、報告 HEAD 不是完整 40 位，都失敗；舊紀錄和沒有 git HEAD 的紀錄也失敗。v0.12 的 Strict 審查指令要補上這三個參數。
 - `--preflight 報告 工單`（可重複，只讀）：舊版本做的審查要照現在的 Strict 重審前，逐項列出缺什麼，一項一行 `LACKS`：報告 HEAD 不是 40 位（給 `--repo` 時在那個 checkout 解出完整 commit；解不出來就要 worker 重交）、報告 `ORDER:` 行沒寫 REVISION、LOG 沒有這一版的 DISPATCH 行、AUTO 條件沒有 CHECKS（要用核准重跑就要補）、證據紀錄沒有支援的 schema、git.head 不是 40 位或 `git.dirty` 不是 false（要重新收證）。沒給 `--evidence-dir` / `--dispatch-log` 的部分印 `NOT_CHECKED`。有缺就 exit 1。
 - `--report-skeleton <WO.md>`（3.0.0 B8，取自 dshdw 2.2.2-ds.3）：照工單印一份 TASK REPORT 骨架，ORDER、ORDER_SHA256（和 `--hash` 同一個值）、治理模式、HEAD／分支（`--repo`，預設工單所在的 repo；detached 不寫分支）、WORKTREE 行（用 `worktree.py` 算）、E 節每條 AC 一列都先填好，其餘留 `<...>`；後面印收尾要跑的指令：有 CHECKS 的 AUTO 條件印 `evidence_record.py run --order`，再印 `scope_check.py` 和 `gate_check.py --match`（Strict 另加 `--candidate` 和 `--dispatch-log`），路徑有空白會加引號。`--out <檔>` 把骨架寫進檔案、已有的檔案不覆蓋（exit 1）；不加 `--out` 時骨架和指令都印出來，指令段在 `=== COMMANDS (not part of the report) ===` 之後。只能單獨用，不能和其他模式一起。骨架沒填完就交件，`--report` 會因為留著 `<...>` 失敗。
@@ -454,8 +467,9 @@ python -I -X utf8 tools/release.py --merge [--execute]   # 和遠端主線分岔
 ```
 
 - 從 DW-DS ds.3（`claude/ds3-tools`）移植；DSH／ds 專屬的部分拿掉。3.0.0 起版號整組比較（上游版號＋`-<label>.N` 一起比，計畫 6.9-3）：3.0.0 B14 起工具也照 DW 系列的規定（SPEC §1-8）：序號接續同一個標籤的前一版，只收前一版加 1（例如 cdx.11、agy.7、dsh 的 ds.8），從 1 重來、跳號都停，NEXT 印出該用的版號；這個標籤還沒有 tag 時序號不限，重跑（tag 已在 HEAD）不再查。
+- 4.0.0 B8a：變體標記改成 PEP 440 的 `+<label>.N`（例 `4.0.0+cld.2`）。舊的 `-<label>.N` 照樣讀、照樣能發，但多印一行 `~ WARN VERSION_MARK`；排序 `x.y.z-<label>.n` < `x.y.z` < `x.y.z+<label>.n`，同一個標籤的序號跨新舊標記接著算（`v4.0.0-x.2` 之後是 `4.0.0+x.3`）。遠端已經有這個標籤的 `+` tag 時，再用 `-` 就停。版號解析在 `_common.py` 的 `parse_version`／`version_key`，各工具共用。
 - **從 commit 發版，不從工作樹**：VERSION 和 CHANGELOG.md 用 `git show HEAD:VERSION` 讀。有追蹤中的檔案改了沒 commit（含 staged），dry run 也一樣停在 `STEP FAIL: worktree`，印出是哪些檔（VERSION 改了會印工作樹和 HEAD 各是哪一版）和 `NEXT:` 下一步（commit 或還原）。未追蹤的檔不算。
-- 步驟：fetch（只更新 remote-tracking 和 tag）→ worktree → 比對 `<remote>/<branch>`（UP_TO_DATE／AHEAD 可發；BEHIND 停；DIVERGED 停，或 `--merge`）→ version（HEAD 的 VERSION＝CHANGELOG 第一個 `## `；tag 還不在遠端或已指向 HEAD；排序高於遠端所有 tag）→ readme（3.0.0：HEAD 有 `tools/readme_check.py` 才跑 `readme_check.py --rev HEAD`，沒有 exit 0 加 PASS 行就停；沒有這支工具的 repo 印 SKIP）→ selftest（預設 `python -I -X utf8 tools/selftest.py`）→ 公開掃描 `<remote>/<branch>..HEAD`：路徑（`DIRECTOR/`、`CLAUDE.local.md`、`.claude/settings.local.json`、Claude session 紀錄）、新增行和 commit 訊息（3.0.0 B9：直接用 `privacy_scan.py` 的規則和允許清單，只有一份：磁碟代號路徑、使用者資料夾 `/Users/<名稱>` `\Users\<名稱>` `/home/<名稱>`、email、token 格式、其他專案代號和帳號名、私人詞；另加 `secret_mask.py` 像真值的 `key = value`）、作者／提交者 email；noreply 和 `*.invalid` 地址只在 commit 訊息（Co-Authored-By）和作者／提交者欄位放行，寫在檔案裡照樣停；命中的 email 遮成 `al***(17)` 這種樣子印；PATH 上有 gitleaks 也一起跑 → privacy（3.0.0：和 `privacy_scan.py --rev HEAD` 同一套規則，讀 HEAD 的每個檔和路徑，不只改動；任何 HIT 或讀不懂的允許清單都停）→ delivery（3.0.0 B3，C2 硬底線，取自 cdx_release：`<director>/evidence/DELIVERY.json` 存在時跑 `delivery.py check --delivered <驗過的 commit>`，要 exit 0 加 `DELIVERY_CHECK: PASS`；紀錄之後又 commit 是 `HEAD_MOVED`，停；沒有紀錄印 SKIP）→ push（不 force；3.0.0 B3：push 的是 state 步驟後釘住的那個 commit `<sha>:refs/heads/<branch>`，不是 push 當下的 HEAD；檢查途中 HEAD 動了就停；push 前再 ls-remote 一次，不是檢查時看到的遠端（或就是這個 commit，重跑）就停：遠端在驗證後動了）→ annotated tag（打在驗過的 commit；`--execute` 時打 tag 前、建 Release 前各再確認一次遠端分支還是它）→ `gh release create --verify-tag --latest`，notes 取 CHANGELOG 該段 → describe（3.0.0 B5，取自 dshdw 2.4.0-ds.6）：GitHub repo 說明裡的每個版號（`x.y.z` 或 `x.y.z-<標籤>.<n>`，前面有 `v` 就保留）換成這次的版號，`gh repo edit --description` 後再 `gh repo view` 確認；說明裡沒有版號、已經是這個版號印 SKIP；本機沒有 gh 印 SKIP（總監決定：發版不因此停，說明請手動改）；改了卻沒顯示、`gh repo edit` 失敗就停（分支、tag、Release 都已留著）。`--merge --execute` 時驗的是合併出來的 commit；它不是交付紀錄裡的 commit，有 `DELIVERY.json` 就會停（照 C2：只發交付驗過的 commit），要先把合併結果重新驗過、記錄交付再發。
+- 步驟：fetch（只更新 remote-tracking 和 tag）→ worktree → 比對 `<remote>/<branch>`（UP_TO_DATE／AHEAD 可發；BEHIND 停；DIVERGED 停，或 `--merge`）→ version（HEAD 的 VERSION＝CHANGELOG 第一個 `## `；tag 還不在遠端或已指向 HEAD；排序高於遠端所有 tag）→ readme（3.0.0：HEAD 有 `tools/readme_check.py` 才跑 `readme_check.py --rev HEAD`，沒有 exit 0 加 PASS 行就停；沒有這支工具的 repo 印 SKIP）→ selftest（預設 `python -I -X utf8 tools/selftest.py`）→ 公開掃描 `<remote>/<branch>..HEAD`：路徑（`DIRECTOR/`、`CLAUDE.local.md`、`.claude/settings.local.json`、Claude session 紀錄）、新增行和 commit 訊息（3.0.0 B9：直接用 `privacy_scan.py` 的規則和允許清單，只有一份：磁碟代號路徑、使用者資料夾 `/Users/<名稱>` `\Users\<名稱>` `/home/<名稱>`、email、token 格式、其他專案代號和帳號名、私人詞；另加 `secret_mask.py` 像真值的 `key = value`）、作者／提交者 email；noreply 和 `*.invalid` 地址只在 commit 訊息（Co-Authored-By）和作者／提交者欄位放行，寫在檔案裡照樣停；命中的 email 遮成 `al***(17)` 這種樣子印；PATH 上有 gitleaks 也一起跑 → privacy（3.0.0：和 `privacy_scan.py --rev HEAD` 同一套規則，讀 HEAD 的每個檔和路徑，不只改動；任何 HIT 或讀不懂的允許清單都停）→ delivery（3.0.0 B3，C2 硬底線，取自 cdx_release：`<director>/evidence/DELIVERY.json` 存在時跑 `delivery.py check --delivered <驗過的 commit>`，要 exit 0 加 `DELIVERY_CHECK: PASS`；紀錄之後又 commit 是 `HEAD_MOVED`，停；沒有紀錄印 SKIP）→ push（不 force；3.0.0 B3：push 的是 state 步驟後釘住的那個 commit `<sha>:refs/heads/<branch>`，不是 push 當下的 HEAD；檢查途中 HEAD 動了就停；push 前再 ls-remote 一次，不是檢查時看到的遠端（或就是這個 commit，重跑）就停：遠端在驗證後動了）→ annotated tag（打在驗過的 commit；`--execute` 時打 tag 前、建 Release 前各再確認一次遠端分支還是它）→ `gh release create --verify-tag --latest`，notes 取 CHANGELOG 該段 → describe（3.0.0 B5，取自 dshdw 2.4.0-ds.6）：GitHub repo 說明裡的每個版號（`x.y.z`、`x.y.z+<標籤>.<n>` 或舊的 `x.y.z-<標籤>.<n>`，前面有 `v` 就保留）換成這次的版號，`gh repo edit --description` 後再 `gh repo view` 確認；說明裡沒有版號、已經是這個版號印 SKIP；本機沒有 gh 印 SKIP（總監決定：發版不因此停，說明請手動改）；改了卻沒顯示、`gh repo edit` 失敗就停（分支、tag、Release 都已留著）。`--merge --execute` 時驗的是合併出來的 commit；它不是交付紀錄裡的 commit，有 `DELIVERY.json` 就會停（照 C2：只發交付驗過的 commit），要先把合併結果重新驗過、記錄交付再發。
 - 重跑時已完成的步驟印 `SKIP`（分支已是 HEAD、tag 已指向 HEAD、Release 已存在）。
 - 結尾 `RELEASE: DRY_RUN|DONE|FAIL`；失敗時 `STEP FAIL: ...` 和 `NEXT: ...`。exit 0 乾淨或完成、1 某步失敗、2 不能跑。
 - 設定：`--config director_work.json` 的 `"release"`（`remote`、`branch`、`title`、`tag_message`（`{version}` 會代入）、`selftest`、`gh_repo`、`director`（3.0.0 B3：DIRECTOR 資料夾，相對 repo，預設 `DIRECTOR`；`--director` 優先））；沒寫用預設，不認得的鍵直接拒絕（exit 2）。
@@ -470,7 +484,7 @@ python -I -X utf8 tools/privacy_scan.py --words <檔>    # 另加私人詞（真
 ```
 
 - 讀每個檔的每一行和每個路徑名稱（`release.py` 的公開掃描只看這次改動，舊的漏洞看不到）。二進位檔（有 NUL）跳過並計數。
-- 規則：`drive_path`（`<碟>:/`、`<碟>:\`；工作區一律寫 `<WS>`）、`user_folder`（`/Users/<名>`、`\Users\<名>`、`/home/<名>`）、`email`、`token`（`secret_mask.py` 的格式）、`code_name`（擁有者其他專案的代號，在工具裡用跳脫字元存，工具不會掃到自己）、`owner_handle`（擁有者帳號名，公開 repo 網址以外）、`private_word`（`--words` 或 repo 根目錄的 `privacy_banned.local.txt`；這個檔只放本機，用 `bootstrap_repo.py --add privacy_banned.local.txt` 讓 git 忽略）。
+- 規則：`drive_path`（`<碟>:/`、`<碟>:\`；工作區一律寫 `<WS>`）、`user_folder`（`/Users/<名>`、`\Users\<名>`、`/home/<名>`）、`email`、`token`（`secret_mask.py` 的格式）、`code_name`（擁有者其他專案的代號，在工具裡用跳脫字元存，工具不會掃到自己）、`owner_handle`（擁有者帳號名，公開 repo 網址以外）、`lesson_code`（來源專案的教訓代號：兩個英文字母、一槓、兩三位數字；公開文字一律寫中性編號 `L-400-01` 這類，對照表不進 repo，4.0.0 B9b）、`private_word`（`--words` 或 repo 根目錄的 `privacy_banned.local.txt`；這個檔只放本機，用 `bootstrap_repo.py --add privacy_banned.local.txt` 讓 git 忽略）。
 - 每個 HIT 印 `HIT <規則> <路徑>:<行>` 和遮住的片段，原文不整段印出。結尾 `PRIVACY_SCAN: CLEAN|FAIL|INVALID`；exit 0／1／2。
 - 允許清單 `tools/privacy_allow.txt`：一行 `<規則>: <regex> | <理由>`，沒有理由、規則不認得、regex 壞掉都是 INVALID。允許只蓋住它自己對到的那一段，同一行別的私人資料照樣 HIT。清單只放公開 repo 網址、測試網域（example.invalid、example.com）和 DW 系列自己的公開名稱；其他的改檔案，不加例外。
 - 已知限制：真名只能靠本機詞表，CI 上沒有這個檔就查不到；Git Bash 的 `/<碟>/` 路徑形式不算磁碟路徑。
@@ -483,9 +497,11 @@ python -I -X utf8 tools/base_sync_check.py --base <基板 BASE_VERSION 的 check
 
 - 規格 6.1、C7：變體 = 基板原樣＋`adapters/<平台>/`。原本寫在 cld 的 `adapters/claude/`，3.0.0 B6 升到基板，每個變體跑同一支。
 - `--variant` 預設目前資料夾；`--registry` 預設變體裡唯一的 `adapters/*/BASE_SYNC.json`，沒有或不只一個就印 cannot run（exit 2）。
-- 3.0.0 B11：基板標成選用的工具（`install.py` 的 OPTIONAL：`hook_guard.py`、`transcript_audit.py`、`context_probe.py`、`browser_check.py`，只有 Claude 用）變體可以不帶，不用寫進 not_ported：印 `OPTIONAL <路徑>`，不是 MISSING，結尾多 `optional=N`。帶了就要跟基板一樣（或登記成覆寫）。`setup_project_settings.py`、`guard_rules.json` 不是選用（`setup_check.py` 每個平台都讀它的設定版號和模式）。
+- 3.0.0 B11：基板標成選用的工具（`install.py` 的 OPTIONAL：`transcript_audit.py`、`context_probe.py`、`browser_check.py`，只有 Claude 用；`hook_guard.py` 4.0.0 B8g 起必帶）變體可以不帶，不用寫進 not_ported：印 `OPTIONAL <路徑>`，不是 MISSING，結尾多 `optional=N`。帶了就要跟基板一樣（或登記成覆寫）。`setup_project_settings.py`、`guard_rules.json` 不是選用（`setup_check.py` 每個平台都讀它的設定版號和模式）。
 - 每行一個結果：SAME／OVERRIDE／ADDED／NOT_PORTED／OPTIONAL，問題是 MISSING／CHANGED／EXTRA／STALE／OVERRIDE_STALE（基板改了覆寫過的檔，要重新審）／REGISTRY／VERSION／UPSTREAM／README（覆寫沒寫進 README）。
 - 結尾 `BASE_SYNC: PASS|FAIL base=… variant=… same=… overrides=… added=… problems=…`；exit 0／1／2。
+- 4.0.0 B8a：變體的 `VERSION` 要是 `BASE_VERSION+<label>.<n>`；舊的 `BASE_VERSION-<label>.<n>` 照樣過，多一行 `VERSION_MARK`（下一版改用 `+`）。
+- `--sync [VARIANT_SYNC.md] --latest <版號或基板資料夾>`（4.0.0 B8a，L-400-05）：讀變體的版本同步表（範本 `templates/VARIANT_SYNC.md`）的 `BASE_VERSION`、`BASE_COMMIT`、`MAX_BEHIND_MINOR` 和〈覆寫〉表，印 `LAG major_behind=… minor_behind=… patch_behind=…`。落後超過設定值（或一個 MAJOR）`~ WARN SYNC_LAG`；表和 `BASE_VERSION` 檔不同 `SYNC_STALE`；〈覆寫〉表和登記檔不同 `SYNC_OVERRIDES`；`BASE_COMMIT` 沒寫 `SYNC_FIELD`；舊標記 `VERSION_MARK`。表讀不到、版號讀不懂、沒給 `--latest` 是 `VARIANT_SYNC: INVALID`（exit 2）。WARN exit 0，加 `--strict` exit 1。`--max-behind N` 蓋過表上的設定。可以和 `--base` 一起跑，exit 取較差的。說明見 `docs/15_upgrading.md`〈變體跟上基板〉。
 
 ## readme_check.py（3.0.0）
 
@@ -527,7 +543,7 @@ python -I -X utf8 trace_report.py --orders <DIRECTOR>/orders --reports <報告�
 - 只讀，印 Markdown 表：需求 | 工單 | AC | 類型 | 狀態 | 證據 | 裁決。需要存檔就自己導到檔案。
 - 需求取自工單的 `TRACES_TO`；報告靠 `ORDER:` 行裡的工單檔名對應，沒有就用 TASK_ID 開頭的工單編號；裁決靠標題裡的工單編號。同一工單有多份報告時不看檔名，依序比 `ORDER:` 行的 REVISION、`ATTEMPT: n` 行、報告裡第一個日期（可帶 HH:MM），取最新的；全部相同就兩份都不取，表內寫「多份報告分不出先後」。這些工單會在「同一工單有多份報告」一節列出每份報告和選了哪份。HEAD 只列出，沒有 git 排不出先後。裁決只配選中報告的版次（看裁決的 `ORDER:` 行）：同版多份取日期較晚的，分不出先後就都不取；沒標版次的舊裁決只有一份時照列，加註「未標版次」。`CANDIDATE_HEAD:` 不是報告 HEAD 的裁決一律不放進表，剩不下就寫「未配對」。
 - 表後列出：沒有 TRACES_TO 的工單、不符 `trace_id_pattern` 的編號、對不到工單的報告、裁決對不到報告版次（含 `CANDIDATE_HEAD:` 不是報告 HEAD 的）、報告過期或版次不符。沒設 `trace_id_pattern` 就不檢查格式。
-- 過期報告（1.3.3）：選中的報告 `ORDER:` 行的 REVISION 不是工單現在的 REVISION，或 `ORDER_SHA256` 不是工單現在的雜湊，狀態欄不再照抄它的 PASS，改寫「過期：…（報告寫 PASS）」或「版次不符：…」。只是提示，不擋；正式判定仍是 `gate_check --match`。沒寫 `ORDER:` 或 `ORDER_SHA256` 的舊報告不判斷。
+- 過期報告（1.3.3）：選中的報告 `ORDER:` 行的 REVISION 不是工單現在的 REVISION，或 `ORDER_SHA256` 不是工單現在的雜湊，狀態列不再照抄它的 PASS，改寫「過期：…（報告寫 PASS）」或「版次不符：…」。只是提示，不擋；正式判定仍是 `gate_check --match`。沒寫 `ORDER:` 或 `ORDER_SHA256` 的舊報告不判斷。
 - 一列一條 AC（1.3.3），不再把 TRACES_TO 的每個編號和每條 AC 交叉配對。工單的 AC 表可加選用的 `追溯`（或 `traces`）欄，寫這條 AC 驗證哪些編號：每個編號一列，空的（或 `—`）寫「（未指定）」；表後另列「AC 的追溯不在工單 TRACES_TO 裡」和「TRACES_TO 裡沒有 AC 驗證的編號」。沒有這欄、TRACES_TO 有兩個以上編號時，每條 AC 一列，需求欄寫「DD-1、DD-2（工單層）」。`--decisions` 也查 AC 追溯的編號。
 - `--decisions 檔案`（可重複）：讀專案需求或決定檔裡表格列第一欄的 `XX-數字` 編號。TRACES_TO 寫了、卻不在這些檔裡的，列在「TRACES_TO 找不到的編號」；檔裡有、卻沒有任何工單追溯的，列在「沒有工單的需求」。不給這個旗標，輸出和以前相同。專案用初衷卡時，卡和決策登記表一起查（旗標給兩次）：`--decisions <WS>/DIRECTOR/BRIEF.md --decisions <WS>/DIRECTOR/DECISION_REGISTER.md`；舊專案沒有登記表才只給卡。只有 B 開頭的列算待做項目，「沒有工單的需求」裡的 DD、PO、OD 只是決策紀錄，不代表缺工單。配色這類待預覽的事不要編成 B 號，放在卡的「待預覽」段（`docs/12` 第三節）。
 - 初衷卡只用清單列出 DD 編號（`- DD-1 …`，2.1）：只給 `--decisions BRIEF.md` 時，這些編號也算找得到，但不列進「沒有工單的需求」；圍欄裡的清單是例子，不算。表格裡沒有某個開頭的編號時（例如 PO），會提示再加 `--decisions DECISION_REGISTER.md`。
@@ -588,7 +604,7 @@ python -I -X utf8 metrics_report.py --run <run 資料夾> [--compare <基準 run
 - 同一個 `event_id` 只算一次（照檔名順序取第一筆）；內容不同的會註明。缺欄位、不認得的 type、時間沒帶時區的事件不算，列出檔名和第幾筆。
 - 決策依 `decision_id` 去重：提出、已回覆、還在等（提出 − 已回覆 − 撤回）、撤回。重問：同一個 `topic_id` + `scope_id` 有幾個不同的 `ask_id`，減 1 再加總；同一個 `ask_id` 重送不算重問。
 - `--compare`：省下 = 基準 − 本次（正數表示本次比較少），PO 操作另印百分比，基準是 0 時百分比寫 UNKNOWN。沒有開始時間或沒有 `preview_ready` 時預覽時間寫 UNKNOWN，不寫 0。
-- **採樣完整度（2.2，F16）**：`run.json` 可加 `"sampling": {"version": 1, "complete": true, "scenario": "S-1", "counted": ["po_action", "asked"], "kinds": ["click", "type"]}`。
+- **取樣完整度（2.2，F16）**：`run.json` 可加 `"sampling": {"version": 1, "complete": true, "scenario": "S-1", "counted": ["po_action", "asked"], "kinds": ["click", "type"]}`。
   - `complete: true` 表示這一輪每一筆事件都記了；`counted` 寫有記的 type（省略＝全部）；`kinds` 寫認得的 po_action kind（省略＝任何短名稱）。
   - 每個數字後面標完整度：確認／部分／未知。沒有標記的舊 run 照讀，標「未知」；沒有事件時印 UNKNOWN，不印 0。
   - `--compare` 只在兩邊都「確認」、`scenario` 相同時才相減，否則寫 `UNKNOWN：採樣不完整（…）` 或 `UNKNOWN：劇本不同`。舊 run 要再比較：補上 sampling 標記。
@@ -634,7 +650,7 @@ python -I -X utf8 evidence_record.py verify <紀錄.json> --rerun-recorded   # �
 - 沒有 git（2.1.0，例如從 ZIP 解開的規則包）：`run` 照樣跑指令、寫紀錄，`git` 欄是 `{"head": null, "dirty": null}`，stderr 印一行 `git metadata not available (git not found ...)`。這種紀錄在 `gate_check --match --evidence-dir` 算「沒有 git HEAD 的紀錄」（Strict 失敗、Standard 提示）。`verify` 不加 `--rerun` 照常可用；`--rerun` 要 git，沒有就 `NOT_RUN git not found ...`、exit 2，絕不算通過。
 - 螢幕只印一行結論，指令本身的 exit code 原樣傳回。
 - 讀到不是 UTF-8 的檔（2.2，v2.1.0 已知問題）：gate_check、scope_check、trace_report、metrics_report、evidence_record 都只印一行 `<工具>: NOT_RUN a file is not UTF-8 text (<檔名>) …`、exit 2，不再印 traceback。把檔案另存成 UTF-8 再跑。
-- 指令和輸出結尾會照原樣存檔，不要把密鑰放進指令。
+- 指令和輸出結尾會照原樣存檔，不要把金鑰放進指令。
 - `verify` 先查紀錄有沒有 `run` 寫的每個欄位（缺欄位或型別不對：`NOT_RUN not an evidence record`，exit 2；沒有 `schema` 的舊紀錄照讀，印提示），再比對產物雜湊。結論行把三件事分開印：`integrity=same|changed`（產物和紀錄時相同）、`test=not-rerun|passed|failed(...)`（只有 `--rerun` 跑核准的檢查而且 exit 0 才是 `passed`；不重跑就是 `not-rerun`，不算重跑過）、`artifacts=N missing=M`（紀錄時就缺的、現在不見的都算 missing）。有任何一項不對就是 `MISMATCH`，exit 1；產物缺了絕不會 OK。會變動的產物（含時間戳）重跑後一定不同，這種就只比 exit code 和人工看的部分。
 - `--rerun` 跑的是總監核准的檢查，不是紀錄裡寫的指令，四個參數都要給，少一個就 `NOT_RUN`、exit 2，什麼都不跑：
   1. 工單的雜湊和 REVISION 要等於 LOG 裡這張工單最新的 DISPATCH 行，不同就 exit 2。
@@ -770,7 +786,7 @@ C5 探測，全部在容器裡以 `dw` 身分跑：
 ## usage_mix.py（1.3.0）
 
 ```text
-python -I -X utf8 usage_mix.py --since 2026-11-01 [--until ...] [--session <id 前綴>] [--project-dir <資料夾名>] [--all] [--by-session] [--json] [--check]
+python -I -X utf8 usage_mix.py --since 2026-11-01 [--until ...] [--session <id 字首>] [--project-dir <資料夾名>] [--all] [--by-session] [--json] [--check]
 ```
 
 - 讀 `~/.claude/projects` 的對話紀錄（含 subagent），每次呼叫算額度等價量：輸入 × 1 + 快取寫入 × 1.25 + 快取讀取 × 0.1 + 輸出 × 5（每 token），平分給它選的工具呼叫。同一個 `message.id` 拆成幾行的先合併（L-035），分叉或續接的 session 重複的只算一次。
@@ -810,6 +826,7 @@ python -I -X utf8 dispatch_check.py --log DIRECTOR_LOG.md [--table <表.json>] [
 - 預設表（`docs/05`「派工難度表」）：`mechanical` off/low（3.0.0 B18：`off` 是不思考，給只照清單做的機械工作，平台有才用，例如 DeepSeek；Claude Code 沒有 off，用 low）；`routine` medium/high；`dev`、`ui` high；`root_cause`、`fix_after_fail`、`realism`、`core_engine` xhigh；`repeated_failure` xhigh/max。`--table` 用 JSON 換掉整張表。3.0.0 B11：沒給 `--table` 時，規則 checkout 裡唯一的 `adapters/*/EFFORT_TABLE*.json`（例如 dshdw 的 `adapters/deepseek/EFFORT_TABLE_DSH.json`）就是預設表，印一行 `~ TABLE <檔>`；不只一個是輸入錯誤（exit 2，請給 `--table`）；沒有（基板、裝好的 `DIRECTOR/tools/`）用上面的表。
 - 沒寫、類別或等級不認得、等級不在表裡：印 `~ WARN EFFORT <WO-ID> line <n>: …`；最後一行 `DISPATCH_CHECK: OK|WARN records=n warnings=n`。只提醒，exit 0；`--strict` 有 WARN 就 exit 1；檔案讀不到或表格式錯 exit 2。
 - 重複派工（`--dup "<標題和範圍>" [--resume "<glob>"]... [--repo <repo>]... [--since "14 days ago"] [--threshold 0.5]`）：新任務的字和各線 RESUME_STATE 的 `NEXT_STEP:`、各 repo 最近的 commit 標題比 token Jaccard（共同字 ÷ 全部字；中日文用相鄰兩字）。達門檻的印 `~ WARN DUP <分數> <來源>: <內容>`，最後一行 `DUP_CHECK: OK|WARN compared=n matches=n threshold=x`。可能誤報，看過再決定。
+- 語言行（4.0.0，P-LANG）：專案有 `language`（`--config`，否則從 log 旁、上一層或它們的 `DIRECTOR/` 找 `director_work.json`）時，DISPATCH 行的 `|` 欄沒寫 `lang=<language.user>`、或寫了別的語言，以及 `<log 資料夾>/orders/<WO-ID>.md` 沒有 `LANG = <tag>` 行，都印 `~ WARN LANG_MISSING …`，算進 warnings。`--order <工單>…` 單獨查工單，最後一行 `ORDER_LANG: OK|WARN orders=n warnings=n`。沒有 `language` 設定就不查，輸出和以前一樣。
 
 ## delete_guard.py（2.5.0）
 
@@ -1072,7 +1089,7 @@ python -I -X utf8 selftest.py
 
 改過任何工具、`vocabulary.json`、`docs/02`、範本或每輪必讀的文件就跑一次。也會檢查：文件和範本裡的固定用詞和 `vocabulary.json` 一致；README 標「每輪必讀」的文件合計不超過上限（`MUST_READ_LIMIT`，3.0.0 起為 8,192 bytes：四份必讀從 2.1.0 的 9,550 減到 8,173）；README＋BOOTSTRAP＋這四份合計不超過 24 KB（`memory_size_check.py --chain`，`test_chain_size_300`）。要提高上限，commit 訊息寫明原因。GitHub Actions 在每次 push 和 PR 跑同一支（`.github/workflows/selftest.yml`），另外在 PATH 上沒有 git 時再跑一次。
 
-- 變體版號（3.0.0 B16）：查基板版號和 CHANGELOG 的測試都經過 `upstream_300(root)`：有 `BASE_VERSION` 和 `CHANGELOG-upstream.md` 就讀這兩份（變體），否則讀 `VERSION`、`CHANGELOG.md`（基板）；待決頁用詞掃描也略過 `CHANGELOG-upstream.md`。所以變體不用為了自己的 `X.Y.Z-標籤.N` 版號覆寫整份 selftest（`test_upstream_300`）。
+- 變體版號（3.0.0 B16）：查基板版號和 CHANGELOG 的測試都經過 `upstream_300(root)`：有 `BASE_VERSION` 和 `CHANGELOG-upstream.md` 就讀這兩份（變體），否則讀 `VERSION`、`CHANGELOG.md`（基板）；待決頁用詞掃描也略過 `CHANGELOG-upstream.md`。所以變體不用為了自己的 `X.Y.Z+標籤.N` 版號覆寫整份 selftest（`test_upstream_300`）。
 - 沒有 git（2.1.0）：要建 git 測試資料的測試組整組略過，每組印一行 `SKIP <測試組>: needs git, none on PATH`；其餘照跑，有失敗照樣 exit 1。有 git 時這些測試組照常跑，建資料失敗仍是失敗。`test_no_git` 自己把 git 從 PATH 拿掉，確認 `evidence_record run` 仍寫紀錄、`--rerun` 是 NOT_RUN、doctor 說沒有 git。
 - 最後一行（2.2.4）：`selftest: 通過/總數 passed; skipped=N`。每一行 `SKIP`（沒有 git、沒有 bash、不能建 symlink、沒有 8.3 短檔名、GIT_DIR 太長）都算進 skipped，不算進 passed；exit 規則不變（有 FAIL 才 exit 1），所以有 SKIP 要看這一行。
 - 指令文字（2.5.0）：比對指令文字的測試用 `either_quoting(argv)`，POSIX 單引號（`shlex.join`）和 Windows 雙引號（`list2cmdline`）兩種都收，Windows 本機和 Linux CI 測的是同一件事（`test_quoting_either_250`，接續 2.3.0 `test_ran_line_posix_230`）。
@@ -1086,7 +1103,7 @@ python -I -X utf8 selftest.py
 
 ## 建議另外寫的（依專案）
 
-- **guard_check**：逐項檢查續航機制（計時器、排程、監看、壓縮設定、記憶大小）並印重建指令，對每個 worktree 跑 `round_check.py`，見 `docs/06b`。各專案機制不同，所以沒有通用版。
+- **guard_check**：逐項檢查續航機制（計時器、排程、監看、壓縮設定、記憶大小）並印重建指令，對每個 worktree 跑 `round_check.py`（接續前一張工單的跑 `round_check.py --across 舊 新…`，舊的在前），見 `docs/06b`。各專案機制不同，所以沒有通用版。
 - **排程看板工具**：有總管時，看板的讀寫（go / wait / ack / quiet / hold）用一支小工具統一，名稱檢查和 ACK 逾時警示寫在工具裡，見 `docs/02`。
 
 ## ruler_check.py（2.6.0，N1、N5）
@@ -1113,3 +1130,158 @@ python -I -X utf8 run_plan_check.py --plan PLAN.json --log r1=run1.log r2=run2.l
 - `pre_tr.py` 設定的 `inputs`：`[{"path": "Library/x.json", "sha256": "...", "source": "從哪裡拿"}]`，路徑相對 `--repo`；缺了 `MISSING_INPUT`，雜湊不同 `INPUT_CHANGED`。
 - `pack_check.py`：重複內容 `~ DUPLICATE`，最後一行結尾 `unique=n`；manifest 的 `"required_segments": {"swing_t0_t8": [100, 101, 102]}` 沒有獨特圖就 FAIL。
 - `waiver.py snooze --file W.json --lane A B C --until "weekly reset" --to 2026-11-27T00:00`：收尾時一次寫好全部線。
+
+## lang_check.py（4.0.0，P-LANG）
+
+```text
+python -I -X utf8 lang_check.py <檔案…> [--config director_work.json] [--lang zh-Hant-TW] [--po]
+python -I -X utf8 lang_check.py --hook stop|prompt --config <director_work.json>      # hook，輸入是 stdin 的 JSON
+python -I -X utf8 lang_vocab_gen.py --opencc <放三個 OpenCC 字表的資料夾> [--check]   # 重產字表
+```
+
+- **設定只有一處**：`director_work.json` 的 `language`（`user` 語言代號、`label` 給人看的名稱、`check` 為 `po_error`／`warn`／`off`、`min_ratio`、`min_units`）。規則檔的「語言」行、`INDEX.md` 的「回報語言」照抄 `label`；`doctor.py` 比對三處，不一致印 `~ WARN LANG_MISMATCH`（`--lang-config` 可指定設定檔）。4.0.0 B7（N10）：規則檔用 `@路徑` 匯入的檔（`CLAUDE.md` 的 `@AGENTS.md`）裡的「語言」行也算，跟 `memory_size_check.py` 用同一套匯入規則。
+- **判讀**：只數文字，不呼叫模型。程式碼區塊、行內 code、網址、路徑、含 `_ . = :` 或數字的字、全大寫代號、引用行（`>`）、`<!-- lang: off -->` 到 `<!-- lang: on -->` 之間都不算。空格分詞的語言一個字算 1，中日韓兩個字算 1。全文比例低於 `min_ratio`，或從某一行開始換了語言而且一直到結尾（至少 `min_units` 且占全文四分之一），印 `~ WARN LANG_DRIFT ratio=… from line N`。目標是繁體中文時，簡體專用字超過 5% 印 `LANG_SCRIPT`；目標是台灣用語時，大陸用語印 `LANG_TERMS`（只提醒，永遠不是 ERROR）。太短（不到 `min_units`）印 `SKIP`。
+- **exit**：只有 `--po` 加 `check: po_error` 時，`LANG_DRIFT`／`LANG_SCRIPT` 是 `✗ ERROR`、exit 1；其他情況 exit 0；參數錯、設定檔或檔案讀不到 exit 2。
+- **其他工具怎麼用它**（都只提醒，不擋）：`resume_inject.py` 注入時一定印一行 `LANG: <language.user>（<label>）`，超過 max-bytes 也保留；`gate_check.py` 檢查 report／verdict／resume 時加印 `~ WARN LANG_*`；`handoff.py export` 查 `INDEX.md`、`RESUME_STATE.md`、`DIRECTOR_STATE.md`（`director_work.json` 讀不到或 `language` 欄位有錯時印 `~ WARN LANG_CONFIG`，不會默默跳過，B9b）；`release.py` 多一個 `STEP lang`（讀 HEAD 的 `docs/` 和 `templates/`，從不停下）；`dispatch_check.py` 印 `LANG_MISSING`；`setup_check.py` 檢查 `language` 欄位格式。
+- **hook**（`setup_project_settings.py --config <director_work.json> --lang-hook --apply`，或設定檔寫 `"lang_hook": true`）：寫進專案的 `.claude/settings.json`，Stop 和 UserPromptSubmit 各一筆，沒有 matcher。`--lang-hook-user` 只印出使用者層設定的片段，不寫檔，要自己合併到 `~/.claude/settings.json`。
+  - Stop：回覆文字先讀 `last_assistant_message`，沒有才讀 transcript 的最後一則助手文字。`check: po_error` 時，換了語言的回覆擋一次（`{"decision": "block", "reason": …}`，請它改用 `label` 重寫）；第二次只提醒（`systemMessage`）。「第二次」的判斷：輸入有 `stop_hook_active: true` 就算；沒有這欄，就看小紀錄檔（預設 `<暫存資料夾>/dw_lang_check/<session_id>.json`，記 session_id 和回覆文字的 SHA-256）裡有沒有同一段。
+  - UserPromptSubmit：讀 transcript 的上一則助手回覆，換了語言就印一行提醒加進上下文，從不擋。
+  - hook 不論輸入是什麼都 exit 0。
+- **hook 格式查證**（對照官方 hooks 文件 https://code.claude.com/docs/en/hooks）：
+  - 已核對：共同欄位 `session_id`、`transcript_path`、`cwd`、`permission_mode`、`hook_event_name`；Stop 輸入 `last_assistant_message`；Stop 回傳 `{"decision": "block", "reason": …}`（或 exit 2 加 stderr）；Stop 被擋後續跑有上限；UserPromptSubmit 輸入 `prompt`，exit 0 時 stdout 純文字加進上下文；Stop、UserPromptSubmit 不支援 matcher；`timeout` 單位是秒；`systemMessage` 是通用輸出欄位。
+  - NOT_VERIFIED：`stop_hook_active` 欄位（所以另外用小紀錄檔）；Stop 在 exit 0 時純 stdout 的去向；Stop 上 `systemMessage` 怎麼顯示；transcript JSONL 每一行的結構（工具兩種寫法都讀：`{type, message: {role, content}}` 和 `{role, content}`）；實機行為（本版只用假的輸入測過）。
+- **字表**：`vocabulary.json` 的 `lang_simplified_only`（簡體專用字）和 `lang_terms_cn`（大陸用語 → 台灣用語）由 `lang_vocab_gen.py` 從 OpenCC（Apache-2.0）的 `STCharacters.txt`、`TSCharacters.txt`、`TWPhrases.txt` 產生，只當資料讀、不執行；出處、授權、三個檔的 SHA-256 記在 `_lang_source`。字表放在 repo 外，用 curl 從 OpenCC 的 `data/dictionary/` 抓。`--check` 不寫檔，只比對。台灣也常用的詞放在 `lang_vocab_gen.py` 的 `TERMS_SHARED`，不提醒。
+- **已知誤報**：整段引用外文（例如貼英文錯誤訊息當正文）會算成換語言；用 `>` 引用或 `<!-- lang: off -->` 包起來就不算。`LANG_TERMS` 可能提醒到台灣也有人用的詞，只是提醒。
+- **已知漏報**：純表格、幾乎全是代號或路徑的報告，可數的字太少，判成 `SKIP`；中途只換幾句又換回來的，不到門檻不報。
+- **選用 lingua**：`--backend lingua` 給空格分詞的語言（英、法…）逐行分辨；沒裝就印一行 `~ NOTE`，退回標準計數。
+
+## lang_check.py --plain（4.0.0，P-PLAIN）
+
+```text
+python -I -X utf8 lang_check.py --plain <檔案…> [--config director_work.json] [--glossary PO_GLOSSARY.md]
+python -I -X utf8 lang_check.py --plain <改後檔> --keep-facts <改前檔>        # 改寫有沒有弄丟數字、代號
+python -I -X utf8 lang_check.py --vale-styles <資料夾> [--glossary PO_GLOSSARY.md]   # 產生 Vale 規則
+```
+
+- **只提醒**：永遠 exit 0；參數錯（`--plain` 配 `--po` 或 `--hook`、指定的 `--glossary`／`--keep-facts` 檔不存在、讀不到的檔）exit 2。最後一行 `PLAIN_CHECK: OK|WARN|SKIP warns=n`；沒有可讀的字是 `SKIP`。
+- **四類提醒**，各附行號和例子：
+  - `~ WARN PLAIN_CODE`：像 `WO-019` 這種代號（大寫字母開頭、`-`、數字），第一次出現沒附白話。`UTF-8`、`SHA-256`、`ISO-8601` 這類標準名稱不算；行內 code、路徑和檔名裡的不算。
+  - `~ WARN PLAIN_TERM`：`PO_GLOSSARY.md` 表上的名詞第一次出現沒附白話。英數名詞比對整個字（`gate` 不會比到 `gate_check`），全小寫的名詞不分大小寫；中文名詞直接比對。表上像 `R-xx` 的代號格式不比（交給 PLAIN_CODE）。「已熟」標題下的表不提醒。
+  - `~ WARN PLAIN_ENGLISH`：目標語言是中日韓時，一句至少 `english_min_units` 個單位，英文詞占 `english_ratio` 以上。
+  - `~ WARN PLAIN_LONG`：目標語言是中日韓時，一句超過 `long_sentence` 個字（中日韓一字一個、英文一詞一個）。句子以 。！？；!? 和表格的 | 切開，英文以句點加空白切開；一行沒標點就算一句。
+- **怎樣算「附了白話」**（寧可漏報，不要誤報；同一句裡任一條成立就算）：
+  1. 緊接著括號，括號裡至少兩個中日韓字：「WO-019（登入頁改版）」。
+  2. 在括號裡，括號前是至少兩個中日韓字的名稱：「登入頁改版（WO-019）」。
+  3. 緊接著冒號和至少兩個中日韓字：「gate：一道關卡」。
+  4. 同一句有「就是／指的是／意思是／也就是／是指／代表」。
+  5. （只限名詞）同一句裡出現名詞表白話欄裡連續四個以上的中日韓字。
+  只看第一次出現；後面再出現不管。
+- **名詞表**：預設從（第一個）檔案所在資料夾往上找 `PO_GLOSSARY.md` 或 `DIRECTOR/PO_GLOSSARY.md`，找到含 `.git` 的資料夾（repo 根目錄）為止；stdin 從目前資料夾找。找不到就印一行 `~ NOTE PLAIN_TERM skipped…`，PLAIN_TERM 這類跳過，其他照查。表的格式見 `templates/PO_GLOSSARY.md`：第一欄名詞（多個寫法用 ／、/、、 隔開），第二欄白話。
+- **門檻**：`director_work.json` 的 `language.plain`，預設 `{"long_sentence": 60, "english_ratio": 0.4, "english_min_units": 10}`（`docs/13`）；不認得的鍵或錯的型別，`setup_check.py` 和 `--config` 都會指出來。沒給 `--config` 就用預設。
+- **--keep-facts**：比對改前、改後兩份的「事實」：日期（2026-12-04）、時間（14:30）、版本（v4.0.0、3.0.0-x.2）、代號（WO-019）、檔名（REPORT.md 等常見副檔名）、數字（千分位逗號拿掉後比，3,400 等於 3400）。改前有、改後沒有的印 `~ WARN PLAIN_FACT_LOST`（行號是改前檔的）。清單編號（「1.」）不算。數字改寫成國字也會報，只是提醒。
+- **其他工具怎麼用它**（都只提醒，不擋）：`gate_check.py` 檢查 report／verdict／resume／match 時，對 PO 會讀的部分加印 `WARN PLAIN_*`：檔案第一行是 `<!-- dw: po-message -->` 就整份，否則是標題含「給 PO」或「PO 版」的那幾節（到下一個同級或更高的標題為止）；和 `LANG_*` 一樣，要找得到有 `language` 的 `director_work.json` 才跑。`release.py` 試跑（dry run）時多一個 `STEP plain`：查 CHANGELOG 這一版裡標題含「PO 版」或「給 PO」的那一節；沒有這一節就 `SKIP`。
+- **Vale（選用，不必安裝）**：環境變數 `DW_VALE` 指定程式路徑（`DW_VALE=off` 關掉），否則找 PATH 上的 `vale`。找到就在暫存資料夾寫 `.vale.ini`（`StylesPath = styles`、`MinAlertLevel = suggestion`、`[*.md]` 的 `BasedOnStyles = DWPlain`）和 `styles/DWPlain/`，跑 `vale --config <ini> --output=JSON --no-exit <暫存檔>`，代號和名詞以內建檢查為準：`DWPlain.Codes`、`DWPlain.Glossary` 的提醒不併進來，因為 Vale 的代號規則只認「中文名稱（代號）」一種解釋寫法、名詞規則不看有沒有解釋，併進來會把上面五種寫法已解釋的字再報一次（4.0.0 B8e）。其他 Vale 規則的提醒併進同一份輸出，標成 PLAIN_VALE，結尾標 `(Vale <規則>)`；同一個字重複的只留一筆。偵測到 Vale 時第一行印「偵測到 Vale：代號和名詞以內建檢查為準，其他 Vale 提醒併在下面」。Vale 跑不起來（exit 不是 0／1、輸出不是 JSON）印一行 `~ NOTE` 後只用內建檢查。沒有 Vale 印「未偵測到 Vale，改用內建檢查」。
+  - `tools/styles/DWPlain/Codes.yml`：`conditional` 規則，`first` 抓代號，`second` 抓「中文名稱（代號）」，同一個代號在檔案裡有一次附名稱就算。
+  - `Glossary.yml` 由 `--vale-styles` 從名詞表產生：`substitution` 規則，`swap` 是「名詞: 白話」；只放英數名詞（中文名詞在 Vale 預設的字邊界下比不到），名詞裡的正規表示式符號加反斜線。名詞表改了就重產。
+  - 提醒：把 `--vale-styles` 產的規則檔拿去編輯器直接用時，名詞每次出現都會被標，代號只認「名稱（代號）」這種寫法；要照上面五種寫法判斷，請跑 `lang_check --plain`。
+  - 對照官方文件（https://docs.vale.sh ，2026-12-04 查）已核對：`conditional` 的 `first`／`second`／`exceptions`／`ignorecase`，`second` 對全檔有效；`substitution` 的 `swap`（被比對的寫法: 建議的寫法）和 `ignorecase`，`message` 可放一或兩個 `%s`（第一個是建議、第二個是原文）；共同鍵 `extends`、`message`、`level`（suggestion／warning／error，只有 error 讓 exit 不是 0）、`scope`（預設 `text`）；規則名是「樣式資料夾.檔名」；`.vale.ini` 的 `StylesPath`（相對於 ini 檔）、`MinAlertLevel`、`[*.md]` 段的 `BasedOnStyles`；CLI 的 `--config`、`--output=JSON`、`--no-exit`、`--minAlertLevel`；exit 0 沒有 error、1 有 error（`--no-exit` 變 0）、2 執行失敗；JSON 是「檔案路徑 → 提醒陣列」，每筆有 `Check`、`Line`、`Match`、`Message`、`Severity`、`Span` 等欄位。
+  - 實跑：2026-12-05 總監用真的 Vale 3.28.1（官方 Windows 版）跑過。已確認：`\p{Han}` 可用（「登入頁改版（WO-020）」不報）；`conditional` 的 `message` 放一個 `%s` 可用；`exceptions` 有效；程式碼裡的代號不報（`scope: text`）。selftest 仍只用假的 vale（印固定 JSON 的小腳本），不需要裝 Vale。
+  - NOT_VERIFIED：中文字之間的字邊界行為（所以中文名詞不放進 `Glossary.yml`）；JSON 裡 `Span` 的意思（本工具不用它）；vocab 資料夾的格式（本工具不用 vocab）。
+- **已知誤報**：專有名詞本身就是代號樣子（例如產品型號）會報；括號裡是英文說明（「WO-019（login page）」）不算附白話。**已知漏報**：硬斷行的長句每行分開算；括號裡的說明不一定看得懂；名詞的別種寫法（複數、大小寫混用）比不到。
+
+## 4.0.0 的工具和選項（治理與節奏）
+
+```text
+python -I -X utf8 tools/reset_time.py --official <平台欄位的值> [--message "<額度訊息>"] [--estimate <推算值>] [--json]
+python -I -X utf8 tools/repeat_groups.py [--count 3] <selftest 組名> [<組名> ...]
+python -I -X utf8 tools/repeat_groups.py [--count 3] -- python -m pytest tests/test_x.py -p no:cacheprovider
+python -I -X utf8 tools/doctor.py --version-lag [--repo <專案>] [--upstream <owner>/<repo> | --config director_work.json] [--latest <版號>] [--local-version <版號>]
+python -I -X utf8 tools/release.py --execute --reason "<為什麼今天要再發一版>"
+```
+
+- `reset_time.py`（`docs/06b`「額度重置後的喚醒」）：`--official` 收 Unix 秒、毫秒或 ISO 8601（沒寫時區當本機時間）；`--message` 取訊息裡第一個時間；`--estimate` 用了也標「(推算)」。已經過去的時間不用（那是上一次的）。永遠 exit 0。程式內用法：`from reset_time import wake_plan`，`wake_plan(official=..., message=..., estimate=...)` 回傳 `reset_at`、`source`、`estimated`、`wake_at`、`poll_seconds`（UNKNOWN 時 1800）、`line`。
+- `repeat_groups.py`（`docs/07`「新測試要在 CI 條件下連過 3 次」）：兩次的結果相同是指 exit code 和失敗的檢查名稱都一樣（細節裡的暫存路徑、時間不比）。exit 0 只有 PASS；FLAKY、FAIL 是 1；參數不對（`--count` 小於 2、組名和命令都給或都沒給）是 2。每次預設逾時 1800 秒，`--timeout` 可改。
+- `doctor.py --version-lag`（`docs/15_upgrading.md`）：本機版號讀 `VERSION`，沒有就讀 `INSTALL_MANIFEST.json` 的 `version`；最新版用 `gh api repos/<owner>/<repo>/releases/latest` 只讀。上游從 `--upstream`、`director_work.json` 的 `"version_lag": {"repo"}`、再來 `"release": {"gh_repo"}`。只比 `<MAJOR>.<MINOR>`，`+cld.N`（舊的 `-cld.N`）這類後綴和基板同版；同一個標籤的序號落後只寫在 `serial_behind=`。同一個 MAJOR 落後 2～3 個 MINOR 印 `~ WARN VERSION_LAG`，4 個以上 `✗ FAIL VERSION_LAG`；落後 1 個 MAJOR 是 WARN（新 MAJOR 已到 .4 以後是 FAIL），2 個以上 FAIL。沒有 gh、沒網路、版號讀不懂印 `VERSION_LAG: UNKNOWN`，exit 0。只有 FAIL exit 1。
+- `release.py` 的發版節奏（`docs/02`「發版節奏」）：version 步驟後多一步 `cadence`，數當天（本機日期）打的版本 tag。少於上限（`director_work.json` 頂層 `"release_cadence": {"per_day_warn": 2}`）印 OK；到上限印 `~ WARN RELEASE_CADENCE`，dry run 印 `STEP cadence: PLAN` 繼續，`--execute` 沒有 `--reason` 就停在這一步（遠端不動），有就印理由繼續。重跑（tag 已指向 HEAD）印 SKIP。
+- `gate_check.py --final` 的決策登記 WARN（`templates/DECISION_REGISTER.md`）：`DECISION_QUOTE`（有 PO 列但沒有含「PO 原話」欄的表，或 ACTIVE 的列原話空白）、`SCOPE_EXTENDED`（標了卻沒寫 OD 編號）、`DECISION_ID_DUP`（同一個編號兩列）、`OD_STALE`（open 的 OD、open 或延續的 TODO 開立超過 3 天）。`SUPERSEDED`、`SUPERSEDED_BY <ID>` 的列和只填了編號與狀態的範本列不查（重複編號照查）。都只是 WARN，不擋。
+
+## 4.0.0 執行期防護（N1、N2、N3、N4、N12、N16、N17、N18）
+
+設定都在 `director_work.json` 的 `runtime` 段，預設值在 `_runtime.py`（`python -I -X utf8 _runtime.py --config director_work.json` 印出生效的設定）；路徑相對設定檔所在資料夾。規則和三個合法停止見 `docs/06b`〈執行期防護（4.0.0）〉。
+
+hook 的共同格式（不分平台）：stdin 讀一個 JSON；擋下 = exit 2、原因寫 stderr，或加 `--hook-format json` 時 exit 0 並印 `{"decision": "block", "reason": "..."}`；提醒 = exit 0、文字寫 stdout。要接到哪個平台事件由變體決定；**預設裝在專案層，使用者明講要才裝到使用者層**。
+
+| 工具 | 做什麼 | 寫什麼 |
+|---|---|---|
+| `_runtime.py`（4.0.0） | 共用：`runtime` 段和預設值、hook 輸入輸出、程序存活和啟動時間（有 psutil 就用，沒有用系統呼叫）、喚醒時間（重置 + 2–3 分鐘，沒有重置時間就拒絕；重置時間由 `stop_gate.py wake` 交給 `reset_time.py` 讀，見〈4.0.0 的工具和選項〉） | 不寫 |
+| `pause_ctl.py stop / restart / hook`（4.0.0，N1） | `stop --root <PID> [--pause]`：停整棵程序樹（psutil；沒有就 Windows `taskkill /T /F`、其他系統用程序群組），停完重列確認，印 `STOPPED` / `REMAINING` / `NOT_OURS`，最後一行 `STOP: DONE|REMAINING`；`restart [-- 指令]`：有在跑的工作（未 DONE 的派工、鎖檔、使用者剛打字）就 `RESTART: DEFERRED`（exit 1），否則開新程序群組並把 PID 記進 PID 檔；`hook pre-tool`：暫停時只放行讀檔和 `pause_ctl.py status|procs|stop`，給沒有 hook_guard 的變體（cld 用 `hook_guard.py --pause-flag`，放行清單較寬，見〈`--pause-flag`（1.1.0）〉） | `stop` 寫 log 一行（時間、根、停了幾個、剩幾個、拒絕幾個）；`restart` 加一行 PID |
+| `dispatch_check.py --overdue`（4.0.0，N2） | DISPATCH 行的 `ACK_BY=<ISO>` 過了還沒有 `ACK <WO>` / `DONE <WO>`：印 `OVERDUE <WO> ack_by=...`，最後一行 `ACK_CHECK: OK|OVERDUE n records_with_ack_by=n`，有過期 exit 1 | 不寫 |
+| `usage_line.py`（4.0.0，N3） | `check`：`USAGE: n%` 和 `USAGE_LINE: OK|WRAP_UP|STOP`（停止線 exit 1）；`record`：stdin JSON 存成用量檔（例如狀態列指令）；`--hook pre-tool`：到 `warn_pct`（80）提醒收尾，到 `stop_pct`（85）擋 `heavy_patterns` 的指令；讀不到印 `~ WARN USAGE_UNKNOWN`，不擋。欄位名由 `usage.fields` 對應 | `record` 寫用量檔 |
+| `dwlock.py`（4.0.0，N4、N18） | `run --class FUNC|PERF --purpose 用途 -- 指令`、`acquire` / `release` / `status` / `precheck`。鎖檔記 PID、程式名、啟動時間、用途；主人死了才回收（`RECLAIMED`），活著只警告 `~ WARN LOCK_OLD`。PERF 獨佔；FUNC 只在 PERF 跑時等，最多 `func_max_parallel` 個（預設 `max(1, 核心數 // 2)`）。`legacy_mkdir` 列的舊 mkdir 鎖資料夾算 PERF 在用；PERF 也會建第一個，舊腳本看得到。`precheck`：磁碟或記憶體太少印 `~ WARN LOW_RESOURCES`，不擋。4.0.0 B8g：Windows 上 `run` 的指令直接寫 `bash` 時，會叫到 System32 的 WSL 啟動器（指令在 Linux 跑，找不到 Windows 的 Python），這時印 `~ WARN WSL_BASH`，請改寫 Git Bash 的完整路徑；只提醒，不擋。B9b：同時搶鎖時，「看有沒有人拿」和「建鎖檔」包在一個短暫的 `_acquire.guard` 裡（最多等 5 秒，超過 30 秒當殘留），建好後再看一次，有衝突就撤回、回報 BUSY（`--wait` 會重試）；剛建、主人還沒寫進去的鎖檔（5 秒內）不回收。`acquire` 要帶 `--pid`，而且是活到 `release` 的程序；不帶時主人記成上一層程序（常常是一下就結束的 shell，下一次查看就被回收），會印 `~ WARN LOCK_NO_PID`。不想管 pid 就用 `run` | 鎖資料夾裡的 slot 檔 |
+| `loop_guard.py hook`（4.0.0，N12） | 呼叫前檢查：記每個 session 最近 64 次呼叫的指紋（工具、輸入、相關檔案的大小和修改時間）；上一次寫入之後同一指紋第 3 次 `LOOP_WARN`，第 5 次 `LOOP_BLOCK repeat`；30 分鐘內同一個輪詢（`poll_patterns`）再來一次 `LOOP_BLOCK poll`，提示改用事件。門檻來源（程式註解同）：3 / 5 / 最近 64 次取自 ruflo 的 circuit breaker，「中間有變化就不算重複」取自 runaway-guard（兩者都是 MIT，只取概念）；30 分鐘是 4.0.0 規格；都可在 `runtime.loop_guard` 改。環境變數 `DW_LOOP_GUARD` 有設時不動作（hook_guard 啟動的程序會設） | `loop_guard-<session>.json` 狀態檔 |
+| `stop_gate.py`（4.0.0，N16、N17、N2） | `--hook stop`：讀待辦（`todo_json` 平台任務清單，或 `todo_file` 的 `TODO` 段勾選框），只有 `BLOCKED_ON_PO`、用量到停止線、全部做完三種可以停，在等背景工作不算；有能做的項目就擋一次並寫出下一項，`stop_hook_active` 或同一則訊息再來只提醒；還有未完成工作就要有 5h 和 week 的未來 `WAKE_AT`。`wake --window W --reset <官方值> [--margin 2|3] [--write]` 或 `wake --from-usage`：印並寫 `RESET_AT` / `WAKE_AT`；讀不到印 `RESET_AT: UNKNOWN` 和 30 分鐘後的 `WAKE_AT ... poll=30m`（重置時間交給 `reset_time.py` 讀：0 或過去的時間算讀不到，ISO 沒寫時區當本機時間） | `--hook` 寫狀態檔；`wake --write` 只換掉該視窗的兩行 |
+| `stop_gate.py` N13（4.0.0 B7，BREAKING） | `--hook stop`：最後一則回覆說做完了（done、finished、completed、`RESULT: PASS`、完成、做完…；前面緊接 not／未／沒 的不算，`runtime.stop_gate.done_claim` 可換）卻沒有實際輸出（``` 輸出段，或寫到的檔案真的存在），擋一次；同一則訊息再來或 `stop_hook_active` 只提醒。`done_needs_output: false` 關掉 | 寫狀態檔（和上一列同一個） |
+
+建置資料夾的 `run_groups.py <repo> --parallel N <組...>`：FUNC 測試組同時跑（最多 N 個，也不超過預設的 `func_max_parallel`），輸出和依組名順序一個一個跑完全相同（`dwlock.merge_group_output`）。每組在自己的程序裡先拿一個 FUNC 位子（`dwlock.try_acquire`），PERF 在跑就等；`--lock-config <設定檔>` 指定鎖資料夾，`--lock-wait <秒>` 是最久等多久（預設 7200）。整套 selftest 是 FUNC：`python -I -X utf8 dwlock.py run --class FUNC --purpose selftest -- python -I -X utf8 selftest.py`。測試：`test_runtime_guards_400`（每條規則都有突變測試；整樹停止的測試只停自己開的睡眠程序）。
+
+## 4.0.0 執行期防護補完（B8c）
+
+把 `docs/14`〈已知限制〉裡執行期工具的幾項做完。用法和理由見 `docs/06b`〈執行期防護（4.0.0）〉的 B8c 各條；測試 `test_runtime_known_400`（每條規則都有突變測試）。
+
+| 工具 | 做什麼 | 寫什麼 |
+|---|---|---|
+| `usage_line.py wrap-up` | 用量到收尾線（`WRAP_UP`／`STOP`／`OVER_EXEMPT`，或 `--force`）時：`--po-note`（可多個）加一行 `- <時間> <內容> source=<--po-source 或 NONE>` 到狀態檔的 `## PO 臨時指示`（沒有出處印 `~ WARN PO_UNSOURCED`）；再在 `--repo`（預設設定檔資料夾）做暫存提交：`git add -u`（預設只收已追蹤的檔；新檔要設 `wrap_up.add: all`，改用 `-A`，或先自己 `git add`）、`git commit -m <wrap_up.message>`，不推送、不跳過 hook。合併／rebase／cherry-pick／revert 進行中或 detached HEAD 印 `WRAP_UP_COMMIT: REFUSED`、`WRAP_UP: PARTIAL`（exit 1）；不是 git 工作樹 `NOT_AVAILABLE`；沒變更 `NOTHING`。`--dry-run` 只印 `WOULD_WRITE` / `WOULD_COMMIT`，什麼都不改 | 狀態檔一段；本地一個提交 |
+| `usage_line.py account` | `usage.accounts`（帳號名 → 用量檔）加 `account_file` 或 `account_env`：印 `ACCOUNT: <名> usage_file=<檔>`；沒設或查不到帳號印 `ACCOUNT: NOT_AVAILABLE ...`（exit 0）。設了 `accounts` 時，`check`、hook、`stop_gate.py` 的停止線都只讀現在帳號的檔，查不到就是 `USAGE_UNKNOWN`，不退回 `usage.file` | 不寫 |
+| `usage_line.py` 豁免上限 | `usage.exempt_pct`：過了停止線印 `USAGE_EXEMPT: wrap-up work may run up to X%; n point(s) left`；到 `stop_pct + exempt_pct` 是 `USAGE_LINE: OVER_EXEMPT`（exit 1），hook 只放行讀檔工具、寫 `wrap_up.state_file`、符合 `usage.final_allow` 的指令，其他擋 `USAGE_EXEMPT_SPENT`。值不是正數或加起來超過 100：`check` 印 `USAGE_LINE: INVALID`（exit 2），hook 只印 `~ WARN USAGE_EXEMPT_INVALID`、不設上限 | 不寫 |
+| `dispatch_check.py --order／--report／--log` 的 PO 出處 | 一行引用 PO 指示（PO 說／PO 12-05：／依 PO／PO said／per the PO …），同一行或下一行 `出處:`／`來源:`／`source:` 沒有出處（PO 原話檔、存在的檔案、DD-／PO-／OD-／CH-／ACT- 編號）：`~ WARN PO_UNSOURCED <檔> line n`，最後 `PO_SOURCE: OK|WARN files=n warnings=n`；`--log` 查 `orders/<WO>.md`，算進 warnings。`--strict` 時 exit 1。``` 段裡不查；問 PO（由／請／待 PO、ask the PO）不算 | 不寫 |
+| `stop_gate.py check` 的 PO 出處 | 最後一則訊息轉述 PO 卻沒出處：`STOP_GATE: REMIND`；`--strict` 或 `stop_gate.po_source_strict: true` 時 `BLOCK` | 同 `check` |
+| `dwlock.py registry` 和 `locks.registry` | 共用登記檔 `{"entries": [...]}`：拿鎖加一筆（專案名 `locks.project`，預設設定檔資料夾名；slot、class、pid、啟動時間、主機、用途），還鎖刪一筆，每次更新順便清掉本機已死的主人（別台主機的留著）。更新時用 `<登記檔>.guard` 排隊（最多等 5 秒，超過 30 秒的 guard 當作殘留）。讀寫失敗只印 `~ WARN LOCK_REGISTRY`，鎖本身不受影響。PERF `acquire` 看到別的專案活著的 PERF 印 `~ WARN LOCK_OTHER_PROJECT`（不等）。`registry` 印 `REGISTERED <專案> <slot> class= pid= alive|dead|other-host ...` 和 `LOCK_REGISTRY: entries=n projects=m`；沒設 `NOT_SET`（exit 0），檔壞了 `INVALID`（exit 2）。`status` 多印一行登記數 | 登記檔 |
+| `stop_gate.py timer-add／timer-done／timers` | 計時登記檔（`stop_gate.timer_registry`，預設 `.dw_state/wake_timers.json`）：`timer-add --id --at <ISO> [--what] [--by]` 印 `TIMER_ADDED`，時間讀不懂 exit 2；`timer-done --id` 印 `TIMER_DONE`，找不到 `TIMER: NOT_FOUND`（exit 1）；`timers` 全列和 `TIMERS: open=n done=m`。`wake --write` 自動登記 `wake-<視窗>`（`TIMER_RECORDED`）。`leftovers` 列沒做完的 `TIMER`（時間已過 `TIMER_PAST`；`wake` 自己登記又已過的不列）。沒設印 `~ NOT_AVAILABLE timers`，檔壞了 `~ WARN TIMERS_UNKNOWN`，都不算數 | 計時登記檔 |
+| `stop_gate.py leftovers` 的鎖 | 改用 `dwlock.snapshot`（dwlock 自己的讀法，只讀、不回收）：`LOCK <slot> pid= alive|dead class= purpose= since=`，舊 mkdir 鎖資料夾印 `LOCK legacy:<名>` | 不寫 |
+| `_runtime.py --check` | 只有平台知道的設定有沒有填：`RUNTIME_SETTING: SET|NOT_SET <名>: <說明>`（`restart.typing_file`、`usage.file`、`usage.accounts`、`usage.exempt_pct`、`locks.registry`、`stop_gate.timer_registry`），最後 `RUNTIME_SETTINGS: set=n not_set=m`，exit 0。`settings_report()` 給 doctor 用 | 不寫 |
+
+並行上限（`func_max_parallel`）只數經過 dwlock 拿位子的工作，平台自己開的子代理和背景指令不算：這是設計限制，見 `docs/06b`。
+
+## 4.0.0 品質檢查（B4：R-01、R-02、R-03、R-05、R-12、N9）
+
+- `gate_check.py --final`：工單寫 `DW_RULES = 4.0.0` 以後的專案，發版要有一份審查現在候選、判 PASS 的 `DOMAIN_REVIEW*.md`（`templates/DOMAIN_REVIEW.md`），沒有就 `✗ NO_DOMAIN_REVIEW`（`--warn` 不放寬）；更舊的專案只印 WARN；DECISION_REGISTER 一列「DOMAIN_REVIEW 不適用」可豁免。審查者模型和作者相同 `DOMAIN_REVIEW_SELF`；MANAGED_BY 是作者 `DOMAIN_REVIEW_NOT_INDEPENDENT`；快照的 sha256 對不上 `DOMAIN_REVIEW_SNAPSHOT_CHANGED`；審的不是這個候選 `DOMAIN_REVIEW_STALE`；`CHEAP_CHECKS` 空白 `~ WARN DOMAIN_REVIEW_NO_CHEAP_CHECKS`，寫了沒過 `DOMAIN_REVIEW_BEFORE_CHEAP_CHECKS`。資料夾裡有 `FROZEN_LIST.md` 時，沒驗證過的項目印 `~ WARN FROZEN_UNVERIFIED`。
+- `gate_check.py --order`：4.0.0 工單每條 AC 的測試層級、測試類型、預期來源（`vocabulary.json` 的 `ac_levels`、`ac_test_types`、`oracle_sources`）、參考樣本，預期的數字帶單位，`CONTINUES_ROUNDS_OF` 有填。缺了印 `~ WARN AC_FIELDS`／`AC_LEVEL`／`AC_TEST_TYPE`／`AC_ORACLE`／`AC_NO_REFERENCE`／`AC_UNITLESS`／`ROUNDS_CARRY_MISSING`，全是 SELF 印 `ORACLE_SELF_ONLY`（`PROPERTY` 要寫出處，`PROPERTY（規格第 3 條）` 或這一列有參考樣本，才算 INDEPENDENT，沒寫算 SELF；要出處的來源列在 `oracle_needs_source`）；`--strict` 每一項都判 `✗`，只有 `AC_UNITLESS` 仍印 WARN：數字該不該帶單位是工具從文字猜的（「回應 200」可能是狀態碼），猜錯不該擋發版；缺欄、來源不獨立是看得準的格式問題，才判 `✗`。舊工單不查。
+- `round_check.py --across 舊 新…`：同一個缺陷 ID 的輪數跨檔加總（檔案照時間先後給，舊的在前；有 `CONTINUES_ROUNDS_OF` 的接著數）；累計第 4 輪沒有研究 FAIL（exit 1）；後面的檔沒寫接續、缺陷又出現印 `~ WARN ROUNDS_RESET_SUSPECT`。FIX_ROUNDS 行的 `candidates=a,b,c` 算輪數（換候選也算一輪），比 round= 多時印 `~ WARN CANDIDATES_EXCEED_ROUNDS`。
+- `round_check.py --hook stop [--config director_work.json] [--across 舊 新…] [--hook-format exit2|json]`：同一套 `--across` 判斷接在平台的「停止」事件。專案根是 `--config` 所在資料夾（沒給就是目前資料夾），`--across` 的路徑從那裡算（沒給就查專案根）。有 FAIL（第 4 輪沒有根因研究）就擋：`ROUND_GUARD: BLOCK`，擋法和 `stop_gate.py` 一樣（exit 2，或 json 格式的擋下物件）；輸入裡 `stop_hook_active` 為 true（已經擋過一次）只提醒。沒問題 `ROUND_GUARD: PASS`。stdin 不是 JSON 物件、設定讀不到、找不到 RESUME_STATE 或檔案缺：`ROUND_GUARD: INVALID <原因>; not blocked`，exit 0，不算通過。
+- `frozen_check.py FROZEN_LIST.md [--root DIR]`：凍結清單每列的 ID、對象、日期、依據、`CORRECTNESS`（`VERIFIED` 要有存在的證據檔，DOMAIN_REVIEW 證據要 VERDICT = PASS；`INHERITED_UNVERIFIED` 印 WARN）。最後一行 `FROZEN: PASS|FAIL rows= verified= unverified=`。只讀。
+- `trap_export.py KNOWN_TRAPS.md [--out FILE [--force] | --scan PATH…]`：已知陷阱的 `pygrep:` 檢查匯出成 pre-commit 的本機 pygrep 規則（格式照 pre-commit 官方文件和原始碼核對，2026-12-04）；`run:` 檢查列成註解。`--scan` 不靠 pre-commit 直接查檔（位元組、逐行；`--multiline`、`--negate`、`files:` 照 pygrep 的意思）。沒有檢查指令 `TRAP_NO_CHECK`；正規表示式編不過 `TRAP_REGEX`。不安裝 pre-commit。
+- `measure_guard.py [--repo DIR] [--repeat N] [--metric REGEX --unit U [--diff D]] -- 指令…`：每次執行前後算追蹤中檔案的雜湊和 HEAD，有變 `MEASURE: INVALID changed= runs=`（exit 1）；未追蹤的輸出不算。預設 5 次，報 wall time 和指標的最小、中位、最大；跑失敗或沒印指標 `MEASURE: FAIL`。`--diff` 用這組的標準差估每版要跑幾次（雙尾 5 %、檢定力 80 %：2 ×（1.96 + 0.84）² × 標準差² ÷ 差距²，至少 2），不夠印 `~ WARN UNDERPOWERED`。包在外面跑，不改 selftest：量的工具不能替自己作證。
+
+## 4.0.0 B7 安全和可信度（N6、N7、N10、N11、DW6）
+
+| 工具 | 做什麼 | 寫什麼 |
+|---|---|---|
+| `_common.py` 原子寫入（N6） | `write_bytes_atomic` / `write_text_atomic` / `write_json_atomic`：同資料夾暫存檔（`.dw-*.tmp`）、fsync、`os.replace`；寫到一半當掉不留壞檔，舊檔不變。改用它的工具：completion、context_probe、gate_check、hash_check、hook_guard、lang_vocab_gen、loop_guard、pack_check、pause_ctl、poll_hint、ran_line、resume_archive、status_gen、stop_gate、usage_report | 只寫各工具原本就寫的檔 |
+| `_common.py --now`、`resume_inject.py`（N6） | 時間由工具給：`NOW: <ISO 時間含時區> (clock)` 一行，讀這台電腦的時鐘。`resume_inject.py` 注入時第二行一定是它，超過上限也不截。**AI 不自己寫時間，照工具給的抄** | 不寫 |
+| `stop_gate.py leftovers`（N6 收尾檢查） | 列出這段工作沒收乾淨的：`TEMP`（暫存檔、寫一半的原子寫入）、`LOCK`（還被拿著或主人已死的鎖）、`PROC`（PID 檔裡還活著的程序）、`DUP_HEADING`、`FAIL_NO_OWNER`、`RESUME_BIG`；最後一行 `LEFTOVERS: CLEAN`（exit 0）或 `FOUND n`（exit 1）。只讀，不刪、不停任何東西。設定 `runtime.leftovers` | 不寫 |
+| `delete_guard.py --trash / --restore / --trash-list`（N7） | 先照原本的檢查，全部 CLEAN 才搬：有裝 send2trash 就丟系統資源回收筒，沒有（或 `--project-trash`）就搬到 `<根>/.dw_trash/<UTC 時間>-<n>/`，`INDEX.jsonl` 記時間、原路徑、存放處。`--restore <路徑>` 放回最新一份，原位置有東西就拒絕（`RESTORE: REFUSED`）。清空 `.dw_trash` 是人決定，工具從不做 | `.dw_trash/` |
+| `hook_guard.py --hook pre-tool`（N7、DW6） | 不分平台的呼叫前 hook：比對 `runtime.danger` 規則表（D01 強制推送、D02 `reset --hard`、D03 `git clean`（`-n` 除外）、D04 遞迴刪除、D05 格式化磁碟、D06 改使用者層級設定），命中印 `DANGER_BLOCKED [Dxx] ...` 擋下；`bash -c` 這類包裝會拆開看；相似但安全的（`git push`、`git clean -n`、`git format-patch`）放行。`extra_rules` 加規則、`off` 依 id 關掉；寫錯的正規式略過並印 `DANGER_RULES_INVALID`。`runtime.roles` 標成總監的 session 寫檔或跑改 repo 的 git 指令：`DIRECTOR_WRITE_BLOCKED [DW6]`（`director_may_write` 列的路徑除外） | 不寫 |
+| `worktree.py merged`（N7，L-400-20） | 列出已經合進主線、卻還沒移除的 linked worktree：`MERGED_NOT_REMOVED <路徑> branch=<b>`，由派工的人收。還沒有自己 commit 的不算已合併（`NOT_MERGED_NO_COMMITS`，不計數）；有未提交檔的列出檔名（`DIRTY_MERGED`），不給移除提示。只讀 | 不寫 |
+| `worktree.py unlisted <repo> --register DECISION_REGISTER.md`（G-19） | 沒合進主幹的本地分支和 linked worktree，在決策登記全文找不到名字的，各印一行 `~ WARN UNMERGED_NOT_IN_TODO`。主幹：`--trunk`，否則 `director_work.json` 的 `trunk`，否則主 checkout 所在的分支；都沒有印 `~ WARN UNMERGED_UNKNOWN`。不是 git checkout 印 `UNLISTED: SKIP`。一律 exit 0（只提醒），`gate_check --final` 也印同樣的行。只讀 | 不寫 |
+| `templates/pre-commit-gitleaks.yaml`（N7） | gitleaks 的 pre-commit 設定片段（只有文字，DW 不安裝）；專案有用 pre-commit 就貼進 `.pre-commit-config.yaml` | — |
+| `.gitattributes`（N7） | `* text=auto` 固定換行，不靠各人的 git 設定；原本以 CRLF 存的檔標 `-text`，一個位元組都不變 | — |
+| `templates/AGENTS.md`（N10） | 各平台共用的 DW 規則段落；`templates/CLAUDE_PROJECT_SECTION.md` 只留 Claude Code 專屬的，用 `@AGENTS.md` 匯入。`memory_size_check.py --chain` 和 `lang_check.py` 都跟著匯入讀 | — |
+
+測試：`test_safety_400`（每項都有突變測試；刪檔只在測試自己建的暫存資料夾裡，危險指令只當字串比對）。
+
+## format_check.py（4.0.0 B7，N5：檢查工具自己先被檢查）
+
+```text
+python -I -X utf8 tools/format_check.py config director_work.json [--engine auto|stdlib|external]
+python -I -X utf8 tools/format_check.py report REPORT.md [--engine ...]
+python -I -X utf8 tools/format_check.py dispatch DIRECTOR_LOG.md [--engine ...]
+python -I -X utf8 tools/format_check.py samples [--dir tools/samples] [--only <id> ...]
+```
+
+- 三種格式定義放 `tools/schemas/`（JSON Schema 寫法）：`director_work.schema.json`（設定檔各段的型別和範圍，含 `runtime`）、`task_report.schema.json`（TASK REPORT 必填欄位；`RESULT` 只能是 `vocabulary.json` 的 `report_results`，selftest 會比對兩邊一樣；EVIDENCE 不能只寫 NONE；`PAGES` 要寫成 `n/n`）、`dispatch_record.schema.json`（DISPATCH 行：`rev` 至少 1、`sha` 64 位十六進位、`effort` 只能 off～max）。
+- `report` 用 `gate_check.py` 讀報告的同一套規則讀成一個物件（每行 `KEY: value`，HEAD 取標頭那行）；`dispatch` 每一行 DISPATCH 各查一次，看起來像 DISPATCH 卻讀不出工單編號的行也算錯。只查格式；報告的規則（範圍、證據、N13 實際輸出）還是 `gate_check.py --report` 查。
+- 輸出：每個問題一行 `  - <位置> <欄位路徑>: <原因>`，最後一行 `FORMAT: OK|FAIL <種類> <檔案> engine=<stdlib|check-jsonschema>`；有問題 exit 1，檔案讀不到或參數不對 exit 2。
+- `--engine`：預設 `auto`，PATH 上有 `check-jsonschema` 就用它（把物件寫成暫存 JSON 交給它，用完刪掉），沒有就用內建的小驗證器（只看 type、enum、const、required、properties、items、minimum、maximum、minLength、pattern）。`external` 沒有 check-jsonschema 就 exit 2。不安裝任何東西。
+- `samples`：跑 `tools/samples/MANIFEST.json` 的每個案例，每案一個好樣本、一個壞樣本；好樣本要 exit `good_exit`（預設 0），壞樣本要 exit `bad_exit`（預設 1），有寫 `good_says` / `bad_says` 時輸出裡要有那段字。每次都把樣本和 `files`、`good_files` / `bad_files` 複製到新的暫存資料夾，在那裡用同一個 Python（`-I -X utf8`）跑；參數裡的 `{sample}` 換成複製後的樣本、`{dir}` 換成暫存資料夾、`{text}` 換成樣本內容；`"stdin": true` 把樣本從 stdin 餵進去。repo 不能用真名存的檔（例如會被殘留掃描當成半截下載的 `.partial`）寫成 `["存的名字", "暫存資料夾裡的名字"]`。每案一行 `SAMPLE OK|FAIL <id> good|bad exit=<n>`，最後 `SAMPLES: PASS n/n`（exit 0）或 `SAMPLES: FAIL k of n`（exit 1）。
+- 新增一個檢查（任何讀檔或讀 hook 輸入的 4.0.0 檢查）就在 MANIFEST 加一個案例和一對樣本；要 git repo 或要連續呼叫好幾次的檢查（資源回收筒還原、worktree 合併清單、迴圈偵測、發版節奏）留在 selftest。
+- 為什麼是新檔：既有工具沒有一個依格式定義檢查，也沒有一個跑固定樣本；`gate_check.py` 已經超過 3,000 行，不再往裡塞。測試：`test_safety_400`（每個樣本案例好壞各一次，加上突變測試）。

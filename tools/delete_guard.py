@@ -1,7 +1,19 @@
 """Before deleting: is any candidate still referenced? (2.5.0; lesson: a cleanup deleted inputs two other work lines
-still needed.) Only reads; never deletes, moves or writes anything.
+still needed.) Never deletes. Without --trash it only reads.
 
   delete_guard.py [PATH ...] [--list FILE] [--repo DIR ...] [--refs GLOB ...] [--no-basename]
+  delete_guard.py ... --trash [--root DIR] [--project-trash]      4.0.0 B7 (N7): check, then move to the trash
+  delete_guard.py --restore PATH [--root DIR]                      put the newest trashed copy of PATH back
+  delete_guard.py --trash-list [--root DIR]                        list the project trash
+
+4.0.0 B7 (N7): --trash moves the candidates out of the way only when every one is CLEAN (one referenced candidate:
+nothing moves). The move is tools/_common.py trash(): the system recycle bin through send2trash when it is installed
+(not with --project-trash), else DIR/.dw_trash/<UTC time>-<n>/<name> with a line {at, how, original, stored} in
+DIR/.dw_trash/INDEX.jsonl (DIR: --root, default the current folder). Each move prints `TRASHED <path> -> <where>`,
+then `TRASH: moved n`. --restore puts the newest copy back and refuses when something is at the path now
+(`RESTORE: REFUSED`, exit 1); `RESTORE: NOT_FOUND` exit 1 when the trash has no copy. A candidate that is not there
+moves nothing either (`TRASH: NOT_RUN`, exit 1). Copies in the system recycle bin
+are restored from the system's own recycle bin. Emptying .dw_trash is a person's decision, never a tool's.
 
 Candidates come from the arguments and from --list (one path per line; blank lines and `#` lines skipped). Each
 candidate is looked for as its full text (with / and \\ both tried) and, unless --no-basename, as its file name:
@@ -21,6 +33,7 @@ Safe deletion order (docs/06b): list first -> this guard -> quarantine or back u
 """
 import argparse
 import glob
+import importlib.util
 import os
 import pathlib
 import shutil
@@ -87,6 +100,35 @@ def ref_hits(files, terms, candidate):
     return hits
 
 
+def dw_common():
+    """tools/_common.py loaded by path: trash and restore (4.0.0 N7)."""
+    spec = importlib.util.spec_from_file_location("dw_common", pathlib.Path(__file__).with_name("_common.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def trash_only(a):
+    """--restore / --trash-list: no reference check; the exit code."""
+    common = dw_common()
+    if a.trash_list:
+        entries = common.trash_entries(a.root)
+        for e in entries:
+            print(f"  {e.get('at')} {e.get('original')} -> {e.get('stored')}")
+        print(f"TRASH: {len(entries)} entries in {pathlib.Path(a.root).resolve() / common.TRASH_DIR}")
+        return 0
+    try:
+        entry = common.restore(a.root, original=a.restore)
+    except FileExistsError as error:
+        print(f"RESTORE: REFUSED {error}")
+        return 1
+    except FileNotFoundError as error:
+        print(f"RESTORE: NOT_FOUND {error}")
+        return 1
+    print(f"RESTORE: DONE {entry['stored']} -> {entry['original']}")
+    return 0
+
+
 def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -97,7 +139,14 @@ def main(argv=None):
     ap.add_argument("--repo", action="append", default=[], metavar="DIR", help="git repository to search (repeatable)")
     ap.add_argument("--refs", action="append", default=[], metavar="GLOB", help="other files to search (repeatable)")
     ap.add_argument("--no-basename", action="store_true", help="match the full path only, not the file name")
+    ap.add_argument("--trash", action="store_true", help="4.0.0: when every candidate is CLEAN, move them to the trash")
+    ap.add_argument("--restore", metavar="PATH", help="4.0.0: put the newest trashed copy of PATH back")
+    ap.add_argument("--trash-list", action="store_true", help="4.0.0: list the project trash")
+    ap.add_argument("--root", default=".", help="folder that holds .dw_trash (default: the current folder)")
+    ap.add_argument("--project-trash", action="store_true", help="always .dw_trash, never the system recycle bin")
     a = ap.parse_args(argv)
+    if a.restore or a.trash_list:
+        return trash_only(a)
     try:
         cands = candidates_from(a.paths, a.list)
     except (OSError, UnicodeDecodeError) as error:
@@ -139,6 +188,23 @@ def main(argv=None):
         else:
             print(f"CLEAN {cand}")
     print(f"DELETE_GUARD: {'REFERENCED' if referenced else 'CLEAN'} candidates={len(cands)} referenced={referenced}")
+    gone = [c for c in cands if not os.path.lexists(c)] if a.trash else []
+    if a.trash and referenced:
+        print("TRASH: NOT_RUN a candidate is still referenced; nothing moved")
+    elif gone:  # all or nothing: a batch never stops half way on a name that is not there
+        print(f"TRASH: NOT_RUN {gone[0]} is not there; nothing moved")
+        return 1
+    elif a.trash:
+        common, moved = dw_common(), 0
+        for cand in cands:
+            try:
+                entry = common.trash(cand, a.root, use_system=False if a.project_trash else None)
+            except (OSError, ValueError) as error:
+                print(f"TRASH: FAILED {cand}: {type(error).__name__}: {error} (moved {moved})")
+                return 2
+            moved += 1
+            print(f"TRASHED {cand} -> {entry['stored'] if entry['how'] == 'dw_trash' else 'system recycle bin'}")
+        print(f"TRASH: moved {moved}")
     return 1 if referenced else 0
 
 

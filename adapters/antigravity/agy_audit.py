@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Antigravity hash-chained action audit & loop/injection scanner (3.0.0-agy.7).
+"""Antigravity hash-chained action audit & loop/injection scanner (4.0.0+agy.8).
 
 Reuses frozen base `tools/_common.py` (`exit_code_from`, `gate_status`, `find_repo`),
 `tools/audit_log.py`, `tools/loop_guard.py`, `tools/inject_scan.py`, and
@@ -28,7 +28,32 @@ def _load_common():
 
 _COMMON = _load_common()
 
-REBUILD_VERSION = "3.0.0-agy.7"
+FALLBACK_VERSION = "4.0.0+agy.8"
+
+
+def read_rebuild_version(here=HERE):
+    """The agy variant version: repo `VERSION` (source checkout), else the installed adapter manifest, else fallback.
+
+    4.0.0+agy.8 review fix P2-3: never a hard-coded old number in the audit summary."""
+    here = pathlib.Path(here)
+    vf = here.parent.parent / "VERSION"
+    try:
+        txt = vf.read_text(encoding="utf-8-sig", errors="replace").strip() if vf.is_file() else ""
+    except OSError:
+        txt = ""
+    if "agy" in txt:
+        return txt.splitlines()[0].strip()
+    mf = here / "AGYDW_ADAPTER_MANIFEST.json"
+    try:
+        ver = json.loads(mf.read_text(encoding="utf-8-sig")).get("version") if mf.is_file() else None
+    except (OSError, ValueError, AttributeError):
+        ver = None
+    if isinstance(ver, str) and "agy" in ver:
+        return ver.strip()
+    return FALLBACK_VERSION
+
+
+REBUILD_VERSION = read_rebuild_version()
 READ_TOOLS = {"read_file", "view_file", "list_dir"}
 SHELL_TOOL_NAMES = {"run_command", "bash", "powershell", "monitor"}
 SUBAGENT_TOOLS = {"invoke_subagent", "swarm", "Agent", "Task"}

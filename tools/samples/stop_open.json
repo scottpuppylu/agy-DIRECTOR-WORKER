@@ -1,0 +1,12 @@
+{
+ "runtime": {
+  "usage": {
+   "file": "usage_ok.json"
+  },
+  "stop_gate": {
+   "todo_file": "RS_open.md",
+   "wake_file": "RS_open.md",
+   "state_dir": "state"
+  }
+ }
+}

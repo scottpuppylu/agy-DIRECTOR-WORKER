@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify that an Antigravity DIRECTOR folder, `.agent/rules/`, and `.agents/` setup are valid (3.0.0-agy.7)."""
+"""Verify that an Antigravity DIRECTOR folder, `.agent/rules/`, and `.agents/` setup are valid (4.0.0+agy.8)."""
 import argparse
 import hashlib
 import json
@@ -319,6 +319,10 @@ def check_director(dpath, repo_path=None, beginner=None):
             shadows.append("workspace missing .agent/rules/director-work.md (run agy_setup.py --apply)")
         elif rules_md.stat().st_size > 24000:
             problems.append(f".agent/rules/director-work.md exceeds 24,000 bytes ({rules_md.stat().st_size})")
+        else:
+            rules_sync = _COMMON.load_sibling(HERE, "agy_rules_sync", prefix="_agy_chk_")
+            if not rules_sync.has_always_on_frontmatter(rules_md.read_text(encoding="utf-8-sig", errors="replace")):
+                problems.append(".agent/rules/director-work.md missing closed YAML frontmatter (`trigger: always_on`)")
 
         if state_file.is_file():
             st_txt = state_file.read_text(encoding="utf-8-sig", errors="replace")

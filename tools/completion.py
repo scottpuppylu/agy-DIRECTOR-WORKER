@@ -38,6 +38,16 @@ import pathlib
 import re
 import sys
 
+
+def dw_common():
+    """tools/_common.py loaded by path (the tools run under python -I): atomic writes (4.0.0 N6)."""
+    import importlib.util  # noqa: PLC0415
+    import pathlib as _pathlib  # noqa: PLC0415
+    spec = importlib.util.spec_from_file_location("dw_common", _pathlib.Path(__file__).with_name("_common.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
 LEVELS = (0, 25, 50, 75, 100)
 CAP = 75
 HEADERS = {"id": ("id", "編號", "#"), "item": ("item", "項目", "內容", "name"), "score": ("score", "分數", "完成度"),
@@ -306,7 +316,7 @@ def main(argv=None):
     if a.save:
         snapshot = {"schema": SCHEMA, "date": datetime.date.today().isoformat(), "table": pathlib.Path(a.table).name,
                     "items": {r["id"]: r["score"] for r in rows}, "total": total}
-        pathlib.Path(a.save).write_text(json.dumps(snapshot, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        dw_common().write_text_atomic(a.save, json.dumps(snapshot, ensure_ascii=False, indent=1) + "\n", newline=None)
         print(f"SAVED {a.save}")
     return 1 if problems or (a.strict and warnings) else 0
 

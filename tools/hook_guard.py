@@ -106,6 +106,29 @@ in the action log). A **/ glob only matches the named file, so deleting a folder
 seen. The worktree, branch and tag checks above hold for the cleaner too. With --sessions the Director's session is
 never held by --pause-flag and never auto-pauses. A sessions file that cannot be read or is malformed gives exit 1.
 Without --rules, --mode block gives the output of 1.3.0 and before, byte for byte.
+
+4.0.0 B7 (N7, DW6): the platform-neutral pre-tool hook, for every variant (the hook contract of tools/_runtime.py):
+  python -I -X utf8 tools/hook_guard.py --hook pre-tool [--config director_work.json] [--hook-format exit2|json]
+It reads one tool call on stdin and checks two tables of the config's runtime block (defaults in _runtime.py):
+  runtime.danger  rules D01-D06: force push, git reset --hard, git clean (not -n), recursive delete, disk format,
+                  user-level settings (commands, and Write / Edit or a shell write to a user-level file). A hit is
+                  blocked: `DANGER_BLOCKED [D02] git reset --hard: reason`. Add rules in extra_rules, drop one by id
+                  in off. A safe look-alike passes: git clean -n, git push without force, git reset --soft, rm of one
+                  file, a quoted string such as echo "git reset --hard".
+  runtime.roles   DW6: a session marked director (session_id in director_sessions, or the variable identity_env set
+                  to director_value) that writes (a write tool, a write command, a > redirect, git commit / add /
+                  merge ...) is blocked: `DIRECTOR_WRITE_BLOCKED [DW6] ...`, except paths in director_may_write.
+                  The real fence is the platform's permission setting; this hook is the seat belt behind it.
+4.0.0 B9a: D01-D03 are matched on a canonical git line (`git SUB args`: global options, the values of -m / -F /
+--grep / --format ... and quoted words dropped), so a commit message or a --grep text that names a danger passes.
+D01 also blocks a remote branch delete (`push origin :x`, --delete); D04 also `del /s`, `rd /s`, `rmdir /s`.
+DW6 counts only git forms that change something (config / update-ref / notes / gc / fetch / replace ... too); the
+read forms pass (branch / tag listing, stash list / show, worktree list, config --get / --list, notes list / show,
+show-ref ...). mkdir / md and patch count as writes, and roles.write_tools entries may be fnmatch patterns (default:
+common MCP write tools). A call with a non-empty agent_id (the platform's subagent field) is not the director.
+Not covered: an interpreter that writes (python -c, node -e), a script file, curl -o, tar / unzip, git aliases.
+A rule with a bad regex is skipped and reported as `~ WARN DANGER_RULES_INVALID` (the others still apply); a config
+that cannot be read leaves the defaults in force and says so. Without --hook the options above are unchanged.
 """
 import argparse
 import datetime
@@ -649,6 +672,14 @@ def auto_pause_problems(auto):
     return out
 
 
+def load_common():
+    """tools/_common.py loaded by path: atomic writes (4.0.0 N6)."""
+    spec = importlib.util.spec_from_file_location("dw_common", pathlib.Path(__file__).with_name("_common.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def auto_pause(flag, conf, rule):
     """Count this deny in FLAG.denies; at conf["denies"] within conf["window_s"] seconds write the flag. Returns the
     pause reason when it paused, else None. Any OSError: None, nothing paused (the deny itself stands)."""
@@ -669,13 +700,11 @@ def auto_pause(flag, conf, rule):
                 continue
         if len(recent) < conf["denies"]:
             if len(recent) * 4 < len(state.read_text(encoding="utf-8", errors="replace").splitlines()):
-                with open(state, "w", encoding="utf-8", newline="\n") as out:  # Path.write_text(newline=) needs 3.10
-                    out.write("".join(f"{now.timestamp():.3f} {r}\n" for r in recent))
+                load_common().write_text_atomic(state, "".join(f"{now.timestamp():.3f} {r}\n" for r in recent))
             return None
         why = f"auto: {len(recent)} denies in {conf['window_s']}s ({' '.join(recent)})"
-        with open(flag, "w", encoding="utf-8", newline="\n") as out:
-            out.write(f"PAUSE by hook_guard at {now.isoformat(timespec='seconds')}: {why}\n")
-        state.write_text("", encoding="utf-8")
+        load_common().write_text_atomic(flag, f"PAUSE by hook_guard at {now.isoformat(timespec='seconds')}: {why}\n")
+        load_common().write_text_atomic(state, "")
         return why
     except OSError:
         return None
@@ -898,9 +927,70 @@ def self_write(commands, names, targets=()):
 COPY_VERBS = {"cp", "copy", "copy-item", "cpi", "install", "ln", "scp", "xcopy", "robocopy", "rsync"}  # write only the destination
 
 
+# 4.0.0 B9a (P2-6): PowerShell parameters whose value is not a path the cmdlet writes, and the cmdlets whose first
+# positional word is the only path (Set-Content PATH VALUE, Out-File PATH ENCODING, New-Item PATH)
+PS_VALUE_PARAMS = {"-itemtype", "-type", "-value", "-encoding", "-filter", "-include", "-exclude", "-stream", "-width",
+                   "-inputobject", "-credential", "-delimiter", "-target", "-attributes", "-mode"}
+PS_PATH_PARAMS = {"-path", "-literalpath", "-lp", "-pspath", "-filepath", "-newname"}
+FIRST_PATH_ONLY = {"set-content", "sc", "add-content", "ac", "out-file", "new-item", "ni"}
+
+
+def edit_script_words(name, rest):
+    """sed / perl -i: the files they edit, not the script. With -e / -f (sed) or -e (perl) every other word is a file;
+    without them the first word is the script (sed s/a/b/ f) or the script file (perl x.pl f)."""
+    words, script_given, i = [], False, 0
+    takes_script = r"-[a-hj-zA-Z]*[ef]" if name != "perl" else r"-[a-zA-Z]*[eE]"  # sed -ie is -i with suffix e
+    while i < len(rest):
+        word = rest[i]
+        if word in ("--expression", "--file") or re.fullmatch(takes_script, word):
+            script_given, i = True, i + 2  # -e X, -ne X, perl -pe X: the next word is the script
+        elif word.startswith(("--expression=", "--file=")):
+            script_given, i = True, i + 1
+        elif word.startswith("-") and len(word) > 1 or word == "":
+            i += 1
+        else:
+            words.append(word)
+            i += 1
+    return words if script_given else words[1:]
+
+
+def cmdlet_words(name, rest):
+    """A PowerShell-style write verb: the values of -Path / -LiteralPath / -FilePath / -NewName and the positional
+    words, without the values of parameters that are not paths (-ItemType File, -Value x, -Encoding utf8);
+    New-Item -Name joins the name to its folder."""
+    paths, positional_words, item_name, i = [], [], None, 0
+    while i < len(rest):
+        word, low = rest[i], rest[i].lower()
+        value = rest[i + 1] if i + 1 < len(rest) else None
+        if low in PS_PATH_PARAMS and value is not None:
+            paths.append(value)
+            i += 2
+        elif low == "-name" and value is not None:
+            item_name, i = value, i + 2
+        elif low in PS_VALUE_PARAMS:
+            i += 2
+        elif word.startswith("-") and len(word) > 1:
+            i += 1
+        else:
+            positional_words.append(word)
+            i += 1
+    if name in FIRST_PATH_ONLY:
+        positional_words = positional_words[:1]
+    words = paths + positional_words
+    if item_name is not None:
+        words = [w.rstrip("/\\") + "/" + item_name for w in words] or [item_name]
+    return words
+
+
 def written_words(name, rest, cwd):
     """The words a write verb writes to: for a copy, its destination (joined with each source's name when it is a
-    folder); for the others, every non-option word."""
+    folder); for sed / perl -i the files, not the script; for a PowerShell cmdlet its paths, not the values of its
+    other parameters (4.0.0 B9a); for the others, every non-option word."""
+    if name in ("sed", "gsed", "perl"):
+        return edit_script_words(name, rest)
+    if "-" in name or name in FIRST_PATH_ONLY or any(a.lower() in PS_PATH_PARAMS | PS_VALUE_PARAMS | {"-name"} for a in rest):
+        if name not in COPY_VERBS:
+            return cmdlet_words(name, rest)
     words = [a for a in rest if not a.startswith("-")]
     if name not in COPY_VERBS:
         return words
@@ -1166,6 +1256,289 @@ def audit(log, call, decision, rule):
         pass
 
 
+# ---- 4.0.0 B7 (N7, DW6): the platform-neutral pre-tool hook ----
+
+def load_runtime():
+    """tools/_runtime.py loaded by path (hook contract, runtime block of director_work.json)."""
+    spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def danger_rules(conf):
+    """(rules, problems): runtime.danger rules plus extra_rules, without the ids in off; a rule that cannot be
+    compiled is left out and named in problems."""
+    rules, problems, off = [], [], set(conf.get("off") or [])
+    for rule in list(conf.get("rules") or []) + list(conf.get("extra_rules") or []):
+        if not (isinstance(rule, dict) and isinstance(rule.get("id"), str) and isinstance(rule.get("match"), str)):
+            problems.append("a rule without id and match")
+            continue
+        if rule["id"] in off:
+            continue
+        try:
+            match = re.compile(rule["match"], re.I)
+            unless = re.compile(rule["unless"], re.I) if rule.get("unless") else None
+        except re.error as error:
+            problems.append(f"{rule['id']}: bad regex: {error}")
+            continue
+        rules.append({"id": rule["id"], "what": rule.get("what") or rule["id"], "match": match, "unless": unless,
+                      "paths": [p for p in rule.get("paths") or [] if isinstance(p, str)], "reason": rule.get("reason") or ""})
+    return rules, problems
+
+
+NULL_SINKS = {"/dev/null", "nul", "$null", "nul:"}
+# 4.0.0 B9a (P2-3, dsh P1-2): git subcommands that change the repository, its refs, its config or its files. A
+# subcommand in READ_FORMS is a change only when git_change finds a write form; one in neither set does not change.
+GIT_CHANGES = {"commit", "add", "apply", "am", "merge", "rebase", "cherry-pick", "revert", "reset", "stash", "tag",
+               "push", "pull", "switch", "checkout", "restore", "rm", "mv", "clean", "worktree", "branch", "config",
+               "update-ref", "symbolic-ref", "notes", "gc", "prune", "repack", "pack-refs", "fetch", "replace", "remote",
+               "reflog", "submodule", "sparse-checkout", "init", "clone", "filter-branch", "filter-repo", "update-index",
+               "read-tree", "checkout-index", "bisect", "maintenance", "format-patch", "bundle", "mergetool", "lfs",
+               "update-server-info", "commit-tree", "hash-object", "fast-import", "unpack-objects", "merge-file"}
+# branch / tag listing options; the ones in LIST_VALUE take the next word as their value
+LIST_FLAGS = {"-l", "--list", "-a", "--all", "-r", "--remotes", "-v", "-vv", "--verbose", "--show-current", "--contains",
+              "--no-contains", "--merged", "--no-merged", "--points-at", "--format", "--sort", "--color", "--no-color",
+              "--column", "--no-column", "-i", "--ignore-case", "--omit-empty", "--abbrev", "--no-abbrev"}
+LIST_VALUE = {"--contains", "--no-contains", "--merged", "--no-merged", "--points-at", "--format", "--sort"}
+CONFIG_READ = {"--get", "--get-all", "--get-regexp", "--get-urlmatch", "--get-color", "--get-colorbool", "-l", "--list"}
+CONFIG_WRITE = {"--add", "--unset", "--unset-all", "--replace-all", "--rename-section", "--remove-section", "-e",
+                "--edit"}
+# options whose value is free text (a message, a pattern, a format): danger rules never read it (4.0.0 B9a P1-1)
+GIT_TEXT_OPTS = {"-m", "--message", "-F", "--file", "--grep", "--author", "--committer", "--format", "--pretty",
+                 "-t", "--template", "--trailer", "-o", "--push-option", "--reflog-message", "--invert-grep-pattern"}
+
+
+def git_split(rest):
+    """(subcommand, its words) of a git command: global options (-C dir, -c k=v, --no-pager) skipped."""
+    i = 0
+    while i < len(rest) and rest[i].startswith("-"):
+        i += 2 if rest[i] in GIT_OPTS_WITH_VALUE else 1
+    return (rest[i].lower(), list(rest[i + 1:])) if i < len(rest) else ("", [])
+
+
+def danger_line(name, rest):
+    """The line the danger rules read for one simple command: "name arg ...". For git (4.0.0 B9a P1-1): "git SUB
+    arg ...", without global options, without the value of a text option (-m, -F, --grep, --format ...) and without
+    a word that holds a blank (a quoted message or pattern), so git commit -m "never push --force" is a commit."""
+    if name != "git":
+        return " ".join([name] + list(rest))
+    sub, args = git_split(rest)
+    keep, i = [], 0
+    while i < len(args):
+        word = args[i]
+        if word in GIT_TEXT_OPTS:
+            i += 2
+            continue
+        if "=" in word and word.split("=", 1)[0] in GIT_TEXT_OPTS or re.search(r"\s", word):
+            i += 1
+            continue
+        keep.append(word)
+        i += 1
+    return " ".join(["git", sub] + keep).rstrip()
+
+
+def list_only(args, positional_ok):
+    """True when every word is a listing option (or its value), and a pattern word only when positional_ok."""
+    i = 0
+    while i < len(args):
+        word = args[i].split("=", 1)[0]
+        if word in LIST_VALUE and "=" not in args[i]:
+            i += 2
+            continue
+        if word in LIST_FLAGS or re.fullmatch(r"-n\d*", word):
+            i += 1
+            continue
+        if word.startswith("-") or not positional_ok:
+            return False
+        i += 1
+    return True
+
+
+def git_change(sub, args):
+    """True when git SUB ARGS changes the repository (DW6). Read-only forms pass: branch / tag listing, stash list /
+    show, worktree list, config --get / --list / one key, notes list / show, remote -v / show / get-url, reflog show,
+    log / diff / show without --output, and every subcommand not in GIT_CHANGES (status, show-ref, rev-parse ...)."""
+    words = [a for a in args if not a.startswith("-")]
+    first = words[0].lower() if words else ""
+    flags = {a.split("=", 1)[0] for a in args if a.startswith("-")}
+    if sub in ("log", "diff", "show", "whatchanged", "range-diff"):
+        return bool(flags & {"--output", "-o"})
+    if sub not in GIT_CHANGES:
+        return False
+    if sub == "branch":
+        return not list_only(args, positional_ok=bool(flags & {"-l", "--list"}))
+    if sub == "tag":
+        return not list_only(args, positional_ok=bool(flags & {"-l", "--list", "-v", "--verify"}))
+    if sub == "stash":
+        return first not in ("list", "show")
+    if sub == "worktree":
+        return first != "list"
+    if sub == "config":
+        if flags & CONFIG_WRITE or first in ("set", "unset", "edit", "rename-section", "remove-section"):
+            return True
+        if flags & CONFIG_READ or first in ("get", "list"):
+            return False
+        return len(words) > 1  # git config KEY reads, git config KEY VALUE writes
+    if sub == "notes":
+        return first not in ("", "list", "show", "get-ref")
+    if sub == "remote":
+        return first not in ("", "show", "get-url")
+    if sub == "reflog":
+        return first in ("expire", "delete")
+    if sub == "submodule":
+        return first not in ("", "status", "summary")
+    if sub == "sparse-checkout":
+        return first != "list"
+    if sub == "replace":
+        return not (not words or flags & {"-l", "--list"})
+    if sub == "symbolic-ref":
+        return len(words) > 1 or bool(flags & {"-d", "--delete"})
+    if sub == "bisect":
+        return first not in ("log", "view", "visualize", "terms")
+    if sub == "bundle":
+        return first not in ("verify", "list-heads")
+    if sub == "lfs":
+        return not (first in ("", "ls-files", "status", "env", "version", "logs") or first == "track" and len(words) == 1)
+    if sub in ("fetch", "push"):  # fetch -n is --no-tags, push -n is a dry run
+        return not (flags & {"--dry-run"} or sub == "push" and "-n" in flags)
+    if sub == "clean":
+        return not any(re.fullmatch(r"-[a-z]*n[a-z]*|--dry-run", a) for a in args)
+    if sub == "apply":
+        return not (flags & {"--check", "--stat", "--numstat", "--summary"}) or bool(flags & {"--apply", "--index", "--3way", "-3", "--cached"})
+    return True
+
+
+# 4.0.0 B9a (P2-3): commands that create or patch files, counted as writes on top of the write verbs
+MAKE_DIRS = {"mkdir", "md"}
+PATCH_VALUE = {"-i", "--input", "-o", "--output", "-d", "--directory", "-r", "--reject-file", "-p", "-F", "-B", "-z",
+               "-V", "-D", "-Y", "-g"}
+
+
+def made_words(name, rest):
+    """The paths mkdir / md / patch change: mkdir's folders; patch's -o file, else its file word, else its -d folder,
+    else "patch" (the files are named inside the patch). < and the word after it are input, not a target."""
+    words, values, i = [], {}, 0
+    while i < len(rest):
+        word = rest[i]
+        if word == "<":
+            i += 2
+        elif word.startswith("<"):
+            i += 1
+        elif name == "patch" and word in PATCH_VALUE:
+            values[word], i = rest[i + 1] if i + 1 < len(rest) else "", i + 2
+        elif name in MAKE_DIRS and word in ("-m", "--mode"):
+            i += 2
+        elif word.startswith("-") and len(word) > 1 or name in MAKE_DIRS and word.lower().startswith("/") and len(word) == 2:
+            i += 1
+        else:
+            words.append(word)
+            i += 1
+    if name in MAKE_DIRS:
+        return words
+    out = values.get("-o") or values.get("--output")
+    if out:
+        return [out]
+    if words:
+        return words[:1]
+    folder = values.get("-d") or values.get("--directory")
+    return [folder] if folder else ["patch"]
+
+
+# 4.0.0 B9a (P2-3): MCP tools that write files, matched by name pattern (fnmatch) in runtime.roles.write_tools
+def tool_is_write(tool, write_tools):
+    """True when the tool name is in write_tools, or matches an entry with * ? [ (mcp__*__write_file)."""
+    import fnmatch  # noqa: PLC0415
+    for entry in write_tools:
+        if not isinstance(entry, str):
+            continue
+        if tool == entry or any(c in entry for c in "*?[") and fnmatch.fnmatchcase(tool.lower(), entry.lower()):
+            return True
+    return False
+
+
+def call_facts(call, write_tools):
+    """(command lines the danger rules read, written words, cwd, changing git commands) of one hook input."""
+    tool = call.get("tool_name") if isinstance(call.get("tool_name"), str) else ""
+    tool_input = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
+    cwd = call.get("cwd") if isinstance(call.get("cwd"), str) else None
+    command = tool_input.get("command")
+    lines, written, gits = [], [], []
+    if isinstance(command, str) and command.strip():
+        shell = "powershell" if tool == "PowerShell" else "bash"
+        text = strip_heredocs(command) if shell == "bash" else command
+        commands = list(simple_commands(FD_DUP.sub(" ", text), shell))
+        lines = [danger_line(n, r) for n, r in commands]
+        written = [t for t in redirect_targets(text, shell) if t and t.lower() not in NULL_SINKS]
+        written += [w for n, r in commands if writes_file(n, r) for w in written_words(n, r, cwd)]
+        written += [w for n, r in commands if n in MAKE_DIRS or n == "patch" for w in made_words(n, r)]
+        gits = [git_split(r)[0] for n, r in commands if n == "git" and git_change(*git_split(r))]
+    if tool_is_write(tool, write_tools):
+        written += [tool_input[f] for f in PATH_FIELDS if isinstance(tool_input.get(f), str) and tool_input[f]]
+        written += [] if any(isinstance(tool_input.get(f), str) for f in PATH_FIELDS) else [tool]
+    return lines, written, cwd, gits
+
+
+def danger_hit(rules, lines, written, cwd, home):
+    """The first rule a command line or a written path hits, or None."""
+    for rule in rules:
+        if any(rule["match"].search(line) and not (rule["unless"] and rule["unless"].search(line)) for line in lines):
+            return rule
+        if rule["paths"] and any(globs_match(rule["paths"], [], arg_path(w, cwd), home) for w in written):
+            return rule
+    return None
+
+
+def is_director(call, roles):
+    """True when the config marks this session as the Director (DW6): its session_id is listed, or the identity
+    variable holds the director value. 4.0.0 B9a (P2-13): a call made inside a subagent or teammate (the hook input
+    has agent_id, per the Claude Code hooks reference) is that agent's call, not the Director's."""
+    agent = call.get("agent_id")
+    if isinstance(agent, str) and agent.strip():
+        return False
+    sid = call.get("session_id")
+    if isinstance(sid, str) and sid and sid in (roles.get("director_sessions") or []):
+        return True
+    env = roles.get("identity_env")
+    want = str(roles.get("director_value") or "director").strip().lower()
+    return bool(env) and os.environ.get(str(env), "").strip().lower() == want
+
+
+def director_write(roles, written, gits, cwd, home):
+    """What a director session would change (a path, a tool or a git subcommand), or None."""
+    allowed = [g for g in roles.get("director_may_write") or [] if isinstance(g, str)]
+    for word in written:
+        if not (allowed and globs_match(allowed, [], arg_path(word, cwd), home)):
+            return word
+    return next((f"git {g}" for g in gits), None)
+
+
+def pre_tool_hook(config, fmt):
+    """--hook pre-tool: block a dangerous command (runtime.danger) and any write by a director session (DW6)."""
+    rt = load_runtime()
+    note = ""
+    try:
+        settings, _ = rt.load_runtime(config)
+    except ValueError as error:
+        settings, note = rt.load_runtime(None)[0], f"~ WARN DANGER_CONFIG_UNREADABLE {error}; the default rules apply"
+    call = rt.read_hook_input()
+    rules, problems = danger_rules(settings.get("danger") or {})
+    roles = settings.get("roles") or {}
+    lines, written, cwd, gits = call_facts(call, roles.get("write_tools") or [])
+    home = rule_path(str(pathlib.Path.home()), None)
+    if is_director(call, roles):
+        what = director_write(roles, written, gits, cwd, home)
+        if what:
+            return rt.hook_block(f"DIRECTOR_WRITE_BLOCKED [DW6] {what}: this session is marked director in the config "
+                                 "(runtime.roles); the Director dispatches and reviews, a worker changes files", fmt)
+    hit = danger_hit(rules, lines, written, cwd, home)
+    if hit:
+        return rt.hook_block(f"DANGER_BLOCKED [{hit['id']}] {hit['what']}: {hit['reason']}", fmt)
+    warn = [note] if note else []
+    warn += [f"~ WARN DANGER_RULES_INVALID {p}; this rule is not checked" for p in problems]
+    return rt.hook_remind("\n".join(warn)) if warn else 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--protect", action="append", default=[], help="DIRECTOR folder whose orders/ and DIRECTOR_LOG.md Write / Edit may not touch")
@@ -1185,7 +1558,13 @@ def main():
     ap.add_argument("--loop-config", help="loop_guard config JSON (thresholds, allow list for planned polls)")
     ap.add_argument("--loop-mode", choices=("remind", "ask"), default="remind", help="what a loop gets: remind (default) "
                     "or ask; there is no block mode")
+    ap.add_argument("--hook", choices=("pre-tool",), help="4.0.0 B7: the platform-neutral hook (runtime.danger, "
+                    "runtime.roles); the other options do not apply")
+    ap.add_argument("--config", help="4.0.0 B7: director_work.json whose runtime block gives the danger rules and roles")
+    ap.add_argument("--hook-format", choices=("exit2", "json"), default="exit2", help="4.0.0 B7: how --hook blocks")
     a = ap.parse_args()
+    if a.hook:
+        return pre_tool_hook(a.config, a.hook_format)
     loop = None
     if (a.loop_config or a.loop_mode != "remind") and not a.loop_guard:
         print("hook_guard: --loop-config / --loop-mode need --loop-guard", file=sys.stderr)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Antigravity PreToolUse Spec Gate hook (3.0.0-agy.7, item R6). Fail-closed.
+"""Antigravity PreToolUse Spec Gate hook (4.0.0+agy.8, item R6). Fail-closed.
 
 Blocks product-code edits, branches, worktrees, non-read-only commands, mutating MCP
 calls, and coding subagent dispatch until `DIRECTOR/BRIEF.md` passes `spec_gate.py`.
@@ -256,6 +256,17 @@ def _extract_write_targets(tool, args, rules=None):
     return True, targets
 
 
+def _shell_flavors(cmd_str, flavor):
+    """`[(cmd, flavor)]`; a command with a backtick is judged as both bash and PowerShell (stricter wins).
+
+    A backtick is command substitution in bash but an escape in PowerShell, and the shell that really runs
+    the command is not always the one the OS suggests (Git Bash on Windows, pwsh on Linux)."""
+    if isinstance(cmd_str, str) and "`" in cmd_str:
+        other = "bash" if flavor == "powershell" else "powershell"
+        return [(cmd_str, flavor), (cmd_str, other)]
+    return [(cmd_str, flavor)]
+
+
 def _extract_shell_commands(tool, args, rules):
     """Return `(is_shell, [(cmd_str, shell_flavor)])` supporting `run_command` and `run_checks`."""
     if tool in rules["shell_tools"]:
@@ -263,7 +274,7 @@ def _extract_shell_commands(tool, args, rules):
             if k in args:
                 val = args[k]
                 flavor = "powershell" if (tool == "PowerShell" or (tool == "run_command" and os.name == "nt")) else "bash"
-                return True, [(val if isinstance(val, str) else "", flavor)]
+                return True, _shell_flavors(val if isinstance(val, str) else "", flavor)
         return True, [("", "bash")]
     if tool == "call_mcp_tool" or tool.startswith("mcp"):
         _, act, inner = _extract_mcp_info(tool, args)
@@ -271,7 +282,7 @@ def _extract_shell_commands(tool, args, rules):
             cmds = []
             for item in inner.get("commands") or []:
                 if isinstance(item, dict) and isinstance(item.get("command"), str):
-                    cmds.append((item["command"], "powershell" if os.name == "nt" else "bash"))
+                    cmds.extend(_shell_flavors(item["command"], "powershell" if os.name == "nt" else "bash"))
             return True, cmds or [("", "bash")]
     return False, []
 

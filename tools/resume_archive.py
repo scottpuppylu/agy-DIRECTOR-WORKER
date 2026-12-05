@@ -42,6 +42,16 @@ import pathlib
 import re
 import sys
 
+
+def dw_common():
+    """tools/_common.py loaded by path (the tools run under python -I): atomic writes (4.0.0 N6)."""
+    import importlib.util  # noqa: PLC0415
+    import pathlib as _pathlib  # noqa: PLC0415
+    spec = importlib.util.spec_from_file_location("dw_common", _pathlib.Path(__file__).with_name("_common.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
 INDEX = "> RESUME_ARCHIVED:"
 CHAIN_INDEX = "[RESUME_ARCHIVED:"
 HEADING = re.compile(r"#{1,6}\s")
@@ -384,10 +394,12 @@ def main(argv=None):
         return 0
     now = datetime.datetime.now()
     backup = path.with_name(f"{path.name}.{now:%Y%m%d-%H%M%S}.bak")
-    if backup.exists():
+    common = dw_common()
+    try:
+        common.write_bytes_atomic(backup, raw, exclusive=True)
+    except FileExistsError:
         print(f"BACKUP_EXISTS {backup}: nothing moved, run again in a second")
         return 2
-    backup.write_bytes(raw)
     if backup.read_bytes() != raw:
         print(f"BACKUP_FAILED {backup}: nothing moved")
         return 1
@@ -412,7 +424,7 @@ def main(argv=None):
             print(f"VERIFY FAIL {problem}")
         path.write_bytes(backup.read_bytes())
         if had_history:
-            history.write_bytes(old_history)
+            common.write_bytes_atomic(history, old_history)
         elif history.exists():
             history.unlink()
         restored = path.read_bytes() == raw and (history.read_bytes() == old_history if had_history else not history.exists())

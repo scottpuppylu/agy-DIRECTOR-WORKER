@@ -86,6 +86,20 @@
       "permissions": ["mcp__*__delete_*", "mcp__*__trash_*"]
     },
     {
+      "id": "G12",
+      "category": "disk",
+      "decision": {"worker": "deny", "director": "deny"},
+      "reason": "formatting or wiping a disk is never part of a work order (4.0.0 N7)",
+      "match": [
+        {"kind": "shell", "cmd": ["format", "format\\.com", "mkfs(\\..+)?", "diskpart", "format-volume", "clear-disk", "initialize-disk", "remove-partition"]},
+        {"kind": "shell", "cmd": ["dd"], "arg_search": ["^of=/dev/"]}
+      ],
+      "example_block": [{"tool_name": "PowerShell", "tool_input": {"command": "Format-Volume -DriveLetter E"}},
+                        {"tool_name": "Bash", "tool_input": {"command": "sudo mkfs.ext4 /dev/sdb1"}}],
+      "example_allow": [{"tool_name": "Bash", "tool_input": {"command": "git format-patch -1 HEAD"}},
+                        {"tool_name": "Bash", "tool_input": {"command": "dd if=a.img of=b.img"}}]
+    },
+    {
       "id": "G20",
       "category": "send",
       "decision": {"worker": "deny", "director": "ask"},

@@ -1,19 +1,28 @@
 #!/usr/bin/env python3
-"""Antigravity PreToolUse seat-belt guard (3.0.0-agy.7). Fail-closed.
+"""Antigravity PreToolUse seat-belt guard (4.0.0+agy.8). Fail-closed.
 
 Maps Antigravity native tool calls (`run_command`, `read_file`, `view_file`,
 `find_by_name`, `grep_search`, `write_file`, `write_to_file`, `edit_file`,
 `replace_file_content`, `multi_replace_file_content`, `send_message`,
-`call_mcp_tool`, `mcp_*`) onto frozen `tools/hook_guard.py` + `tools/guard_rules.json`
-and enforces Antigravity-specific G43 (config/rules/hooks/plugins) & G53 (OAuth creds)
-plus `--protect` governance locks over `DIRECTOR/` files.
+`call_mcp_tool`, `mcp_*`) onto frozen `tools/hook_guard.py` + `tools/guard_rules.json`,
+enforces Antigravity-specific G43 (config/rules/hooks/plugins) & G53 (OAuth creds)
+plus `--protect` governance locks over `DIRECTOR/` files, and optionally delegates
+4.0.0 B7 hooks (`--b7-pre-tool` for N7 D01-D06 + DW6, `--usage-line` for N3,
+`--pause-hook` for N1).
+
+`--hard-only` (beginner mode) still blocks force push (G01 / D01), `git reset --hard` (D02) and
+`git clean` (D03). A shell command with a backtick is judged as both bash and PowerShell.
+The web tools `search_web` (as `WebSearch`) and `read_url_content` / `view_content_chunk` (as `WebFetch`) take the
+base names, so `--pause-hook` (pause_ctl) lets them read while paused like the base does (4.0.0 B9a).
 """
 import argparse
+import fnmatch
 import hashlib
 import json
 import os
 import pathlib
 import re
+import subprocess
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -56,7 +65,27 @@ SHELL_OAUTH_READ_CMDS = {
     "jq", "yq", "tr", "cut", "sort", "uniq", "wc", "diff", "cmp", "comm", "paste",
     "tee", "dd", "openssl", "python", "python3", "py", "node", "perl", "ruby",
     "pbcopy", "clip", "xclip", "xsel", "set-clipboard", "scb",
+    # 4.0.0+agy.8 review fix P2-1: editors / pagers, archivers, git staging, item cmdlets
+    "vi", "vim", "view", "nvim", "gvim", "nano", "emacs", "notepad", "notepad++", "code",
+    "7z", "7za", "7zr", "rar", "compress-archive", "robocopy", "xcopy", "git",
+    "get-item", "gi", "get-childitem", "gci", "invoke-item", "ii",
 }
+# Commands that copy, pack or search a whole folder: naming the `.gemini` folder itself is a credential read.
+SHELL_DIR_DUMP_CMDS = {
+    "grep", "egrep", "fgrep", "rg", "findstr", "select-string", "sls", "tar", "zip", "7z", "7za", "7zr", "rar",
+    "compress-archive", "cp", "copy", "copy-item", "cpi", "scp", "rsync", "robocopy", "xcopy", "get-childitem", "gci",
+}
+# Recursive searches over a folder that holds `~/.gemini` (home or above) read the credentials too.
+SHELL_RECURSIVE_SEARCH_CMDS = {"grep", "egrep", "fgrep", "rg", "findstr", "select-string", "sls", "get-childitem", "gci"}
+SHELL_RECURSIVE_SEARCH_RE = re.compile(r"^(?:-[a-z]*r[a-z]*|--recursive|--dereference-recursive|/s)$", re.I)
+# .NET file APIs read a path without any shell reader verb (`[IO.File]::ReadAllText(...)`).
+DOTNET_READ_RE = re.compile(
+    r"(?:\[\s*(?:system\.)?io\.(?:file|streamreader|filestream|binaryreader)\s*\]|"
+    r"new-object\s+(?:-typename\s+)?(?:system\.)?io\.(?:streamreader|filestream|binaryreader))",
+    re.I,
+)
+GEMINI_TEXT_RE = re.compile(r"(?:oauth_creds|(?:^|[/\\~%$\s'\"(])\.gemini(?:[/\\'\"\s)]|$))", re.I)
+OAUTH_WILD_NAMES = ("oauth_creds.json", "credentials.json")
 SHELL_SCRIPT_INTERPRETERS = {"python", "python3", "py", "node", "perl", "ruby"}
 OAUTH_TEXT_RE = re.compile(r"(?:oauth_creds\.json|(?:^|[/\\~%$])\.gemini[/\\].*(?:oauth|credentials))", re.I)
 INPUT_REDIR_RE = re.compile(r"(?:^|[\s;|&(])0?<\s*(?:\"([^\"]+)\"|'([^']+)'|([^\s;&|<>]+))")
@@ -75,6 +104,34 @@ DIRECTOR_PROTECTED_REL = (
 )
 PS_PATH_ARG_RE = re.compile(r"^-(?:path|literalpath|filepath):(.+)$", re.I)
 SAFE_AGY_FAST_READS = {"quick_outline", "batch_search", "read_slices"}
+# 4.0.0+agy.8 review fix P2-7: irreversible git stays blocked in beginner (--hard-only) mode.
+HARD_ONLY_GUARD_IDS = ("G01",)
+HARD_ONLY_DANGER_IDS = ("D01", "D02", "D03")
+SHELL_FLAVOR_TOOLS = {"Bash": "PowerShell", "PowerShell": "Bash"}
+# 4.0.0+agy.8 (REMERGE2 ruling): Antigravity web tools under the base names, so pause_ctl's READ_TOOLS (B9a) see a read.
+AGY_WEB_TOOLS = {"search_web": "WebSearch", "read_url_content": "WebFetch", "view_content_chunk": "WebFetch"}
+
+
+def _alt_flavor_calls(call):
+    """P2-2: a shell command with a backtick is judged as bash AND as PowerShell; the stricter result wins.
+
+    The backtick is command substitution in bash but an escape in PowerShell, and the shell that runs a
+    `run_command` is not always the one the OS suggests (Git Bash on Windows, pwsh on Linux)."""
+    other = SHELL_FLAVOR_TOOLS.get(call.get("tool_name") or "")
+    ti = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
+    cmd = ti.get("command")
+    if not other or not isinstance(cmd, str) or "`" not in cmd:
+        return []
+    alt = dict(call, tool_name=other, tool_input=dict(ti, command=cmd))
+    alt.pop("extra_shell_cmds", None)
+    alt.pop("extra_write_paths", None)
+    return [alt]
+
+
+def _shell_tool_flavors(cmd):
+    """Tool names to judge one run_checks command with (both shells when it has a backtick)."""
+    first = "PowerShell" if os.name == "nt" else "Bash"
+    return [first, SHELL_FLAVOR_TOOLS[first]] if isinstance(cmd, str) and "`" in cmd else [first]
 
 
 def _emit(fmt, decision, reason="", overwrite=None):
@@ -231,6 +288,11 @@ def _normalize_call(raw_payload):
             norm["extra_shell_cmds"] = [c["command"] for c in (inner.get("commands") or []) if isinstance(c, dict) and isinstance(c.get("command"), str)]
         return norm, None
 
+    if low in AGY_WEB_TOOLS:  # tool_input keeps the original arguments; raw_name keeps the Antigravity name
+        norm["tool_name"] = AGY_WEB_TOOLS[low]
+        norm["tool_input"] = dict(args)
+        return norm, None
+
     norm["tool_name"] = raw_name
     norm["tool_input"] = dict(args)
     return norm, None
@@ -313,6 +375,62 @@ def _shell_oauth_targets(commands, cmd_str, cwd, hg):
     return targets, script_hit
 
 
+def _has_wildcard(path):
+    return any(ch in path for ch in "*?[")
+
+
+def _wild_oauth_hit(target, home):
+    """True when a wildcard path (`~/.gem*/oauth*`, `.gemini/*.json`, `oauth_cred*`) can name an OAuth file."""
+    if not target or not _has_wildcard(target):
+        return False
+    t_parts = target.lower().rstrip("/").split("/")
+    home_parts = home.lower().rstrip("/").split("/")
+    for name in OAUTH_WILD_NAMES:
+        cand = home_parts + [".gemini", name]
+        if len(cand) == len(t_parts) and all(fnmatch.fnmatchcase(c, t) for c, t in zip(cand, t_parts)):
+            return True
+    last = t_parts[-1]
+    if not _has_wildcard(last):
+        return False
+    if not any(fnmatch.fnmatchcase(n, last) for n in OAUTH_WILD_NAMES):
+        return False
+    parent = t_parts[-2] if len(t_parts) > 1 else ""
+    # `<any>/.gem*/<wild>` or a wildcard that still spells part of the file name (`oauth*`, `*cred*`)
+    return fnmatch.fnmatchcase(".gemini", parent) and parent not in ("*", "**") or "oauth" in last or "cred" in last
+
+
+def _gemini_scope_hit(path, home, ancestors=True):
+    """True when a search/list root is the `.gemini` folder, inside it, or (ancestors) a folder above `~/.gemini`."""
+    if not path:
+        return False
+    p = path.lower().rstrip("/")
+    gem = home.lower().rstrip("/") + "/.gemini"
+    if "/.gemini/" in p + "/":
+        return True
+    if any(fnmatch.fnmatchcase(".gemini", part) and _has_wildcard(part) and part not in ("*", "**") for part in p.split("/")):
+        return True
+    return bool(ancestors) and (gem == p or gem.startswith(p + "/"))
+
+
+def _shell_gemini_dir_hit(commands, cwd, home, hg):
+    """Folder-level copies / archives / searches that sweep `~/.gemini` (`cp -r ~/.gemini x`, `grep -r tok ~`)."""
+    for cmd_nm, rest in commands:
+        cname = cmd_nm.lower()
+        if cname not in SHELL_DIR_DUMP_CMDS:
+            continue
+        recursive = cname == "rg" or any(SHELL_RECURSIVE_SEARCH_RE.match(tok) for tok in rest) or (
+            cname in ("get-childitem", "gci") and any(tok.lower().startswith("-r") for tok in rest))
+        for tok in rest:
+            if tok.startswith("-") or (tok.startswith("/") and len(tok) == 2):
+                continue
+            t = hg.arg_path(tok.strip("'\""), cwd)
+            if _gemini_scope_hit(t, home, ancestors=False) or _wild_oauth_hit(t, home):
+                return True
+            if recursive and cname in SHELL_RECURSIVE_SEARCH_CMDS and _gemini_scope_hit(t, home, ancestors=True):
+                return True
+    return False
+
+
 def _extra_hits(call, rules_data, rules_path, profile, protect_dirs, hg):
     """Evaluate Antigravity G43, G53, PowerShell colon-flag G50, `--protect`, and MCP batch writes/shells."""
     hits = []
@@ -350,6 +468,14 @@ def _extra_hits(call, rules_data, rules_path, profile, protect_dirs, hg):
     # 3. G53 OAuth credentials (file tools + shell readers) + G50 PowerShell -Path:.env colon-flag gap
     read_targets = []
     oauth_script_hit = False
+    if tool in ("Grep", "Glob"):
+        # grep_search / find_by_name whose root is, is inside, or holds `~/.gemini` (P2-1)
+        root = ti.get("path") if isinstance(ti.get("path"), str) and ti["path"] else (cwd or os.getcwd())
+        root_rp = hg.rule_path(root, cwd)
+        if _gemini_scope_hit(root_rp, home) or (
+            isinstance(ti.get("pattern"), str) and GEMINI_TEXT_RE.search(ti["pattern"])
+        ):
+            oauth_script_hit = True
     if tool in ("Read", "Grep", "Glob", "NotebookRead"):
         for f in ("file_path", "path", "notebook_path"):
             if isinstance(ti.get(f), str) and ti[f]:
@@ -360,8 +486,13 @@ def _extra_hits(call, rules_data, rules_path, profile, protect_dirs, hg):
     if is_shell:
         ps_colon_args = _ps_colon_path_args(commands, cwd, hg)
         read_targets.extend(pt for _, pt in ps_colon_args)
-        sh_oauth_targets, oauth_script_hit = _shell_oauth_targets(commands, cmd, cwd, hg)
+        sh_oauth_targets, sh_script_hit = _shell_oauth_targets(commands, cmd, cwd, hg)
+        oauth_script_hit = oauth_script_hit or sh_script_hit
         read_targets.extend(sh_oauth_targets)
+        if DOTNET_READ_RE.search(cmd) and GEMINI_TEXT_RE.search(cmd):
+            oauth_script_hit = True  # [IO.File]::ReadAllText("$HOME/.gemini/oauth_creds.json") and friends
+        if _shell_gemini_dir_hit(commands, cwd, home, hg):
+            oauth_script_hit = True
         # Match PowerShell colon-flag read targets ONLY when command verb matches a G50 shell reader
         g50 = next((r for r in rules_data.get("rules", []) if r.get("id") == "G50"), None)
         if g50 and ps_colon_args:
@@ -373,7 +504,7 @@ def _extra_hits(call, rules_data, rules_path, profile, protect_dirs, hg):
                 ):
                     hits.append(("deny", "G50", g50["reason"]))
                     break
-    if oauth_script_hit or any(hg.globs_match(AGY_OAUTH_GLOBS, [], t, home) for t in read_targets):
+    if oauth_script_hit or any(hg.globs_match(AGY_OAUTH_GLOBS, [], t, home) or _wild_oauth_hit(t, home) for t in read_targets):
         hits.append(("deny", "G53", "OAuth and Gemini credentials are not read in a session"))
 
     # 4. Protected DIRECTOR paths for worker (covers Write/Edit AND mcp apply_edits / shell writes)
@@ -390,13 +521,14 @@ def _extra_hits(call, rules_data, rules_path, profile, protect_dirs, hg):
                 hits.append(("deny", "PROTECT", f"shell write to protected `{base_abs}` is blocked for workers"))
                 break
 
-    # 5. run_checks MCP multiple shell commands
+    # 5. run_checks MCP multiple shell commands (both shells for a command with a backtick, P2-2)
     for extra_cmd in call.get("extra_shell_cmds") or []:
-        sub_call = {**call, "tool_name": "PowerShell" if os.name == "nt" else "Bash", "tool_input": {"command": extra_cmd}}
-        sub_call.pop("extra_shell_cmds", None)
-        sub_call.pop("extra_write_paths", None)
-        hits.extend(hg.decide(rules_data, profile, sub_call, rules_path))
-        hits.extend(_extra_hits(sub_call, rules_data, rules_path, profile, protect_dirs, hg))
+        for shell_tool in _shell_tool_flavors(extra_cmd):
+            sub_call = {**call, "tool_name": shell_tool, "tool_input": {"command": extra_cmd}}
+            sub_call.pop("extra_shell_cmds", None)
+            sub_call.pop("extra_write_paths", None)
+            hits.extend(hg.decide(rules_data, profile, sub_call, rules_path))
+            hits.extend(_extra_hits(sub_call, rules_data, rules_path, profile, protect_dirs, hg))
 
     return hits
 
@@ -409,6 +541,165 @@ def _queue_bridge_alert(bridge_state, conv_id, msg):
         hb.queue_alert(bridge_state, conv_id, msg)
     except Exception:
         pass
+
+
+def _b7_subcalls(call):
+    """Build B7 hook JSON payloads for normalized call + expanded MCP batch sub-items."""
+    base = {
+        "tool_name": call.get("tool_name") or "",
+        "tool_input": call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {},
+        "session_id": call.get("session_id") or "",
+        "cwd": call.get("cwd") or "",
+    }
+    calls = [base]
+    for wp in call.get("extra_write_paths") or []:
+        calls.append({
+            "tool_name": "Write",
+            "tool_input": {"file_path": wp},
+            "session_id": base["session_id"],
+            "cwd": base["cwd"],
+        })
+    for alt in _alt_flavor_calls(call):
+        calls.append({"tool_name": alt["tool_name"], "tool_input": alt["tool_input"],
+                      "session_id": base["session_id"], "cwd": base["cwd"]})
+    for cmd_s in call.get("extra_shell_cmds") or []:
+        for shell_tool in _shell_tool_flavors(cmd_s):
+            calls.append({
+                "tool_name": shell_tool,
+                "tool_input": {"command": cmd_s},
+                "session_id": base["session_id"],
+                "cwd": base["cwd"],
+            })
+    return calls
+
+
+def _hard_danger_hit(a, call, hg):
+    """P2-7: base runtime.danger D01-D03 (force push, reset --hard, git clean), checked in-process for --hard-only.
+
+    Uses the operator's `--config` runtime block (so `danger.off` / edited regexes apply) or the base defaults."""
+    rt = hg.load_runtime()
+    try:
+        settings, _ = rt.load_runtime(a.config)
+    except ValueError:
+        settings, _ = rt.load_runtime(None)
+    rules, _ = hg.danger_rules(settings.get("danger") or {})
+    rules = [r for r in rules if r["id"] in HARD_ONLY_DANGER_IDS]
+    if not rules:
+        return None
+    home = hg.rule_path(str(pathlib.Path.home()), None)
+    for sub in _b7_subcalls(call):
+        lines, _, cwd, _ = hg.call_facts(sub, [])
+        hit = hg.danger_hit(rules, lines, [], cwd, home)
+        if hit:
+            return hit
+    return None
+
+
+def _run_b7_pre_tool_script(script_name, extra_args, payload, extra_env=None):
+    """Invoke frozen base B7 pre-tool script (`--hook-format json`) and return (blocked_reason, remind_lines)."""
+    tools_dir = _COMMON.find_base_tools(HERE)
+    script_path = tools_dir / script_name
+    cmd = [sys.executable, "-B", "-I", "-X", "utf8", str(script_path), *extra_args]
+    run_env = {**os.environ, **extra_env} if extra_env else None
+    try:
+        proc = subprocess.run(
+            cmd,
+            input=json.dumps(payload, ensure_ascii=False),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=run_env,
+            timeout=15,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return None, [f"~ WARN {script_name} invoke failed: {exc}"]
+
+    reminds = []
+    blocked = None
+    for raw_line in (proc.stdout or "").splitlines():
+        s = raw_line.strip()
+        if not s:
+            continue
+        if s.startswith("{"):
+            try:
+                obj = json.loads(s)
+                if isinstance(obj, dict) and obj.get("decision") == "block":
+                    blocked = str(obj.get("reason") or f"blocked by {script_name}")
+                    continue
+            except ValueError:
+                pass
+        reminds.append(s)
+    if blocked is None and proc.returncode == 2:
+        blocked = (proc.stderr or proc.stdout or f"blocked by {script_name}").strip()
+    return blocked, reminds
+
+
+def _b7_rule_id(reason, fallback):
+    m = re.search(r"\[(DW6|D\d+)\]", reason or "")
+    if m:
+        return m.group(1)
+    if "USAGE_EXEMPT_SPENT" in (reason or ""):
+        return "N3_EXEMPT"
+    if "USAGE_STOP" in (reason or ""):
+        return "N3_USAGE_STOP"
+    if "PAUSED" in (reason or ""):
+        return "PAUSE"
+    return fallback
+
+
+def _run_400_b7_checks(a, call, b7_calls, is_director_session, log_decision):
+    """Run opt-in 4.0.0 B7 pre-tool hooks (`pause_ctl`, `hook_guard`, `usage_line`)."""
+    reminds = []
+    if a.pause_hook and not is_director_session:
+        for sub in b7_calls:
+            blk, _ = _run_b7_pre_tool_script(
+                "pause_ctl.py",
+                ["hook", "pre-tool", "--flag", str(a.pause_hook), "--hook-format", "json"],
+                sub,
+            )
+            if blk:
+                log_decision("pause", "PAUSE")
+                return blk, reminds
+
+    run_b7_guard = bool(a.b7_pre_tool or a.director_no_edit)
+    if run_b7_guard:
+        hg_args = ["--hook", "pre-tool", "--hook-format", "json"]
+        if a.config:
+            hg_args += ["--config", str(a.config)]
+        hg_env = {"DW_SESSION_ROLE": "director"} if (is_director_session and not os.environ.get("DW_SESSION_ROLE")) else None
+        for sub in b7_calls:
+            blk, r_lines = _run_b7_pre_tool_script("hook_guard.py", hg_args, sub, extra_env=hg_env)
+            if blk:
+                rid = _b7_rule_id(blk, "B7")
+                # Under --beginner / --hard-only (or --director-no-edit without --b7-pre-tool), keep P1-2 soft-rule
+                # relaxation, except DW6 and the irreversible git rules D01-D03 (P2-7)
+                if (a.hard_only or not a.b7_pre_tool) and rid != "DW6" and not (a.hard_only and rid in HARD_ONLY_DANGER_IDS):
+                    continue
+                log_decision("deny", rid)
+                return blk, reminds
+            if a.b7_pre_tool and not a.hard_only:
+                for line in r_lines:
+                    if line not in reminds:
+                        reminds.append(line)
+
+    if a.usage_line:
+        ul_args = ["--hook", "pre-tool", "--hook-format", "json"]
+        if a.config:
+            ul_args += ["--config", str(a.config)]
+        for sub in b7_calls:
+            blk, r_lines = _run_b7_pre_tool_script("usage_line.py", ul_args, sub)
+            if blk:
+                rid = _b7_rule_id(blk, "N3_USAGE_STOP")
+                log_decision("deny", rid)
+                return blk, reminds
+            for line in r_lines:
+                # App/IDE lacks CLI statusLine; don't spam USAGE_UNKNOWN on every tool call
+                if line.startswith("~ WARN USAGE_UNKNOWN"):
+                    continue
+                if line not in reminds:
+                    reminds.append(line)
+    return None, reminds
 
 
 def main(argv=None):
@@ -427,7 +718,12 @@ def main(argv=None):
     ap.add_argument("--loop-config", help="loop_guard JSON config")
     ap.add_argument("--loop-mode", choices=("remind", "ask"), default="remind")
     ap.add_argument("--overwrite-utf8", action="store_true", help="inject -X utf8 on bare python run_command calls")
-    ap.add_argument("--hard-only", action="store_true", help="enforce hard rules only (G00/G50-G53/PROTECT, G43 for workers); relax soft remind/ask")
+    ap.add_argument("--hard-only", action="store_true", help="enforce hard rules only (G00/G01/G50-G53/PROTECT, D01-D03 irreversible git, G43 for workers); relax soft remind/ask")
+    ap.add_argument("--config", help="4.0.0: director_work.json passed to base B7 hooks")
+    ap.add_argument("--b7-pre-tool", action="store_true", help="4.0.0 B7: delegate N7 (D01-D06) & DW6 to tools/hook_guard.py --hook pre-tool")
+    ap.add_argument("--director-no-edit", action="store_true", help="4.0.0 DW6: enforce director write block via B7 hook_guard even under --hard-only")
+    ap.add_argument("--usage-line", action="store_true", help="4.0.0 N3: delegate usage warn/stop checks to tools/usage_line.py --hook pre-tool")
+    ap.add_argument("--pause-hook", help="4.0.0 N1: delegate PAUSE flag pre-tool check to tools/pause_ctl.py hook pre-tool")
     ap.add_argument("--format", choices=("antigravity", "claude"), default="antigravity")
     try:
         a = ap.parse_args(argv)
@@ -525,11 +821,22 @@ def main(argv=None):
     if why_prot:
         hits.append(("deny", "PROTECT", why_prot))
     hits.extend(_extra_hits(call, rules_data, a.rules, profile, protect_dirs, hg))
+    for alt in _alt_flavor_calls(call):
+        alt_flavor = "powershell" if alt["tool_name"] == "PowerShell" else "bash"
+        if alt_flavor == "bash":
+            alt = dict(alt, tool_input=dict(alt["tool_input"], command=hg.strip_heredocs(alt["tool_input"]["command"])))
+        if call.get("mcp_action_raw") not in SAFE_AGY_FAST_READS:
+            hits.extend(hg.decide(rules_data, profile, alt, a.rules))
+        hits.extend(_extra_hits(alt, rules_data, a.rules, profile, protect_dirs, hg))
+        if why_builtin is None and not why_prot:
+            why_builtin = hg.reason(alt["tool_input"]["command"], alt_flavor)
 
     # G43 and G00 and secret/PROTECT are hard-denied for workers across ALL modes (incl. --hard-only / --beginner)
     hard_ids = {"G00", "G50", "G51", "G52", "G53", "PROTECT"}
     if hg.base_profile(profile) != "director":
         hard_ids.add("G43")
+    if a.hard_only:
+        hard_ids.update(HARD_ONLY_GUARD_IDS)  # P2-7: force push stays blocked in beginner mode
     hard_hits = [h for h in hits if h[0] == "deny" and h[1] in hard_ids]
     if hard_hits:
         hard_hits.sort(key=lambda h: (0 if h[1].startswith("G") else 1, h[1]))
@@ -538,11 +845,31 @@ def main(argv=None):
         return _emit(a.format, "deny", f"BLOCKED by agy_guard [{rid}]: {rmsg}")
 
     if a.hard_only:
+        try:
+            d_hit = _hard_danger_hit(a, call, hg)
+        except Exception as exc:  # fail-closed: the danger rules could not be evaluated
+            log_decision("deny", "D00")
+            return _emit(a.format, "deny", f"BLOCKED by agy_guard [D00]: danger rules unreadable ({exc}); fail-closed")
+        if d_hit:
+            log_decision("deny", d_hit["id"])
+            return _emit(a.format, "deny", f"BLOCKED by agy_guard [{d_hit['id']}] {d_hit['what']}: {d_hit['reason']}")
+
+    b7_calls = _b7_subcalls(call) if (a.pause_hook or a.b7_pre_tool or a.director_no_edit or a.usage_line) else []
+    is_dir_sess = bool((sessions is not None and profile == "director") or os.environ.get("DW_SESSION_ROLE", "").strip().lower() == "director")
+    b7_blk, b7_reminds = _run_400_b7_checks(a, call, b7_calls, is_dir_sess, log_decision) if b7_calls else (None, [])
+    if b7_blk:
+        return _emit(a.format, "deny", b7_blk)
+
+    if a.hard_only:
         overwrite = None
         if a.overwrite_utf8 and call.get("raw_name", "").lower() == "run_command" and isinstance(cmd_str, str):
             patched = _inject_utf8_flag(cmd_str)
             if patched:
                 overwrite = {"CommandLine": patched}
+        if b7_reminds:
+            joined = " | ".join(b7_reminds)
+            _queue_bridge_alert(a.bridge_state, call.get("session_id"), joined)
+            return _emit(a.format, "allow", reason=joined, overwrite=overwrite)
         return _emit(a.format, "allow", overwrite=overwrite)
 
     deny = next((h for h in sorted(hits, key=lambda x: (0 if x[1].startswith("G") else 1, x[1])) if h[0] == "deny"), None)
@@ -555,8 +882,9 @@ def main(argv=None):
             log_decision("ask", rid)
             return _emit(a.format, "ask", f"[{rid}] {rmsg}")
         log_decision("remind", rid)
-        _queue_bridge_alert(a.bridge_state, call.get("session_id"), line)
-        return _emit(a.format, "allow", reason=line)
+        extra_note = (" | " + " | ".join(b7_reminds)) if b7_reminds else ""
+        _queue_bridge_alert(a.bridge_state, call.get("session_id"), line + extra_note)
+        return _emit(a.format, "allow", reason=line + extra_note)
 
     if deny or why_builtin:
         rid = deny[1] if deny else label
@@ -590,6 +918,11 @@ def main(argv=None):
         patched = _inject_utf8_flag(cmd_str)
         if patched:
             overwrite = {"CommandLine": patched}
+
+    if b7_reminds:
+        joined = " | ".join(b7_reminds)
+        _queue_bridge_alert(a.bridge_state, call.get("session_id"), joined)
+        return _emit(a.format, "allow", reason=joined, overwrite=overwrite)
 
     return _emit(a.format, "allow", overwrite=overwrite)
 

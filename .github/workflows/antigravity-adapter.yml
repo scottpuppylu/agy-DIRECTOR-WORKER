@@ -2,7 +2,7 @@ name: Antigravity Adapter & Base Checks
 
 on:
   push:
-    branches: [main, v3-agy]
+    branches: [main, v4-agy]
   pull_request:
 
 jobs:
@@ -25,6 +25,10 @@ jobs:
         run: python -B -I -X utf8 adapters/antigravity/selftest_antigravity.py
       - name: Check monotonic variant version
         run: python -B -I -X utf8 adapters/antigravity/agy_version.py
+      - name: Check N10 single-source rules sync
+        run: python -B -I -X utf8 adapters/antigravity/agy_rules_sync.py --check
+      - name: Check variant version sync table
+        run: python -B -I -X utf8 tools/base_sync_check.py --sync VARIANT_SYNC.md --latest 4.0.0 --strict
       - name: Check memory budget chain (<= 24,576 B incl. .agent/rules)
         run: |
           python -B -I -X utf8 tools/memory_size_check.py --chain README.md BOOTSTRAP.md docs/01_roles_authority.md docs/03_communication.md docs/06_resume_lossless.md docs/08_safety_rules.md --rules-file adapters/antigravity/rules/director-work.md

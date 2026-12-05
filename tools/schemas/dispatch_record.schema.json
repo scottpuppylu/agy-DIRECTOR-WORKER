@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "dispatch_record.schema.json",
+  "title": "DISPATCH record, minimal format (DIRECTOR-WORK 4.0.0 N5)",
+  "description": "One DISPATCH line of DIRECTOR_LOG.md as format_check.py dispatch reads it: `DISPATCH <WO-ID> rev=<n> sha=<64 hex> | class=.. effort=.. model=.. ACK_BY=<ISO>`. gate_check, dispatch_check and the hooks read the same line.",
+  "type": "object",
+  "required": ["order", "rev", "sha"],
+  "properties": {
+    "order": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9]*-[A-Za-z0-9_.-]+$"},
+    "rev": {"type": "integer", "minimum": 1},
+    "sha": {"type": "string", "pattern": "^[0-9a-fA-F]{64}$"},
+    "class": {"type": "string", "minLength": 1},
+    "effort": {"enum": ["off", "low", "medium", "high", "xhigh", "max"]},
+    "model": {"type": "string", "minLength": 1},
+    "lang": {"type": "string", "minLength": 2},
+    "ack_by": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}[T ]\\d{1,2}:\\d{2}"}
+  }
+}

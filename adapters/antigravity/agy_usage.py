@@ -1,16 +1,24 @@
 #!/usr/bin/env python3
-"""Token & context usage report for agy-DIRECTOR-WORKER (3.0.0-agy.7), reading Antigravity transcripts.
+"""Token & context usage report + R-13 quota/reset helper for agy-DIRECTOR-WORKER (4.0.0+agy.8).
 
 Uses single-pass streaming, G7 `workspacePaths` attribution, and frozen base
 `tools/_common.py` D7 `usage_number` / `usage_partial` / `partial_line` checks
 so invalid metric values become 0 + `partial: true` (never silent valid numbers).
+
+4.0.0 R-13 / N3 additions:
+- `--record-statusline`: converts Antigravity CLI `statusLine` JSON (`quota` map)
+  into standard `usage.json` (`rate_limits.five_hour` / `seven_day`) atomically.
+- `--reset-plan`: delegates to frozen `tools/reset_time.py` (`official` -> `message`
+  -> optional `--pacific-fallback` marked `(推算) source=estimate` -> `RESET_AT: UNKNOWN`).
 """
 import argparse
 import collections
 import contextlib
+import datetime
 import hashlib
 import io
 import json
+import math
 import os
 import pathlib
 import re
@@ -409,10 +417,198 @@ def effort_check(order_path, sessions):
     return 0
 
 
+def _is_valid_fraction(val):
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        return False
+    return math.isfinite(val) and 0.0 <= float(val) <= 1.0
+
+
+def _pick_quota_buckets(quota):
+    """Select (five_hour_entry, weekly_entry) from Antigravity CLI statusLine `quota` map."""
+    if not isinstance(quota, dict):
+        return None, None
+    active = [
+        (str(k), v) for k, v in quota.items()
+        if isinstance(v, dict) and not bool(v.get("disabled"))
+    ]
+    week_entry = None
+    five_entry = None
+    other_entry = None
+    for k, v in active:
+        low = k.lower()
+        if week_entry is None and any(tok in low for tok in ("week", "7d", "seven")):
+            week_entry = (k, v)
+        elif five_entry is None and any(tok in low for tok in ("5h", "five", "hour", "short")):
+            five_entry = (k, v)
+        elif other_entry is None:
+            other_entry = (k, v)
+    if five_entry is None and other_entry is not None and (week_entry is None or other_entry[0] != week_entry[0]):
+        five_entry = other_entry
+    return five_entry, week_entry
+
+
+def _bucket_to_rate_limit(entry, now_dt):
+    if not entry:
+        return None
+    _, data = entry
+    out = {}
+    rem = data.get("remaining_fraction")
+    if _is_valid_fraction(rem):
+        out["used_percentage"] = round(max(0.0, min(100.0, (1.0 - float(rem)) * 100.0)), 2)
+    reset_str = data.get("reset_time")
+    if isinstance(reset_str, str) and reset_str.strip():
+        out["resets_at"] = reset_str.strip()
+    else:
+        ris = data.get("reset_in_seconds")
+        if not isinstance(ris, bool) and isinstance(ris, (int, float)) and math.isfinite(ris) and ris > 0:
+            out["resets_at"] = (now_dt + datetime.timedelta(seconds=float(ris))).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return out or None
+
+
+def record_statusline(raw_stdin, usage_file, config=None):
+    """Record Antigravity CLI `statusLine` JSON `quota` into standard `usage.json` atomically."""
+    if not usage_file and config:
+        try:
+            rt = _COMMON.load_base_tool("_runtime", here=HERE, prefix="_agy_use_rt_")
+            settings, base = rt.load_runtime(config)
+            uf = rt.at(base, (settings.get("usage") or {}).get("file"))
+            usage_file = str(uf) if uf else None
+        except Exception:
+            usage_file = None
+    if not usage_file:
+        print("USAGE_RECORD: INVALID missing --usage-file (or --config with runtime.usage.file)")
+        return 2
+    try:
+        payload = json.loads(raw_stdin) if raw_stdin and raw_stdin.strip() else {}
+    except ValueError:
+        payload = {}
+    if not isinstance(payload, dict):
+        payload = {}
+    quota = payload.get("quota")
+    if not isinstance(quota, dict) or not quota:
+        print("USAGE_UNKNOWN no quota object in Antigravity statusLine input")
+        return 0
+    now_dt = datetime.datetime.now(datetime.timezone.utc)
+    five_e, week_e = _pick_quota_buckets(quota)
+    rate_limits = {}
+    five_rl = _bucket_to_rate_limit(five_e, now_dt)
+    week_rl = _bucket_to_rate_limit(week_e, now_dt)
+    if five_rl:
+        rate_limits["five_hour"] = five_rl
+    if week_rl:
+        rate_limits["seven_day"] = week_rl
+    if not rate_limits:
+        print("USAGE_UNKNOWN quota buckets lacked valid remaining_fraction/reset_time")
+        return 0
+    doc = {
+        "source": "antigravity_cli_statusline",
+        "recorded_at": now_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "plan_tier": payload.get("plan_tier"),
+        "quota": quota,
+        "rate_limits": rate_limits,
+    }
+    _COMMON.write_json_atomic(pathlib.Path(usage_file), doc)
+    parts = [f"{k}={v.get('used_percentage', '?')}%" for k, v in rate_limits.items()]
+    print(f"AGY_USAGE_RECORDED: {' '.join(parts)} file={pathlib.Path(usage_file).as_posix()}")
+    return 0
+
+
+def _us_pacific_dst_bounds(year):
+    """Return (dst_start_utc, dst_end_utc) for US Pacific (2nd Sun Mar 10:00Z, 1st Sun Nov 09:00Z)."""
+    mar1 = datetime.date(year, 3, 1)
+    first_sun_mar = 1 + (6 - mar1.weekday()) % 7
+    second_sun_mar = datetime.date(year, 3, first_sun_mar + 7)
+    nov1 = datetime.date(year, 11, 1)
+    first_sun_nov = datetime.date(year, 11, 1 + (6 - nov1.weekday()) % 7)
+    start_utc = datetime.datetime(year, 3, second_sun_mar.day, 10, 0, tzinfo=datetime.timezone.utc)
+    end_utc = datetime.datetime(year, 11, first_sun_nov.day, 9, 0, tzinfo=datetime.timezone.utc)
+    return start_utc, end_utc
+
+
+def _pacific_offset(utc_dt):
+    start_utc, end_utc = _us_pacific_dst_bounds(utc_dt.year)
+    hours = -7 if start_utc <= utc_dt < end_utc else -8
+    return datetime.timezone(datetime.timedelta(hours=hours))
+
+
+def next_pacific_midnight_utc(now_dt=None):
+    """Compute the next 00:00 America/Los_Angeles (PST/PDT) in UTC ISO Z using pure stdlib."""
+    ref = (now_dt or datetime.datetime.now(datetime.timezone.utc)).astimezone(datetime.timezone.utc)
+    local_now = ref.astimezone(_pacific_offset(ref))
+    target_date = local_now.date() + datetime.timedelta(days=1)
+    for _ in range(3):
+        probe_utc = datetime.datetime(target_date.year, target_date.month, target_date.day, 8, 0, tzinfo=datetime.timezone.utc)
+        tz = _pacific_offset(probe_utc - datetime.timedelta(hours=1))
+        cand_utc = datetime.datetime(target_date.year, target_date.month, target_date.day, 0, 0, tzinfo=tz).astimezone(datetime.timezone.utc)
+        if cand_utc > ref:
+            return cand_utc
+        target_date += datetime.timedelta(days=1)
+    return ref + datetime.timedelta(days=1)
+
+
+def _extract_official_reset(usage_file, window="any"):
+    if not usage_file:
+        return None
+    p = pathlib.Path(usage_file)
+    if not p.is_file():
+        return None
+    try:
+        data = json.loads(p.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    rl = data.get("rate_limits") if isinstance(data.get("rate_limits"), dict) else {}
+    order = ("five_hour", "seven_day") if window == "5h" else (("seven_day", "five_hour") if window == "week" else ("five_hour", "seven_day"))
+    for key in order:
+        blk = rl.get(key)
+        if isinstance(blk, dict) and blk.get("resets_at") not in (None, "", 0):
+            return blk["resets_at"]
+    five_e, week_e = _pick_quota_buckets(data.get("quota"))
+    picks = (five_e, week_e) if window == "5h" else ((week_e, five_e) if window == "week" else (five_e, week_e))
+    for ent in picks:
+        if ent and ent[1].get("reset_time"):
+            return ent[1]["reset_time"]
+    return None
+
+
+def compute_reset_plan(usage_file=None, config=None, message=None, now=None, window="any", pacific_fallback=False):
+    """Compute R-13 wake plan via frozen `tools/reset_time.py` with optional Pacific-midnight fallback."""
+    rt_mod = _COMMON.load_base_tool("reset_time", here=HERE, prefix="_agy_use_reset_")
+    if not usage_file and config:
+        try:
+            rt = _COMMON.load_base_tool("_runtime", here=HERE, prefix="_agy_use_rt_")
+            settings, base = rt.load_runtime(config)
+            uf = rt.at(base, (settings.get("usage") or {}).get("file"))
+            usage_file = str(uf) if uf else None
+        except Exception:
+            usage_file = None
+    official = _extract_official_reset(usage_file, window=window)
+    plan = rt_mod.wake_plan(official=official, message=message, estimate=None, now=now)
+    if plan["reset_at"] == "UNKNOWN" and pacific_fallback:
+        now_dt = rt_mod.parse_reset(now) if now is not None else datetime.datetime.now(datetime.timezone.utc)
+        est_iso = next_pacific_midnight_utc(now_dt).strftime("%Y-%m-%dT%H:%M:%SZ")
+        plan = rt_mod.wake_plan(official=official, message=message, estimate=est_iso, now=now)
+        plan["platform_note"] = "App/IDE 無本機官方重置時間檔，改採太平洋時間午夜並標記「推算」；CLI 可由 statusLine quota.reset_time 寫入 official。"
+    elif plan["source"] == "official":
+        plan["platform_note"] = "來自 Antigravity CLI statusLine 官方 quota.reset_time / rate_limits.resets_at。"
+    else:
+        plan["platform_note"] = "未讀到官方重置時間，維持 RESET_AT: UNKNOWN 每 30 分鐘輪詢。"
+    return plan
+
+
 def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--record-statusline", action="store_true", help="4.0.0 R-13/N3: read Antigravity CLI statusLine JSON from stdin and write --usage-file")
+    ap.add_argument("--reset-plan", action="store_true", help="4.0.0 R-13: print wake/reset plan using tools/reset_time.py")
+    ap.add_argument("--usage-file", help="usage JSON path for --record-statusline / --reset-plan")
+    ap.add_argument("--config", help="director_work.json path (for runtime.usage.file)")
+    ap.add_argument("--message", help="quota message text for --reset-plan")
+    ap.add_argument("--now", help="override ISO timestamp for --reset-plan tests")
+    ap.add_argument("--window", choices=("5h", "week", "any"), default="any")
+    ap.add_argument("--pacific-fallback", action="store_true", help="use next Pacific midnight marked (推算) when official/message reset time is absent")
     ap.add_argument("--brain-root", action="append", default=[])
     ap.add_argument("--transcript", action="append", default=[])
     ap.add_argument("--conversation", action="append", default=[])
@@ -429,6 +625,22 @@ def main(argv=None):
         a = ap.parse_args(argv)
     except SystemExit as stop:
         return 0 if stop.code in (0, None) else 2
+
+    if a.record_statusline:
+        raw_in = sys.stdin.read() if sys.stdin is not None else ""
+        return record_statusline(raw_in, a.usage_file, config=a.config)
+
+    if a.reset_plan:
+        plan = compute_reset_plan(
+            usage_file=a.usage_file,
+            config=a.config,
+            message=a.message,
+            now=a.now,
+            window=a.window,
+            pacific_fallback=a.pacific_fallback,
+        )
+        print(json.dumps(plan, ensure_ascii=False) if a.json else plan["line"])
+        return 0
 
     agy_audit = load_sibling("agy_audit")
     sources = agy_audit.discover_transcripts(a.transcript, a.conversation, a.brain_root, a.include_subagents)

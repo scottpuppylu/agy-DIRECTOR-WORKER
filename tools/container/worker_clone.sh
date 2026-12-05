@@ -53,7 +53,7 @@ done
 name_ok() { [ -n "$NAME" ] && [[ "$NAME" =~ ^[A-Za-z0-9._-]+$ ]] && [[ "$NAME" != .* ]] || die "--name: letters, digits, . _ - only, not starting with ."; }
 
 import_bundle() {  # $1: the bundle file
-  local b="$1" heads want dest old q objects pack
+  local b="$1" heads want dest old q objects pack err
   [ -f "$b" ] || die "no bundle file: $b"
   b="$(cd "$(dirname "$b")" && pwd)/$(basename "$b")"
   heads="$(git -C "$REPO" bundle list-heads "$b" 2>/dev/null)" || die "not a bundle: $b"
@@ -63,30 +63,37 @@ import_bundle() {  # $1: the bundle file
   set -- $heads
   [ "${2:-}" = "refs/heads/$BRANCH" ] || die "bundle ref is ${2:-none}, expected refs/heads/$BRANCH"
   want="$1"
-  git -C "$REPO" bundle verify --quiet "$b" >/dev/null 2>&1 || die "git bundle verify failed (broken, or needs commits REPO lacks)"
+  err="$(git -C "$REPO" bundle verify --quiet "$b" 2>&1 >/dev/null)" || die "git bundle verify failed (broken, or needs commits REPO lacks): $err"
   # Quarantine: a throwaway bare repo that borrows REPO's objects (for the
   # bundle's prerequisites) takes the new objects first. git before 2.47 does
   # not fsck objects fetched from a bundle, so index-pack --strict and fsck
-  # check them here. REPO gets nothing until they pass.
-  QDIR="$(mktemp -d)"
-  q="$QDIR"
-  git init --quiet --bare "$q/q.git"
+  # check them here. REPO gets nothing until they pass. The quarantine goes in
+  # the caller's temp folder: TMPDIR, else (Git Bash) TEMP; Git Bash's own /tmp
+  # is the machine-wide user temp whatever TEMP says.
+  local base="${TMPDIR:-}"
+  if [ -z "$base" ] && [ -n "${TEMP:-}" ] && command -v cygpath >/dev/null 2>&1; then base="$(cygpath -u "$TEMP")"; fi
+  base="${base:-/tmp}"
+  q="$(mktemp -d "${base%/}/worker_clone.XXXXXXXX" 2>&1)" || die "mktemp -d in $base failed: $q"
+  QDIR="$q"
+  err="$(git init --quiet --bare "$q/q.git" 2>&1)" || die "git init of the quarantine repo failed: $err"
   objects="$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir)/objects"
   printf '%s
 ' "$objects" > "$q/q.git/objects/info/alternates"
-  git -C "$q/q.git" fetch --quiet --no-tags --no-write-fetch-head "$b" "refs/heads/$BRANCH:refs/incoming" 2>/dev/null     || die "fetch from the bundle failed"
+  err="$(git -C "$q/q.git" fetch --quiet --no-tags --no-auto-maintenance --no-write-fetch-head "$b" "refs/heads/$BRANCH:refs/incoming" 2>&1 >/dev/null)"     || die "fetch from the bundle failed: $err"
   for pack in "$q/q.git/objects/pack/"*.pack; do
     [ -f "$pack" ] || continue
-    git -C "$q/q.git" index-pack --strict -o "$q/check.idx" "$pack" >/dev/null 2>&1       || die "bundle objects fail git's strict checks (malformed or corrupt)"
+    err="$(git -C "$q/q.git" index-pack --strict -o "$q/check.idx" "$pack" 2>&1 >/dev/null)"       || die "bundle objects fail git's strict checks (malformed or corrupt): $err"
     rm -f "$q/check.idx"
   done
-  git -C "$q/q.git" fsck --strict --no-full --no-dangling --no-progress >/dev/null 2>&1     || die "bundle objects fail git fsck --strict (malformed, corrupt or missing)"
+  err="$(git -C "$q/q.git" fsck --strict --no-full --no-dangling --no-progress 2>&1 >/dev/null)"     || die "bundle objects fail git fsck --strict (malformed, corrupt or missing): $err"
   [ "$(git -C "$q/q.git" cat-file -t "$want" 2>/dev/null)" = commit ] || die "bundle tip $want is not a commit"
   # Checked: copy the new objects into REPO (no ref yet), then set the one ref.
-  git -C "$REPO" -c transfer.fsckObjects=true fetch --quiet --no-tags --no-write-fetch-head "$q/q.git" refs/incoming 2>/dev/null     || die "copying the checked objects into REPO failed"
+  # --no-auto-maintenance: until update-ref the new objects are unreachable, and
+  # git's automatic gc after a fetch (in the foreground on Windows) may prune them.
+  err="$(git -C "$REPO" -c transfer.fsckObjects=true fetch --quiet --no-tags --no-auto-maintenance --no-write-fetch-head "$q/q.git" refs/incoming 2>&1 >/dev/null)"     || die "copying the checked objects into REPO failed: $err"
   dest="refs/dw-workers/$NAME/$BRANCH"
   old="$(git -C "$REPO" rev-parse --verify --quiet "$dest" || true)"
-  git -C "$REPO" update-ref -m "worker_clone import $NAME" "$dest" "$want"
+  err="$(git -C "$REPO" update-ref -m "worker_clone import $NAME" "$dest" "$want" 2>&1)" || die "setting $dest failed: $err"
   echo "COLLECTED $dest $want${old:+ (was $old)}"
 }
 
@@ -116,7 +123,9 @@ EOF
   rm -rf "$DIR/.git/hooks" && mkdir "$DIR/.git/hooks"
   rm -f "$DIR/.git/FETCH_HEAD" "$DIR/.git/ORIG_HEAD"
   git -C "$DIR" reflog expire --expire=now --all
-  [ -z "$(git -C "$DIR" remote)" ] || die "internal: remote left in $DIR"
+  # 4.0.0 B9e: a `git remote` that fails printed nothing, and empty read as "no remote left"
+  REMOTES="$(git -C "$DIR" remote)" || die "git remote failed in $DIR; cannot confirm the clone has no remote"
+  [ -z "$REMOTES" ] || die "internal: remote left in $DIR"
   echo "CREATED dir=$DIR branch=$BRANCH base=$SHA"
   ;;
 collect)

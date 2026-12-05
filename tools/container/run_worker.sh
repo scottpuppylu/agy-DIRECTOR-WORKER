@@ -60,6 +60,13 @@
 # Not mounted: the host home, ~/.ssh, ~/.config/gh, AppData, any token.
 #
 # --dry-run prints the docker command and runs nothing.
+#
+# Temp files (4.0.0, B9d): a linked worktree needs two small generated files.
+# They go in a new folder under the caller's temp folder (TMPDIR, else in Git
+# Bash TEMP, else /tmp) and that folder is removed when this script exits:
+# after docker returns, on an error, or on INT / TERM / HUP. A signal does not
+# remove it while docker still runs: bash runs the trap only after docker exits.
+# --dry-run removes it too, so the printed paths are gone afterwards.
 set -euo pipefail
 
 IMAGE="dw-worker:1.2.0"
@@ -70,6 +77,11 @@ ALLOW=()
 LOGIN_HOSTS=("claude.ai" "platform.claude.com" "console.anthropic.com")
 
 die() { echo "run_worker: $*" >&2; exit 2; }
+GEN=""
+trap 'rm -rf ${GEN:+"$GEN"}' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -116,7 +128,11 @@ else
   if [ -n "$WTNAME" ]; then
     [ -d "$GITCOMMON/worktrees/$WTNAME" ] || die "no worktree named $WTNAME under --git-common"
     [ -f "$WORKTREE/.git" ] || die "--worktree-name needs a linked worktree (its .git is a file)"
-    GEN="$(mktemp -d)"
+    tbase="${TMPDIR:-}"
+    if [ -z "$tbase" ] && [ -n "${TEMP:-}" ] && command -v cygpath >/dev/null 2>&1; then tbase="$(cygpath -u "$TEMP")"; fi
+    tbase="${tbase:-/tmp}"
+    g="$(mktemp -d "${tbase%/}/run_worker.XXXXXXXX" 2>&1)" || die "mktemp -d in $tbase failed: $g"
+    GEN="$g"
     printf 'gitdir: /repo-git/worktrees/%s\n' "$WTNAME" > "$GEN/dotgit"
     printf '/work/.git\n' > "$GEN/gitdir"
     # Its own record stays writable (index, HEAD, logs); its gitdir file points at /work/.git, so prune keeps it.
@@ -233,6 +249,12 @@ ARGS+=("$IMAGE")
 if [ "$DRY" = 1 ]; then
   printf '%q ' "${ARGS[@]}"
   echo
+  [ -z "$GEN" ] || echo "run_worker: --dry-run: the generated files under $GEN are removed on exit; a real run makes new ones" >&2
   exit 0
 fi
-exec "${ARGS[@]}"
+# Nothing to remove: docker takes this process over. Otherwise docker runs as a
+# child, so the EXIT trap removes GEN after the container is gone.
+[ -n "$GEN" ] || exec "${ARGS[@]}"
+rc=0
+"${ARGS[@]}" || rc=$?
+exit "$rc"

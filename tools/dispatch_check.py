@@ -21,7 +21,8 @@ checkout this tool sits in (for example dshdw adapters/deepseek/EFFORT_TABLE_DSH
 `~ TABLE <file>`; more than one is an input error (give --table). No adapter table (the base, an installed
 DIRECTOR/tools/): the table above.
 
-  dispatch_check.py --log DIRECTOR_LOG.md [--table FILE] [--strict]
+  dispatch_check.py --log DIRECTOR_LOG.md [--table FILE] [--strict] [--config director_work.json]
+  dispatch_check.py --order WO-012.md ...                (4.0.0: the LANG line of order files)
 
 Last line `DISPATCH_CHECK: OK|WARN records=n warnings=n`.
 
@@ -40,8 +41,32 @@ default BRIEF.md beside the log): requirements LOCKED with the user's words and 
 the user, the prior-art survey filled in, the brief unchanged since it was approved. Otherwise `FAIL SPEC_GATE` and
 `DISPATCH_CHECK: FAIL`, exit 1 with or without --strict.
 
+Language line (4.0.0, P-LANG): when the project has a language (the `language` block of --config, else of the
+director_work.json beside --log, one folder up or in their DIRECTOR/), a DISPATCH line without `lang=<language.user>`
+in its basis column, or with another language, prints `~ WARN LANG_MISSING <WO-ID> line <n>: ...`, and so does the
+order file `<log folder>/orders/<WO-ID>.md` when it has no `LANG = <tag>` line. Subagents and new sessions do not
+inherit the conversation's language, so the order and the dispatch message carry it (docs/05). `--order FILE ...`
+checks order files for the LANG line by themselves (with or without --log). These count as warnings.
+
+ACK deadline (4.0.0 N2, lesson: a dispatch nobody acknowledged went unnoticed). A DISPATCH line may carry
+`ACK_BY=<ISO time>` in its basis column; the worker's acknowledgement is a later line `ACK <WO-ID>` (or `DONE <WO-ID>`):
+
+  dispatch_check.py --log DIRECTOR_LOG.md --overdue [--now ISO]
+
+prints `OVERDUE <WO-ID> ack_by=<time>` per record past its ACK_BY with no ACK / DONE line, and a last line
+`ACK_CHECK: OK|OVERDUE n records_with_ack_by=n`; exit 1 when any is overdue. The effort and spec gate checks do not
+run in this mode. stop_gate.py lists the same records when the turn ends (runtime.stop_gate.dispatch_log).
+
+PO source (4.0.0 B8c, lesson: a PO instruction relayed in an order or a report was taken as an authorisation). An
+order (`--order`, and with --log each DISPATCH record's orders/<WO-ID>.md) or a closing report (`--report FILE ...`)
+that cites a PO instruction (PO 說 / PO 12-05：「...」 / 依 PO 指示 / per the PO / the PO said ...) with no source on
+that line or the next `出處:` line (出處 / 來源 / source: <PO 原話檔 or record line>, a decision-record id DD- / PO- /
+OD- / CH- / ACT-n, or a file that exists) prints `~ WARN PO_UNSOURCED <file> line <n>: ...`; with --log these
+count in DISPATCH_CHECK's warnings, for --order / --report a line `PO_SOURCE: OK|WARN files=n warnings=n` follows.
+Asking the PO (由 / 請 / 待 PO 決定, ask the PO) is not a citation.
+
 Exit 0 (warnings included) unless --strict, then 1 on a warning; 1 on a spec gate failure; 2 on an input error
-(missing, empty or non-UTF-8 --log, bad table, no --log and no --dup, a --repo that git cannot read).
+(missing, empty or non-UTF-8 --log, bad table, no --log, --dup or --order, a --repo that git cannot read).
 """
 import argparse
 import glob
@@ -68,7 +93,8 @@ TABLE = {
 # a DISPATCH event line as gate_check reads it: optional `<date> |` column, the event, optional `| basis` columns
 DISPATCH = re.compile(r"^(?:[^|`]*\|[ \t]*)?DISPATCH[ \t]+([^\s|`]+?)(?:\.md)?[ \t]+rev=\d+[ \t]+sha=[0-9a-fA-F]{64}"
                       r"[ \t]*(\|[^`]*)?$")
-FIELD = re.compile(r"\b(class|effort|model)\s*=\s*([^\s|]+)")
+FIELD = re.compile(r"\b(class|effort|model|lang)\s*=\s*([^\s|]+)")
+ORDER_LANG = re.compile(r"^\s*LANG\s*[:=]\s*([A-Za-z][A-Za-z0-9_-]*)", re.M)  # 4.0.0 (P-LANG)
 
 
 def adapter_table(rules=None):
@@ -115,6 +141,136 @@ def effort_warnings(records, table):
             warns.append(f"~ WARN EFFORT {where}: unknown effort={effort} (levels: {' '.join(LEVELS)})")
         elif effort not in table[cls]:
             warns.append(f"~ WARN EFFORT {where}: class={cls} wants effort {'/'.join(table[cls])}, got {effort}")
+    return warns
+
+
+def lang_module():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("dw_lang_check", pathlib.Path(__file__).with_name("lang_check.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def project_language(config, log):
+    """4.0.0: language.user of --config, else of the director_work.json found from the log; None when not set."""
+    module = lang_module()
+    found = pathlib.Path(config) if config else module.find_config(log) if log else None
+    settings = module.load_config(found)[0] if found else None
+    return settings["user"] if settings else None
+
+
+def order_lang_warning(path, where=None):
+    """`~ WARN LANG_MISSING` for an order file without a `LANG = <tag>` line, else None."""
+    try:
+        text = pathlib.Path(path).read_text(encoding="utf-8-sig", errors="replace")
+    except OSError as error:
+        return f"~ WARN LANG_MISSING {where or path}: cannot read the order ({type(error).__name__})"
+    if not ORDER_LANG.search(text):
+        return (f"~ WARN LANG_MISSING {where or path}: the order has no `LANG = <language.user>` line (the worker "
+                "reports in that language; templates/WORK_ORDER.md)")
+    return None
+
+
+# 4.0.0 B8c: a relayed PO instruction is not an authorisation unless it names its source
+PO_REF = r"(?:(?<![A-Za-z0-9_])PO(?![A-Za-z0-9_]|-\d)|(?i:product owner)|產品負責人)"
+PO_CITE = re.compile("|".join((
+    PO_REF + r"\s*(?:\d{1,2}[-/]\d{1,2}\s*)?(?:已經?|有|曾|親口|本人)?\s*的?\s*"
+             r"(?:說|講|表示|指示|要求|決定|裁示|同意|核准|批准|准了|交代|吩咐|指定|規定|原話(?!檔)|意思)",
+    PO_REF + r"\s*\d{1,2}[-/]\d{1,2}\s*[：:]",
+    PO_REF + r"\s*[：:]\s*[「『\"“]",
+    r"(?:依|照|按|根據|遵照|遵循)\s*" + PO_REF,
+    PO_REF + r"\s+(?i:(?:has\s+|had\s+|just\s+)?(?:said|says|asked|wants|instructed|approved|decided|ordered|told|"
+             r"requested|agreed))\b",
+    r"\b(?i:per\s+(?:the\s+)?)" + PO_REF,
+    PO_REF + r"(?i:'s\s+(?:instruction|order|decision|request|words|approval))",
+    r"\b(?i:(?:instruction|order|decision|request|approval)s?\s+(?:from|of|by)\s+(?:the\s+)?)" + PO_REF)))
+PO_ASK = re.compile(r"(?:由|要|等|請|問|待|讓|給|需|交給|留給|向|跟|找|引用|轉述的?)\s*$|"
+                    r"\b(?i:(?:ask|asks|asking|until|unless|if|when|wait\s+for|for)\s+(?:the\s+)?)$")
+PO_SOURCE = re.compile(r"(?:出處|來源|原話檔|\b(?i:source))\s*[:：=]\s*(\S+)")
+PO_RECORD = re.compile(r"(?<![A-Za-z0-9])(?:DD|PO|OD|CH|ACT)-\d{1,4}\b")
+PO_FILE = re.compile(r"[\w./\\:~-]+\.(?:md|txt|json|jsonl|log)\b")
+NO_SOURCE = ("none", "無", "待補", "tbd", "todo", "-", "?", "unknown")
+
+
+def po_sourced(text, bases):
+    """True when the text names a source for a PO instruction: 出處 / 來源 / source: <value>, a decision-record id
+    (DD- / PO- / OD- / CH- / ACT-n) or a file that exists (relative to one of bases, or absolute)."""
+    hit = PO_SOURCE.search(text)
+    if hit and hit.group(1).strip("`'\"「」()（）,，。").lower() not in NO_SOURCE \
+            and not hit.group(1).startswith("<"):
+        return True
+    if PO_RECORD.search(text):
+        return True
+    for word in PO_FILE.findall(text):
+        path = pathlib.Path(re.sub(r"(#L?\d+.*|:\d+)$", "", word))
+        if any((path if path.is_absolute() else pathlib.Path(b) / path).is_file() for b in bases):
+            return True
+    return False
+
+
+def po_unsourced(text, bases=()):
+    """4.0.0 B8c: [(line number, snippet)] for lines that cite a PO instruction (PO 說 / PO 12-05： / per the PO ...)
+    and give no source on that line or on a next line that starts with 出處 / 來源 / source. Asking the PO (由 / 請 /
+    待 PO 決定, ask the PO) is not a citation. Text inside ``` fences is skipped."""
+    bases = [pathlib.Path(b) for b in bases] or [pathlib.Path.cwd()]
+    lines, out, fence = (text or "").splitlines(), [], False
+    for n, line in enumerate(lines, 1):
+        if line.lstrip().startswith("```"):
+            fence = not fence
+            continue
+        if fence:
+            continue
+        cited = [m for m in PO_CITE.finditer(line) if not PO_ASK.search(line[max(0, m.start() - 12):m.start()])]
+        if not cited:
+            continue
+        follow = lines[n] if n < len(lines) else ""
+        if po_sourced(line, bases) or (re.match(r"\s*(?:[-*>]\s*)?(?:出處|來源|(?i:source))", follow)
+                                       and po_sourced(follow, bases)):
+            continue
+        out.append((n, line.strip()[:80]))
+    return out
+
+
+def po_warnings(path, where=None, bases=()):
+    """`~ WARN PO_UNSOURCED` lines for one order or report file."""
+    path = pathlib.Path(path)
+    try:
+        text = path.read_text(encoding="utf-8-sig", errors="replace")
+    except OSError as error:
+        return [f"~ WARN PO_UNSOURCED {where or path}: cannot read ({type(error).__name__})"]
+    found = po_unsourced(text, list(bases) + [path.parent])
+    return [f"~ WARN PO_UNSOURCED {where or path} line {n}: cites a PO instruction with no source (add 出處: <PO 原話檔 "
+            f"or record line>; a relayed PO instruction is not an authorisation): {snippet}" for n, snippet in found]
+
+
+def log_po_warnings(records, log):
+    """4.0.0 B8c: PO_UNSOURCED lines for the order files of the DISPATCH records (orders/<WO-ID>.md beside the log)."""
+    warns, orders, seen = [], pathlib.Path(log).parent / "orders", set()
+    for _, wo, _ in records:
+        order = orders / f"{pathlib.Path(wo).name}.md"
+        if order.is_file() and order.name not in seen:
+            seen.add(order.name)
+            warns += po_warnings(order, f"{wo} {order.name}", [pathlib.Path(log).parent])
+    return warns
+
+
+def lang_warnings(records, language, log):
+    """4.0.0 (P-LANG): DISPATCH lines without lang=<language> and their order files without a LANG line."""
+    warns, orders = [], pathlib.Path(log).parent / "orders"
+    for n, wo, fields in records:
+        where = f"{wo} line {n}"
+        got = fields.get("lang")
+        if not got:
+            warns.append(f"~ WARN LANG_MISSING {where}: no lang= (write `lang={language}` on the DISPATCH line and "
+                         f"`LANG: {language}` as the first line of the dispatch message)")
+        elif got != language.lower():
+            warns.append(f"~ WARN LANG_MISSING {where}: lang={got}, but the project language is {language}")
+        order = orders / f"{pathlib.Path(wo).name}.md"
+        if order.is_file():
+            said = order_lang_warning(order, f"{wo} {order.name}")
+            if said:
+                warns.append(said)
     return warns
 
 
@@ -187,6 +343,56 @@ def spec_gate_failed(brief):
     return bool(code)
 
 
+ACK_BY = re.compile(r"\bACK_BY\s*=\s*([^\s|]+)")
+ACKED = re.compile(r"^(?:[^|`]*\|[ \t]*)?(?:ACK|DONE)[ \t]+([^\s|`]+?)(?:\.md)?(?=[\s|]|$)")
+
+
+def overdue(text, now):
+    """4.0.0 N2: [(order id, ACK_BY time)] of DISPATCH records whose `ACK_BY=<ISO>` is past `now` (aware datetime)
+    with no later `ACK <WO>` or `DONE <WO>` line. A record without ACK_BY, or with a time that is not ISO, is skipped
+    here (dispatch records written before 4.0.0 have none)."""
+    import datetime  # noqa: PLC0415
+    due, lines = [], text.splitlines()
+    for n, line in enumerate(lines, 1):
+        m = DISPATCH.match(line.rstrip())
+        found = ACK_BY.search(m.group(2) or "") if m else None
+        if not found:
+            continue
+        value = found.group(1).strip()
+        value = value[:-1] + "+00:00" if value.endswith("Z") else value
+        try:
+            stamp = datetime.datetime.fromisoformat(value)
+        except ValueError:
+            continue
+        stamp = stamp if stamp.tzinfo else stamp.replace(tzinfo=datetime.timezone.utc)
+        acked = any((hit := ACKED.match(later.strip())) and hit.group(1) == m.group(1) for later in lines[n:])
+        if not acked and stamp < now:
+            due.append((m.group(1), stamp))
+    return due
+
+
+def overdue_main(a):
+    """--overdue: list overdue records; last line ACK_CHECK: OK|OVERDUE n. Exit 0, 1 when any is overdue."""
+    import datetime  # noqa: PLC0415
+    try:
+        text = pathlib.Path(a.log).read_text(encoding="utf-8-sig")
+        if a.now:
+            value = a.now[:-1] + "+00:00" if a.now.endswith("Z") else a.now
+            now = datetime.datetime.fromisoformat(value)
+            now = now if now.tzinfo else now.replace(tzinfo=datetime.timezone.utc)
+        else:
+            now = datetime.datetime.now(datetime.timezone.utc)
+    except (OSError, ValueError, TypeError) as error:
+        print(f"FAIL input: {type(error).__name__}: {error}")
+        return 2
+    due = overdue(text, now)
+    for wo, stamp in due:
+        print(f"OVERDUE {wo} ack_by={stamp.isoformat(timespec='minutes')} (no ACK / DONE line)")
+    print(f"ACK_CHECK: {'OVERDUE ' + str(len(due)) if due else 'OK'} records_with_ack_by="
+          f"{sum(1 for line in text.splitlines() if DISPATCH.match(line.rstrip()) and ACK_BY.search(line))}")
+    return 1 if due else 0
+
+
 def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -200,11 +406,26 @@ def main(argv=None):
     ap.add_argument("--since", default="14 days ago", help="commit window for --repo (git log --since; default 14 days ago)")
     ap.add_argument("--threshold", type=float, default=0.5, help="Jaccard score that warns (default 0.5)")
     ap.add_argument("--strict", action="store_true", help="exit 1 when there is a warning")
+    ap.add_argument("--config", metavar="director_work.json", help="4.0.0: the project's `language` block for the "
+                    "LANG_MISSING check (default: the director_work.json found from --log)")
+    ap.add_argument("--order", nargs="+", default=[], metavar="FILE", help="4.0.0: order files that must have a "
+                    "`LANG = <tag>` line")
     ap.add_argument("--brief", metavar="BRIEF.md", help="3.0.0: the brief the spec gate checks (default: BRIEF.md "
                     "beside --log)")
+    ap.add_argument("--overdue", action="store_true", help="4.0.0: list DISPATCH records past ACK_BY with no ACK / "
+                    "DONE line (needs --log)")
+    ap.add_argument("--now", help="--overdue: ISO time instead of the clock (tests)")
+    ap.add_argument("--report", nargs="+", default=[], metavar="FILE", help="4.0.0 B8c: closing reports checked for "
+                    "PO instructions cited with no source")
     a = ap.parse_args(argv)
-    if not a.log and a.dup is None:
-        print("FAIL input: give --log (effort check) and/or --dup (duplicate check)")
+    if a.overdue:  # 4.0.0 N2: its own mode; the effort and spec gate checks do not run
+        if not a.log:
+            print("FAIL input: --overdue needs --log")
+            return 2
+        return overdue_main(a)
+    if not a.log and a.dup is None and not a.order and not a.report:
+        print("FAIL input: give --log (effort check), --dup (duplicate check), --order (LANG line) and/or --report "
+              "(PO source)")
         return 2
     warned = False
     if a.log:
@@ -222,6 +443,14 @@ def main(argv=None):
             print(f"~ TABLE {own.as_posix()} (the variant's own effort table; --table replaces it)")
         records = dispatch_records(text)
         warns = effort_warnings(records, table)
+        try:
+            language = project_language(a.config, a.log)
+        except Exception as error:  # noqa: BLE001 - the language check never blocks the effort check
+            language = None
+            print(f"~ NOTE language not read ({type(error).__name__}); LANG_MISSING not checked")
+        if language:  # 4.0.0 (P-LANG)
+            warns += lang_warnings(records, language, a.log)
+        warns += log_po_warnings(records, a.log)  # 4.0.0 B8c
         for w in warns:
             print(w)
         spec_failed = bool(records) and spec_gate_failed(a.brief or pathlib.Path(a.log).parent / "BRIEF.md")
@@ -230,6 +459,19 @@ def main(argv=None):
         if spec_failed:  # 3.0.0 (R6): a hard line, exit 1 with or without --strict
             return 1
         warned = bool(warns)
+    if a.order:  # 4.0.0 (P-LANG): order files given by hand
+        said = [w for w in (order_lang_warning(path) for path in a.order) if w]
+        for w in said:
+            print(w)
+        print(f"ORDER_LANG: {'WARN' if said else 'OK'} orders={len(a.order)} warnings={len(said)}")
+        warned = warned or bool(said)
+    files = list(a.order) + list(a.report)
+    if files:  # 4.0.0 B8c: a PO instruction an order or a report relays needs its source
+        po_said = [w for path in files for w in po_warnings(path, None, [pathlib.Path.cwd()])]
+        for w in po_said:
+            print(w)
+        print(f"PO_SOURCE: {'WARN' if po_said else 'OK'} files={len(files)} warnings={len(po_said)}")
+        warned = warned or bool(po_said)
     if a.dup is not None:
         try:
             pool = next_steps(a.resume) + commit_subjects(a.repo, a.since)

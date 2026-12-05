@@ -1,3 +1,6 @@
 __pycache__/
 *.pyc
 director_work.json
+.dw_locks/
+# 4.0.0 B7 (N7): the project trash of delete_guard.py --trash
+.dw_trash/

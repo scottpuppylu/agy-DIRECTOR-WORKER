@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Workspace bootstrap & upgrade helper for agy-DIRECTOR-WORKER (3.0.0-agy.7). Dry-run by default; --apply writes.
+"""Workspace bootstrap & upgrade helper for agy-DIRECTOR-WORKER (4.0.0+agy.8). Dry-run by default; --apply writes.
 
 Places the project's `DIRECTOR/` folder INSIDE `<PRIMARY_REPO>/DIRECTOR/` (item R3),
 git-ignores it via shared `.git/info/exclude` + `DIRECTOR/.gitignore`, deploys
@@ -51,7 +51,26 @@ def read_version(rules_root):
         txt = vf.read_text(encoding="utf-8-sig", errors="replace").strip()
         if txt:
             return txt
-    return "3.0.0-agy.7"
+    return "4.0.0+agy.8"
+
+
+def _read_language_settings(director_dir, rules_root):
+    """Read the single project language setting from DIRECTOR/director_work.json, falling back to example config."""
+    for cand in (
+        (pathlib.Path(director_dir) / "director_work.json") if director_dir else None,
+        pathlib.Path(rules_root) / "director_work.example.json",
+    ):
+        if cand is None or not cand.is_file():
+            continue
+        try:
+            data = json.loads(cand.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            continue
+        lang = data.get("language") if isinstance(data, dict) else None
+        if isinstance(lang, dict) and isinstance(lang.get("label"), str) and lang["label"].strip():
+            user = str(lang.get("user") or "zh-Hant-TW").strip()
+            return {"user": user, "label": lang["label"].strip()}
+    return {"user": "zh-Hant-TW", "label": "繁體中文（台灣用語）"}
 
 
 def _norm_path_key(path_str):
@@ -391,40 +410,80 @@ def load_persisted_options(director_dir, hooks_file, repo, dir_active):
     out = {}
     if sec.get("guard_mode") in ("remind", "ask", "block"):
         out["guard_mode"] = sec["guard_mode"]
-    for bk in ("enforce_resume", "overwrite_utf8", "beginner"):
+    for bk in (
+        "enforce_resume", "overwrite_utf8", "beginner",
+        "lang_hook", "stop_gate", "round_guard", "danger_guard",
+        "usage_line", "pause_hook", "rules_load_log", "director_no_edit", "runtime_guard",
+    ):
         if isinstance(sec.get(bk), bool):
             out[bk] = sec[bk]
     return out
 
 
+_RUNTIME_BOOL_FLAGS = (
+    ("lang_hook", "--lang-hook", "--no-lang-hook"),
+    ("stop_gate", "--stop-gate", "--no-stop-gate"),
+    ("round_guard", "--round-guard", "--no-round-guard"),
+    ("danger_guard", "--danger-guard", "--no-danger-guard"),
+    ("usage_line", "--usage-line", "--no-usage-line"),
+    ("pause_hook", "--pause-hook", "--no-pause-hook"),
+    ("rules_load_log", "--rules-load-log", "--no-rules-load-log"),
+    ("director_no_edit", "--director-no-edit", "--no-director-no-edit"),
+)
+_BEGINNER_SAFE_RUNTIME_FLAGS = ("lang_hook", "stop_gate", "rules_load_log")
+
+
 def resolve_effective_args(a, argv_list, saved):
     eff = argparse.Namespace(**vars(a))
-    if not saved:
-        return eff
-    if not _flag_passed(argv_list, "--guard-mode") and saved.get("guard_mode") in ("remind", "ask", "block"):
-        eff.guard_mode = saved["guard_mode"]
-    if not _flag_passed(argv_list, "--profile") and saved.get("profile") in ("worker", "director"):
-        eff.profile = saved["profile"]
-    if not _flag_passed(argv_list, "--enforce-resume", "--no-enforce-resume") and "enforce_resume" in saved:
-        eff.enforce_resume = bool(saved["enforce_resume"])
-    if not _flag_passed(argv_list, "--overwrite-utf8", "--no-overwrite-utf8") and "overwrite_utf8" in saved:
-        eff.overwrite_utf8 = bool(saved["overwrite_utf8"])
-    if not _flag_passed(argv_list, "--beginner", "--general") and "beginner" in saved:
-        eff.beginner = bool(saved["beginner"])
-    if not _flag_passed(argv_list, "--no-copy-tools", "--copy-tools") and "no_copy_tools" in saved:
-        eff.no_copy_tools = bool(saved["no_copy_tools"])
-    if not _flag_passed(argv_list, "--exclude-agents", "--no-exclude-agents") and "exclude_agents" in saved:
-        eff.exclude_agents = bool(saved["exclude_agents"])
-    if not _flag_passed(argv_list, "--rules-file", "--no-rules") and "install_rules" in saved:
-        eff.install_rules = bool(saved["install_rules"])
-    for attr, flag in (
-        ("audit_log", "--audit-log"), ("resume_file", "--resume-file"),
-        ("bridge_state", "--bridge-state"), ("sessions", "--sessions"),
-    ):
-        if not _flag_passed(argv_list, flag) and saved.get(attr):
-            setattr(eff, attr, saved[attr])
-    if not _flag_passed(argv_list, "--protect") and isinstance(saved.get("protect"), list):
-        eff.protect = list(saved["protect"])
+    if saved:
+        if not _flag_passed(argv_list, "--guard-mode") and saved.get("guard_mode") in ("remind", "ask", "block"):
+            eff.guard_mode = saved["guard_mode"]
+        if not _flag_passed(argv_list, "--profile") and saved.get("profile") in ("worker", "director"):
+            eff.profile = saved["profile"]
+        if not _flag_passed(argv_list, "--enforce-resume", "--no-enforce-resume") and "enforce_resume" in saved:
+            eff.enforce_resume = bool(saved["enforce_resume"])
+        if not _flag_passed(argv_list, "--overwrite-utf8", "--no-overwrite-utf8") and "overwrite_utf8" in saved:
+            eff.overwrite_utf8 = bool(saved["overwrite_utf8"])
+        if not _flag_passed(argv_list, "--beginner", "--general") and "beginner" in saved:
+            eff.beginner = bool(saved["beginner"])
+        if not _flag_passed(argv_list, "--no-copy-tools", "--copy-tools") and "no_copy_tools" in saved:
+            eff.no_copy_tools = bool(saved["no_copy_tools"])
+        if not _flag_passed(argv_list, "--exclude-agents", "--no-exclude-agents") and "exclude_agents" in saved:
+            eff.exclude_agents = bool(saved["exclude_agents"])
+        if not _flag_passed(argv_list, "--rules-file", "--no-rules") and "install_rules" in saved:
+            eff.install_rules = bool(saved["install_rules"])
+        if not _flag_passed(argv_list, "--split-agents-md", "--no-split-agents-md") and "split_agents_md" in saved:
+            eff.split_agents_md = bool(saved["split_agents_md"])
+        if not _flag_passed(argv_list, "--runtime-guard", "--no-runtime-guard") and "runtime_guard" in saved:
+            eff.runtime_guard = bool(saved["runtime_guard"])
+        for attr, flag_on, flag_off in _RUNTIME_BOOL_FLAGS:
+            if not _flag_passed(argv_list, flag_on, flag_off) and attr in saved:
+                setattr(eff, attr, bool(saved[attr]))
+        for attr, flag in (
+            ("audit_log", "--audit-log"), ("resume_file", "--resume-file"),
+            ("bridge_state", "--bridge-state"), ("sessions", "--sessions"),
+        ):
+            if not _flag_passed(argv_list, flag) and saved.get(attr):
+                setattr(eff, attr, saved[attr])
+        if not _flag_passed(argv_list, "--protect") and isinstance(saved.get("protect"), list):
+            eff.protect = list(saved["protect"])
+
+    if _flag_passed(argv_list, "--no-runtime-guard"):
+        for attr, flag_on, _ in _RUNTIME_BOOL_FLAGS:
+            if not _flag_passed(argv_list, flag_on):
+                setattr(eff, attr, False)
+
+    # Switching into --beginner clears general-only guards unless explicitly passed in argv
+    if _flag_passed(argv_list, "--beginner") and not (saved and saved.get("beginner")):
+        for attr, flag_on, _ in _RUNTIME_BOOL_FLAGS:
+            if attr not in _BEGINNER_SAFE_RUNTIME_FLAGS and not _flag_passed(argv_list, flag_on):
+                setattr(eff, attr, False)
+
+    if getattr(eff, "runtime_guard", False):
+        targets = _BEGINNER_SAFE_RUNTIME_FLAGS if getattr(eff, "beginner", False) else [x[0] for x in _RUNTIME_BOOL_FLAGS]
+        for attr, _, flag_off in _RUNTIME_BOOL_FLAGS:
+            if attr in targets and not _flag_passed(argv_list, flag_off):
+                setattr(eff, attr, True)
     return eff
 
 
@@ -474,6 +533,8 @@ def build_hooks_config(args, adapter_dir, tools_dir, director_dir):
             protect_dirs.append(ep)
     for pd in protect_dirs:
         guard_parts.append(f"--protect {q(pd)}")
+    cfg_raw = (pathlib.Path(director_dir) / "director_work.json") if director_dir else (pathlib.Path(args.repo) / "DIRECTOR" / "director_work.json")
+    cfg_q = q(cfg_raw)
     if director_dir:
         guard_parts.append(f"--pause-flag {q(pathlib.Path(director_dir) / 'PAUSE.flag')}")
     if sess_arg:
@@ -482,6 +543,23 @@ def build_hooks_config(args, adapter_dir, tools_dir, director_dir):
     guard_parts.append(f"--bridge-state {state_dir}")
     if args.overwrite_utf8:
         guard_parts.append("--overwrite-utf8")
+    need_guard_cfg = bool(
+        getattr(args, "danger_guard", False)
+        or getattr(args, "director_no_edit", False)
+        or getattr(args, "usage_line", False)
+        or getattr(args, "pause_hook", False)
+    )
+    if need_guard_cfg:
+        guard_parts.append(f"--config {cfg_q}")
+    if getattr(args, "danger_guard", False):
+        guard_parts.append("--b7-pre-tool")
+    if getattr(args, "director_no_edit", False):
+        guard_parts.append("--director-no-edit")
+    if getattr(args, "usage_line", False):
+        guard_parts.append("--usage-line")
+    if getattr(args, "pause_hook", False):
+        pause_raw = (pathlib.Path(director_dir) / "PAUSE") if director_dir else (pathlib.Path(args.repo) / "DIRECTOR" / "PAUSE")
+        guard_parts.append(f"--pause-hook {q(pause_raw)}")
     guard_cmd = " ".join(guard_parts)
     cfg["agydw-guard"] = {
         "PreToolUse": [
@@ -493,9 +571,26 @@ def build_hooks_config(args, adapter_dir, tools_dir, director_dir):
     }
 
     post_unified_cmd = f"{py} -B -I -X utf8 {bridge} post-tool --audit-log {audit_log} --state-dir {state_dir} --inject-scan"
-    session_cmd = f"{py} -B -I -X utf8 {bridge} session-start --resume {resume_path} --state-dir {state_dir} --banner"
-    pre_inv_cmd = f"{py} -B -I -X utf8 {bridge} pre-invocation --state-dir {state_dir} --resume {resume_path}"
+    session_parts = [f"{py} -B -I -X utf8 {bridge} session-start --resume {resume_path} --state-dir {state_dir} --config {cfg_q}"]
+    if getattr(args, "rules_load_log", False):
+        session_parts.append(f"--repo {q(args.repo)}")
+    session_parts.append("--banner")
+    session_cmd = " ".join(session_parts)
+
+    pre_inv_parts = [f"{py} -B -I -X utf8 {bridge} pre-invocation --state-dir {state_dir} --resume {resume_path} --config {cfg_q}"]
+    if getattr(args, "lang_hook", False):
+        pre_inv_parts.append("--lang-hook")
+    pre_inv_cmd = " ".join(pre_inv_parts)
+
     stop_parts = [f"{py} -B -I -X utf8 {bridge} stop-check --resume {resume_path} --repo {q(args.repo)} --state-dir {state_dir}"]
+    if getattr(args, "lang_hook", False) or getattr(args, "stop_gate", False) or getattr(args, "round_guard", False):
+        stop_parts.append(f"--config {cfg_q}")
+    if getattr(args, "lang_hook", False):
+        stop_parts.append("--lang-hook")
+    if getattr(args, "stop_gate", False):
+        stop_parts.append("--stop-gate")
+    if getattr(args, "round_guard", False):
+        stop_parts.append("--round-guard")
     if sess_arg:
         stop_parts.append(f"--sessions {q(sess_arg)}")
     if args.enforce_resume:
@@ -517,10 +612,94 @@ def build_plugins_config(plugin_parent_dir):
     return {"entries": [{"path": pathlib.Path(plugin_parent_dir).resolve().as_posix()}]}
 
 
-def fill_placeholders(text, rules_root, repo, director_dir):
+def fill_placeholders(text, rules_root, repo, director_dir, lang=None):
     out = text.replace("<RULES>", rules_root.as_posix()).replace("<REPO>", repo.as_posix())
     if director_dir:
         out = out.replace("<DIRECTOR>", director_dir.as_posix())
+    if isinstance(lang, dict):
+        if lang.get("label"):
+            out = out.replace("<language.label>", str(lang["label"]))
+        if lang.get("user"):
+            out = out.replace("<language.user>", str(lang["user"]))
+    return out
+
+
+def _seed_runtime_400(cfg, eff=None, force_seed=False):
+    """Non-destructively seed 4.0.0 runtime.roles & runtime.rules_load into director_work.json."""
+    rt_blk = cfg.get("runtime")
+    if not isinstance(rt_blk, dict):
+        rt_blk = {}
+        cfg["runtime"] = rt_blk
+    changed = False
+    need_roles = force_seed or (eff is not None and (getattr(eff, "director_no_edit", False) or getattr(eff, "runtime_guard", False) or getattr(eff, "register_director", None)))
+    if need_roles:
+        roles = rt_blk.get("roles")
+        if not isinstance(roles, dict):
+            roles = {
+                "director_sessions": [],
+                "identity_env": "DW_SESSION_ROLE",
+                "director_value": "director",
+                "write_tools": ["Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch"],
+                "director_may_write": [],
+            }
+            rt_blk["roles"] = roles
+            changed = True
+        else:
+            if "director_sessions" not in roles or not isinstance(roles.get("director_sessions"), list):
+                roles["director_sessions"] = []
+                changed = True
+            for rk, rv in (
+                ("identity_env", "DW_SESSION_ROLE"),
+                ("director_value", "director"),
+                ("write_tools", ["Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch"]),
+                ("director_may_write", []),
+            ):
+                if rk not in roles:
+                    roles[rk] = rv
+                    changed = True
+        ds_list = list(roles.get("director_sessions") or [])
+        for cid in (getattr(eff, "register_director", None) or []):
+            cid_s = cid.strip()
+            if cid_s and cid_s not in ds_list:
+                ds_list.append(cid_s)
+        for cid in (getattr(eff, "revoke_session", None) or []):
+            cid_s = cid.strip()
+            if cid_s in ds_list:
+                ds_list.remove(cid_s)
+        if ds_list != roles.get("director_sessions"):
+            roles["director_sessions"] = ds_list
+            changed = True
+
+    need_rl = force_seed or (eff is not None and (getattr(eff, "rules_load_log", False) or getattr(eff, "runtime_guard", False)))
+    if need_rl:
+        rl = rt_blk.get("rules_load")
+        if not isinstance(rl, dict):
+            rt_blk["rules_load"] = {
+                "log": "rules_load.jsonl",
+                "sessions_log": "sessions.jsonl",
+                "fields": {"session": "session_id", "agent": "agent_id", "file": "file_path"},
+                "expect": [],
+            }
+            changed = True
+        else:
+            if not rl.get("log"):
+                rl["log"] = "rules_load.jsonl"
+                changed = True
+            if not rl.get("sessions_log"):
+                rl["sessions_log"] = "sessions.jsonl"
+                changed = True
+    return changed
+
+
+def _agydw_dict(eff):
+    out = {
+        "guard_mode": eff.guard_mode,
+        "enforce_resume": bool(eff.enforce_resume),
+        "overwrite_utf8": bool(eff.overwrite_utf8),
+        "beginner": bool(getattr(eff, "beginner", False)),
+    }
+    for attr in ("lang_hook", "stop_gate", "round_guard", "danger_guard", "usage_line", "pause_hook", "rules_load_log", "director_no_edit", "runtime_guard"):
+        out[attr] = bool(getattr(eff, attr, False))
     return out
 
 
@@ -528,11 +707,12 @@ def plan_director_scaffold(director_dir, rules_root, repo, eff=None):
     d = pathlib.Path(director_dir)
     subdirs = [d / sd for sd in ("orders", "reviews", "research", "evidence", "audit")]
     writes = []
+    lang = _read_language_settings(d, rules_root)
     tpl_dir = rules_root / "templates"
     for fname in ("RESUME_STATE.md", "PO_PENDING.md", "DECISION_REGISTER.md", "BRIEF.md"):
         src, dst = tpl_dir / fname, d / fname
         if not dst.exists() and src.is_file():
-            content = fill_placeholders(src.read_text(encoding="utf-8-sig"), rules_root, repo, d)
+            content = fill_placeholders(src.read_text(encoding="utf-8-sig"), rules_root, repo, d, lang=lang)
             writes.append((dst, content, f"WRITE {dst.as_posix()} (from {src.name})"))
 
     ver = read_version(rules_root)
@@ -542,6 +722,7 @@ def plan_director_scaffold(director_dir, rules_root, repo, eff=None):
         "INDEX.md": (
             f"# DIRECTOR INDEX\n\n"
             f"- 專案：`{primary.name}`\n"
+            f"- 回報語言：{lang['label']}\n"
             "- 接手一句話：讀 `DIRECTOR/INDEX.md`，照它接手，不要重問已確認的需求。\n\n"
             "## 核心紀錄\n"
             "- 初衷卡（需求／規格與確認原文）：`BRIEF.md`\n"
@@ -591,12 +772,8 @@ def plan_director_scaffold(director_dir, rules_root, repo, eff=None):
             cfg["project_git_common_dir"] = common_d.as_posix()
         if eff is not None:
             cfg["mode"] = "beginner" if getattr(eff, "beginner", False) else "general"
-            cfg["agydw"] = {
-                "guard_mode": eff.guard_mode,
-                "enforce_resume": bool(eff.enforce_resume),
-                "overwrite_utf8": bool(eff.overwrite_utf8),
-                "beginner": bool(getattr(eff, "beginner", False)),
-            }
+            cfg["agydw"] = _agydw_dict(eff)
+        _seed_runtime_400(cfg, eff=eff, force_seed=True)
         writes.append((cfg_dst, json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", f"WRITE {cfg_dst.as_posix()}"))
     return subdirs, writes
 
@@ -626,15 +803,12 @@ def plan_director_config_migration(director_dir, repo, eff=None):
             changed_fields.append("mode")
         agydw_cur = cfg.get("agydw") if isinstance(cfg.get("agydw"), dict) else {}
         agydw_next = dict(agydw_cur)
-        agydw_next.update({
-            "guard_mode": eff.guard_mode,
-            "enforce_resume": bool(eff.enforce_resume),
-            "overwrite_utf8": bool(eff.overwrite_utf8),
-            "beginner": bool(getattr(eff, "beginner", False)),
-        })
+        agydw_next.update(_agydw_dict(eff))
         if agydw_next != cfg.get("agydw"):
             cfg["agydw"] = agydw_next
             changed_fields.append("agydw")
+    if _seed_runtime_400(cfg, eff=eff, force_seed=False):
+        changed_fields.append("runtime")
     if not changed_fields:
         return None
     return cfg_dst, json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", f"MIGRATE {cfg_dst.as_posix()} (+{', '.join(changed_fields)})"
@@ -651,6 +825,39 @@ def plan_director_state_migration(director_dir, rules_root):
         return None
     new_txt = txt[:m.start(2)] + want + txt[m.end(2):]
     return st_dst, new_txt, f"MIGRATE {st_dst.as_posix()} (RULES_PATH)"
+
+
+def plan_director_index_migration(director_dir, rules_root):
+    idx_dst = pathlib.Path(director_dir) / "INDEX.md"
+    if not idx_dst.is_file():
+        return None
+    txt = idx_dst.read_text(encoding="utf-8-sig", errors="replace").replace("\r\n", "\n")
+    if re.search(r"回報語言|Report language", txt, re.I):
+        return None
+    lang = _read_language_settings(director_dir, rules_root)
+    line = f"- 回報語言：{lang['label']}"
+    m = re.search(r"^(-[ \t]*專案：[^\n]*)$", txt, re.M)
+    if m:
+        new_txt = txt[:m.end(1)] + "\n" + line + txt[m.end(1):]
+    else:
+        new_txt = line + "\n" + txt
+    return idx_dst, new_txt, f"MIGRATE {idx_dst.as_posix()} (+回報語言)"
+
+
+def plan_shared_agents_md(agents_path, shared_section_text):
+    """Prepend or update DW shared section at top of `<REPO>/AGENTS.md` without deleting existing project content."""
+    if not agents_path.is_file():
+        return shared_section_text
+    existing = agents_path.read_text(encoding="utf-8-sig", errors="replace").replace("\r\n", "\n")
+    dw_pat = re.compile(
+        r"(?:<!--[^>]*?templates/AGENTS\.md[^>]*?-->\s*\n)?##\s+總監制（Director mode）\b.*?(?=\n##\s+(?!總監制)|\Z)",
+        re.S,
+    )
+    if dw_pat.search(existing):
+        updated = dw_pat.sub(shared_section_text.rstrip("\n"), existing, count=1)
+        return updated if updated.endswith("\n") else updated + "\n"
+    sep = "\n" if existing.strip() else ""
+    return shared_section_text.rstrip("\n") + "\n" + sep + existing.lstrip("\n")
 
 
 def merge_hooks_config(hooks_file, hooks_obj, re_enable=False, drop_groups=()):
@@ -814,6 +1021,18 @@ def main(argv=None):
     ap.add_argument("--exclude-agents", action=argparse.BooleanOptionalAction, default=True)
     ap.add_argument("--rules-file", dest="install_rules", action="store_true", default=True)
     ap.add_argument("--no-rules", dest="install_rules", action="store_false")
+    ap.add_argument("--split-agents-md", action=argparse.BooleanOptionalAction, default=False,
+                    help="N10 multi-platform mode: write shared DW section to <REPO>/AGENTS.md and slim @../../AGENTS.md in .agent/rules/director-work.md")
+    ap.add_argument("--lang-hook", action=argparse.BooleanOptionalAction, default=False, help="4.0.0 P-LANG: enable PreInvocation prompt remind + Stop lang_check")
+    ap.add_argument("--stop-gate", action=argparse.BooleanOptionalAction, default=False, help="4.0.0 N13/N16/N17: enable Stop stop_gate check")
+    ap.add_argument("--round-guard", action=argparse.BooleanOptionalAction, default=False, help="4.0.0 R-05: enable Stop round_check --across check")
+    ap.add_argument("--danger-guard", action=argparse.BooleanOptionalAction, default=False, help="4.0.0 N7: enable PreToolUse D01-D06 hook_guard checks")
+    ap.add_argument("--usage-line", action=argparse.BooleanOptionalAction, default=False, help="4.0.0 N3: enable PreToolUse usage_line warn/stop checks")
+    ap.add_argument("--pause-hook", action=argparse.BooleanOptionalAction, default=False, help="4.0.0 N1: enable PreToolUse pause_ctl PAUSE flag check")
+    ap.add_argument("--rules-load-log", action=argparse.BooleanOptionalAction, default=False, help="4.0.0 N11: enable SessionStart rules_load logging via doctor.py")
+    ap.add_argument("--director-no-edit", action=argparse.BooleanOptionalAction, default=False, help="4.0.0 DW6: block file writes in director sessions")
+    ap.add_argument("--runtime-guard", action=argparse.BooleanOptionalAction, default=False, help="4.0.0: enable full runtime guards (in --beginner: only lang/stop/rules-load logs, keeps --hard-only)")
+    ap.add_argument("--user-snippet", action="store_true", help="print user-level ~/.gemini/config/hooks.json & CLI statusLine snippets without modifying home files")
     ap.add_argument("--enable", action="store_true")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--apply", action="store_true")
@@ -899,6 +1118,7 @@ def main(argv=None):
             scaffold_dirs, scaffold_writes = plan_director_scaffold(director_dir, rules_root, repo, eff=eff)
         migration_plan = plan_director_config_migration(director_dir, repo, eff=eff) if dir_active else None
         state_mig_plan = plan_director_state_migration(director_dir, rules_root) if dir_active else None
+        index_mig_plan = plan_director_index_migration(director_dir, rules_root) if dir_active else None
 
         hooks_obj = build_hooks_config(eff, active_adapter_dir, active_tools_dir, director_dir if dir_active else None)
         drop_grps = ()
@@ -952,7 +1172,7 @@ def main(argv=None):
             actions.append(label)
             if a.apply:
                 _COMMON.write_text_atomic(dst, content)
-        for plan in (migration_plan, state_mig_plan):
+        for plan in (migration_plan, state_mig_plan, index_mig_plan):
             if plan is not None:
                 m_dst, m_txt, m_lbl = plan
                 actions.append(m_lbl)
@@ -960,17 +1180,57 @@ def main(argv=None):
                     _COMMON.write_text_atomic(m_dst, m_txt)
 
         if eff.install_rules:
-            rules_src = src_adapter / "rules" / "director-work.md"
+            rules_sync = _COMMON.load_sibling(HERE, "agy_rules_sync", prefix="_agy_setup_")
+            lang = _read_language_settings(director_dir if dir_active else None, rules_root)
             rules_dst = repo / ".agent" / "rules" / "director-work.md"
-            if rules_src.is_file():
-                want_rules = fill_placeholders(rules_src.read_text(encoding="utf-8-sig"), rules_root, repo, director_dir)
-                cur_rules = rules_dst.read_text(encoding="utf-8-sig", errors="replace") if rules_dst.is_file() else None
+            agents_dst = repo / "AGENTS.md"
+            base_tpl = rules_root / "templates" / "AGENTS.md"
+            use_split = bool(getattr(eff, "split_agents_md", False))
+            if not use_split and not _flag_passed(argv_list, "--no-split-agents-md") and agents_dst.is_file():
+                if "## 總監制（Director mode）" in agents_dst.read_text(encoding="utf-8-sig", errors="replace"):
+                    use_split = True
+            if use_split and base_tpl.is_file():
+                base_txt = rules_sync.read_text(base_tpl)
+                shared_sec = rules_sync.fill_rule_placeholders(
+                    rules_sync.render_shared_agents_section(base_txt),
+                    rules_root, repo, director_dir,
+                    lang_user=lang["user"], lang_label=lang["label"],
+                )
+                want_agents = plan_shared_agents_md(agents_dst, shared_sec)
+                cur_agents = agents_dst.read_text(encoding="utf-8-sig", errors="replace").replace("\r\n", "\n") if agents_dst.is_file() else None
+                if cur_agents != want_agents:
+                    actions.append(f"{'UPDATE' if cur_agents is not None else 'WRITE'} {agents_dst.as_posix()}")
+                    if a.apply:
+                        _COMMON.write_text_atomic(agents_dst, want_agents)
+                else:
+                    actions.append(f"OK {agents_dst.as_posix()}")
+                want_rules = rules_sync.fill_rule_placeholders(
+                    rules_sync.render_split_rules("../../AGENTS.md"),
+                    rules_root, repo, director_dir,
+                    lang_user=lang["user"], lang_label=lang["label"],
+                )
+                cur_rules = rules_dst.read_text(encoding="utf-8-sig", errors="replace").replace("\r\n", "\n") if rules_dst.is_file() else None
                 if cur_rules != want_rules:
                     actions.append(f"{'UPDATE' if cur_rules is not None else 'WRITE'} {rules_dst.as_posix()}")
                     if a.apply:
                         _COMMON.write_text_atomic(rules_dst, want_rules)
                 else:
                     actions.append(f"OK {rules_dst.as_posix()}")
+            else:
+                rules_src = src_adapter / "rules" / "director-work.md"
+                if rules_src.is_file():
+                    want_rules = rules_sync.fill_rule_placeholders(
+                        rules_src.read_text(encoding="utf-8-sig").replace("\r\n", "\n"),
+                        rules_root, repo, director_dir,
+                        lang_user=lang["user"], lang_label=lang["label"],
+                    )
+                    cur_rules = rules_dst.read_text(encoding="utf-8-sig", errors="replace").replace("\r\n", "\n") if rules_dst.is_file() else None
+                    if cur_rules != want_rules:
+                        actions.append(f"{'UPDATE' if cur_rules is not None else 'WRITE'} {rules_dst.as_posix()}")
+                        if a.apply:
+                            _COMMON.write_text_atomic(rules_dst, want_rules)
+                    else:
+                        actions.append(f"OK {rules_dst.as_posix()}")
 
         ver = read_version(rules_root)
         if should_sync_tools:
@@ -1022,6 +1282,16 @@ def main(argv=None):
             "no_copy_tools": bool(eff.no_copy_tools),
             "exclude_agents": bool(eff.exclude_agents),
             "install_rules": bool(eff.install_rules),
+            "split_agents_md": bool(getattr(eff, "split_agents_md", False)),
+            "lang_hook": bool(getattr(eff, "lang_hook", False)),
+            "stop_gate": bool(getattr(eff, "stop_gate", False)),
+            "round_guard": bool(getattr(eff, "round_guard", False)),
+            "danger_guard": bool(getattr(eff, "danger_guard", False)),
+            "usage_line": bool(getattr(eff, "usage_line", False)),
+            "pause_hook": bool(getattr(eff, "pause_hook", False)),
+            "rules_load_log": bool(getattr(eff, "rules_load_log", False)),
+            "director_no_edit": bool(getattr(eff, "director_no_edit", False)),
+            "runtime_guard": bool(getattr(eff, "runtime_guard", False)),
             "audit_log": eff.audit_log,
             "resume_file": eff.resume_file,
             "bridge_state": eff.bridge_state,
@@ -1039,6 +1309,16 @@ def main(argv=None):
             print(("APPLY " if a.apply else "PLAN  ") + act)
         for n in notes:
             print(n)
+        if getattr(a, "user_snippet", False):
+            py_cli = q(sys.executable)
+            usage_py = q(active_adapter_dir / "agy_usage.py")
+            cfg_clip = q(director_dir / "director_work.json") if dir_active else q(repo / "DIRECTOR" / "director_work.json")
+            cli_status = {"statusLine": {"command": f"{py_cli} -B -I -X utf8 {usage_py} --record-statusline --config {cfg_clip}"}}
+            print("# USER_SNIPPET: Not written automatically (ask PO approval before modifying user-level ~/.gemini/).")
+            print("# 1) User-level ~/.gemini/config/hooks.json (optional fallback):")
+            print(json.dumps(hooks_obj, indent=2, ensure_ascii=False))
+            print("# 2) Antigravity CLI ~/.gemini/antigravity-cli/settings.json statusLine (for R-13 quota.reset_time):")
+            print(json.dumps(cli_status, indent=2, ensure_ascii=False))
         mode_desc = "beginner(hard-only)" if getattr(eff, "beginner", False) else f"general({eff.guard_mode})"
         print(f"AGY_SETUP: {'DONE' if a.apply else 'DRY_RUN'} director={director_dir.as_posix()} mode={mode_desc} steps={len(actions)}")
         return 0

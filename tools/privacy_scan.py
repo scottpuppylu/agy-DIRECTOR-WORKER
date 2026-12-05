@@ -14,6 +14,9 @@ calls rules_and_allows() and line_hits() here (3.0.0 B9), so there is one rule s
   token         a token or key in a known format (the PATTERNS of secret_mask.py)
   code_name     the code names of the owner's other projects (stored escaped below, so this file does not hit itself)
   owner_handle  the owner's account name outside the public repo URL
+  lesson_code   a lesson code of the source projects (two letters, a dash, two or three digits; the prefixes are stored
+                escaped below): public text names a lesson by its neutral number (L-400-01, ...), never by its source
+                code (4.0.0 B9b, review P2-1; the map back stays outside the repo)
   private_word  a word from --words FILE or <repo>/privacy_banned.local.txt (real names, real emails; keep that file
                 local: `bootstrap_repo.py --add privacy_banned.local.txt`)
 Binary files (a NUL byte) are skipped and counted.
@@ -40,6 +43,7 @@ LOCAL_WORDS = "privacy_banned.local.txt"
 # escaped on purpose: the scanner reads its own source too
 CODE_NAMES = ("\x62aseball", "\x78iaoluo", "\u5c0f\u6d1b", "\u6de1\u6c5f", "\x54KU", "\x54aipei \x44ome")
 OWNER = "\x73cottpuppylu"
+LESSON_PREFIXES = ("\x42R", "\x53B", "\x58H", "\x58L")  # escaped like CODE_NAMES (4.0.0 B9b)
 RULES = {
     "drive_path": re.compile(r"(?<![A-Za-z0-9_\\])[A-Za-z]:(?:\\\\|[\\/])"),
     "user_folder": re.compile(r"(?i)(?:(?<=/[a-z])|(?<![\w.]))(?:/users|\\\\users|\\users|/home)(?:\\\\|[\\/])(?=[A-Za-z0-9_.-])"
@@ -48,6 +52,7 @@ RULES = {
     "code_name": re.compile(r"(?i)" + "|".join(re.escape(n) if not n.isupper() else r"\b" + n + r"\b"
                                                for n in CODE_NAMES)),
     "owner_handle": re.compile(r"(?i)" + OWNER),
+    "lesson_code": re.compile(r"(?<![A-Za-z0-9_-])(?:" + "|".join(LESSON_PREFIXES) + r")-\d{2,3}(?![0-9])"),
 }
 ALL_RULES = (*RULES, "token", "private_word")
 

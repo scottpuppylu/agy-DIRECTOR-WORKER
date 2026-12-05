@@ -10,8 +10,29 @@ Each line is one item:
   WARN / INFO / VERSION    for the reader; not counted as a failure
 Last line: DOCTOR: enforced=n not_verified=m not_enforced=k missing=j warn=w; exit 1 when not_enforced or missing.
 
+4.0.0 B7 (N11) were the rules really loaded:
+  python -I -X utf8 doctor.py --rules-load [--config director_work.json]
+  python -I -X utf8 doctor.py --rules-load-record LOG      a hook: append the hook's stdin JSON to LOG (always exit 0)
+reads `runtime.rules_load` (_runtime.py): `log` holds the platform's rule-load records, `sessions_log` the sessions and
+subagents that ran (a session-start record, or audit_log.py's log); `fields` names the session, subagent and file
+fields (no platform is written into the code; Claude Code's InstructionsLoaded fields are NOT_VERIFIED). Each session /
+subagent with no record (or without a file of `expect`) is `✗ FAIL RULES_NOT_LOADED session=.. agent=.. ...`; last
+line `RULES_LOAD: OK sessions=n|MISSING k of n|UNKNOWN`, exit 1 on MISSING. No source set, or a log not there:
+`~ WARN RULES_LOAD_UNKNOWN ...` and UNKNOWN, exit 0. The plain doctor run adds the same lines (as WARN) when it finds
+a director_work.json.
+
+4.0.0 (cld ruling 4): a PreToolUse entry running hook_guard.py --hook pre-tool (B7) is its own item, `hook_guard
+pre-tool`, tested with one call it must allow and one it must block; the hook_guard item (matcher, onFailure,
+profile) looks only at the other hook_guard entries. Without one an INFO line says so; a WARN (counted) when the
+project already has another hook_guard entry or sets runtime.danger / runtime.roles in director_work.json (merge B8).
+
+4.0.0 (merge B8, B8c item 9): with a director_work.json, each runtime setting only a platform can fill
+(_runtime.settings_report: restart.typing_file, usage.file, usage.accounts, usage.exempt_pct, locks.registry,
+stop_gate.timer_registry) that is not set is a WARN `runtime <name>: NOT_SET: ...`; a runtime block that cannot be
+read is one WARN. Without a director_work.json one INFO line says it was not checked.
+
 Settings layers: user (~/.claude/settings.json), project (.claude/settings.json), local (.claude/settings.local.json)
-and managed (Windows %ProgramFiles%\ClaudeCode\managed-settings.json, else /etc/claude-code/managed-settings.json).
+and managed (Windows %ProgramFiles%\\ClaudeCode\\managed-settings.json, else /etc/claude-code/managed-settings.json).
 Hooks and permission lists add up across layers; env keys and defaultMode take the highest layer that sets them;
 disableAllHooks true in any layer turns every hook item into NOT_ENFORCED.
 
@@ -35,6 +56,8 @@ K1: run_worker.sh sets DW_GIT_MODE. A container started with --git-common (DW_GI
 whose .git is the repository's) can change every branch and tag of the repository: isolation is NOT_ENFORCED
 (K1 shared .git) with or without --probe. A clone made by worker_clone.sh (DW_GIT_MODE=clone, not a linked worktree)
 counts as the worker's own worktree. Outside a container DW_GIT_MODE is ignored.
+4.0.0 B9e: when git rev-parse fails (an exit code not 0, or no answer), worktree, and isolation in a container, are
+CONFIGURED_NOT_VERIFIED `git rev-parse failed: <git's own words>`; a failed call is never read as "the main checkout".
 Besides the claudes on PATH, ~/.local/bin and the npm global folder are looked at and listed as "other" (no WARN).
 Launch folders: Claude Code reads .claude/settings*.json only from the folder a session was started in, not from the
 worktree it later works in. doctor lists, for every worktree of the repo, whether its settings have a hook_guard entry
@@ -51,6 +74,12 @@ or {"licenses": [...]}) or a Markdown table with tool / license / expires column
 3) days left is `WARN license expiring: <license> (held by <tool>) expires <date>, <n> day(s) left`; past the date is
 `WARN license expired`; an unreadable date is a WARN too. --licenses-only runs just this check (no git worktree
 needed) and ends with `LICENSES: ok=n expiring=n expired=n bad=n`; exit 1 when any is expiring, expired or bad.
+
+4.0.0 (P-LANG) language in three places: the `language` block of director_work.json is the only setting; the rules'
+「語言」 line (CLAUDE.md, CLAUDE.local.md, AGENTS.md, GEMINI.md at the top of the worktree) and the 「回報語言」 line of
+INDEX.md (beside director_work.json, in --director or in <repo>/DIRECTOR/) copy its label. When one of them lacks the
+label: `~ WARN LANG_MISMATCH <file>: ...`, counted in warn= (never a failure). director_work.json is --lang-config, else
+the one found in --director, the worktree, its parent or their DIRECTOR/; none, or no `language` block: no check.
 """
 import argparse
 import datetime
@@ -77,6 +106,35 @@ def load(name):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+RULE_FILES = ("CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "GEMINI.md")
+
+
+def runtime_keys(config):
+    """The keys of the runtime block of director_work.json, as written there (not the defaults); empty when there is
+    no config or it cannot be read (merge B8: the pre-tool WARN)."""
+    try:
+        data = json.loads(pathlib.Path(config).read_text(encoding="utf-8-sig")) if config else None
+    except (OSError, ValueError):
+        return set()
+    block = data.get("runtime") if isinstance(data, dict) else None
+    return set(block) if isinstance(block, dict) else set()
+
+
+def lang_mismatches(config, director, repo):
+    """4.0.0 (P-LANG): LANG_MISMATCH details for the rules and INDEX.md against director_work.json's language.label."""
+    lang = load("lang_check")
+    found = pathlib.Path(config) if config else lang.find_config(*(p for p in (director, repo) if p))
+    if not found:
+        return []
+    settings, problems = lang.load_config(found)
+    if not settings:
+        return [f"{found.name}: {p}" for p in problems]
+    indexes = [found.parent / "INDEX.md"] + ([pathlib.Path(director) / "INDEX.md"] if director else []) + \
+        [pathlib.Path(repo) / "DIRECTOR" / "INDEX.md"]
+    index = next((p for p in indexes if p.is_file()), None)
+    return lang.mismatches(settings, [pathlib.Path(repo) / name for name in RULE_FILES], index)
 
 
 def version_of(exe):
@@ -177,16 +235,27 @@ def can_resolve(name):
         return False
 
 
+def exit_text(code):
+    """A process exit code as git or Windows writes it: 128, or 3221225794 (0xC0000142) for a Windows status code."""
+    return f"{code} (0x{code & 0xFFFFFFFF:08X})" if code < 0 or code >= 0x80000000 else str(code)
+
+
 def git_dirs(repo):
-    """(git dir, common dir), absolute; empty strings when git cannot tell."""
+    """(git dir, common dir, error): the dirs absolute and error None; or "", "", git's own words when a rev-parse
+    failed. 4.0.0 B9e: a failed call (exit code not 0, or no answer) once came back as two empty strings, which read
+    as "the main checkout"; the caller now reports the failure instead of deciding on it."""
     out = []
     for flag in ("--git-dir", "--git-common-dir"):
         try:  # explicit UTF-8: git prints paths in UTF-8; the locale codec (cp950, cp1252) breaks non-ASCII paths
-            out.append(subprocess.run(["git", "rev-parse", "--path-format=absolute", flag], cwd=repo, capture_output=True,
-                                      encoding="utf-8", errors="replace").stdout.strip())
-        except OSError:
-            out.append("")
-    return tuple(out)
+            done = subprocess.run(["git", "rev-parse", "--path-format=absolute", flag], cwd=repo, capture_output=True,
+                                  encoding="utf-8", errors="replace")
+        except OSError as error:
+            return "", "", f"git rev-parse {flag} did not start: {error}"
+        if done.returncode != 0 or not done.stdout.strip():
+            said = " ".join((done.stderr or "").split())[-300:] or "no output"
+            return "", "", f"git rev-parse {flag} exit {exit_text(done.returncode)}: {said}"
+        out.append(done.stdout.strip())
+    return out[0], out[1], None
 
 
 def git_top(cwd):
@@ -196,13 +265,14 @@ def git_top(cwd):
                              errors="replace")
     except OSError as error:
         return None, f"git not found ({error}); install Git or put it on PATH, doctor checks a git worktree"
-    if top.returncode == 0:
+    if top.returncode == 0 and top.stdout.strip():
         return top.stdout.strip(), None
     err = top.stderr.strip()
     if "dubious ownership" in err:
         return None, (f"git refuses this repo, it belongs to another user (dubious ownership): {err.splitlines()[0][:200]}; "
                       "use your own copy, or ask the PO before adding it to safe.directory")
-    return None, "not inside a git repo; pass --repo <worktree>"
+    said = " ".join(err.split())[-300:] or "no output"  # 4.0.0 B9e: git's own words, a failure is not always "no repo"
+    return None, f"not inside a git repo; pass --repo <worktree> (git rev-parse --show-toplevel exit {exit_text(top.returncode)}: {said})"
 
 
 def git_mode(dirs):
@@ -364,8 +434,29 @@ def main():
     ap.add_argument("--licenses", metavar="FILE", help="tool licenses / trials with an expiry date (JSON or Markdown)")
     ap.add_argument("--license-days", type=int, default=3, help="warn when fewer days than this are left (default 3)")
     ap.add_argument("--licenses-only", action="store_true", help="run only the --licenses check (no worktree needed)")
+    ap.add_argument("--lang-config", metavar="director_work.json", help="4.0.0: the project's language setting "
+                    "(default: found from --director or the worktree); the rules and INDEX.md must copy its label")
     ap.add_argument("--today", help=argparse.SUPPRESS)  # tests: the date to count from
+    ap.add_argument("--version-lag", action="store_true", help="4.0.0 R-09: run only the check how far this project's "
+                    "rules version is behind the latest release (gh api, read only; docs/15_upgrading.md)")
+    ap.add_argument("--config", help="--version-lag: director_work.json with \"version_lag\": {\"repo\": \"<owner>/<repo>\"}")
+    ap.add_argument("--upstream", help="--version-lag: <owner>/<repo> of the rules pack (instead of the config)")
+    ap.add_argument("--latest", help="--version-lag: the latest version, given by hand (no gh call)")
+    ap.add_argument("--local-version", help="--version-lag: this project's rules version (default: VERSION or "
+                    "INSTALL_MANIFEST.json under --repo)")
+    ap.add_argument("--gh", help=argparse.SUPPRESS)  # tests: another gh program (a .py runs with this Python)
+    ap.add_argument("--rules-load", action="store_true", help="4.0.0 B7 N11: run only the check that every session "
+                    "and subagent has a rule-load record (runtime.rules_load of --config)")
+    ap.add_argument("--rules-load-record", metavar="LOG", help="4.0.0 B7 N11: hook use, append the stdin JSON to LOG")
     a = ap.parse_args()
+    if a.version_lag:  # 4.0.0 R-09
+        return version_lag_main(a)
+    if a.rules_load_record:  # 4.0.0 B7 (N11)
+        return rules_load_record(a.rules_load_record)
+    if a.rules_load:
+        code, lines = rules_load_check(a.config)
+        print("\n".join(lines))
+        return code
     today = datetime.date.fromisoformat(a.today) if a.today else datetime.date.today()
     if a.licenses_only:
         if not a.licenses:
@@ -399,6 +490,12 @@ def main():
               ("local", repo / ".claude" / "settings.local.json"), ("managed", managed)]
     data = [(name, read_layer(path)) for name, path in layers]
     print(f"repo={repo.as_posix()} layers={' '.join(f'{n}={p.as_posix()}' for n, p in layers if p.exists()) or 'none'}")
+    try:  # the project's director_work.json (rules-load, runtime settings and the pre-tool WARN read it)
+        project_config = pathlib.Path(a.config) if a.config else load("lang_check").find_config(
+            *(p for p in (a.director, repo) if p))
+        config_error = None
+    except Exception as error:  # noqa: BLE001 - never stops doctor
+        project_config, config_error = None, error
 
     # versions
     effective, via = None, "none"
@@ -425,7 +522,9 @@ def main():
     disabled = [name for name, d in data if d.get("disableAllHooks") is True]
     hooks = {event: [e for _, d in data for e in ((d.get("hooks") or {}).get(event) or []) if isinstance(e, dict)]
              for event in ("PreToolUse",) + setup.POST_EVENTS}
-    guards = setup.guard_entries({"hooks": {"PreToolUse": hooks["PreToolUse"]}})
+    found = setup.guard_entries({"hooks": {"PreToolUse": hooks["PreToolUse"]}})
+    pre_tool = [e for e in found if is_pre_tool(e)]  # 4.0.0 (cld ruling 4): the B7 hook is its own item
+    guards = [e for e in found if not is_pre_tool(e)]
     command = setup.hook_command(guards[0]) if guards else None
     if disabled:
         item("NOT_ENFORCED", "hook_guard", f"disableAllHooks is true in the {', '.join(disabled)} settings")
@@ -446,7 +545,25 @@ def main():
         else:
             item("ENFORCED", "hook_guard", f"hook test passed ({detail}), mode {setup.mode_arg(command)}, onFailure block, "
                  f"claude {show(version)}")
-    if os.name == "nt" and guards and not disabled:
+    pre_command = setup.hook_command(pre_tool[0]) if pre_tool else None
+    if pre_tool and disabled:
+        item("NOT_ENFORCED", "hook_guard pre-tool", f"disableAllHooks is true in the {', '.join(disabled)} settings")
+    elif pre_tool:
+        works, detail = pre_tool_works(pre_command)
+        item("ENFORCED" if works else "NOT_ENFORCED", "hook_guard pre-tool",
+             f"hook test {'passed' if works else 'failed'} ({detail}), matcher {pre_tool[0].get('matcher')!r}")
+    else:
+        # merge B8 (base bump ruling 5): a project that already guards, or sets danger rules or roles, expects it: WARN
+        wanted = [why for why, yes in (("another hook_guard entry is installed", guards),
+                                       ("runtime.danger is set", "danger" in runtime_keys(project_config)),
+                                       ("runtime.roles is set", "roles" in runtime_keys(project_config))) if yes]
+        if wanted:
+            item("WARN", "hook_guard pre-tool", f"no PreToolUse entry runs hook_guard.py --hook pre-tool, while "
+                 f"{', '.join(wanted)} (danger rules and DW6 not in force; docs/15)")
+        else:
+            print("INFO                     hook_guard pre-tool: no PreToolUse entry runs hook_guard.py --hook pre-tool "
+                  "(danger rules and DW6 not in force; docs/15)")
+    if os.name == "nt" and (guards or pre_tool) and not disabled:
         bash = git_bash()
         if version and version >= GIT_BASH_FIX:
             item("ENFORCED", "hook without Git Bash", f"claude {show(version)} >= 2.1.310")
@@ -542,9 +659,13 @@ def main():
 
     # isolation, worktree, pause, review
     container = in_container(pathlib.Path(a.fs_root))
-    dirs = git_dirs(repo)
+    *dirs, git_error = git_dirs(repo)
     mode = git_mode(dirs) if container else None
-    if container and not a.probe and mode == "shared":
+    if git_error and mode != "shared":  # 4.0.0 B9e: git could not tell which .git this is; say so, decide nothing
+        mode = "unknown"
+    if container and mode == "unknown":
+        item("CONFIGURED_NOT_VERIFIED", "isolation", f"git rev-parse failed: {git_error}; the own .git (K1) check cannot be done")
+    elif container and not a.probe and mode == "shared":
         item("NOT_ENFORCED", "isolation", "container: K1 shared .git (run_worker --git-common): the worker can change "
              "every branch and tag of the repository; use run_worker --clone")
     elif container and not a.probe:
@@ -567,7 +688,9 @@ def main():
         print("INFO                     worktree: director profile, not checked")
     else:
         linked = dirs[0] and dirs[1] and os.path.normcase(dirs[0]) != os.path.normcase(dirs[1])
-        if mode == "clone":
+        if git_error:
+            item("CONFIGURED_NOT_VERIFIED", "worktree", f"git rev-parse failed: {git_error}")
+        elif mode == "clone":
             item("ENFORCED", "worktree", "the worker's own clone (worker_clone.sh)")
         else:
             item("ENFORCED" if linked else "NOT_ENFORCED", "worktree",
@@ -615,10 +738,288 @@ def main():
                     item("WARN", name, detail)
         except (OSError, ValueError) as error:
             item("WARN", "licenses", f"{a.licenses} not read: {type(error).__name__}: {str(error)[:200]}")
+    try:  # 4.0.0 (P-LANG): a reminder, counted as WARN
+        said = lang_mismatches(a.lang_config, a.director, repo)
+    except Exception as error:  # noqa: BLE001 - never stops doctor
+        said = [f"not checked ({type(error).__name__})"]
+    for detail in said:
+        counts["WARN"] += 1
+        print(f"~ WARN LANG_MISMATCH {detail}")
+    try:  # 4.0.0 B7 (N11): only for a project that has a director_work.json; a reminder, counted as WARN
+        if config_error is not None:
+            raise config_error
+        config = project_config
+        loaded = rules_load_check(config)[1] if config else []
+    except Exception as error:  # noqa: BLE001 - never stops doctor
+        loaded = [f"~ WARN RULES_LOAD_UNKNOWN not checked ({type(error).__name__})"]
+    for text in loaded:
+        if text.startswith(("~ WARN", "✗ FAIL")):
+            counts["WARN"] += 1
+            print("~ WARN " + text.split(" ", 2)[2])
+        else:
+            print(f"INFO                     {text}")
+    # merge B8 (RULING_B8 B8c item 2): the runtime settings only a platform can fill; NOT_SET is a WARN
+    if project_config:
+        try:
+            rt_mod = load("_runtime")
+            rt_settings, _ = rt_mod.load_runtime(str(project_config))
+            for status, name, detail in rt_mod.settings_report(rt_settings):
+                if status == "NOT_SET":
+                    item("WARN", f"runtime {name}", f"NOT_SET: {detail}")
+        except ValueError as error:
+            item("WARN", "runtime settings", f"cannot read: {error}")
+        except Exception as error:  # noqa: BLE001 - never stops doctor
+            item("WARN", "runtime settings", f"not checked ({type(error).__name__}: {str(error)[:200]})")
+    else:
+        print("INFO                     runtime settings: no director_work.json, not checked (_runtime.py --check)")
     c = counts
     print(f"DOCTOR: enforced={c['ENFORCED']} not_verified={c['CONFIGURED_NOT_VERIFIED']} not_enforced={c['NOT_ENFORCED']} "
           f"missing={c['MISSING']} warn={c['WARN']}")
     return 1 if c["NOT_ENFORCED"] or c["MISSING"] else 0
+
+
+# 4.0.0 R-09: how far the rules pack this project uses is behind the latest published release (docs/15_upgrading.md).
+# Version rule: <major>.<minor>.<patch>[+|-<label>.<n>], a leading v allowed, the
+# label letters only (cld, cdx, agy, ds, ...); + is the 4.0.0 variant mark (PEP 440 local version, 4.0.0+cld.2),
+# - the old one, both read the same. The lag is counted on <major>.<minor> only: a variant build
+# 3.0.0-cld.2 is the cld variant of base 3.0.0, so it is 0 MINOR behind 3.0.0. With the same label, the -<label>.<n>
+# serial is compared too (an INFO, never a WARN). Same MAJOR: 2-3 MINOR behind WARN, 4 or more FAIL. Behind by
+# MAJOR: 1 MAJOR is a WARN (upgrade by the CHANGELOG migration section), FAIL when the new MAJOR is already at .4 or
+# later, or 2 or more MAJOR behind.
+LAG_SHAPE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:[+-]([A-Za-z]+)\.(\d+))?$")
+LAG_WARN_MINOR, LAG_FAIL_MINOR = 2, 4
+
+
+def parse_rules_version(text):
+    """(major, minor, patch, label, n) of a rules-pack version (label "" and n 0 without a suffix), or None."""
+    m = LAG_SHAPE.match((text or "").strip())
+    if not m:
+        return None
+    major, minor, patch, label, n = m.groups()
+    return int(major), int(minor), int(patch), (label or "").lower(), int(n or 0)
+
+
+def compare_rules_versions(a, b):
+    """-1 / 0 / 1 for parsed versions a and b, or None when they cannot be ordered (different labels, same base).
+    The base x.y.z decides first; a plain x.y.z and its x.y.z-<label>.n are the same base (0); the same label orders
+    by n."""
+    if a[:3] != b[:3]:
+        return -1 if a[:3] < b[:3] else 1
+    if not a[3] or not b[3]:
+        return 0
+    if a[3] != b[3]:
+        return None
+    return (a[4] > b[4]) - (a[4] < b[4])
+
+
+def version_lag(local, latest):
+    """(status OK / WARN / FAIL, detail) for two version strings; status UNKNOWN when one cannot be read."""
+    a, b = parse_rules_version(local), parse_rules_version(latest)
+    if not a or not b:
+        bad = local if not a else latest
+        return "UNKNOWN", f"version {bad!r} is not <major>.<minor>.<patch>[+<label>.<n>]"
+    major = b[0] - a[0]
+    minor = b[1] - a[1] if major == 0 else b[1]
+    order = compare_rules_versions(a, b)
+    serial = b[4] - a[4] if a[3] and a[3] == b[3] and a[:3] == b[:3] else 0
+    detail = f"local={local} latest={latest} major_behind={max(major, 0)} " + (
+        f"new_major_at_minor={b[1]}" if major > 0 else f"minor_behind={max(minor, 0)}")
+    if serial > 0:
+        detail += f" serial_behind={serial}"
+    if order is None:
+        detail += f" (labels differ: {a[3]} / {b[3]}; the base version is compared)"
+    if major < 0 or (major == 0 and minor <= 0):
+        return "OK", detail + (" (local is newer)" if order == 1 else "")
+    if major >= 2 or (major == 1 and b[1] >= LAG_FAIL_MINOR) or (major == 0 and minor >= LAG_FAIL_MINOR):
+        return "FAIL", detail
+    if major == 1 or minor >= LAG_WARN_MINOR:
+        return "WARN", detail
+    return "OK", detail
+
+
+def local_rules_version(repo):
+    """The rules version a project records: <repo>/VERSION (a rules checkout), else the "version" of
+    <repo>/tools/INSTALL_MANIFEST.json or <repo>/INSTALL_MANIFEST.json (install.py); (version, where) or (None, why)."""
+    root = pathlib.Path(repo)
+    if (root / "VERSION").is_file():
+        return (root / "VERSION").read_text(encoding="utf-8-sig").strip(), "VERSION"
+    for place in (root / "tools" / "INSTALL_MANIFEST.json", root / "INSTALL_MANIFEST.json"):
+        if place.is_file():
+            try:
+                value = json.loads(place.read_text(encoding="utf-8-sig")).get("version")
+            except (OSError, ValueError, AttributeError):
+                value = None
+            if value:
+                return str(value).strip(), place.relative_to(root).as_posix()
+    return None, f"no VERSION or INSTALL_MANIFEST.json in {root}"
+
+
+def lag_upstream(config_path):
+    """"version_lag": {"repo": "<owner>/<repo>"} of director_work.json, else "release": {"gh_repo"}; None if unset."""
+    if not config_path:
+        return None
+    try:
+        data = json.loads(pathlib.Path(config_path).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    for block, key in (("version_lag", "repo"), ("release", "gh_repo")):
+        value = data.get(block, {}).get(key) if isinstance(data.get(block), dict) else None
+        if isinstance(value, str) and re.fullmatch(r"[\w.-]+/[\w.-]+", value):
+            return value
+    return None
+
+
+def latest_release(upstream, gh=None, timeout=30):
+    """(tag of the latest release, None) from `gh api repos/<owner>/<repo>/releases/latest`, or (None, why). Read
+    only. gh: another program to run (tests; a .py file runs with this Python)."""
+    program = gh or shutil.which("gh")
+    if not program:
+        return None, "gh not found (install the GitHub CLI or pass --latest)"
+    argv = [sys.executable, program] if str(program).endswith(".py") else [program]
+    try:
+        done = subprocess.run(argv + ["api", f"repos/{upstream}/releases/latest", "--jq", ".tag_name"],
+                              capture_output=True, encoding="utf-8", errors="replace", timeout=timeout,
+                              stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return None, f"gh did not answer: {type(error).__name__}"
+    tag = (done.stdout or "").strip().splitlines()[-1:] if done.returncode == 0 else []
+    if not tag or not tag[0].strip():
+        return None, f"gh api exit {done.returncode}: {(done.stderr or done.stdout or '').strip()[:160]}"
+    return tag[0].strip(), None
+
+
+def version_lag_main(a):
+    """doctor.py --version-lag: one check, no git worktree needed. Exit 1 only on FAIL; UNKNOWN never fails."""
+    local, where = (a.local_version, "--local-version") if a.local_version else local_rules_version(a.repo or os.getcwd())
+    if not local:
+        print(f"~ WARN VERSION_LAG_UNKNOWN local version not found: {where}")
+        print("VERSION_LAG: UNKNOWN")
+        return 0
+    latest, why = a.latest, None
+    if not latest:
+        upstream = a.upstream or lag_upstream(a.config)
+        if not upstream:
+            latest, why = None, "no upstream repository: pass --upstream <owner>/<repo> or set \"version_lag\": {\"repo\"}"
+        else:
+            latest, why = latest_release(upstream, a.gh)
+    if not latest:
+        print(f"~ WARN VERSION_LAG_UNKNOWN local={local} ({where}); latest not read: {why}")
+        print("VERSION_LAG: UNKNOWN")
+        return 0
+    status, detail = version_lag(local, latest)
+    if status == "UNKNOWN":
+        print(f"~ WARN VERSION_LAG_UNKNOWN {detail}")
+    elif status != "OK":
+        print(f"{'~ WARN' if status == 'WARN' else '✗ FAIL'} VERSION_LAG {detail}; upgrade by docs/15_upgrading.md")
+    print(f"VERSION_LAG: {status} {detail if status != 'UNKNOWN' else ''}".rstrip())
+    return 1 if status == "FAIL" else 0
+
+
+PRE_TOOL = re.compile(r"--hook\s+[\"']?pre-tool\b")
+
+
+def is_pre_tool(entry):
+    """4.0.0 (cld ruling 4): whether a hook_guard entry is the B7 platform-neutral hook (hook_guard.py --hook
+    pre-tool), which has no profile or mode and is checked on its own."""
+    return any(isinstance(h, dict) and "hook_guard.py" in str(h.get("command", "")) and PRE_TOOL.search(str(h.get("command", "")))
+               for h in entry.get("hooks") or [])
+
+
+def pre_tool_works(command):
+    """Run the B7 pre-tool hook on a call it must allow (git status: exit 0) and one it must block (a forced push:
+    exit 2, or the json decision object): (ok, detail)."""
+    import shlex  # noqa: PLC0415
+    try:
+        argv = shlex.split(command or "")
+    except ValueError as error:
+        return False, f"command does not parse: {error}"
+    if not argv:
+        return False, "no single hook_guard command in the entry"
+    results, ok = [], True
+    for name, text, want in (("allow", "git status", "pass"), ("block", "git push --force origin main", "block")):
+        call = {"tool_name": "Bash", "tool_input": {"command": text}}
+        try:
+            done = subprocess.run(argv, input=json.dumps(call), capture_output=True, text=True, encoding="utf-8",
+                                  errors="replace", timeout=60)
+            try:
+                said = json.loads(done.stdout) if done.returncode == 0 and done.stdout.strip() else {}
+            except ValueError:
+                said = {}
+            got = "block" if done.returncode == 2 or (isinstance(said, dict) and said.get("decision") == "block") \
+                else "pass" if done.returncode == 0 else f"exit {done.returncode}"
+        except (OSError, subprocess.TimeoutExpired) as error:
+            got = type(error).__name__
+        results.append(f"{name}={got}")
+        ok = ok and got == want
+    return ok, " ".join(results)
+
+
+# 4.0.0 B7 (N11): were the rules really loaded? The platform says which rule files it loaded (Claude Code: an
+# InstructionsLoaded-type hook event, NOT_VERIFIED); a variant wires that event to --rules-load-record. The base names no
+# platform: the log paths and field names come from runtime.rules_load.
+def rules_load_record(log):
+    """--rules-load-record LOG: append the hook's stdin JSON object to LOG as one line, with recorded_at. A hook never
+    blocks: exit 0 even when stdin is not JSON or LOG cannot be written (a WARN on stderr then)."""
+    raw = sys.stdin.buffer.read().decode("utf-8", "replace")
+    try:
+        data = json.loads(raw) if raw.strip() else {}
+        if not isinstance(data, dict):
+            raise ValueError("not an object")
+        data["recorded_at"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        pathlib.Path(log).parent.mkdir(parents=True, exist_ok=True)
+        with open(log, "a", encoding="utf-8", newline="\n") as stream:
+            stream.write(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n")
+    except (OSError, ValueError) as error:
+        sys.stderr.write(f"~ WARN RULES_LOAD_RECORD not written: {type(error).__name__}: {error}\n")
+    return 0
+
+
+def rules_load_rows(path, fields):
+    """[(session, agent, file)] of a JSONL log; lines that are not JSON objects are skipped."""
+    rows = []
+    for line in pathlib.Path(path).read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            data = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(data, dict):
+            rows.append(tuple(str(data.get(fields.get(k) or k) or "") for k in ("session", "agent", "file")))
+    return rows
+
+
+def rules_load_check(config):
+    """(exit, lines) of --rules-load: every session / subagent of sessions_log has a record in log (and every
+    `expect` file name). UNKNOWN (exit 0) when a source is not set or not there."""
+    rt = load("_runtime")
+    try:
+        settings, base = rt.load_runtime(str(config) if config else None)
+    except ValueError as error:
+        return 0, [f"~ WARN RULES_LOAD_UNKNOWN {error}", "RULES_LOAD: UNKNOWN"]
+    block = settings.get("rules_load") or {}
+    fields = {**rt.DEFAULTS["rules_load"]["fields"], **(block.get("fields") or {})}
+    log, sessions = rt.at(base, block.get("log")), rt.at(base, block.get("sessions_log"))
+    if log is None or sessions is None:
+        return 0, ["~ WARN RULES_LOAD_UNKNOWN no rule-load record source: set runtime.rules_load.log and sessions_log "
+                   "(docs/06b)", "RULES_LOAD: UNKNOWN"]
+    for path, what in ((log, "log"), (sessions, "sessions_log")):
+        if not path.is_file():
+            return 0, [f"~ WARN RULES_LOAD_UNKNOWN {what} not found: {path.name}", "RULES_LOAD: UNKNOWN"]
+    loaded = {}
+    for session, agent, name in rules_load_rows(log, fields):
+        loaded.setdefault((session, agent), set()).add(re.split(r"[\\/]", name)[-1].lower())
+    expect = [str(e) for e in block.get("expect") or []]
+    ran = list(dict.fromkeys((s, a) for s, a, _ in rules_load_rows(sessions, fields) if s))
+    lines = []
+    for session, agent in ran:
+        got = loaded.get((session, agent))
+        lacking = [e for e in expect if got is not None and e.lower() not in got]
+        if got is None or lacking:
+            why = "no rule-load record" if got is None else f"not loaded: {', '.join(lacking)}"
+            lines.append(f"✗ FAIL RULES_NOT_LOADED session={session} agent={agent or '-'}: {why}")
+    status = f"MISSING {len(lines)} of {len(ran)}" if lines else f"OK sessions={len(ran)}"
+    return (1 if lines else 0), lines + [f"RULES_LOAD: {status}"]
 
 
 if __name__ == "__main__":

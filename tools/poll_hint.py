@@ -35,6 +35,16 @@ import sys
 import tempfile
 import time
 
+
+def dw_common():
+    """tools/_common.py loaded by path (the tools run under python -I): atomic writes (4.0.0 N6)."""
+    import importlib.util  # noqa: PLC0415
+    import pathlib as _pathlib  # noqa: PLC0415
+    spec = importlib.util.spec_from_file_location("dw_common", _pathlib.Path(__file__).with_name("_common.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
 READERS = re.compile(r"(?:^|[\s;|&(])(tail|get-content|gc|cat|type|head|less|more)(?=\s)", re.I)
 ALWAYS = ("tail", "get-content", "gc")  # these count on any file; the others only on log-like files
 LOG_LIKE = re.compile(r"\.(log|out|err|txt)$", re.I)
@@ -194,8 +204,7 @@ def main(argv=None):
                 times = []
             state[target] = times
         state = {k: v for k, v in state.items() if v}
-        with open(state_file, "w", encoding="utf-8", newline="\n") as fh:
-            json.dump(state, fh)
+        dw_common().write_text_atomic(state_file, json.dumps(state))
         if hit:
             minutes = a.window // 60
             text = (f"等完成通知：{minutes} 分鐘內第 {a.times} 次讀 {', '.join(hit)}。背景工作完成時會通知你；"

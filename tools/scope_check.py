@@ -216,9 +216,15 @@ def size_of(per_file):
 
 
 def read_at(root, rev, path):
-    """bytes of path at rev, or None when it is not there."""
+    """bytes of path at rev, or None when it is not there. 4.0.0 B9e: ls-tree tells "not there" from a git that
+    failed (RuntimeError with git's words; it was None, so a changed protected file passed as a new one)."""
+    entry = git(root, "ls-tree", "-z", rev, "--", path).split("\0")[0].split("\t")[0].split()
+    if len(entry) < 2 or entry[1] != "blob":
+        return None
     done = subprocess.run(["git", "-C", str(root), "cat-file", "blob", f"{rev}:{path}"], capture_output=True)
-    return done.stdout if done.returncode == 0 else None
+    if done.returncode:
+        raise RuntimeError(f"git cat-file blob {rev}:{path}: {done.stderr.decode('utf-8', 'replace').strip()[-300:]}")
+    return done.stdout
 
 
 def normal(data):

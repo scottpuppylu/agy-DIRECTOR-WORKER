@@ -3,33 +3,35 @@
   "adapter": "adapters/antigravity/",
   "overrides": {
     "README.md": {
-      "why": "Antigravity variant landing page (templates/VARIANT_README.md, B7, B19: series table, 新增/沿用上游/拿掉/跨變體借用, concise install pointer so CRLF beginner chain + .agent/rules DW section <= 24,576 B)",
-      "base_sha256": "33ec0cce4dcab786711dfe438a3ee180a33d5e5144cbf6bb14c5f9034f3e5755"
+      "why": "Antigravity variant landing page (4.0.0+agy.8, aligned to frozen base 80942a9: B8a/B8d must-read slimming + 24,576 B CRLF chain budget with adapters/antigravity/rules/director-work.md)",
+      "base_sha256": "cbaed3ecafd8e90c059a8bb457954f798b93fea9fb9cf99549548024b32e0074"
     },
     "CHANGELOG.md": {
-      "why": "3.0.0-agy.7 release history, upstream 0e9ae22 handling table, NOT_PORTED items, blind handoff score, P1-1..P1-3 review fixes, and preserved 2.6.0-agy.1..6 history; base history kept byte-for-byte in CHANGELOG-upstream.md",
-      "base_sha256": "75f71e10d130fbd1bd69a12c2b7996d411f9bdacf7e6c4ace16853850b7bfcbe"
+      "why": "4.0.0+agy.8 release history, upstream 80942a9 handling table, SPEC_VARIANTS_400 mapping, NOT_PORTED/NOT_VERIFIED, and preserved 3.0.0-agy.7 & 2.6.0-agy.* history; base CHANGELOG.md kept byte-for-byte in CHANGELOG-upstream.md",
+      "base_sha256": "4d6ddca66b22c2fb28c3fdd92ac2842ff8f86cfb12d82b74b5a99ce17bce5c94"
     },
     "VERSION": {
-      "why": "Antigravity variant version identifier continuing monotonic -agy.N serial (3.0.0-agy.7)",
-      "base_sha256": "2985be8b28d3ade858e8d8fb4bc22f565b1bf6020dff982dce141f7721b9999c"
+      "why": "Antigravity variant version identifier in PEP 440 +agy.N continuing monotonic serial from 3.0.0-agy.7 (4.0.0+agy.8)",
+      "base_sha256": "e1d49c569ae09b2ede16e2d83820a3809b35eb6c44c13ba9b5330598d6b8f43c"
     },
     "tools/selftest.py": {
-      "why": "Only adapts the 2 Claude-Desktop-only README needles in test_onboarding_v210 and PO_PAGE_WANTED to Antigravity's ask_question + PO_PENDING.md wording (no docs/11, same pattern as dshdw); upstream_300(), B15 VARIANT.json default_strength, B19 rules_section, and F13 literal split are all synced with frozen base 0e9ae22",
-      "base_sha256": "775bdb5fb602ce596e27539adc9c014634b6fe65b18f6f684206ecb82bb502d0"
+      "why": "Only adapts the 2 Claude-Desktop-only README needles in test_onboarding_v210 and PO_PAGE_WANTED to Antigravity's ask_question + PO_PENDING.md wording (no docs/11); re-verified byte-synced against frozen base 80942a9",
+      "base_sha256": "0f88d473707971286cb26ddf2af8e2a22c4c9bd49dd1da0e3851aa76b4374e51"
     }
   },
   "not_ported": {},
   "variant_files": {
     "BASE_VERSION": "Frozen base release version checked by tools/base_sync_check.py",
-    "CHANGELOG-upstream.md": "Verbatim byte copy of base CHANGELOG.md (0e9ae22) inspected by base tools/selftest.py",
-    ".github/workflows/antigravity-adapter.yml": "CI workflow testing adapters/antigravity, B19 rules-included 24 KB chain, readme_check, privacy_scan, and python3-only PATH"
+    "VARIANT_SYNC.md": "4.0.0 B8a variant version sync ledger (BASE_VERSION=4.0.0, BASE_COMMIT=80942a9, MAX_BEHIND_MINOR=1) checked by base_sync_check.py --sync",
+    "CHANGELOG-upstream.md": "Verbatim byte copy of base CHANGELOG.md (80942a9) inspected by base tools/selftest.py",
+    ".github/workflows/antigravity-adapter.yml": "CI workflow testing adapters/antigravity, N10 rules sync, B8a VARIANT_SYNC, B19 rules-included 24 KB chain, readme_check, privacy_scan, and python3-only PATH"
   },
   "variant_rules": {
     "director_in_project": "R3/agydw: per-project governance folder lives inside repo at <REPO>/DIRECTOR/ (git-ignored via info/exclude + DIRECTOR/.gitignore)",
-    "workspace_rules_file": "Antigravity workspace rules file written to <REPO>/.agent/rules/director-work.md (DW section measured in 24 KB chain via VARIANT.json rules_section; plugin AGENTS.md stays <= 4 KB)",
+    "workspace_rules_file": "N10 single-source rules generated from base templates/AGENTS.md by agy_rules_sync.py (no ruler) with closed `trigger: always_on` frontmatter at <REPO>/.agent/rules/director-work.md (or --split-agents-md `<REPO>/AGENTS.md` + `@../../AGENTS.md`)",
     "spec_gate_hook": "R6: adapters/antigravity/spec_gate_hook.py checks BRIEF.md live (no cache) before product writes/branches/subagents across general and beginner modes",
-    "unified_post_tool": "G3: agy_hook_bridge.py post-tool runs audit + poll_hint + inject_scan in one process; single-pass agy_usage.py reuses tools/_common.py D7",
-    "monotonic_agy_version": "VERSION retains -agy.N serial numbering across base bumps (2.6.0-agy.6 -> 3.0.0-agy.7) verified by agy_version.py"
+    "runtime_b7_hooks": "4.0.0 P-LANG, DW6, N1, N3, N7, N11, N13, N16, N17, R-05 wired via --runtime-guard / individual flags in agy_setup.py + agy_guard.py + agy_hook_bridge.py; --beginner keeps --hard-only without soft rules (P1-2)",
+    "quota_reset_r13": "Antigravity CLI statusLine quota.reset_time recorded by agy_usage.py --record-statusline (official); App/IDE falls back to Pacific midnight marked (推算) only with --pacific-fallback",
+    "monotonic_agy_version": "VERSION uses PEP 440 +agy.N continuing from 3.0.0-agy.7 -> 4.0.0+agy.8 (never resets to 1, blocks -agy downgrade), verified by agy_version.py"
   }
 }

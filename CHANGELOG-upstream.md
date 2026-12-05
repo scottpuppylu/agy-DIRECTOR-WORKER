@@ -6,6 +6,103 @@
 - **MINOR**：新增規則、文件、工具或選項，舊檔案照樣通過。
 - **PATCH**：修正文字、修 bug，規則不變。
 
+## 4.0.0 — 2026-12-05
+
+MAJOR：有三項會讓照舊做法從通過變成不通過或被擋：共通規則搬到 `AGENTS.md`（N10）、說完成要附實際輸出（N13）、總監只派工和審查（DW6）。這三項在「行為改變」標 BREAKING，怎麼改見「遷移」；其餘是新增的規則、工具和範本，舊檔案照樣通過，只多提醒。最高原則改成「做新東西前先研究別人的做法和現成成品」；每輪必讀的上限沒有放寬；新工具只用標準庫，外部套件（lingua、psutil、Vale）都是選用。
+
+### 新增
+
+- 先研究再動手（P-RESEARCH）：工單加「C0 既有做法調查」節和 `RESEARCH_CLASS`／`PRIOR_ART` 欄，新範本 `templates/PRIOR_ART.md`；`gate_check --order` 查 C0 至少列 3 個候選；`round_check` 在第 2 組修正前沒有 C0 時提醒。
+- 語言只設一處（P-LANG）：`director_work.json` 的 `language`；新工具 `lang_check.py` 查換了語言、繁中夾簡體、大陸用語；`setup_project_settings --lang-hook` 寫兩個語言 hook；gate_check、handoff、release、dispatch_check、doctor、resume_inject 都帶語言行或提醒。字表由 `lang_vocab_gen.py` 從 OpenCC 字表產生。
+- 白話檢查（P-PLAIN）：`lang_check --plain` 對給 PO 看的文字提醒代號沒解釋、術語、英文太多、句子太長，只提醒不擋；新範本 `PO_GLOSSARY.md`、`PO_MESSAGE.md`、`PLAIN_READER_PROMPT.md`；本機有 Vale 時一起跑。
+- 領域獨立審查（R-01）：新範本 `DOMAIN_REVIEW.md`；審查者和作者同一個模型、或歸作者管，都不算獨立。
+- 驗收欄位（R-02）：工單驗收表每條寫測試層級、測試類型、預期來源、參考樣本，數值帶單位。
+- 凍結不等於驗對（R-03）：`frozen_check.py` 和 `FROZEN_LIST.md`，每項寫有沒有驗過正確性。
+- 輪數跟著缺陷走（R-05）：`round_check --across` 和 `CONTINUES_ROUNDS_OF` 把輪數跨工單累計，換候選也算一輪。
+- 已知陷阱（R-12）：`KNOWN_TRAPS.md`；`trap_export.py` 把有檢查的陷阱匯出成 pre-commit 規則。
+- 量測守衛（N9）：`measure_guard.py`，量測途中追蹤的檔被改就是 INVALID，重跑多次報範圍。
+- 發版節奏（R-07）：`release.py` 同一天第 3 次發版要寫理由；工單加 `RELEASE:` 欄。
+- 不穩的測試（R-08）：`repeat_groups.py` 重跑指定分組，`FLAKY_REGISTER.md` 登記；docs/07 加 CI 時間預算。
+- 版本落後（R-09）：`doctor.py --version-lag` 比對最新發布版；新文件 `docs/15_upgrading.md` 寫怎麼升級。
+- 多 AI 研究和下游同步（R-10、R-11）：範本 `EXTERNAL_RESEARCH_PROMPT.md`、`RESEARCH_CONSOLIDATION.md`；TASK_REPORT 加 `DOWNSTREAM_SYNC`、`RESEARCH_COST`、`CONCLUSION_CLASS`。
+- 重置時間和總監自決清單（R-13、R-06）：`reset_time.py` 讀官方重置時間、算喚醒時間；docs/06b 列總監可自己決定的事和能不能撤回。
+- 決策登記（R-14）：DECISION_REGISTER 加 PO 原話、總監解讀、`SUPERSEDED_BY` 和 D 節總待辦；`gate_check --final` 對應 4 種 WARN。
+- 接手盤點（R-15）：docs/13 加接手既有 repo 時要盤點的清單。
+- 執行期設定（B6）：`_runtime.py` 放共用設定和平台中立的 hook 輸入輸出；`director_work.json` 加 `runtime` 段，`setup_check` 認得它。
+- 用量線（N3）：`usage_line.py`，到提醒線提醒、到停止線擋新的重工作，讀不到用量只提醒。
+- 鎖（N4、N18）：`dwlock.py` 記鎖的主人，主人不在了才回收；效能測試獨佔，功能測試可以並行。
+- 收尾檢查（N16、N17、N2）：`stop_gate.py` 在還有待辦時擋一次停下，停下前要寫好喚醒時間；`dispatch_check --overdue` 列出過了 `ACK_BY` 還沒回的派工。
+- 停整棵程序（N1）：`pause_ctl.py stop`／`restart`／`hook`，停完重查有沒有剩，重啟前先看有沒有沒做完的工作；暫停時 hook 只放行讀檔。
+- 迴圈擋下（N12）：`loop_guard.py hook`，同一個呼叫第 3 次提醒、第 5 次擋，短時間重複輪詢直接擋。
+- 格式和樣本（N5）：`format_check.py`、`tools/schemas/` 三份格式定義、`tools/samples/` 好壞樣本，檢查工具都拿它們測。
+- 寫檔不留半個（N6）：原子寫入擴到 15 支工具，NOW 行從時鐘讀，`stop_gate leftovers` 收尾時列出暫存檔、鎖、程序等遺留。
+- 刪檔可救回（N7）：`delete_guard --trash`／`--restore` 丟進專案回收筒；`hook_guard` 加平台中立的危險指令規則；`.gitattributes` 固定換行；gitleaks 的 pre-commit 片段；`worktree.py merged` 列出已合併的 worktree。
+- 規則有沒有載入（N11）：`doctor.py --rules-load` 列出沒有規則載入紀錄的 session 和子代理。
+- 輪數檢查接在收尾（`round_check --hook stop`）：跑和 `--across` 同一套判斷，第 4 輪沒有根因研究就擋下停止；讀不到輸入或檔案印 INVALID，不擋也不算通過。
+- `doctor.py` 把 `hook_guard --hook pre-tool` 算成自己的一項：實際跑一次放行和擋下，不再跟原本的 hook_guard 項目混在一起。
+- docs/06b 加推薦工具清單。
+- 變體版號標記改用 PEP 440 的 `+<平台>.<序號>`（例 `4.0.0+cld.2`）。舊的 `-<平台>.<序號>` 照樣能讀、排序正確，用它發版會多印 `~ WARN VERSION_MARK`；序號跨兩種標記接續；某平台有 `+` tag 之後，`release.py` 擋回頭用 `-`；`doctor.py --version-lag` 也認得 `+`。`+` 版號排在同版基板 tag 之後，所以 3.0.0 的 P2-16（變體 repo 帶基板 tag 時被擋）在用 `+` 時不再發生。（B8a）
+- 變體版本同步（L-400-05）：新範本 `templates/VARIANT_SYNC.md`，以及 `base_sync_check.py --sync --latest`；算出落後幾版，超過設定或落後一個 MAJOR 時印 `~ WARN SYNC_LAG`（`--strict` 時 exit 1），讀不到就 `VARIANT_SYNC: INVALID`。（B8a）
+- CI 收據（C5，預設關閉）：`delivery.py ci` 記交付 commit 每個 workflow 最新一次 run 的 id、attempt、結論和 workflow 檔雜湊；`director_work.json` 的 `delivery.ci_receipt` 開了才強制；沒有 CI 記 NOT_AVAILABLE，gh 不能用記 INVALID。（B8b）
+- `usage_line.py wrap-up`：用量到收尾線時，把 PO 臨時指示寫進狀態檔，再對自己的工作樹做暫存提交（只收已追蹤檔、不推送；合併或 rebase 中、detached HEAD 拒絕）；有 `--dry-run`。（B8c）
+- 轉述 PO 指示沒有出處：`dispatch_check.py --order／--report／--log` 和 `stop_gate.py check` 會警告 `PO_UNSOURCED`；`--strict` 或 `stop_gate.po_source_strict` 才擋。（B8c）
+- `locks.registry`：同一台機器的專案共用一個鎖登記檔；新指令 `dwlock.py registry`；別的專案拿著 PERF 時警告 `LOCK_OTHER_PROJECT`。（B8c）
+- `usage.accounts`：帳號對用量檔，加上 `usage_line.py account`；查不到帳號就是 `NOT_AVAILABLE`，不會猜。（B8c）
+- `usage.exempt_pct`：過了停止線的收尾豁免上限；用完是 `OVER_EXEMPT`，只放行讀檔、狀態檔和 `final_allow` 列的指令。（B8c）
+- `stop_gate.py timer-add／timer-done／timers`：喚醒計時登記；`leftovers` 會列出還沒做完的計時，鎖改用 dwlock 自己的讀法列出。（B8c）
+- `_runtime.py --check`：列出只有平台知道的設定哪些還沒填；`doctor.py` 在專案有 `director_work.json` 時也逐項列出，沒填的印 WARN。（B8c）
+- 限制性規則要寫理由、範圍、誰決定、何時回頭看（G-17）：docs/02 加規則，`DECISION_REGISTER` 加 `KIND: SAFETY_FLOOR | TASTE_OR_PHASE`、`REASON`、`SCOPE`、`DECIDED_BY`、`REVIEW_AT` 欄，`RESEARCH_CONSOLIDATION` 加「被規則排除的選項」節；`gate_check --final` 對品味類限制沒寫 `REVIEW_AT` 印 `~ WARN RESTRICTION_NO_REVIEW`，研究彙整缺這一節印 `~ WARN RESEARCH_EXCLUDED_MISSING`，只提醒不擋。
+
+### 行為改變
+
+- **BREAKING** 共通規則搬到 `AGENTS.md`（N10）：`templates/CLAUDE_PROJECT_SECTION.md` 只剩標題、一行 `@AGENTS.md` 和平台專屬的一行；`memory_size_check --chain --rules-file`、`lang_check`、`doctor` 會跟著匯入讀 `AGENTS.md`，匯入的內容也算進必讀量。
+- **BREAKING** 說完成要附實際輸出（N13）：`gate_check --report` 的 RESULT 寫 PASS，卻沒寫到真的存在的證據檔、也沒貼指令輸出，就不過；`stop_gate --hook stop` 說做完卻沒附輸出，擋一次。
+- **BREAKING** 總監只派工和審查（DW6）：在 `runtime.roles` 標出總監後，`hook_guard --hook pre-tool` 擋總監寫別的檔或跑會改 repo 的 git 指令（`DIRECTOR_WRITE_BLOCKED`，exit 2）。
+- 修正輪數（R-05、DW6）：接續前一張工單的修正照樣累計，第 4 輪前沒有根因研究是 ERROR；換候選也算一輪。
+- 寫 `DW_RULES = 4.0.0` 的工單：沒有 C0 或候選少於 3 個是 FAIL；驗收表缺新欄位是 WARN（`--strict` 擋，數值沒單位一律只提醒）；`--final` 沒有審查現在候選的領域審查是 FAIL，`--warn` 不放行。沒寫 `DW_RULES` 的舊工單只多 WARN。
+- `release.py`：同一天第 3 次發版，`--execute` 沒帶 `--reason` 就停，dry run 只印 PLAN；多 `lang`、`plain` 兩步，只提醒不擋。
+- 語言：`resume_inject` 第一行一定是語言行；`dispatch_check` 派工沒寫語言印 `LANG_MISSING`；`doctor` 幾處語言設定不一樣印 `LANG_MISMATCH`，只提醒。
+- `hook_guard --hook pre-tool`：多了危險指令規則，符合就擋；規則可以在設定裡增減。
+- 必讀：四份常駐檔的例子、清單、理由搬到 docs/06b，原處留規則句和指向；docs/01 第一句改成最高原則。
+- 協調者自己的成品也要獨立審查（L-400-04）：`gate_check --final` 遇到總監自簽、沒寫審查者、沒寫 MANAGED_BY、審查者歸總監管或沒有裁決時判 FAIL 並印下一步；PO 審算獨立；4.0.0 以前的專案只 WARN；`templates/GATE_VERDICT.md` 加 `REVIEWER:`、`MANAGED_BY:` 兩行。（B8b）
+- `lang_check --plain` 不再把「複合詞後面接說明」（例如「凍結項目（…）」）誤報成沒解釋。（B8b）
+- 必讀瘦身（B8d）：README 的模式說明改指 docs/14、跨變體借用表搬到 docs/14、BOOTSTRAP 小白快速路徑第 1、2 點的細節搬到 docs/13、docs/03 刪掉 docs/06b 已有的重複；小白鏈和一般鏈各少約 1,190 B，常駐（docs/01、03、06、08 四份的 LF 位元組）7,997→7,924；規則一條沒刪，上限與既有測試沒改；新增 selftest 組 test_must_read_slim_400。必讀量怎麼量（B9b 補寫）：一般鏈跑 `python -I -X utf8 tools/memory_size_check.py --chain README.md BOOTSTRAP.md docs/01_roles_authority.md docs/03_communication.md docs/06_resume_lossless.md docs/08_safety_rules.md --rules-file templates/CLAUDE_PROJECT_SECTION.md`，小白鏈在 `--chain` 再加 `docs/12a_before_brief.md`；看 `CHAIN:` 行的 `bytes`（檔案在磁碟上的位元組，CRLF 工作樹照 CRLF 算，`lf_bytes` 是換成 LF 的數；規則段跟著匯入 `AGENTS.md` 一起算），上限 24,576。4.0.0 定版前（B9b）在 Windows CRLF 工作樹量到一般鏈 21,900、小白鏈 23,345（LF 是 21,622／23,057）。
+- `doctor.py` 沒有 pre-tool 項目時：專案已裝了別的 hook_guard 項目、或設了 `runtime.danger`／`runtime.roles`，印 WARN（算進 warn 數）；其他專案照舊印 INFO。
+- 裝了 Vale 時，已附白話的代號和名詞不再被重複提醒：代號和名詞以內建檢查為準，其他 Vale 提醒照舊併進來。（B8e）
+- 換計畫不再整項搬丟、PO 的原則不再被新提案推翻（G-19、G-20、G-21）：總待辦表被取代的列沒寫搬到哪個 TODO、取消的列沒寫理由、還開著卻在等一個已經不在的 TODO，`gate_check --final` 會提醒；新增 `worktree.py unlisted`，列出沒合併、表上也沒寫的分支和工作樹，換計畫和每週複查跑一次；換架構前從程式和線上設定列「換架構功能清單」（DECISION_REGISTER F 節），不搬的沒告訴 PO 也會提醒；PO 定過的長期原則在決定表標「原則」，工單和待決頁的建議要寫「原則對照」，沒寫會提醒；都只提醒不擋。（B8f）
+- Linux（Ubuntu）上的 4 個問題修好了：`status.py` 列得出程序（PROC 行）、`bootstrap_repo --add /tmp/...` 這類寫法會提醒（B9b 起照 .gitignore 語法當成錨在專案根目錄的 pattern，印 `~ WARN ANCHORED_ROOT_NAME`，不再 exit 2）、印出的指令和 `evidence_record` 改用 `python3`、`pause_ctl stop` 不再把殭屍程序算成沒停；另外 `pause_ctl stop` 改成等到程序真的離開（最多 `--settle` 秒，預設 10），`dwlock` 在裝與沒裝 psutil 的 Python 之間不再搶走活著程序的位子（程序開始時間一律用 Unix 秒），`hook_guard.py` 改為必裝，CRLF 檔的換行不再被 `git diff --check` 當成行尾空白，Python 3.12 不再印無效跳脫字元警告，selftest 不再受主機的 `GIT_CONFIG_*` 影響；README 的變體版號改寫成 `X.Y.Z+<標籤>.N`，Windows 上 `dwlock run` 的指令直接寫 `bash`（會叫到 WSL）時印 `~ WARN WSL_BASH` 提醒改用 Git Bash 的完整路徑。（B8g）
+- 防護類修正（B9a）：
+  - `hook_guard --hook pre-tool` 不再把 commit 訊息或 `--grep` 的引號內文字當成危險指令（D01～D03 先拆出 git 子指令，丟掉 -m／-F／--grep 等選項的值再比對）；D01 也擋刪遠端分支（`push origin :x`、`--delete`），D04 也擋 `del /s`、`rd /s`、`rmdir /s`。
+  - DW6：config、update-ref、notes、gc、fetch、replace 等也算寫入，只讀的寫法照常通過（branch／tag 列出、stash list／show、worktree list、config --get／--list、notes list／show、show-ref 等）；mkdir、patch 算寫入；`write_tools` 可寫萬用字元，預設含常見 MCP 寫檔工具；有 `agent_id`（subagent）的呼叫不算總監；擋下訊息印出正確的目標（sed -i 印檔名、New-Item 印 -Path 或位置參數）。直譯器寫檔（python -c）等擋不到，寫在 docs/15。
+  - `stop_gate` N13：問句、「完成一半」、「completed; next」不算說完成；附輸出要是這一輪真的跑出來的（``` 段對得上對話紀錄，或這一輪寫的檔、證據紀錄），只寫一個本來就在的檔名不算。新設定 `runtime.stop_gate.output_fresh_s`（預設 3600）。
+  - `usage_line`：重置時間已過的視窗不算，全部過了就是 UNKNOWN（不擋、也不能當合法停下理由）；`final_allow` 的狀態檔比對完整路徑，不只檔名。
+  - `pause_ctl` 暫停時：一行裡每一段都要是 `pause_ctl.py status|procs|stop` 才放行，串接、轉向、背景執行、拆不開的都擋；`WebFetch`、`WebSearch` 算讀取，照常放行。
+- 同時搶鎖不再兩邊都拿到（B9b）：`dwlock acquire` 在一個短暫的全域 guard（鎖資料夾裡的 `_acquire.guard`）裡搶位子，寫好位子後再看一次，有衝突就撤回；剛建好、主人還沒寫進去的位子不會被當成沒人用收走。`acquire` 沒帶 `--pid` 印 `~ WARN LOCK_NO_PID`：要帶一個會活到工作做完的程序 pid，不然鎖會跟著短命的指令一起被回收。
+- `worktree.py merged`（B9b）：分支還沒有自己的 commit（例如剛開的 worktree）印 `NOT_MERGED_NO_COMMITS`，不算已合併；已合併但還有未提交檔的印 `DIRTY_MERGED` 並列出檔名，不給移除提示；只有乾淨的才是 `MERGED_NOT_REMOVED`。
+- 換架構功能清單（DECISION_REGISTER F 節，B9b）：「搬到 TODO」和「不搬理由」都空的列印 `~ WARN CARRY_DROPPED`；「搬到 TODO」沒寫 TODO 編號、或寫的編號不在 D 節總待辦表，印 `~ WARN CARRY_DANGLING`。都只提醒。
+- `bootstrap_repo --add`（POSIX，B9b）：開頭是 `/` 的一律照 .gitignore 語法，當成錨在專案根目錄的 pattern，不再看磁碟上有沒有那個資料夾（專案還沒有 `lib/` 時 `/lib/` 也收）；只有寫成專案自己的完整路徑才當成檔案路徑。第一段是系統根目錄的資料夾、專案裡卻沒有的（`/tmp/...`）印 `~ WARN ANCHORED_ROOT_NAME`，照樣寫成 pattern。
+- `handoff.py export`（B9b）：`director_work.json` 讀不到或 `language` 欄位有錯時印 `~ WARN LANG_CONFIG`，不再默默跳過語言檢查。
+- 公開文字不再出現來源專案的教訓代號（B9b）：CHANGELOG、docs、範本和工具裡的這類代號都改成中性編號 `L-400-01`～`L-400-24`；`privacy_scan` 加 `lesson_code` 規則，代號又出現就是 HIT（`release.py` 用同一套規則）。
+- README 和 `templates/VARIANT_README.md` 的系列表改成這一批的版號：基板 `4.0.0`、`4.0.0+cld.3`、`4.0.0+ds.9`、`4.0.0+cdx.14`、`4.0.0+agy.8`。（B9b）
+- 合併後在 Linux 跑全套抓到的兩項（B9c）：`stop_gate` N13 找回覆裡寫到的相對檔名時，只看設定檔所在資料夾，目前資料夾要在工作區裡（設定檔資料夾之內；設定檔放在 `DIRECTOR/` 時是放 `DIRECTOR` 的那一層之內）才一起看，不相干資料夾裡剛好同名的新檔不再算成這一輪的輸出；selftest 的 bootstrap B13 在 POSIX 上改成 B9b 的新行為（專案外的 `/路徑` 照錨定 pattern 寫入、印 `~ WARN ANCHORED_ROOT_NAME`、exit 0），Windows 仍是 exit 2。
+- `worker_clone.sh import`（B9d）：失敗時會說出 git 的錯誤訊息（以前被丟掉）；把物件搬進主 repo 時不讓 git 自動整理（gc）插在中間，免得剛搬進來、還沒掛上分支的物件被清掉；暫存的隔離 repo 放在呼叫者自己的暫存資料夾（TMPDIR，Git Bash 下也認 TEMP），不再一律放到整台電腦共用的使用者暫存區。`run_worker.sh`（B9d）：linked worktree 要用的兩個小檔以前放在 `mktemp -d` 的資料夾、用完不刪，會一直堆在暫存區；現在放在呼叫者的暫存資料夾（同上），程序結束時（正常結束、docker 失敗、被中斷）都會刪掉，但會等容器結束才刪；`--dry-run` 也會刪。
+- git 指令一時失敗不再被當成答案（B9e）：工具呼叫 git 失敗（結束碼不是 0）時，一律說出 git 的結束碼和它自己的錯誤訊息，不再把空輸出當成「沒有這個檔」「沒有 remote」「沒有落後」「工作樹乾淨」或「這是主工作樹」。`doctor` 的 worktree、isolation 兩項改印 CONFIGURED_NOT_VERIFIED「git rev-parse failed: …」；`setup_project_settings` 的錯誤訊息附 git 原話；`delivery`、`gate_check`（--after-verdict、BASE_REF）、`handoff`、`measure_guard`、`readme_check`、`release`、`scope_check`、`usage_line`、`worktree merged`、`worker_clone.sh create` 遇到 git 失敗都改成停下或標成沒檢查；selftest 的 expect() 失敗時附上工具 stderr 的最後一段。新增 selftest 組 test_git_fail_400b9e。
+- 不再用「可能已被別人接手的 PID」結束程序（B9e，git 一時失敗的根因）：Windows 會把剛結束的程序的 PID 很快發給新程序；以前 `pause_ctl stop` 逐一 taskkill 已被整棵樹結束掉的成員、selftest 的 test_pause 在 `finally` 再對已結束的子程序 `os.kill` 一次、test_runtime_guards_400 的清理用 PID taskkill，都可能結束掉同時在跑的另一個程序（例如另一條平行測試的 git，結束碼 15 或 1、沒有任何輸出）。現在 `pause_ctl stop` 記下讀程序表的時間，只結束「在那之前就已經存在」的程序（Windows 先開 handle 再比對建立時間，持有 handle 期間 PID 不會被重用）；其餘照舊列為 REMAINING。selftest 的清理改成帶建立時間比對，test_pause 不再對已結束的子程序再發一次 kill。
+
+### 遷移
+
+- 照 `docs/15_upgrading.md`〈4.0.0 遷移〉做三項 BREAKING：總監段落搬到 `AGENTS.md`、報告附實際輸出、拿掉總監的改檔權限並接 `hook_guard`；專案的 guard_check 改跑 `round_check --across`。
+- 要照 4.0.0 規則審的工單，表頭寫 `DW_RULES = 4.0.0`，補 C0 調查和驗收表的新欄位；總監自己做的工單，裁決要寫 `REVIEWER:` 和 `MANAGED_BY:`，審查者不能歸總監管（L-400-04）。
+- 變體新發版改用 `+<平台>.<序號>`；已發布的 `-<平台>.<序號>` 版號不用改，工具照樣讀。
+- 變體：`BASE_VERSION` 和 `CHANGELOG-upstream.md` 換成 4.0.0 的版本（selftest 從這兩份讀上游版號）。
+
+### 延後
+
+- 整合試跑（C6，多張工單合起來試跑）：要先定合併順序和衝突規則，規模太大，排 4.1.0；在那之前照 3.0.0 的替代做法，把要合的分支開在一個整合 worktree 照常跑 CHECKS。
+- 真實跨平台交接：屬於各變體，在各變體發行前做；`stop_gate`、`usage_line` 的提醒是純文字，平台要 JSON 的也由各變體轉接層包裝。
+
+對齊初衷：初衷 5（成品要真的對：說完成要附輸出、獨立審查、凍結要驗對）、初衷 2（省額度：先找現成的、用量線、迴圈擋下）、初衷 4（中斷不丟進度：收尾檢查、喚醒紀錄、原子寫入）、初衷 3（PO 不用盯細節：語言和白話檢查），每輪必讀沒有放寬上限。
+
 ## 3.0.0 — 2026-11-28
 
 MAJOR（PLAN §6.9：一個基板加四個 adapter；這是基板，分支 v3-base）。照常的舊檔案和舊設定大多照樣通過；會從通過變成不通過的情況列在「行為改變」，該怎麼改寫在「遷移」，這次沒做的寫在「延後」。兩個原則：每加一條規則就要併掉另一條；硬線靠工具，不靠文字。
@@ -103,7 +200,7 @@ MAJOR（PLAN §6.9：一個基板加四個 adapter；這是基板，分支 v3-ba
 - B2 `gate_check --final` 的 E2E 失敗字樣（取自 agy.6 `2df3483`）：以前紀錄寫 `RESULT: FAIL` 又有 `EXIT_CODE: 0` 會放行（ds.7 只把 `RESULT: PASS` 算成功，沒把 `RESULT: FAIL` 算失敗）。現在 `RESULT`／`STATUS`／`VERDICT` 配 `FAIL`／`FAILED`／`ERROR`／`BLOCKED`／`PARTIAL`（不分大小寫，`:` 或 `=`）開頭的行，和「N failed」（N ≥ 1，例如 pytest 的 `3 failed`）都算失敗；`0 failed` 不算。selftest `test_final_outcome_300` 加 agy.6 的 3 個案例（`RESULT: FAIL`＋`EXIT_CODE: 0`、`=` 欄位、好紀錄旁的 WIP 紀錄）和 7 個新字樣案例、2 個 mutation。
 - B3 `release.py` 只發驗過的 commit（C2 硬底線，取自 cdx_release）：state 步驟後釘住 HEAD，push `<sha>:refs/heads/<branch>`，不再推 push 當下的 HEAD（selftest 期間多出的 commit 以前會被推上去）；privacy 之後多一步 `delivery`：有 `DIRECTOR/evidence/DELIVERY.json`（`--director` 或設定 `director` 可改）就要 `delivery.py check --delivered <sha>` exit 0 加 PASS，沒有紀錄印 SKIP；push 前再 ls-remote，遠端在驗證後動了就停；`--execute` 時打 tag 前、建 Release 前各確認遠端分支還是驗過的 commit。selftest 新增 `test_release_delivery_300`（SKIP、PASS、紀錄後再 commit、壞紀錄、`--director`、`--execute`、驗證後遠端動了、檢查途中 HEAD 動了、tag 前遠端變了，加 3 個 mutation）。
 - B4 `scope_check.py` 查大小上限和保護測試（總監決定，取自 agydw／dshdw ds.4 B1、B5，規格不變）：工單寫了 `ORDER_LIMITS`、`TESTS_LOCKED`，或 `director_work.json` 有 `order_limits`（Standard / Strict 工單）、`protected_tests` 才查，三種強度都一樣；沒寫就不查（agydw／dshdw 以前沒宣告時用 3 / 200 / 400，它們的範例設定有寫這個區塊，改用基板版時照樣會查）。超過上限 `OVERSIZE`，保護的測試檔只能在檔尾加內容，否則 `PROTECTED`，都是 VIOLATION；印 `SIZE:`、`PROTECTED_CHANGED:`；設定值型別錯、讀不了是 NOT_RUN。`gate_check --match` 拿報告的 `PROTECTED_CHANGED:` 和 git 比。`--candidate`、共用 checkout 也照算。範本加 `ORDER_LIMITS`、`PROTECTED_CHANGED` 欄。selftest 新增 `test_scope_size_protected_300`（搬 dshdw 的 order_oversize、order_limits_224、protected_tests_224、protected_report_224，加工單行、Direct 工單不套設定、壞設定、候選、共用 checkout、FORBIDDEN 不重複算，4 個 mutation）。
-- B5 `release.py` 的 describe 步驟（取自 dshdw 2.4.0-ds.6）：建好 Release 後把 GitHub repo 說明裡的版號換成新版號（`v` 前綴保留），`gh repo edit --description` 後用 `gh repo view` 確認；沒有版號、已是新版號 SKIP；本機沒有 gh 也是 SKIP（總監決定，dshdw 是停）。dry run 多一行計畫，計畫的遠端步驟從 3 變 4。selftest 新增 `test_release_describe_300`（搬 dshdw release_describe_240 全部案例，加沒有 gh 的 `--execute`／dry run，3 個 mutation）。
+- B5 `release.py` 的 describe 步驟（取自 dshdw 2.4.0-ds.6）：建好 Release 後把 GitHub repo 說明裡的版號換成新版號（`v` 字首保留），`gh repo edit --description` 後用 `gh repo view` 確認；沒有版號、已是新版號 SKIP；本機沒有 gh 也是 SKIP（總監決定，dshdw 是停）。dry run 多一行計畫，計畫的遠端步驟從 3 變 4。selftest 新增 `test_release_describe_300`（搬 dshdw release_describe_240 全部案例，加沒有 gh 的 `--execute`／dry run，3 個 mutation）。
 - B8 `gate_check.py --report-skeleton <WO.md> [--repo] [--evidence-dir] [--out]`（取自 dshdw 2.2.2-ds.3）：照工單印 TASK REPORT 骨架（ORDER_SHA256、治理模式、HEAD、WORKTREE 行、每條 AC 一列先填好）和收尾指令（evidence_record／scope_check／`--match`，Strict 加 `--candidate`、`--dispatch-log`）；`--out` 不覆蓋已有的檔案。和 dshdw 不同：不印 AGENT_NAME／SESSION_ID 行、WORKTREE 行改用基板 `worktree.py`、路徑加引號、不建暫存資料夾。selftest 新增 `test_report_skeleton_300`（印出的指令真的跑過，3 個 mutation）。
 - B9 `release.py` 的公開掃描直接呼叫 `privacy_scan.py`：拿掉 release 自己的 email／使用者路徑規則，新增行、commit 訊息、作者／提交者 email 都用 `privacy_scan.py` 的 `rules_and_allows()`（同一份規則和 `privacy_allow.txt`），以後只改一處。效果：release 現在也抓得到 `/home/<名稱>`、`\Users\<名稱>`、其他專案代號、私人詞；email 遮罩後再印；noreply／`*.invalid` 只在 commit 訊息和作者欄位放行，檔案裡的 noreply 地址會停；允許清單裡放行的 email 在 release 也放行；`tools/privacy_allow.txt` 新增的行和 `privacy_scan.py` 一樣只讀 ` | ` 後面的理由（條目本身是放行的樣式，不是外洩）；規則讀不了就停。selftest：`test_release_222` 的 email 案例改成看遮罩後的字樣、使用者路徑改成 `drive_path`，加 `/home`、`/Users`、檔案裡的 noreply、Co-Authored-By 放行四個案例和 2 個 mutation。
 - B10 `status_gen.py` 總監版加 LOOPS 段（取自 agy 2.3.0-ds.6）：設定 `"loops": {"path": ...}`，讀 `loop_guard.py scan --out FILE`（新選項：把 `--json` 的內容寫成 UTF-8 檔，exit code 不變；沒讀到呼叫時寫 `no_data`）的 JSON，印檔案更新時間、findings 數、各類次數、查不到的類別、events／streams；NO_DATA 照實印；`agy_audit.py loops --out` 的格式也讀；檔案讀不到是 MISSING、exit 1。selftest 新增 `test_status_loops_300`（找到、沒找到、NO_DATA、agy 格式、壞檔、沒有檔、設定檢查，加 2 個 mutation）。
@@ -152,7 +249,7 @@ MAJOR（PLAN §6.9：一個基板加四個 adapter；這是基板，分支 v3-ba
 - P2-4 safety_gate 只比預設強度、PO 回覆沒有簽核欄：要先定 DECISION_REGISTER 的強度欄位格式和 PO 簽核的寫法，這是新規格，不是修錯。
 - P2-5 safety_gate 用 repo 根目錄的相對路徑讀候選 commit：`--repo` 給子資料夾時才會錯，現行流程都從 repo 根目錄跑；要和 P2-10 一樣先換 toplevel，連同它的測試一起做。
 - P2-9 worktree.py 預設位置跨專案撞名：只會 FAIL「exists」，不會刪東西；改預設位置會動到已經開好的 worktree 和文件，要附遷移。
-- P2-11 bootstrap 只寫本機的 info/exclude、`DIRECTOR/` 規則沒有 `/` 前綴：改成同時寫 `DIRECTOR/.gitignore` 和 `/DIRECTOR/`，要先確認各變體的快速路徑都一樣寫，免得兩套規則打架。
+- P2-11 bootstrap 只寫本機的 info/exclude、`DIRECTOR/` 規則沒有 `/` 字首：改成同時寫 `DIRECTOR/.gitignore` 和 `/DIRECTOR/`，要先確認各變體的快速路徑都一樣寫，免得兩套規則打架。
 - P2-12 handoff 的 repo_state 在 detached HEAD 時找不到候選分支：要改讀 `init.defaultBranch`／`origin/HEAD`，並加 `NOT_CHECKED candidates`；換手測試的真實路線本來就排在各變體發版前，一起做。
 - P2-14 install.py 第一次裝到已有舊檔的資料夾：舊檔目前一律 `~ LOCAL` 保留並備份，不會刪錯；`--adopt`／`--clean-stale` 是新選項，要先定清掉的規則。
 - P2-15 install manifest 只涵蓋 `tools/`：要擴到 docs、templates；base_sync_check 已在 B6 搬進基板、讀同一份清單，擴的時候兩邊一起變，清單只改一次。
@@ -482,7 +579,7 @@ PATCH（版本號照 PO 指定；PO 2026-11-14：WO-DS-006 試跑學到的修進
 
 - 問題：三組試跑的 TASK REPORT 用 2.2.3 重跑，共 64 條 FAIL（工單寫 63，重跑實數 64），逐條對照動作紀錄原文，全部是指令確實有跑的誤判，沒有一條真漏跑。總監只好逐筆人工判。
 - 變數先展開再比：同一呼叫或同一 agent 較早呼叫裡的指定（bash、PowerShell、here-string、`$env:`、`set`）給 `$X`、`${X}`、`$env:X`、`%X%` 值；找不到值的變數在它那個詞裡代表任意文字。
-- `git -C DIR x` 當成 `cd DIR ; git x`；全形 `；` 也分句；字中的 `...`／`…` 代表任意文字；短 hex 對完整 hex 的前綴；宣告的絕對路徑對紀錄的相對路徑；`at=HH:MM:SS` 和時間區間；`AC-1 .. AC-6` 有空格；選項換順序；`python -c` 太短時連啟動程式一起比。
+- `git -C DIR x` 當成 `cd DIR ; git x`；全形 `；` 也分句；字中的 `...`／`…` 代表任意文字；短 hex 對完整 hex 的字首；宣告的絕對路徑對紀錄的相對路徑；`at=HH:MM:SS` 和時間區間；`AC-1 .. AC-6` 有空格；選項換順序；`python -c` 太短時連啟動程式一起比。
 - RAN: 之前就開的 ``` 圍欄不算 RAN 區塊；多段主張可以在依時間排的幾筆呼叫裡逐段找到。
 - 新狀態 **UNVERIFIED**（in log cut part）：主張在任何呼叫都找不到，但 `at=` 範圍內有一筆被截在 500 字的呼叫、而且同一報告另一條指令對到了它，主張可能在被截掉的那段，紀錄既證明不了有跑、也證明不了沒跑。這種主張印 `UNVERIFIED`，不算 OK、也不算 FAIL：最後一行另計 `unverified=n`，exit code 不變。審查的人要自己看這幾條。在截斷呼叫留下來的那段就對得到的主張仍是 OK。harness 對應的工具（pwsh）整個 session 沒有 error 狀態時，exit 不是 0 的宣告印「not checkable」。
 - 64 條按 21 種理由各做成去識別案例（假路徑、假 session），加上沒人跑過的對照組（仍 FAIL），寫進 selftest 並做 mutation 測試。2.2.3 的 selftest 一條沒壞。
@@ -913,7 +1010,7 @@ MAJOR（PO 定的）：初衷變了。PO 在 2026-11-07 加了第 8 條初衷「
 
 PATCH：追溯表顯示的證據要是現在的證據。外部審查（v1.3.2 優化報告的 P1）指出：`trace_report.py` 取同一工單最新的報告，卻沒有比對工單現在的 REVISION 和雜湊，工單改到第 2 版後，表內照樣顯示第 1 版報告的 PASS；另外工單 TRACES_TO 有幾個編號，每條 AC 就被乘幾次，看起來每個需求都被每條 AC 驗證過。`gate_check --match` 本來就會擋版次和雜湊不符，所以這是顯示問題，不是判定問題。
 
-- 過期報告：選中的報告 `ORDER:` 行的 REVISION 比工單現在舊，狀態欄寫「過期：報告是 REVISION 1，工單現在是 REVISION 2（報告寫 PASS）」；比工單新寫「版次不符」；`ORDER_SHA256` 和工單現在的雜湊不同寫「過期：工單在報告之後改過」。表後新增一節「報告過期或版次不符」。沒寫這兩行的舊報告不判斷。
+- 過期報告：選中的報告 `ORDER:` 行的 REVISION 比工單現在舊，狀態列寫「過期：報告是 REVISION 1，工單現在是 REVISION 2（報告寫 PASS）」；比工單新寫「版次不符」；`ORDER_SHA256` 和工單現在的雜湊不同寫「過期：工單在報告之後改過」。表後新增一節「報告過期或版次不符」。沒寫這兩行的舊報告不判斷。
 - 不再交叉配對：一列一條 AC。工單 AC 表可加選用的 `追溯` 欄（`gate_check.py` 認得 `追溯` / `traces`），每個編號一列，空的寫「（未指定）」，並列出 AC 追溯但 TRACES_TO 沒寫、和 TRACES_TO 寫了但沒有 AC 驗證的編號。沒有這欄、TRACES_TO 有兩個以上編號時，需求欄寫「DD-1、DD-2（工單層）」。`--decisions` 也查 AC 追溯的編號。
 - 影子模式：只提示，不擋，exit code 不變；不新增必讀內容（docs/01、03、06、08 一個位元組都沒加）。說明在 `tools/README.md` 和 `templates/WORK_ORDER.md`。
 - `selftest.py` 加上面各項的正反案例（1,715 → 1,724 項）；原本「選較高 REVISION 的報告」和「裁決配對」的測試，工單改成同樣是 REVISION 2，不然新規則會把報告標成版次不符。
@@ -923,7 +1020,7 @@ PATCH：追溯表顯示的證據要是現在的證據。外部審查（v1.3.2 �
 2. Desktop：總監在 Desktop Code 分頁的 session 做；selftest 1,724/1,724 在本機 Python 3.9、3.11、3.12 各跑一次，發布前看 GitHub CI。
 3. 服務：PO 不用盯細節（3）：表上的狀態就是現在的狀態。省額度（2）：不用為了確認是不是舊報告再去翻檔案。零成本（7）：只用標準庫。
 4. 核心：每輪必讀文件不變；判定仍由 `gate_check --match` 做，追溯表只提示。Direct 不多步驟，工單不加必填欄。
-5. 舊檔案和舊指令：都照樣通過。沒有 `追溯` 欄的工單照舊；TRACES_TO 只有一個編號時輸出和以前一樣；改變的只有過期報告的狀態欄文字和多編號工單的列數。
+5. 舊檔案和舊指令：都照樣通過。沒有 `追溯` 欄的工單照舊；TRACES_TO 只有一個編號時輸出和以前一樣；改變的只有過期報告的狀態列文字和多編號工單的列數。
 
 ## 1.3.2 — 2026-11-07
 
@@ -1132,7 +1229,7 @@ PATCH：1.3.0 和 1.3.1 在 GitHub CI 的 Python 3.9 上 selftest 都沒過（3 
   - 證據：Strict 只收本版讀得懂的 schema（Standard 提示），`git.dirty` 必須是 false（G03、G03a）。紀錄列出的產物重新算雜湊（相對路徑以紀錄的 cwd 為準；沒有 cwd 的舊紀錄只提示），不見或變了：Strict 失敗、Standard 提示（G03c）。
   - `verify --rerun` 由審查端自己物化候選：git 一律關掉 replace objects；有 `refs/replace/`、assume-unchanged 或 skip-worktree 的檔案就拒跑；從 git 物件把候選的 tree 寫進新的暫存資料夾（逐個 blob 驗雜湊），在那裡跑核准的檢查、算產物雜湊；跑完再讀一次 repo（HEAD、tree、狀態、標記）。核准指令的程式要是絕對路徑、候選裡的路徑或 `python`，不讓 PATH 決定（R02–R06）。
   - `scope_check.py`：三段 diff 分開取（base..HEAD、HEAD..index、index..worktree），已暫存或已 commit 的改名不再重複算成未暫存（S01）。一律 `--ignore-submodules=none`，設定擋不掉 FORBIDDEN 的 submodule（S04）。assume-unchanged / skip-worktree 的檔案拿去和 index 比雜湊，不同就算未暫存，另印一行 `FLAGGED:`（S03）。清單項目用反引號包起來就照字面讀，檔名裡的 ` #` 不會被切掉；`gate_check.py --order` 會提示沒包反引號、` #` 後面緊接著字而被切掉的項目（S02）。
-  - `hook_guard.py --protect`（Windows）：去掉磁碟或 UNC 路徑的 `\\?\`、`\\.\` 前綴，NTFS 資料流算檔案本身，其他裝置路徑（GLOBALROOT、volume GUID）一律擋（H01、H02）。目標或它的上層資料夾已存在時，再用檔案識別（磁碟序號＋檔案編號）和 `DIRECTOR_LOG.md`、`orders/` 底下每個項目比對，UNC 別名和既有檔案的 hardlink 也擋得到。
+  - `hook_guard.py --protect`（Windows）：去掉磁碟或 UNC 路徑的 `\\?\`、`\\.\` 字首，NTFS 資料流算檔案本身，其他裝置路徑（GLOBALROOT、volume GUID）一律擋（H01、H02）。目標或它的上層資料夾已存在時，再用檔案識別（磁碟序號＋檔案編號）和 `DIRECTOR_LOG.md`、`orders/` 底下每個項目比對，UNC 別名和既有檔案的 hardlink 也擋得到。
   - `setup_project_settings.py`：已裝的 hook_guard 指令和這份工具要寫的不是逐字相同，就是 `MISSING (hooks.PreToolUse command)`，`--apply` 換掉。項目到位後實際跑一次 hook（一筆要放行、一筆要擋，有 `--protect` 時再加一筆寫進 `orders/` 的 Write），答得不對是 `HOOK_FAIL`、exit 1（H04）。
   - `gate_check.py --preflight 報告 工單`（只讀）：舊版本做的審查要照現在的 Strict 重審前，一項一行 `LACKS` 列出缺什麼，並給補法（M01–M03，見遷移第 7 步）。
   - 證據綁工單（G03b）：`evidence_record.py run --order 工單` 把工單 ID、REVISION 和雜湊寫進紀錄的 `order` 欄；雜湊就是 `gate_check.py --hash` 印給 DISPATCH 行的那一個（同一個函式、同樣讀工單檔的位元組）。`--match --evidence-dir` 時，有綁的紀錄要和工單現在的 ID、版次、雜湊相同，或 `--dispatch-log` 有總監寫的整行 `EVIDENCE_EQUIVALENT <WO-ID> rev=<舊> sha=<舊雜湊> to rev=<新>`（和 DISPATCH 用同一套整行規則：引文、縮排、code fence、寫在 NOTE 句子裡的都不算）。沒綁的紀錄：REVISION 1 照收，印 `WARN evidence not bound to the order`；REVISION 2 以上 Strict 失敗、Standard 提示。`--preflight` 對 REVISION 2 以上沒綁的紀錄印 `LACKS`。`evidence_record.py verify --rerun` 也用同一套規則（同一個 `check_binding`）比對紀錄的 `order` 欄：Strict 工單綁錯工單、綁舊版次又沒有 EVIDENCE_EQUIVALENT 行、或 REVISION 2 以上沒綁，結論是 `MISMATCH`、exit 1；Standard 印 `~` 提示。

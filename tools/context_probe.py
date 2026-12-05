@@ -16,6 +16,16 @@ import sys
 import threading
 import time
 
+
+def dw_common():
+    """tools/_common.py loaded by path (the tools run under python -I): atomic writes (4.0.0 N6)."""
+    import importlib.util  # noqa: PLC0415
+    import pathlib as _pathlib  # noqa: PLC0415
+    spec = importlib.util.spec_from_file_location("dw_common", _pathlib.Path(__file__).with_name("_common.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
 INIT = '{"type":"control_request","request_id":"i1","request":{"subtype":"initialize"}}\n'
 ASK = '{"type":"control_request","request_id":"c1","request":{"subtype":"get_context_usage"}}\n'
 
@@ -95,8 +105,7 @@ def main():
         print("NO_ANSWER: get_context_usage did not answer (old CLI version, login needed, or timeout).")
         return 1
     if a.json_out:
-        with open(a.json_out, "w", encoding="utf-8") as fh:
-            json.dump(resp, fh, ensure_ascii=False, indent=2)
+        dw_common().write_text_atomic(a.json_out, json.dumps(resp, ensure_ascii=False, indent=2), newline=None)
 
     print(f"probe: control requests only, no model call; asked after {a.wait:g}s")
     for k, v in resp.items():  # scalar fields: totalTokens, maxTokens, autoCompactThreshold, ...

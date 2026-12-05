@@ -1,6 +1,8 @@
 # 13 建置細節（BOOTSTRAP 第 0～14 步）
 
-3.0.0 從 `BOOTSTRAP.md` 移來，原文照搬，只改了第 1 步第 2 點的讀法；3.0.0 B19 再搬來步驟總表、快速路徑延後表和第 0 步第 5 點，只把「上面的最少狀態」寫明出處。`BOOTSTRAP.md` 留第一則回覆的做法和一行步驟清單（總表在下面「步驟總覽」）；做到哪一步，讀這裡同號的段落。文中的「本檔」「先問模式」「小白快速路徑」指 `BOOTSTRAP.md`。不列入每輪必讀。
+3.0.0 從 `BOOTSTRAP.md` 移來，原文照搬，只改了第 1 步第 2 點的讀法；3.0.0 B19 再搬來步驟總表、快速路徑延後表和第 0 步第 5 點，只把「上面的最少狀態」寫明出處；4.0.0 B8d 再搬來小白快速路徑第 1、2 點的原文。`BOOTSTRAP.md` 留第一則回覆的做法和一行步驟清單（總表在下面「步驟總覽」）；做到哪一步，讀這裡同號的段落。文中的「本檔」「先問模式」「小白快速路徑」指 `BOOTSTRAP.md`。不列入每輪必讀。
+
+`BOOTSTRAP_STUCK` 紀錄是 `PURPOSE.md`「新專案導入時卡住的次數」的來源（4.0.0 從 `BOOTSTRAP.md` 移來）。
 
 ## 步驟總覽（BOOTSTRAP「步驟清單」）
 
@@ -21,6 +23,13 @@
 | 12 | 工作線編制草案 | 第一批開幾條線 |
 | 13 | 先跑 `setup_check` 再送第一份回報 | — |
 | 14 | 談需求、寫專案初衷卡，鎖卡才派工 | 確認卡、同意開工 |
+
+## 快速路徑第 1、2 點（唯讀確認、最少狀態）
+
+（4.0.0 B8d 從 `BOOTSTRAP.md`〈小白快速路徑〉移來，原文照搬；`BOOTSTRAP.md` 各留一句。）
+
+1. 唯讀確認：第 0 步第 1～3 點（repo、既有規則與記憶、時鐘）。不是 git repo、認不出是哪個專案、既有規則禁止寫檔、指定的位置屬於另一個專案，就照第 0 步和該規則原本的處理（停下問，或只在聊天進行），不寫任何檔。
+2. 寫最少狀態（啟動提示詞已授權；只寫 `<WS>/DIRECTOR/`（預設 `<REPO>/DIRECTOR/`），不改專案的其他檔、不跑會產生檔案的指令）：先寫 `DIRECTOR/.gitignore`，內容一行 `*`（整個資料夾不進 git，不必等工具），再寫 `<WS>/DIRECTOR/` 下的 `INDEX.md`、`DIRECTOR_STATE.md`（保留第一輪寫的 `PO_PAGE_URL`、`PO_PAGE_PINNED` 兩行）、`DECISION_REGISTER.md`（模式與已知的 PO 指示，`docs/12` 第一節第 2 點）、`PO_PENDING.md`、`RESUME_STATE.md`（頂部四行要填，`NEXT_STEP` 寫「談需求」）。`<WS>` 照第 3 步的預設；每個檔開頭註明「快速路徑，機制尚未建立」。
 
 ## 快速路徑延後的步驟（小白快速路徑第 5 點）
 
@@ -69,6 +78,13 @@
 - 有沒有**共用的重資源**：GPU、長時間 build、只能同時跑一個的工具、量測時要安靜的機器。有的話才需要總管（`docs/01`）。
 - 輸出放哪裡、磁碟還剩多少。專案沒有輸出位置時，總監可以自訂一個 repo 外的位置，登記成 DD。
 - 成品要怎麼看：畫面、聲音、文件、API 回應……（決定 `docs/07` 的常識閘門怎麼寫）。
+- 接手既有的 repo 時另外盤點（4.0.0，R-15）：
+  - 公開資料：跑 `tools/privacy_scan.py`；repo 是公開還是私有；有沒有部署（網站、套件）和快取（例如離線快取會不會留住舊版）。找得到 gitleaks 就跑 `gitleaks detect --no-git -s <repo>`（`release.py` 的公開掃描在 PATH 有 gitleaks 時也會跑），找不到就記一行「gitleaks 不在，未跑」，不安裝。
+  - 凍結清單：以前的人說不能動的東西先全列進來（`templates/FROZEN_LIST.md`），標 `INHERITED_UNVERIFIED`，查證過才改成正式的凍結項。
+  - 測試的期望值從哪來：同一個人寫程式又寫期望值的標 `SELF`，從規格、量測或別人算出來的標 `INDEPENDENT`。
+  - 下游：有沒有別的 repo 從這裡複製出去（`docs/02`「下游同步」的 `DOWNSTREAMS:`）。
+  - 第一張工單把上面這些寫成檔，並照 `docs/07` 5a 節做一次領域獨立審查。
+- 開專案時就寫好「不准讀的檔」清單（金鑰、個人資料、別人的資料），放進 `DIRECTOR_STATE.md`，派工時抄進工單的 SCOPE（L-400-13）。
 
 ## 3. 建立 DIRECTOR/ 資料夾
 
@@ -95,8 +111,9 @@ DIRECTOR/
 
 ## 4. CLAUDE.md 加上總監段落
 
-1. 把 `templates/CLAUDE_PROJECT_SECTION.md` 填好，加在專案 `CLAUDE.md` 的最上方，原內容一字不刪。
-2. 把所有 `<...>` 換掉：`<RULES>`、總監名稱、`<DIRECTOR>` 位置、待決頁位置、回報語言、成品怎麼看、`<輸出位置>`。還不知道的寫「待 PO 指定（OD-xx）」。`<RULES>` 是本機路徑，不想讓它進版控，就把這段放進 `CLAUDE.local.md`，同一步跑 `python -I -X utf8 <WS>/DIRECTOR/tools/bootstrap_repo.py --repo <REPO> --add CLAUDE.local.md`，把它加進 git 的 exclude 檔（要印 `BOOTSTRAP_REPO: DONE`）。
+1. 把 `templates/AGENTS.md`（各平台共用的規則，4.0.0）填好，放進專案根目錄的 `AGENTS.md`（已經有就加在最上方，原內容一字不刪）。再把 `templates/CLAUDE_PROJECT_SECTION.md`（只放 Claude Code 專屬的，用一行 `@AGENTS.md` 匯入共用規則）填好，加在專案 `CLAUDE.md` 的最上方，原內容一字不刪。其他平台怎麼讀 `AGENTS.md` 見各變體。
+2. 把所有 `<...>` 換掉：`<RULES>`、總監名稱、`<DIRECTOR>` 位置、待決頁位置、回報語言（寫進 `director_work.json` 的 `language.user` 和 `language.label`，這是唯一的設定；規則檔「語言」行、INDEX 的「回報語言」照抄 label，`doctor.py` 比對三處是否一致，不一致印 `~ WARN LANG_MISMATCH`）、成品怎麼看、`<輸出位置>`。還不知道的寫「待 PO 指定（OD-xx）」。`<RULES>` 是本機路徑，不想讓它進版控，就把這段放進 `CLAUDE.local.md`，同一步跑 `python -I -X utf8 <WS>/DIRECTOR/tools/bootstrap_repo.py --repo <REPO> --add CLAUDE.local.md`，把它加進 git 的 exclude 檔（要印 `BOOTSTRAP_REPO: DONE`）。`AGENTS.md` 也寫了 `<RULES>` 時同樣處理（`--add AGENTS.md`），或把那幾行改寫成不含本機路徑。
+   - 白話（4.0.0，P-PLAIN）：把 `templates/PO_GLOSSARY.md` 複製到專案根目錄或 `DIRECTOR/`，由總監維護。`lang_check.py --plain` 的門檻在 `director_work.json` 的 `language.plain`，不寫就用預設：`long_sentence` 60（一句最多幾個字，中日韓一字算一個、英文一個詞算一個）、`english_ratio` 0.4 和 `english_min_units` 10（一句至少 10 個單位、英文詞占四成以上就提醒）。
 3. 本機 commit 可以，但 repo 沒設 git 身分時不要自己改設定：PO 給過身分就用 `git -c user.name=... -c user.email=...`；沒給就暫用 `Director (Claude Code) <director@example.invalid>`，開待決題請 PO 指定。**push 要 PO 核准**。CLAUDE.md 保持精簡，細節指向 DIRECTOR/ 的檔案。
 
 ## 5. 決策登記與總監的 RESUME_STATE
@@ -200,3 +217,19 @@ DIRECTOR/
 
    舊專案還沒有 `DECISION_REGISTER.md` 才只給 `BRIEF.md` 一個。只有 B 開頭的列算待做項目；DD、PO、OD 列出現在「沒有工單的需求」不代表缺工單（`docs/12` 第三節）。
 4. 卡沒鎖定前不派工單。
+
+## 驗收條件的預期來源和獨立性（4.0.0，R-02）
+
+工單 E 節的 `預期來源` 一格寫下面其中一個；`gate_check.py --order` 照 `tools/vocabulary.json` 的 `oracle_sources` 把它對應成 SELF 或 INDEPENDENT。要改對應，改那個檔，不改程式。
+
+| 預期來源 | 意思 | 對應 | 什麼時候不算獨立 |
+|---|---|---|---|
+| `SPEC` | 規格或規則原文 | INDEPENDENT | 規格是照程式現在的行為反寫的 |
+| `LITERATURE` | 文獻、標準、教科書 | INDEPENDENT | 引用的是自己專案先前的輸出 |
+| `HAND_CALC` | 手算表 | INDEPENDENT | 手算時抄了程式的中間值 |
+| `REAL_DATA` | 真實資料（實測、紀錄） | INDEPENDENT | 資料經過被測程式處理過 |
+| `REFERENCE_IMPL` | 另一份實作 | INDEPENDENT | 和被測程式同源（同一份程式碼的舊版、同一個模型寫的） |
+| `PROPERTY` | 性質（例如排序後長度不變、加總守恆） | 寫了出處才算 INDEPENDENT，沒寫算 SELF | 沒寫性質從哪來（規格、領域文件、參考樣本）。出處寫在同一格（`PROPERTY（規格第 3 條）`、`PROPERTY: docs/domain.md`）或填這一列的 `參考樣本`；`oracle_needs_source` 列出要出處的來源 |
+| `SELF` | 被測程式自己的輸出抄回來 | SELF | 一律不算 |
+
+視覺檢查、`REAL_DATA`、`REFERENCE_IMPL` 另寫 `參考樣本`（樣本檔或參考程式的版本），沒寫印 `~ WARN AC_NO_REFERENCE`。

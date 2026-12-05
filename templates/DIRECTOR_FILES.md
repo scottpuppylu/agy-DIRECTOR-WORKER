@@ -7,7 +7,7 @@
 ```text
 # INDEX — <專案名稱>
 這是什麼：<一句話，和初衷卡一樣>
-回報語言：<繁體中文…>
+回報語言：<director_work.json 的 language.label，照抄>
 - 規格：BRIEF.md（快照在 brief-history/）
 - 決策：DECISION_REGISTER.md
 - 目前進度和下一步：RESUME_STATE.md 頂部四行

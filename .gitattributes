@@ -1,3 +1,10 @@
+# 4.0.0 B7 (N7): line endings are fixed by this file, not by each person's git settings. Text is stored LF in
+# the repository and checked out as the platform wants (CRLF on Windows with core.autocrlf, as today). A file
+# stored with CRLF stays CRLF byte for byte: list it with -text.
+# 4.0.0 B8g: such a file also gets whitespace=cr-at-eol, so git diff --check / git show --check take the CR as the
+# line end and not as trailing whitespace (real trailing blanks are still reported).
+* text=auto
+docs/10_lessons_learned.md -text whitespace=cr-at-eol
 # Scripts and the Dockerfile run inside Linux; keep LF even where Git converts line endings.
 *.sh text eol=lf
 tools/container/Dockerfile text eol=lf

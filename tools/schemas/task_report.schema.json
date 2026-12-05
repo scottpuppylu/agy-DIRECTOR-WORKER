@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "task_report.schema.json",
+  "title": "TASK REPORT, minimal format (DIRECTOR-WORK 4.0.0 N5)",
+  "description": "format_check.py report reads a TASK REPORT (templates/TASK_REPORT.md) into one object: every `KEY: value` line (gate_check.report_fields) plus HEAD from the header line. RESULT holds the words of vocabulary.json report_results (selftest checks they match). gate_check.py --report checks the rules beyond the format.",
+  "type": "object",
+  "required": ["HEAD", "RESULT", "ENGINEERING", "PRODUCT", "DONE", "TESTS", "SCOPE_CHECK", "EVIDENCE", "UNVERIFIED", "KNOWN_ISSUES", "NEXT"],
+  "properties": {
+    "HEAD": {"type": "string", "pattern": "^[0-9a-fA-F]{7,40}$"},
+    "RESULT": {"enum": ["PASS", "PARTIAL", "BLOCKED", "FAIL"]},
+    "ENGINEERING": {"type": "string", "minLength": 1},
+    "PRODUCT": {"type": "string", "minLength": 1},
+    "DONE": {"type": "string", "minLength": 1},
+    "TESTS": {"type": "string", "minLength": 1},
+    "SCOPE_CHECK": {"type": "string", "pattern": "^(SCOPE_CHECK:\\s*)?(PASS|VIOLATION|NOT_RUN)\\b"},
+    "EVIDENCE": {"type": "string", "pattern": "^(?!NONE\\s*$)\\S"},
+    "UNVERIFIED": {"type": "string", "minLength": 1},
+    "KNOWN_ISSUES": {"type": "string", "minLength": 1},
+    "NEXT": {"type": "string", "minLength": 1},
+    "PAGES": {"type": "string", "pattern": "^\\d+\\s*/\\s*\\d+$"}
+  }
+}

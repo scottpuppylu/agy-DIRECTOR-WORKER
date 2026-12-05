@@ -1,6 +1,44 @@
 # CHANGELOG
 
-版本號在 `VERSION`（`3.0.0-agy.7`，依 `SPEC_VARIANTS_300` 接續 `2.6.0-agy.6` 遞增，永不歸 `1`）。基板 `3.0.0` 原文完整保留於 `CHANGELOG-upstream.md`。
+版本號在 `VERSION`（`4.0.0+agy.8`，依 4.0.0 變體規格 `SPEC_VARIANTS_400`（建置文件，不隨本 repo 發佈）採用 PEP 440 `+agy.N` 格式接續 `3.0.0-agy.7` 遞增，永不歸 `1`）。基板 `4.0.0` 原文完整保留於 `CHANGELOG-upstream.md`。
+
+## 4.0.0+agy.8 — 2026-12-05
+
+對齊最終凍結基板 `DIRECTOR-WORK 4.0.0`（commit `80942a9`，涵蓋 P-RESEARCH / P-LANG / P-PLAIN / R-01..R-15 / N1..N18 / DW6 / B7 / B8a–B8g / B9a–B9e；先合 `05401d3`，再合 `8fc76ba` 帶入 B8e–B8g，再合 `564826f` 帶入 B9a–B9c，再合 `8505dd2` 帶入 B9d，最後合 `80942a9` 帶入 B9e）；Antigravity 轉接層在 `adapters/antigravity/`，根目錄另加 `VARIANT_SYNC.md`、`CHANGELOG-upstream.md`、`BASE_VERSION`、`.github/workflows/antigravity-adapter.yml`，覆寫 4 檔（`README.md`、`CHANGELOG.md`、`VERSION`、`tools/selftest.py`），其餘基板檔與 `80942a9` 逐位元組一致，並再次通過 3.0.0 獨立審查三項反例回歸驗證（P1-1 G53、P1-2 `--beginner`、P1-3 R6）。
+
+### 與上游 `4.0.0`（`80942a9`）逐項處理對照
+
+| 上游項目 | 怎麼處理（沿用／改寫／替代） | 說明 |
+|---|---|---|
+| **P-LANG（含 DW1）** | 改寫轉接 `agy_hook_bridge.py` + `agy_setup.py` | `SessionStart`/compaction 注入 `LANG:`＋`NOW:`；`Stop --lang-hook` 呼 `lang_check --hook stop`；Antigravity 無 `UserPromptSubmit`，於 `PreInvocation --lang-hook` 檢查上一則回覆並 SHA-256 去重；`INDEX.md` 同步「回報語言」 |
+| **N10 共用規則單一來源** | 新增 `agy_rules_sync.py`（不用 `ruler`） | 純 Python stdlib 由 `templates/AGENTS.md` 單向產出附閉合 `trigger: always_on` YAML frontmatter 的 `.agent/rules/director-work.md`；另提供 `--split-agents-md`（根目錄 `AGENTS.md`＋`@../../AGENTS.md`）防雙重載入 |
+| **R-13 額度重置時間** | 新增 `agy_usage.py --record-statusline` / `--reset-plan` | CLI `statusLine` 官方有 `quota.<bucket>.reset_time` / `reset_in_seconds` 寫入 `usage.json`（`source=official`）；App/IDE 無官方本機檔，提供 `--pacific-fallback` 依美國太平洋時間午夜（含 PST/PDT）計算並標 `(推算)`（未開啟時嚴守 `RESET_AT: UNKNOWN`） |
+| **DW6 總監不改專案檔** | 轉接 `agy_guard.py --director-no-edit` | 透過 `tools/hook_guard.py --hook pre-tool` 檢查 `DW_SESSION_ROLE=director`、`runtime.roles.director_sessions` 與 `.sessions.json`，於 PreToolUse 強制攔寫 |
+| **N1 / N3 / N7（D01–D06）** | 轉接 `agy_guard.py` + `agy_setup.py --runtime-guard` | 串接 `pause_ctl hook pre-tool`、`usage_line --hook pre-tool` 與 `hook_guard --hook pre-tool`（展開 `apply_edits`/`run_checks`）；`--beginner` 保留 P1-2 `--hard-only` |
+| **N13 / N16 / N17 / R-05 停工檢查** | 轉接 `agy_hook_bridge.py stop-check` | `--stop-gate`（`stop_gate --hook stop`）與 `--round-guard`（`round_check --hook stop --across`）搭配既有 `G6` RESUME_STATE 檢查，遇違規單次 `continue` 不循環 |
+| **N11 規則載入紀錄** | `SessionStart` 替代實作 | Antigravity 無 `InstructionsLoaded` 事件，於 `SessionStart` 檢查閉合 `trigger:` frontmatter 後呼 `tools/doctor.py --rules-load-record`；子代理獨立載入標 `NOT_VERIFIED` |
+| **N18 / P-PLAIN / P-RESEARCH / R-09 / N12** | 沿用基板 `80942a9` | 直接沿用 `tools/dwlock.py`、`lang_check.py --plain`、`scope_check.py`、`gate_check.py`、`safety_gate.py`、`base_sync_check.py --sync`；新增根目錄 `VARIANT_SYNC.md` |
+| **版本號升級（B8a PEP 440）** | 改寫 `agy_version.py` ＋ 更新 `VERSION` | 採用 `4.0.0+agy.8` 接續 `3.0.0-agy.7` 遞增，禁止降回 `-agy.N` 或序號歸 `1`；外掛 `plugin/director-work/` 與轉接層文檔同步升版 |
+| **B8e–B8g（Vale、G-19～G-21 換計畫檢查、Linux 修正、dwlock 開始時間、README `+` 版號、WSL bash 提醒）** | 沿用基板 `8fc76ba` | 工具與文件逐位元組沿用；本變體 README〈版號規則〉改用基板同款 `X.Y.Z+<標籤>.N` 句，`CHANGELOG-upstream.md` 換成 `8fc76ba` 原文，`BASE_SYNC.json` 三個覆寫檔重記基板雜湊 |
+| **B9a–B9c（hook_guard／DW6 只讀 git 放行、pause_ctl、stop_gate N13、usage_line、dwlock 搶鎖、worktree merged、CARRY 提醒、bootstrap 錨定、中性教訓編號）** | 沿用基板 `564826f` | 工具、文件、範本逐位元組沿用；`agy_guard.py` 經 `tools/hook_guard.py --hook pre-tool` 串接，直接得到 B9a 修正，轉接層沒有覆寫任何 B9 改過的檔；`tools/selftest.py` 自動合併，只留 2 處 agy README 問句；`CHANGELOG-upstream.md` 換成 `564826f` 原文，`BASE_SYNC.json` 重記雜湊 |
+| **B9d（`worker_clone.sh import` 不讓自動 gc 插進來、失敗附 git 原話、隔離 repo 放呼叫者暫存；`run_worker.sh` 用完清掉自己的暫存）** | 沿用基板 `8505dd2` | `tools/container/` 兩支腳本逐位元組沿用；`tools/selftest.py` 自動合併，B9d 新測試全數帶入，仍只留 2 處 agy README 問句；`CHANGELOG-upstream.md` 換成 `8505dd2` 原文，`BASE_SYNC.json` 重記雜湊 |
+| **B9e（git 呼叫失敗一律說出結束碼和 git 原話、不再當成答案（14 處）；`pause_ctl stop` 與 selftest 清理不再用可能被重用的 PID 結束程序）** | 沿用基板 `80942a9` | `tools/` 的 doctor、setup_project_settings、delivery、gate_check、handoff、measure_guard、readme_check、release、scope_check、usage_line、worktree、pause_ctl 與 `tools/container/worker_clone.sh` 逐位元組沿用（轉接層沒有覆寫這些檔，`adapters/antigravity/` 也沒有用 PID 結束程序的地方）；`tools/selftest.py` 自動合併，B9e 新測試（test_git_fail_400b9e、帶建立時間比對的清理）全數帶入，仍只留 2 處 agy README 問句；`CHANGELOG-upstream.md` 換成 `80942a9` 原文，`BASE_SYNC.json` 重記雜湊 |
+
+### 4.0.0 獨立審查修正（同版 `4.0.0+agy.8`，依 `RULING_AGY_REVIEW_400` P2 1–8）
+
+- **P2-1 G53 補洞**：`agy_guard.py` 另擋 `[IO.File]::` / `IO.StreamReader` 等 .NET 讀法、萬用字元寫法（`~/.gem*/oauth*`、`~/.gemini/*.json`）、`vim`/`view`/`nano`/`code` 等編輯器、`7z`/`rar`/`Compress-Archive`、`git add -f`、`Get-Item`/`Get-ChildItem`，以及搜尋根目錄是／在／包住 `~/.gemini` 的 `grep_search`、`find_by_name` 與 `grep -r`/`rg`、整個 `.gemini` 資料夾的複製或打包。`list_dir` 只列檔名，照舊放行。README 寫明「擋常見讀法，不保證全部」。
+- **P2-2 反引號**：命令含反引號時，`spec_gate_hook.py`（R6）與 `agy_guard.py` 同時用 bash 與 PowerShell 兩種規則判斷，取較嚴的結果（Windows 上的 ``echo `rm src/app.py` `` 在 BRIEF 通過前也會擋）。
+- **P2-3 舊版號**：6 個轉接層檔頭改成 `4.0.0+agy.8`；`agy_audit.py` 的 `REBUILD_VERSION` 改從 `VERSION`（或安裝後的轉接層清單）讀，不再寫死。
+- **P2-4 README 測試句**：`PO_PAGE_WANTED` 換成「用 Antigravity 的 ask_question 問我」與「待決的選擇題和成品截圖都記在 DIRECTOR/PO_PENDING.md」兩句，拿掉待決頁規則就會被抓到。
+- **P2-5／P2-8 開局提示詞**：小白安裝指令補上 `--repo <REPO> --init-director`；必讀鏈重新量測（一般／小白都在 24,576 B 內，小白餘裕 ≥ 1,024 B）。
+- **P2-6 文字一致**：〈新增〉改列 `adapters/antigravity/` 與根目錄另加的檔案；`VARIANT_SYNC.md` 引文改成與 README 相同的「都已併進」。
+- **P2-7 小白模式擋不可逆 git**：`--hard-only` 仍擋 `G01`（強制推送）與基板 `D01`–`D03`（強制推送、`git reset --hard`、`git clean`，在 `agy_guard.py` 內直接檢查，`--config` 的 `danger` 設定照用）；DW6 在小白模式依基板設計預設不開，要由操作者加 `--director-no-edit`。`agy_doctor.py --probe-hooks` 的小白探針改成預期擋下強制推送。
+- **測試**：`selftest_antigravity.py` 新增 `test_agy8_review_fixes`（G53 新讀法擋／放、反引號兩種殼、小白不可逆 git、版號），並以突變測試確認拿掉每個新偵測點後對應案例會放行。
+- **網路工具暫停時可讀（REMERGE2 裁定）**：`agy_guard.py` 把 `search_web` 對應成 `WebSearch`、`read_url_content` / `view_content_chunk` 對應成 `WebFetch`（原參數與原名照留），所以 `--pause-hook` 暫停時和基板 4.0.0 B9a 一樣放行這三個讀取工具，`run_command` 寫檔仍擋；`selftest_antigravity.py` 新增 `test_remerge2_web_tools`，拿掉對應表的突變會被抓到。
+
+- **對齊初衷（PURPOSE.md）**：所有轉接層對不支援的宿主介面（`UserPromptSubmit`、`InstructionsLoaded`、App 官方重置檔、`PostToolUse` 局部遮罩與 UI 實機觸發）皆誠實標示限制與 `(推算)`／`NOT_VERIFIED`，嚴格維持單一來源、24 KB 必讀鏈上限（一般/小白 CRLF＋`.agent/rules/director-work.md`）與獨立三環境測試零失敗。
+
+---
 
 ## 3.0.0-agy.7 — 2026-11-28
 

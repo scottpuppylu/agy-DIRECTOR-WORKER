@@ -54,6 +54,17 @@ import pathlib
 import re
 import sys
 
+
+def dw_common():
+    """tools/_common.py loaded by path (the tools run under python -I): atomic writes (4.0.0 N6)."""
+    import importlib.util  # noqa: PLC0415
+    import pathlib as _pathlib  # noqa: PLC0415
+    spec = importlib.util.spec_from_file_location("dw_common", _pathlib.Path(__file__).with_name("_common.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 KEYS = {"name": str, "logs": list, "log_lines": int, "hash_files": list, "checksum": list, "outputs": list,
         "output_count": int, "disk": str, "disk_min_gib": (int, float), "git": str, "max_lines": int, "width": int,
         "po_page": dict, "orders": dict, "pending_sends": dict, "audit": dict, "processes": list, "loops": dict,
@@ -294,7 +305,22 @@ def recent(path, cutoff):
     return out
 
 
-def command_lines():
+def command_lines(proc=None if os.name == "nt" else "/proc"):
+    # Every running command line, or None when they cannot be listed. Linux reads /proc directly (4.0.0 B8g): no
+    # dependence on a `ps` program, which a slim image may lack and which a host may replace with something else.
+    if proc is not None and os.path.isdir(proc):
+        out = []
+        for name in os.listdir(proc):
+            if not name.isdigit() or int(name) == os.getpid():
+                continue
+            try:
+                with open(os.path.join(proc, name, "cmdline"), "rb") as f:
+                    line = f.read().replace(b"\0", b" ").decode("utf-8", "replace").strip()
+            except OSError:  # ended meanwhile, or not ours to read
+                continue
+            if line:
+                out.append(line)
+        return out
     if os.name == "nt":
         args = ["powershell", "-NoProfile", "-NonInteractive", "-Command",
                 "Get-CimInstance Win32_Process | ForEach-Object { $_.CommandLine }"]
@@ -604,13 +630,12 @@ def main(argv=None):
     if out.exists() and not a.force:
         print(f"FAIL {out} exists; pass --force to replace it")
         return 2
-    with open(out, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(TEMPLATE.format(name=conf["name"], config=json.dumps(conf, ensure_ascii=False),
-                                 director_code=code))
+    dw_common().write_text_atomic(out, TEMPLATE.format(name=conf["name"], config=json.dumps(conf, ensure_ascii=False),
+                                                       director_code=code), exclusive=not a.force)
     sections = sum(1 for k in DIRECTOR_KEYS if conf[k])
     print(f"WROTE {out} ({sum(len(conf[k]) for k in PATH_KEYS)} paths, {sections} Director sections, "
           f"max_lines {conf['max_lines']}); "
-          f"run: python {out}")
+          f"run: {'python' if os.name == 'nt' else 'python3'} {out}")  # 4.0.0 B8g: no `python` on Ubuntu
     return 0
 
 

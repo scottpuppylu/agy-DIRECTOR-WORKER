@@ -9,9 +9,9 @@ no word on the base or the other versions"; SPEC_VARIANTS_300 section 1-9).
 What it checks (a `## ` heading inside a ``` block does not count):
   both kinds  a `# ` title and some text before the first `## ` (what this is, for which platform, how to start);
               `## 所屬系列` whose table has a row for each repo of the series (SERIES below), each row with a
-              https://github.com/ address and a version such as `3.0.0-cld.1`; the sections 跨變體借用 / 換手提示詞 /
-              版號規則 / CHANGELOG / 致謝（Credits）. 跨變體借用 is its table (做法 | 原本出自哪版 | 現在用哪版 |
-              怎麼處理) or 無
+              https://github.com/ address and a version such as `4.0.0+cld.1` (4.0.0 B8a; the old `3.0.0-cld.1`
+              is read too); the sections 跨變體借用 / 換手提示詞 / 版號規則 / CHANGELOG / 致謝（Credits）.
+              跨變體借用 is its table (做法 | 原本出自哪版 | 現在用哪版 | 怎麼處理) or 無
   variant     also the base version from BASE_VERSION and a frozen base commit (7-40 hex, in backticks) in 所屬系列,
               and the sections 新增 / 沿用上游 / 拿掉（NOT_PORTED） / 安裝.
 A section with nothing to say says 無; a section that is missing, or a heading with nothing under it, fails.
@@ -32,7 +32,7 @@ SERIES_SECTION = "所屬系列"
 SHARED_SECTIONS = ("跨變體借用", "換手提示詞", "版號規則", "CHANGELOG", "致謝")  # base and variant (audit 300 section 4)
 VARIANT_SECTIONS = ("新增", "沿用上游", "拿掉", "跨變體借用", "安裝", "換手提示詞", "版號規則", "CHANGELOG", "致謝")
 BORROW_HEADER = "| 做法 | 原本出自哪版 | 現在用哪版 | 怎麼處理 |"
-VERSION_SHAPE = re.compile(r"`\d+\.\d+\.\d+(?:-[a-z]+\.\d+)?`")
+VERSION_SHAPE = re.compile(r"`\d+\.\d+\.\d+(?:[+-][a-z]+\.\d+)?`")  # 4.0.0 B8a: +<label>.<n>, old -<label>.<n>
 SHA_SHAPE = re.compile(r"`[0-9a-f]{7,40}`")
 
 
@@ -50,16 +50,27 @@ def read(repo, rev, name):
             return path.read_bytes().decode("utf-8-sig").replace("\r\n", "\n")
         except (OSError, UnicodeDecodeError) as error:
             raise Invalid(f"cannot read {name}: {error}")
+    def said(proc):  # 4.0.0 B9e: the exit code and the end of git's own stderr
+        text = proc.stderr.decode("utf-8", "replace") if isinstance(proc.stderr, bytes) else (proc.stderr or "")
+        return f"exit {proc.returncode}: {' '.join(text.split())[-300:] or 'no output'}"
+
     try:
         proc = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}"],
                               capture_output=True, text=True)
         if proc.returncode != 0:
-            raise Invalid(f"{rev} is not a commit of {repo}")
+            raise Invalid(f"{rev} is not a commit of {repo} (git rev-parse {said(proc)})")
+        # 4.0.0 B9e: ls-tree tells "not in the commit" (empty) from "git failed" (an error, never None: a failed
+        # read of BASE_VERSION made a variant README be checked as the base)
+        listed = subprocess.run(["git", "-C", str(repo), "ls-tree", "-z", rev, "--", name], capture_output=True)
+        if listed.returncode != 0:
+            raise Invalid(f"git ls-tree {rev} -- {name} failed ({said(listed)})")
+        if not listed.stdout.strip(b"\0"):
+            return None
         proc = subprocess.run(["git", "-C", str(repo), "show", f"{rev}:{name}"], capture_output=True)
     except OSError as error:
         raise Invalid(f"git cannot run: {error}")
     if proc.returncode != 0:
-        return None
+        raise Invalid(f"git show {rev}:{name} failed ({said(proc)})")
     try:
         return proc.stdout.decode("utf-8-sig").replace("\r\n", "\n")
     except UnicodeDecodeError as error:

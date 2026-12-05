@@ -1,0 +1,14 @@
+# DW 4.0.0 (P-PLAIN) Vale rule, read by lang_check.py --plain when Vale is installed (tools/README.md).
+# A code such as WO-019 must be named in plain words once in the file, as 「登入頁改版（WO-019）」.
+# conditional: every match of `first` needs a match of `second` with the same captured code in the file.
+extends: conditional
+message: "代號 '%s' 第一次出現要附白話，例如「登入頁改版（WO-019）」"
+level: warning
+scope: text
+ignorecase: false
+first: '\b([A-Z][A-Z0-9]*-[0-9]+)\b'
+second: '\p{Han}{2,}\s*[（(]([A-Z][A-Z0-9]*-[0-9]+)[）)]'
+exceptions:
+  - UTF-8
+  - SHA-256
+  - SHA-1

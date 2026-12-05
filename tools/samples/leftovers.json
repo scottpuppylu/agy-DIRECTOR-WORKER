@@ -1,0 +1,13 @@
+{
+ "runtime": {
+  "leftovers": {
+   "resume_file": "RS_none.md"
+  },
+  "locks": {
+   "dir": "locks"
+  },
+  "stop_tree": {
+   "pid_file": "pids.txt"
+  }
+ }
+}

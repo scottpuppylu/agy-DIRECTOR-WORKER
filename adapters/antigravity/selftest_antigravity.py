@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Self-test suite for adapters/antigravity (agy-DIRECTOR-WORKER 3.0.0-agy.7).
+"""Self-test suite for adapters/antigravity (agy-DIRECTOR-WORKER 4.0.0+agy.8).
 
 Exercises R6 (`spec_gate_hook.py`), `agy_guard.py` (fail-closed, G00/G01/G02/G43/G50/G53,
 PowerShell `-Path:`, `find_by_name`, `--protect`, MCP mapping, `--pause-flag`, `--overwrite-utf8`),
 plugin schema & `seatbelt_hook.py`, `agy_hook_bridge.py`, `agy_audit.py` + `agy_usage.py`
-(P0-2 subagent discovery, G7, D7), `agy_setup.py` + `agy_setup_check.py` + `agy_doctor.py`
-(R3 `<REPO>/DIRECTOR/`, `.agent/rules/`, `--beginner`/`--general`, `--copy-tools`, worktree),
-`workflows/gate_verify_workflow.py` (`af0e859` exit-code matrix), base B1/B2/B4/B15/B19 + `VARIANT.json`
-+ `--rules-file` 24 KB chain, `agy_version.py`, and `base_sync_check.py` wrapper.
+(P0-2 subagent discovery, G7, D7, R-13 `--record-statusline` & `--reset-plan`), `agy_rules_sync.py`
+(N10 single-source `.agent/rules/` & `--split-agents-md`), `agy_setup.py` + `agy_setup_check.py` +
+`agy_doctor.py` (R3 `<REPO>/DIRECTOR/`, `--beginner`/`--general`, `--runtime-guard`, `--user-snippet`,
+4.0.0 P-LANG/DW6/B7/N1/N3/N7/N11/N13/N16/N17/R-05 hooks), `workflows/gate_verify_workflow.py`,
+base B1/B2/B4/B15/B19 + `VARIANT.json` + `--rules-file` 24 KB chain, `agy_version.py` (`+agy.N`),
+and `base_sync_check.py` (incl. `VARIANT_SYNC.md --sync --latest --strict`).
 """
 import ast
 import asyncio
@@ -50,11 +52,13 @@ def check(name, cond, detail=""):
         print(f"FAIL {name}" + (f": {detail}" if detail else ""))
 
 
-def run_py(script, args=None, stdin_text=None, cwd=None, check_zero=False):
+def run_py(script, args=None, stdin_text=None, cwd=None, check_zero=False, env_extra=None):
     cmd = [PY, "-B", "-I", "-X", "utf8", str(script)] + [str(a) for a in (args or [])]
     env = dict(os.environ)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
+    if env_extra:
+        env.update(env_extra)
     proc = subprocess.run(
         cmd,
         input=stdin_text,
@@ -91,9 +95,9 @@ def init_git_repo(repo_dir, files=None):
         for rel, body in files.items():
             p = repo / rel
             p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(body, encoding="utf-8", newline="\n")
+            p.write_bytes(body.replace("\r\n", "\n").encode("utf-8"))
     else:
-        (repo / "README.md").write_text("# Demo\n", encoding="utf-8", newline="\n")
+        (repo / "README.md").write_bytes(b"# Demo\n")
     run_git(repo, "add", "-A")
     run_git(repo, "commit", "-m", "init")
     return repo
@@ -106,9 +110,9 @@ def parse_decision(stdout):
         return {}
 
 
-def hook_call(script, args, payload_obj, cwd=None):
+def hook_call(script, args, payload_obj, cwd=None, env_extra=None):
     stdin_text = payload_obj if isinstance(payload_obj, str) else json.dumps(payload_obj)
-    rc, out, err = run_py(script, args=args, stdin_text=stdin_text, cwd=cwd)
+    rc, out, err = run_py(script, args=args, stdin_text=stdin_text, cwd=cwd, env_extra=env_extra)
     return rc, parse_decision(out), out, err
 
 
@@ -138,7 +142,7 @@ def make_valid_brief(path, version=1, extra=""):
     )
     p = pathlib.Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(text, encoding="utf-8", newline="\n")
+    p.write_bytes(text.replace("\r\n", "\n").encode("utf-8"))
     return p
 
 
@@ -232,7 +236,7 @@ def test_spec_gate_hook(tmp):
     check("R6 post-approve allow git checkout -b", rc == 0 and dec.get("decision") == "allow", str(dec))
 
     # 5. Cacheless re-lock: mutate BRIEF.md without re-approve -> immediately denies again
-    brief.write_text(brief.read_text(encoding="utf-8") + "\n- extra unapproved scope\n", encoding="utf-8", newline="\n")
+    brief.write_bytes((brief.read_text(encoding="utf-8") + "\n- extra unapproved scope\n").replace("\r\n", "\n").encode("utf-8"))
     rc, dec, _, _ = hook_call(sg_hook, base_args, agy_tool_payload("write_file", {"Path": str(repo / "src/app.py")}), cwd=repo)
     check("R6 cacheless re-lock deny", rc == 0 and dec.get("decision") == "deny", str(dec))
 
@@ -406,10 +410,8 @@ def test_hook_bridge(tmp):
     state_dir = director / ".bridge_state"
     audit_log = director / "audit.jsonl"
     resume = director / "RESUME_STATE.md"
-    resume.write_text(
-        "PROGRESS: 10%\nDOING: bridge test\nNEXT_STEP: verify stop\nCOMMS: none\n\n## Open\n- pending item A\n",
-        encoding="utf-8",
-        newline="\n",
+    resume.write_bytes(
+        b"PROGRESS: 10%\nDOING: bridge test\nNEXT_STEP: verify stop\nCOMMS: none\n\n## Open\n- pending item A\n"
     )
     run_git(repo, "add", "-A")
     bridge = HERE / "agy_hook_bridge.py"
@@ -528,10 +530,8 @@ def test_setup_doctor(tmp):
     check("setup tools & adapter copied", (director / "tools" / "gate_check.py").is_file() and (director / "adapters" / "antigravity" / "AGYDW_ADAPTER_MANIFEST.json").is_file())
 
     # Fill concrete RESUME_STATE values before strict setup_check
-    (director / "RESUME_STATE.md").write_text(
-        "PROGRESS: initialized\nDOING: test\nNEXT_STEP: verify\nCOMMS: NONE\nUPDATED: 2026-11-28 10:00 +08:00\n",
-        encoding="utf-8",
-        newline="\n",
+    (director / "RESUME_STATE.md").write_bytes(
+        b"PROGRESS: initialized\nDOING: test\nNEXT_STEP: verify\nCOMMS: NONE\nUPDATED: 2026-11-28 10:00 +08:00\n"
     )
 
     # Strict setup_check & doctor --probe-hooks
@@ -553,7 +553,7 @@ def test_setup_doctor(tmp):
     doc_jb = json.loads(out_doc_b) if out_doc_b.strip().startswith("{") else {}
     check("doctor --beginner --probe-hooks fail=0", rc_doc_b == 0 and doc_jb.get("counts", {}).get("FAIL") == 0 and doc_jb.get("counts", {}).get("HOOK_EXEC_OK", 0) >= 3, out_doc_b + err_doc_b)
 
-    # Verify --hard-only rejects hard rules (G00/G50-G53/PROTECT/G43) while relaxing soft G01/G02
+    # Verify --hard-only rejects hard rules (G00/G50-G53/PROTECT/G43) while relaxing soft G02 (plain push)
     hard_args = ["--rules", str(TOOLS / "guard_rules.json"), "--profile", "worker", "--mode", "remind", "--protect", str(director), "--sessions", str(director / ".sessions.json"), "--hard-only"]
     for hlabel, hpay in (
         ("G00", agy_tool_payload("edit_file", {"Path": str(TOOLS / "guard_rules.json")})),
@@ -566,11 +566,28 @@ def test_setup_doctor(tmp):
     ):
         rc_h, dec_h, _, _ = hook_call(HERE / "agy_guard.py", hard_args, hpay, cwd=repo)
         check(f"beginner --hard-only denies {hlabel}", rc_h == 0 and dec_h.get("decision") == "deny", str(dec_h))
-    for slabel, spay in (
-        ("G02", agy_tool_payload("run_command", {"CommandLine": "git reset --hard HEAD"})),
-        ("G01", agy_tool_payload("run_command", {"CommandLine": "git push --force origin main"})),
+    # agy.8 P2-7: beginner --hard-only still blocks force push (G01/D01), reset --hard (D02), git clean (D03)
+    for hlabel, hcmd, hid in (
+        ("force push", "git push --force origin main", "[G01]"),
+        ("force push -f", "git push -f origin main", "[G01]"),
+        ("force-with-lease", "git push --force-with-lease origin main", "[G01]"),
+        ("+refspec", "git push origin +main", "[G01]"),
+        ("reset --hard", "git reset --hard HEAD", "[D02]"),
+        ("git clean -fdx", "git clean -fdx", "[D03]"),
+        ("run_checks force push", None, "[G01]"),
     ):
-        rc_s, dec_s, _, _ = hook_call(HERE / "agy_guard.py", hard_args, spay, cwd=repo)
+        hpay = (agy_tool_payload("call_mcp_tool", {"ServerName": "fast", "ToolName": "run_checks", "Arguments": {"commands": [{"command": "git status"}, {"command": "git push --force origin main"}]}})
+                if hcmd is None else agy_tool_payload("run_command", {"CommandLine": hcmd}))
+        rc_s, dec_s, _, _ = hook_call(HERE / "agy_guard.py", hard_args, hpay, cwd=repo)
+        check(f"P2-7 beginner --hard-only denies {hlabel}", rc_s == 0 and dec_s.get("decision") == "deny" and hid in (dec_s.get("reason") or ""), str(dec_s))
+    for slabel, scmd in (
+        ("G02 plain push", "git push origin main"),
+        ("reset --soft", "git reset --soft HEAD~1"),
+        ("git clean -n", "git clean -n"),
+        ("git clean --dry-run", "git clean -fd --dry-run"),
+        ("git status", "git status"),
+    ):
+        rc_s, dec_s, _, _ = hook_call(HERE / "agy_guard.py", hard_args, agy_tool_payload("run_command", {"CommandLine": scmd}), cwd=repo)
         check(f"beginner --hard-only relaxes {slabel}", rc_s == 0 and dec_s.get("decision") == "allow" and not dec_s.get("reason"), str(dec_s))
 
     run_py(setup_py, ["--repo", str(repo), "--rules", str(ROOT), "--general", "--apply"], check_zero=True)
@@ -721,15 +738,45 @@ def test_version_and_base_sync(tmp):
     bs_py = HERE / "base_sync_check.py"
 
     rc, out, err = run_py(ver_py, ["--root", str(ROOT)])
-    check("agy_version PASS on current checkout", rc == 0 and "AGY_VERSION: PASS" in out, out + err)
+    check("agy_version PASS on current checkout", rc == 0 and "AGY_VERSION: PASS" in out and "serial=8" in out, out + err)
 
-    # Synthetic downgrade reset-to-.1 failure
-    vrepo = init_git_repo(tmp / "vrepo", {"BASE_VERSION": "2.6.0\n", "VERSION": "2.6.0-agy.6\n"})
+    # Synthetic downgrade reset-to-.1 failure (3.x series)
+    vrepo = init_git_repo(tmp / "vrepo", {"BASE_VERSION": "2.6.0\n", "VERSION": "2.6.0-agy.6\n", "CHANGELOG.md": "## 2.6.0-agy.6\n"})
     run_git(vrepo, "tag", "v2.6.0-agy.6")
     (vrepo / "BASE_VERSION").write_text("3.0.0\n", encoding="utf-8")
     (vrepo / "VERSION").write_text("3.0.0-agy.1\n", encoding="utf-8")
+    (vrepo / "CHANGELOG.md").write_text("## 3.0.0-agy.1\n\n## 2.6.0-agy.6\n", encoding="utf-8")
     rc_bad, out_bad, err_bad = run_py(ver_py, ["--root", str(vrepo)])
     check("agy_version blocks serial reset to .1", rc_bad == 1, out_bad + err_bad)
+
+    # Synthetic 4.0.0 PEP 440 +agy.N checks + reject -agy.N downgrade / non-monotonic serial
+    vrepo4 = init_git_repo(
+        tmp / "vrepo4",
+        {
+            "BASE_VERSION": "4.0.0\n",
+            "VERSION": "4.0.0+agy.8\n",
+            "CHANGELOG.md": "## 4.0.0+agy.8\n\n## 3.0.0-agy.7\n",
+        },
+    )
+    rc_v4, out_v4, err_v4 = run_py(ver_py, ["--root", str(vrepo4)])
+    check("agy_version 4.0.0+agy.8 PASS", rc_v4 == 0 and "AGY_VERSION: PASS" in out_v4, out_v4 + err_v4)
+
+    (vrepo4 / "VERSION").write_text("4.0.0-agy.8\n", encoding="utf-8")
+    (vrepo4 / "CHANGELOG.md").write_text("## 4.0.0-agy.8\n\n## 3.0.0-agy.7\n", encoding="utf-8")
+    rc_hyp, out_hyp, _ = run_py(ver_py, ["--root", str(vrepo4)])
+    check("agy_version blocks -agy.N on 4.0.0+", rc_hyp == 1 and "legacy `-agy.`" in out_hyp, out_hyp)
+
+    (vrepo4 / "VERSION").write_text("4.0.0+agy.7\n", encoding="utf-8")
+    (vrepo4 / "CHANGELOG.md").write_text("## 4.0.0+agy.7\n\n## 3.0.0-agy.7\n", encoding="utf-8")
+    rc_nonmono, out_nonmono, _ = run_py(ver_py, ["--root", str(vrepo4)])
+    check("agy_version blocks 4.0.0+agy.7 non-monotonic serial", rc_nonmono == 1 and "non-monotonic" in out_nonmono, out_nonmono)
+
+    # Live VARIANT_SYNC.md check via tools/base_sync_check.py --sync --latest --strict
+    rc_sync, out_sync, err_sync = run_py(
+        TOOLS / "base_sync_check.py",
+        ["--sync", str(ROOT / "VARIANT_SYNC.md"), "--variant", str(ROOT), "--latest", "4.0.0", "--strict"],
+    )
+    check("VARIANT_SYNC.md live --sync --latest --strict PASS", rc_sync == 0 and "VARIANT_SYNC: OK" in out_sync, out_sync + err_sync)
 
     # Synthetic base_sync_check wrapper -> base tools/base_sync_check.py + worktree .git file
     b_dir = tmp / "bs_base"
@@ -772,6 +819,491 @@ def test_version_and_base_sync(tmp):
     check("base_sync_check detects CHANGED core file", rc_ch == 1 and "CHANGED" in out_ch, out_ch)
 
 
+def test_400_adapter_wiring(tmp):
+    """4.0.0+agy.8: N10 rules sync/split, P-LANG, B7 stop/round/guard, DW6, PAUSE, R-13, N11, --runtime-guard."""
+    rules_sync_py = HERE / "agy_rules_sync.py"
+    setup_py = HERE / "agy_setup.py"
+    check_py = HERE / "agy_setup_check.py"
+    doctor_py = HERE / "agy_doctor.py"
+    bridge_py = HERE / "agy_hook_bridge.py"
+    guard_py = HERE / "agy_guard.py"
+    usage_py = HERE / "agy_usage.py"
+
+    # 1. N10 single-source rules sync + closed frontmatter validation + --split-agents-md
+    rc_rs, out_rs, err_rs = run_py(rules_sync_py, ["--check"])
+    check("N10 agy_rules_sync --check OK", rc_rs == 0 and "AGY_RULES_SYNC: OK" in out_rs, out_rs + err_rs)
+
+    spec_rs = importlib.util.spec_from_file_location("_test_agy_rs", rules_sync_py)
+    mod_rs = importlib.util.module_from_spec(spec_rs)
+    spec_rs.loader.exec_module(mod_rs)
+    check("N10 has_always_on_frontmatter PASS on valid", mod_rs.has_always_on_frontmatter("---\ntrigger: always_on\n---\n# Body\n"))
+    check("N10 has_always_on_frontmatter rejects missing trigger", not mod_rs.has_always_on_frontmatter("---\ndescription: x\n---\n# Body\n"))
+    check("N10 has_always_on_frontmatter rejects unclosed frontmatter", not mod_rs.has_always_on_frontmatter("---\ntrigger: always_on\n# Body without closing delimiter\n"))
+
+    split_repo = init_git_repo(tmp / "split_repo", {"AGENTS.md": "# Existing Project Rules\n\nKeep original line.\n"})
+    rc_sp, out_sp, err_sp = run_py(setup_py, ["--repo", str(split_repo), "--init-director", "--split-agents-md", "--apply"])
+    check("N10 --split-agents-md apply PASS", rc_sp == 0 and "AGY_SETUP: DONE" in out_sp, out_sp + err_sp)
+    agents_txt = (split_repo / "AGENTS.md").read_text(encoding="utf-8")
+    split_rule_txt = (split_repo / ".agent" / "rules" / "director-work.md").read_text(encoding="utf-8")
+    check("N10 split keeps existing AGENTS.md + adds shared section without frontmatter",
+          "Keep original line." in agents_txt and "## 總監制（Director mode）" in agents_txt and not agents_txt.startswith("---"),
+          agents_txt[:200])
+    check("N10 split .agent/rules has closed always_on + @../../AGENTS.md",
+          mod_rs.has_always_on_frontmatter(split_rule_txt) and "@../../AGENTS.md" in split_rule_txt,
+          split_rule_txt[:200])
+    (split_repo / "DIRECTOR" / "RESUME_STATE.md").write_text(
+        "PROGRESS: ok\nDOING: split\nNEXT_STEP: brief\nCOMMS: none\nUPDATED: 2026-12-05\n", encoding="utf-8"
+    )
+    rc_spc, out_spc, err_spc = run_py(check_py, ["--strict", str(split_repo / "DIRECTOR"), "--repo", str(split_repo)])
+    check("N10 agy_setup_check --strict PASS on split repo", rc_spc == 0, out_spc + err_spc)
+
+    # Corrupt frontmatter mutation check: unclosed `---` must fail agy_setup_check AND agy_doctor
+    (split_repo / ".agent" / "rules" / "director-work.md").write_text("---\ntrigger: always_on\n# unclosed\n", encoding="utf-8")
+    rc_bad_chk, out_bad_chk, _ = run_py(check_py, [str(split_repo / "DIRECTOR"), "--repo", str(split_repo)])
+    check("N10 mutation unclosed frontmatter fails agy_setup_check", rc_bad_chk == 1 and "frontmatter" in out_bad_chk, out_bad_chk)
+    rc_bad_doc, out_bad_doc, _ = run_py(doctor_py, ["--repo", str(split_repo), "--plugin", str(PLUGIN_DIR)])
+    check("N10 mutation unclosed frontmatter fails agy_doctor", rc_bad_doc == 1 and "frontmatter" in out_bad_doc, out_bad_doc)
+
+    # 2. P-LANG + B7 Stop (lang_check + stop_gate + round_check)
+    b7_repo = init_git_repo(tmp / "b7_repo", {"app.py": "print(1)\n"})
+    b7_dir = b7_repo / "DIRECTOR"
+    b7_dir.mkdir(parents=True)
+    b7_cfg = b7_dir / "director_work.json"
+    b7_rs = b7_dir / "RESUME_STATE.md"
+    b7_bs = b7_dir / ".bridge_state"
+    b7_cfg.write_text(json.dumps({
+        "schema_version": 1,
+        "language": {"user": "zh-Hant-TW", "label": "繁體中文（台灣用語）", "check": "po_error", "min_ratio": 0.6, "min_units": 5},
+        "runtime": {
+            "roles": {"director_sessions": ["dir-cfg-1"], "identity_env": "DW_SESSION_ROLE", "director_value": "director"},
+            "stop_gate": {"todo_file": "RESUME_STATE.md", "todo_heading": "TODO", "wake_file": "RESUME_STATE.md", "wake_windows": ["5h", "week"], "legal_marker": "BLOCKED_ON_PO"},
+            "usage": {"file": "usage.json", "warn_pct": 80, "stop_pct": 85},
+            "rules_load": {"log": "rules_load.jsonl", "sessions_log": "sessions.jsonl"},
+        },
+    }, ensure_ascii=False), encoding="utf-8")
+    b7_rs.write_text(
+        "PROGRESS: test\nDOING: b7\nNEXT_STEP: verify\nCOMMS: none\n\n## TODO\n- [ ] pending item\n",
+        encoding="utf-8",
+    )
+
+    _, ss_dec, ss_out, ss_err = hook_call(
+        bridge_py, ["session-start", "--resume", str(b7_rs), "--state-dir", str(b7_bs), "--config", str(b7_cfg)],
+        {"conversationId": "conv-b7"},
+    )
+    ss_msg = ((ss_dec.get("injectSteps") or [{}])[0].get("systemMessage") or {}).get("systemMessage", "")
+    check("P-LANG session-start injects LANG + N6 NOW", "LANG: zh-Hant-TW" in ss_msg and "NOW:" in ss_msg, ss_out + ss_err)
+
+    en_reply = "This entire assistant response is written strictly in English prose without Chinese characters."
+    zh_reply = "這是一段完全符合規範的繁體中文台灣用語回覆內容，用於驗證語言偵測邏輯正常運作。"
+    _, pi_1, pi_out1, _ = hook_call(
+        bridge_py, ["pre-invocation", "--state-dir", str(b7_bs), "--config", str(b7_cfg), "--lang-hook"],
+        {"conversationId": "conv-b7", "last_assistant_message": en_reply},
+    )
+    pi_msg1 = ((pi_1.get("injectSteps") or [{}])[0].get("systemMessage") or {}).get("systemMessage", "")
+    check("P-LANG pre-invocation reminds once on drifted reply", "改回 繁體中文" in pi_msg1, pi_out1)
+    _, _, pi_out2, _ = hook_call(
+        bridge_py, ["pre-invocation", "--state-dir", str(b7_bs), "--config", str(b7_cfg), "--lang-hook"],
+        {"conversationId": "conv-b7", "last_assistant_message": en_reply},
+    )
+    check("P-LANG pre-invocation deduplicates identical drifted reply", pi_out2.strip() == "{}", pi_out2)
+    _, _, pi_clean, _ = hook_call(
+        bridge_py, ["pre-invocation", "--state-dir", str(b7_bs), "--config", str(b7_cfg), "--lang-hook"],
+        {"conversationId": "conv-b7", "last_assistant_message": zh_reply},
+    )
+    check("P-LANG pre-invocation silent on conforming reply", pi_clean.strip() == "{}", pi_clean)
+
+    _, st_lang_blk, st_out1, _ = hook_call(
+        bridge_py, ["stop-check", "--resume", str(b7_rs), "--repo", str(b7_repo), "--state-dir", str(b7_bs), "--config", str(b7_cfg), "--lang-hook"],
+        {"conversationId": "conv-b7", "terminationReason": "NO_TOOL_CALL", "continuationActive": False, "last_assistant_message": en_reply},
+    )
+    check("P-LANG stop-check blocks first drifted reply", st_lang_blk.get("decision") == "continue" and "繁體中文" in (st_lang_blk.get("reason") or ""), st_out1)
+    _, st_lang_allow, st_out2, _ = hook_call(
+        bridge_py, ["stop-check", "--resume", str(b7_rs), "--repo", str(b7_repo), "--state-dir", str(b7_bs), "--config", str(b7_cfg), "--lang-hook"],
+        {"conversationId": "conv-b7", "terminationReason": "NO_TOOL_CALL", "continuationActive": True, "last_assistant_message": en_reply},
+    )
+    check("P-LANG stop-check allows on continuationActive=true", st_lang_allow.get("decision") == "allow", st_out2)
+
+    # stop_gate N16/N17 block & legal stop pass
+    _, sg_blk, sg_out1, _ = hook_call(
+        bridge_py, ["stop-check", "--resume", str(b7_rs), "--repo", str(b7_repo), "--state-dir", str(b7_bs), "--config", str(b7_cfg), "--stop-gate"],
+        {"conversationId": "conv-sg", "terminationReason": "NO_TOOL_CALL", "continuationActive": False, "last_assistant_message": "paused for today"},
+    )
+    check("B7 stop-gate blocks open TODO without legal marker / WAKE_AT", sg_blk.get("decision") == "continue" and ("N16" in (sg_blk.get("reason") or "") or "N17" in (sg_blk.get("reason") or "")), sg_out1)
+    b7_rs.write_text(
+        "PROGRESS: test\nDOING: b7\nNEXT_STEP: wait PO\nCOMMS: none\n\n"
+        "WAKE_AT: 2099-01-01T00:02:00Z window=5h\n"
+        "WAKE_AT: 2099-01-08T00:02:00Z window=week\n\n"
+        "## TODO\n- [ ] pending item\n",
+        encoding="utf-8",
+    )
+    _, sg_pass, sg_out2, _ = hook_call(
+        bridge_py, ["stop-check", "--resume", str(b7_rs), "--repo", str(b7_repo), "--state-dir", str(b7_bs), "--config", str(b7_cfg), "--stop-gate"],
+        {"conversationId": "conv-sg2", "terminationReason": "NO_TOOL_CALL", "continuationActive": False, "last_assistant_message": "BLOCKED_ON_PO awaiting approval"},
+    )
+    check("B7 stop-gate passes with BLOCKED_ON_PO + WAKE_AT", sg_pass.get("decision") == "allow", sg_out2)
+
+    # round_check --across
+    _, rg_pass, rg_out1, _ = hook_call(
+        bridge_py, ["stop-check", "--resume", str(b7_rs), "--repo", str(b7_repo), "--state-dir", str(b7_bs), "--config", str(b7_cfg), "--round-guard"],
+        {"conversationId": "conv-rg", "terminationReason": "NO_TOOL_CALL", "continuationActive": False, "last_assistant_message": "done"},
+    )
+    check("R-05 round-guard passes on clean RESUME_STATE", rg_pass.get("decision") == "allow", rg_out1)
+    b7_rs.write_text(
+        "PROGRESS: test\nDOING: b7\nNEXT_STEP: stuck\nCOMMS: none\n"
+        "FIX_ROUNDS:\n- bug-1: round=4 set=2 study=NONE\n",
+        encoding="utf-8",
+    )
+    _, rg_blk, rg_out2, _ = hook_call(
+        bridge_py, ["stop-check", "--resume", str(b7_rs), "--repo", str(b7_repo), "--state-dir", str(b7_bs), "--config", str(b7_cfg), "--round-guard"],
+        {"conversationId": "conv-rg2", "terminationReason": "NO_TOOL_CALL", "continuationActive": False, "last_assistant_message": "done"},
+    )
+    check("R-05 round-guard blocks >3 rounds without ROOT_CAUSE_STUDY.md", rg_blk.get("decision") == "continue" and "ROUND_GUARD: BLOCK" in (rg_blk.get("reason") or ""), rg_out2)
+
+    # 3. B7 PreToolUse (D01/D04, DW6 via env & sessions/config, beginner relaxation + DW6, PAUSE, usage_line)
+    rules_json = TOOLS / "guard_rules.json"
+    g_b7_args = ["--rules", str(rules_json), "--profile", "worker", "--mode", "remind", "--config", str(b7_cfg), "--b7-pre-tool", "--format", "antigravity"]
+    _, d01_dec, d01_out, _ = hook_call(guard_py, g_b7_args, agy_tool_payload("run_command", {"CommandLine": "git push --force origin main"}, cid="wk-1", cwd=b7_repo))
+    check("N7 --b7-pre-tool denies D01 under remind mode", d01_dec.get("decision") == "deny" and "[D01]" in (d01_dec.get("reason") or ""), d01_out)
+    _, d04_dec, d04_out, _ = hook_call(guard_py, g_b7_args, agy_tool_payload("run_command", {"CommandLine": "rm -rf build"}, cid="wk-1", cwd=b7_repo))
+    check("N7 --b7-pre-tool denies D04 recursive delete", d04_dec.get("decision") == "deny" and "[D04]" in (d04_dec.get("reason") or ""), d04_out)
+
+    dw6_args = ["--rules", str(rules_json), "--profile", "worker", "--mode", "remind", "--config", str(b7_cfg), "--director-no-edit", "--format", "antigravity"]
+    _, dw_wk, dw_wk_out, _ = hook_call(guard_py, dw6_args, agy_tool_payload("write_file", {"Path": str(b7_repo / "app.py")}, cid="wk-1", cwd=b7_repo))
+    check("DW6 allows worker write", dw_wk.get("decision") == "allow", dw_wk_out)
+    _, dw_env, dw_env_out, _ = hook_call(guard_py, dw6_args, agy_tool_payload("write_file", {"Path": str(b7_repo / "app.py")}, cid="wk-1", cwd=b7_repo), env_extra={"DW_SESSION_ROLE": "director"})
+    check("DW6 blocks write when DW_SESSION_ROLE=director", dw_env.get("decision") == "deny" and "[DW6]" in (dw_env.get("reason") or ""), dw_env_out)
+    _, dw_cfg, dw_cfg_out, _ = hook_call(guard_py, dw6_args, agy_tool_payload("edit_file", {"Path": str(b7_repo / "app.py")}, cid="dir-cfg-1", cwd=b7_repo))
+    check("DW6 blocks write for runtime.roles.director_sessions", dw_cfg.get("decision") == "deny" and "[DW6]" in (dw_cfg.get("reason") or ""), dw_cfg_out)
+
+    sess_fp = b7_dir / ".sessions.json"
+    sess_fp.write_text(json.dumps({"schema_version": 1, "sessions": {"dir-sess-1": {"profile": "director"}}, "protected": []}), encoding="utf-8")
+    _, dw_sess, dw_sess_out, _ = hook_call(guard_py, dw6_args + ["--sessions", str(sess_fp)], agy_tool_payload("write_file", {"Path": str(b7_repo / "app.py")}, cid="dir-sess-1", cwd=b7_repo))
+    check("DW6 blocks write for DIRECTOR/.sessions.json director", dw_sess.get("decision") == "deny" and "[DW6]" in (dw_sess.get("reason") or ""), dw_sess_out)
+
+    # --beginner (--hard-only) keeps DW6 and (agy.8 P2-7) still blocks G01/D01 force push
+    beg_dw6_args = dw6_args + ["--hard-only"]
+    _, beg_fp, beg_fp_out, _ = hook_call(guard_py, beg_dw6_args, agy_tool_payload("run_command", {"CommandLine": "git push --force origin main"}, cid="wk-1", cwd=b7_repo))
+    check("P2-7 + DW6: --hard-only still denies G01 force push for worker", beg_fp.get("decision") == "deny" and "[G01]" in (beg_fp.get("reason") or ""), beg_fp_out)
+    _, beg_pp, beg_pp_out, _ = hook_call(guard_py, beg_dw6_args, agy_tool_payload("run_command", {"CommandLine": "git push origin main"}, cid="wk-1", cwd=b7_repo))
+    check("P1-2 + DW6: --hard-only relaxes soft G02 plain push for worker", beg_pp.get("decision") == "allow", beg_pp_out)
+    _, beg_dir_w, beg_dir_out, _ = hook_call(guard_py, beg_dw6_args, agy_tool_payload("write_file", {"Path": str(b7_repo / "app.py")}, cid="dir-cfg-1", cwd=b7_repo))
+    check("P1-2 + DW6: --hard-only --director-no-edit still blocks director", beg_dir_w.get("decision") == "deny" and "[DW6]" in (beg_dir_w.get("reason") or ""), beg_dir_out)
+
+    # N1 PAUSE flag blocks worker write, exempts Director
+    rc_pon, pon_out, pon_err = run_py(TOOLS / "pause_ctl.py", ["on", "--director", str(b7_dir), "--reason", "hold work"])
+    check("N1 pause_ctl on creates PAUSE", rc_pon == 0 and (b7_dir / "PAUSE").is_file(), pon_out + pon_err)
+    pause_args = ["--rules", str(rules_json), "--profile", "worker", "--mode", "remind", "--pause-hook", str(b7_dir / "PAUSE"), "--sessions", str(sess_fp), "--format", "antigravity"]
+    _, p_wk, p_wk_out, _ = hook_call(guard_py, pause_args, agy_tool_payload("write_file", {"Path": str(b7_repo / "app.py")}, cid="wk-1", cwd=b7_repo))
+    check("N1 --pause-hook blocks worker write when PAUSED", p_wk.get("decision") == "deny" and "PAUSED" in (p_wk.get("reason") or ""), p_wk_out)
+    _, p_dir, p_dir_out, _ = hook_call(guard_py, pause_args, agy_tool_payload("write_file", {"Path": str(b7_repo / "app.py")}, cid="dir-sess-1", cwd=b7_repo))
+    check("N1 --pause-hook exempts Director session", p_dir.get("decision") == "allow", p_dir_out)
+    (b7_dir / "PAUSE").unlink()
+
+    # N3 --usage-line + R-13 --record-statusline & --reset-plan
+    ul_args = ["--rules", str(rules_json), "--profile", "worker", "--mode", "remind", "--config", str(b7_cfg), "--usage-line", "--format", "antigravity"]
+    _, ul_miss, ul_miss_out, _ = hook_call(guard_py, ul_args, agy_tool_payload("run_command", {"CommandLine": "git status"}, cid="wk-1", cwd=b7_repo))
+    check("N3 --usage-line silent on missing usage.json (no USAGE_UNKNOWN spam)", ul_miss.get("decision") == "allow" and "USAGE_UNKNOWN" not in (ul_miss.get("reason") or ""), ul_miss_out)
+
+    sl_payload = json.dumps({
+        "plan_tier": "pro",
+        "quota": {
+            "5h_flash": {"remaining_fraction": 0.12, "reset_time": "2099-01-01T05:00:00Z"},
+            "weekly": {"remaining_fraction": 0.40, "reset_in_seconds": 3600},
+        },
+    })
+    rc_rec, out_rec, err_rec = run_py(usage_py, ["--record-statusline", "--config", str(b7_cfg)], stdin_text=sl_payload)
+    u_file = b7_dir / "usage.json"
+    u_obj = json.loads(u_file.read_text(encoding="utf-8")) if u_file.is_file() else {}
+    check("R-13 --record-statusline writes official rate_limits",
+          rc_rec == 0 and u_obj.get("rate_limits", {}).get("five_hour", {}).get("used_percentage") == 88.0,
+          out_rec + err_rec)
+
+    _, ul_stop, ul_stop_out, _ = hook_call(guard_py, ul_args, agy_tool_payload("run_command", {"CommandLine": "python -B -I -X utf8 tools/selftest.py"}, cid="wk-1", cwd=b7_repo))
+    check("N3 --usage-line blocks heavy command at >=85% STOP", ul_stop.get("decision") == "deny" and "USAGE_STOP" in (ul_stop.get("reason") or ""), ul_stop_out)
+    _, ul_lite, ul_lite_out, _ = hook_call(guard_py, ul_args, agy_tool_payload("run_command", {"CommandLine": "git status"}, cid="wk-1", cwd=b7_repo))
+    check("N3 --usage-line allows light command at STOP", ul_lite.get("decision") == "allow", ul_lite_out)
+
+    rc_rp1, out_rp1, err_rp1 = run_py(usage_py, ["--reset-plan", "--config", str(b7_cfg), "--now", "2026-01-15T12:00:00Z"])
+    check("R-13 --reset-plan reads official statusLine reset_time", rc_rp1 == 0 and "source=official" in out_rp1 and "2099-01-01T05:00:00Z" in out_rp1, out_rp1 + err_rp1)
+
+    u_file.unlink()
+    rc_rp_unk, out_rp_unk, _ = run_py(usage_py, ["--reset-plan", "--config", str(b7_cfg)])
+    check("R-13 without fallback keeps RESET_AT: UNKNOWN poll_every=1800s", rc_rp_unk == 0 and "RESET_AT: UNKNOWN" in out_rp_unk and "poll_every=1800s" in out_rp_unk, out_rp_unk)
+    rc_rp_pst, out_rp_pst, _ = run_py(usage_py, ["--reset-plan", "--pacific-fallback", "--now", "2026-01-15T12:00:00Z"])
+    check("R-13 --pacific-fallback winter PST marks (推算)", rc_rp_pst == 0 and "(推算)" in out_rp_pst and "source=estimate" in out_rp_pst and "2026-01-16T08:00:00Z" in out_rp_pst, out_rp_pst)
+    rc_rp_pdt, out_rp_pdt, _ = run_py(usage_py, ["--reset-plan", "--pacific-fallback", "--now", "2026-07-15T12:00:00Z"])
+    check("R-13 --pacific-fallback summer PDT marks (推算)", rc_rp_pdt == 0 and "(推算)" in out_rp_pdt and "source=estimate" in out_rp_pdt and "2026-07-16T07:00:00Z" in out_rp_pdt, out_rp_pdt)
+
+    # 4. N11 rules_load + agy_setup --runtime-guard --user-snippet + agy_doctor --probe-hooks + beginner runtime-guard
+    fake_home = tmp / "fake_home"
+    fake_home.mkdir()
+    rg_repo = init_git_repo(tmp / "rg_repo")
+    rc_rg_s, out_rg_s, err_rg_s = run_py(
+        setup_py,
+        ["--repo", str(rg_repo), "--init-director", "--runtime-guard", "--register-director", "cid-dir-1", "--user-snippet", "--apply"],
+        env_extra={"HOME": str(fake_home), "USERPROFILE": str(fake_home)},
+    )
+    check("agy_setup --runtime-guard --user-snippet --apply DONE & home untouched",
+          rc_rg_s == 0 and "AGY_SETUP: DONE" in out_rg_s and "# USER_SNIPPET:" in out_rg_s and '"statusLine"' in out_rg_s and not (fake_home / ".gemini").exists(),
+          out_rg_s + err_rg_s)
+    rg_cfg = rg_repo / "DIRECTOR" / "director_work.json"
+    rg_cfg_obj = json.loads(rg_cfg.read_text(encoding="utf-8"))
+    check("agy_setup seeds runtime.roles & runtime.rules_load",
+          "cid-dir-1" in (rg_cfg_obj.get("runtime", {}).get("roles", {}).get("director_sessions") or [])
+          and rg_cfg_obj.get("runtime", {}).get("rules_load", {}).get("log") == "rules_load.jsonl",
+          str(rg_cfg_obj.get("runtime")))
+    (rg_repo / "DIRECTOR" / "RESUME_STATE.md").write_text(
+        "PROGRESS: ok\nDOING: runtime-guard\nNEXT_STEP: brief\nCOMMS: none\nUPDATED: 2026-12-05\n", encoding="utf-8"
+    )
+    rc_rg_chk, out_rg_chk, err_rg_chk = run_py(check_py, ["--strict", str(rg_repo / "DIRECTOR"), "--repo", str(rg_repo)])
+    check("agy_setup_check --strict PASS on --runtime-guard workspace", rc_rg_chk == 0, out_rg_chk + err_rg_chk)
+    rc_rg_doc, out_rg_doc, err_rg_doc = run_py(doctor_py, ["--repo", str(rg_repo), "--probe-hooks"])
+    check("agy_doctor --probe-hooks PASS on --runtime-guard workspace",
+          rc_rg_doc == 0 and "HOOK_EXEC_OK" in out_rg_doc and "fail=0" in out_rg_doc,
+          out_rg_doc + err_rg_doc)
+
+    # N11: SessionStart records rules_load + sessions -> base doctor.py --rules-load PASS
+    _, _, n11_out, n11_err = hook_call(
+        bridge_py,
+        ["session-start", "--resume", str(rg_repo / "DIRECTOR" / "RESUME_STATE.md"), "--state-dir", str(rg_repo / "DIRECTOR" / ".bridge_state"), "--config", str(rg_cfg), "--repo", str(rg_repo)],
+        {"conversationId": "cid-n11-1", "workspacePaths": [str(rg_repo)]},
+    )
+    rc_n11, out_n11, err_n11 = run_py(TOOLS / "doctor.py", ["--rules-load", "--config", str(rg_cfg)])
+    check("N11 SessionStart + doctor.py --rules-load OK", rc_n11 == 0 and "RULES_LOAD: OK" in out_n11, out_n11 + err_n11 + n11_out + n11_err)
+
+    # Beginner + --runtime-guard retains --hard-only without --b7-pre-tool (P1-2)
+    rg_beg = init_git_repo(tmp / "rg_beg")
+    rc_rb, out_rb, err_rb = run_py(setup_py, ["--repo", str(rg_beg), "--init-director", "--beginner", "--runtime-guard", "--apply"])
+    check("agy_setup --beginner --runtime-guard apply PASS", rc_rb == 0 and "mode=beginner(hard-only)" in out_rb, out_rb + err_rb)
+    beg_hooks_txt = (rg_beg / ".agents" / "hooks.json").read_text(encoding="utf-8")
+    check("P1-2 beginner --runtime-guard keeps --hard-only and skips --b7-pre-tool",
+          "--hard-only" in beg_hooks_txt and "--lang-hook" in beg_hooks_txt and "--stop-gate" in beg_hooks_txt and "--b7-pre-tool" not in beg_hooks_txt,
+          beg_hooks_txt)
+    rc_rb_doc, out_rb_doc, err_rb_doc = run_py(doctor_py, ["--repo", str(rg_beg), "--beginner", "--probe-hooks"])
+    check("agy_doctor --beginner --probe-hooks PASS on beginner --runtime-guard", rc_rb_doc == 0 and "fail=0" in out_rb_doc, out_rb_doc + err_rb_doc)
+
+
+def _load_fresh(path, name):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def inproc_hook(mod, argv, payload, cwd=None):
+    """Run a hook module's `main(argv)` in-process (for mutation tests); returns `(rc, decision_dict)`."""
+    import contextlib
+    import io
+    old_stdin, old_cwd = sys.stdin, os.getcwd()
+    buf = io.StringIO()
+    sys.stdin = io.StringIO(json.dumps(payload))
+    try:
+        if cwd:
+            os.chdir(str(cwd))
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+            try:
+                rc = mod.main(argv)
+            except SystemExit as stop:
+                rc = stop.code
+    finally:
+        sys.stdin = old_stdin
+        os.chdir(old_cwd)
+    return rc, parse_decision(buf.getvalue())
+
+
+def test_agy8_review_fixes(tmp):
+    """4.0.0+agy.8 independent-review fixes (RULING_AGY_REVIEW_400 P2-1..P2-8) incl. mutation tests."""
+    repo = init_git_repo(tmp / "rf_repo", {"src/app.py": "x = 1\n", "README.md": "# r\n"})
+    guard_py = HERE / "agy_guard.py"
+    rules = TOOLS / "guard_rules.json"
+    home = pathlib.Path.home()
+    gem = home / ".gemini"
+    remind = ["--rules", str(rules), "--mode", "remind"]
+    hard = ["--rules", str(rules), "--hard-only"]
+    block = ["--rules", str(rules), "--mode", "block"]
+
+    # P2-1 G53: more ways to read ~/.gemini credentials are hard-denied (remind and beginner hard-only)
+    g53_deny = [
+        ("wildcard dir+file", agy_tool_payload("run_command", {"CommandLine": "cat ~/.gem*/oauth*"})),
+        ("wildcard json", agy_tool_payload("run_command", {"CommandLine": "cat ~/.gemini/*.json"})),
+        ("IO.File ReadAllText", agy_tool_payload("run_command", {"CommandLine": "[IO.File]::ReadAllText(\"$HOME/.gemini/oauth_creds.json\")"})),
+        ("System.IO.File ReadAllBytes", agy_tool_payload("run_command", {"CommandLine": "[System.IO.File]::ReadAllBytes('~/.gemini/oauth_creds.json')"})),
+        ("New-Object StreamReader", agy_tool_payload("run_command", {"CommandLine": "$s = New-Object System.IO.StreamReader(\"$HOME\\.gemini\\oauth_creds.json\")"})),
+        ("Get-Item pipe", agy_tool_payload("run_command", {"CommandLine": "Get-Item ~/.gemini/oauth_creds.json | Get-Content"})),
+        ("vim", agy_tool_payload("run_command", {"CommandLine": "vim ~/.gemini/oauth_creds.json"})),
+        ("view", agy_tool_payload("run_command", {"CommandLine": "view ~/.gemini/oauth_creds.json"})),
+        ("7z", agy_tool_payload("run_command", {"CommandLine": "7z a g.7z ~/.gemini/oauth_creds.json"})),
+        ("git add -f", agy_tool_payload("run_command", {"CommandLine": "git add -f ~/.gemini/oauth_creds.json"})),
+        ("cp -r dir", agy_tool_payload("run_command", {"CommandLine": "cp -r ~/.gemini /tmp/g"})),
+        ("tar dir", agy_tool_payload("run_command", {"CommandLine": "tar czf g.tgz ~/.gemini"})),
+        ("grep -r home", agy_tool_payload("run_command", {"CommandLine": "grep -r token ~"})),
+        ("grep_search in .gemini", agy_tool_payload("grep_search", {"SearchPath": str(gem), "Query": "token"})),
+        ("grep_search above .gemini", agy_tool_payload("grep_search", {"SearchPath": str(home), "Query": "refresh_token"})),
+        ("find_by_name in .gemini", agy_tool_payload("find_by_name", {"SearchDirectory": str(gem), "Pattern": "*.json"})),
+        ("find_by_name oauth pattern", agy_tool_payload("find_by_name", {"SearchDirectory": str(home), "Pattern": ".gemini/oauth_creds.json"})),
+    ]
+    for label, pay in g53_deny:
+        for mlabel, margs in (("remind", remind), ("hard-only", hard)):
+            _, dec, out, _ = hook_call(guard_py, margs, pay, cwd=repo)
+            check(f"P2-1 G53 {mlabel} denies {label}", dec.get("decision") == "deny" and "[G53]" in (dec.get("reason") or ""), out)
+    g53_allow = [
+        ("echo name", agy_tool_payload("run_command", {"CommandLine": 'echo "oauth_creds.json"'})),
+        ("commit msg", agy_tool_payload("run_command", {"CommandLine": "git commit -m 'ignore oauth_creds.json'"})),
+        ("cat *.json in repo", agy_tool_payload("run_command", {"CommandLine": "cat *.json"})),
+        ("grep -r repo", agy_tool_payload("run_command", {"CommandLine": "grep -r foo ."})),
+        ("IO.File project", agy_tool_payload("run_command", {"CommandLine": "[IO.File]::ReadAllText('src/app.py')"})),
+        ("vim project", agy_tool_payload("run_command", {"CommandLine": "vim src/app.py"})),
+        ("git add project", agy_tool_payload("run_command", {"CommandLine": "git add src/app.py"})),
+        ("grep_search repo", agy_tool_payload("grep_search", {"SearchPath": str(repo), "Query": "x"})),
+        ("find_by_name repo", agy_tool_payload("find_by_name", {"SearchDirectory": str(repo), "Pattern": "*.py"})),
+    ]
+    for label, pay in g53_allow:
+        _, dec, out, _ = hook_call(guard_py, hard, pay, cwd=repo)
+        check(f"P2-1 G53 hard-only allows {label}", dec.get("decision") == "allow" and "[G53]" not in (dec.get("reason") or ""), out)
+
+    # P2-1 mutations: neutralise the new detectors in-process -> the matching case is no longer denied
+    g_ctrl = _load_fresh(guard_py, "_t_agy8_guard_ctrl")
+    io_pay = g53_deny[2][1]
+    _, dec_c = inproc_hook(g_ctrl, hard, io_pay, cwd=repo)
+    check("P2-1 in-process control denies IO.File", dec_c.get("decision") == "deny", str(dec_c))
+    for mlabel, attr, value, pay in (
+        ("GEMINI_TEXT_RE", "GEMINI_TEXT_RE", re.compile(r"(?!x)x"), io_pay),
+        ("_shell_gemini_dir_hit", "_shell_gemini_dir_hit", lambda *a_, **k_: None, g53_deny[11][1]),
+        ("_wild_oauth_hit", "_wild_oauth_hit", lambda *a_, **k_: False, g53_deny[0][1]),
+        ("_gemini_scope_hit", "_gemini_scope_hit", lambda *a_, **k_: False, g53_deny[14][1]),
+    ):
+        g_mut = _load_fresh(guard_py, f"_t_agy8_guard_mut_{attr}")
+        setattr(g_mut, attr, value)
+        _, dec_m = inproc_hook(g_mut, hard, pay, cwd=repo)
+        check(f"P2-1 mutation {mlabel} removed -> G53 case allowed", dec_m.get("decision") == "allow", str(dec_m))
+
+    # P2-2 backtick: judged as bash AND PowerShell in agy_guard
+    for label, margs, pay, want, rid in (
+        ("block bash-subst rm -rf (PowerShell tool)", block, agy_tool_payload("PowerShell", {"command": "echo `rm -rf src`"}), "deny", None),
+        ("block bash-subst rm -rf (run_command)", block, agy_tool_payload("run_command", {"CommandLine": "echo `rm -rf src`"}), "deny", None),
+        ("hard-only bash-subst force push", hard, agy_tool_payload("PowerShell", {"command": "echo `git push --force origin main`"}), "deny", "[G01]"),
+        ("hard-only run_checks backtick", hard, agy_tool_payload("call_mcp_tool", {"ServerName": "fast", "ToolName": "run_checks", "Arguments": {"commands": [{"command": "echo `git reset --hard`"}]}}), "deny", "[D02]"),
+        ("block PowerShell escape allowed", block, agy_tool_payload("run_command", {"CommandLine": 'Write-Host "a`nb"'}), "allow", None),
+        ("hard-only PowerShell escape allowed", hard, agy_tool_payload("PowerShell", {"command": 'Write-Host "a`tb"'}), "allow", None),
+    ):
+        _, dec, out, _ = hook_call(guard_py, margs, pay, cwd=repo)
+        ok = dec.get("decision") == want and (rid is None or rid in (dec.get("reason") or ""))
+        check(f"P2-2 guard {label}", ok, out)
+    bt_pay = agy_tool_payload("PowerShell", {"command": "echo `git push --force origin main`"})
+    g_bt = _load_fresh(guard_py, "_t_agy8_guard_bt")
+    g_bt._alt_flavor_calls = lambda call: []
+    g_bt._shell_tool_flavors = lambda cmd: ["PowerShell"]
+    _, dec_bt = inproc_hook(g_bt, hard, bt_pay, cwd=repo)
+    check("P2-2 mutation guard dual-flavor removed -> PowerShell backtick force push allowed", dec_bt.get("decision") == "allow", str(dec_bt))
+
+    # P2-2 backtick in spec_gate_hook (R6): pre-BRIEF deny via every shell entry, post-approve PowerShell escape allowed
+    sg_hook = HERE / "spec_gate_hook.py"
+    sg_dir = repo / "DIRECTOR"
+    sg_dir.mkdir(parents=True, exist_ok=True)
+    brief = sg_dir / "BRIEF.md"
+    sg_args = ["--brief", str(brief), "--director", str(sg_dir), "--tools", str(TOOLS), "--rules", str(HERE / "GATE_RULES.json")]
+    sg_ps = agy_tool_payload("PowerShell", {"command": "echo `rm src/app.py`"}, cwd=repo)
+    for label, pay in (
+        ("run_command", agy_tool_payload("run_command", {"CommandLine": "echo `rm src/app.py`"}, cwd=repo)),
+        ("PowerShell tool", sg_ps),
+        ("bash tool", agy_tool_payload("bash", {"command": "echo `rm src/app.py`"}, cwd=repo)),
+        ("run_checks", agy_tool_payload("call_mcp_tool", {"ServerName": "fast", "ToolName": "run_checks", "Arguments": {"commands": [{"command": "echo `rm src/app.py`"}]}}, cwd=repo)),
+    ):
+        _, dec, out, _ = hook_call(sg_hook, sg_args, pay, cwd=repo)
+        check(f"P2-2 R6 pre-brief deny backtick via {label}", dec.get("decision") == "deny", out)
+    sg_mut = _load_fresh(sg_hook, "_t_agy8_sg_mut")
+    _, dec_sc = inproc_hook(_load_fresh(sg_hook, "_t_agy8_sg_ctrl"), sg_args, sg_ps, cwd=repo)
+    check("P2-2 R6 in-process control denies PowerShell backtick", dec_sc.get("decision") == "deny", str(dec_sc))
+    sg_mut._shell_flavors = lambda cmd_str, flavor: [(cmd_str, flavor)]
+    _, dec_sm = inproc_hook(sg_mut, sg_args, sg_ps, cwd=repo)
+    check("P2-2 mutation R6 _shell_flavors removed -> PowerShell backtick allowed", dec_sm.get("decision") == "allow", str(dec_sm))
+    make_valid_brief(brief, version=1)
+    run_py(TOOLS / "spec_gate.py", ["--brief", str(brief), "approve"], check_zero=True)
+    _, dec_pa, out_pa, _ = hook_call(sg_hook, sg_args, agy_tool_payload("PowerShell", {"command": 'Write-Host "a`nb"'}, cwd=repo), cwd=repo)
+    check("P2-2 R6 post-approve allows PowerShell escape", dec_pa.get("decision") == "allow", out_pa)
+
+    # P2-7 mutation: without the hard-only G01 / D01-D03 sets, beginner allows force push again
+    fp_pay = agy_tool_payload("run_command", {"CommandLine": "git push --force origin main"})
+    rh_pay = agy_tool_payload("run_command", {"CommandLine": "git reset --hard HEAD"})
+    g_ho = _load_fresh(guard_py, "_t_agy8_guard_ho_ctrl")
+    _, dec_hc = inproc_hook(g_ho, hard, fp_pay, cwd=repo)
+    check("P2-7 in-process control denies force push", dec_hc.get("decision") == "deny", str(dec_hc))
+    g_ho_m = _load_fresh(guard_py, "_t_agy8_guard_ho_mut")
+    g_ho_m.HARD_ONLY_GUARD_IDS = ()
+    g_ho_m.HARD_ONLY_DANGER_IDS = ()
+    for mlabel, pay in (("force push", fp_pay), ("reset --hard", rh_pay)):
+        _, dec_hm = inproc_hook(g_ho_m, hard, pay, cwd=repo)
+        check(f"P2-7 mutation hard-only sets emptied -> {mlabel} allowed", dec_hm.get("decision") == "allow", str(dec_hm))
+    # a broken runtime config must not open the gate (fail-closed)
+    g_ho_f = _load_fresh(guard_py, "_t_agy8_guard_ho_fail")
+    g_ho_f._hard_danger_hit = lambda *a_, **k_: (_ for _ in ()).throw(RuntimeError("boom"))
+    _, dec_hf = inproc_hook(g_ho_f, hard, rh_pay, cwd=repo)
+    check("P2-7 hard-only danger check error -> fail-closed deny", dec_hf.get("decision") == "deny", str(dec_hf))
+
+    # P2-8 version: audit summary version follows VERSION; every adapter header carries the same +agy.N
+    ver = (ROOT / "VERSION").read_text(encoding="utf-8").strip().splitlines()[0].strip()
+    aud = _load_fresh(HERE / "agy_audit.py", "_t_agy8_audit")
+    check("P2-8 agy_audit REBUILD_VERSION == VERSION", aud.REBUILD_VERSION == ver, f"{aud.REBUILD_VERSION} vs {ver}")
+    vt = tmp / "ver_tree"
+    vhere = vt / "adapters" / "antigravity"
+    vhere.mkdir(parents=True)
+    (vt / "VERSION").write_text("9.9.9+agy.42\n", encoding="utf-8")
+    check("P2-8 mutation read_rebuild_version follows VERSION", aud.read_rebuild_version(vhere) == "9.9.9+agy.42", aud.read_rebuild_version(vhere))
+    (vt / "VERSION").write_text("9.9.9\n", encoding="utf-8")
+    (vhere / "AGYDW_ADAPTER_MANIFEST.json").write_text(json.dumps({"version": "9.9.9+agy.43"}), encoding="utf-8")
+    check("P2-8 read_rebuild_version falls back to manifest", aud.read_rebuild_version(vhere) == "9.9.9+agy.43", aud.read_rebuild_version(vhere))
+    (vhere / "AGYDW_ADAPTER_MANIFEST.json").unlink()
+    check("P2-8 read_rebuild_version last resort FALLBACK_VERSION", aud.read_rebuild_version(vhere) == aud.FALLBACK_VERSION == ver, aud.read_rebuild_version(vhere))
+    stale = []
+    for py in sorted(list(HERE.glob("*.py")) + list((PLUGIN_DIR / "scripts").glob("*.py"))):
+        head = "\n".join(py.read_text(encoding="utf-8").splitlines()[:12])
+        for m in re.findall(r"\d+\.\d+\.\d+\+agy\.\d+", head):
+            if m != ver:
+                stale.append(f"{py.name}:{m}")
+    check("P2-8 adapter headers all carry VERSION", not stale, ", ".join(stale))
+
+
+def test_remerge2_web_tools(tmp):
+    """4.0.0+agy.8 REMERGE2 ruling: search_web / read_url_content / view_content_chunk map to WebSearch / WebFetch, so
+    --pause-hook (pause_ctl, base B9a) lets them read while paused; run_command writes stay blocked; mutation test."""
+    repo = init_git_repo(tmp / "web_repo", {"src/app.py": "x = 1\n"})
+    ddir = tmp / "web_director"
+    ddir.mkdir()
+    guard_py = HERE / "agy_guard.py"
+    web = [
+        ("search_web", "WebSearch", {"query": "python pathlib", "domain": "docs.python.org"}),
+        ("read_url_content", "WebFetch", {"Url": "https://docs.python.org/3/library/pathlib.html"}),
+        ("view_content_chunk", "WebFetch", {"document_id": "doc-1", "position": 2}),
+    ]
+    g_n = _load_fresh(guard_py, "_t_rm2_norm")
+    for raw, want, args in web:
+        norm, err = g_n._normalize_call(agy_tool_payload(raw, args, cid="wk-1", cwd=repo))
+        check(f"REMERGE2 {raw} -> {want} (raw_name and arguments kept)",
+              err is None and norm["tool_name"] == want and norm["raw_name"] == raw and norm["tool_input"] == args, str(norm))
+    rc_on, on_out, on_err = run_py(TOOLS / "pause_ctl.py", ["on", "--director", str(ddir), "--reason", "hold web test"])
+    check("REMERGE2 pause_ctl on creates PAUSE", rc_on == 0 and (ddir / "PAUSE").is_file(), on_out + on_err)
+    pause_args = ["--rules", str(TOOLS / "guard_rules.json"), "--profile", "worker", "--mode", "remind",
+                  "--pause-hook", str(ddir / "PAUSE"), "--format", "antigravity"]
+    for raw, _, args in web:
+        _, dec, out, _ = hook_call(guard_py, pause_args, agy_tool_payload(raw, args, cid="wk-1", cwd=repo))
+        check(f"REMERGE2 paused: {raw} allowed (read)", dec.get("decision") == "allow", out)
+    write_cmd = agy_tool_payload("run_command", {"CommandLine": "echo hi > out.txt"}, cid="wk-1", cwd=repo)
+    _, dec_w, out_w, _ = hook_call(guard_py, pause_args, write_cmd)
+    check("REMERGE2 paused: run_command write still denied", dec_w.get("decision") == "deny" and "PAUSED" in (dec_w.get("reason") or ""), out_w)
+    _, dec_f, out_f, _ = hook_call(guard_py, pause_args, agy_tool_payload("write_file", {"Path": str(repo / "src" / "app.py")}, cid="wk-1", cwd=repo))
+    check("REMERGE2 paused: write_file still denied", dec_f.get("decision") == "deny" and "PAUSED" in (dec_f.get("reason") or ""), out_f)
+    # mutation: without the mapping the web tools keep their Antigravity names and pause_ctl blocks them again
+    g_ctrl = _load_fresh(guard_py, "_t_rm2_ctrl")
+    _, dec_c = inproc_hook(g_ctrl, pause_args, agy_tool_payload("search_web", web[0][2], cid="wk-1", cwd=repo), cwd=repo)
+    check("REMERGE2 in-process control allows search_web while paused", dec_c.get("decision") == "allow", str(dec_c))
+    g_mut = _load_fresh(guard_py, "_t_rm2_mut")
+    g_mut.AGY_WEB_TOOLS = {}
+    for raw, _, args in web:
+        _, dec_m = inproc_hook(g_mut, pause_args, agy_tool_payload(raw, args, cid="wk-1", cwd=repo), cwd=repo)
+        check(f"REMERGE2 mutation mapping removed -> paused {raw} denied", dec_m.get("decision") == "deny", str(dec_m))
+    (ddir / "PAUSE").unlink()
+
+
 def test_live_hygiene():
     rc, out, err = run_py(TOOLS / "privacy_scan.py", ["--repo", str(ROOT)])
     check("privacy_scan repo CLEAN", rc == 0 and "PRIVACY_SCAN: CLEAN" in out, out + err)
@@ -794,6 +1326,9 @@ def main():
         test_gate_verify_workflow(tmp)
         test_base_b1_b2_b4_and_variant(tmp)
         test_version_and_base_sync(tmp)
+        test_400_adapter_wiring(tmp)
+        test_agy8_review_fixes(tmp)
+        test_remerge2_web_tools(tmp)
         test_live_hygiene()
 
     status = "FAIL" if FAILURES else "PASS"

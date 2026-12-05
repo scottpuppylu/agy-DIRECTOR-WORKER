@@ -1,0 +1,116 @@
+"""When to wake after a quota limit (4.0.0 R-13): from the real reset time, never a guess presented as real.
+
+  python -I -X utf8 tools/reset_time.py [--official V] [--message TEXT] [--estimate V] [--now ISO] [--json]
+
+Sources, in this order (the first that gives a time still in the future wins):
+  --official   the reset time the platform itself reports (a field such as resets_at): Unix seconds (milliseconds are
+               recognised), or an ISO 8601 time; a time without a zone is read as this computer's local time
+  --message    the text of the quota message; the first ISO-like time in it (2026-12-04 15:00, 2026-12-04T15:00:00Z,
+               ...) or a 10-digit Unix time
+  --estimate   a value a usage tool computed (for example ccusage): used, but marked 推算 (estimate) on every line
+None of them gives a future time: RESET_AT: UNKNOWN, and the waker polls every 30 minutes instead (POLL_SECONDS).
+A reset time already in the past is never reused (it is the previous window): that source is skipped.
+
+Output, one line:
+  RESET_AT: <ISO UTC> source=official|message wake_at=<ISO UTC> (reset + 3 minutes)
+  RESET_AT: <ISO UTC> (推算) source=estimate wake_at=<ISO UTC>
+  RESET_AT: UNKNOWN poll_every=1800s
+--json prints the plan as JSON instead. Always exit 0: an unreadable value is the same as no value.
+Read the value again on every wake and set one one-shot timer; never carry the last value forward.
+
+Other tools import it: wake_plan(official=None, message=None, estimate=None, now=None, margin=WAKE_MARGIN) returns
+{"reset_at", "source", "estimated", "wake_at", "poll_seconds", "line"}. Standard library only.
+"""
+import argparse
+import datetime
+import json
+import re
+import sys
+
+POLL_SECONDS = 1800  # RESET_AT: UNKNOWN -> poll every 30 minutes (docs/06b)
+WAKE_MARGIN = 180  # seconds after the reset: the plan says 2-3 minutes
+UTC = datetime.timezone.utc
+ISO_IN_TEXT = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:\s?(?:Z|[+-]\d{2}:?\d{2}))?")
+UNIX_IN_TEXT = re.compile(r"(?<!\d)\d{10}(?:\d{3})?(?!\d)")
+
+
+def parse_reset(value):
+    """An aware UTC datetime from Unix seconds / milliseconds or an ISO 8601 string; None when it cannot be read."""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)) or (isinstance(value, str) and re.fullmatch(r"\s*\d+(\.\d+)?\s*", value)):
+        number = float(value)
+        if number > 1e12:  # milliseconds
+            number /= 1000
+        try:
+            return datetime.datetime.fromtimestamp(number, UTC)
+        except (OverflowError, OSError, ValueError):
+            return None
+    if not isinstance(value, str):
+        return None
+    text = value.strip().replace(" Z", "Z")
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    text = re.sub(r"([+-]\d{2})(\d{2})$", r"\1:\2", text)  # +0800 -> +08:00 (Python 3.9 needs the colon)
+    text = re.sub(r"\s([+-]\d{2}:\d{2})$", r"\1", text)
+    if re.match(r"\d{4}-\d{2}-\d{2} ", text):
+        text = text.replace(" ", "T", 1)
+    text = re.sub(r"T(\d):", r"T0\1:", text)
+    try:
+        moment = datetime.datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        moment = moment.astimezone()  # no zone: this computer's local time
+    return moment.astimezone(UTC)
+
+
+def from_message(text):
+    """The first readable time in a quota message, or None."""
+    for match in ISO_IN_TEXT.finditer(text or ""):
+        found = parse_reset(match.group(0))
+        if found:
+            return found
+    match = UNIX_IN_TEXT.search(text or "")
+    return parse_reset(match.group(0)) if match else None
+
+
+def iso(moment):
+    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def wake_plan(official=None, message=None, estimate=None, now=None, margin=WAKE_MARGIN):
+    """4.0.0 R-13: when to wake. The first source that gives a future reset time wins (official, then the message,
+    then an estimate marked 推算); none: RESET_AT UNKNOWN and poll every POLL_SECONDS."""
+    now = parse_reset(now) if isinstance(now, (str, int, float)) else now
+    now = (now or datetime.datetime.now(UTC)).astimezone(UTC)
+    for source, moment in (("official", parse_reset(official)), ("message", from_message(message)),
+                           ("estimate", parse_reset(estimate))):
+        if moment is None or moment <= now:
+            continue
+        estimated = source == "estimate"
+        wake = moment + datetime.timedelta(seconds=margin)
+        line = (f"RESET_AT: {iso(moment)}" + (" (推算)" if estimated else "") + f" source={source} wake_at={iso(wake)}")
+        return {"reset_at": iso(moment), "source": source, "estimated": estimated, "wake_at": iso(wake),
+                "poll_seconds": None, "line": line}
+    return {"reset_at": "UNKNOWN", "source": None, "estimated": False, "wake_at": None, "poll_seconds": POLL_SECONDS,
+            "line": f"RESET_AT: UNKNOWN poll_every={POLL_SECONDS}s"}
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--official", help="the reset time the platform reports (Unix seconds / ms or ISO 8601)")
+    ap.add_argument("--message", help="the text of the quota message")
+    ap.add_argument("--estimate", help="a computed value (e.g. from a usage tool); marked 推算")
+    ap.add_argument("--now", help="the time to compare with (ISO 8601; default: now)")
+    ap.add_argument("--margin", type=int, default=WAKE_MARGIN, help="seconds after the reset to wake (default 180)")
+    ap.add_argument("--json", action="store_true", help="print the plan as JSON")
+    sys.stdout.reconfigure(encoding="utf-8")  # before parse_args: --help has non-ASCII text
+    a = ap.parse_args(argv)
+    plan = wake_plan(a.official, a.message, a.estimate, a.now, a.margin)
+    print(json.dumps(plan, ensure_ascii=False) if a.json else plan["line"])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

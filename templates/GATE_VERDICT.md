@@ -5,6 +5,8 @@ CANDIDATE_HEAD: <審查的 commit，40 位，git rev-parse worker 分支>
 ORDER_SHA256: <選用：gate_check.py --hash 工單>
 REPORT_SHA256: <選用：gate_check.py --hash 報告；寫了之後報告再被改，--match 會印 ~ VERDICT_RECORD>
 SESSION_ID: <寫這份裁決的 session id；要和 TASK REPORT 的不同，相同 gate_check.py --sequence 判 FAIL（2.2.5）>
+REVIEWER: <審查這份工作的人；沒寫就看第二行的署名。審的是總監自己的工作時，不能是總監（4.0.0 L-400-04）>
+MANAGED_BY: <審查人聽誰指揮；審總監自己的工作時要寫，而且不能是總監；PO 本人審查可不寫（4.0.0 L-400-04）>
 
 ## A. 判定
 <PASS | PASS_WITH_WARNINGS | CONDITIONAL_PASS | PARTIAL | HOLD | BLOCKED | FAIL | NOT_RUN>

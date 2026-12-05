@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "director_work.schema.json",
+  "title": "director_work.json, minimal format (DIRECTOR-WORK 4.0.0 N5)",
+  "description": "The keys the tools read and their types. setup_check.py checks the values in more detail; this file only says what a valid file looks like, for format_check.py (standard library) or check-jsonschema.",
+  "type": "object",
+  "properties": {
+    "schema_version": {"const": 1},
+    "mode": {"enum": ["general", "beginner"]},
+    "window": {"type": "integer", "minimum": 100000, "maximum": 1000000},
+    "language": {
+      "type": "object",
+      "properties": {
+        "user": {"type": "string", "minLength": 2},
+        "label": {"type": "string"},
+        "check": {"enum": ["po_error", "warn", "off"]},
+        "min_ratio": {"type": "number", "minimum": 0, "maximum": 1},
+        "min_units": {"type": "integer", "minimum": 1},
+        "plain": {"type": "object"}
+      }
+    },
+    "plugins_off": {"type": "array", "items": {"type": "string", "pattern": "^[^@\\s]+@[^@\\s]+$"}},
+    "backup_dir": {"type": ["string", "null"]},
+    "skip_worktrees": {"type": "array", "items": {"type": "string"}},
+    "hooks": {"type": "boolean"},
+    "protect_director": {"type": ["string", "null"]},
+    "director_worktree": {"type": ["string", "null"]},
+    "trunk": {"type": ["string", "null"]},
+    "trace_id_pattern": {"type": "string"},
+    "po_pending_files": {"type": "array", "items": {"type": "string"}},
+    "po_item_pattern": {"type": "string"},
+    "po_open_pattern": {"type": "string"},
+    "resume": {
+      "type": "object",
+      "properties": {
+        "max_bytes": {"type": "integer", "minimum": 1},
+        "max_line_bytes": {"type": "integer", "minimum": 1},
+        "keep_recent": {"type": "integer", "minimum": 1},
+        "protect_headings": {"type": "array", "items": {"type": "string", "minLength": 1}}
+      }
+    },
+    "verdict_self_check": {"enum": ["warn", "fail"]},
+    "strength": {"enum": ["light", "standard", "strict"]},
+    "safety": {"type": "object"},
+    "base_ref": {
+      "type": "object",
+      "properties": {"check": {"type": "boolean"}, "fetch": {"type": "boolean"}, "strict": {"type": "boolean"}}
+    },
+    "release": {"type": "object"},
+    "release_cadence": {"type": "object"},
+    "version_lag": {"type": "object"},
+    "delivery": {"type": "object", "properties": {"ci_receipt": {"type": "boolean"}}},
+    "runtime": {
+      "type": "object",
+      "properties": {
+        "usage": {
+          "type": "object",
+          "properties": {
+            "file": {"type": "string"},
+            "warn_pct": {"type": "number", "minimum": 0, "maximum": 100},
+            "stop_pct": {"type": "number", "minimum": 0, "maximum": 100},
+            "heavy_patterns": {"type": "array", "items": {"type": "string"}}
+          }
+        },
+        "locks": {"type": "object"},
+        "stop_gate": {
+          "type": "object",
+          "properties": {
+            "todo_file": {"type": "string"},
+            "todo_heading": {"type": "string"},
+            "todo_json": {"type": ["string", "null"]},
+            "wake_file": {"type": "string"},
+            "wake_windows": {"type": "array", "items": {"type": "string"}},
+            "max_blocks": {"type": "integer", "minimum": 1},
+            "legal_marker": {"type": "string", "minLength": 1},
+            "dispatch_log": {"type": ["string", "null"]},
+            "done_needs_output": {"type": "boolean"},
+            "done_claim": {"type": ["string", "null"]}
+          }
+        },
+        "stop_tree": {"type": "object"},
+        "restart": {"type": "object"},
+        "loop_guard": {
+          "type": "object",
+          "properties": {
+            "keep": {"type": "integer", "minimum": 1},
+            "warn": {"type": "integer", "minimum": 1},
+            "block": {"type": "integer", "minimum": 1},
+            "poll_window_s": {"type": "integer", "minimum": 0}
+          }
+        },
+        "leftovers": {"type": "object"},
+        "danger": {
+          "type": "object",
+          "properties": {
+            "extra_rules": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["id", "match"],
+                "properties": {
+                  "id": {"type": "string", "minLength": 1},
+                  "what": {"type": "string"},
+                  "match": {"type": "string", "minLength": 1},
+                  "unless": {"type": "string"},
+                  "paths": {"type": "array", "items": {"type": "string"}},
+                  "reason": {"type": "string"}
+                }
+              }
+            },
+            "off": {"type": "array", "items": {"type": "string"}}
+          }
+        },
+        "roles": {
+          "type": "object",
+          "properties": {
+            "director_sessions": {"type": "array", "items": {"type": "string"}},
+            "director_names": {"type": "array", "items": {"type": "string"}},
+            "identity_env": {"type": "string", "minLength": 1},
+            "director_value": {"type": "string", "minLength": 1},
+            "write_tools": {"type": "array", "items": {"type": "string"}},
+            "director_may_write": {"type": "array", "items": {"type": "string"}}
+          }
+        },
+        "rules_load": {"type": "object"}
+      }
+    }
+  }
+}

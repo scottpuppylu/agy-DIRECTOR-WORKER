@@ -53,6 +53,16 @@ import re
 import struct
 import sys
 
+
+def dw_common():
+    """tools/_common.py loaded by path (the tools run under python -I): atomic writes (4.0.0 N6)."""
+    import importlib.util  # noqa: PLC0415
+    import pathlib as _pathlib  # noqa: PLC0415
+    spec = importlib.util.spec_from_file_location("dw_common", _pathlib.Path(__file__).with_name("_common.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
 SCHEMA = "review-pack-v1"
 LEAK = (r"(?i)(?:^|[_\-. ])(v\d+|r\d+[a-z]?|rev\d+|round\d+|set\d+|cand(?:idate)?|before|after|fix(?:ed)?|final|pass|"
         r"fail|old|new|best|baseline)(?=$|[_\-. ])")
@@ -225,7 +235,7 @@ def main(argv=None):
         return 2
     if a.action == "readme":
         target = pathlib.Path(a.out) if a.out else pack / "README.md"
-        target.write_text(readme_text(pack, data), encoding="utf-8")
+        dw_common().write_text_atomic(target, readme_text(pack, data), newline=None)
         print(f"README written: {target.as_posix()} ({len(pack_files(pack))} file(s) in the pack)")
         return 0
     findings = sampling(data) + image_findings(pack, data, a.margin, a.min_part_fraction) + render_findings(data)

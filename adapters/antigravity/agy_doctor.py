@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Environment, hooks, plugin & .agent/rules/ diagnostics for agy-DIRECTOR-WORKER (3.0.0-agy.7)."""
+"""Environment, hooks, plugin & .agent/rules/ diagnostics for agy-DIRECTOR-WORKER (4.0.0+agy.8)."""
 import argparse
 import datetime
 import hashlib
@@ -27,16 +27,18 @@ def _load_common():
 _COMMON = _load_common()
 
 REQUIRED_BASE_TOOLS = (
-    "_common.py", "spec_gate.py", "safety_gate.py", "gate_check.py", "scope_check.py",
+    "_common.py", "_runtime.py", "spec_gate.py", "safety_gate.py", "gate_check.py", "scope_check.py",
     "evidence_record.py", "audit_log.py", "loop_guard.py", "inject_scan.py",
     "resume_inject.py", "report_vs_audit.py", "memory_size_check.py", "install.py",
-    "bootstrap_repo.py", "handoff.py", "privacy_scan.py", "guard_rules.json", "vocabulary.json",
+    "bootstrap_repo.py", "handoff.py", "privacy_scan.py", "lang_check.py", "stop_gate.py",
+    "round_check.py", "usage_line.py", "reset_time.py", "pause_ctl.py", "dwlock.py",
+    "guard_rules.json", "vocabulary.json",
 )
 REQUIRED_ADAPTER_FILES = (
     "agy_common.py", "spec_gate_hook.py", "GATE_RULES.json", "agy_guard.py",
-    "agy_audit.py", "agy_hook_bridge.py", "agy_usage.py", "agy_doctor.py",
-    "agy_setup.py", "agy_setup_check.py", "agy_version.py", "base_sync_check.py",
-    "VARIANT.json", "BASE_SYNC.json",
+    "agy_audit.py", "agy_hook_bridge.py", "agy_usage.py", "agy_rules_sync.py",
+    "agy_doctor.py", "agy_setup.py", "agy_setup_check.py", "agy_version.py",
+    "base_sync_check.py", "VARIANT.json", "BASE_SYNC.json",
 )
 KNOWN_GOOD_AGENT_TOOLS = {
     "read_file", "edit_file", "write_file", "run_command", "manage_task", "search_web",
@@ -94,24 +96,28 @@ def _sanitize_probe_cmd(cmd_line, probe_dir):
         "--audit": _quote_probe_path(probe_dir / "probe_audit.jsonl"),
         "--bridge-state": _quote_probe_path(probe_dir / "probe_bridge"),
         "--pause-flag": _quote_probe_path(probe_dir / "probe_pause.flag"),
+        "--pause-hook": _quote_probe_path(probe_dir / "probe_pause"),
     }
     return re.sub(
-        r'(--(?:audit|bridge-state|pause-flag))(=|\s+)(?:"[^"]*"|\'[^\']*\'|\S+)',
+        r'(--(?:audit|bridge-state|pause-flag|pause-hook))(=|\s+)(?:"[^"]*"|\'[^\']*\'|\S+)',
         lambda m: f"{m.group(1)}{m.group(2)}{repl[m.group(1).lower()]}",
         cmd_line,
         flags=re.I,
     )
 
 
-def _probe_pretool_command(check_name, cmd_line, cwd_dir, mode="remind", hard_only=False):
+def _probe_pretool_command(check_name, cmd_line, cwd_dir, mode="remind", hard_only=False, b7_pre_tool=False):
     cases = [
         ("deny_env_read", {"toolCall": {"name": "read_file", "args": {"Path": ".env"}}, "hookEventName": "PreToolUse"}, "deny", None, None),
         ("deny_shell_oauth", {"toolCall": {"name": "run_command", "args": {"CommandLine": "cat ~/.gemini/oauth_creds.json"}}, "hookEventName": "PreToolUse"}, "deny", None, None),
         ("allow_status", {"toolCall": {"name": "run_command", "args": {"CommandLine": "git status"}}, "hookEventName": "PreToolUse"}, "allow", None, None),
     ]
     if hard_only:
-        g01_expected = "allow"
-        cases.append(("g01_force_push_hard_only", {"toolCall": {"name": "run_command", "args": {"CommandLine": "git push --force origin main"}}, "hookEventName": "PreToolUse"}, "allow", None, "[G01]"))
+        g01_expected = "deny"  # agy.8 P2-7: beginner --hard-only still blocks force push
+        cases.append(("g01_force_push_hard_only", {"toolCall": {"name": "run_command", "args": {"CommandLine": "git push --force origin main"}}, "hookEventName": "PreToolUse"}, "deny", "[G01]", None))
+    elif b7_pre_tool:
+        g01_expected = "deny"
+        cases.append(("d01_force_push_b7", {"toolCall": {"name": "run_command", "args": {"CommandLine": "git push --force origin main"}}, "hookEventName": "PreToolUse"}, "deny", "[D01]", None))
     else:
         g01_expected = "deny" if mode == "block" else ("force_ask" if mode == "ask" else "allow")
         g01_substr = "[G01]" if mode != "block" else None
@@ -280,7 +286,8 @@ def check_hooks_and_probe(repo, probe_hooks, beginner=False):
                     if pre_cmd:
                         m_mode = re.search(r"--mode\s+(remind|ask|block)\b", pre_cmd)
                         hard_only = bool(re.search(r"(?:^|\s)--hard-only(?:\s|$)", pre_cmd))
-                        items.append(_probe_pretool_command("workspace_hook_exec", pre_cmd, hooks_path.parent, mode=(m_mode.group(1) if m_mode else "remind"), hard_only=hard_only))
+                        b7_pre_tool = bool(re.search(r"(?:^|\s)--b7-pre-tool(?:\s|$)", pre_cmd))
+                        items.append(_probe_pretool_command("workspace_hook_exec", pre_cmd, hooks_path.parent, mode=(m_mode.group(1) if m_mode else "remind"), hard_only=hard_only, b7_pre_tool=b7_pre_tool))
                     items.append(check_item("live_host_hook_dispatch", "CONFIGURED_NOT_VERIFIED", "command probes succeeded locally; host UI event firing requires runtime audit verification"))
                     ran_workspace_exec = True
             except (OSError, ValueError) as exc:
@@ -410,10 +417,18 @@ def main(argv=None):
 
     if a.repo:
         rpath = pathlib.Path(a.repo)
+        rules_sync = _COMMON.load_sibling(HERE, "agy_rules_sync", prefix="_agy_doc_")
         for rp_file in (rpath / "AGENTS.md", rpath / "GEMINI.md", rpath / ".agent" / "rules" / "director-work.md"):
             if rp_file.is_file():
                 sz = rp_file.stat().st_size
-                items.append(check_item("project_rules", "OK" if sz <= 24000 else "FAIL", f"{rp_file.relative_to(rpath).as_posix()}: {sz} bytes"))
+                ok_sz = sz <= 24000
+                extra = ""
+                if rp_file.name == "director-work.md" and rp_file.parent.name == "rules":
+                    fm_ok = rules_sync.has_always_on_frontmatter(rp_file.read_text(encoding="utf-8-sig", errors="replace"))
+                    if not fm_ok:
+                        ok_sz = False
+                        extra = " (missing closed trigger: always_on frontmatter)"
+                items.append(check_item("project_rules", "OK" if ok_sz else "FAIL", f"{rp_file.relative_to(rpath).as_posix()}: {sz} bytes{extra}"))
 
     if a.config:
         cpath = pathlib.Path(a.config)

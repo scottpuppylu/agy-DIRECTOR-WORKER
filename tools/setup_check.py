@@ -60,14 +60,17 @@ HEADING = re.compile(r"^[ \t]*#{1,6}[ \t]+(.*)$")
 CONFIG_MODES = ("general", "beginner")
 CONFIG_STRINGS = ("backup_dir", "protect_director", "director_worktree", "session_map", "pause_flag", "audit_log")
 CONFIG_LISTS = ("skip_worktrees", "po_pending_files")
-CONFIG_BOOLS = ("hooks", "runtime_guard", "guard_review")
+CONFIG_BOOLS = ("hooks", "runtime_guard", "guard_review", "lang_hook")  # 4.0.0: lang_hook (setup_project_settings)
 CONFIG_PATTERNS = ("trace_id_pattern", "po_item_pattern", "po_open_pattern")
 CONFIG_KEYS = (("schema_version", "mode", "window", "plugins_off", "guard_profile", "guard_mode", "resume", "base_ref",
-                "release", "verdict_self_check", "strength", "safety") + CONFIG_STRINGS
+                "release", "verdict_self_check", "strength", "safety", "language") + CONFIG_STRINGS
                + CONFIG_LISTS + CONFIG_BOOLS + CONFIG_PATTERNS)
+CONFIG_KEYS = CONFIG_KEYS + ("runtime",)  # 4.0.0 B6: runtime guards (tools/_runtime.py reads the block)
 RESUME_KEYS = ("max_bytes", "max_line_bytes", "keep_recent", "protect_headings")
 BASE_REF_KEYS = ("check", "fetch", "strict")  # 2.2.2: gate_check --order BASE_REF freshness
 RELEASE_KEYS = ("remote", "branch", "title", "tag_message", "selftest", "gh_repo")  # 2.2.2: release.py
+CONFIG_KEYS = CONFIG_KEYS + ("release_cadence", "version_lag")  # 4.0.0 R-07 release.py cadence, R-09 doctor --version-lag
+CONFIG_KEYS = CONFIG_KEYS + ("delivery",)  # 4.0.0 B8b (C5): delivery.ci_receipt, read by delivery.py / gate_check --final
 
 
 def filled(name, value, problems):
@@ -294,6 +297,9 @@ def check_config(text, notes):
                     say(f"release.{key}: a non-empty string, got {value!r}")
     if "strength" in data or "safety" in data:  # 3.0.0 (D1): the check gate_check --order / --match runs
         for message in neighbour("safety_gate").from_data(data)[1]:
+            say(message)
+    if "language" in data:  # 4.0.0 (P-LANG): lang_check.py holds the rule
+        for message in neighbour("lang_check").settings_from(data)[1]:
             say(message)
     unknown = sorted(k for k in data if k not in CONFIG_KEYS and not k.startswith("_"))
     if unknown:

@@ -49,9 +49,9 @@ SKIP_SUFFIXES = (".pyc", ".pyo")
 # (byte for byte where a variant carries them); a variant that does not use them may leave them out: install
 # --skip-optional, base_sync_check prints OPTIONAL instead of MISSING, selftest skips the groups that need them.
 # Not here on purpose: setup_project_settings.py (setup_check.py reads its CONFIG_VERSION / MODES / PROFILES for every
-# platform) and guard_rules.json (setup_project_settings.py reads it).
+# platform) and guard_rules.json (setup_project_settings.py reads it). 4.0.0 B8g: hook_guard.py is no longer optional:
+# since 4.0.0 B7 it is the danger checker every platform shares (pause_ctl hook, the platform-neutral rules).
 OPTIONAL = {
-    "hook_guard.py": "claude: the Claude Code PreToolUse hook",
     "transcript_audit.py": "claude: rebuilds an action log from Claude Code transcripts (loop_guard --transcript)",
     "context_probe.py": "claude: probes a Claude Code session's fixed context cost",
     "browser_check.py": "claude: headless Chrome checks of templates/choice_page.html (the Claude choice page)",

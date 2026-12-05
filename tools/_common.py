@@ -13,6 +13,18 @@ Python 3.9 or later; nothing here starts a process.
                  finite number; a bool, text, a negative or not-finite number counts as 0 and marks the total
                  `partial`. Which file and which fields hold the counts is each platform's own (its adapter reads
                  them); the rule for a value that is not a count is this one.
+  4.0.0 B7 (N6, N7, N5):
+  exclusive      write_bytes_atomic(..., exclusive=True): refuses (FileExistsError) when the target exists (L-400-17).
+  time           now_local / now_line: the time a tool prints for the agent to copy (`NOW: <ISO with offset>`);
+                 the agent never writes a time itself (L-400-15: one fixed format).
+  trash          trash / restore / trash_entries: a file or folder a DW tool removes is moved, never deleted:
+                 send2trash when it is installed, else <root>/.dw_trash/<stamp>/<name> with a line in
+                 <root>/.dw_trash/INDEX.jsonl (time, original path, where it went); restore puts it back.
+  formats        schema_problems: a minimal JSON Schema subset (type, required, properties, additionalProperties,
+                 items, enum, pattern, minimum, maximum, minItems, minLength) checked with the standard library;
+                 tools/format_check.py uses check-jsonschema instead when it is on PATH.
+  versions       parse_version / version_key / format_version (4.0.0 B8a): X.Y.Z, X.Y.Z+<label>.N (new variant
+                 mark, PEP 440) and X.Y.Z-<label>.N (old mark, still read); anything else is None.
 
 The tools run under `python -I`, which leaves the tools folder off sys.path, so a tool loads this file by path:
 
@@ -32,6 +44,7 @@ Where each part comes from (the best of the four versions, merged):
 """
 import collections
 import contextlib
+import datetime
 import json
 import math
 import os
@@ -57,12 +70,16 @@ def _mode_for(target):
         os.umask(mask)
         return 0o666 & ~mask
 
-def write_bytes_atomic(path, data):
+def write_bytes_atomic(path, data, exclusive=False):
     """Write data to path through a temp file in the same folder (flush, fsync, os.replace), so a crash or a full disk
     leaves the old file or the new one, never a cut one. Makes the folder if needed; removes the temp file on any
     failure and raises. The temp name is short (.dw-XXXXXXXX.tmp) so a path near the Windows limit still fits.
+    exclusive=True (4.0.0 B7, L-400-17): raise FileExistsError when the target exists, before and at the final step
+    (a hard link, which fails on an existing name; where links are not supported, a check just before os.replace).
     Returns the target path."""
     target = pathlib.Path(path)
+    if exclusive and target.exists():
+        raise FileExistsError(f"{target} exists (exclusive write)")
     target.parent.mkdir(parents=True, exist_ok=True)
     fd, temp = tempfile.mkstemp(prefix=".dw-", suffix=".tmp", dir=str(target.parent))
     try:
@@ -79,7 +96,10 @@ def write_bytes_atomic(path, data):
             os.fsync(fh.fileno())
         if os.name != "nt":  # mkstemp makes 0600; keep the old file's mode, or what open() would give a new one
             os.chmod(temp, _mode_for(target))
-        os.replace(temp, str(target))
+        if exclusive:
+            _link_exclusive(temp, target)
+        else:
+            os.replace(temp, str(target))
     except BaseException:
         with contextlib.suppress(OSError):
             os.unlink(temp)
@@ -87,19 +107,194 @@ def write_bytes_atomic(path, data):
     return target
 
 
-def write_text_atomic(path, text, encoding="utf-8", newline="\n"):
+def _link_exclusive(temp, target):
+    """Give the finished temp file the target name only when that name is free; the temp file is removed after."""
+    try:
+        os.link(temp, str(target))
+    except FileExistsError:
+        raise
+    except (OSError, NotImplementedError, AttributeError):
+        if target.exists():
+            raise FileExistsError(f"{target} exists (exclusive write)") from None
+        os.replace(temp, str(target))
+        return
+    with contextlib.suppress(OSError):
+        os.unlink(temp)
+
+
+def write_text_atomic(path, text, encoding="utf-8", newline="\n", exclusive=False):
     """write_bytes_atomic for text. newline="\\n" (default) writes LF on every system; newline=None writes the
     system's line ending as open(path, "w") does; any other string replaces each "\\n"."""
     if newline is None:
         newline = os.linesep
     if newline != "\n":
         text = text.replace("\n", newline)
-    return write_bytes_atomic(path, text.encode(encoding))
+    return write_bytes_atomic(path, text.encode(encoding), exclusive=exclusive)
 
 
-def write_json_atomic(path, value, indent=2, newline="\n"):
+def write_json_atomic(path, value, indent=2, newline="\n", exclusive=False):
     """value as UTF-8 JSON (non-ASCII kept as is) and a closing newline, written atomically."""
-    return write_text_atomic(path, json.dumps(value, ensure_ascii=False, indent=indent) + "\n", newline=newline)
+    return write_text_atomic(path, json.dumps(value, ensure_ascii=False, indent=indent) + "\n", newline=newline,
+                             exclusive=exclusive)
+
+
+# ------------------------------------------------------------------ time from the tool (4.0.0 N6) --------------------
+
+def now_local(override=None):
+    """Now as ISO 8601 with this computer's offset, to the second (2026-12-04T15:03:00+08:00). override: an aware
+    datetime (tests)."""
+    stamp = override or datetime.datetime.now(datetime.timezone.utc)
+    return stamp.astimezone().isoformat(timespec="seconds")
+
+
+def now_line(override=None):
+    """The one line a tool or hook prints so the agent copies the time instead of writing one (L-400-15)."""
+    return f"NOW: {now_local(override)} (clock)"
+
+
+# ------------------------------------------------------------------ trash instead of delete (4.0.0 N7) ---------------
+
+TRASH_DIR = ".dw_trash"
+TRASH_INDEX = "INDEX.jsonl"
+
+
+def _send2trash():
+    try:
+        from send2trash import send2trash  # noqa: PLC0415 - optional, used only when installed
+        return send2trash
+    except ImportError:
+        return None
+
+
+def trash(path, root, use_system=None, now=None):
+    """Move a file or folder out of the way instead of deleting it. use_system None: the system recycle bin through
+    send2trash when it is installed, else the project trash; False: always the project trash
+    (<root>/.dw_trash/<UTC stamp>-<n>/<name>, with a line in INDEX.jsonl). Returns {"how", "original", "stored"};
+    raises FileNotFoundError when the path is not there. Never deletes."""
+    source = pathlib.Path(path).resolve()
+    if not source.exists() and not source.is_symlink():
+        raise FileNotFoundError(str(source))
+    send = _send2trash() if use_system is not False else None
+    stamp = (now or datetime.datetime.now(datetime.timezone.utc)).astimezone(datetime.timezone.utc)
+    if send is not None:
+        send(str(source))
+        entry = {"at": stamp.isoformat(timespec="seconds"), "how": "send2trash", "original": str(source), "stored": None}
+    else:
+        base = pathlib.Path(root).resolve() / TRASH_DIR
+        if base == source or base in source.parents:
+            raise ValueError(f"{source} is inside the trash; it is not moved again")
+        n = 1
+        while (base / f"{stamp:%Y%m%dT%H%M%SZ}-{n}").exists():
+            n += 1
+        folder = base / f"{stamp:%Y%m%dT%H%M%SZ}-{n}"
+        folder.mkdir(parents=True)
+        stored = folder / source.name
+        os.replace(str(source), str(stored)) if _same_drive(source, folder) else _move(source, stored)
+        entry = {"at": stamp.isoformat(timespec="seconds"), "how": "dw_trash", "original": str(source),
+                 "stored": str(stored)}
+        with open(base / TRASH_INDEX, "a", encoding="utf-8", newline="\n") as log:
+            log.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    return entry
+
+
+def _same_drive(a, b):
+    return os.path.splitdrive(str(a))[0].lower() == os.path.splitdrive(str(b))[0].lower()
+
+
+def _move(source, stored):
+    import shutil  # noqa: PLC0415
+    shutil.move(str(source), str(stored))
+
+
+def trash_entries(root):
+    """The project trash index of root, oldest first: a list of {"at", "how", "original", "stored"}."""
+    index = pathlib.Path(root).resolve() / TRASH_DIR / TRASH_INDEX
+    out = []
+    try:
+        lines = index.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        with contextlib.suppress(ValueError):
+            item = json.loads(line)
+            if isinstance(item, dict) and item.get("stored"):
+                out.append(item)
+    return out
+
+
+def restore(root, original=None, stored=None):
+    """Put the newest trashed copy of `original` (or the entry whose stored path is `stored`) back where it was.
+    Refuses (FileExistsError) when something is at the original path now; FileNotFoundError when there is no such
+    entry or its stored copy is gone. Returns the entry."""
+    want_o = str(pathlib.Path(original).resolve()) if original else None
+    want_s = str(pathlib.Path(stored).resolve()) if stored else None
+    found = [e for e in trash_entries(root) if (want_o and e["original"] == want_o) or (want_s and e["stored"] == want_s)]
+    found = [e for e in found if pathlib.Path(e["stored"]).exists()]
+    if not found:
+        raise FileNotFoundError(f"no trashed copy of {original or stored} in {pathlib.Path(root) / TRASH_DIR}")
+    entry = found[-1]
+    target = pathlib.Path(entry["original"])
+    if target.exists():
+        raise FileExistsError(f"{target} exists; move it away first (restore never overwrites)")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    os.replace(entry["stored"], str(target)) if _same_drive(entry["stored"], target) else _move(entry["stored"], target)
+    return entry
+
+
+# ------------------------------------------------------------------ format definitions (4.0.0 N5) -------------------
+
+SCHEMA_TYPES = {"object": dict, "array": list, "string": str, "boolean": bool, "null": type(None)}
+
+
+def _is_type(value, kind):
+    if kind == "integer":
+        return isinstance(value, int) and not isinstance(value, bool)
+    if kind == "number":
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    return isinstance(value, SCHEMA_TYPES.get(kind, ()))
+
+
+def schema_problems(value, schema, where="$"):
+    """Problems of value against a JSON Schema subset (type, enum, required, properties, additionalProperties,
+    items, pattern, minLength, minItems, minimum, maximum); [] when it fits. Keys outside the subset are ignored."""
+    out = []
+    kinds = schema.get("type")
+    if kinds is not None:
+        kinds = kinds if isinstance(kinds, list) else [kinds]
+        if not any(_is_type(value, k) for k in kinds):
+            return [f"{where}: want {' or '.join(kinds)}, got {type(value).__name__}"]
+    if "enum" in schema and value not in schema["enum"]:
+        out.append(f"{where}: {value!r} is not one of {schema['enum']}")
+    if isinstance(value, str):
+        if len(value) < schema.get("minLength", 0):
+            out.append(f"{where}: shorter than {schema['minLength']}")
+        if "pattern" in schema and not re.search(schema["pattern"], value):
+            out.append(f"{where}: does not match {schema['pattern']}")
+    if _is_type(value, "number"):
+        if "minimum" in schema and value < schema["minimum"]:
+            out.append(f"{where}: below {schema['minimum']}")
+        if "maximum" in schema and value > schema["maximum"]:
+            out.append(f"{where}: above {schema['maximum']}")
+    if isinstance(value, list):
+        if len(value) < schema.get("minItems", 0):
+            out.append(f"{where}: fewer than {schema['minItems']} items")
+        if isinstance(schema.get("items"), dict):
+            for i, item in enumerate(value):
+                out += schema_problems(item, schema["items"], f"{where}[{i}]")
+    if isinstance(value, dict):
+        props = schema.get("properties", {})
+        for key in schema.get("required", []):
+            if key not in value:
+                out.append(f"{where}: missing {key}")
+        extra = schema.get("additionalProperties", True)
+        for key, item in value.items():
+            if key in props:
+                out += schema_problems(item, props[key], f"{where}.{key}")
+            elif extra is False and not str(key).startswith("_"):
+                out.append(f"{where}: unknown key {key}")
+            elif isinstance(extra, dict):
+                out += schema_problems(item, extra, f"{where}.{key}")
+    return out
 
 
 # ------------------------------------------------------------------ git folders (files only) -------------------------
@@ -246,6 +441,41 @@ def gate_status(code):
     return "PASS" if code == 0 else "FAIL"
 
 
+# ------------------------------------------------------------------ rules-pack versions (4.0.0 B8a) ------------------
+# A rules-pack version: <major>.<minor>.<patch>, a leading v allowed, plus an optional variant mark. Since 4.0.0 the
+# mark is PEP 440's local version, +<label>.<n> (4.0.0+cld.2); the old -<label>.<n> (3.0.0-cld.1, not PEP 440) is
+# still read, so a project written before 4.0.0 keeps working. The label is letters only (cld, cdx, agy, ds, ...).
+VERSION_SHAPE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:([+-])([A-Za-z]+)\.(\d+))?$")
+# Order of one base version: x.y.z-<label>.n (the old mark, ordered as a pre-release, as release.py always did) <
+# x.y.z < x.y.z+<label>.n (PEP 440: a local version sorts after its public version).
+_MARK_RANK = {"-": 0, "": 1, "+": 2}
+
+
+def parse_version(text):
+    """(major, minor, patch, sep, label, n) of a rules-pack version, sep "+" (new), "-" (old) or "" (no mark; label ""
+    and n 0), or None when the text is not of that shape (a caller prints INVALID, never guesses)."""
+    m = VERSION_SHAPE.match(text.strip()) if isinstance(text, str) else None
+    if not m:
+        return None
+    major, minor, patch, sep, label, n = m.groups()
+    return int(major), int(minor), int(patch), sep or "", label or "", int(n or 0)
+
+
+def version_key(text):
+    """A sort key (major, minor, patch, rank, label, n), or None for a text that is not a version: the base version
+    first, then -<label>.n < plain < +<label>.n, then the label, then n."""
+    parsed = parse_version(text)
+    if parsed is None:
+        return None
+    major, minor, patch, sep, label, n = parsed
+    return major, minor, patch, _MARK_RANK[sep], label, n
+
+
+def format_version(major, minor, patch, label="", n=0, sep="+"):
+    """The text of a version; with a label the mark is +<label>.<n> unless sep says otherwise."""
+    return f"{major}.{minor}.{patch}" + (f"{sep}{label}.{n}" if label else "")
+
+
 # ------------------------------------------------------------------ usage numbers (D7) -------------------------------
 def usage_number(value, field="value", invalid=None):
     """A token count from a platform's usage record: a non-negative finite int or float is itself. None (the record
@@ -294,7 +524,12 @@ def partial_line(invalid, shown=5):
 
 def main(argv=None):
     import argparse
-    argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args(argv)
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--now", action="store_true", help="4.0.0 B7: print the NOW line (the time to copy, L-400-15)")
+    a = ap.parse_args(argv)
+    if a.now:
+        print(now_line())
+        return 0
     print("_common: shared helpers for the tools in this folder; nothing to run (see --help)")
     return 0
 

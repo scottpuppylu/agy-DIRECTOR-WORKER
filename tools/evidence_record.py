@@ -149,13 +149,20 @@ def decode(raw):
         return raw.decode(locale.getpreferredencoding(False), "replace")
 
 
+def python_fallback(name):
+    """4.0.0 B8g: a check written `python ...` on a system that has only `python3` (Ubuntu, Debian) runs with the
+    Python running this tool, as the trusted rerun already does (program_in); any other missing program stays as
+    written and fails to start (exit 127)."""
+    return sys.executable if name.lower() in PYTHON_NAMES and sys.executable else name
+
+
 def execute(command, cwd, tail_lines, timeout, log_path, program=None, log_errors=None, env=None):
     """Run a command; returns (exit code, timed out, total lines, last lines). Keeps only the tail in memory.
     program: the file to start instead of looking command[0] up in PATH. log_path: an already opened binary file
     (2.2: cmd_run opens it before the command starts) or a path. log_errors: a list that gets the first write error;
     the output is still read to the end so the command's own exit code is kept. env: the environment (default: this one)."""
     tail, count = collections.deque(maxlen=tail_lines), [0]
-    program = program or shutil.which(command[0], path=None) or command[0]
+    program = program or shutil.which(command[0], path=None) or python_fallback(command[0])
     log = open(log_path, "wb") if isinstance(log_path, (str, os.PathLike)) else log_path
     try:
         proc = subprocess.Popen([program, *command[1:]], cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,

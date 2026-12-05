@@ -577,6 +577,18 @@ worker 的分支、交件檢查都靠它；改壞了也能回到之前的存檔�
 **可以換模型或調思考程度嗎？**
 可以。開新工作線時，總監會照 `docs/05` 建議用哪個模型、思考程度（effort）多高，由你決定或照預設。
 
+## 跨變體借用（從 README 移來）
+
+（4.0.0 B8d 從 README〈跨變體借用〉移來，原文照搬；README 留一句。）
+
+下面的做法已併進基板，變體改用基板版。
+
+| 做法 | 原本出自哪版 | 現在用哪版 | 怎麼處理 |
+|---|---|---|---|
+| 測試鎖、E2E 失敗字樣、SIZE／PROTECTED、describe、報告骨架、LOOPS 段 | ds.3–ds.7 | 基板 3.0.0 | 併進基板 |
+| 候選差異、`RESULT: FAIL`、路徑含空白 | agy.3–agy.6 | 基板 3.0.0 | 併進基板 |
+| 交付綁 SHA、發版只推驗過的 SHA | cdx.8–cdx.10 | 基板 3.0.0 | 併進基板 |
+
 ## 名詞小抄
 
 讀完這節，你會有一張可以隨時回來查的詞彙表。
@@ -622,8 +634,12 @@ worker 的分支、交件檢查都靠它；改壞了也能回到之前的存檔�
 
 | 檔案 | 內容 | 何時讀 |
 |---|---|---|
-| `templates/` | CLAUDE.md 段落、工單、報告、RESUME_STATE、測試申請、決策登記、裁決、待決頁（本機帳和網頁 `choice_page.html`）、專案初衷卡、規格審查提示、DIRECTOR/ 其他檔案骨架；2.3.0 加 CPU 重現步驟（`CPU_REPRO.md`）、送 TR 前的缺陷類別檢查設定（`pre_tr.json`）、執行腳本收尾範本（`run_closing.py`）；2.4.0 加 commit 前掃秘密的範例（`.pre-commit-config.yaml`、`.gitleaks.toml`）；2.5.0 加閘門可行性（`GATE_FEASIBILITY.md`）、證據設定清單（`SETTINGS_MANIFEST.md`）、commit 前查衝突標記（`.pre-commit-config.yaml` 的 `dw-conflict-markers`） | 建置與派工時 |
-| `tools/` | 設定寫入、免費探測、用量統計和用量結構、記憶大小檢查；建置檢查（`setup_check`：待決頁網址和置頂）、交件檢查（格式、驗收對照、範圍、證據紀錄、報告對動作紀錄）、追溯表、修正輪數、每線狀態腳本；2.4.0 加打轉提醒（`loop_guard`）、中斷後自動接回（`resume_inject`）、提示注入警告（`inject_scan`）、完成度表的 `depends_on`；2.5.0 加派工檢查（`dispatch_check`）、刪除前引用檢查（`delete_guard`）、最常重讀的檔案（`usage_mix --reads`） | 見 `tools/README.md` |
+| `templates/` | CLAUDE.md 段落、工單、報告、RESUME_STATE、測試申請、決策登記、裁決、待決頁（本機帳和網頁 `choice_page.html`）、專案初衷卡、規格審查提示、DIRECTOR/ 其他檔案骨架；2.3.0 加 CPU 重現步驟（`CPU_REPRO.md`）、送 TR 前的缺陷類別檢查設定（`pre_tr.json`）、執行腳本收尾範本（`run_closing.py`）；2.4.0 加 commit 前掃秘密的範例（`.pre-commit-config.yaml`、`.gitleaks.toml`）；2.5.0 加閘門可行性（`GATE_FEASIBILITY.md`）、證據設定清單（`SETTINGS_MANIFEST.md`）、commit 前查衝突標記（`.pre-commit-config.yaml` 的 `dw-conflict-markers`）；4.0.0 加既有做法調查（`PRIOR_ART.md`）、PO 名詞白話表（`PO_GLOSSARY.md`）、給 PO 的訊息範本（`PO_MESSAGE.md`）、外行讀者提示詞（`PLAIN_READER_PROMPT.md`） | 建置與派工時 |
+| `tools/` | 設定寫入、免費探測、用量統計和用量結構、記憶大小檢查；建置檢查（`setup_check`：待決頁網址和置頂）、交件檢查（格式、驗收對照、範圍、證據紀錄、報告對動作紀錄）、追溯表、修正輪數、每線狀態腳本；2.4.0 加打轉提醒（`loop_guard`）、中斷後自動接回（`resume_inject`）、提示注入警告（`inject_scan`）、完成度表的 `depends_on`；2.5.0 加派工檢查（`dispatch_check`）、刪除前引用檢查（`delete_guard`）、最常重讀的檔案（`usage_mix --reads`）；4.0.0 加語言檢查（`lang_check`：回報寫到一半換了語言、繁體中文夾了簡體字時提醒，不擋；設定在 `director_work.json` 的 `language`） | 見 `tools/README.md` |
+| `templates/DOMAIN_REVIEW.md`、`FROZEN_LIST.md`、`KNOWN_TRAPS.md`（4.0.0） | 發版前的領域審查紀錄；凍結清單（每項寫有沒有驗證過）；已知陷阱（每條附能跑的檢查） | 發版前、凍結或接手時、踩到坑之後 |
+| `tools/frozen_check.py`、`trap_export.py`、`measure_guard.py`（4.0.0） | 查凍結清單格式；把已知陷阱匯出成 pre-commit 規則或直接掃檔；量測時確認檔案沒被改、跑多次報範圍、估要跑幾次 | 凍結、交件前、量測和比快慢時 |
+
+4.0.0 B6 在 `tools/` 加：整樹停止和安全重啟（`pause_ctl.py stop` / `restart` / `hook`）、ACK 期限（`dispatch_check.py --overdue`）、額度線（`usage_line.py`）、有主人的鎖和 PERF / FUNC 兩類測試（`dwlock.py`）、打轉時擋下（`loop_guard.py hook`）、收尾檢查和喚醒紀錄（`stop_gate.py`）、共用設定（`_runtime.py`）；說明見 `tools/README.md`〈4.0.0 執行期防護〉。
 
 ## 防護：哪些真的擋、哪些只提醒
 
@@ -728,12 +744,17 @@ flowchart TD
 
 </details>
 
+4.0.0 的執行期防護（`docs/06b`〈執行期防護（4.0.0）〉）也是同一類：用量到停止線時**擋**新的重工作、同一呼叫第 5 次**擋**、收尾時還有能做的事**擋一次**；其他（80% 收尾、打轉第 3 次、派工後沒排檢查）只提醒。讀不到用量或待辦清單時只警告、不擋。
+
 ## 已知限制
 
 讀完這節，你會知道這一版還沒做到哪些事。
 
-- 派工後沒有 ACK 的閒置監看（`NO_ACK` 狀態）：規則和三個測試案例的規格寫在 `docs/06b`，`tools/` 這版沒有監看工具，要自己做或等之後的版本。
+- 派工後的 ACK 監看：已有 `dispatch_check.py --overdue` 和收尾提醒；平台沒有回合結束事件時要自己跑。
 - 執行期防護的落差見上一節。
+- 同時跑的數量上限只管經過 `dwlock.py` 的工作（設計限制，見 docs/06b）。
+- 使用者是否正在打字只能靠 `runtime.restart.typing_file`；沒設定印 `NOT_AVAILABLE`，`_runtime.py --check` 會列出。
+- `stop_gate.py`、`usage_line.py` 的提醒是純文字；平台要 JSON 的，由各變體轉接層包裝。
 - 其他沒做的項目見 `CHANGELOG.md` 各版的「沒做」。
 
 ## 原則

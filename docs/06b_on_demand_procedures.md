@@ -6,7 +6,7 @@
 
 ### 恢復程序（任何 session 被打斷後第一件事）
 
-1. 重讀：工單 → 自己的 RESUME_STATE → 專案 CLAUDE.md → 本專案版規則（總監另讀 `DIRECTOR_STATE.md`）。
+1. 重讀：規則檔的「語言」行 → 工單 → 自己的 RESUME_STATE → 專案 CLAUDE.md → 本專案版規則（總監另讀 `DIRECTOR_STATE.md`）。
 2. `git status`、`git log -3`，和 RESUME_STATE 的 HEAD、`LAST_VERIFIED_CHECKPOINT` 比對（`gate_check.py --resume` 只查格式，內容對不對靠這一步）；不一致先查原因，不覆寫。
 3. IN_FLIGHT：只檢查自己的 PID。程序不在了，就看完成判定檔；不完整就列入重做。**中斷的擷取、量測、打包、匯入一律重做，不沿用。**
 4. 被中斷的 GO：通知總管「RESUMED <task>，需要重新排程」，不假設時段還有效。
@@ -67,11 +67,62 @@ PO 手動停止後再讓它繼續，也要先完整跑一次這個程序：停�
 - 下載的東西放在新的空目錄，用 `python -I` 這類隔離方式處理，從下載目錄外執行。
 - 開源工具：只用原作者或官方來源、固定版本或 commit；執行前先讀安裝腳本和主要程式，確認沒有網路回傳或刪檔行為；隔離安裝；登記名稱、來源、版本、授權、用途、路徑、移除方式。
 
+### 推薦工具清單（4.0.0 B7）
+
+DW 的工具只用 Python 標準庫；下面的工具**不會自動安裝**，偵測到有裝才用，裝不裝由使用者決定。安裝指令只寫從官方 README 核對過的（2026-12-04）；沒核對到的寫「待驗證」，裝之前先看官方 README。會改使用者層級設定的，DW 一律不代裝。
+
+| 工具 | 授權 | 做什麼 | DW 怎麼用 | 安裝 |
+|---|---|---|---|---|
+| send2trash | BSD-3 | 刪除改成丟進系統資源回收筒 | `delete_guard.py --trash` 偵測到就用，沒有就搬到 `.dw_trash/` | `python -m pip install -U send2trash` |
+| gitleaks | MIT | 提交前掃密碼、金鑰 | `templates/pre-commit-gitleaks.yaml`；官方 README 說它功能已完整、之後只修安全問題，維護者轉往 Betterleaks | pre-commit 片段見範本；`brew install gitleaks`、docker；Windows 套件待驗證 |
+| pre-commit | MIT | 每次提交前自動跑一串檢查 | 放 gitleaks 和專案自己的檢查 | 待驗證 |
+| check-jsonschema | 待驗證 | 用 JSON Schema 驗設定檔和報告 | `format_check.py` 偵測到就用，沒有用內建的小驗證器 | `pipx install check-jsonschema` |
+| psutil | BSD-3（待驗證） | 列程序、停整棵程序樹 | `pause_ctl.py stop`、`_runtime.py` 偵測到就用 | 待驗證 |
+| ruler（預設） | MIT | 從一份 `AGENTS.md` 產生各平台的規則檔 | 見下面〈ruler 和 rulesync〉 | `npm install -g @intellectronica/ruler`（要 Node 20.19 以上） |
+| rulesync（替代） | MIT | 同上，支援的平台更多 | 同上 | `npm install -g rulesync` |
+| copier | MIT | 從範本建專案，之後跟著範本升級 | 選用；版號排序照 PEP 440，DW 變體 4.0.0 起用 `+cld.N`（合 PEP 440；舊的 `-cld.N` 不合） | `pipx install copier` 或 `uv tool install copier` |
+| ccusage | MIT（待驗證） | 讀本機對話紀錄算用量 | 額度提醒的備援來源（標「推算」） | 待驗證 |
+
+**ruler 和 rulesync**（只讀了官方 README，本機沒有安裝，`--help` 沒有跑：以下都是 NOT_VERIFIED）
+
+| | ruler | rulesync |
+|---|---|---|
+| 來源檔 | `.ruler/`（主檔 `.ruler/AGENTS.md`、設定 `.ruler/ruler.toml`）；根目錄已有 `AGENTS.md` 時以它為準 | `.rulesync/` |
+| 指令 | `ruler init`、`ruler apply`、`ruler revert`；`--agents`、`--dry-run` | `rulesync init`、`rulesync generate --targets ... --features ...`、`rulesync import`、`rulesync convert` |
+| 寫到哪裡 | Claude Code 寫 `CLAUDE.md`；很多平台寫 `AGENTS.md` | 約 60 種工具，含 Claude Code、Codex CLI、AGENTS.md |
+| 狀態 | README 標 Beta | 有些目標標為已淘汰 |
+| 和 DW 的關係 | 預設：專案有好幾個平台時，讓 `AGENTS.md` 當唯一來源 | 替代：ruler 不支援要的平台時再用 |
+
+兩個都會改寫專案的規則檔：先 `--dry-run`（ruler）或在新分支上試，確認 `CLAUDE.md` 的 DW 段落和 `@AGENTS.md` 還在，再跑 `memory_size_check.py --chain`。基板不依賴它們。
+
+**需帳號／雲端（最後一節）**：下面每一項都要帳號或把資料送到雲端，**需帳號／雲端，使用者自行決定**；DW 不設定、不登入。
+
+| 工具 | 做什麼 | 標記 |
+|---|---|---|
+| `gh api`（GitHub CLI） | `doctor.py --version-lag` 讀最新發布版；私人 repo 要登入 | 需帳號／雲端，使用者自行決定 |
+| GitHub 上的 AI 審查 action（各平台官方） | 在 PR 上讓 AI 審查 | 需帳號／雲端，使用者自行決定（要 API 金鑰） |
+| Renovate | 自動開 PR 提醒升級 | 需帳號／雲端，使用者自行決定 |
+| OpenSSF Scorecard CLI | repo 健康評分 | 需帳號／雲端，使用者自行決定（要 GitHub token） |
+| CodSpeed | 雲端效能回歸追蹤 | 需帳號／雲端，使用者自行決定 |
+
+### 先研究現成做法（4.0.0，P-RESEARCH，最高原則）
+
+- 範圍：做任何新東西都先研究，包括程式、工具、流程規則、範本格式、美術和動作素材、畫面設計、資料集。兩樣都查：別人怎麼做（做法、業界慣例、論文）和已經做好的成品（開源專案、現成素材、內建功能）。
+- 工單檔頭寫 `RESEARCH_CLASS`。`ROUTINE` 只限短清單：改錯字、改設定值、重跑既有流程、照已核准的設計做小修。其他都是 `NEEDS_RESEARCH`，沒寫也當成 `NEEDS_RESEARCH`。
+- `NEEDS_RESEARCH` 的工單開工前交 C0：工單的「## C0」節，或檔頭 `PRIOR_ART = <路徑>` 指向照 `templates/PRIOR_ART.md` 寫的檔。交了才准開第 1 輪。
+- C0 至少 3 個候選，每個寫：連結、授權、最後更新日、星數或使用量、有沒有人維護、Windows 能不能用、安裝風險、判定（直接採用 / 推薦 / 觀察 / 不採用）、理由。查不到寫「未找到」，不編。
+- 判定原則：成熟、有人維護、授權相容就採用，自己只寫串接的程式加推薦清單。安全限制只影響「怎麼採用」（例如改成列推薦、讓使用者自己裝），不影響「要不要採用」。「零相依」不是拒絕的理由。最後自己寫的話，「理由」欄寫每個候選為什麼落選，`BORROWED_FROM:` 寫借用了誰的做法。
+- 研究不為了省額度打折：多輪搜尋、至少兩種搜尋工具，讀 README、授權、提交紀錄和 issue，不只看搜尋摘要。
+- 工具：`gate_check.py --order` 缺 C0 印 `✗ NO_PRIOR_ART`，少於 3 個候選印 `✗ PRIOR_ART_TOO_THIN`，都擋下；欄位空白、判定不在清單、自己寫卻沒寫 `BORROWED_FROM:` 印 WARN。寫 `ROUTINE` 但內容碰到觸發詞（`tools/vocabulary.json` 的 `research_triggers`）印 `~ WARN RESEARCH_CLASS_SUSPECT`。`round_check.py` 在第 2 組開始前找不到 C0 印 `~ WARN NO_PRIOR_ART_BEFORE_SET2`。
+- 寬限：檔頭沒有 `DW_RULES = 4.0.0` 的舊單（升級前開的），缺 C0 和候選太少只印 WARN，不擋；加 `--strict` 照擋。已經在跑的工單不追溯，4.0.0 之後新開的工單一律適用。
+- 回報「做不到」或 GAP 時，TASK REPORT 的 `REFERENCES_TRIED:` 必填；`RESEARCH:` 寫 C0 的位置，ROUTINE 寫 N/A。
+
 ### 機制要能重建（guard check）
 
 - 每個排程和防護機制（壓縮設定、喚醒計時器、排程任務、閒置監看、快照）都不能只活在 session 記憶裡。每一項要有：**檔案紀錄、檢查方法、重建指令**，寫在 `DIRECTOR/GUARDS.md`。
 - 寫一支只讀的檢查腳本（原專案叫 `guard_check`），逐項印 `OK / MISSING` 和重建指令，缺任何一項 exit 1。在每輪第一步跑它（上面「每輪第一步」）；重建由總監在自己的 session 背景執行（背景程序要屬於總監，才能叫醒總監）。
 - 新增任何機制時，同一步就要加進 GUARDS 表和檢查腳本，否則不算完成。
+- guard_check 也對每個 worktree 跑 `round_check.py`；工單有 `CONTINUES_ROUNDS_OF` 時跑 `round_check.py --across 舊 新…`（前一張工單的 RESUME_STATE 在前），輪數跨工單累加，換工單不歸零（4.0.0，R-05）。
 - 閒置監看把「GO 後逾寬限仍沒有 ACK」列成獨立狀態 `NO_ACK` 並觸發，不套用執行時限的豁免。監看的測試至少三案：GO 逾寬限沒有 ACK 會觸發；GO 還在寬限內不觸發；GO 後有 ACK 不觸發。監看程序有沒有在跑，列進 GUARDS 表，每輪自查和恢復時都檢查。
 
 ### 狀態腳本和防護的對象（1.3.0）
@@ -91,6 +142,10 @@ PO 手動停止後再讓它繼續，也要先完整跑一次這個程序：停�
 - 背景程序在重開機或關 app 後會消失，所以不能假設計時器一定會響；恢復鏈要有一條不依賴 session 記憶的路。
 - 各 worker 收到 RESUME 後自己讀檔接續；總監不替別人讀它的檔案。
 - 有限額度時唯一的取捨是**順序**：重置後先恢復 P0 和 gate 收尾的工作線。
+- 重置時間（4.0.0，R-13，取代上面「主要機制」裡的「下一次重置」）：在真正的重置時間 + 2～3 分鐘醒來。重置時間從平台的欄位讀，不估、不沿用上次的值；每次醒來重讀一次，只設一次性的計時器。讀的順序：平台官方欄位 → 額度訊息裡寫的時間 → 用量工具算出來的值（標「推算」）→ 都讀不到就記 `RESET_AT: UNKNOWN`，改成每 30 分鐘看一次。工具：`tools/reset_time.py`（其他工具 import `wake_plan()`）。讀法只有這一套：Unix 秒或毫秒、ISO 時間；**ISO 沒寫時區就當本機時間**；0 或已經過去的時間是上一個週期的，當成讀不到。
+  - 喚醒紀錄（4.0.0 執行期防護 N17）：還有未完成的工作就停，要先有喚醒紀錄：5 小時和每週各一行 `WAKE_AT`，時間是官方重置時間加 2–3 分鐘（`stop_gate.py wake --window 5h --reset <官方值> --write`，或 `--from-usage`；它用上面同一個 `reset_time.py` 讀）。讀不到重置時間就寫 `RESET_AT: UNKNOWN`，每 30 分鐘看一次；工具只換算，不自己猜重置時間。
+  - 喚醒提示詞讓醒來的 session 讀當時的待辦清單（RESUME_STATE、`DECISION_REGISTER.md` D 節），不把待辦寫死在提示詞裡（L-400-16）。
+  - 換帳號接手前，先讀那個帳號還剩多少額度（L-400-12）。
 
 ### RESUME_STATE 瘦身（2.2.2）
 
@@ -124,6 +179,80 @@ RESUME_STATE 每次續接都整份讀進 context，太大就是每輪多花額�
 - **改 RESUME 標頭要安全重寫。** 先把整份讀進來、只換四行表頭、寫到暫存檔，比對「新檔行數 = 舊檔行數」和表頭以外的內容不變，才換掉原檔；不用會先清空檔案的重導向（`> 檔`）邊讀邊寫。（收件匣 L-068）
 - **量測跑次要獨佔機器。** 排了量測（效能、時間、GPU）的時段，自己也不在同一台機器跑別的工作；同時有別的工作，這次量測作廢重跑，不拿來比。（收件匣 L-066；Google SRE workbook〈Canarying Releases〉：指標要能歸因於變更本身）
 - **非版控輸入要有清單（2.6.0）。** build 需要、卻不在版控裡的檔（未追蹤的原始檔、被忽略的設定、產生的快取），在 `pre_tr.py` 設定的 `inputs` 列出路徑、來源和 SHA-256；缺了就 `MISSING_INPUT` 明確 STOP，新工作樹在第 0 步就知道缺什麼。工具不寫死別的工作樹的路徑：用環境變數加搜尋，找不到就用特定 exit code 結束，不靜默改用別的資料。刪鎖檔前先確認沒有對應的程序在跑，只刪那一個檔並記錄。（收件匣 L-082）
+
+### 必讀文件的細節（4.0.0 從 `docs/01`、`docs/03`、`docs/06`、`docs/08` 移來）
+
+常駐必讀檔只留規則句和指向，例子與清單放這裡（規則沒有刪掉任何一條）。
+
+- **總監可以自己決定的事**（`docs/01`，事後記錄）：技術方案、優先順序、工單內容、開隔離 worktree 和分支、可回退的候選實作、測試範圍、gate 裁決（最終驗收除外）、停掉沒進展的方向、worker 指派與 effort、本機 commit 與 tag、證據包格式。
+- **一次完整**（`docs/03`）：合併的內容包括指令、裁決、補充。要通知多人時寫進的共用檔案，例如規則檔或看板 `NOTICE`。
+- **等別人做完**（`docs/03`）：用不叫醒對方的通知（例如 `notify_when_idle`），或背景程序等檔案出現。
+- **待決頁**（`docs/03`）：一筆一項；聊天裡只說「待決頁新增了〇〇（OD-xx）」。Worker 的 `PO_REPLY_NEEDED` 附問題、選項、建議、影響、圖片路徑。
+- **中斷的步驟**（`docs/06`）：擷取、量測、打包、匯入一律重做（「恢復程序」第 3 點）。
+- **RESUME_STATE**（`docs/06`）：IN_FLIGHT 列背景程序、計時器和等待程序。完整的更新時機：每個 checkpoint commit 之後、送 TEST REQUEST 之前、背景程序啟動和結束時、收到總監決定時、壓縮之前；`UPDATED` 讀系統時鐘（`date`）。
+- **主要技術**（`docs/08`）：引擎、框架、執行環境主版本、核心資料格式。
+- **PO 保留的判定**（`docs/08`）：例如 RELEASE_READY、ART_PASS。
+- **裸 stash**（`docs/08`）：所有 worktree 共用，細節見「git 細節」。
+- **本專案以外**（`docs/08`）：總監只管被任命的專案；就算順手、有權限，也不叫 worker 去做。
+- **刪檔**（`docs/08`）：有清理員時，其他人送「可刪清單」（路徑、大小、理由）；刪前比對保留清單、先盤點（見「刪檔之前」）。
+- **停程序**（`docs/08`）：依名稱批次結束的例子是 `taskkill /IM`、`pkill <name>`，一律不用（見「程序衛生」）。
+
+### PO 訊息的細節（4.0.0，P-PLAIN，`docs/03`）
+
+- **五條規則**：1. 先講結論，再講要 PO 做什麼（沒有就寫「不用做什麼」），最後講還沒確認的事。2. 一句話講一件事；能用日常說法就不用術語；非用不可的術語、英文、內部代號，第一次出現就用一句白話說明是什麼、為什麼重要。3. 不丟裸代號：寫「登入頁改版（WO-019）」，不寫「WO-019」。4. 選項寫「選了會怎樣」，建議的放第一並說理由。5. 數字附比較基準，例如「從 12 分鐘降到 3 分鐘」。
+- **適用範圍**：PO 會讀的都算（回報、待決頁、選擇頁、版本說明、給 PO 的摘要）。agent 之間的工單、TASK REPORT 不受這五條限制，但仍照 P-LANG 用專案語言。
+- **名詞表**：專案的 `PO_GLOSSARY.md`（範本 `templates/PO_GLOSSARY.md`，放專案根目錄或 `DIRECTOR/`）由總監維護；表上的名詞第一次出現，照表上的白話講。PO 已熟的搬到「已熟」一節。
+- **範本與檢查**：給 PO 的訊息照 `templates/PO_MESSAGE.md`；`lang_check.py --plain` 提醒沒附白話的代號和名詞、英文太多或太長的句子，只提醒、不擋（`tools/README.md`）。重要的訊息另請外行讀者看一遍（`docs/05`「外行讀者審查」）。
+
+### 總監自決清單（4.0.0）
+
+下面這些總監直接決定，寫進 `DECISION_REGISTER.md` B 節和 `DIRECTOR_LOG.md`，不先問 PO（PO 決定 DW3）。撤不回的事（刪除、公開發布、付費、改使用者層的設定）一律送 PO（`docs/08`）。
+
+| 情況 | 總監怎麼做 | 依據 | 可撤回嗎 |
+|---|---|---|---|
+| 修正輪數到上限、卡關 | 做根因研究或找獨立診斷 | `docs/07` 第 4 節 | 可以 |
+| 幾個技術方案選一個 | 選可以回退的，寫理由 | DD 列的「回退方式」 | 可以 |
+| 門檻做不到 | 改量法或拆門檻，記下來 | `templates/GATE_FEASIBILITY.md` | 可以 |
+| 工單改版、拆單、補救單 | 自己改，`REVISION` 加 1；輪數照 `docs/07` 延續 | `docs/02`「工單」 | 可以 |
+| 要不要做外部研究、研究多大範圍 | 照工單的 `RESEARCH_CLASS` 定 | 本檔「先研究現成做法」 | 可以 |
+| 測試不穩、CI 逾時 | 照 CI 時間預算和不穩測試的規則處理 | `docs/07`「發布前看 CI」 | 可以 |
+| 新增自動行為（L-400-11） | 預設關閉；要預設開啟，在 B 節登記，並告訴使用者怎麼關掉 | DD 列的「回退方式」 | 可以 |
+| 刪除、公開發布、付費、改使用者層設定 | 不自決，送 PO | `docs/08` | 不行 |
+
+送 PO 之前，先對照 `docs/08`「要 PO 核准」。不在那張清單上、又可以回退的，就自己決定。
+
+### 執行期防護（4.0.0）
+
+工具說明見 `tools/README.md` 的〈4.0.0 執行期防護〉。設定都在 `director_work.json` 的 `runtime` 段（範例見 `director_work.example.json`；不寫就用 `tools/_runtime.py` 的預設值）。hook 怎麼接由各平台變體決定；**預設裝在專案層，使用者明講要才裝到使用者層**。
+
+- **整樹停止只停自己的。** `pause_ctl.py stop --root <PID>` 停整棵程序樹，停完重新列一次確認，結果寫進有時間的 log。「自己的」只有兩種：PID 檔（`stop_tree.pid_file`）列的，或命令列符合 `stop_tree.match` 的特徵；其他的印 `NOT_OURS` 不停。加 `--pause` 會先開暫停開關，讓新的呼叫也停下。
+- **重啟前先看有沒有在跑的事。** `pause_ctl.py restart` 看到派了還沒 DONE 的工單、鎖檔、或使用者剛打過字，就印 `NOTICE` 延後（exit 1）；不知道使用者有沒有在打字時印 `~ NOT_AVAILABLE typing`，不當成沒在打字。
+- **暫停時擋寫入和執行。** `pause_ctl.py hook pre-tool`：有暫停旗標時，讀檔和 `pause_ctl.py status` 照常，其他呼叫擋下。
+- **ACK 期限。** DISPATCH 行可加 `ACK_BY=<ISO 時間>`；`dispatch_check.py --log <LOG> --overdue` 列出過期還沒 `ACK <WO>` 或 `DONE <WO>` 的。派工後沒排下一次檢查，收尾檢查會提醒（只提醒，不擋）。
+- **額度線。** `usage_line.py` 讀平台給的用量（檔案或 stdin JSON，欄位名在設定裡對應）：80% 提醒收尾，85% 起 `--hook pre-tool` 擋重工作（`usage.heavy_patterns`）。讀不到印 `~ WARN USAGE_UNKNOWN`，不擋。
+- **鎖要寫主人。** `dwlock.py` 的鎖記 PID、程式名、啟動時間和用途；主人死了才回收，主人還活著不論多舊都只警告 `LOCK_OLD`：不碰別人的程序和工作，比逾時強制回收安全。舊的 mkdir 鎖資料夾（`locks.legacy_mkdir`）照樣算「有人在用」，取代原本只靠 mkdir 的做法。開跑前 `dwlock.py precheck` 看磁碟和記憶體，太少只警告並建議先小量試跑。
+- **測試分兩類。** PERF（量測）獨佔：有別的測試在跑就等。FUNC（功能）只在 PERF 跑時等，最多同時 `locks.func_max_parallel` 個（預設 CPU 核心數的一半，至少 1）。**不是量測的測試建議一起跑**：`run_groups.py <repo> --parallel N <組...>` 的輸出和依組名順序一個一個跑完全相同；每組各拿一個 FUNC 位子，PERF 在跑就等。整套 selftest 是 FUNC：`dwlock.py run --class FUNC --purpose selftest -- python -I -X utf8 tools/selftest.py`。
+- **打轉要擋。** `loop_guard.py hook`：記最近 64 次呼叫，中間沒有寫入、檔案也沒變才算重複；第 3 次提醒，第 5 次擋。30 分鐘內同一個輪詢再來一次直接擋，請改用事件觸發（完成檔、背景等待）。
+- **收尾檢查（三個合法停止）。** `stop_gate.py --hook stop` 讀待辦清單。只有三種情況可以停：`BLOCKED_ON_PO`（卡在 PO）、用量到停止線、全部做完。**在等背景工作不算理由**：等的時候去做下一項，或排好喚醒再停。清單還有能做的項目又不是這三種，擋一次並寫出下一項；同一則訊息再停或平台說已擋過（`stop_hook_active`），只提醒。
+- **說完成要附實際輸出（4.0.0 N13）。** 回覆或報告說「完成／PASS」，要貼指令輸出（``` 段）或寫出真的存在的檔案（log、證據紀錄、截圖）；分頁內容讀到最後一頁並寫 `PAGES: n/n`。沒附：`gate_check.py --report` 不過，`stop_gate.py --hook stop` 擋一次再提醒。
+- **喚醒紀錄。** 還有未完成的工作就停，要先寫 5 小時和每週的 `WAKE_AT`；寫法和重置時間的讀法只寫在一處：〈額度重置後的喚醒〉的「重置時間」。
+- **時間照工具給的（4.0.0 N6）。** AI 不自己寫時間：狀態檔、日誌、報告要寫時間，抄工具印的 `NOW: <時間> (clock)` 那一行（`resume_inject.py` 注入時帶、`stop_gate.py leftovers` 開頭印、`_common.py --now` 單獨印）。
+- **寫檔不寫一半（N6）。** DW 工具寫狀態檔和日誌一律先寫同資料夾的暫存檔再取代（`_common.py` 的原子寫入），當掉時舊檔不變。
+- **收尾清單（N6）。** 一段工作結束前跑 `stop_gate.py leftovers`：列出暫存檔、還拿著的鎖、還活著的程序、重複標題、沒有負責人的 FAIL、太大的 RESUME_STATE；`LEFTOVERS: FOUND n` 先收乾淨再結束。它只列，不刪也不停。
+- **刪檔改丟回收處（N7）。** 要刪的東西用 `delete_guard.py --trash` 搬走（有 send2trash 進系統資源回收筒，沒有就進專案的 `.dw_trash/`，記原路徑和時間），`--restore` 找回。清空回收處是人決定。〈刪檔之前〉的五步照做，第 ③ 步就是這個。
+- **危險指令先擋（N7）。** `hook_guard.py --hook pre-tool` 比對 `runtime.danger` 規則表：強制推送、`reset --hard`、`git clean`、遞迴刪除、格式化磁碟、改使用者層級設定，命中就擋並寫原因；專案可在設定裡加規則或依編號關掉。各平台接到自己的「呼叫工具前」事件（變體寫接法）。
+- **合併後的 worktree 由派工的人收（N7，L-400-20）。** `worktree.py merged <repo>` 列出已合併還沒移除的 worktree；派工的人確認沒有未提交的東西後移除，不是 worker 自己刪。還沒有自己 commit 的 worktree 不算已合併（`NOT_MERGED_NO_COMMITS`）；有未提交檔的會列出檔名（`DIRTY_MERGED`），不給移除提示。
+- **總監只派工和審查（4.0.0 DW6，BREAKING）。** 給採用 DW 的專案，不是給建 DW 規則包的人：用平台的權限設定拿掉總監的改檔權限，再在 `runtime.roles` 標出總監 session，`hook_guard.py --hook pre-tool` 擋它寫檔（`DIRECTOR_WRITE_BLOCKED`，`director_may_write` 列的狀態檔、工單除外）。設法見 `docs/15`〈4.0.0 遷移〉。
+- **規則真的有載入（4.0.0 N11）。** 平台說它載入了哪些規則檔時（Claude Code 的 InstructionsLoaded 類事件，欄位 NOT_VERIFIED），把那個事件接到 `doctor.py --rules-load-record <LOG>`，在 `runtime.rules_load` 寫 `log`、`sessions_log` 和欄位名。`doctor.py --rules-load` 列出沒有載入紀錄的 session 或子代理（`RULES_NOT_LOADED`，exit 1）；沒設來源印 `~ WARN RULES_LOAD_UNKNOWN`，不當成通過。
+
+- **收尾要留暫存提交和 PO 指示（4.0.0 B8c）。** 到收尾線（`usage.warn_pct`）後跑 `usage_line.py wrap-up --po-note "<PO 說的話>" --po-source <PO 原話檔或紀錄編號>`：PO 指示寫進狀態檔的「PO 臨時指示」段，再把自己工作樹已追蹤的變更做一個暫存提交（不推送；未追蹤檔預設不收，`wrap_up.add` 改 `all` 才收）。合併、rebase 還沒做完或 detached HEAD 不提交，印 `REFUSED`，自己收或在 RESUME_STATE 寫原因。先加 `--dry-run` 看它會做什麼。
+- **轉述 PO 要附出處（B8c）。** 工單、收尾報告、最後一則訊息寫「PO 說／PO 12-05：／依 PO 指示」，同一行或下一行 `出處:` 要寫 PO 原話檔或紀錄編號（DD-／PO-／OD-／CH-／ACT-）。沒寫：`dispatch_check.py --order／--report／--log` 印 `~ WARN PO_UNSOURCED`，`stop_gate.py check` 和收尾 hook 提醒；加 `--strict` 或設 `stop_gate.po_source_strict: true` 才擋。轉述不是授權。偵測只看字面，問 PO（由／請／待 PO 決定、ask the PO）不算轉述。
+- **跨專案鎖登記（B8c）。** `locks.registry` 指到同一台機器各專案共用的一個檔案，`dwlock.py` 拿鎖、還鎖時順便登記；`dwlock.py registry` 列出所有專案的鎖。別的專案拿著 PERF 時再拿 PERF，只警告 `LOCK_OTHER_PROJECT`，不等。登記檔壞了只警告，本專案的鎖照常。
+- **帳號對用量檔（B8c）。** 有兩個以上帳號時，`usage.accounts` 寫「帳號名 → 用量檔」，`account_file`（第一行是帳號名）或 `account_env` 說現在用哪個帳號。查不到帳號印 `NOT_AVAILABLE`，不拿別的帳號的檔來猜。`usage_line.py account` 印現在對到哪個檔。
+- **收尾豁免上限（B8c）。** `usage.exempt_pct`（例如 5）：過了停止線，收尾工作最多再用這麼多點；到 `stop_pct + exempt_pct` 只放行讀檔、寫狀態檔和 `usage.final_allow` 列的指令，其他都擋（`USAGE_EXEMPT_SPENT`）。不設就沒有上限，和以前一樣。
+- **喚醒計時要登記（B8c）。** 自己排的喚醒或檢查用 `stop_gate.py timer-add --id <名> --at <ISO 時間> --what <做什麼>` 登記，做完跑 `timer-done --id <名>`；`wake --write` 會自動登記。`stop_gate.py leftovers` 列出還沒做完的計時（時間已過的印 `TIMER_PAST`），結束前收乾淨。
+- **平台設定有沒有填（B8c）。** `_runtime.py --config director_work.json --check` 列出只有平台知道的設定（打字紀錄、用量檔、帳號、豁免、鎖登記、計時登記）哪些沒填；沒填的功能印 `NOT_AVAILABLE`，不當成通過。
+- **並行上限只管 dwlock 的工作（設計限制）。** `func_max_parallel` 只數經過 `dwlock.py`（或 `run_groups.py`）拿位子的工作；平台自己開的子代理、背景指令、別的工具開的程序它看不到，也不擋。要算進去就用 `dwlock.py run` 包起來。原因：DW 看不到也不該去管平台的排程，猜別人的程序會誤擋或誤停。
 
 ## 為什麼
 

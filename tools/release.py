@@ -20,11 +20,15 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
              from that branch)
   version    VERSION at HEAD equals the first `## ` heading of CHANGELOG.md at HEAD; tag v<version> is not on the
              remote yet, or already points at HEAD (a rerun); <version> sorts above every remote tag of the same shape
-             (<major>.<minor>.<patch>[-<label>.<n>]) - 2.2.0-x.2 after 2.2.1-x.1 fails. 3.0.0 (series plan 6.9-3):
+             (<major>.<minor>.<patch>[+<label>.<n>]) - 2.2.0-x.2 after 2.2.1-x.1 fails. 3.0.0 (series plan 6.9-3):
              the upstream version and the -<label>.<n> serial are compared as one pair. 3.0.0 B14 (SPEC 1-8): the
              serial continues the previous version of the same label and never goes back to 1: after v2.2.1-x.2 only
              -x.3 is accepted (2.2.2-x.3 or 2.2.1-x.3), 2.2.2-x.1 and 2.2.2-x.4 stop. The first tag of a label
-             takes any serial; a rerun (tag already at HEAD) is not checked again
+             takes any serial; a rerun (tag already at HEAD) is not checked again. 4.0.0 B8a: the variant mark is
+             PEP 440's +<label>.<n> (4.0.0+cld.2); the old -<label>.<n> is still read and released with a
+             `~ WARN VERSION_MARK` line, ordered x.y.z-<label>.n < x.y.z < x.y.z+<label>.n, and one serial runs on
+             across both marks (after v4.0.0-x.2 comes 4.0.0+x.3). Once a label has a + tag on the remote, its old
+             mark stops (no going back)
   readme     3.0.0 (PO 11-28): when HEAD tracks tools/readme_check.py (a DIRECTOR-WORK series repo), README.md of
              HEAD has every section of the series (readme_check.py --rev HEAD: 所屬系列 for the base, all of SPEC
              section 1-9 for a variant). Only exit 0 with the line `README_CHECK: PASS` passes: no exit code (it
@@ -41,6 +45,11 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
              drive-letter paths, user folders, emails, token formats, the owner's other code names and account name,
              words from privacy_banned.local.txt. An allowed hit needs an entry with its reason in
              tools/privacy_allow.txt. Any hit, or an allow file it cannot read, stops before anything is pushed
+  lang       4.0.0 (P-LANG): lang_check.py on docs/*.md and templates/*.md of HEAD, against the config's "language"
+             (default zh-Hant-TW): a file that drifts to another language or mixes in simplified characters is a
+             `~` line and `STEP lang: WARN`; mainland-term reminders are only counted. Never stops
+  plain      4.0.0 (P-PLAIN), dry run only: `lang_check.py --plain` on the 「PO 版」 part of the CHANGELOG section (a
+             heading with PO 版 or 給 PO inside it): `~` lines and `STEP plain: WARN`; no such part is SKIP. Never stops
   delivery   3.0.0 B3 (C2 hard line, from cdx_release): when <director>/evidence/DELIVERY.json exists (default
              DIRECTOR/ of the repo, --director or "director" in the config), `delivery.py check --delivered <the
              checked commit>` must exit 0 with `DELIVERY_CHECK: PASS`: the commit about to be pushed is the delivered,
@@ -57,7 +66,7 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
   release    gh release create v<version> --verify-tag --latest, notes = the CHANGELOG section of <version>, title from
              the config; then gh release view must show the release
   describe   3.0.0 B5 (from dshdw 2.4.0-ds.6): the GitHub repository description names the new version: every
-             version in it (<major>.<minor>.<patch>[-<label>.<n>], with or without a leading v) becomes <version>,
+             version in it (<major>.<minor>.<patch>[+|-<label>.<n>], with or without a leading v) becomes <version>,
              through gh repo edit --description, then gh repo view must show it. A description with no version is left
              alone (SKIP: add one by hand); one that already says <version> is SKIP; no gh on this machine is SKIP
              (put the version in the description by hand)
@@ -83,12 +92,14 @@ import sys
 import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
+_SPEC = importlib.util.spec_from_file_location("dw_common", HERE / "_common.py")
+common = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(common)
 README_TIMEOUT = 120  # seconds; readme_check reads two files, a hang is a FAIL, never a pass
 DELIVERY_TIMEOUT = 300  # seconds; delivery.py check hashes the delivered files, a hang is a FAIL, never a pass
 DEFAULTS = {"remote": "origin", "branch": "main", "title": "DIRECTOR-WORK {version}",
             "tag_message": "DIRECTOR-WORK {version}", "selftest": "python -I -X utf8 tools/selftest.py", "gh_repo": None,
             "director": "DIRECTOR"}
-VERSION_SHAPE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:-([A-Za-z]+)\.(\d+))?$")
 PRIVATE_PATHS = [(re.compile(r"(^|/)DIRECTOR/"), "a DIRECTOR/ file (project state, never public)"),
                  (re.compile(r"(^|/)CLAUDE\.local\.md$"), "CLAUDE.local.md (local instructions)"),
                  (re.compile(r"(^|/)\.claude/settings\.local\.json$"), ".claude/settings.local.json (local settings)"),
@@ -120,12 +131,9 @@ def git(repo, *args, check=True):
 
 
 def version_key(text):
-    """(major, minor, patch, has_label, label, n) or None. A plain x.y.z sorts after its own x.y.z-label.n."""
-    m = VERSION_SHAPE.match(text.strip())
-    if not m:
-        return None
-    major, minor, patch, label, n = m.groups()
-    return (int(major), int(minor), int(patch), 0 if label else 1, label or "", int(n or 0))
+    """(major, minor, patch, rank, label, n) or None (4.0.0 B8a: _common.version_key). A plain x.y.z sorts after its
+    own x.y.z-label.n (the old mark) and before x.y.z+label.n (the PEP 440 mark)."""
+    return common.version_key(text)
 
 
 def changelog_top(text):
@@ -157,7 +165,7 @@ def load_config(path):
     return config
 
 
-DESCRIBED_VERSION = re.compile(r"(?<![\w.])(v?)\d+\.\d+\.\d+(?:-[A-Za-z]+\.\d+)?(?![\w.])")
+DESCRIBED_VERSION = re.compile(r"(?<![\w.])(v?)\d+\.\d+\.\d+(?:[+-][A-Za-z]+\.\d+)?(?![\w.+-])")
 
 
 def described(description, version):
@@ -231,7 +239,9 @@ def scan(repo, base, head):
         for pattern, what in PRIVATE_PATHS:
             if pattern.search(name):
                 problems.append(f"{name}: {what}")
-    diff = run(["git", "-c", "core.quotepath=false", "diff", "--no-color", "--no-ext-diff", "-U0", f"{base}..{head}"], repo)
+    # 4.0.0 B9e: check=True; a diff git could not make had no added line, so the privacy scan of the change found nothing
+    diff = run(["git", "-c", "core.quotepath=false", "diff", "--no-color", "--no-ext-diff", "-U0", f"{base}..{head}"], repo,
+               check=True)
     current, number = "?", 0
     for raw in diff.stdout.splitlines():
         if raw.startswith("+++ "):
@@ -354,9 +364,14 @@ class Release:
         return "merged"
 
     def at_head(self, name):
-        """A file's text as committed at HEAD (never the working tree), or None when HEAD has no such file."""
+        """A file's text as committed at HEAD (never the working tree), or None when HEAD has no such file. 4.0.0 B9e:
+        a git that fails is a RuntimeError with git's own words, never "HEAD has no such file"."""
+        if not git(self.repo, "ls-tree", "--name-only", "HEAD", "--", name):
+            return None
         proc = git(self.repo, "show", f"HEAD:{name}", check=False)
-        return proc.stdout.lstrip("\ufeff") if proc.returncode == 0 else None
+        if proc.returncode != 0:
+            raise RuntimeError(f"git show HEAD:{name}: {(proc.stderr or proc.stdout).strip()[:400] or 'no output'}")
+        return proc.stdout.lstrip("\ufeff")
 
     def read_version(self):
         if self.version:
@@ -370,7 +385,8 @@ class Release:
         version = self.read_version()
         key = version_key(version)
         if not key:
-            raise Stop(f"version {version!r} is not <major>.<minor>.<patch>[-<label>.<n>]", "fix VERSION")
+            raise Stop(f"version {version!r} is not <major>.<minor>.<patch>[+<label>.<n>]", "fix VERSION")
+        sep = common.parse_version(version)[3]
         changelog = self.at_head("CHANGELOG.md")
         top, section = changelog_top(changelog) if changelog is not None else (None, "")
         if top != version:
@@ -408,10 +424,19 @@ class Release:
                            and version_key(name)[4] == key[4]), key=version_key)
             if same and key[5] != version_key(same[-1])[5] + 1:
                 want = version_key(same[-1])[5] + 1
-                raise Stop(f"{tag}: the -{key[4]}.N serial continues the previous version {same[-1]}: the next one is "
-                           f"-{key[4]}.{want}, not -{key[4]}.{key[5]} (SPEC 1-8: the serial never goes back to 1 and "
-                           "skips no number)",
-                           f"set VERSION and the CHANGELOG top to {key[0]}.{key[1]}.{key[2]}-{key[4]}.{want} and commit")
+                raise Stop(f"{tag}: the {sep}{key[4]}.N serial continues the previous version {same[-1]}: the next one is "
+                           f"{sep}{key[4]}.{want}, not {sep}{key[4]}.{key[5]} (SPEC 1-8: the serial never goes back to 1 "
+                           "and skips no number)",
+                           f"set VERSION and the CHANGELOG top to {key[0]}.{key[1]}.{key[2]}{sep}{key[4]}.{want} and commit")
+            # 4.0.0 B8a: once the label has a + tag, the old - mark is not used again
+            moved = [name for name in same if common.parse_version(name)[3] == "+"]
+            if sep == "-" and moved:
+                raise Stop(f"{tag}: the label {key[4]} already uses the +<label>.<n> mark on the remote ({moved[-1]}); "
+                           "the old -<label>.<n> mark is not used again",
+                           f"set VERSION and the CHANGELOG top to {key[0]}.{key[1]}.{key[2]}+{key[4]}.{key[5]} and commit")
+        if sep == "-":  # 4.0.0 B8a: still released, with a reminder
+            print(f"~ WARN VERSION_MARK {version} uses the old -<label>.<n> mark (not PEP 440); the next release is "
+                  f"{key[0]}.{key[1]}.{key[2]}+{key[4]}.<n> (docs/15_upgrading.md)")
         others = [name for name in remote_tags if not version_key(name)]
         self.step("version", "OK", f"{version} = CHANGELOG top; {tag} " + ("already at HEAD (rerun)" if self.tag_done
                   else "is new") + f"; above {len(remote_tags) - len(others) - (1 if self.tag_done else 0)} remote tag(s)"
@@ -436,7 +461,8 @@ class Release:
 
     def readme(self):
         """3.0.0 (PO 11-28): a series README has every section; no exit code or no PASS line is FAIL."""
-        if git(self.repo, "cat-file", "-e", "HEAD:tools/readme_check.py", check=False).returncode != 0:
+        # 4.0.0 B9e: ls-tree, so a git that fails stops the release (RuntimeError) instead of skipping the README gate
+        if not git(self.repo, "ls-tree", "--name-only", "HEAD", "--", "tools/readme_check.py"):
             self.step("readme", "SKIP", "HEAD has no tools/readme_check.py: not a DIRECTOR-WORK series repo")
             return
         command = [sys.executable, "-I", "-X", "utf8", str(HERE / "readme_check.py"), "--repo", str(self.repo),
@@ -501,6 +527,51 @@ class Release:
                        "replace them (a workspace path is written <WS>); only a public name of this series or a test "
                        "mail domain may get an allow entry with its reason in tools/privacy_allow.txt; commit, run again")
         self.step("privacy", "OK", f"privacy_scan: {files} file(s) of HEAD, nothing private ({binary} binary skipped)")
+
+    def lang(self, config_path=None):
+        """4.0.0 (P-LANG): the rule pack's own docs/*.md and templates/*.md of HEAD in its language (lang_check.py;
+        the config's `language`, else zh-Hant-TW). Only WARN lines, never a stop."""
+        spec = importlib.util.spec_from_file_location("dw_lang_check", HERE / "lang_check.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        settings = None
+        if config_path:
+            settings = module.load_config(config_path)[0]
+        settings = settings or module.default_settings()
+        names = [n for n in git(self.repo, "ls-tree", "-r", "--name-only", "HEAD", "--", "docs", "templates").splitlines()
+                 if n.endswith(".md")]
+        drifted, terms = [], 0
+        for name in names:
+            shown = run(["git", "show", f"HEAD:{name}"], self.repo)
+            if shown.returncode != 0:
+                continue
+            result = module.analyze(shown.stdout, settings)
+            terms += "LANG_TERMS" in result["kinds"]
+            if result.get("drift"):
+                drifted.append(name)
+                for line in result["lines"]:
+                    if line.startswith("~ WARN ") and "LANG_TERMS" not in line:
+                        print(f"  ~ {name}: {line[2:]}")
+        detail = (f"{len(names)} file(s) of docs/ and templates/ checked against {settings['user']}"
+                  + (f"; {terms} with LANG_TERMS reminders (lang_check.py <file> lists them)" if terms else "")
+                  + "; never stops")
+        self.step("lang", "WARN" if drifted else "OK", (f"{len(drifted)} file(s) not in {settings['label']}; "
+                                                         if drifted else "") + detail)
+
+    def plain(self, config_path=None):
+        """4.0.0 (P-PLAIN): plain-words reminders on the PO version of the release notes. Only WARN lines, never a stop."""
+        spec = importlib.util.spec_from_file_location("dw_lang_check", HERE / "lang_check.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        settings = (module.load_config(config_path)[0] if config_path else None) or module.default_settings()
+        notes = module.plain_notes(self.notes or "", settings, "CHANGELOG.md", glossary_from=self.repo)
+        if not module.po_part(self.notes or "").strip():
+            self.step("plain", "SKIP", "the CHANGELOG section has no 「PO 版」 part (a heading with PO 版 or 給 PO)")
+            return
+        for note in notes:
+            print(f"  ~ {note[len('WARN '):]}")
+        self.step("plain", "WARN" if notes else "OK", f"{len(notes)} plain-words reminder(s) on the PO version of the "
+                  "release notes (lang_check.py --plain); never stops")
 
     def delivery(self):
         """3.0.0 B3 (C2 hard line, from cdx_release): the commit about to be pushed is the delivered, verified one."""
@@ -692,6 +763,9 @@ def main(argv=None):
     ap.add_argument("--execute", action="store_true", help="change the remote (default: dry run)")
     ap.add_argument("--director", help="the DIRECTOR folder whose evidence/DELIVERY.json binds the release "
                                        "(default: <repo>/DIRECTOR, or \"director\" in the config)")
+    ap.add_argument("--reason", help="4.0.0 R-07: why this release cannot wait for the milestone; needed once "
+                                     "release_cadence.per_day_warn (default 2) version tags were made today")
+    ap.add_argument("--today", help=argparse.SUPPRESS)  # tests: the day whose tags are counted (YYYY-MM-DD)
     sys.stdout.reconfigure(encoding="utf-8")  # before parse_args: --help has non-ASCII text (test_help_any_console_230)
     a = ap.parse_args(argv)
     repo = pathlib.Path(a.repo).resolve()
@@ -712,10 +786,14 @@ def main(argv=None):
         state = job.state()
         job.pin()
         version = job.check_version()
+        cadence_step(job, a.config, a.reason, a.today)  # 4.0.0 R-07
         job.readme()
         job.selftest()
         job.scan()
         job.privacy()
+        job.lang(a.config)  # 4.0.0 (P-LANG): WARN only
+        if not a.execute:
+            job.plain(a.config)  # 4.0.0 (P-PLAIN): WARN only, dry run
         job.delivery()
         if state == "diverged" and not a.execute:
             job.planned.insert(0, f"git switch -c release/{version} {job.upstream}; git merge --no-ff <current branch>")
@@ -743,6 +821,70 @@ def main(argv=None):
         return 0
     print(f"RELEASE: DONE v{version} at {job.head()}")
     return 0
+
+
+# 4.0.0 R-07 (PO DW4): releases go out by milestone (the order's `RELEASE: milestone | hotfix | none`). Every release
+# starts CI, so many releases a day pile up CI time and failures. After `release_cadence.per_day_warn` (config, default
+# 2) version tags created today, the next release prints `~ WARN RELEASE_CADENCE`, and --execute stops unless --reason
+# says why (the director writes the same reason in DIRECTOR_LOG); a dry run prints `STEP cadence: PLAN` and goes on.
+# A rerun of a release already tagged at HEAD is not counted.
+CADENCE_DEFAULT = 2
+
+
+def cadence_limit(config_path):
+    """release_cadence.per_day_warn from the config (4.0.0 R-07); a bad value stops (Stop), never a silent default."""
+    if not config_path:
+        return CADENCE_DEFAULT
+    try:
+        data = json.loads(pathlib.Path(config_path).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as error:
+        raise Stop(f"release_cadence: cannot read {config_path}: {error}", "fix the config file")
+    block = data.get("release_cadence", {}) if isinstance(data, dict) else {}
+    value = block.get("per_day_warn", CADENCE_DEFAULT) if isinstance(block, dict) else None
+    if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+        raise Stop(f"release_cadence.per_day_warn: a whole number of at least 1, got {value!r}",
+                   "fix \"release_cadence\": {\"per_day_warn\": 2} in the config")
+    return value
+
+
+def tags_on(repo, day, skip=()):
+    """Version tags (<major>.<minor>.<patch>[-<label>.<n>]) of this clone created on `day`, local date: the tagger
+    date of an annotated tag, the commit date of a lightweight one. After the fetch step the remote's tags are here."""
+    import datetime
+    out = []
+    for line in git(repo, "for-each-ref", "refs/tags", "--format=%(refname:short)\t%(creatordate:unix)").splitlines():
+        name, _, stamp = line.partition("\t")
+        if name in skip or not version_key(name) or not stamp.strip().isdigit():
+            continue
+        if datetime.date.fromtimestamp(int(stamp)) == day:
+            out.append(name)
+    return sorted(out, key=version_key)
+
+
+def cadence_step(job, config_path, reason, today=None):
+    """4.0.0 R-07 (PO DW4): with the default limit 2, the third release of one day needs --reason, else it stops."""
+    import datetime
+    if job.tag_done:
+        job.step("cadence", "SKIP", f"{job.tag} is already at HEAD (rerun, not a new release)")
+        return
+    limit = cadence_limit(config_path)
+    day = datetime.date.fromisoformat(today) if today else datetime.date.today()
+    done = tags_on(job.repo, day, skip=(job.tag,))
+    if len(done) < limit:
+        job.step("cadence", "OK", f"{len(done)} release tag(s) on {day}, {limit} a day need no reason")
+        return
+    print(f"~ WARN RELEASE_CADENCE {len(done)} release tag(s) on {day} already ({', '.join(done)}); "
+          f"{job.tag} would be release {len(done) + 1} of the day")
+    why = (reason or "").strip()
+    if not why and not job.execute:  # a dry run is a rehearsal, not a release: it says what --execute will do
+        job.step("cadence", "PLAN", f"--execute stops here without --reason (release {len(done) + 1} of {day}, "
+                 f"limit {limit} a day)")
+        return
+    if not why:
+        raise Stop(f"RELEASE_CADENCE: release {len(done) + 1} of {day} needs a reason (limit {limit} a day, "
+                   "release_cadence.per_day_warn); releases go out by milestone (RELEASE: milestone | hotfix | none)",
+                   "wait for the milestone, or write why in DIRECTOR_LOG.md and run again with --reason \"<why>\"")
+    job.step("cadence", "OK", f"release {len(done) + 1} of {day}, reason: {why[:200]} (write it in DIRECTOR_LOG.md too)")
 
 
 if __name__ == "__main__":

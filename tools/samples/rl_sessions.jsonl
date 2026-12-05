@@ -1,0 +1,2 @@
+{"session_id": "s1", "agent_id": "", "hook_event_name": "SessionStart"}
+{"session_id": "s1", "agent_id": "a7", "hook_event_name": "SubagentStart"}

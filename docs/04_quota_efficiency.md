@@ -122,6 +122,8 @@
 - 同一次加跑 `usage_mix.py --since <上週一> --check`（五大類對門檻、各 session 的比例、RESTART 行）和 `poll_hint.py report --log <動作紀錄> --days 7 --sessions <sessions 檔>`（各線手動讀 log 的次數）。
 - 壓縮太頻繁、工作線一直重讀同樣的檔案，就調整門檻（10 萬到 100 萬之間）。
 - 新 session 第一次呼叫就很大（原專案中位數 22 萬），代表恢復時帶了太長的摘要：壓縮前先把狀態寫進 RESUME_STATE，讓摘要可以短。
+- 每次跑週期性複查時，加跑 `doctor.py --version-lag`（4.0.0，R-09）：比對這個專案用的規則包版本和最新發布版，落後 2 個 MINOR 印 WARN，4 個以上 FAIL；怎麼升級見 `docs/15_upgrading.md`。上面的每週量測要確定真的有在跑（看 `BASELINE_METRICS.md` 的日期），沒在跑先補。
+- 同一次跑 `worktree.py unlisted <repo> --register DECISION_REGISTER.md`（4.0.0，G-19）：沒合併的分支和工作樹，總待辦表沒寫到的補一列（誰接、何時合或作廢）。
 
 ## 防護是安全帶，不是剎車（1.3.1）
 

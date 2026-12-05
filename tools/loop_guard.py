@@ -61,6 +61,16 @@ after-the-fact reader load this file and pass their events and the same config s
 that drifts. Standard library only.
 Concepts borrowed (no code): stuck-loop thresholds and circuit breakers from MIT-licensed agent projects (see
 CHANGELOG 2.4.0 Credits).
+
+4.0.0 (N12), blocking hook: `loop_guard.py hook [--config director_work.json] [--hook-format exit2|json]` reads one
+tool call (stdin JSON) and keeps the last `keep` [64] calls of its session in runtime.loop_guard.state_dir. Each call
+is a fingerprint: tool name + its input + content hashes of the files it names (path keys, words of the command that
+are files, runtime.loop_guard.watch). A repeat counts only when nothing changed in between: a write (write_tools,
+write_patterns) starts the count again, and a changed file changes the fingerprint. The same fingerprint `warn` [3]
+times reminds (LOOP_WARN, exit 0), `block` [5] times blocks (LOOP_BLOCK, exit 2 or a JSON decision). A poll
+(poll_patterns: sleep / Start-Sleep / timeout ...) repeated within poll_window_s [1800 s] is blocked with a hint to wait
+on an event instead. Sources of the thresholds: ruflo's circuit breaker (3 / 5 / last 64) and runaway-guard (only a
+repeat with no change in between counts), both MIT, concepts only.
 """
 import argparse
 import bisect
@@ -532,8 +542,7 @@ def summary_line(events, conf=None):
 
 def write_out(path, payload):
     """3.0.0 B10: the --json text as a UTF-8 file (a shell redirect may write UTF-16), for status_gen.py LOOPS."""
-    with open(path, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(json.dumps(payload, ensure_ascii=False, indent=1) + "\n")
+    load_sibling("_common").write_text_atomic(path, json.dumps(payload, ensure_ascii=False, indent=1) + "\n")
 
 
 def scan(a):
@@ -576,6 +585,121 @@ def scan(a):
     return 1 if hits else 0
 
 
+# ---- 4.0.0 N12: the blocking hook (loop_guard.py hook --event pre-tool) ----
+# Thresholds and their source (no code copied): warn at 3, block at 5, keep the last 64 calls - the circuit-breaker
+# defaults of the MIT-licensed ruflo agent framework; a repeat counts only when nothing changed in between - the rule
+# of the MIT-licensed runaway-guard. Set in runtime.loop_guard of director_work.json (keep / warn / block).
+
+
+def _runtime():
+    spec = importlib.util.spec_from_file_location("dw_runtime_lg", pathlib.Path(__file__).with_name("_runtime.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def file_mark(path):
+    """A short hash of a file's content (size and time for a file over 4 MB); None when it is not a file."""
+    try:
+        info = path.stat()
+        if not path.is_file():
+            return None
+        if info.st_size > 4 * 1024 * 1024:
+            return f"{info.st_size}:{info.st_mtime_ns}"
+        return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+    except OSError:
+        return None
+
+
+def related_files(call, cwd, watch):
+    """Paths a call touches: path-like keys of its input, words of its command that name an existing file, and the
+    configured watch list."""
+    data = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
+    found = [data[k] for k in ("file_path", "path", "notebook_path", "target_file") if isinstance(data.get(k), str)]
+    command = data.get("command") if isinstance(data.get("command"), str) else ""
+    for word in re.findall(r"[^\s\"'<>|;&]+", command):
+        if ("/" in word or "\\" in word or "." in word) and len(word) < 260:
+            found.append(word)
+    out = []
+    for name in dict.fromkeys(found + list(watch)):
+        path = pathlib.Path(name)
+        path = path if path.is_absolute() else cwd / path
+        try:
+            if path.is_file():
+                out.append(path)
+        except OSError:
+            continue
+    return out
+
+
+def fingerprint(call, cwd, watch):
+    """sha256 of the tool name, its input (canonical JSON) and the content marks of the files it touches."""
+    data = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
+    marks = [(str(p), file_mark(p)) for p in related_files(call, cwd, watch)]
+    text = json.dumps([call.get("tool_name"), data, marks], sort_keys=True, ensure_ascii=False, default=str)
+    return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:16]
+
+
+def hook_decide(ring, fp, is_write, is_poll, now, conf):
+    """Pure: ("block"|"warn"|None, count) for a call with fingerprint fp, given the ring of earlier calls
+    [[fp, epoch, is_write], ...]. Only calls after the last write count; the call itself counts as one."""
+    since = []
+    for entry in ring:
+        since = [] if entry[2] else since + [entry]
+    if is_write:
+        return None, 1
+    same = [e for e in since if e[0] == fp]
+    count = len(same) + 1
+    if is_poll and any(now - e[1] < conf["poll_window_s"] for e in same):
+        return "poll", count
+    if count >= conf["block"]:
+        return "block", count
+    if count >= conf["warn"]:
+        return "warn", count
+    return None, count
+
+
+def hook_run(a):
+    rt = _runtime()
+    call = rt.read_hook_input()
+    if os.environ.get(ENV_FLAG):
+        return 0
+    try:
+        settings, base = rt.load_runtime(a.config)
+    except ValueError as error:
+        return rt.hook_remind(f"~ WARN LOOP_GUARD_CONFIG {error}; not checked")
+    conf = settings["loop_guard"]
+    cwd = pathlib.Path(call["cwd"]) if isinstance(call.get("cwd"), str) else pathlib.Path.cwd()
+    name = call.get("tool_name") if isinstance(call.get("tool_name"), str) else ""
+    command = rt.tool_text(call)
+    is_write = name in conf["write_tools"] or (name not in ("Read", "Glob", "Grep") and any(
+        re.search(p, command) for p in conf["write_patterns"]))
+    is_poll = any(re.search(p, command, re.I) for p in conf["poll_patterns"])
+    fp = fingerprint(call, cwd, [rt.at(base, w) for w in conf["watch"]])
+    session = re.sub(r"[^A-Za-z0-9_.-]", "_", str(call.get("session_id") or "default"))[:80]
+    state = rt.at(base, conf["state_dir"]) / f"loop_guard-{session}.json"
+    try:
+        ring = json.loads(state.read_text(encoding="utf-8")).get("ring", [])
+    except (OSError, ValueError, AttributeError):
+        ring = []
+    now = float(a.now) if a.now else datetime.datetime.now().timestamp()
+    verdict, count = hook_decide(ring, fp, is_write, is_poll, now, conf)
+    ring = (ring + [[fp, now, bool(is_write)]])[-int(conf["keep"]):]
+    state.parent.mkdir(parents=True, exist_ok=True)
+    load_sibling("_common").write_json_atomic(state, {"ring": ring})
+    if verdict == "poll":
+        return rt.hook_block(f"LOOP_BLOCK poll: the same poll again within {conf['poll_window_s'] // 60} min and "
+                             "nothing changed; wait on an event instead (a completion notification, a background "
+                             "task's exit, a file watch), not a timed re-check", a.hook_format)
+    if verdict == "block":
+        return rt.hook_block(f"LOOP_BLOCK repeat: the same call {count} times with no change in between (block at "
+                             f"{conf['block']}); change the approach or the input, or ask", a.hook_format)
+    if verdict == "warn":
+        return rt.hook_remind(f"LOOP_WARN repeat: the same call {count} times with no change in between (warn at "
+                              f"{conf['warn']}, block at {conf['block']})")
+    return 0
+
+
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")  # before parse_args: --help prints during parsing
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -588,10 +712,17 @@ def main(argv=None):
     s.add_argument("--session", help="only streams whose session id starts with this")
     s.add_argument("--json", action="store_true", help="print JSON")
     s.add_argument("--out", metavar="FILE", help="also write the JSON to FILE (UTF-8) for status_gen.py LOOPS (3.0.0)")
+    h = sub.add_parser("hook", help="4.0.0: blocking pre-tool hook (stdin: the tool call)")
+    h.add_argument("--event", choices=("pre-tool",), default="pre-tool")
+    h.add_argument("--config", help="director_work.json (runtime.loop_guard)")
+    h.add_argument("--hook-format", choices=("exit2", "json"), default="exit2")
+    h.add_argument("--now", help="epoch seconds instead of the clock (tests)")
     try:
         a = ap.parse_args(argv)
     except SystemExit as stop:
         return 0 if stop.code in (0, None) else 2
+    if a.cmd == "hook":
+        return hook_run(a)
     try:
         if not a.audit and not a.transcript:
             raise InputError("give --audit LOG and / or --transcript FILE")

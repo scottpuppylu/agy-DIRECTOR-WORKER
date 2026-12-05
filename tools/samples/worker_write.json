@@ -1,0 +1,8 @@
+{
+ "session_id": "w-1",
+ "tool_name": "Write",
+ "tool_input": {
+  "file_path": "src/a.py",
+  "content": "x = 1\n"
+ }
+}

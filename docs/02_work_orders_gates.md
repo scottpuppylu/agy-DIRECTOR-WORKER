@@ -31,8 +31,29 @@
 - 總監改工單時 `REVISION` 加 1，在 H 節記一列（誰改、原因、影響的 AC）。派工時用 `gate_check.py --hash` 印出工單雜湊，把它印的 `DISPATCH <WO-ID> rev=<n> sha=<雜湊>` 那行原樣寫進 `DIRECTOR_LOG`（同一工單以最新一行為準）；worker 在報告填 `ORDER_SHA256`。審查時 `--match ... --dispatch-log DIRECTOR_LOG.md` 拿派工紀錄比對：工單被改過再重算雜湊也會被查出；DISPATCH 必須獨占一行，引用、縮排或圍欄裡的不算；沒有紀錄時各模式都失敗。這是事後查出，不是事前防止：誰都還是改得動工單。
 - 發工單前想清楚需求、現有結構、相依、邊界條件、測試方法，一次給完整。
 - 先用 DW 現有的工具（2.3.0）：要檢查、計數、比對、等待、整理狀態之前，先查 `tools/README.md` 有沒有現成的；有就用，沒有才自己寫，並在報告寫為什麼現有工具不夠。工單的 D 節列出這次要用的 DW 工具。
-- 製作類工單的第一步固定是「既有資產盤點」：未合併的分支（`git log --all -- <路徑>`）、需求方提供過的檔案、舊報告。盤點結果寫進 gate 報告。
+- 製作類工單的第一步固定是「既有資產盤點」：未合併的分支（`git log --all -- <路徑>`）、需求方提供過的檔案、舊報告。盤點結果寫進 gate 報告。盤點不只看專案內：RESEARCH_CLASS = NEEDS_RESEARCH 的工單另外交 C0 既有做法調查（`templates/WORK_ORDER.md`），交了才准開第 1 輪（4.0.0）。
 - 規格審查：Strict 和 Standard 工單放上待決頁前必做（Desktop 的做法見 `docs/11`；2.2.5 起 Standard 也必做），Direct 不做。總監開一個短上下文、只讀的 subagent，照 `templates/SPEC_REVIEW.md` 審工單；結果只給總監參考，不增加 PO 的工作。每次在 `DIRECTOR_LOG` 記下花費（subagent 回報的 token）、抓到的問題和審查者的 `session=`；花費高過它省下的返工時報 PO，要不要降回選用由 PO 決定。
+- 多個 AI 一起做外部研究（4.0.0，R-10）：開始前凍結一份快照（檔名、行數、sha256 列成清單），寫一張專案身分卡（專案做什麼、限制、已決定的事、不要碰的東西），每個 AI 用同一份提示詞（`templates/EXTERNAL_RESEARCH_PROMPT.md`）。每個 AI 先各自獨立回答，之後才互相看對方的答案。
+  - 彙整（`templates/RESEARCH_CONSOLIDATION.md`）：每一輪列出來源檔和閱讀狀態 `READ_FULL`／`READ_PARTIAL`／`NOT_READ`；還有 `NOT_READ` 就不下結論。
+  - 每條結論標 `立即修`、`先建模型` 或 `等資料`；`等資料` 的不開工單。一般工單的結論也照這三類標（報告的 `CONCLUSION_CLASS:`）。
+  - 外部 AI 給的數字標「未查證」，本機重算過才拿掉。
+  - 互審時隱去作者，只寫 A、B、C；盲審的順序打亂，並放一組已知答案的對照組。被測的模型不當審查者；不用使用者自費的服務。領域審查（`docs/07` 第 5a 節）也照這幾點。
+  - 外部建議（其他 AI、審查報告、轉貼）照四種狀態處理：採用、改寫後採用、不採用（寫理由）、待查證（寫要查什麼）；判斷前自己讀原文，不只讀摘要。處理結果記在 `DECISION_REGISTER.md` D 節。
+- 下游同步（4.0.0，R-11）：有下游（從本專案複製或衍生出去的 repo）的專案，在 `DIRECTOR_STATE.md` 寫 `DOWNSTREAMS:` 清單（`<owner>/<repo>` 和複製的範圍）。修了 P0／P1 的報告加 `DOWNSTREAM_SYNC: <repo> pending | done | n/a`（`templates/TASK_REPORT.md`）。`pending` 時總監通知那個下游的總監；改下游的檔要那邊的 PO 核准，本專案不直接改。比對哪些檔不同用 `tools/base_sync_check.py`（`CHANGED`、`OVERRIDE_STALE`）。
+- 驗收條件的 4.0.0 欄位（R-02）：工單寫 `DW_RULES = 4.0.0` 以後，每條 AC 另寫測試層級、測試類型、預期來源、參考樣本（選項和寫法見 `templates/WORK_ORDER.md` E 節；預期來源怎麼對應到 SELF／INDEPENDENT 見 `docs/13`）。預期裡的數字帶單位。每條 AC 的預期來源都是 SELF 時印 `~ WARN ORACLE_SELF_ONLY`；缺欄是 WARN，`gate_check.py --order --strict` 判 FAIL。測試全部通過，只證明程式和自己一致，不證明領域上算得對（`docs/07` 第 5a 節）。補救單另寫 `CONTINUES_ROUNDS_OF`（`docs/07` 第 4 節）。
+
+### 研究與設計：限制性規則（4.0.0，G-17）
+
+- 每條限制性規則（不做、擋掉、只准）都寫明理由、適用範圍、誰決定的、什麼時候回頭看，記在 `DECISION_REGISTER.md` E 節（`KIND`、`REASON`、`SCOPE`、`DECIDED_BY`、`REVIEW_AT`）。
+- 換架構或換計畫前，從程式和線上設定列 `DECISION_REGISTER.md` F 節「換架構功能清單」；不搬的用白話整批告訴 PO，PO 知道了才算定案（4.0.0，G-20）。
+- 限制分兩類，分開記：
+  - `SAFETY_FLOOR` 安全底線（資料外洩、權限、花費上限、不可逆操作）：只有 PO 能改。
+  - `TASTE_OR_PHASE` 品味或階段目標（風格、先後順序、比較範圍）：每個大階段結束時重新檢查一次，`REVIEW_AT` 寫日期或哪個階段結束。沒寫，`gate_check.py --final` 印 `~ WARN RESTRICTION_NO_REVIEW`。
+- 研究和設計因為某條規則排除了選項，報告要列出「被哪條規則擋掉、擋掉什麼、解開會怎樣」，不默默濾掉：`templates/RESEARCH_CONSOLIDATION.md` 的「被規則排除的選項」一節，沒有就寫 `NONE`。研究彙整缺這一節，`gate_check.py --final` 印 `~ WARN RESEARCH_EXCLUDED_MISSING`。
+- PO 放寬或推翻一條規則時，搜尋這條規則在程式、文件、工單、記憶裡的所有副本，一次改完；舊的那列標 `SUPERSEDED_BY <新 ID>`。
+- 引用 PO 的限制，照原話的程度寫：「輕微可以」不能寫成「一律擋」。
+- 重大升級前，盤點一次「被擋掉的好建議」（哪條規則、擋掉什麼、建議解開還是維持），交給 PO 決定。
+- 這幾項只提醒、不擋。為什麼：限制寫成「永遠」，又沒寫回頭條件，PO 早已放寬的事還被擋著，好建議幾週沒做也沒人看到（`docs/10` 第 152 條）。
 
 ### Gate 與回報
 
@@ -69,12 +90,15 @@
   - 要正式綁定時，寫 `PO_ACCEPTANCE.json`（schema `po-acceptance-v1`：candidate_id、commit、entry、manifest_sha256、offered_message_ref；有回覆時再加 reply_ref 和 outcome）。用 `gate_check.py --po-acceptance 檔 [--candidate <40 位>]` 檢查，少綁一項就印 `~ UNBOUND_PO_REPLY`。
   - 2.2 起還要能核對成品本身：再寫 `entry_sha256` 和 `manifest`（manifest 檔的路徑），檔案放在驗收紀錄檔旁邊（或用 `--artifact-root` 指定）。檔不見、內容變了、一則回覆用在兩份成品，都算綁不到；沒寫這兩欄的舊紀錄顯示「成品待核對」。同一 commit 有多份成品時，報告寫 `CANDIDATE_ID:` 指定是哪一份。
   - 裁決可以選填 `ORDER_SHA256:` 和 `REPORT_SHA256:`。之後檔案被改，`--match` 會印 `~ VERDICT_RECORD`。
+- 「領域正確」也分開寫（4.0.0）：工程、功能通過不代表領域上算得對。它的證據是 `docs/07` 第 5a 節的 DOMAIN_REVIEW，發版前 `gate_check.py --final` 檢查。TASK REPORT 和 ACCEPTANCE 表裡機器讀的數值寫單位（`200 ms`，不寫 `200`；結束碼和版本號除外）。
 
 ### 發版（2.2.2）
 
 - 用 `tools/release.py`：先 dry run，乾淨再加 `--execute`。它從 HEAD 讀 VERSION 和 CHANGELOG，工作樹有沒 commit 的改動就停並印下一步；遠端主線比本機新就停（落後），分岔要 `--merge` 另開 `release/<版本>`；selftest 和公開掃描（金鑰、私人 email、使用者路徑、私人檔案）過了、有 `DIRECTOR/evidence/DELIVERY.json` 時要發的 commit 就是交付驗過的那個（3.0.0），才 push 那個 SHA（遠端在驗證後動了就停）、打 annotated tag、建 GitHub Release（Latest），每步用 ls-remote／`gh release view` 驗。細節見 `tools/README.md`。
 - 有 PR 和 CI 時照順序：PR → CI 全綠 → merge → 在 merge 後的主線 commit（例如 `git switch --detach origin/main`）跑 `release.py`，這時 push 是 SKIP，只打 tag 和建 Release。CI 沒全綠不發版。
 - push、tag、Release 都要 PO 核准（`docs/08`）；release.py 不代替核准。
+- 發版節奏（4.0.0，R-07，PO 決定 DW4）：工單 G 節寫 `RELEASE: milestone | hotfix | none`，沒寫就是 `none`，修改累積到里程碑才一起發。`hotfix` 只給 P0／P1 缺陷。發版會觸發 CI，發太多次會讓 CI 的時間和失敗一起疊上去。同一天第三次發版要在 `DIRECTOR_LOG.md` 寫理由：`release.py` 數當天的版本 tag，到上限（預設 2，`director_work.json` 的 `"release_cadence": {"per_day_warn": 2}`）印 `~ WARN RELEASE_CADENCE`。只有 `--execute` 會擋第 3 次發版：沒給 `--reason "<理由>"` 就停；dry run 不改遠端，只印 `STEP cadence: PLAN`，不擋。
+- 會影響結果的設定改動也算一次發版（L-400-08）：改前改後跑同一組基準，記進 CHANGELOG；上線後 24 小時和 7 天各再比對一次，記在 `DIRECTOR_LOG.md`，變差就退回。
 
 ### 重資源排程（有總管時）
 

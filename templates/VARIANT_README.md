@@ -13,18 +13,19 @@
 ## 所屬系列
 
 - 基板：DIRECTOR-WORK，https://github.com/scottpuppylu/DIRECTOR-WORK
-- 基板版號：`BASE_VERSION` 檔寫的那一版，例如 `3.0.0`。
+- 基板版號：`BASE_VERSION` 檔寫的那一版，例如 `4.0.0`。
 - 凍結 SHA：這一版合併進來的基板 commit，例如 `<基板 commit>`。
+- 版本同步表：repo 根目錄的 `VARIANT_SYNC.md`（範本 `templates/VARIANT_SYNC.md`），寫跟哪一版基板、改了哪些基板檔；`base_sync_check.py --sync` 檢查落後幾版（4.0.0）。
 
 系列表和基板 README 的同一張：
 
-| repo | 平台 | 3.0.0 版號 | 適合什麼情況用 |
+| repo | 平台 | 目前版號 | 適合什麼情況用 |
 |---|---|---|---|
-| 基板 https://github.com/scottpuppylu/DIRECTOR-WORK | 不限 | `3.0.0` | 替新平台做變體，或只讀規則和工具 |
-| cld https://github.com/scottpuppylu/cld-DIRECTOR-WORKER | Claude Code | `3.0.0-cld.1` | 用 Claude Code（R6 有 hook 擋） |
-| dsh https://github.com/scottpuppylu/dsh-DIRECTOR-WORKER | DeepSeek | `3.0.0-ds.8` | 用 DeepSeek |
-| cdx https://github.com/scottpuppylu/cdx-DIRECTOR-WORKER | Codex | `3.0.0-cdx.11` | 用 OpenAI Codex |
-| agy https://github.com/scottpuppylu/agy-DIRECTOR-WORKER | Antigravity | `3.0.0-agy.7` | 用 Google Antigravity |
+| 基板 https://github.com/scottpuppylu/DIRECTOR-WORK | 不限 | `4.0.0` | 替新平台做變體，或只讀規則和工具 |
+| cld https://github.com/scottpuppylu/cld-DIRECTOR-WORKER | Claude Code | `4.0.0+cld.3` | 用 Claude Code（R6 有 hook 擋） |
+| dsh https://github.com/scottpuppylu/dsh-DIRECTOR-WORKER | DeepSeek | `4.0.0+ds.9` | 用 DeepSeek |
+| cdx https://github.com/scottpuppylu/cdx-DIRECTOR-WORKER | Codex | `4.0.0+cdx.14` | 用 OpenAI Codex |
+| agy https://github.com/scottpuppylu/agy-DIRECTOR-WORKER | Antigravity | `4.0.0+agy.8` | 用 Google Antigravity |
 
 ## 新增（只有這個變體有）
 
@@ -93,10 +94,11 @@ python -I -X utf8 tools/install.py install --to <專案>/DIRECTOR/tools --execut
 
 ## 版號規則
 
-變體版號是上游版號加變體序號，例如 `3.0.0-cld.1`。
+變體版號是上游版號加變體標記 `+<平台>.<序號>`，例如 `4.0.0+cld.1`（4.0.0 起；這是 PEP 440 的寫法，pip、copier 都能正確排序）。
 
-- 序號接續前一版。上游版號變大，序號也不從 1 重來：例如 cdx 前一版是 .10，這一版就是 `3.0.0-cdx.11`；agy 是 `.7`，dsh 是 `ds.8`。
+- 序號接續前一版。上游版號變大，序號也不從 1 重來：例如 cdx 前一版是 `3.0.0-cdx.13`，下一版就是 `4.0.0+cdx.14`。
 - `release.py` 把上游版號和序號整組比較，比遠端小的版號擋下；序號不是前一版加 1（從 1 重來、跳號）也擋下（3.0.0 B14）。
+- 遷移（4.0.0）：舊標記 `-cld.N` 照樣讀得懂、排序正確，用舊標記發版會多一行 `VERSION_MARK` 提醒；下一次發版改用 `+`，序號接著舊的走（`4.0.0-cld.2` 之後是 `4.0.0+cld.3`）。改用 `+` 之後就不再回頭用 `-`，`release.py` 會擋。
 
 ## CHANGELOG
 

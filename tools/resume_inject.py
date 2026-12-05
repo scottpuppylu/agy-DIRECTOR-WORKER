@@ -2,18 +2,23 @@
 (DIRECTOR-WORK 2.4.0, a SessionStart hook; opt-in: setup_project_settings.py --resume-inject FILE).
 
   python -I -X utf8 resume_inject.py --file RESUME_STATE.md [--max-bytes 2048] [--section NAME ...]
-                                     [--sources resume,compact]
+                                     [--sources resume,compact] [--config director_work.json]
 
 As a hook it reads the SessionStart input on stdin and acts only when its "source" is one of --sources (default
 resume and compact; startup, clear and fork print nothing). With no input (a person running it), it prints as if
 resumed. It prints, as plain text (SessionStart adds a hook's stdout to the context):
+  - 4.0.0 (P-LANG), always first and never cut: `LANG: <language.user>（<label>）：接下來所有給人看的文字都用這個語言`,
+    from --config (director_work.json `language`), else the `LANG:` line of FILE; neither gives `LANG: NOT_SET ...`.
+    It counts toward --max-bytes: the rest is cut first,
+  - 4.0.0 B7 (N6, L-400-15), second and never cut: `NOW: <ISO 8601 with offset> ...` from this computer's clock, so the
+    agent copies the time instead of writing one (--now ISO replaces the clock in tests),
   - one line saying where the text comes from,
   - the first four lines of FILE (the header docs/06 asks for: PROGRESS / DOING / NEXT_STEP / COMMS),
   - each open-items section: a markdown heading or a `KEY:` line whose name is one of --section (default OPEN ITEMS,
     OPEN_ITEMS, OPEN_DECISIONS, IN_FLIGHT, 未完成, 待辦), with the lines under it up to the next heading or KEY: line,
 all cut at --max-bytes (default 2048, UTF-8 bytes; whole lines; a note says where it was cut and that the full file is
 FILE). Nothing else of the file goes in: the agent reads the rest itself when it needs it. A missing or unreadable
-FILE prints one line saying so. The exit code is always 0 for a hook run (SessionStart cannot block anyway) and 2 for
+FILE prints the LANG line and one line saying so. The exit code is always 0 for a hook run (SessionStart cannot block anyway) and 2 for
 bad arguments.
 
 It runs once per session start, never per turn, so it costs at most --max-bytes of context per resume.
@@ -24,6 +29,7 @@ manual / auto) and PostCompact (compact_summary) also exist; PostCompact cannot 
 Claude Code build is NOT_VERIFIED by a live run. Standard library only.
 """
 import argparse
+import importlib.util
 import json
 import pathlib
 import re
@@ -34,6 +40,9 @@ DEFAULT_SOURCES = ("resume", "compact")
 HEADER_LINES = 4
 KEY = re.compile(r"^([A-Z][A-Z0-9_ /-]*?)\s*:")
 HEADING = re.compile(r"^#{1,6}\s+(.*?)\s*#*\s*$")
+LANG = re.compile(r"^\s*LANG\s*[:=]\s*([A-Za-z][A-Za-z0-9_-]*)")
+LANG_TEXT = "：接下來所有給人看的文字都用這個語言"
+LANG_NOT_SET = "LANG: NOT_SET：沒有語言設定，用 PO 指定的語言回報，並在 RESUME_STATE 補上 LANG: 行"
 
 
 def norm(name):
@@ -76,8 +85,35 @@ def capped(lines, limit):
     return out, False
 
 
-def render(text, name, limit, sections=DEFAULT_SECTIONS):
-    """The text to inject (pure: the file's text in, the context text out)."""
+def lang_check():
+    spec = importlib.util.spec_from_file_location("ri_lang_check", pathlib.Path(__file__).with_name("lang_check.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def lang_line(text="", settings=None):
+    """4.0.0: the LANG line: from director_work.json settings, else the file's `LANG:` line, else NOT_SET."""
+    if settings:
+        return f"LANG: {settings['user']}（{settings['label']}）{LANG_TEXT}"
+    for line in text.splitlines():
+        found = LANG.match(line)
+        if found and found.group(1).upper() != "NOT_SET":
+            tag = found.group(1)
+            return f"LANG: {tag}（{lang_check().label_of(tag)}）{LANG_TEXT}"
+    return LANG_NOT_SET
+
+
+def render(text, name, limit, sections=DEFAULT_SECTIONS, lang=None, now=None):
+    """The text to inject (pure: the file's text in, the context text out). The LANG line comes first and is never
+    cut: its bytes come off the cap before anything else. now: the NOW line (4.0.0 B7), second and never cut."""
+    first, cap = lang or lang_line(text), limit
+    if len(first.encode("utf-8")) + 1 > limit // 2:  # a giant label must not eat the cap
+        first = first.encode("utf-8")[:limit // 2 - 1].decode("utf-8", errors="ignore")
+    limit -= len(first.encode("utf-8")) + 1
+    if now:
+        first += "\n" + now
+        limit -= len(now.encode("utf-8")) + 1
     lines = text.splitlines()
     head = f"[resume_inject] header and open items of {name} (the rest is in that file; read it when needed):"
     body = lines[:HEADER_LINES]
@@ -88,9 +124,25 @@ def render(text, name, limit, sections=DEFAULT_SECTIONS):
             body += block
     else:
         body.append(f"(no open-items section: none of {', '.join(sections)})")
-    note = f"[resume_inject] cut at {limit} bytes; the rest is in the file named in the first line"
+    note = f"[resume_inject] cut at {cap} bytes; the rest is in the file named in the line after LANG"
     kept, cut = capped([head] + body, limit - (len(note.encode("utf-8")) + 1))
-    return "\n".join(kept + ([note] if cut else [])) + "\n"
+    return "\n".join([first] + kept + ([note] if cut else [])) + "\n"
+
+
+def now_text(override=None):
+    """The NOW line from tools/_common.py (one format for every tool, L-400-15); an unreadable --now gives none."""
+    spec = importlib.util.spec_from_file_location("ri_common", pathlib.Path(__file__).with_name("_common.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    import datetime  # noqa: PLC0415
+    stamp = None
+    if override:
+        try:
+            stamp = datetime.datetime.fromisoformat(override.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        stamp = stamp if stamp.tzinfo else stamp.replace(tzinfo=datetime.timezone.utc)
+    return module.now_line(stamp)
 
 
 def wanted_source(stdin_text, sources):
@@ -115,6 +167,8 @@ def main(argv=None):
     ap.add_argument("--section", action="append", help="name of an open-items section (repeatable; default "
                     + ", ".join(DEFAULT_SECTIONS) + ")")
     ap.add_argument("--sources", default=",".join(DEFAULT_SOURCES), help="SessionStart sources to act on (default resume,compact)")
+    ap.add_argument("--config", help="4.0.0: director_work.json whose `language` block gives the LANG line")
+    ap.add_argument("--now", help="4.0.0 B7: an ISO time for the NOW line instead of the clock (tests)")
     try:
         a = ap.parse_args(argv)
     except SystemExit as stop:
@@ -126,14 +180,22 @@ def main(argv=None):
     stdin_text = "" if sys.stdin is None or sys.stdin.isatty() else sys.stdin.read()
     if not wanted_source(stdin_text, sources):
         return 0
+    settings = None
+    if a.config:
+        try:
+            settings = lang_check().load_config(a.config)[0]
+        except Exception:  # noqa: BLE001 - a hook never fails; the file's LANG: line is used instead
+            settings = None
     path = pathlib.Path(a.file)
     try:
         text = path.read_text(encoding="utf-8-sig", errors="replace")
     except OSError as error:
+        print(lang_line("", settings))
         print(f"[resume_inject] no RESUME_STATE read from {path} ({type(error).__name__}); find the work state by hand")
         return 0
     sys.stdout.flush()  # bytes, not text: no CR added on Windows, so the cap is exact
-    sys.stdout.buffer.write(render(text, path.as_posix(), a.max_bytes, tuple(a.section or DEFAULT_SECTIONS)).encode("utf-8"))
+    sys.stdout.buffer.write(render(text, path.as_posix(), a.max_bytes, tuple(a.section or DEFAULT_SECTIONS),
+                                   lang_line(text, settings), now_text(a.now)).encode("utf-8"))
     return 0
 
 

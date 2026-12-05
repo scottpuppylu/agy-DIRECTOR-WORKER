@@ -14,7 +14,9 @@ export  checks INDEX.md, then writes DIRECTOR/HANDOFF_MANIFEST.md: the hash of e
         dispatch history (DISPATCH lines of DIRECTOR_LOG.md), drafts in orders/ that were never dispatched, open
         PO_PENDING items, every worktree's branch, HEAD and uncommitted files, candidate branches (commits the main
         checkout's branch does not have), stashes, and external state (PO_PAGE_URL, GUARDS.md and ACTIVE_WORKSTREAMS.md
-        rows). Paths are relative to the director folder, so the project can move. Only reads git.
+        rows). Paths are relative to the director folder, so the project can move. Only reads git. 4.0.0 (P-LANG):
+        when director_work.json has a `language` block, INDEX.md, RESUME_STATE.md and DIRECTOR_STATE.md in another
+        language print `~ WARN LANG_* <file>: ...` (lang_check.py) before the last line; export still passes.
 verify  the same collection again, compared with the manifest: a record, dispatch, draft, worktree or branch that changed
         since export is `STALE` (export again, after updating the records). INDEX.md must name BRIEF.md,
         DECISION_REGISTER.md, RESUME_STATE.md, PO_PENDING.md and DIRECTOR_LOG.md (`INDEX_POINTER`) and each must exist
@@ -101,14 +103,29 @@ def rel(path, base):
 
 
 def git(repo, *args):
-    done = subprocess.run([shutil.which("git") or "git", "-C", str(repo), *args], capture_output=True,
-                          encoding="utf-8", errors="replace")
-    return done.stdout if done.returncode == 0 else None
+    """git's stdout. 4.0.0 B9e: a git that fails is Invalid with its exit code and its own words; it used to be None
+    or "", so a failed status, branch list or stash list read as clean, no candidate and no stash."""
+    try:
+        done = subprocess.run([shutil.which("git") or "git", "-C", str(repo), *args], capture_output=True,
+                              encoding="utf-8", errors="replace")
+    except OSError as error:
+        raise Invalid(f"git {args[0]} in {repo} did not start: {error}")
+    if done.returncode != 0:
+        code = done.returncode
+        code = f"{code} (0x{code & 0xFFFFFFFF:08X})" if code < 0 or code >= 0x80000000 else str(code)
+        raise Invalid(f"git {' '.join(args[:2])} in {repo} failed (exit {code}): "
+                      f"{' '.join((done.stderr or '').split())[-300:] or 'no output'}")
+    return done.stdout
 
 
 def default_repo(director):
-    top = git(director.parent, "rev-parse", "--show-toplevel")
-    return [pathlib.Path(top.strip())] if top and top.strip() else []
+    try:
+        top = git(director.parent, "rev-parse", "--show-toplevel")
+    except Invalid as error:
+        if "not a git repository" in str(error):  # the folder above is simply not a checkout: no default repo
+            return []
+        raise
+    return [pathlib.Path(top.strip())] if top.strip() else []
 
 
 def index_problems(director):
@@ -181,9 +198,7 @@ def external(director):
 
 
 def repo_state(repo, director):
-    listing = git(repo, "worktree", "list", "--porcelain")
-    if listing is None:
-        raise Invalid(f"git cannot read {repo}")
+    listing = git(repo, "worktree", "list", "--porcelain")  # Invalid with git's words when it fails (4.0.0 B9e)
     trees, cur = [], {}
     for line in listing.splitlines() + [""]:
         if line.startswith("worktree "):
@@ -192,25 +207,32 @@ def repo_state(repo, director):
             cur["head"] = line[5:].strip()
         elif line.startswith("branch "):
             cur["branch"] = line[7:].strip().removeprefix("refs/heads/")
+        elif line.strip() == "bare" and cur:
+            cur["bare"] = True
         elif not line and cur:
             trees.append(cur)
             cur = {}
     for tree in trees:
-        status = git(tree["path"], "status", "--porcelain", "--untracked-files=all") or ""
+        # a bare repository or a worktree whose folder is gone (prunable) has no status to read; any other git
+        # failure is Invalid (4.0.0 B9e)
+        bare = tree.pop("bare", False)
+        status = git(tree["path"], "status", "--porcelain", "--untracked-files=all") \
+            if pathlib.Path(tree["path"]).is_dir() and not bare else ""
         tree["dirty"] = sorted(line.rstrip() for line in status.splitlines() if line.strip())
         tree.setdefault("branch", "(detached)")
         tree["path"] = rel(tree["path"], director)
     main = trees[0]["branch"] if trees else "HEAD"
+    base = "HEAD" if main == "(detached)" else main  # B9e: "(detached)..x" is no revision; git failed on it
     candidates = []
-    refs = git(repo, "for-each-ref", "--format=%(refname:short)\t%(upstream:short)\t%(upstream:track)", "refs/heads") or ""
+    refs = git(repo, "for-each-ref", "--format=%(refname:short)\t%(upstream:short)\t%(upstream:track)", "refs/heads")
     for line in refs.splitlines():
         name, upstream, track = (line.split("\t") + ["", ""])[:3]
         if name == main:
             continue
-        ahead = git(repo, "rev-list", "--count", f"{main}..{name}")
-        if ahead and int(ahead.strip() or 0) > 0:
+        ahead = git(repo, "rev-list", "--count", f"{base}..{name}")
+        if int(ahead.strip() or 0) > 0:
             candidates.append({"branch": name, "ahead": int(ahead.strip()), "upstream": upstream, "track": track})
-    stashes = len((git(repo, "stash", "list") or "").splitlines())
+    stashes = len(git(repo, "stash", "list").splitlines())
     return {"path": rel(repo, director), "main": main, "worktrees": trees, "candidates": candidates, "stashes": stashes}
 
 
@@ -315,6 +337,29 @@ def now():
     return datetime.datetime.now().astimezone().strftime("%Y-%m-%d %H:%M %z")
 
 
+LANG_FILES = ("INDEX.md", "RESUME_STATE.md", "DIRECTOR_STATE.md")  # 4.0.0 (P-LANG): what the next director reads
+
+
+def lang_notes(director):
+    """4.0.0 (P-LANG): `WARN LANG_* <file>: ...` for a handoff file not in the project's language (director_work.json
+    `language`, in the director folder or one up). A reminder only: export still passes. B9b (review P2-12a): a
+    director_work.json that cannot be read (bad JSON, a bad language block) prints `WARN LANG_CONFIG`, so a skipped
+    language check is never silent."""
+    lang = load("dw_lang_check", "lang_check.py")
+    found = lang.find_config(director)
+    settings, problems = lang.load_config(found) if found else (None, [])
+    out = [f"WARN LANG_CONFIG {found}: {problem}; the handoff files' language was "
+           f"{'not checked' if settings is None else 'checked with what could be read'}" for problem in problems]
+    for name in LANG_FILES if settings else ():
+        try:
+            text = read(director / name)
+        except Invalid:
+            continue
+        if text:
+            out += lang.warn_notes(text, settings, name)
+    return out
+
+
 def cmd_export(args, director):
     problems = index_problems(director)
     for line in problems:
@@ -327,6 +372,8 @@ def cmd_export(args, director):
         print("~ WARN no repo: the director folder is not inside a git checkout; give --repo to list worktrees")
     state = collect(director, repos)
     load("dw_common", "_common.py").write_text_atomic(director / MANIFEST, render(state, now()))
+    for line in lang_notes(director):
+        print(f"~ {line}")
     dirty = sum(len(t["dirty"]) for r in state["repos"] for t in r["worktrees"])
     cands = sum(len(r["candidates"]) for r in state["repos"])
     print(f"HANDOFF_EXPORT: DONE file={MANIFEST} dispatches={len(state['dispatches'])} drafts={len(state['drafts'])} "

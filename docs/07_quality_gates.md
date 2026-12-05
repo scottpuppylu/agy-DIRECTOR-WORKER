@@ -11,6 +11,8 @@
 - 和真實影片對照（2.3.0）：AI、動作、物理這類「像不像真的」的成品，事後拿真實影片（例如真實比賽錄影）比對，涵蓋**每一種情境類型**，不是挑一兩段；在成品裡（遊戲內）和真實影片**並排**同時看，不是各看各的。
 - 呈現方式也比對（2.3.0）：HUD、每個階段選哪個鏡頭、切鏡時機、重播，和真實轉播畫面並排，每一種情境類型都要。設計保持原創：只學版面和節奏，不複製任何轉播單位或其他產品的素材、標誌。
 - 完成度（2.3.0）：被問「做到幾成」時用 `tools/completion.py`：每項只給 0/25/50/75/100，100 要附實際行為的證據路徑，沒附算 75；玩家看得到（visibility 高）的項目要延後，要有紀錄的決定。
+- **讀回實際值（4.0.0）。** 驗收條件是「改某個設定、樣式或參數」時，驗證方法要讀回執行時真正生效的值（例如計算後的樣式、程式讀到的設定、服務實際監聽的連接埠），和想要的值並排比對；不是看原始碼或設定檔改了哪一行。被別的設定蓋掉的改動，等於沒改。
+- **已知陷阱（4.0.0，選用）。** 踩過的坑寫進專案的 `KNOWN_TRAPS.md`（`templates/KNOWN_TRAPS.md`：症狀、為什麼、檢查指令、讀回實際值、出現時怎麼做），每條附一個能跑的檢查（`pygrep:` 正規表示式或 `run:` 指令），guard_check 每次跑。只有文字禁令、沒有檢查指令的陷阱，算還沒登記完（`TRAP_NO_CHECK`）。`tools/trap_export.py` 把 pygrep 那幾條匯出成 pre-commit 的設定片段（專案已經在用 pre-commit 才接；DW 不安裝），沒有 pre-commit 時用 `--scan` 直接查。
 
 ### 2. 三層盲審包
 
@@ -69,16 +71,39 @@
 - 放寬量測標準之前（2.3.0）：先做一次盲測確認新標準不會放過真的缺陷（例如把已知有缺陷和沒缺陷的樣本混在一起，不告訴判讀者哪個是哪個）；確認之前舊標準照用，不先換。
 - 宣告「這一組做完」之前（2.3.0）：核對資料夾、程式和提示詞是同一組：輸出資料夾是這組的、產生它的程式版本（commit 或雜湊）是這組的、用的提示詞或設定檔是這組的；三樣有一樣對不上，這組不算做完。
 - 開一組修正或凍結一個 gate 的數字之前，先用 CPU 搜尋有沒有可行解（`gate_check.py --feasibility 紀錄`，2.3.0）：找到 0 個解就不開這組；門檻值寫出來源（影片、動捕、規格）。
-- 組別、輪次和研究檔路徑寫進 RESUME_STATE 的 `FIX_ROUNDS:`；`tools/round_check.py` 檢查，沒有研究就開第 4 輪的 FAIL，總監駁回。專案的 guard_check 對每個 worktree 跑它。
+- 組別、輪次和研究檔路徑寫進 RESUME_STATE 的 `FIX_ROUNDS:`；`tools/round_check.py` 檢查，沒有研究就開第 4 輪的 FAIL，總監駁回。專案的 guard_check 對每個 worktree 跑它；接續前一張工單的缺陷（`CONTINUES_ROUNDS_OF`）跑 `round_check.py --across 舊 新…`，舊的在前（4.0.0，R-05）。
 - 比對腳本要分出 `FIELD_MISSING`、`MISMATCH`、`N/A`：欄位缺失不能當成值不同，也不能靜默通過，報告寫明是工具問題。新增檢查段時，先確認它會輸出哪些欄位（L-022）。
 - 每次修正後，用**同樣的情境、同樣的視角**重做一次，保留前後對照和差異（例如像素 diff），證據不刪。
 - 不准為了 PASS 跳過 gate、偽造證據、刪測試、降低安全要求。
+- **輪數跟著缺陷，不跟工單（4.0.0）。** 換人、換工單（補救單、拆單、重新編號）、換候選方案都不重置次數；換一個候選方案也算一輪（FIX_ROUNDS 行的 `candidates=a,b,c`）。缺陷 ID 照「問題紀錄」的意思：一個根本問題一個 ID，不因症狀換名字。補救單檔頭寫 `CONTINUES_ROUNDS_OF = <缺陷 ID>`（不是補救單寫 `NONE`），FIX_ROUNDS 從原本的輪數接著算。`round_check.py --across <RESUME_STATE 或工作資料夾…>` 把同一個缺陷 ID 在各檔的輪數加總，累計第 4 輪沒有根因研究就 FAIL（exit 1）；後面的檔沒寫接續、同一個缺陷卻又出現，印 `~ WARN ROUNDS_RESET_SUSPECT` 並照樣加總。
+- **開始就鎖版本、先量雜訊（4.0.0）。** 第一輪之前寫下工具、資料和設定的版本，整組照用；先把同一版跑幾次量出雜訊（第 7 節 `measure_guard.py`），比雜訊小的「進步」不算進步。
+- 說「修好了」要附一個修正前失敗、修正後通過的測試。根因不明時寫 `PRODUCT_CAUSE: unknown` 和 `ROLLBACK_IF:`（出現什麼結果就回退）。根因研究建議交給和實作者不同的模型（模型容易認同自己的輸出）。
+- 同一類錯誤連續發生兩次，先停下所有要花錢的步驟，改了流程才繼續（停線）。
 
 ### 5. 不破壞已通過的東西
 
 - 修一個地方後，檢查其他已通過的部分和凍結的基準。
 - 核心邏輯的結果（例如固定輸入的輸出雜湊）必須維持一致，除非工單明確允許改。
 - 新行為一律用新的版本 ID，不改凍結的歷史版本。
+- **凍結清單寫正確性（4.0.0）。** 凍結清單（`templates/FROZEN_LIST.md`）每一項寫 `CORRECTNESS`：`VERIFIED`（附第 5a 節的 DOMAIN_REVIEW 或獨立 oracle 的證據路徑）或 `INHERITED_UNVERIFIED`（接手來的、沒驗證過的；意思和特性測試一樣：記下現在的行為，不代表它是對的）。凍結代表「不准無意中改變」，不代表「已驗證正確」。
+- INHERITED_UNVERIFIED 的項目，第 5a 節審查確認要修的，可以直接修、不先解凍，但要用新的版本 ID，並記進日誌和決定紀錄；VERIFIED 的照舊先解凍。`tools/frozen_check.py` 查清單格式和證據；`gate_check.py --final` 對沒驗證過的項目印 `~ WARN FROZEN_UNVERIFIED`，沒寫 CORRECTNESS 的舊清單當成 INHERITED_UNVERIFIED。
+
+### 5a. 領域正確性獨立審查（4.0.0）
+
+- 什麼時候做：核心或領域邏輯第一次凍結之前；接手既有 repo 的第一張工單；每次正式發版之前。
+- 誰審：不是實作者的人或模型，只讀不改；用固定的資料快照（寫檔名和 sha256）。兩種獨立都要有（借 IEEE 1012）：**技術獨立**，審查者用的模型或資料和作者不同（模型會偏好自己寫的東西，arXiv 2404.13076）；**管理獨立**，審查者不受被審者指揮。總監（協調者）自己的成品也送審，由不受總監指揮的人管審查者。
+- 有幾個審查者互審時，隱去作者、打亂順序、放一組已知答案的對照組（照 `docs/02` R-10 互審那條）。
+- 先便宜、後昂貴：測試和數字檢查先全過，才請人審；審查紀錄寫上跑過的便宜檢查（`CHEAP_CHECKS`）。
+- 交什麼：`DOMAIN_REVIEW.md`（`templates/DOMAIN_REVIEW.md`）。每個發現寫證據和分類「立即修／先建模型／等資料」。證據要來自獨立來源（規格、文獻、真實資料），不是被測程式自己算出來的值。自我審查不算；同一個模型產生結果又自己驗證，也不算。
+- `gate_check.py --final`：工單寫 `DW_RULES = 4.0.0` 以後的專案，發版時找不到審查現在這個候選、判 PASS 的 DOMAIN_REVIEW，就 `✗ NO_DOMAIN_REVIEW`（`--warn` 不放寬）；更舊的專案只印 WARN。沒有核心或領域邏輯的專案（純文件、純介面），在 DECISION_REGISTER 記一筆「DOMAIN_REVIEW 不適用」就好。
+
+### 5b. 協調者自己的成品也送審（4.0.0，L-400-04）
+
+- 為什麼：審查要「不歸被審者管」才算獨立（IEEE 1012 的管理獨立）。總監平常替別人審；總監自己動手做的東西，如果還是總監自己簽裁決、或交給聽總監指揮的人審，就等於沒審。
+- 怎麼算「總監自己的成品」：交付紀錄（`evidence/DELIVERY.json`）那張工單的 `PRIMARY_WORKER` 是總監，或裁決寫了 `AUTHOR: 總監`。總監的名字有哪些：內建「總監、協調者、director、coordinator」，加上各工單的 `ISSUED_BY`，再加上 `director_work.json` 的 `runtime.roles.director_names`、`director_sessions`。PO 不歸任何人管，永遠算獨立。只認這三個來源（英文名字只比對整個字），總監還有其他名字時，請加進 `runtime.roles.director_names`。
+- 誰可以審：PO，或不受總監指揮的審查者。裁決寫 `REVIEWER: <審查者>`（沒寫就看第二行簽名）和 `MANAGED_BY: <審查者聽誰的>`（審查者是 PO 時可省）。DOMAIN_REVIEW 也一樣：`AUTHOR` 是總監時，`REVIEWER`、`MANAGED_BY` 都不能是總監。
+- `gate_check.py --final` 查這件事：總監自己簽、沒寫審查者、沒寫 MANAGED_BY、或審查者歸總監管，印 `✗ COORDINATOR_SELF_REVIEW`／`COORDINATOR_REVIEWER_UNKNOWN`／`COORDINATOR_REVIEW_NO_MANAGER`／`COORDINATOR_REVIEW_NOT_INDEPENDENT`（沒有裁決是 `COORDINATOR_NOT_REVIEWED`），後面接「next step」告訴你找誰審、寫哪兩行。工單寫 `DW_RULES = 4.0.0` 以後的專案判 FAIL，更舊的只印 WARN。名字對照表要放別處時，`--final` 可以加 `--config director_work.json`。交付紀錄 `DELIVERY.json` 的 `by` 欄只記錄誰跑了工具，不拿來判斷獨立；審查是否獨立，只看裁決的 `REVIEWER`／`MANAGED_BY`（`templates/GATE_VERDICT.md` 有這兩行）。
+- 規格審查（工單本身）不在這項：工單不是成品，總監寫工單、別人照做是正常分工。
 
 ### 6. 最終驗收屬於 PO
 
@@ -101,6 +126,7 @@
 - **計畫要對到程式碼，跑完比啟動參數（2.6.0）。** 測試計畫的每個開關、鏡頭、輸出項寫程式位置（檔案:行號），確認在要跑的那個 commit 裡；跑完先比 log 印出的啟動參數和計畫，不符的場次整場 INVALID，不判。`tools/run_plan_check.py --plan --repo --commit --log`。只在編輯器工具或別的分支才有的項目，在計畫裡寫明並另排。（收件匣 L-080）
 - **表現層用模擬時鐘（2.6.0）。** 混合、停留、移動用模擬或比賽時鐘的 dt，不用牆鐘；擷取場次記錄每格 dt，判定動作前先確認那幾格的 dt 正常。只在擷取時出現的跳動先查時鐘，並記成「實機掉格時也會發生」的風險，不當成假象丟掉。（收件匣 L-081）
 - **涵蓋數用獨特內容算（2.6.0）。** 審查包和證據的涵蓋數一律用內容 hash 去重；每個預先登記的必要片段都要有獨特的圖，缺一段就 INVALID。`pack_check.py` 最後一行的 `unique=n`、`~ DUPLICATE`，manifest 的 `required_segments`。（收件匣 L-085）
+- **量測不被污染、先估次數（4.0.0）。** selftest、評測、benchmark 用 `tools/measure_guard.py -- <指令>` 包起來跑：每次前後算追蹤中檔案的雜湊和 HEAD，有變就整個結果 `MEASURE: INVALID`，列出哪些檔、哪一次；預設跑 5 次，報最小、中位、最大。讀數值用 `--metric` 時一定帶 `--unit`（數字沒有單位不算結果）。要比兩版時先跑一小組，`--diff <想分辨的差距>` 依這組的變異算出每版要跑幾次（`~ RUNS_NEEDED`），次數不夠印 `~ WARN UNDERPOWERED`。一輪只改一個變因。
 
 ### 8. 說「做完」之前、除錯、請人審查（2.4.0）
 
@@ -135,3 +161,7 @@
 
 - 合併、打 tag、建 Release 之前先看遠端 CI（`gh pr checks <PR>`）：全綠才發布。本機三版 selftest 通過不能取代 CI：runner 的 Python 小版本和本機不同。
 - tag 打錯不移動、不刪；修好後發下一個 PATCH。
+- CI 收據（4.0.0，C5，預設關閉）：要把「交付的這個 commit 在 CI 上的結果」留成紀錄，就在交付紀錄寫好之後跑 `python -I -X utf8 tools/delivery.py ci --director DIRECTOR`。它讀 `gh run list --commit <交付的 commit> --json ...` 和 `gh workflow list --json ...`，把每個 workflow 最新一次的 run id、attempt、結論，和 workflow 檔在那個 commit 的 sha256 寫進 `DELIVERY.json` 的 `ci` 區。印 `DELIVERY_CI: PASS`（全過）／`FAIL`（有沒過的）／`PENDING`（還在跑）／`NO_RUN`（有 workflow 但這個 commit 沒跑）／`NOT_AVAILABLE`（專案沒有 CI，不算失敗）；`gh` 不能用、沒登入、輸出讀不懂，印 `INVALID`、什麼都不寫。要強制每次交付都有收據，在 `director_work.json` 寫 `"delivery": {"ci_receipt": true}`；有收據或開了這個選項，`delivery.py check` 和 `gate_check.py --final` 才核對：收據不是交付的 commit（`CI_OTHER_COMMIT`）、workflow 檔後來改了（`CI_WORKFLOW_CHANGED`）、結論不是全過（`CI_NOT_PASSED`）、開了選項卻沒收據（`CI_RECEIPT_MISSING`）都判 FAIL。測試或離線時用 `--runs-json`、`--workflows-json` 讀存好的 gh 輸出檔；`DW_GH` 指定別的 gh 程式，`DW_GH=off` 當成 gh 不能用。
+- CI 時間預算（4.0.0，R-08）：整個 CI job 跑完不超過它 `timeout-minutes` 的 80%；單一測試不超過總時間的 10%。超過就先拆或加速，不先調高逾時。pytest 專案用 `--durations=20` 找最慢的測試；pytest-timeout 給單一測試上限（Windows 用 `timeout_method=thread`）；workflow 每個 job 都寫 `timeout-minutes`。
+- 不穩的測試（flaky，同一份程式有時過、有時不過）：第一次失敗、重跑就過的，就記進 `FLAKY_REGISTER.md`（`templates/FLAKY_REGISTER.md`），不只重跑。同一個測試記到第 3 次，必須開工單找根因；找根因的期間可以移到隔離的 job，但不刪測試。pytest-rerunfailures 只能用在那個隔離的 job，主 job 不自動重跑。
+- 新測試要在 CI 條件下連過 3 次才算數：`python -I -X utf8 tools/repeat_groups.py --count 3 <selftest 組名>`，或 `tools/repeat_groups.py -- <命令>`（pytest 專案可用 pytest-repeat 的 `--count=3`）。印 `REPEAT: FLAKY` 就照上一條處理。參考：https://testing.googleblog.com/2016/05/flaky-tests-at-google-and-how-we.html ；https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions

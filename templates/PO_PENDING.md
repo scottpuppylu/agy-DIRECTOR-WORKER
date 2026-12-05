@@ -12,6 +12,7 @@ STATUS: open | answered | closed
 QUESTION: <一句話>
 OPTIONS: <A / B / C，各一句影響>
 RECOMMENDED: <總監建議與一句理由>
+PRINCIPLE_CHECK: <原則對照：和 DECISION_REGISTER A 段哪條「原則」有關、對照結果，例如 PO-03 無衝突；有衝突在 QUESTION 用白話寫出來（G-21）>
 IMAGES: <要 PO 看畫面判斷時附圖路徑，同一視角的前後對照放一起並標明方案；沒有寫 NONE>
 SOURCE: <回覆從哪來：PO_PENDING / 聊天 / 待決頁網頁 CH-xx；沒有回覆寫 NONE>
 ANSWER: <PO 填；聊天回的，總監貼原文>

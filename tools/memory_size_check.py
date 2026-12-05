@@ -33,6 +33,11 @@ names 總監制, Director mode or DIRECTOR-WORK to the line before the next head
 end of the file); a heading inside a ``` / ~~~ fence does not count. Its line is `CHAIN <path> [DW section lines
 a-b]: ...`; a file with no such heading counts whole (`[whole file: no DW heading]`). The summary line then ends with
 rules=n.
+4.0.0 B7 (N10): a rule file's `@path` imports (the Claude Code memory import, e.g. `@AGENTS.md`) in its DW section (the
+whole file when it has none) are loaded with it, so they count too, read the same way (DW section or whole file),
+followed up to IMPORT_DEPTH hops, each file once: `CHAIN <path> [imported by <file>] [DW section lines a-b]: ...`.
+An import inside a ``` / ~~~ fence or a `code span` does not count; a path must end in a file extension. An import that
+is not there is NOT_FOUND (MISSING). The summary line then ends with imports=n.
 Without --file, --glob or --workstreams it looks at ~/.claude/projects/<current-folder-as-project-dir>/memory/MEMORY.md.
 Only reads; tidy by hand: the memory index per docs/09_memory.md, a RESUME_STATE per docs/06_resume_lossless.md (move
 closed sections to RESUME_HISTORY_<YYYYMMDD>.md beside it, never delete them).
@@ -40,6 +45,7 @@ closed sections to RESUME_HISTORY_<YYYYMMDD>.md beside it, never delete them).
 import argparse
 import glob
 import json
+import os
 import pathlib
 import re
 import sys
@@ -207,6 +213,23 @@ DW_HEADING = re.compile(r"總監制|Director mode|DIRECTOR-WORK", re.I)  # 3.0.0
 HEADING = re.compile(rb"^(#{1,6})[ \t]+\S")
 FENCE = re.compile(rb"^[ \t]*(```|~~~)")
 TRIVIAL = re.compile(r"[\s\W_]*")  # punctuation only (``` --- |---|): never the start of a duplicate passage
+# 4.0.0 B7 (N10): `@path` memory imports (Claude Code docs, checked 2026-12-04: relative to the importing file, `~`
+# allowed, not inside code; recursion depth 4 hops). ASCII path characters only, ending in an extension.
+IMPORT = re.compile(r"(?:^|\s)@((?:~[/\\])?[A-Za-z0-9_./\\-]*[A-Za-z0-9_-]\.[A-Za-z0-9]+)(?![A-Za-z0-9_/\\-])")
+CODE_SPAN = re.compile(r"`[^`]*`")
+IMPORT_DEPTH = 4
+
+
+def imports_of(raw):
+    """4.0.0 B7 (N10): the `@path` imports of a rule file's text, in order: outside ``` / ~~~ fences and code spans."""
+    found, fenced = [], False
+    for line in raw.splitlines():
+        if FENCE.match(line) is not None:  # a fence opens or closes
+            fenced = not fenced
+            continue
+        if not fenced:
+            found += IMPORT.findall(CODE_SPAN.sub(" ", line.decode("utf-8", "replace")))
+    return found
 
 
 def kept_lines(raw):
@@ -267,8 +290,19 @@ def chain(paths, max_bytes, rules=()):
     """The --chain report (3.0.0, D4): CHAIN lines, DUP lines, the summary; returns the exit code. rules (3.0.0 B19):
     platform rule files whose DW section is part of the chain."""
     files, missing, invalid, total, lf_total = [], [], [], 0, 0
-    for name, rule in [(p, False) for p in paths] + [(p, True) for p in rules]:
+    queue = [(p, False, None, 0) for p in paths] + [(p, True, None, 0) for p in rules]
+    seen, imported = set(), 0
+    while queue:
+        name, rule, parent, depth = queue.pop(0)
         path = pathlib.Path(name)
+        if parent is not None:  # 4.0.0 B7 (N10): an @import of a rule file, read once
+            key = str(path.resolve()).lower() if os.name == "nt" else str(path.resolve())
+            if key in seen:
+                continue
+            seen.add(key)
+            imported += 1
+        elif rule:
+            seen.add(str(path.resolve()).lower() if os.name == "nt" else str(path.resolve()))
         if not path.is_file():
             missing.append(path)
             print(f"NOT_FOUND {path}")
@@ -283,15 +317,19 @@ def chain(paths, max_bytes, rules=()):
         if problem:
             invalid.append(path)
             print(f"{problem} {path}")
-        label, kept = "", kept_lines(raw)
+        label, kept = "" if parent is None else f" [imported by {parent.name}]", kept_lines(raw)
         if rule:  # 3.0.0 B19: only the DW section of a platform rule file
             section = None if problem else dw_section(raw)
             if section is None:
-                label = " [whole file: no DW heading]"
+                label += " [whole file: no DW heading]"
             else:
                 first, last, raw = section
-                label = f" [DW section lines {first}-{last}]"
+                label += f" [DW section lines {first}-{last}]"
                 kept = [(n, text) for n, text in kept if first <= n <= last]
+            if not problem and depth < IMPORT_DEPTH:  # 4.0.0 B7 (N10): the files it imports are loaded with it
+                for target in imports_of(raw):
+                    target = pathlib.Path(os.path.expanduser(target))
+                    queue.append((target if target.is_absolute() else path.parent / target, True, path, depth + 1))
         lf = len(raw.replace(b"\r\n", b"\n"))
         total, lf_total = total + len(raw), lf_total + lf
         files.append((path, kept))
@@ -304,7 +342,8 @@ def chain(paths, max_bytes, rules=()):
     status = "FAIL" if over else "INVALID" if invalid else "MISSING" if missing else "PASS"
     print(f"CHAIN: {status} files={len(files)} bytes={total} (limit {max_bytes}) lf_bytes={lf_total} "
           f"~tokens={total // 2} dups={len(dups)}" + (f" invalid={len(invalid)}" if invalid else "")
-          + (f" missing={len(missing)}" if missing else "") + (f" rules={len(rules)}" if rules else ""))
+          + (f" missing={len(missing)}" if missing else "") + (f" rules={len(rules)}" if rules else "")
+          + (f" imports={imported}" if imported else ""))
     if over:
         print("  ~ the chain is over the limit: merge or move rules out (one rule in, one rule out), tidy the memory "
               "index per docs/09_memory.md and RESUME_STATE per docs/06_resume_lossless.md")

@@ -9,6 +9,7 @@ Per worktree it prints one of:
   SET          written and re-read OK (--apply)
   NOT_IGNORED  .claude/settings.local.json is not git-ignored there; left untouched -> exit 1
   BAD_JSON     existing file is not valid JSON; left untouched                     -> exit 1
+  GIT_ERROR    git check-ignore failed (git's own words follow); left untouched    -> exit 1
   GONE         worktree folder no longer exists (git worktree prune is the PO's call)
   FAIL         written but the re-read did not match                                -> exit 1
 
@@ -77,6 +78,15 @@ default 2048)]: after a resume or a compaction the four header lines and the ope
 Grep|mcp__.*) that runs inject_scan.py hook: a warning next to a tool result that holds planted instructions.
 Missing ones show MISSING (hooks.SessionStart resume_inject.py / hooks.PostToolUse inject_scan.py); each is test-run
 on a sample input and must exit 0.
+4.0.0 (P-LANG) opt-in:
+--lang-hook (config lang_hook: true; needs a director_work.json with a `language` block) adds two hooks to the
+project settings of each worktree, both running lang_check.py --config <that director_work.json>:
+  Stop              --hook stop     a reply in another language is blocked once ("rewrite it in <label>"); a second
+                                    time only a reminder (stop_hook_active, or lang_check's own state file)
+  UserPromptSubmit  --hook prompt   one reminder line in the context when the last reply drifted; never blocks
+Missing ones show MISSING (hooks.Stop lang_check.py / hooks.UserPromptSubmit lang_check.py); both are test-run on a
+sample input and must exit 0. User-level settings are never written: --lang-hook-user only prints the two entries and
+the user settings file to paste them into, for a person to do by hand.
 """
 import argparse
 import datetime
@@ -102,6 +112,8 @@ AUDIT = GUARD.parent / "audit_log.py"
 POST_EVENTS = ("PostToolUse", "PostToolUseFailure")
 RESUME = GUARD.parent / "resume_inject.py"
 INJECT = GUARD.parent / "inject_scan.py"
+LANG = GUARD.parent / "lang_check.py"
+LANG_EVENTS = (("Stop", "stop"), ("UserPromptSubmit", "prompt"))
 INJECT_MATCHER = "Read|WebFetch|WebSearch|Bash|PowerShell|Grep|mcp__.*"
 HOOK = {"matcher": "Bash|PowerShell", "hooks": [{"type": "command", "command":
         f'"{pathlib.Path(sys.executable).as_posix()}" -I -X utf8 "{GUARD.as_posix()}"'}]}
@@ -184,6 +196,14 @@ def scan_entry():
     """2.4.0 (L3): the PostToolUse entry that warns (never blocks) about instructions planted in what a tool read."""
     return {"matcher": INJECT_MATCHER, "hooks": [{"type": "command", "command":
             f'"{pathlib.Path(sys.executable).as_posix()}" -I -X utf8 "{INJECT.as_posix()}" hook'}]}
+
+
+def lang_entry(kind, config):
+    """4.0.0 (P-LANG): the Stop (kind stop) or UserPromptSubmit (kind prompt) entry running lang_check.py. These two
+    events take no matcher (official hooks reference), so the entry has none."""
+    return {"hooks": [{"type": "command", "command":
+            f'"{pathlib.Path(sys.executable).as_posix()}" -I -X utf8 "{LANG.as_posix()}" --hook {kind}'
+            f' --config "{pathlib.Path(config).resolve().as_posix()}"'}]}
 
 
 def load_audit_log():
@@ -285,6 +305,13 @@ def install_permissions(data, perms, ours=None):
 
 def git(args, cwd):
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8")
+
+
+def git_said(done):
+    """4.0.0 B9e: a failed git call in git's own words (exit code and the end of stderr), for the error message."""
+    code = done.returncode
+    code = f"{code} (0x{code & 0xFFFFFFFF:08X})" if code < 0 or code >= 0x80000000 else str(code)
+    return f"exit {code}: {' '.join((done.stderr or '').split())[-300:] or 'no output'}"
 
 
 def find_config(repo, explicit):
@@ -477,7 +504,11 @@ def extra_works(extra):
     results, ok = [], True
     samples = {"SessionStart": {"hook_event_name": "SessionStart", "source": "resume"},
                "PostToolUse": {"hook_event_name": "PostToolUse", "tool_name": "Read", "tool_input": {"file_path": "x"},
-                               "tool_response": "plain text"}}
+                               "tool_response": "plain text"},
+               "Stop": {"hook_event_name": "Stop", "session_id": "dw-setup-test", "stop_hook_active": True,
+                        "last_assistant_message": "OK"},
+               "UserPromptSubmit": {"hook_event_name": "UserPromptSubmit", "session_id": "dw-setup-test",
+                                    "prompt": "test"}}
     for event, entry, script in extra:
         try:
             done = subprocess.run(shlex.split(entry["hooks"][0]["command"]), input=json.dumps(samples[event]),
@@ -575,14 +606,19 @@ def main():
                     "resume_max_bytes)")
     ap.add_argument("--inject-scan", action="store_true", help="2.4.0: PostToolUse hook that warns (never blocks) when "
                     "what a tool read holds planted instructions (inject_scan.py; config: inject_scan)")
+    ap.add_argument("--lang-hook", action="store_true", help="4.0.0: Stop and UserPromptSubmit hooks running "
+                    "lang_check.py (a reply in another language: blocked once, then reminded); project settings only; "
+                    "needs a director_work.json with a language block (config: lang_hook)")
+    ap.add_argument("--lang-hook-user", action="store_true", help="4.0.0: print the two lang_check entries and the "
+                    "user settings file to paste them into; writes nothing")
     ap.add_argument("--only-this", action="store_true", help="only the worktree given by --repo, not all worktrees")
     ap.add_argument("--skip", action="append", default=[], help="skip worktrees whose path contains this text (repeatable)")
     ap.add_argument("--apply", action="store_true", help="write; without it nothing is written")
     a = ap.parse_args()
 
     top = git(["rev-parse", "--show-toplevel"], a.repo or os.getcwd())
-    if top.returncode != 0:
-        sys.exit("not inside a git repo; pass --repo <path>")
+    if top.returncode != 0 or not top.stdout.strip():
+        sys.exit(f"not inside a git repo; pass --repo <path> (git rev-parse --show-toplevel {git_said(top)})")
     repo = pathlib.Path(top.stdout.strip())
 
     cfg_path = find_config(repo, a.config)
@@ -605,7 +641,10 @@ def main():
     director_wt = a.director_worktree or cfg.get("director_worktree")
     director_wt = pathlib.Path(director_wt).resolve() if director_wt else None
     runtime = a.runtime_guard or cfg.get("runtime_guard") is True
-    common = pathlib.Path(git(["rev-parse", "--git-common-dir"], repo).stdout.strip())
+    found = git(["rev-parse", "--git-common-dir"], repo)
+    if found.returncode != 0 or not found.stdout.strip():  # 4.0.0 B9e: Path("") would put the backup and log in the worktree
+        sys.exit(f"git rev-parse --git-common-dir failed in {repo}: {git_said(found)}")
+    common = pathlib.Path(found.stdout.strip())
     common = (common if common.is_absolute() else repo / common).resolve()
     profile = a.guard_profile or cfg.get("guard_profile") or ("worker" if runtime else None)
     if profile is not None and profile not in PROFILES:
@@ -648,7 +687,22 @@ def main():
         sys.exit("--resume-max-bytes needs --resume-inject FILE")
     resume_cap = None if resume_cap == 2048 else resume_cap
     scan = a.inject_scan or cfg.get("inject_scan") is True
-    hooks = a.hooks or cfg.get("hooks") is True or protect is not None or profile is not None or bool(audit) or loop
+    lang = a.lang_hook or cfg.get("lang_hook") is True
+    if lang or a.lang_hook_user:
+        if not cfg_path:
+            sys.exit("--lang-hook needs a director_work.json with a language block (--config FILE)")
+        lang_settings, lang_problems = load_tool("lang_check").settings_from(cfg)
+        if lang_problems or lang_settings is None:
+            sys.exit(f"{cfg_path}: " + ("; ".join(lang_problems) or "no language block; add one "
+                                        "(director_work.example.json shows it)"))
+    if a.lang_hook_user:  # user-level settings are never written by this tool
+        user_file = pathlib.Path.home() / ".claude" / "settings.json"
+        snippet = {"hooks": {event: [lang_entry(kind, cfg_path)] for event, kind in LANG_EVENTS}}
+        print(f"LANG_HOOK_USER: not written; to use it in every project, merge this into {user_file.as_posix()} "
+              "by hand (keep the hooks already there):")
+        print(json.dumps(snippet, indent=2))
+        return 0
+    hooks =a.hooks or cfg.get("hooks") is True or protect is not None or profile is not None or bool(audit) or loop
 
     if a.backup_dir or cfg.get("backup_dir"):
         backup = pathlib.Path(a.backup_dir or cfg["backup_dir"])
@@ -660,7 +714,7 @@ def main():
           f"{f' guard_profile={profile}' if profile else ''}"
           f"{f' session_map={smap.as_posix()} ({chr(44).join(map_profiles)})' if smap else ''}{f' pause_flag={pause.as_posix()}' if pause else ''}"
           f"{f' audit_log={audit}' if audit else ''}{f' guard_mode={mode}' if mode else ''}{' guard_review=on' if review else ''}{' runtime_guard=on' if runtime else ''}"
-          f"{' loop_guard=on' if loop else ''}{f' resume_inject={resume}' if resume else ''}{' inject_scan=on' if scan else ''} "
+          f"{' loop_guard=on' if loop else ''}{f' resume_inject={resume}' if resume else ''}{' inject_scan=on' if scan else ''}{' lang_hook=on' if lang else ''} "
           f"mode={'APPLY' if a.apply else 'REPORT'}")
     home = pathlib.Path.home().resolve()
     targets = [repo] if a.only_this else list(worktrees(repo))
@@ -686,7 +740,12 @@ def main():
             print(f"BAD_JSON    {wt} ({e}) left untouched")
             problems += 1
             continue
-        if git(["check-ignore", "-q", REL.as_posix()], wt).returncode != 0:
+        ignored = git(["check-ignore", "-q", REL.as_posix()], wt)
+        if ignored.returncode not in (0, 1):  # 4.0.0 B9e: 1 is "not ignored"; anything else is git failing, in its words
+            print(f"GIT_ERROR   {wt} left untouched: git check-ignore {git_said(ignored)}")
+            problems += 1
+            continue
+        if ignored.returncode == 1:
             print(f"NOT_IGNORED {wt} left untouched (bootstrap_repo.py --repo <this worktree> adds "  # 3.0.0 D6
                   f".claude/settings.local.json to {load_tool('_common').exclude_file(wt)}, the exclude file every "
                   "worktree shares; .gitignore changes the repo and needs the PO)")
@@ -709,6 +768,8 @@ def main():
             extra.append(("SessionStart", resume_entry(state if state.is_absolute() else wt / state, resume_cap), "resume_inject.py"))
         if scan:
             extra.append(("PostToolUse", scan_entry(), "inject_scan.py"))
+        if lang:
+            extra += [(event, lang_entry(kind, cfg_path), "lang_check.py") for event, kind in LANG_EVENTS]
         want = None
         if protect is not None or wt_profile:
             wt_protect = None if is_director else protect

@@ -21,7 +21,23 @@ evidence and the product is still the Director's job (docs/02, docs/07).
              --strict-base makes it fail. A fetch that fails, or a folder that is not a git checkout, says it did not
              compare (never a silent pass). Switches: "base_ref" {"check", "fetch", "strict"} in --config, else the
              director_work.json in the order's folder or the one above it
-  --report   required fields filled in; RESULT in the vocabulary; PASS is refused with NOT_RUN tests or a scope violation
+             4.0.0 (P-RESEARCH, R-04): `RESEARCH_CLASS = ROUTINE | NEEDS_RESEARCH` (missing reads as NEEDS_RESEARCH).
+             A NEEDS_RESEARCH order needs its C0 survey: a `## C0` section, or `PRIOR_ART = <file>` (relative to the
+             order, from templates/PRIOR_ART.md), with at least 3 candidate rows: `✗ NO_PRIOR_ART` /
+             `✗ PRIOR_ART_TOO_THIN`. They fail an order with `DW_RULES = 4.0.0` (or later) and, with --strict, any
+             order; an order without DW_RULES (written before 4.0.0) gets `~ WARN` instead. Empty fields, a 判定 outside
+             the vocabulary and a C0 that adopts nothing without `BORROWED_FROM:` are notes (with --strict: problems).
+             A ROUTINE order whose text outside C0 holds a word of vocabulary.json research_triggers gets
+             `~ WARN RESEARCH_CLASS_SUSPECT`.
+             4.0.0 G-21 (a warning only): when DECISION_REGISTER.md (in the order's folder or one of the two above
+             it) has rows marked 原則, `PRINCIPLE_CHECK = ...` must name each: `~ WARN PRINCIPLE_CHECK_MISSING`.
+  --report   required fields filled in; RESULT in the vocabulary; PASS is refused with NOT_RUN tests or a scope violation.
+             4.0.0 B7 (N13, BREAKING): RESULT PASS also needs real output: a file the report names that exists (from
+             the report's folder or the current folder: a log, an evidence record, a screenshot) or a ``` block of
+             command output (a block holding the report's own RESULT line does not count). Neither: ERROR
+             `RESULT PASS with no real output`. Paged content (L-400-02): a PASS report that shows a page that is not
+             the last (`has_more: true`, a non-empty `next_cursor` / `next_offset` / `next_page`, `page 1 of 3`,
+             `第 1 頁／共 3 頁`) and no `PAGES: n/n` line or "last page" / 最後一頁 is an ERROR too.
   --test-request
              every field of templates/TEST_REQUEST.md filled; BUILD_GB, CACHE_GB and WRITE_GB in GiB, not GB;
              CAPTURE `<sets> x <images> x <MiB> = <GiB>` (or NONE) adds up; WRITE_GB covers BUILD_GB + CAPTURE +
@@ -167,7 +183,18 @@ Lines starting with `~` are notes for the newer format (v0.10): they never fail 
              evidence/E2E_old/, say) after the fixed run. --warn does not soften these. Notes (never fail): an E2E
              record without an `ENTRY_POINT:` line, a
              DECISION_REGISTER.md table of DD rows without a 驗收案例 column, and each DD row (not SUPERSEDED) whose
-             驗收案例 cell is empty: `~ WARN DD_CASE`.
+             驗收案例 cell is empty: `~ WARN DD_CASE`. 4.0.0 G-17 (warnings only): a restrictive rule of KIND
+             TASTE_OR_PHASE without REVIEW_AT `~ WARN RESTRICTION_NO_REVIEW`; a RESEARCH_CONSOLIDATION*.md with no
+             被規則排除的選項 section `~ WARN RESEARCH_EXCLUDED_MISSING`. G-19 (warnings only): a TODO row 被取代 with
+             no TODO-<n> of the table in its last column `~ WARN TODO_SUPERSEDED_DANGLING`, one 取消 with no reason
+             `~ WARN TODO_CANCEL_NO_REASON`, an open one waiting on a TODO that is gone, 被取代 or 取消
+             `~ WARN TODO_TRIGGER_DEAD`; and worktree.py unlisted on --repo (default the checkout holding DIR,
+             trunk from --config "trunk"): `~ WARN UNMERGED_NOT_IN_TODO` / `UNMERGED_UNKNOWN`, nothing outside git.
+             G-20: a section F row (CARRY-<n>) with a 不搬理由 and no PO 已知 `~ WARN CARRY_PO_UNTOLD`; B9b: both
+             搬到 TODO and 不搬理由 empty `~ WARN CARRY_DROPPED`, a 搬到 TODO naming no TODO-<n> of section D
+             `~ WARN CARRY_DANGLING`. G-21: when
+             the register has rows marked 原則, an open PO_PENDING.md item with a RECOMMENDED value and no
+             `PRINCIPLE_CHECK:` `~ WARN PRINCIPLE_CHECK_MISSING`.
              3.0.0 B12 (from agy 2.6.0-agy.5): `--skip-old-e2e` leaves out the E2E records whose `CANDIDATE:`
              names a commit other than DELIVERY.json's candidate (one `~ E2E_SKIPPED` note each; all of them old: FAIL,
              no record for the delivered commit). Off by default: without it an old record still counts and blocks.
@@ -201,6 +228,33 @@ Lines starting with `~` are notes for the newer format (v0.10): they never fail 
              plan_gate: --match with --dispatch-log needs `PLAN_APPROVED <WO> sha=<plan hash>`. A worker may not
              loosen them: strength light or a switch looser than its strength fails unless a PO_PENDING entry naming
              it is answered; a value of the wrong type or an unreadable director_work.json fails.
+
+4.0.0 (P-LANG): --report / --verdict / --resume / --match (the report) / --preflight (the report) also run
+  lang_check.py when --config, or a director_work.json beside the file, one folder up or in their DIRECTOR/, has a
+  `language` block: `~ WARN LANG_DRIFT | LANG_SCRIPT | LANG_TERMS ...` notes only; the result and exit code never change.
+  4.0.0 (P-PLAIN): the part the PO reads (a file that starts with <!-- dw: po-message -->, else the sections under a
+  heading with 給 PO or PO 版) also gets `lang_check.py --plain`'s `WARN PLAIN_*` notes; again never a failure.
+
+4.0.0 (B4 quality):
+  --final    also needs a domain review (R-01, DW2): a DOMAIN_REVIEW*.md (templates/DOMAIN_REVIEW.md) in DIR, DIR/reviews/
+             or DIR/evidence/ naming the delivered candidate (DELIVERY.json), the snapshot it read with its sha256 (a
+             changed file: DOMAIN_REVIEW_SNAPSHOT_CHANGED), a reviewer model other than the author's
+             (DOMAIN_REVIEW_SELF; HUMAN for a person), a reviewer who does not answer to the author
+             (DOMAIN_REVIEW_NOT_INDEPENDENT) and VERDICT = PASS. None at all: `✗ NO_DOMAIN_REVIEW`, unless
+             DECISION_REGISTER.md has a row saying DOMAIN_REVIEW 不適用 (or N/A). CHEAP_CHECKS lists the cheap
+             checks that passed before the review (L-400-03): missing is `~ WARN DOMAIN_REVIEW_NO_CHEAP_CHECKS`, a
+             failed one (exit=1.., FAIL) is `✗ DOMAIN_REVIEW_BEFORE_CHEAP_CHECKS`. A project with no order of
+             DW_RULES = 4.0.0 or later gets WARN notes instead. --warn does not soften it.
+             With DIR/FROZEN_LIST.md (templates/FROZEN_LIST.md) it notes each frozen item never verified
+             (`~ WARN FROZEN_UNVERIFIED`) and the list's format problems; frozen_check.py gives the exit code
+             (R-03, DW5).
+  --order    an order with DW_RULES = 4.0.0 or later (R-02, L-400-22, L-400-07): each AC names 測試層級, 測試類型,
+             預期來源 (an oracle from vocabulary.json oracle_sources) and 參考樣本; numbers in 預期 carry units;
+             CONTINUES_ROUNDS_OF is filled. Missing or wrong: `~ WARN AC_FIELDS` / AC_LEVEL / AC_TEST_TYPE /
+             AC_ORACLE / AC_NO_REFERENCE / AC_UNITLESS / ROUNDS_CARRY_MISSING, all SELF: ORACLE_SELF_ONLY (a
+             PROPERTY counts as INDEPENDENT only with its source: PROPERTY（規格第 3 條） or a 參考樣本);
+             --strict turns each into `✗` except AC_UNITLESS, which stays WARN (whether a number needs a unit is
+             a guess from the text: 回應 200 may be a status code). An older order is not checked.
 
 Bringing in a project that already has files in another format:
   --warn          print WARN instead of FAIL and exit 0, so old files do not block work
@@ -250,6 +304,16 @@ EQUIVALENT = re.compile(LOG_DATE + r"EVIDENCE_EQUIVALENT[ \t]+([^\s|`]+?)(?:\.md
 FENCE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)")
 ORDER_ID = re.compile(r"[A-Za-z]+-\d+")
 TOO_BROAD = ("*", "**", "**/*", ".", "./", "/")
+# 4.0.0 (P-RESEARCH, R-04): before new work, a C0 survey of how others do it and what is already built
+RESEARCH_CLASSES = tuple(VOCAB["research_classes"])
+PRIOR_ART_FIELDS = tuple(VOCAB["prior_art_fields"])
+PRIOR_ART_VERDICTS = tuple(VOCAB["prior_art_verdicts"])
+PRIOR_ART_ADOPTED = PRIOR_ART_VERDICTS[:2]  # 直接採用 / 推薦: a candidate is taken, nothing is built from zero
+PRIOR_ART_MIN = 3  # candidates a C0 lists at least
+RULES_FROM = (4, 0, 0)  # an order with DW_RULES at or above this is held to the C0 rule; an older one only warned
+RESEARCH_TRIGGERS = [(word, re.compile(rf"(?<![\w-]){re.escape(word)}(?![\w-])", re.I) if word.isascii()
+                      else re.compile(re.escape(word))) for word in VOCAB["research_triggers"]]
+C0_HEAD = re.compile(r"^(#{2,3})[ \t]*C0(?![\w-]).*$", re.M)
 
 
 def blank(value):
@@ -717,6 +781,15 @@ def carried_notes(ac, name, bound, binding, notes):
                          f"condition of {b} and carried over by EVIDENCE_EQUIVALENT: 舊條件驗過，新條件待重驗")
 
 
+def load_common():
+    """tools/_common.py loaded by path: atomic writes, trash (4.0.0 N6, N7)."""
+    import importlib.util  # noqa: PLC0415
+    spec = importlib.util.spec_from_file_location("dw_common", pathlib.Path(__file__).with_name("_common.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def write_snapshot(data, folder, name):
     """(path, written) of folder/name holding data, written atomically: a temp file in the same folder, fsync, then a
     rename over the name. A file already there with the same hash is kept, so a retry writes nothing."""
@@ -1136,6 +1209,139 @@ def check_order(text, notes):
     return problems
 
 
+def header_value(text, key):
+    """The value of a `KEY = value` header line without its ` #` comment, or None when the line is missing."""
+    m = re.search(rf"^[ \t]*{re.escape(key)}[ \t]*=[ \t]*(.*)$", text, re.M)
+    return re.split(r"\s+#", m.group(1))[0].strip() if m else None
+
+
+def rules_version(text):
+    """DW_RULES = <major.minor[.patch]> as a tuple, or None when the order has no such line (written before 4.0.0)."""
+    m = re.match(r"v?(\d+)\.(\d+)(?:\.(\d+))?", header_value(text, "DW_RULES") or "")
+    return tuple(int(n or 0) for n in m.groups()) if m else None
+
+
+def c0_section(text):
+    """The text of the order's `## C0` section (up to the next heading of its level or above), or None."""
+    m = C0_HEAD.search(text)
+    if not m:
+        return None
+    rest = text[m.end():]
+    end = re.search(rf"^#{{1,{len(m.group(1))}}}[ \t]", rest, re.M)
+    return rest[:end.start()] if end else rest
+
+
+def prior_art_table(text):
+    """(header cells, data rows) of the first Markdown table whose header names 連結 (or link); ([], []) if none."""
+    lines = text.splitlines()
+    for n, line in enumerate(lines):
+        if line.strip().startswith("|") and re.search(r"連結|\blinks?\b", line, re.I):
+            rows = []
+            for row in lines[n + 1:]:
+                if not row.strip().startswith("|"):
+                    break
+                cells = split_cells(row)
+                if not all(re.fullmatch(r"[\s:\-]*", c) for c in cells):
+                    rows.append(cells)
+            return split_cells(line), rows
+    return [], []
+
+
+class _StrictNotes:
+    """A notes list that files each `WARN X` as the problem `✗ X` (--strict on the C0 field checks)."""
+
+    def __init__(self, problems):
+        self.problems = problems
+
+    def append(self, message):
+        self.problems.append("✗ " + (message[5:] if message.startswith("WARN ") else message))
+
+
+def prior_art_notes(source, label, notes, problems=None):
+    """Count the C0 candidates in source and note missing columns, empty cells, an unknown 判定, and a C0 that adopts
+    nothing without saying whose method it borrows. Returns the number of candidates. With problems (a list, given
+    under --strict) these become `✗` problems instead of WARN notes."""
+    if problems is not None:
+        notes = _StrictNotes(problems)
+    head, rows = prior_art_table(source)
+    squash = lambda s: re.sub(r"\s+", "", s).lower()
+    where = {f: next((i for i, h in enumerate(head) if squash(f) in squash(h)), None) for f in PRIOR_ART_FIELDS}
+    candidates = [r for r in rows if r and not blank(r[0]) and not PLACEHOLDER.search(CODE.sub("", r[0]))]
+    if candidates and None in where.values():
+        notes.append(f"WARN PRIOR_ART_FIELDS {label}: the candidate table has no column for "
+                     + ", ".join(f for f, i in where.items() if i is None) + " (templates/PRIOR_ART.md)")
+    verdicts = []
+    for row in candidates:
+        empty = [f for f, i in where.items() if i is not None and (i >= len(row) or blank(row[i])
+                                                                   or PLACEHOLDER.search(CODE.sub("", row[i])))]
+        if empty:
+            notes.append(f"WARN PRIOR_ART_FIELDS {label} {row[0]}: {', '.join(empty)} empty; write 未找到 when the "
+                         "search found nothing, never a guess")
+        i = where["判定"]
+        verdict = row[i].strip() if i is not None and i < len(row) else ""
+        verdicts.append(verdict)
+        if i is not None and "判定" not in empty and verdict not in PRIOR_ART_VERDICTS:
+            notes.append(f"WARN PRIOR_ART_VERDICT {label} {row[0]}: 判定 is {verdict}, not one of "
+                         + " / ".join(PRIOR_ART_VERDICTS))
+    if candidates and not any(v in PRIOR_ART_ADOPTED for v in verdicts):
+        borrowed = re.search(r"^[ \t]*(?:[-*][ \t]*)?BORROWED_FROM[ \t]*[:：][ \t]*(.*)$", source, re.M)
+        if not borrowed or blank(borrowed.group(1)) or PLACEHOLDER.search(CODE.sub("", borrowed.group(1))):
+            notes.append(f"WARN PRIOR_ART_NO_BORROW {label}: no candidate is {' / '.join(PRIOR_ART_ADOPTED)}, so the "
+                         "work is built here: give each candidate's reason in 理由 and fill `BORROWED_FROM:` (whose "
+                         "method is borrowed)")
+    return len(candidates)
+
+
+def prior_art_problems(text, order_path, strict, notes):
+    """4.0.0 (P-RESEARCH, R-04): an order that makes something new (RESEARCH_CLASS = NEEDS_RESEARCH, also when the
+    line is missing) needs its C0 survey before round 1: a `## C0` section, or `PRIOR_ART = <file>` written from
+    templates/PRIOR_ART.md, listing at least PRIOR_ART_MIN candidates. Missing: NO_PRIOR_ART; fewer: PRIOR_ART_TOO_THIN.
+    Both are problems for an order with DW_RULES = 4.0.0 or later, or with --strict; an older order only gets WARN
+    notes. A ROUTINE order whose text outside the C0 section holds a research trigger word gets RESEARCH_CLASS_SUSPECT."""
+    enforced = strict or (rules_version(text) or (0,)) >= RULES_FROM
+    legacy = "" if enforced else " (order without DW_RULES = 4.0.0: a warning only; --strict blocks)"
+    problems = []
+
+    def flag(message, mark="✗ "):
+        (problems if enforced else notes).append((mark if enforced else "WARN ") + message + legacy)
+
+    value = header_value(text, "RESEARCH_CLASS")
+    kind = value if value in RESEARCH_CLASSES else "NEEDS_RESEARCH"
+    if value is None:
+        flag("RESEARCH_CLASS: missing; write " + " | ".join(RESEARCH_CLASSES) + " (read as NEEDS_RESEARCH)", "")
+    elif value not in RESEARCH_CLASSES:
+        flag(f"RESEARCH_CLASS: must be one of {', '.join(RESEARCH_CLASSES)}, got: {value or 'empty'} "
+             "(read as NEEDS_RESEARCH)", "")
+    if kind == "ROUTINE":
+        section = c0_section(text)
+        body = text.replace(section, "") if section else text
+        hits = [word for word, pattern in RESEARCH_TRIGGERS if pattern.search(body)]
+        if hits:
+            notes.append(f"WARN RESEARCH_CLASS_SUSPECT: ROUTINE, but the order says {', '.join(hits[:6])}; ROUTINE is "
+                         "only a typo, a setting value, rerunning an existing flow or a small fix to an approved design "
+                         "(words: vocabulary.json research_triggers)")
+        return problems
+    path_value = header_value(text, "PRIOR_ART")
+    if path_value and not blank(path_value) and not PLACEHOLDER.search(CODE.sub("", path_value)):
+        path = pathlib.Path(path_value.strip("`"))
+        path = path if path.is_absolute() else pathlib.Path(order_path).resolve().parent / path
+        if not path.is_file():
+            flag(f"NO_PRIOR_ART: PRIOR_ART = {path_value}: file not found (relative to the order's folder)")
+            return problems
+        source, label = path.read_text(encoding="utf-8-sig", errors="replace"), path.name
+    else:
+        source, label = c0_section(text), "C0"
+        if source is None:
+            flag("NO_PRIOR_ART: a NEEDS_RESEARCH order has no `## C0` section and no `PRIOR_ART = <file>` "
+                 "(templates/PRIOR_ART.md); round 1 starts only after the C0 survey (docs/06b)")
+            return problems
+    count = prior_art_notes(source, label, notes, problems if strict else None)
+    if count < PRIOR_ART_MIN:
+        flag(f"PRIOR_ART_TOO_THIN: {count} candidate(s) in {label}, at least {PRIOR_ART_MIN} (a row each in the "
+             "candidate table; write 未找到 in a field, never leave a candidate out)")
+    return problems
+
+
 def report_fields(text):
     fields, key = {}, None
     for line in text.splitlines():
@@ -1148,7 +1354,45 @@ def report_fields(text):
     return fields
 
 
-def check_report(text, notes):
+OUTPUT_FENCE = re.compile(r"^[ \t]*```[^\n]*\n(.*?)^[ \t]*```", re.M | re.S)
+FILE_WORD = re.compile(r"(?:[A-Za-z]:[\\/])?[\w.~\-][\w.~\-\\/]*\.[A-Za-z0-9]{1,8}\b")
+SHOT = re.compile(r"\.(png|jpe?g|gif|webp|bmp)$", re.I)
+
+
+PAGED = re.compile(r"\bhas_more\W{0,3}\s*[:=]\s*true\b|\bnext_(?:cursor|offset|page)\W{0,3}\s*[:=]\s*"
+                   r"(?!null\b|none\b|nil\b|\"\"|''|0\b|-\s*$)[\"']?\w|"
+                   r"\bpage\s+1\s+of\s+(?:[2-9]|\d{2,})\b|第\s*1\s*頁\s*[／/]\s*共\s*(?:[2-9]|\d{2,})\s*頁", re.I | re.M)
+ALL_PAGES = re.compile(r"\bPAGES:\s*(\d+)\s*/\s*\1\b|\blast page\b|最後一頁", re.I)
+
+
+def unread_pages(text):
+    """4.0.0 B7 (L-400-02): the first sign of paged content read only part way, or None when every page was read."""
+    hit = PAGED.search(text)
+    return None if hit is None or ALL_PAGES.search(text) else hit.group(0).strip()
+
+
+def real_output(text, folder=None):
+    """4.0.0 B7 (N13): the real output a report names: [(kind, what)] with kind output_block, screenshot or file. A
+    file counts when it exists from the report's folder, the current folder or as an absolute path."""
+    found = []
+    for block in OUTPUT_FENCE.finditer(text):
+        body = block.group(1)
+        if body.strip() and not re.search(r"^[ \t]*RESULT[ \t]*:", body, re.M):
+            found.append(("output_block", body.strip().splitlines()[0][:60]))
+    bases = [pathlib.Path(folder)] if folder else []
+    bases.append(pathlib.Path.cwd())
+    for word in sorted(set(FILE_WORD.findall(text))):
+        path = pathlib.Path(word.strip(".").replace("\\", "/"))
+        try:
+            hit = path.is_file() if path.is_absolute() else any((b / path).is_file() for b in bases)
+        except (OSError, ValueError):
+            hit = False
+        if hit:
+            found.append(("screenshot" if SHOT.search(word) else "file", word))
+    return found
+
+
+def check_report(text, notes, folder=None):
     problems = []
     fields = report_fields(text)
     if "TASK_ID" not in text or "HEAD" not in text:
@@ -1173,6 +1417,13 @@ def check_report(text, notes):
             problems.append("RESULT PASS with a scope violation")
         if scope.startswith("NOT_RUN"):
             problems.append("RESULT PASS with SCOPE_CHECK NOT_RUN: the scope was not checked")
+        if not real_output(text, folder):
+            problems.append("RESULT PASS with no real output (4.0.0 N13): name a file that exists (log, evidence "
+                            "record, screenshot) or paste the command output in a ``` block")
+        paged = unread_pages(text)
+        if paged:
+            problems.append(f"RESULT PASS on paged content read part way ({paged!r}, L-400-02): read to the last page "
+                            "and write `PAGES: n/n`")
     check_head(text, problems, notes)
     check_header_once(text, problems)
     if not ac_table(text, problems):
@@ -1637,11 +1888,19 @@ def after_verdict(verdicts, repo, orders_dir=None, strict=True):
         return [head or f"OK   {title}", "  ~ HEAD is the candidate; no commit after the verdict"] + rewritten + lines, \
             len(rewritten), missing
     code, out = base_git(repo, "rev-list", "--reverse", "--parents", f"{candidate}..{head_sha}")
+    if code:  # 4.0.0 B9e: a git that failed listed nothing; never "no commit after the verdict" (that was OK)
+        return ([f"{word} {title}", f"  ~ {word} NOT_CHECKED git rev-list {candidate[:12]}..{head_sha[:12]} failed "
+                 f"(exit {exit_text(code)}): {' '.join(out.split())[-300:] or 'no output'}"] + rewritten + lines,
+                len(rewritten) + 1, missing)
     late = []
-    for row in (out.split("\n") if code == 0 and out else []):
+    for row in (out.split("\n") if out else []):
         commit, *parents = row.split()
         code, names = base_git(repo, "-c", "core.quotePath=false", "diff", "--name-only", "--no-renames",
                                parents[0] if parents else "4b825dc642cb6eb9a060e54bf8d69288fbee4904", commit)
+        if code:  # 4.0.0 B9e: git's error words are not file names
+            late.append(f"  ~ {word} NOT_CHECKED {commit[:12]}: git diff failed (exit {exit_text(code)}): "
+                        f"{' '.join(names.split())[-300:] or 'no output'}")
+            continue
         code_files = [n for n in names.split("\n") if n and not is_document(n)]
         if code_files:
             subject = base_git(repo, "log", "-1", "--format=%s", commit)[1]
@@ -2064,6 +2323,7 @@ def final_problems(folder, notes, skip=()):
         if not completed:
             problems.append(f"E2E_INCOMPLETE: no record in {e2e} shows an explicit completed outcome (a line "
                             "`EXIT_CODE: 0` or `RESULT: PASS`); a run that did not finish is not done")
+    research_notes_400(base, notes)  # 4.0.0 G-17: options a rule kept out of a research consolidation
     register = base / "DECISION_REGISTER.md"
     text = read_or_none(register) if register.is_file() else None
     if text is None:
@@ -2089,11 +2349,12 @@ def final_problems(folder, notes, skip=()):
     if empty:
         notes.append(f"WARN DD_CASE: {', '.join(empty[:12])}" + (f" (+{len(empty) - 12} more)" if len(empty) > 12 else "")
                      + " have no 驗收案例 (an end-to-end case with exact expected numbers)")
+    decision_notes_400(text, register.name, notes)  # 4.0.0 R-14: PO 原話 column, SCOPE_EXTENDED, IDs, old ODs
     return problems
 
 
 
-def delivery_problems(folder, repo, notes, skip_old_e2e=False):
+def delivery_problems(folder, repo, notes, skip_old_e2e=False, config=None):
     """3.0.0 (C2 hard line, C4): tools/delivery.py check of the folder's evidence/DELIVERY.json: the delivered commit is
     the verified candidate, the delivered files are unchanged, every condition is judged in every environment."""
     import importlib.util
@@ -2103,7 +2364,7 @@ def delivery_problems(folder, repo, notes, skip_old_e2e=False):
     spec = importlib.util.spec_from_file_location("dw_delivery", pathlib.Path(__file__).with_name("delivery.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    problems, more = module.check_delivery(base, repo, skip_old_e2e=skip_old_e2e)
+    problems, more = module.check_delivery(base, repo, skip_old_e2e=skip_old_e2e, config=config)  # config: B8b C5
     notes += more
     return problems
 
@@ -2292,6 +2553,27 @@ BASE_SHA = re.compile(r"(?:(?P<ref>[\w./-]+)\s*@\s*)?\b(?P<sha>[0-9a-fA-F]{7,40}
 BRACKETED = re.compile(r"[（(][^（()）]*[)）]")
 
 
+LANG_KINDS = ("report", "verdict", "resume", "match")  # 4.0.0 (P-LANG): texts people read; only notes
+
+
+def lang_notes(text, path, config_path, notes):
+    """4.0.0 (P-LANG): `WARN LANG_DRIFT / LANG_SCRIPT / LANG_TERMS` notes when the text is not in the project's
+    language. Only when --config, or a director_work.json beside the file, one folder up or in their DIRECTOR/, has a
+    `language` block; never a problem, never a changed exit code."""
+    import importlib.util
+    try:
+        spec = importlib.util.spec_from_file_location("dw_lang_check", pathlib.Path(__file__).with_name("lang_check.py"))
+        lang = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(lang)
+        found = pathlib.Path(config_path) if config_path else lang.find_config(path)
+        settings = lang.load_config(found)[0] if found else None
+        if settings:
+            notes += lang.warn_notes(text, settings)
+            notes += lang.plain_notes(text, settings, glossary_from=path)  # 4.0.0 (P-PLAIN): the PO part only
+    except Exception as error:  # noqa: BLE001 - a reminder must never break the gate
+        notes.append(f"NOT_CHECKED LANG: {type(error).__name__}")
+
+
 def base_config(order_path, config_path, notes):
     """2.2.2: the "base_ref" switches: --config, else director_work.json in the order's folder or the one above it
     (DIRECTOR/orders/WO.md -> DIRECTOR/director_work.json). A switch that is not true / false is a note, default kept."""
@@ -2348,6 +2630,11 @@ def long_path(message, root):
             "(for example <WS>/<name> on a short path) or `git config core.longpaths true` in that repository")
 
 
+def exit_text(code):
+    """4.0.0 B9e: an exit code as git or Windows writes it: 128, or 3221225794 (0xC0000142) for a Windows status code."""
+    return f"{code} (0x{code & 0xFFFFFFFF:08X})" if code < 0 or code >= 0x80000000 else str(code)
+
+
 def base_git(repo, *args, timeout=120):
     import subprocess
     try:
@@ -2383,7 +2670,10 @@ def base_ref_problems(order_text, repo, config, notes, fetched):
     if code:
         return warn(f"not compared with the remote: {repo} is not a git checkout (give --repo <project checkout>)")
     code, remotes = base_git(repo, "remote")
-    remotes = remotes.split() if not code else []
+    if code:  # 4.0.0 B9e: say git failed, not "the repository has no remote"
+        return warn(f"not compared with the remote: git remote failed (exit {exit_text(code)}): "
+                    f"{' '.join(remotes.split())[-300:] or 'no output'}")
+    remotes = remotes.split()
     remote, branch = None, None
     if "/" in ref and ref.split("/", 1)[0] in remotes:
         remote, branch = ref.split("/", 1)
@@ -2417,7 +2707,11 @@ def base_ref_problems(order_text, repo, config, notes, fetched):
         return []
     code, behind = base_git(repo, "rev-list", "--count", f"{full}..{tip}")
     code2, ahead = base_git(repo, "rev-list", "--count", f"{tip}..{full}")
-    behind, ahead = int(behind or 0) if not code else 0, int(ahead or 0) if not code2 else 0
+    if code or code2:  # 4.0.0 B9e: a count git could not make is not 0 behind ("not stale")
+        said = behind if code else ahead
+        return warn(f"not compared with the remote: git rev-list --count failed (exit {exit_text(code or code2)}): "
+                    f"{' '.join(said.split())[-300:] or 'no output'}")
+    behind, ahead = int(behind or 0), int(ahead or 0)
     if behind:
         return warn(f"{sha} is {behind} commit(s) behind {tip_ref} ({tip[:10]})" + (f" and {ahead} ahead" if ahead else "")
                     + f"; start the work from {tip_ref} (git fetch, then a branch from it) or write in the order why not")
@@ -2429,6 +2723,13 @@ def order_value(text, key):
     """The value of an order's `KEY = value` header line, or None (3.0.0 B8)."""
     m = re.search(rf"^[ \t]*{re.escape(key)}[ \t]*=[ \t]*(.+?)[ \t]*$", text, re.M)
     return m.group(1) if m else None
+
+
+def python_word(os_name=os.name):
+    """The Python command a worker types (4.0.0 B8g): `python` on Windows (the python.org installer and the Store put
+    `python` on PATH, not always `python3`), `python3` elsewhere (PEP 394; Ubuntu and Debian have no `python` unless a
+    package adds it). Not sys.executable: the printed commands are for a person to copy on any machine."""
+    return "python" if os_name == "nt" else "python3"
 
 
 def shell_quote(part):
@@ -2530,7 +2831,7 @@ def report_skeleton(order_path, repo=None, evidence_dir=None):
     director = path.resolve().parent.parent
     evidence = pathlib.Path(evidence_dir).resolve() if evidence_dir else director / "evidence"
     tools = pathlib.Path(__file__).resolve().parent
-    py = "python -I -X utf8"
+    py = f"{python_word()} -I -X utf8"
     cwd = shell_quote(checkout.resolve().as_posix())
     order = shell_quote(path.resolve().as_posix())
     out_dir = shell_quote(evidence.as_posix())
@@ -2552,6 +2853,425 @@ def report_skeleton(order_path, repo=None, evidence_dir=None):
                     f"--evidence-dir {out_dir} --repo {cwd}"
                     + (" --candidate <git rev-parse HEAD> --dispatch-log <DIRECTOR_LOG.md>" if strict else ""))
     return "\n".join(lines), commands
+
+
+# 4.0.0 (R-01, DW2): before a release, someone independent of the author checks the work against its domain. IEEE 1012
+# names two kinds of independence: technical (a different model or different data) and managerial (the reviewer does
+# not answer to the author). A model rates its own output higher (self-preference, arXiv 2404.13076), so a review by
+# the author's own model is not one.
+DOMAIN_REVIEW_FIELDS = ("CANDIDATE", "SNAPSHOT", "REVIEWER", "REVIEWER_MODEL", "AUTHOR", "AUTHOR_MODEL", "MANAGED_BY",
+                        "VERDICT")
+DOMAIN_REVIEW_WAIVER = re.compile(r"^[ \t]*\|.*DOMAIN_REVIEW.*(?:不適用|\bN/?A\b|not applicable)", re.M | re.I)
+DOMAIN_REVIEW_HUMAN = "HUMAN"  # REVIEWER_MODEL of a person: technically independent of any model
+
+
+def director_base(folder):
+    """The DIRECTOR folder: folder itself, or its DIRECTOR/ when folder holds one and has no evidence/ of its own."""
+    base = pathlib.Path(folder)
+    return base / "DIRECTOR" if not (base / "evidence").is_dir() and (base / "DIRECTOR").is_dir() else base
+
+
+def project_rules(base):
+    """4.0.0: the highest DW_RULES of the orders in base/orders, or None when no order says it (an older project)."""
+    orders = base / "orders"
+    found = [rules_version(read_or_none(p) or "") for p in sorted(orders.glob("*.md"))] if orders.is_dir() else []
+    found = [v for v in found if v]
+    return max(found) if found else None
+
+
+def domain_review_fields(text, folder, notes, label):
+    """4.0.0 (R-01): what is wrong with one DOMAIN_REVIEW file (templates/DOMAIN_REVIEW.md): an empty field, a snapshot
+    whose sha256 is missing or no longer matches, the author's own model as reviewer, a reviewer who answers to the
+    author, a VERDICT other than PASS."""
+    found = []
+    values = {}
+    for key in DOMAIN_REVIEW_FIELDS:
+        value = header_value(text, key)
+        if value is None:
+            found.append(f"{key}: missing")
+        elif blank(value) or PLACEHOLDER.search(CODE.sub("", value)):
+            found.append(f"{key}: empty or a placeholder")
+        else:
+            values[key] = value.strip("`")
+    snapshot = values.get("SNAPSHOT", "")
+    digest = re.search(r"sha256[=:]\s*([0-9a-fA-F]{64})\b", snapshot)
+    if snapshot and not digest:
+        found.append("SNAPSHOT: write `<file> sha256=<64 hex>` (the exact file the reviewer read)")
+    elif digest:
+        name = snapshot.split()[0]
+        path = pathlib.Path(name) if pathlib.Path(name).is_absolute() else folder / name
+        if path.is_file():
+            if hashlib.sha256(path.read_bytes()).hexdigest() != digest.group(1).lower():
+                found.append(f"DOMAIN_REVIEW_SNAPSHOT_CHANGED: {name} is not the file the review read (sha256 differs)")
+        else:
+            notes.append(f"NOT_CHECKED DOMAIN_REVIEW {label}: snapshot {name} not found beside the review")
+    same = lambda a, b: a.casefold().split() == b.casefold().split()  # noqa: E731
+    reviewer, author = values.get("REVIEWER_MODEL"), values.get("AUTHOR_MODEL")
+    if reviewer and author and same(reviewer, author) and reviewer.upper() != DOMAIN_REVIEW_HUMAN:
+        found.append(f"DOMAIN_REVIEW_SELF: REVIEWER_MODEL is the AUTHOR_MODEL ({reviewer}); a model favours its own "
+                     "output, so the review needs a different model, a person (HUMAN) or different data")
+    if values.get("MANAGED_BY") and values.get("AUTHOR") and same(values["MANAGED_BY"], values["AUTHOR"]):
+        found.append(f"DOMAIN_REVIEW_NOT_INDEPENDENT: MANAGED_BY is the AUTHOR ({values['AUTHOR']}); the reviewer must "
+                     "not answer to the one reviewed")
+    if values.get("REVIEWER") and values.get("AUTHOR") and same(values["REVIEWER"], values["AUTHOR"]):
+        found.append(f"DOMAIN_REVIEW_SELF: REVIEWER is the AUTHOR ({values['AUTHOR']})")
+    if values.get("VERDICT") and values["VERDICT"].split()[0].upper() != "PASS":
+        found.append(f"DOMAIN_REVIEW_NOT_PASS: VERDICT is {values['VERDICT']}; fix and review again before the release")
+    cheap = header_value(text, "CHEAP_CHECKS")  # 4.0.0 (L-400-03): the cheap checks pass first, then the costly review
+    if cheap is None or blank(cheap) or PLACEHOLDER.search(CODE.sub("", cheap)):
+        notes.append(f"WARN DOMAIN_REVIEW_NO_CHEAP_CHECKS {label}: write CHEAP_CHECKS = <command> exit=0 ... (the "
+                     "tests and numbers that passed before this review was asked for)")
+    elif re.search(r"\b[Ee][Xx][Ii][Tt]\s*=\s*[1-9]|\bFAIL\b(?!\s*[=:]\s*0\b)", cheap):  # FAIL=0 is a count
+        found.append("DOMAIN_REVIEW_BEFORE_CHEAP_CHECKS: CHEAP_CHECKS shows a check that failed; pass the cheap checks "
+                     "first, then ask for the costly review")
+    return found, values.get("CANDIDATE", "")
+
+
+def domain_review_problems(folder, notes):
+    """4.0.0 (R-01, DW2): gate_check --final needs a passing DOMAIN_REVIEW*.md (in DIRECTOR/, DIRECTOR/reviews/ or
+    DIRECTOR/evidence/) for the delivered candidate, unless DECISION_REGISTER.md has a `DOMAIN_REVIEW 不適用` row.
+    A project with an order of DW_RULES = 4.0.0 or later fails (✗ NO_DOMAIN_REVIEW ...); an older one gets WARN notes."""
+    base = director_base(folder)
+    enforced = (project_rules(base) or (0,)) >= RULES_FROM
+    problems = []
+
+    def flag(message):
+        if enforced:
+            problems.append("✗ " + message)
+        else:
+            notes.append("WARN " + message + " (no order with DW_RULES = 4.0.0: a warning only)")
+
+    folders = [base, base / "reviews", base / "evidence"]
+    reviews = sorted({p for d in folders if d.is_dir() for p in d.glob("DOMAIN_REVIEW*.md") if p.is_file()})
+    if not reviews:
+        register = read_or_none(base / "DECISION_REGISTER.md") if (base / "DECISION_REGISTER.md").is_file() else None
+        if register and DOMAIN_REVIEW_WAIVER.search(register):
+            notes.append("DOMAIN_REVIEW waived: DECISION_REGISTER.md has a DOMAIN_REVIEW 不適用 row")
+            return problems
+        flag("NO_DOMAIN_REVIEW: no DOMAIN_REVIEW*.md in DIRECTOR/, DIRECTOR/reviews/ or DIRECTOR/evidence/; before a "
+             "release someone independent of the author checks the work against its domain (templates/DOMAIN_REVIEW.md), "
+             "or DECISION_REGISTER.md records `DOMAIN_REVIEW 不適用` and why")
+        return problems
+    delivery = read_or_none(base / "evidence" / "DELIVERY.json") if (base / "evidence" / "DELIVERY.json").is_file() else None
+    try:
+        delivered = str(json.loads(delivery).get("candidate") or "").lower() if delivery else ""
+    except (ValueError, AttributeError):
+        delivered = ""
+    results = []
+    for path in reviews:
+        text = read_or_none(path)
+        if text is None:
+            results.append((path, ["not UTF-8 text (or cannot be read)"]))
+            continue
+        found, named = domain_review_fields(text, path.parent, notes, path.name)
+        named = named.lower()
+        if delivered and named and not (len(named) >= 7 and (delivered.startswith(named) or named.startswith(delivered))):
+            notes.append(f"DOMAIN_REVIEW {path.name}: reviews {named[:12]}, not the delivered candidate "
+                         f"{delivered[:12]}; not counted")
+            continue
+        results.append((path, found))
+    if not results:
+        flag(f"DOMAIN_REVIEW_STALE: no DOMAIN_REVIEW names the delivered candidate {delivered[:12]}; review the version "
+             "that is delivered")
+    elif all(found for _, found in results):
+        for path, found in results:
+            for item in found:
+                flag(f"DOMAIN_REVIEW {path.name}: {item}")
+    return problems
+
+
+# 4.0.0 B8b (L-400-04): the coordinator's own work is reviewed like anyone else's. When the delivered order's
+# PRIMARY_WORKER (or the verdict's AUTHOR:) is the coordinator, no review record of it - the gate verdict, a
+# DOMAIN_REVIEW - may be written by the coordinator or by someone who answers to the coordinator (MANAGED_BY). The PO
+# is independent of everyone. Who the coordinator is: the built-in names, the orders' ISSUED_BY, and
+# runtime.roles.director_names / director_sessions of director_work.json. Explanation: docs/07_quality_gates.md 5b.
+COORDINATOR_NAMES = ("總監", "協調者", "director", "coordinator")
+OWNER_NAMES = ("PO", "product owner", "產品負責人")
+SIGNED_LINE = re.compile(r"^\s*\d{4}-\d{2}-\d{2}[ T]\d{1,2}:\d{2}\S*\s+(.+?)\s*$")
+COORDINATOR_NEXT = ("next step: ask someone who does not answer to the coordinator (the PO, or a reviewer the PO "
+                    "manages) to review it, and write REVIEWER: <who> and MANAGED_BY: <whom they answer to> in the "
+                    "verdict (docs/07_quality_gates.md 5b)")
+
+
+def person(value):
+    """A name as written in a record, without session, brackets, quotes, a <placeholder> or a trailing date."""
+    value = re.sub(r"<[^>]*>", "", str(value or ""))
+    value = re.split(r"\s+\d{4}-\d{2}-\d{2}", value)[0]
+    value = re.sub(r"^\s*session\s*", "", value, flags=re.I)
+    return re.sub(r"[「」『』`\"'*]", "", value).strip()
+
+
+def named_as(name, aliases):
+    """Is the name one of the aliases? ASCII aliases match whole words, any case; others match inside the name."""
+    name = person(name).casefold()
+    for alias in aliases:
+        alias = person(alias).casefold()
+        if not alias or not name:
+            continue
+        if re.fullmatch(r"[\x00-\x7f]+", alias):
+            if re.search(rf"(?<![a-z0-9_]){re.escape(alias)}(?![a-z0-9_])", name):
+                return True
+        elif alias in name:
+            return True
+    return False
+
+
+def coordinator_aliases(base, config, notes):
+    """The names the coordinator goes by: built-in, every order's ISSUED_BY, and runtime.roles.director_names /
+    director_sessions of --config, else director_work.json in the DIRECTOR folder or the one above it."""
+    names = list(COORDINATOR_NAMES)
+    orders = base / "orders"
+    for path in sorted(orders.glob("*.md")) if orders.is_dir() else []:
+        issued = person(order_value(read_or_none(path) or "", "ISSUED_BY") or "")
+        if issued:
+            names.append(issued)
+    found = [pathlib.Path(config)] if config else [f / "director_work.json" for f in (base, base.parent)]
+    path = next((f for f in found if f.is_file()), None)
+    if path is not None:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+            roles = (data.get("runtime") or {}).get("roles") or {}
+            for key in ("director_names", "director_sessions"):
+                names += [str(n) for n in roles.get(key) or [] if str(n).strip()]
+        except (OSError, ValueError, AttributeError) as error:
+            notes.append(f"COORDINATOR names: {path.name} cannot be read ({error}); built-in names and ISSUED_BY used")
+    return names
+
+
+def verdict_people(text):
+    """(author, reviewer, managed_by) of a gate verdict: AUTHOR: / REVIEWER: / MANAGED_BY: lines; the reviewer
+    defaults to the name after the time on the signed second line (templates/GATE_VERDICT.md)."""
+    def line(key):
+        m = re.search(rf"^[ \t]*{key}[ \t]*[:=][ \t]*(.+?)[ \t]*$", text, re.M)
+        return person(m.group(1)) if m and person(m.group(1)) else None
+    reviewer = line("REVIEWER")
+    if reviewer is None:
+        lines = text.splitlines()
+        signed = SIGNED_LINE.match(lines[1]) if len(lines) > 1 else None
+        reviewer = person(signed.group(1)) if signed else None
+    return line("AUTHOR"), reviewer or None, line("MANAGED_BY")
+
+
+def coordinator_review_problems(folder, notes, config=None):
+    """4.0.0 B8b (L-400-04): gate_check --final fails (✗ COORDINATOR_...) when the coordinator's own work was reviewed by
+    the coordinator or by someone who answers to the coordinator. An order with DW_RULES = 4.0.0 or later fails;
+    an older project gets WARN notes."""
+    base = director_base(folder)
+    problems, enforced = [], (project_rules(base) or (0,)) >= RULES_FROM
+
+    def flag(message):
+        if enforced:
+            problems.append(f"✗ {message}; {COORDINATOR_NEXT}")
+        else:
+            notes.append(f"WARN {message} (no order with DW_RULES = 4.0.0: a warning only)")
+
+    record = base / "evidence" / "DELIVERY.json"
+    try:
+        data = json.loads(read_or_none(record) or "{}") if record.is_file() else {}
+    except ValueError:
+        data = {}
+    data = data if isinstance(data, dict) else {}
+    order, delivered = str(data.get("order") or ""), str(data.get("candidate") or "").lower()
+    coordinators = coordinator_aliases(base, config, notes)
+    owners = list(OWNER_NAMES)
+    is_coordinator = lambda name: bool(name) and named_as(name, coordinators) and not named_as(name, owners)  # noqa
+    checked = 0
+    if order:
+        rx = re.compile(re.escape(order) + r"(?!\d)", re.I)
+        orders = sorted(p for p in (base / "orders").glob("*.md") if rx.search(p.name)) \
+            if (base / "orders").is_dir() else []
+        author = person(order_value(read_or_none(orders[0]) or "", "PRIMARY_WORKER") or "") if len(orders) == 1 else ""
+        verdict = base / str(data.get("verdict") or "") if data.get("verdict") else None
+        if verdict is None or not verdict.is_file():
+            found = [v for v in base.rglob("*.md") if "VERDICT" in v.name.upper() and rx.search(v.name)]
+            verdict = max(found, key=lambda v: (v.stat().st_mtime, v.name)) if found else None
+        said_author, reviewer, managed = verdict_people(read_or_none(verdict) or "") if verdict else (None,) * 3
+        mine = [a for a in (author, said_author) if a and is_coordinator(a)]
+        if mine and verdict is None:
+            checked += 1
+            flag(f"COORDINATOR_NOT_REVIEWED {order}: the work is the coordinator's own ({mine[0]}) and has no gate "
+                 "verdict")
+        elif mine:
+            checked += 1
+            name = verdict.name
+            if reviewer is None:
+                flag(f"COORDINATOR_REVIEWER_UNKNOWN {name}: the work is the coordinator's own ({mine[0]}); the "
+                     "verdict names no reviewer (REVIEWER: or the signed second line)")
+            elif is_coordinator(reviewer) or named_as(reviewer, mine):
+                flag(f"COORDINATOR_SELF_REVIEW {name}: the work is the coordinator's own ({mine[0]}) and the verdict "
+                     f"is signed by {reviewer}")
+            elif named_as(reviewer, owners):
+                pass  # the PO answers to no one in the project
+            elif managed is None:
+                flag(f"COORDINATOR_REVIEW_NO_MANAGER {name}: the work is the coordinator's own ({mine[0]}); write "
+                     f"MANAGED_BY: <whom {reviewer} answers to>")
+            elif is_coordinator(managed) or named_as(managed, mine):
+                flag(f"COORDINATOR_REVIEW_NOT_INDEPENDENT {name}: the reviewer {reviewer} answers to {managed}, the "
+                     "coordinator whose work it is")
+    folders = [base, base / "reviews", base / "evidence"]
+    for path in sorted({r for d in folders if d.is_dir() for r in d.glob("DOMAIN_REVIEW*.md") if r.is_file()}):
+        text = read_or_none(path) or ""
+        named = (header_value(text, "CANDIDATE") or "").strip("`").lower()
+        same = len(named) >= 7 and (delivered.startswith(named) or named.startswith(delivered))
+        if named and delivered and not same:
+            continue  # another candidate: domain_review_problems says so
+        author, reviewer, managed = (person(header_value(text, k) or "") for k in ("AUTHOR", "REVIEWER", "MANAGED_BY"))
+        if not is_coordinator(author):
+            continue
+        checked += 1
+        if reviewer and (is_coordinator(reviewer) or named_as(reviewer, [author])):
+            flag(f"COORDINATOR_SELF_REVIEW {path.name}: AUTHOR {author} is the coordinator and so is REVIEWER "
+                 f"{reviewer}")
+        elif reviewer and not named_as(reviewer, owners) and managed and is_coordinator(managed):
+            flag(f"COORDINATOR_REVIEW_NOT_INDEPENDENT {path.name}: AUTHOR {author} is the coordinator and the reviewer "
+                 f"answers to {managed}")
+    if checked:
+        notes.append(f"COORDINATOR review: {checked} record(s) of the coordinator's own work checked")
+    return problems
+
+
+# 4.0.0 (R-02, L-400-22, L-400-07): the acceptance table of an order with DW_RULES = 4.0.0 says, per AC, which test level
+# and test type it is, where its expected value comes from (an oracle independent of the program, or SELF: the
+# program's own output copied back), and for visual or real-data checks which reference sample it is compared with.
+AC_LEVELS = tuple(VOCAB["ac_levels"])  # 單元 / 整合 / 系統 / 驗收
+AC_TEST_TYPES = tuple(VOCAB["ac_test_types"])  # 功能 / 效能 / 視覺 / ...
+ORACLE_SOURCES = VOCAB["oracle_sources"]  # source -> INDEPENDENT | SELF (the mapping is the Director's)
+# A PROPERTY oracle is independent only when it says where the property comes from: PROPERTY（規格第 3 條）,
+# PROPERTY: docs/domain.md, or a 參考樣本 in its row; with no source it counts as SELF (Director ruling, 2026-12-04).
+ORACLE_NEEDS_SOURCE = frozenset(VOCAB.get("oracle_needs_source", ()))
+ORACLE_CITED = re.compile(r"([A-Za-z_]+)\s*(?:[（(]([^）)]*)[）)]|[:：]\s*([^,，、+]*))")
+AC_FIELD_ALIASES = {"level": ("測試層級", "驗證層", "level", "test level", "layer"),
+                    "test type": ("測試類型", "test type"),
+                    "oracle": ("預期來源", "oracle"),
+                    "reference sample": ("參考樣本", "reference sample", "reference"),
+                    "unit": ("單位", "unit", "units")}
+AC_FIELD_NAMES = {"level": "測試層級", "test type": "測試類型", "oracle": "預期來源", "reference sample": "參考樣本"}
+AC_LEVEL_WORDS = {"unit": "單元", "integration": "整合", "system": "系統", "acceptance": "驗收"}
+AC_TYPE_WORDS = {"functional": "功能", "performance": "效能", "visual": "視覺", "security": "安全",
+                 "compatibility": "相容", "usability": "可用性", "reliability": "穩定"}
+AC_NUMBER = re.compile(r"(?<![\w.\-/:#])\d+(?:\.\d+)?(?![\d.\-/:])")
+AC_UNIT = re.compile(r"(?:%|‰|°|[kKMGT]?i?B\b|bytes?\b|[mμun]?s\b|sec\w*|min\w*|秒|毫秒|分鐘|分|小時|天|週|px\b|fps\b|"
+                     r"[kKM]?Hz\b|x\b|倍|次|個|列|行|筆|張|位|頁|字|元|項|條|輪|格|幀|欄|層|人|台|組|"
+                     r"[ck]?m\b|mm\b|kg\b|g\b|度|frames?\b|rows?\b|lines?\b|items?\b|times?\b|files?\b|chars?\b|"
+                     r"cases?\b|runs?\b|errors?\b|warnings?\b|steps?\b)")
+AC_NUMBER_FREE = re.compile(r"(?:exit|exit code|code|returns?|回傳碼|結束碼|版本|version|v)\s*$", re.I)
+
+
+def ac_field_value(row, field):
+    """The cell of row under one of field's header names (case-insensitive), or None when no such column."""
+    names = {name.casefold() for name in AC_FIELD_ALIASES[field]}
+    for key, cell in row.items():
+        if str(key).strip().casefold() in names:
+            return cell.strip()
+    return None
+
+
+def ac_unitless(cell):
+    """The first bare number in an expected value (code spans left out) that has no unit after it, or None.
+    L-400-22: a number a program or a person compares needs its unit; exit codes and versions are not measures."""
+    text = CODE.sub("", cell)
+    for m in AC_NUMBER.finditer(text):
+        if AC_NUMBER_FREE.search(text[:m.start()]):
+            continue
+        if not AC_UNIT.match(text[m.end():].lstrip()):
+            return m.group(0)
+    return None
+
+
+def oracle_names(cell):
+    """(names, cited) of a 預期來源 cell: its oracle words upper-cased, and the set of those written with a source
+    after them, PROPERTY（規格第 3 條） or PROPERTY: docs/domain.md (an empty or <placeholder> source is no source)."""
+    cited = set()
+
+    def bare(m):
+        source = (m.group(2) if m.group(2) is not None else m.group(3) or "").strip()
+        if source and not blank(source) and not PLACEHOLDER.search(CODE.sub("", source)):
+            cited.add(m.group(1).upper())
+        return m.group(1) + " "
+    words = re.split(r"[\s,/+、，]+", ORACLE_CITED.sub(bare, cell or ""))
+    return [w.upper() for w in words if w], cited
+
+
+def ac_fields_problems(text, strict, notes):
+    """4.0.0 (R-02): WARN notes (`✗` problems under --strict, except AC_UNITLESS) for an order with DW_RULES = 4.0.0 or later whose
+    acceptance table lacks 測試層級 / 測試類型 / 預期來源 / 參考樣本, leaves one empty or outside the vocabulary,
+    has only SELF oracles (ORACLE_SELF_ONLY), a visual or real-data AC without a reference sample, or an expected
+    number without a unit (AC_UNITLESS); also a missing CONTINUES_ROUNDS_OF line. An older order is not checked."""
+    if (rules_version(text) or (0,)) < RULES_FROM:
+        return []
+    problems = []
+    sink = _StrictNotes(problems) if strict else notes
+    value = header_value(text, "CONTINUES_ROUNDS_OF")
+    if value is None or blank(value) or PLACEHOLDER.search(CODE.sub("", value)):
+        sink.append("WARN ROUNDS_CARRY_MISSING: CONTINUES_ROUNDS_OF is " + ("missing" if value is None else "empty")
+                    + "; a follow-up order names the defects whose fix rounds it continues, any other order writes NONE "
+                    "(round_check.py --across)")
+    rows = ac_table(text)
+    if not rows:
+        return problems
+    sample = next(iter(rows.values()))
+    missing = [AC_FIELD_NAMES[f] for f in AC_FIELD_NAMES if ac_field_value(sample, f) is None]
+    if missing:
+        sink.append(f"WARN AC_FIELDS: the acceptance table has no column {', '.join(missing)} "
+                    "(templates/WORK_ORDER.md E; docs/02)")
+    sources = []
+    for ac, row in rows.items():
+        empty = [AC_FIELD_NAMES[f] for f in ("level", "test type", "oracle")
+                 if ac_field_value(row, f) is not None and (blank(ac_field_value(row, f))
+                                                           or PLACEHOLDER.search(CODE.sub("", ac_field_value(row, f))))]
+        if empty:
+            sink.append(f"WARN AC_FIELDS {ac}: {', '.join(empty)} empty")
+        level = ac_field_value(row, "level")
+        if level and "測試層級" not in empty and AC_LEVEL_WORDS.get(level.casefold(), level) not in AC_LEVELS:
+            sink.append(f"WARN AC_LEVEL {ac}: 測試層級 is {level}, not one of {' / '.join(AC_LEVELS)}")
+        kind = ac_field_value(row, "test type")
+        kind = AC_TYPE_WORDS.get(kind.casefold(), kind) if kind else kind
+        if kind and "測試類型" not in empty and kind not in AC_TEST_TYPES:
+            sink.append(f"WARN AC_TEST_TYPE {ac}: 測試類型 is {kind}, not one of {' / '.join(AC_TEST_TYPES)}")
+        oracle = ac_field_value(row, "oracle")
+        named, cited = oracle_names(oracle) if "預期來源" not in empty else ([], set())
+        unknown = [w for w in named if w not in ORACLE_SOURCES]
+        if unknown:
+            sink.append(f"WARN AC_ORACLE {ac}: 預期來源 {', '.join(unknown)} is not one of {' / '.join(ORACLE_SOURCES)}")
+        reference = ac_field_value(row, "reference sample")
+        has_reference = bool(reference) and not blank(reference) and reference not in ("—", "-", "NONE") and not             PLACEHOLDER.search(CODE.sub("", reference))
+        sources += ["SELF" if w in ORACLE_NEEDS_SOURCE and w not in cited and not has_reference else ORACLE_SOURCES[w]
+                    for w in named if w in ORACLE_SOURCES]
+        if (kind == "視覺" or {"REAL_DATA", "REFERENCE_IMPL"} & set(named)) and (
+                not reference or blank(reference) or reference in ("—", "-", "NONE")
+                or PLACEHOLDER.search(CODE.sub("", reference))):
+            sink.append(f"WARN AC_NO_REFERENCE {ac}: a visual or real-data check names no 參考樣本 (the reference image, "
+                        "data file or implementation it is compared with)")
+        unit = ac_field_value(row, "unit")
+        bare = ac_unitless(row.get("expected", "")) if not unit or blank(unit) else None
+        if bare:  # a WARN even under --strict (Director ruling 2026-12-04): the unit test is a guess from the text
+            notes.append(f"WARN AC_UNITLESS {ac}: 預期 has the number {bare} without a unit; write the unit next to it "
+                        "(ms, %, MB, 個) or add a 單位 column")
+    if sources and all(s == "SELF" for s in sources):
+        sink.append("WARN ORACLE_SELF_ONLY: every 預期來源 is SELF (the program's own output copied back); at least one "
+                    "AC needs an independent oracle (SPEC, LITERATURE, HAND_CALC, REAL_DATA, REFERENCE_IMPL, or a "
+                    "PROPERTY that names its source: PROPERTY（規格第 3 條） or a 參考樣本; without one it counts as SELF)")
+    return problems
+
+
+def frozen_notes(folder, notes):
+    """4.0.0 (R-03, DW5): with DIRECTOR/FROZEN_LIST.md present, --final prints frozen_check.py's findings as notes:
+    `~ WARN FROZEN_UNVERIFIED` per item never verified, and a note for each format problem (run frozen_check.py for
+    the exit code). Frozen is "must not change by accident", not "verified correct"."""
+    path = director_base(folder) / "FROZEN_LIST.md"
+    if not path.is_file():
+        return
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("dw_frozen_check", pathlib.Path(__file__).with_name("frozen_check.py"))
+    frozen = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(frozen)
+        problems, warnings, _ = frozen.check_list(path)
+    except (OSError, UnicodeDecodeError, ValueError, ImportError) as error:
+        notes.append(f"WARN FROZEN_LIST: {path.name} not checked ({type(error).__name__}); run frozen_check.py")
+        return
+    notes.extend(warnings)
+    notes.extend(f"WARN FROZEN_LIST {problem} (frozen_check.py fails on it)" for problem in problems)
 
 
 def main():
@@ -2589,11 +3309,14 @@ def main():
                     "set or a frozen gate needs (FEASIBLE_COUNT, SCRIPT, RESULT; each threshold with a real-world source "
                     "or marked reference)")
     ap.add_argument("--strict", action="store_true", help="2.2.2: with --resume, RESUME_SIZE fails instead of a shadow note; "
-                    "with --after-verdict, the default since 2.2.5 (kept for old commands)")
+                    "with --after-verdict, the default since 2.2.5 (kept for old commands); 4.0.0 with --order, "
+                    "NO_PRIOR_ART / PRIOR_ART_TOO_THIN fail also for an order without DW_RULES = 4.0.0")
     ap.add_argument("--config", metavar="director_work.json", help="2.2.2: with --resume, read resume.max_bytes / "
                     "resume.max_line_bytes (default: director_work.json beside the RESUME_STATE, else 20480 / 4096); "
                     "with --order, read base_ref.check / fetch / strict; with --verdict (2.3.0), read verdict_self_check "
-                    "(warn | fail; default: director_work.json in the verdict's folder or the one above, else warn)")
+                    "(warn | fail; default: director_work.json in the verdict's folder or the one above, else warn); "
+                    "4.0.0 B8b with --final, read runtime.roles.director_names / director_sessions (L-400-04), "
+                    "delivery.ci_receipt (C5) and trunk (G-19)")
     ap.add_argument("--strict-base", action="store_true", help="2.2.2: with --order, a BASE_REF commit that is missing "
                     "or behind its remote branch, or a fetch that fails, fails (default: a WARN note)")
     ap.add_argument("--report-skeleton", metavar="ORDER", help="3.0.0 B8: print a TASK REPORT skeleton for ORDER "
@@ -2642,8 +3365,11 @@ def main():
             if target.exists():
                 print(f"FAIL report-skeleton {target}\n  - the file exists; not overwritten")
                 return 1
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(skeleton, encoding="utf-8")
+            try:
+                load_common().write_text_atomic(target, skeleton, newline=None, exclusive=True)
+            except FileExistsError:
+                print(f"FAIL report-skeleton {target}\n  - the file exists; not overwritten")
+                return 1
             print(f"SKELETON {target} (fill every <...>, then run the last command)")
         else:
             print(skeleton)
@@ -2708,7 +3434,13 @@ def main():
         notes = []
         skip = old_e2e_records(a.final) if a.skip_old_e2e else set()  # 3.0.0 B12
         problems = final_problems(a.final, notes, skip) \
-            + delivery_problems(a.final, a.repo, notes, a.skip_old_e2e)  # 3.0.0 (C2, C4)
+            + delivery_problems(a.final, a.repo, notes, a.skip_old_e2e, a.config)  # 3.0.0 (C2, C4); B8b C5
+        problems += domain_review_problems(a.final, notes)  # 4.0.0 (R-01, DW2)
+        problems += coordinator_review_problems(a.final, notes, a.config)  # 4.0.0 B8b (L-400-04)
+        frozen_notes(a.final, notes)  # 4.0.0 (R-03, DW5): notes only
+        unlisted_notes_400(a.final, a.repo, a.config, notes)  # 4.0.0 G-19: half-done work is a TODO too
+        principle_notes_400(director_base(a.final) / "PO_PENDING.md", "po_page", notes,
+                            director_base(a.final) / "DECISION_REGISTER.md")  # 4.0.0 G-21
         late_failed += bool(problems)  # 3.0.0 (D2): a hard line, --warn does not soften it
         print(f"{'FAIL' if problems else 'OK  '} final {a.final}")
         if problems and a.warn:
@@ -2729,10 +3461,10 @@ def main():
                  "--match / --preflight / --hash / --brief / --after-verdict / --sequence / --final / --feasibility")
     if a.repo and not (a.preflight or a.order or a.match or a.after_verdict or a.sequence):
         ap.error("--repo works with --preflight, --order, --match, --after-verdict or --sequence")
-    if a.strict and not (a.resume or a.after_verdict):
-        ap.error("--strict works with --resume or --after-verdict")
-    if a.config and not (a.resume or a.order or a.match or a.verdict):
-        ap.error("--config works with --resume, --order, --match or --verdict")
+    if a.strict and not (a.resume or a.after_verdict or a.order):
+        ap.error("--strict works with --resume, --order or --after-verdict")
+    if a.config and not (a.resume or a.order or a.match or a.verdict or a.final):
+        ap.error("--config works with --resume, --order, --match, --verdict or --final")
     if a.strict_base and not a.order:
         ap.error("--strict-base works with --order")
     if a.repo and not pathlib.Path(a.repo).is_dir():
@@ -2785,6 +3517,10 @@ def main():
               + (f"{len(lacks)} item(s) to migrate" if lacks else "nothing lacking") + "; only read")
         for line in [f"  LACKS {item}" for item in lacks] + [f"  NOT_CHECKED {item}" for item in unchecked]:
             print(line)
+        said = []
+        lang_notes(files[0].read_text(encoding="utf-8-sig"), files[0], None, said)  # 4.0.0 (P-LANG): only a reminder
+        for line in said:
+            print(f"  ~ {line}")
         if brief:
             extra = []
             brief_notes(order.decode("utf-8-sig"), files[1], brief, extra)
@@ -2814,6 +3550,7 @@ def main():
                                            else files[0].resolve().parent)
         else:
             problems = (check_verdict(text, notes, self_check_level(files[0], a.config, notes)) if kind == "verdict"
+                        else check_report(text, notes, files[0].resolve().parent) if kind == "report"
                         else CHECKS[kind](text, notes))
             if kind == "verdict" and (a.match or candidate):
                 problems += verdict_binding(text, matched, candidate, notes, pairs)
@@ -2828,6 +3565,9 @@ def main():
                 base["strict"] = base["strict"] or a.strict_base
                 problems += base_ref_problems(text, pathlib.Path(a.repo) if a.repo else files[0].resolve().parent, base,
                                               notes, fetched)
+                problems += prior_art_problems(text, files[0], a.strict, notes)  # 4.0.0 (P-RESEARCH)
+                problems += ac_fields_problems(text, a.strict, notes)  # 4.0.0 (R-02)
+                principle_notes_400(files[0], "order", notes)  # 4.0.0 G-21: checked against the PO's principles
         if text is not None and kind in ("order", "match"):  # 3.0.0 (D1): the safety gates (safety_gate.py)
             problems += safety_problems(kind, text if kind == "order" else files[1].read_text(encoding="utf-8-sig"),
                                         files[-1], pathlib.Path(a.repo or "."), a.config, log_text, a.dispatch_log,
@@ -2837,6 +3577,8 @@ def main():
                                                   pathlib.Path(a.repo or "."), a.config, candidate, notes)
         if brief and text is not None and kind in ("order", "match"):
             brief_notes(text if kind == "order" else files[1].read_text(encoding="utf-8-sig"), files[-1], brief, notes)
+        if text is not None and kind in LANG_KINDS:  # 4.0.0 (P-LANG): a note, never a failure
+            lang_notes(text, files[0], a.config, notes)
         failed += bool(problems)
         print(f"{('WARN' if a.warn else 'FAIL') if problems else 'OK  '} {kind} {name}")
         for line in [f"  - {p}" for p in problems] + [f"  ~ {n}" for n in notes]:
@@ -2869,6 +3611,276 @@ def not_utf8(error, argv=None):
                 pass
     where = f" ({', '.join(dict.fromkeys(named[:3]))})" if named else ""
     return f"a file is not UTF-8 text{where}: {error.reason} at byte {error.start}; save it as UTF-8 and run again"
+
+
+DECISION_ID = re.compile(r"\**((?:PO|DD|OD|TODO|RULE|CARRY)-\d+)\**$")
+# 4.0.0 G-17: a restrictive rule of taste or phase (not a safety floor) says when it is looked at again
+RESTRICTION_KIND = re.compile(r"^[\s>*-]*KIND\s*[:=]\s*`?TASTE_OR_PHASE\b", re.I)
+RESTRICTION_REVIEW = re.compile(r"^[\s>*-]*REVIEW_AT\s*[:=]\s*(.*)$", re.I)
+RESEARCH_EXCLUDED = re.compile(r"^#+\s.*被規則排除的選項", re.M)
+
+
+def unset_value(value):
+    """A cell or field value left empty: blank, a dash, or only a <placeholder> (4.0.0 G-17)."""
+    value = re.sub(r"<[^>]*>", "", str(value)).strip("` ")
+    return blank(value) or value in ("-", "—")
+
+
+OD_STALE_DAYS = 3
+
+
+def decision_notes_400(text, name, notes, today=None):
+    """4.0.0 R-14 / L-400-24 / L-400-10: WARN notes on a DECISION_REGISTER.md text (never a failure).
+    DECISION_QUOTE  PO rows but no PO table with a PO 原話 column (the PO's exact words, kept apart from the director's
+                    reading); a 原話 cell left empty in an ACTIVE row is named too
+    SCOPE_EXTENDED  a row marked SCOPE_EXTENDED without an OD-<n> that asks the PO about it
+    DECISION_ID_DUP one ID (PO- / DD- / OD- / TODO-) on two rows: one number source, no reuse
+    OD_STALE        an open OD row (or an open / 延續 TODO row of section D) opened more than 3 days ago: an open item
+                    has an owner and is handled (L-400-10)
+    RESTRICTION_NO_REVIEW  (G-17) a restrictive rule of KIND TASTE_OR_PHASE with no REVIEW_AT: a table row (a KIND
+                    and a REVIEW_AT column, section E of the template) or a `KIND: TASTE_OR_PHASE` block of lines
+                    with no `REVIEW_AT:` value before the next blank line
+    TODO_SUPERSEDED_DANGLING  (G-19) a section D row in state 被取代 whose last column names no TODO-<n>, or one not in the table
+    TODO_CANCEL_NO_REASON     (G-19) a section D row in state 取消 whose last column (the reason) is empty
+    TODO_TRIGGER_DEAD         (G-19) an open / 延續 row whose 待辦 text or last column waits on a TODO-<n> not in the
+                              table, or one that is 被取代 / 取消 (or SUPERSEDED): it never comes back
+    CARRY_PO_UNTOLD           (G-20) a section F row (CARRY-<n>) with a 不搬理由 but an empty PO 已知: never told the PO
+    CARRY_DROPPED             (G-20, B9b) a section F row with both 搬到 TODO and 不搬理由 empty: listed, then neither
+                              moved nor given up on purpose
+    CARRY_DANGLING            (G-20, B9b) a section F row whose 搬到 TODO names no TODO-<n>, or one not in the table
+    Rows marked SUPERSEDED or SUPERSEDED_BY <ID> are history, and a row with only its ID and state filled in is the
+    template's empty row: only the duplicate check reads them."""
+    import datetime
+    today = today or datetime.date.today()
+    header, po_rows, quoted_tables, empty_quote, scoped, seen, dups, stale = None, 0, 0, [], [], {}, [], []
+    no_review, block = [], None  # block: the line number of an open `KIND: TASTE_OR_PHASE` block, while unreviewed
+    moved, dropped = [], []  # G-19: (ID, TODO IDs in its last column) of 被取代 rows; 取消 rows with no reason
+    waiting, todo_state, untold = [], {}, []  # G-19: open rows + TODO IDs they wait on, every TODO state; G-20
+    carry_lost, carry_to = [], []  # G-20 (B9b): rows with neither column filled; (ID, 搬到 TODO cell) of moved rows
+    for number, line in enumerate(text.splitlines() + [""], 1):
+        if not line.lstrip().startswith("|"):
+            header = None if not line.strip() else header
+            review = RESTRICTION_REVIEW.match(line)
+            if not line.strip():
+                if block:
+                    no_review.append(f"line {block}")
+                block = None
+            elif RESTRICTION_KIND.match(line):
+                block = number
+            elif review and block and not unset_value(review.group(1)):
+                block = None
+            continue
+        cells = split_cells(line)
+        if cells and cells[0] == "ID":
+            header = cells
+            if any("原話" in c for c in cells):
+                quoted_tables += 1
+            continue
+        found = DECISION_ID.match(cells[0].strip()) if cells else None
+        if not found:
+            continue
+        ident = found.group(1)
+        if ident in seen:
+            dups.append(ident)
+        seen[ident] = True
+        if ident.startswith("TODO-"):
+            column = next((i for i, c in enumerate(header or []) if c.startswith("狀態")), len(cells) - 1)
+            todo_state[ident] = ("被取代" if any("SUPERSEDED" in c for c in cells)
+                                 else cells[column].strip("*` ") if column < len(cells) else "")
+        if any("SUPERSEDED" in c for c in cells) or all(blank(c) for c in cells[1:-1]):
+            continue  # history, or a template row with nothing filled in but the ID and the state
+        cols = header or []
+        if ident.startswith("PO-"):
+            po_rows += 1
+            quote = next((i for i, c in enumerate(cols) if "原話" in c), None)
+            if quote is not None and (quote >= len(cells) or blank(cells[quote])):
+                empty_quote.append(ident)
+        if any("SCOPE_EXTENDED" in c for c in cells) and not any(re.search(r"\bOD-\d+", c) for c in cells):
+            scoped.append(ident)
+        kind = next((i for i, c in enumerate(cols) if c.strip("` ").upper() == "KIND"), None)
+        if kind is not None and kind < len(cells) and "TASTE_OR_PHASE" in cells[kind].upper():
+            review = next((i for i, c in enumerate(cols) if "REVIEW_AT" in c.upper()), None)
+            if review is None or review >= len(cells) or unset_value(cells[review]):
+                no_review.append(ident)
+        if ident.startswith("CARRY-"):  # G-20: a feature that is not moved needs the PO told
+            reason = next((i for i, c in enumerate(cols) if "不搬理由" in c), None)
+            told = next((i for i, c in enumerate(cols) if c.replace(" ", "").startswith("PO已知")), None)
+            if reason is not None and reason < len(cells) and not unset_value(cells[reason]) and (
+                    told is None or told >= len(cells) or unset_value(cells[told])):
+                untold.append(ident)
+            target = next((i for i, c in enumerate(cols) if "搬到" in c), None)  # B9b (review P2-8)
+            moved_to = cells[target] if target is not None and target < len(cells) else ""
+            if target is not None and unset_value(moved_to) and (
+                    reason is None or reason >= len(cells) or unset_value(cells[reason])):
+                carry_lost.append(ident)
+            elif target is not None and not unset_value(moved_to):
+                carry_to.append((ident, moved_to))
+        if ident.startswith(("OD-", "TODO-")):
+            status = next((i for i, c in enumerate(cols) if c.startswith("狀態")), len(cells) - 1)
+            opened = next((i for i, c in enumerate(cols) if "開立" in c), 1)
+            state = cells[status].strip().lower() if status < len(cells) else ""
+            day = re.search(r"\d{4}-\d{2}-\d{2}", cells[opened]) if opened < len(cells) else None
+            if (state.startswith("open") or state.startswith("延續")) and day:
+                try:
+                    age = (today - datetime.date.fromisoformat(day.group(0))).days
+                except ValueError:
+                    age = 0
+                if age > OD_STALE_DAYS:
+                    stale.append(f"{ident} ({age} days)")
+            last = cells[-1] if status < len(cells) - 1 else ""  # G-19: the 新編號或理由 column
+            if ident.startswith("TODO-") and not all(blank(c) for i, c in enumerate(cells) if i not in (0, status)):
+                state = state.strip("*` ")
+                if state.startswith("被取代"):
+                    moved.append((ident, re.findall(r"TODO-\d+", last)))
+                elif state.startswith("取消") and unset_value(last):
+                    dropped.append(ident)
+                elif state.startswith(("open", "延續")):
+                    task = next((i for i, c in enumerate(cols) if c.startswith("待辦")), 2)
+                    refs = {r for i in {task, len(cells) - 1} if 0 < i < len(cells)
+                            for r in re.findall(r"TODO-\d+", cells[i])} - {ident}
+                    waiting.append((ident, sorted(refs)))
+    if po_rows and not quoted_tables:
+        notes.append(f"WARN DECISION_QUOTE: {name} has {po_rows} PO row(s) but no table with a PO 原話 column; new "
+                     "decisions use the header | ID | 日期時間 | PO 原話 | 總監解讀 | ... (templates/DECISION_REGISTER.md)")
+    if empty_quote:
+        notes.append(f"WARN DECISION_QUOTE: {', '.join(empty_quote[:12])} in {name} have no PO 原話 (the PO's exact words)")
+    if scoped:
+        notes.append(f"WARN SCOPE_EXTENDED: {', '.join(scoped[:12])} in {name} read more into the PO's words than they "
+                     "say and name no OD-<n>; ask the PO once on the pending page")
+    if dups:
+        notes.append(f"WARN DECISION_ID_DUP: {', '.join(sorted(set(dups))[:12])} used on more than one row of {name}; "
+                     "take the next free number from one place")
+    if stale:
+        notes.append(f"WARN OD_STALE: {', '.join(stale[:12])} in {name} still open after {OD_STALE_DAYS} days; do it, "
+                     "schedule it, re-date it or cancel it")
+    dangling = [ident + (f" (-> {', '.join(refs)})" if refs else "") for ident, refs in moved
+                if not refs or any(r == ident or r not in seen for r in refs)]
+    if dangling:
+        notes.append(f"WARN TODO_SUPERSEDED_DANGLING: {', '.join(dangling[:12])} in {name} are 被取代 but name no TODO row "
+                     "of the table they moved to; write the new TODO-<n> in the last column, and that row must really "
+                     "cover the item (G-19)")
+    if dropped:
+        notes.append(f"WARN TODO_CANCEL_NO_REASON: {', '.join(dropped[:12])} in {name} are 取消 with no reason; write why "
+                     "and who decided in the last column (G-19)")
+    dead = []
+    for ident, refs in waiting:
+        bad = [r + (" missing" if r not in todo_state else f" {todo_state[r]}") for r in refs
+               if r not in todo_state or todo_state[r].startswith(("被取代", "取消"))]
+        if bad:
+            dead.append(f"{ident} (-> {', '.join(bad)})")
+    if dead:
+        notes.append(f"WARN TODO_TRIGGER_DEAD: {', '.join(dead[:12])} in {name} are still open but wait on a TODO row "
+                     "that is not in the table or is 被取代 / 取消, so they never come back; point them at the live "
+                     "row (G-19)")
+    if untold:
+        notes.append(f"WARN CARRY_PO_UNTOLD: {', '.join(untold[:12])} in {name} are not moved (a reason is written) but "
+                     "PO 已知 is empty; tell the PO in plain words, all at once, what each does and what losing it "
+                     "means, then write the date (G-20)")
+    if carry_lost:
+        notes.append(f"WARN CARRY_DROPPED: {', '.join(carry_lost[:12])} in {name} have neither 搬到 TODO nor 不搬理由; "
+                     "a listed feature is either moved to a TODO row or given up with a reason the PO is told (G-20)")
+    lost_target = []
+    for ident, cell in carry_to:
+        refs = re.findall(r"TODO-\d+", cell)
+        missing = [r for r in refs if r not in todo_state]
+        if not refs or missing:
+            lost_target.append(f"{ident} (-> {', '.join(missing) if refs else cell.strip()[:30]})")
+    if lost_target:
+        notes.append(f"WARN CARRY_DANGLING: {', '.join(lost_target[:12])} in {name} name in 搬到 TODO no TODO row of "
+                     "the table (section D); write the TODO-<n> the feature really moved to (G-20)")
+    if no_review:
+        notes.append(f"WARN RESTRICTION_NO_REVIEW: {', '.join(no_review[:12])} in {name} restrict by taste or phase "
+                     "(KIND TASTE_OR_PHASE) with no REVIEW_AT; say when it is looked at again (docs/02, G-17)")
+
+
+def unlisted_notes_400(folder, repo, config, notes):
+    """4.0.0 G-19: worktree.py unlisted for --final: unmerged branches and linked worktrees DECISION_REGISTER.md
+    never names (WARN notes only). No register, no git checkout or no git program: nothing is added."""
+    import importlib.util
+    base = pathlib.Path(folder)
+    if not (base / "evidence").is_dir() and (base / "DIRECTOR").is_dir():
+        base = base / "DIRECTOR"
+    register = base / "DECISION_REGISTER.md"
+    text = read_or_none(register) if register.is_file() else None
+    if text is None:
+        return
+    spec = importlib.util.spec_from_file_location("dw_worktree", pathlib.Path(__file__).with_name("worktree.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    found = [pathlib.Path(config)] if config else [f / "director_work.json" for f in (base, base.parent)]
+    path = next((f for f in found if f.is_file()), None)
+    notes += module.unlisted_notes(repo or base, text, module.trunk_from(path) if path else None, register.name) or []
+
+
+def principle_ids_400(text):
+    """4.0.0 G-21: the IDs of the rows of a DECISION_REGISTER.md text marked 原則 (a long-term PO principle): the
+    cell under a header naming 原則 (種類（一次性／原則）) starts with 原則. SUPERSEDED rows do not count."""
+    header, found = None, []
+    for line in text.splitlines():
+        if not line.lstrip().startswith("|"):
+            header = None if not line.strip() else header
+            continue
+        cells = split_cells(line)
+        if cells and cells[0] == "ID":
+            header = cells
+            continue
+        ident = DECISION_ID.match(cells[0].strip()) if cells else None
+        column = next((i for i, c in enumerate(header or []) if "原則" in c), None)
+        if ident and column is not None and column < len(cells) and cells[column].strip("*` ").startswith("原則") \
+                and not any("SUPERSEDED" in c for c in cells):
+            found.append(ident.group(1))
+    return found
+
+
+def principle_notes_400(path, kind, notes, register=None):
+    """4.0.0 G-21: `~ WARN PRINCIPLE_CHECK_MISSING` when DECISION_REGISTER.md has rows marked 原則 and a work order
+    (kind "order": `PRINCIPLE_CHECK = ...` names every one of them) or an open item of the PO page with a RECOMMENDED
+    value (kind "po_page": a `PRINCIPLE_CHECK:` line) has no 原則對照. The register: register, else the first
+    DECISION_REGISTER.md in the file's folder or the two above it. No file, no register or no 原則 row: nothing."""
+    path = pathlib.Path(path)
+    text = read_or_none(path) if path.is_file() else None
+    found = [pathlib.Path(register)] if register else [f / "DECISION_REGISTER.md" for f in list(path.resolve().parents)[:3]]
+    source = next((f for f in found if f.is_file()), None)
+    principles = principle_ids_400(read_or_none(source) or "") if source and text is not None else []
+    if not principles:
+        return
+    if kind == "order":
+        value = header_value(text, "PRINCIPLE_CHECK")
+        skipped_rules = principles if value is None or unset_value(value) else [
+            p for p in principles if not re.search(rf"(?<![A-Za-z0-9-]){re.escape(p)}(?!\d)", value)]
+        if skipped_rules:
+            notes.append(f"WARN PRINCIPLE_CHECK_MISSING: {path.name} does not check {', '.join(skipped_rules[:12])} "
+                         f"(marked 原則 in {source.name}); write `PRINCIPLE_CHECK = <ID> 無衝突` for each, and "
+                         "show a conflict to the PO in plain words before the work is scheduled (G-21)")
+        return
+    items, current = [], None
+    for line in text.split("## 已關閉")[0].splitlines():
+        key = re.match(r"^\s*(ID|STATUS|RECOMMENDED|PRINCIPLE_CHECK)\s*[:：]\s*(.*)$", line)
+        if key and key.group(1) == "ID":
+            current = {"ID": key.group(2).strip()}
+            items.append(current)
+        elif key and current is not None:
+            current[key.group(1)] = key.group(2).strip()
+    unanswered = [(re.match(r"[A-Za-z]+-\d+", i["ID"]) or [i["ID"][:20]])[0] for i in items
+                  if not unset_value(i.get("RECOMMENDED", "")) and unset_value(i.get("PRINCIPLE_CHECK", ""))
+                  and not i.get("STATUS", "").lower().startswith("closed")]
+    if unanswered:
+        notes.append(f"WARN PRINCIPLE_CHECK_MISSING: {', '.join(unanswered[:12])} in {path.name} recommend something "
+                     f"with no `PRINCIPLE_CHECK:` against {', '.join(principles[:12])} (marked 原則 in {source.name}); "
+                     "the PO answering 照建議 is not a new yes to a conflict (G-21)")
+
+
+def research_notes_400(base, notes):
+    """4.0.0 G-17: `~ WARN RESEARCH_EXCLUDED_MISSING` for each RESEARCH_CONSOLIDATION*.md under the DIRECTOR folder
+    with no 被規則排除的選項 heading (the options a rule kept out, or NONE). A warning only, never a failure."""
+    missing = []
+    for path in sorted(p for p in base.rglob("RESEARCH_CONSOLIDATION*.md") if p.is_file()):
+        text = read_or_none(path)
+        if text is not None and not RESEARCH_EXCLUDED.search(text):
+            missing.append(path.relative_to(base).as_posix())
+    if missing:
+        notes.append(f"WARN RESEARCH_EXCLUDED_MISSING: {', '.join(missing[:12])} has no 被規則排除的選項 section (which "
+                     "rule kept which option out, what unlocking it would do; or NONE) (templates/RESEARCH_CONSOLIDATION.md)")
 
 
 if __name__ == "__main__":

@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Verify monotonic `-agy.N` variant version numbering across base upgrades (3.0.0-agy.7).
+"""Verify monotonic `+agy.N` / `-agy.N` variant version numbering across base upgrades (4.0.0+agy.8).
 
 Enforces the variant serial rule:
-  - `VERSION` matches `<BASE_VERSION>-agy.<N>` (positive integer N).
+  - `VERSION` matches `<BASE_VERSION>+agy.<N>` for 4.x+ (PEP 440, e.g. `4.0.0+agy.8`) or
+    legacy `<BASE_VERSION>-agy.<N>` for 3.x (when no `+agy.` history exists).
   - `N` strictly never resets to 1 when `BASE_VERSION` bumps (N > max prior agy.K seen in
     `CHANGELOG.md` headings and optional git tags).
+  - Once `+agy.` exists or `BASE_VERSION` major >= 4, downgrading back to `-agy.N` is rejected.
   - The top version heading in `CHANGELOG.md` matches `VERSION`.
 """
 import argparse
@@ -15,8 +17,8 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 DEFAULT_ROOT = HERE.parent.parent
-AGY_VER_RE = re.compile(r"^([0-9]+\.[0-9]+\.[0-9]+)-agy\.([1-9][0-9]*)$")
-HIST_AGY_RE = re.compile(r"\b[0-9]+\.[0-9]+\.[0-9]+-agy\.([1-9][0-9]*)\b")
+AGY_VER_RE = re.compile(r"^([0-9]+\.[0-9]+\.[0-9]+)([+-])agy\.([1-9][0-9]*)$")
+HIST_AGY_RE = re.compile(r"\b[0-9]+\.[0-9]+\.[0-9]+([+-])agy\.([1-9][0-9]*)\b")
 
 
 def check_version(root, check_git_tags=True):
@@ -37,12 +39,14 @@ def check_version(root, check_git_tags=True):
     base_ver = bf.read_text(encoding="utf-8-sig").strip()
     m = AGY_VER_RE.fullmatch(ver)
     if not m:
-        problems.append(f"VERSION `{ver}` must match `<BASE_VERSION>-agy.<N>` (e.g. `3.0.0-agy.7`)")
+        problems.append(f"VERSION `{ver}` must match `<BASE_VERSION>+agy.<N>` (e.g. `4.0.0+agy.8`)")
         return problems, {"version": ver, "base_version": base_ver, "serial": None, "history_nums": []}
 
-    ver_base, serial = m.group(1), int(m.group(2))
+    ver_base, ver_sep, serial = m.group(1), m.group(2), int(m.group(3))
     if ver_base != base_ver:
         problems.append(f"VERSION prefix `{ver_base}` differs from BASE_VERSION `{base_ver}`")
+
+    base_major = int(base_ver.split(".", 1)[0]) if re.match(r"^[0-9]+\.", base_ver) else 0
 
     changelog_txt = cf.read_text(encoding="utf-8-sig", errors="replace")
     top_heads = re.findall(r"^##[ \t]+([^\r\n]+)", changelog_txt, re.M)
@@ -50,35 +54,42 @@ def check_version(root, check_git_tags=True):
         got_top = top_heads[0] if top_heads else "<none>"
         problems.append(f"top CHANGELOG.md heading `{got_top}` does not start with `{ver}`")
 
-    # Collect prior `-agy.K` serials from section headings in CHANGELOG.md and plugin.json
+    # Collect prior `-agy.K` / `+agy.K` serials from CHANGELOG headings and git tags
     hist_nums = []
+    hist_has_plus = False
     for head in top_heads[1:]:
         hm = HIST_AGY_RE.search(head)
         if hm:
-            hist_nums.append(int(hm.group(1)))
+            if hm.group(1) == "+":
+                hist_has_plus = True
+            hist_nums.append(int(hm.group(2)))
 
     if check_git_tags and (root / ".git").exists():
         try:
             proc = subprocess.run(
-                ["git", "-C", str(root), "tag", "-l", "*-agy.*"],
+                ["git", "-C", str(root), "tag", "-l", "*-agy.*", "*+agy.*"],
                 capture_output=True, text=True, timeout=5,
             )
             if proc.returncode == 0:
                 for line in proc.stdout.splitlines():
                     tm = AGY_VER_RE.fullmatch(line.strip().lstrip("v"))
                     if tm:
-                        k = int(tm.group(1 + 1))
                         if tm.group(0) != ver:
-                            hist_nums.append(k)
+                            if tm.group(2) == "+":
+                                hist_has_plus = True
+                            hist_nums.append(int(tm.group(3)))
         except (OSError, subprocess.SubprocessError):
             pass
+
+    if (base_major >= 4 or hist_has_plus) and ver_sep != "+":
+        problems.append(f"VERSION `{ver}` uses legacy `-agy.` separator; 4.x+ / post-PEP440 requires `+agy.`")
 
     if hist_nums:
         prev_max = max(hist_nums)
         if serial <= prev_max:
             problems.append(
                 f"non-monotonic agy serial: {serial} <= historical max {prev_max} "
-                "(must continue from prior -agy.N, never reset to 1)"
+                "(must continue from prior agy.N, never reset to 1)"
             )
 
     plug_json = HERE / "plugin" / "director-work" / "plugin.json"

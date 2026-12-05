@@ -1,8 +1,8 @@
 {
   "name": "director-work",
   "displayName": "DIRECTOR-WORK (agydw)",
-  "version": "3.0.0-agy.7",
-  "description": "Antigravity governance adapter for DIRECTOR-WORK 3.0.0: strict BRIEF spec_gate, in-project DIRECTOR/, .agent/rules/, blind review, hash-chained audit, and cross-variant lossless handoff.",
+  "version": "4.0.0+agy.8",
+  "description": "Antigravity governance adapter for DIRECTOR-WORK 4.0.0: strict BRIEF spec_gate, in-project DIRECTOR/, .agent/rules/ single-source sync, P-LANG/DW6/B7 hooks, blind review, hash-chained audit, and cross-variant lossless handoff.",
   "author": "DIRECTOR-WORK",
   "license": "MIT",
   "skills": "skills",

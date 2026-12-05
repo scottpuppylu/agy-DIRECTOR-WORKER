@@ -18,9 +18,12 @@ file; untracking it changes the repo and needs the PO); otherwise it is added. E
 
 3.0.0 B13 (cdx report): an --add entry is an exclude pattern relative to the project. A leading `/` (anchored to the
 project root, e.g. `/.claude/hooks/x.py`) stays in the exclude line, but git is asked about the project-relative path
-(`.claude/hooks/x.py`): git takes `/...` as an absolute path and gave no answer. On Windows `\` is read as `/`, and an
+(`.claude/hooks/x.py`): git takes `/...` as an absolute path and gave no answer. On Windows `\\` is read as `/`, and an
 absolute path inside the project is turned into the anchored relative one; an absolute path outside it (Git Bash turns
 a leading `/` into its own install folder unless MSYS_NO_PATHCONV=1) is a usage error.
+B9b: on POSIX a leading `/` is read by .gitignore syntax only: an anchored pattern (`/lib/` is fine before the project
+has lib/), unless the line starts with the project's own path. A first part that is a folder at the file-system root
+the project lacks (`/tmp/...`) prints `~ WARN ANCHORED_ROOT_NAME` and is still written as the anchored pattern.
 
 Prints one line per entry and BOOTSTRAP_REPO: DONE|TODO|FAIL. Exit 0 done, 1 work left (--check) or an entry failed,
 2 usage error (no such folder, not a git checkout, a bad --add).
@@ -75,20 +78,49 @@ def bad_entry(entry):
     return None
 
 
-def project_entry(entry, repo):
+def posix_fs_path(line, repo, root="/"):
+    """POSIX: is a line that starts with `/` a file-system path rather than a pattern anchored at the project root?
+    B9b (review P2-11): read by .gitignore syntax only, never by what is on disk: a leading `/` anchors a pattern at
+    the project root (`/lib/`, `/.claude/x`, `/DIRECTOR/`, also `/tmp/x`), so only a line that starts with the
+    project's own path is a file-system path (made project-relative). B8g looked at the disk (a root folder the
+    project lacks was a path outside it), so `/lib/` was refused while the project had no lib/ yet; root_folder_note
+    now names that case as a WARN instead. `root` is kept for the callers; the answer does not use it."""
+    if not line.startswith("/"):
+        return False
+    return (line + "/").startswith(str(repo).rstrip("/") + "/")
+
+
+def root_folder_note(line, repo, root="/"):
+    """B9b: a WARN (never a refusal) for an anchored line whose first part is a folder at the file-system root that the
+    project does not have (`/tmp/...`, `/srv/...`): it is written as a pattern for <project>/<that path>; a file
+    outside the project does not belong in the exclude file. None otherwise (and always on Windows)."""
+    if not line.startswith("/") or posix_fs_path(line, repo, root):
+        return None
+    first = line.lstrip("/").split("/", 1)[0]
+    if first and os.path.isdir(os.path.join(root, first)) and not os.path.lexists(os.path.join(repo, first)):
+        return (f"~ WARN ANCHORED_ROOT_NAME: {line!r} is read as a pattern anchored at the project root ({repo}/"
+                f"{line.lstrip('/')}), not as the file {line} outside it; a file outside the project needs no exclude "
+                "line (drop the leading / for a pattern at any depth)")
+    return None
+
+
+def project_entry(entry, repo, posix=None, root="/"):
     """3.0.0 B13: (exclude line, project-relative path git is asked about) of one entry; ValueError for a path outside
-    the project. A leading `/` anchors the line to the project root and is never given to git."""
+    the project. A leading `/` anchors the line to the project root and is never given to git. posix / root: the
+    POSIX rules and file-system root to use (default: this system's; selftest checks the POSIX rules on Windows)."""
+    posix = os.name != "nt" if posix is None else posix
     line = entry.strip()
-    if os.name == "nt":
+    if not posix:
         line = line.replace("\\", "/")
-    inside = os.name != "nt" and (line + "/").startswith(str(repo).rstrip("/") + "/")  # POSIX: only the project's own path
+    inside = posix and posix_fs_path(line, repo, root)
     if re.match(r"[A-Za-z]:/", line) or line.startswith("//") or inside:  # a file-system path, not a pattern
         folder = line.endswith("/")
         try:
             rel = pathlib.Path(line).resolve().relative_to(repo)
         except ValueError:
-            raise ValueError(f"{entry!r} is outside the project {repo}; give a path relative to the project (in Git Bash "
-                             "a leading / becomes the Git install folder: drop the / or set MSYS_NO_PATHCONV=1)") from None
+            hint = "" if posix else (" (in Git Bash a leading / becomes the Git install folder: drop the / or set "
+                                     "MSYS_NO_PATHCONV=1)")
+            raise ValueError(f"{entry!r} is outside the project {repo}; give a path relative to the project{hint}") from None
         line = "/" + rel.as_posix() + ("/" if folder else "")
     query = line.lstrip("/")
     if not query:
@@ -125,6 +157,11 @@ def main(argv=None):
     except ValueError as error:
         print(f"BOOTSTRAP_REPO: FAIL input: --add {error}")
         return 2
+    if os.name != "nt":
+        for line, _ in added:
+            note = root_folder_note(line, repo)
+            if note:
+                print(note)
     entries = list(dict.fromkeys([*((e, e) for e in DEFAULT_ENTRIES), *added]))
     print(f"exclude file: {path} (shared by every worktree of this repo)")
 

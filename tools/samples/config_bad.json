@@ -1,0 +1,16 @@
+{
+ "schema_version": 1,
+ "window": 5000,
+ "runtime": {
+  "stop_gate": {
+   "max_blocks": 0
+  },
+  "danger": {
+   "extra_rules": [
+    {
+     "what": "no id"
+    }
+   ]
+  }
+ }
+}

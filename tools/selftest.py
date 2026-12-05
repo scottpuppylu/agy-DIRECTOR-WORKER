@@ -24,10 +24,48 @@ import time
 TOOLS = pathlib.Path(__file__).resolve().parent
 TEMPLATES = TOOLS.parent / "templates"
 # 2.2.4: under a long TMP, git on Windows stops at 260 characters ("Filename too long"). core.longpaths=true for every
-# git that selftest starts, also inside the tools it runs; an existing GIT_CONFIG_COUNT list is kept and extended.
-_GIT_N = int(os.environ.get("GIT_CONFIG_COUNT") or 0)
-os.environ.update({"GIT_CONFIG_COUNT": str(_GIT_N + 1), f"GIT_CONFIG_KEY_{_GIT_N}": "core.longpaths",
-                   f"GIT_CONFIG_VALUE_{_GIT_N}": "true"})
+# git that selftest starts, also inside the tools it runs.
+# 4.0.0 B8g: sealed from the host. The host's own GIT_CONFIG_COUNT / GIT_CONFIG_KEY_n / GIT_CONFIG_VALUE_n list and
+# GIT_CONFIG_PARAMETERS (what `git -c` hands down) are dropped, so selftest's gits see selftest's list only. cdx's host
+# brought core.hooksPath with an empty value: Windows drops a variable whose value is empty whenever os.environ is
+# written back, git then stopped every test repo ("missing config value GIT_CONFIG_VALUE_0") and the full run ended at
+# group 210; a host key could also change what the test repos do.
+GIT_SEAL_RE = re.compile(r"GIT_CONFIG_(?:COUNT|PARAMETERS|KEY_\d+|VALUE_\d+)", re.I)
+
+
+def seal_git_env(env):
+    """Drop the host's git command-line config from env (a dict or os.environ) and put selftest's own list in."""
+    for key in [k for k in env if GIT_SEAL_RE.fullmatch(k)]:
+        del env[key]
+    env.update({"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.longpaths", "GIT_CONFIG_VALUE_0": "true"})
+    return env
+
+
+seal_git_env(os.environ)
+
+
+class env_patch:  # noqa: N801 - used as `with env_patch(...)`
+    """4.0.0 B8g: set and remove only the given variables, and put back only those. Never os.environ.clear() +
+    update(saved): on Windows writing a variable with an empty value deletes it from the real environment, so a
+    wholesale restore silently loses every empty host variable for every later child process."""
+
+    def __init__(self, set_=None, pop=()):
+        self.set_, self.pop = dict(set_ or {}), tuple(pop)
+
+    def __enter__(self):
+        self.saved = {k: os.environ.get(k) for k in [*self.set_, *self.pop]}
+        for key in self.pop:
+            os.environ.pop(key, None)
+        os.environ.update(self.set_)
+        return self
+
+    def __exit__(self, *exc):
+        for key, value in self.saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+        return False
 
 RESUME = """PROGRESS: tests pass at abc123
 DOING: AC-2 of WO-001
@@ -103,22 +141,34 @@ NO MERGE / NO PUSH
 """
 
 failures, total = [], 0
+LAST_RUN = {"stderr": ""}  # 4.0.0 B9e: run() keeps the stderr of its last call, so a failure can show it
+
+
+def stderr_tail(text, size=300):
+    """The end of a stderr text on one line, or "" (4.0.0 B9e: a failure with an empty stdout said nothing)."""
+    text = " ".join((text or "").split())
+    return text[-size:]
 
 
 def run(tool, *args, cwd=None):
+    """(exit code, stdout); the stderr is kept in LAST_RUN["stderr"] for the failure message (4.0.0 B9e)."""
     done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / tool), *map(str, args)], cwd=cwd,
                           capture_output=True, encoding="utf-8")
+    LAST_RUN["stderr"] = done.stderr or ""
     return done.returncode, done.stdout
 
 
 def expect(name, tool, code, *args, cwd=None, says=None, lacks=None):
-    """says / lacks: a string or a list of strings the output must hold / must not hold."""
+    """says / lacks: a string or a list of strings the output must hold / must not hold. A failure shows the end of
+    stdout and, since 4.0.0 B9e, the end of stderr (about 300 characters each)."""
     global total
     total += 1
     got, out = run(tool, *args, cwd=cwd)
     says, lacks = [says] if isinstance(says, str) else says or [], [lacks] if isinstance(lacks, str) else lacks or []
     if got != code or any(s not in out for s in says) or any(s in out for s in lacks):
-        failures.append(f"{name}: expected exit {code} with {says!r} and without {lacks!r}, got {got}: {out.strip()[-300:]}")
+        err = stderr_tail(LAST_RUN["stderr"])
+        failures.append(f"{name}: expected exit {code} with {says!r} and without {lacks!r}, got {got}: {out.strip()[-300:]}"
+                        + (f" | stderr: {err}" if err else ""))
 
 
 # 2.1 (report 5 F-1): the rules pack must verify without git (ZIP download, minimal machine). A test group that builds
@@ -143,12 +193,23 @@ GIT_GROUPS = {
     "test_release_delivery_300",
     "test_scope_size_protected_300",
     "test_release_describe_300",
+    "test_lang_check_400",
+    "test_plain_check_400",
     "test_report_skeleton_300",
     "test_scope_candidate_300",
+    "test_safety_400",
     "test_bootstrap_sub_300",
     "test_handoff_names_300",
     "test_delivery_bind_300",
     "test_worktree_gate_300",
+    "test_govern_release_400",
+    # merge B4 (RULING_B4 item 8): the B4 groups that died on a missing git in a run with git off PATH, 2026-12-04
+    "test_domain_review_400", "test_frozen_list_400", "test_measure_guard_400", "test_trace_gaps_400",
+    "test_variant_mark_400",  # 4.0.0 B8a: release.py on git fixtures
+    "test_coordinator_review_400", "test_ci_receipt_400",  # 4.0.0 B8b: fixtures are git repos
+    "test_runtime_known_400",  # 4.0.0 B8c: the wrap-up commit runs in a git fixture
+    "test_plan_carry_400",  # 4.0.0 G-19: unmerged branches of a git fixture
+    "test_git_fail_400b9e",  # 4.0.0 B9e: fake git failures on git fixtures
 }
 
 
@@ -177,6 +238,7 @@ def test_gate(tmp):
     for kind, template in (("resume", "RESUME_STATE"), ("order", "WORK_ORDER"), ("report", "TASK_REPORT"), ("verdict", "GATE_VERDICT")):
         expect(f"blank template {template} is refused", "gate_check.py", 1, f"--{kind}", TEMPLATES / f"{template}.md")
     good_report = dict(result="PASS", tests="unit 12/12", scope="PASS base=abc changed=2 forbidden=0 outside=0", evidence="e.json")
+    (tmp / "e.json").write_text("{}", encoding="utf-8")  # 4.0.0 N13: the evidence file a PASS report names exists
     gate(tmp, "resume_ok", "resume", RESUME, 0)
     gate(tmp, "resume_order", "resume", RESUME.replace("PROGRESS", "X", 1).replace("DOING", "PROGRESS", 1).replace("X:", "DOING:", 1), 1)
     gate(tmp, "resume_empty", "resume", RESUME.replace("COMMS: NONE", "COMMS:"), 1, "COMMS: empty")
@@ -250,8 +312,11 @@ def test_acceptance(tmp):
     if "| AC-3 | PO |" not in TYPED_ORDER or "TRACES_TO" not in TYPED_ORDER:
         failures.append("TYPED_ORDER did not build from ORDER; update the replace() in selftest.py")
     typed = TYPED_ORDER.format(base="abc123")
-    gate(tmp, "typed_ok", "order", typed, 0)
+    gate(tmp, "typed_ok", "order", typed.replace("GOVERNANCE     = Standard\n", "GOVERNANCE     = Standard\nRESEARCH_CLASS = ROUTINE\n"), 0)
     expect("a typed order gets no notes", "gate_check.py", 0, "--order", tmp / "typed_ok.md", lacks="  ~ ")
+    gate(tmp, "typed_legacy", "order", typed, 0)  # 4.0.0: an order written before RESEARCH_CLASS only gets warnings
+    expect("a typed order without RESEARCH_CLASS gets research warnings only", "gate_check.py", 0, "--order",
+           tmp / "typed_legacy.md", says=["~ WARN RESEARCH_CLASS: missing", "~ WARN NO_PRIOR_ART"], lacks="✗")
     expect("an old order passes with notes", "gate_check.py", 0, "--order", tmp / "order_ok.md",
            says=["OK", "~ acceptance: no 類型 column", "~ REVISION: missing", "~ TRACES_TO: missing", "~ acceptance: 實際"])
     gate(tmp, "typed_kind", "order", typed.replace("| AUTO |", "| AUTOMATIC |"), 1, "類型: must be one of")
@@ -337,6 +402,9 @@ def test_table(tmp):
     piped = typed.replace("| run test_parser |", "| run `cat a.txt \\| grep -E \"x\\|y\"` and `a | b`, then `c` |")
     if piped == typed:
         failures.append("test_table: TYPED_ORDER has no `run test_parser` cell; update the replace()")
+    # merge B7 (RULING item 2): this order only tests the table parser and needs no C0 survey; marked ROUTINE so
+    # P-RESEARCH (4.0.0) adds no `~ WARN NO_PRIOR_ART` / `RESEARCH_CLASS` note; gate_check itself is unchanged
+    piped = piped.replace("BASE_REF       = main @", "RESEARCH_CLASS = ROUTINE\nBASE_REF       = main @", 1)
     pipe_order = tmp / "WO-001-pipe.md"
     pipe_order.write_text(piped, encoding="utf-8")
     pipe_sha = hashlib.sha256(piped.encode("utf-8")).hexdigest()
@@ -1130,7 +1198,7 @@ def test_onboarding_v210(tmp):
                ("docs/12_chat_to_product.md", "建 `tools/`，跑 `gate_check --order` 和追溯核對"),
                ("BOOTSTRAP.md", "貼卡前只備好首批工單草稿，`gate_check --order` 和追溯核對留到鎖卡後、開第一位 worker 前"),
                ("BOOTSTRAP.md", "表中標「延後」的步驟到那時才做"),
-               ("README.md", "其他文件照地圖的「何時讀」需要時才讀（PURPOSE.md 在談需求前；小白模式另讀 12a）")]  # 3.0.0-agy.7: Antigravity wording, no Claude Desktop docs/11
+               ("README.md", "其他文件照地圖的「何時讀」需要時才讀（PURPOSE.md 在談需求前；小白模式另讀 12a）")]  # 4.0.0+agy.8: Antigravity wording, no Claude Desktop docs/11
     for path, needle in wanted:
         total += 1
         if needle not in docs[path]:
@@ -1590,7 +1658,10 @@ def test_hook(tmp):
                "git stash apply abc123", "git clean -n", "git reset --soft HEAD~1", "taskkill /PID 1234", "echo push",
                'grep -n "git stash" rules.md', 'git commit -m "note; git reset --hard is forbidden"', "kill -9 1234",
                r'echo "a \" ; git push"', "rm -rf build",  # deleting files is out of scope (tools/README.md)
-               ("Stop-Process -Id 1234", "PowerShell"), ("Remove-Item -Recurse build", "PowerShell")]
+               ("Stop-Process -Id 1234", "PowerShell"), ("Remove-Item -Recurse build", "PowerShell"),
+               # 4.0.0 B9a P1-1: the review's four examples (a message or a --grep text is not a command)
+               'git commit -m "docs: never push --force"', 'git commit -m "note: avoid reset --hard"',
+               'git commit -m "fix git clean rule"', 'git log --grep "reset --hard"']
     for command, code in [(c, 2) for c in blocked] + [(c, 0) for c in allowed]:
         command, tool = command if isinstance(command, tuple) else (command, "Bash")
         total += 1
@@ -1600,6 +1671,19 @@ def test_hook(tmp):
             failures.append(f"hook_guard {command!r}: expected exit {code}, got {done.returncode}: {done.stderr.strip()}")
         elif re.search(r"<[^>]*>", done.stderr):  # a worker quoting it in KNOWN_ISSUES would fail gate_check
             failures.append(f"hook_guard {command!r}: message has a <...> placeholder: {done.stderr.strip()}")
+    # 4.0.0 B9a P1-1: the allowed list must pass the --hook pre-tool path too (a worker session). The recursive
+    # deletes are the exception on purpose: D04 of the pre-tool danger table blocks them.
+    for command in allowed:
+        command, tool = command if isinstance(command, tuple) else (command, "Bash")
+        if command in ("rm -rf build", "Remove-Item -Recurse build"):
+            continue
+        total += 1
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "hook_guard.py"), "--hook", "pre-tool"],
+                              capture_output=True, encoding="utf-8", env=dict(os.environ, DW_SESSION_ROLE=""),
+                              input=json.dumps({"session_id": "w-1", "tool_name": tool, "tool_input": {"command": command}}))
+        if done.returncode != 0:
+            failures.append(f"hook_guard --hook pre-tool {command!r}: expected exit 0, got {done.returncode}: "
+                            f"{(done.stdout + done.stderr).strip()[-300:]}")
     repo = tmp / "hooked"
     repo.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
@@ -3107,9 +3191,10 @@ def test_pause(tmp):
                              "c = subprocess.Popen([sys.executable, '-I', '-c', 'import time; time.sleep(300)'])\n"
                              "print(c.pid, flush=True)\nwhile True: pass"], stdout=subprocess.PIPE, encoding="utf-8")
     idle = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(300)"])
-    child = None
+    child, born, ended = None, None, False
     try:
         child = int(busy.stdout.readline())
+        born = load_tool_240("_runtime").process_created(child)
         idle.kill()
         idle.wait()
         roots = ("--root", busy.pid, "--root", idle.pid)
@@ -3122,6 +3207,13 @@ def test_pause(tmp):
         busy.kill()
         busy.wait()
         os.kill(child, signal.SIGTERM)
+        ended = True
+        # 4.0.0 B8g (item 9): the child is not ours to wait() for, and a kill returns before the process has left the
+        # table; under load procs ran first and saw it (b8e full run). procs reports the moment by design, so the test
+        # waits, bounded, until pause_ctl's own table no longer has the three PIDs.
+        left = load_tool_240("pause_ctl").wait_gone([busy.pid, idle.pid, child], 60)[1]
+        if left:  # (this group's own check() is the hook one)
+            failures.append(f"pause pause_ctl the stopped test processes are still in the process table after 60 s: {left}")
         expect("pause_ctl procs after the stop", "pause_ctl.py", 0, "procs", *roots, "--sample", "0.2",
                says="PROCS: stopped=2 remaining=0 busy=0")
     finally:
@@ -3129,11 +3221,11 @@ def test_pause(tmp):
             if proc.poll() is None:
                 proc.kill()
                 proc.wait()
-        if child:
-            try:
-                os.kill(child, signal.SIGTERM)
-            except OSError:
-                pass
+        # 4.0.0 B9e: this ran on every pass and ended the child's PID a second time, after the child had left the table;
+        # by then Windows may have given that PID to another process (os.kill SIGTERM = TerminateProcess, exit code 15:
+        # another lane's git ended with no output). Now only a child not yet ended and still the same process.
+        if child and not ended:
+            rg_cleanup_400([], load_tool_240("_runtime"), [(child, born)])
     pids = tmp / "pids.txt"
     pids.write_text("# none of these\nabc\n", encoding="utf-8")
     expect("pause_ctl procs refuses a bad PID file", "pause_ctl.py", 1, "procs", "--pids-file", pids)
@@ -5735,7 +5827,8 @@ def test_doctor(tmp):
     done = doc(path_claude=(new, old))
     check("versions: effective via CLAUDE_CODE_EXECPATH, every PATH claude listed, an old one is a WARN",
           "effective 2.1.317 via CLAUDE_CODE_EXECPATH" in done.stdout and "PATH 2.1.291" in done.stdout
-          and line(done, "old claude on PATH").startswith("WARN") and "warn=1" in done.stdout, done.stdout)
+          and line(done, "old claude on PATH").startswith("WARN") and "warn=2" in done.stdout
+          and line(done, "hook_guard pre-tool").startswith("WARN"), done.stdout)  # merge B8: profile hook, no pre-tool
     done = doc(path_claude=(old, new), env_change={"CLAUDE_CODE_EXECPATH": None})
     check("without CLAUDE_CODE_EXECPATH the first PATH claude is the effective one", "effective 2.1.291 via PATH" in done.stdout
           and line(done, "hook_guard").startswith("NOT_ENFORCED") and "< 2.1.295" in line(done, "hook_guard")
@@ -6030,18 +6123,82 @@ def test_container(tmp):
     done = run(*linked_base, "--login", "--worktree-name", "w1", "--", "claude", "-p", "hi")
     words = shlex.split(done.stdout) if done.returncode == 0 else []
     mounts = [words[i + 1] for i, w in enumerate(words) if w == "-v"]
-    def generated(target):  # the text of the generated file run_worker mounts read-only at target
-        source = next((m[:-len(target)] for m in mounts if m.endswith(target)), "")
+
+    def host_path(source):  # a path run_worker printed, as Python can open it
         if source and os.name == "nt":
             source = subprocess.run([bash, "-c", 'cygpath -w "$1"', "-", source], capture_output=True, encoding="utf-8").stdout.strip()
-        return pathlib.Path(source).read_text(encoding="utf-8") if source and pathlib.Path(source).is_file() else None
+        return pathlib.Path(source) if source else None
     check("linked worktree: .git at /repo-git with hooks/, config and worktrees/ ro, its own record rw",
           mounts[2:7] == [f"{gitc.as_posix()}:/repo-git", f"{gitc.as_posix()}/hooks:/repo-git/hooks:ro",
                           f"{gitc.as_posix()}/config:/repo-git/config:ro", f"{gitc.as_posix()}/worktrees:/repo-git/worktrees:ro",
                           f"{gitc.as_posix()}/worktrees/w1:/repo-git/worktrees/w1"] and len(mounts) == 10, str(mounts))
+    # B9d: the generated files live in a temp folder that is gone when run_worker exits (also --dry-run).
+    dry_gen = host_path(next((m[:-len("/dotgit:/work/.git:ro")] for m in mounts if m.endswith("/dotgit:/work/.git:ro")), ""))
+    check("--dry-run: the generated files' folder is removed on exit, and stderr says so",
+          dry_gen is not None and not dry_gen.exists() and "removed on exit" in done.stderr, f"{dry_gen} {done.stderr}")
+
+    # B9d: a real run with a stand-in docker on PATH. It records the generated files while "the container runs",
+    # then exits 0, exits 7, or sends TERM to run_worker (only if its parent is run_worker.sh) and checks the folder is still there.
+    fake_bin, fake_out, run_tmp = folder / "fakebin", folder / "fakeout", folder / "run_tmp"
+    for path in (fake_bin, run_tmp):
+        path.mkdir()
+    (fake_bin / "docker").write_bytes(
+        b'#!/bin/bash\n'
+        b'out="$FAKE_DOCKER_OUT"; mkdir -p "$out"; gen=""\n'
+        b'for a in "$@"; do\n'
+        b'  case "$a" in\n'
+        b'    *"/dotgit:/work/.git:ro") gen="${a%/dotgit:/work/.git:ro}"; cat "$gen/dotgit" > "$out/dotgit" ;;\n'
+        b'    *"/gitdir:/repo-git/worktrees/w1/gitdir:ro") cat "${a%:/repo-git/worktrees/w1/gitdir:ro}" > "$out/gitdir" ;;\n'
+        b'  esac\n'
+        b'done\n'
+        b'printf "%s" "$gen" > "$out/gen"\n'
+        b'case "$FAKE_DOCKER_MODE" in\n'
+        b'  fail) exit 7 ;;\n'
+        b'  term) if tr "\\0" " " < "/proc/$PPID/cmdline" 2>/dev/null | grep -q run_worker.sh; then\n'  # never TERM anything else
+        b'    kill -TERM "$PPID"; sleep 1; [ -d "$gen" ] && echo alive > "$out/during"; fi; exit 0 ;;\n'
+        b'esac\n'
+        b'exit 0\n')
+    (fake_bin / "docker").chmod(0o755)
+
+    def real_run(mode, *extra, env=None):
+        if fake_out.exists():
+            shutil.rmtree(fake_out)
+        full = {k: v for k, v in os.environ.items() if k not in ("TMPDIR",)}
+        full.update({"DW_DNS_UPSTREAM": "192.0.2.53", "FAKE_DOCKER_OUT": fake_out.as_posix(), "FAKE_DOCKER_MODE": mode,
+                     "PATH": str(fake_bin) + os.pathsep + os.environ.get("PATH", ""), "TMPDIR": run_tmp.as_posix()})
+        full.update(env or {})
+        full = {k: v for k, v in full.items() if v is not None}
+        done = subprocess.run([bash, (box / "run_worker.sh").as_posix(), *linked_base, "--worktree-name", "w1", "--offline", *extra],
+                              capture_output=True, encoding="utf-8", env=full, stdin=subprocess.DEVNULL, timeout=60)
+        read = lambda name: (fake_out / name).read_text(encoding="utf-8") if (fake_out / name).is_file() else None
+        return done, read, host_path(read("gen") or "")
+
+    done, read, gen = real_run("ok")
+    detail = f"rc={done.returncode} gen={gen} stderr={done.stderr}"
     check("linked worktree: a ro /work/.git file points at worktrees/w1, whose ro gitdir points back at /work/.git",
-          generated(":/work/.git:ro") == "gitdir: /repo-git/worktrees/w1\n"
-          and generated(":/repo-git/worktrees/w1/gitdir:ro") == "/work/.git\n", str(mounts))
+          read("dotgit") == "gitdir: /repo-git/worktrees/w1\n" and read("gitdir") == "/work/.git\n", detail)
+    check("a real run: the generated files sit in run_worker.* under TMPDIR and are gone after docker exits 0",
+          done.returncode == 0 and gen is not None and gen.parent == run_tmp and gen.name.startswith("run_worker.")
+          and not gen.exists(), detail)
+    done, read, gen = real_run("fail")
+    check("docker fails: run_worker exits with docker's code and still removes the generated files",
+          done.returncode == 7 and gen is not None and not gen.exists(), f"rc={done.returncode} gen={gen} {done.stderr}")
+    done, read, gen = real_run("term")
+    check("TERM while docker runs: the folder stays until docker exits, then it is removed (exit 143)",
+          done.returncode == 143 and read("during") == "alive\n" and gen is not None and not gen.exists(),
+          f"rc={done.returncode} during={read('during')} gen={gen} {done.stderr}")
+    done, read, gen = real_run("ok", env={"TMPDIR": (folder / "no-such-temp").as_posix()})
+    check("a TMPDIR that does not exist: exit 2 with mktemp's reason, docker never runs",
+          done.returncode == 2 and "mktemp -d in" in done.stderr and "no-such-temp" in done.stderr and read("gen") is None, done.stderr)
+    if os.name == "nt":  # Git Bash: /tmp is the machine-wide user temp whatever TEMP says, so TEMP is used
+        temp_dir = folder / "lane_temp"
+        temp_dir.mkdir()
+        done, read, gen = real_run("ok", env={"TMPDIR": None, "TEMP": str(temp_dir), "TMP": str(temp_dir)})
+        check("Git Bash without TMPDIR: the generated files go under TEMP and are removed",
+              done.returncode == 0 and gen is not None and gen.parent == temp_dir and not gen.exists(),
+              f"rc={done.returncode} gen={gen} {done.stderr}")
+    left = sorted(p.name for p in run_tmp.iterdir())
+    check("nothing is left in TMPDIR after the runs", left == [], str(left))
     check("--login adds the sign-in hosts; the command comes last",
           "DW_ALLOW_DOMAINS=api.anthropic.com claude.ai platform.claude.com console.anthropic.com" in words
           and words[-4:] == ["dw-worker:1.2.0", "claude", "-p", "hi"], done.stdout + done.stderr)
@@ -6226,14 +6383,22 @@ def test_worker_clone(tmp):
         check(f"import refuses --name {name!r}", done.returncode == 2 and "--name" in done.stderr, done.stderr)
 
     done = tool("import", "--repo", repo_p, "--branch", "wb", "--bundle", good.as_posix(), "--name", "n1")
-    check("import takes the one branch into refs/dw-workers/n1/wb",
-          done.returncode == 0 and done.stdout.strip() == f"COLLECTED refs/dw-workers/n1/wb {tip}", done.stdout + done.stderr)
+    if done.returncode != 0 or done.stdout.strip() != f"COLLECTED refs/dw-workers/n1/wb {tip}":
+        # B9d: say why before any later check trips over the missing commit (the cause used to be lost)
+        print(f"worker_clone good import failed: rc={done.returncode}\n--- stdout\n{done.stdout}--- stderr\n{done.stderr}"
+              f"--- refs\n{refs()}\n--- count-objects\n{objects()}\n"
+              f"--- TMPDIR={os.environ.get('TMPDIR')} TEMP={os.environ.get('TEMP')} TMP={os.environ.get('TMP')}", flush=True)
+        check("import takes the one branch into refs/dw-workers/n1/wb", False,
+              f"rc={done.returncode} {done.stdout} {done.stderr}")
+        return
+    check("import takes the one branch into refs/dw-workers/n1/wb", True)
     after = refs()
     check("only refs/dw-workers/n1/wb was added; main, other and v1 are unchanged",
           sorted(after.splitlines()) == sorted(before.splitlines() + [f"refs/dw-workers/n1/wb {tip}"]), after)
     check("the collected commit is complete in the repository",
           subprocess.run(["git", "-C", str(repo), "fsck", "--strict", "--no-dangling", "--no-progress"],
-                         capture_output=True).returncode == 0 and git(repo, "cat-file", "-t", tip) == "commit")
+                         capture_output=True).returncode == 0
+          and git(repo, "cat-file", "-t", tip, check_rc=False) == "commit")
     (clone / "b.txt").write_text("worker 2\n", encoding="utf-8")
     git(clone, "commit", "-qam", "worker 2")
     again = bundle("again", clone, "refs/heads/wb")
@@ -6245,6 +6410,51 @@ def test_worker_clone(tmp):
           done.stderr)
     check("refs/heads/main never moves", git(repo, "rev-parse", "refs/heads/main")
           == next(x.split()[1] for x in before.splitlines() if x.startswith("refs/heads/main ")))
+
+    # B9d: git's automatic gc after a fetch must not run between copying the objects in and setting the ref (until
+    # then they are unreachable). A repository that gcs after every fetch and prunes at once (no detach, so Linux is
+    # as deterministic as Windows) must still keep every imported commit.
+    eager = folder / "eager"
+    eager.mkdir()
+    git(eager, "init", "-q", "-b", "main")
+    git(eager, "config", "core.longpaths", "true")
+    (eager / "a.txt").write_text("one\n", encoding="utf-8")
+    git(eager, "add", "a.txt")
+    git(eager, "commit", "-qm", "one")
+    eager_clone = folder / "eager_clone"
+    git(folder, "clone", "-q", "--no-local", eager, eager_clone)
+    git(eager_clone, "checkout", "-q", "-b", "wb")
+    for key, value in (("gc.auto", "1"), ("gc.autoPackLimit", "1"), ("gc.pruneExpire", "now"), ("gc.cruftPacks", "false"),
+                       ("transfer.unpackLimit", "1"), ("maintenance.auto", "true"), ("gc.autoDetach", "false"),
+                       ("maintenance.autoDetach", "false")):
+        git(eager, "config", key, value)
+    for i in range(3):
+        (eager_clone / "b.txt").write_text(f"eager {i}\n", encoding="utf-8")
+        git(eager_clone, "add", "b.txt")
+        git(eager_clone, "commit", "-qm", f"eager {i}")
+        eager_tip = git(eager_clone, "rev-parse", "HEAD")
+        done = tool("import", "--repo", eager.as_posix(), "--branch", "wb",
+                    "--bundle", bundle(f"eager{i}", eager_clone, "refs/heads/wb").as_posix(), "--name", "n1")
+        check(f"import {i + 1} into a repository that gcs after every fetch keeps the commit",
+              done.returncode == 0 and done.stdout.startswith(f"COLLECTED refs/dw-workers/n1/wb {eager_tip}")
+              and git(eager, "cat-file", "-t", eager_tip, check_rc=False) == "commit"
+              and subprocess.run(["git", "-C", str(eager), "fsck", "--strict", "--no-dangling", "--no-progress"],
+                                 capture_output=True).returncode == 0, f"rc={done.returncode} {done.stdout} {done.stderr}")
+
+    # B9d: the quarantine goes in the caller's temp folder (TMPDIR; in Git Bash also TEMP), and a failure says why
+    missing = (folder / "no-such-temp").as_posix()
+    temp_vars = [("TMPDIR", {"TMPDIR": missing})]
+    if os.name == "nt":
+        temp_vars.append(("TEMP", {"TEMP": missing, "TMP": missing}))
+    for label, extra in temp_vars:
+        env = {k: v for k, v in os.environ.items() if k.upper() != "TMPDIR"}
+        env.update(extra)
+        held_refs = refs()
+        done = subprocess.run([bash, (box / "worker_clone.sh").as_posix(), "import", "--repo", repo_p, "--branch", "wb",
+                               "--bundle", good.as_posix(), "--name", "n1"], capture_output=True, encoding="utf-8", env=env)
+        check(f"import puts its quarantine under {label} and says so when it cannot",
+              done.returncode == 2 and "mktemp -d in" in done.stderr and "no-such-temp" in done.stderr
+              and refs() == held_refs, f"rc={done.returncode} {done.stdout} {done.stderr}")
     done = tool("collect", "--repo", repo_p, "--branch", "wb", "--name", "n1")
     check("collect without --dir exits 2", done.returncode == 2 and "--dir" in done.stderr, done.stderr)
     done = tool("push", "--repo", repo_p, "--branch", "wb")
@@ -7850,9 +8060,9 @@ def killed(name, wrong):
 
 
 PO_PAGE_WANTED = [
-    # 3.0.0-agy.7: Antigravity uses ask_question + DIRECTOR/PO_PENDING.md instead of a pinned Claude private page
-    ("README.md", "使用 Antigravity 的 ask_question 與專案內的 DIRECTOR/PO_PENDING.md 收集我的決定"),
-    ("README.md", "白話回報、先收集待決再處理"),
+    # 4.0.0+agy.8: Antigravity uses ask_question + DIRECTOR/PO_PENDING.md instead of a pinned Claude private page
+    ("README.md", "用 Antigravity 的 ask_question 問我"),
+    ("README.md", "待決的選擇題和成品截圖都記在 DIRECTOR/PO_PENDING.md"),
     ("BOOTSTRAP.md", '`{"db": {}, "user": {}, "assets": {}, "comments": {}}`'), ("BOOTSTRAP.md", "`icon` 用 `checklist`"),
     ("BOOTSTRAP.md", "`pin: true`"), ("BOOTSTRAP.md", "PO_PAGE_URL: <網址>"), ("BOOTSTRAP.md", "PO_PAGE_PINNED: yes"),
     ("BOOTSTRAP.md", "PO_PAGE_URL: NONE reason=<原因>"), ("BOOTSTRAP.md", "PO_PAGE_PINNED: no reason=<原因>"),
@@ -9372,7 +9582,9 @@ def test_resume_size_222(tmp):
     expect("gate_check 2.2.2: limits from the director_work.json beside it", g, 0, "--resume", good,
            says=f"RESUME_SIZE {len(good.read_bytes())} bytes (limit 100)")
     expect("gate_check 2.2.2: --config wins", g, 0, "--resume", good, "--config", config, says="(limit 20); over: line")
-    expect("gate_check 2.2.2: --strict needs --resume", g, 2, "--strict", "--order", good)
+    # 4.0.0 B1 (P-RESEARCH) let --strict work with --order too, so the argument error is checked with --report:
+    # the usage check still runs before any file check (exit 2, not the C0 exit 1).
+    expect("gate_check 2.2.2: --strict needs --resume, --order or --after-verdict", g, 2, "--strict", "--report", good)
     real = mutant(TOOLS / "memory_size_check.py", [], "memory_size_222_real")
     if real is not None:
         notes = []
@@ -10363,7 +10575,7 @@ def test_flag_check_230(tmp):
            says=["MISSING FEATURE_X", "do not judge it", "missing=3"])
     expect("flag_check: empty flags is NOT_RUN", s, 2, "--flags", _write_text(folder / "e.json", "{}"), "--log", log,
            says="FLAGS: NOT_RUN")
-    module = mutant(TOOLS / s, [("        if not re.fullmatch(r\"[+-]?\d+\", got):\n", "        if False:\n")],
+    module = mutant(TOOLS / s, [("        if not re.fullmatch(r\"[+-]?\\d+\", got):\n", "        if False:\n")],
                     "flag_check_230_int")
     if module is not None:
         wrong = True
@@ -11286,11 +11498,11 @@ def test_delete_guard_250(tmp):
     notes.mkdir()
     _write_text(notes / "RESUME_STATE.md", "NEXT_STEP: compare with old_build_7 before the merge\n")
     junk = _write_text(d / "unused.bin", "x")
-    lst = _write_text(d / "list.txt", "# delete list\ndata/input_a.csv\n\nbuilds\old_build_7\n")
+    lst = _write_text(d / "list.txt", "# delete list\ndata/input_a.csv\n\nbuilds\\old_build_7\n")
     refs = str(notes / "**" / "RESUME_STATE*.md")
     expect("delete_guard finds repo and RESUME_STATE references", "delete_guard.py", 1, "--list", lst, junk,
            "--repo", repo, "--refs", refs,
-           says=["REFERENCED data/input_a.csv (1 places)", "plan.md:1", "REFERENCED builds\old_build_7 (1 places)",
+           says=["REFERENCED data/input_a.csv (1 places)", "plan.md:1", "REFERENCED builds\\old_build_7 (1 places)",
                  "RESUME_STATE.md:1", f"CLEAN {junk}", "DELETE_GUARD: REFERENCED candidates=3 referenced=2"],
            lacks="compare with")
     check("delete_guard never deletes", junk.is_file() and (repo / "plan.md").is_file())
@@ -12830,9 +13042,17 @@ def test_spec_gate_300(tmp):
     brief_t = (TEMPLATES / "BRIEF.md").read_text(encoding="utf-8")
     for needle in ("使用者確認原話", "## 未決事項", "## 現成方案調查", "## 限制", "spec_gate.py approve"):
         check(f"spec: templates/BRIEF.md has {needle}", needle in brief_t)
-    section = (TEMPLATES / "CLAUDE_PROJECT_SECTION.md").read_text(encoding="utf-8")
+    section = resident_rules()
     check("spec: the project section's 品質 line carries R7",
           "動手做之前先深入找現成的" in section.split("- **品質**", 1)[-1].split("\n")[0])
+
+
+def resident_rules():
+    """4.0.0 B7 (N10): the resident DW rules of a Claude Code project: templates/CLAUDE_PROJECT_SECTION.md plus the
+    templates/AGENTS.md it imports with `@AGENTS.md` (the shared rules moved there; read as the platform loads them)."""
+    section = (TEMPLATES / "CLAUDE_PROJECT_SECTION.md").read_text(encoding="utf-8")
+    shared = (TEMPLATES / "AGENTS.md").read_text(encoding="utf-8") if "@AGENTS.md" in section.splitlines() else ""
+    return section + "\n" + shared
 
 
 def test_director_in_project_300(tmp):
@@ -13226,36 +13446,36 @@ def test_optional_tools_300(tmp):
     for name in ("install.py", "_common.py"):
         shutil.copy2(TOOLS / name, base / "tools" / name)
     (base / "tools" / "a.py").write_text("A = 1\n", encoding="utf-8")
-    (base / "tools" / "hook_guard.py").write_text("H = 1\n", encoding="utf-8")
+    (base / "tools" / "transcript_audit.py").write_text("H = 1\n", encoding="utf-8")
     (base / "VERSION").write_text("3.0.0\n", encoding="utf-8")
     (base / "CHANGELOG.md").write_text("# CHANGELOG\n\n## 3.0.0\n", encoding="utf-8")
     (base / "README.md").write_text("# base\n", encoding="utf-8")
     code, out = run("install.py", "manifest", "--rules", base, "--json")
     data = json.loads(out) if code == 0 else {"files": []}
     marks = {f["path"]: f.get("optional") for f in data["files"]}
-    check("optional B11: the manifest marks hook_guard.py optional and a.py not",
-          str(marks.get("hook_guard.py", "")).startswith("claude:") and marks.get("a.py") is None, out[-400:])
+    check("optional B11: the manifest marks transcript_audit.py optional and a.py not (4.0.0 B8g: was hook_guard.py)",
+          str(marks.get("transcript_audit.py", "")).startswith("claude:") and marks.get("a.py") is None, out[-400:])
     expect("optional B11: the text manifest marks it too", "install.py", 0, "manifest", "--rules", base,
-           says=["hook_guard.py  optional", "optional=1"])
+           says=["transcript_audit.py  optional", "optional=1"])
     to = d / "proj" / "DIRECTOR" / "tools"
     expect("optional B11: install --skip-optional leaves it out", "install.py", 0, "install", "--rules", base, "--to", to,
-           "--skip-optional", "--execute", says="INSTALL: DONE", lacks="hook_guard.py")
+           "--skip-optional", "--execute", says="INSTALL: DONE", lacks="transcript_audit.py")
     record = json.loads((to / "INSTALL_MANIFEST.json").read_text(encoding="utf-8"))
     check("optional B11: not installed, the record lists it under skipped_optional",
-          not (to / "hook_guard.py").exists() and (to / "a.py").is_file()
-          and record.get("skipped_optional") == ["hook_guard.py"], record)
+          not (to / "transcript_audit.py").exists() and (to / "a.py").is_file()
+          and record.get("skipped_optional") == ["transcript_audit.py"], record)
     expect("optional B11: the install check passes without it", "install.py", 0, "check", "--to", to,
            says="INSTALL_CHECK: PASS")
     to_all = d / "proj_all" / "DIRECTOR" / "tools"
     expect("optional B11: a plain install still carries it", "install.py", 0, "install", "--rules", base, "--to", to_all,
            "--execute", says="INSTALL: DONE")
-    check("optional B11: plain install has hook_guard.py", (to_all / "hook_guard.py").is_file())
+    check("optional B11: plain install has transcript_audit.py", (to_all / "transcript_audit.py").is_file())
     expect("optional B11: --skip-optional over a full install removes it (the backup keeps it)", "install.py", 0,
-           "install", "--rules", base, "--to", to_all, "--skip-optional", says="REMOVE hook_guard.py")
+           "install", "--rules", base, "--to", to_all, "--skip-optional", says="REMOVE transcript_audit.py")
 
     var = d / "var"
     shutil.copytree(base, var)
-    (var / "tools" / "hook_guard.py").unlink()
+    (var / "tools" / "transcript_audit.py").unlink()
     (var / "adapters" / "x").mkdir(parents=True)
     shutil.copy2(base / "CHANGELOG.md", var / "CHANGELOG-upstream.md")
     (var / "BASE_VERSION").write_text("3.0.0\n", encoding="utf-8")
@@ -13272,24 +13492,24 @@ def test_optional_tools_300(tmp):
                         encoding="utf-8")
     sync = ["--base", base, "--variant", var, "--registry", registry]
     expect("optional B11: base_sync_check: an optional tool left out is OPTIONAL, not MISSING", "base_sync_check.py", 0,
-           *sync, says=["OPTIONAL    tools/hook_guard.py (not carried; claude:", "BASE_SYNC: PASS", "optional=1"],
+           *sync, says=["OPTIONAL    tools/transcript_audit.py (not carried; claude:", "BASE_SYNC: PASS", "optional=1"],
            lacks="MISSING")
     (var / "tools" / "a.py").unlink()
     expect("optional B11: a required tool left out is still MISSING", "base_sync_check.py", 1, *sync,
            says="MISSING     tools/a.py")
     shutil.copy2(base / "tools" / "a.py", var / "tools" / "a.py")
-    (var / "tools" / "hook_guard.py").write_text("H = 2\n", encoding="utf-8")
+    (var / "tools" / "transcript_audit.py").write_text("H = 2\n", encoding="utf-8")
     expect("optional B11: an optional tool that is carried must be the same", "base_sync_check.py", 1, *sync,
-           says="CHANGED     tools/hook_guard.py", lacks="OPTIONAL")
-    shutil.copy2(base / "tools" / "hook_guard.py", var / "tools" / "hook_guard.py")
+           says="CHANGED     tools/transcript_audit.py", lacks="OPTIONAL")
+    shutil.copy2(base / "tools" / "transcript_audit.py", var / "tools" / "transcript_audit.py")
     expect("optional B11: carried unchanged is SAME (no optional count)", "base_sync_check.py", 0, *sync,
            says="BASE_SYNC: PASS", lacks=["OPTIONAL", "optional="])
-    (var / "tools" / "hook_guard.py").unlink()
+    (var / "tools" / "transcript_audit.py").unlink()
 
     check("optional B11: selftest skips a group that names an absent optional tool",
-          optional_absent('run("hook_guard.py", "--x")', var / "tools") == ["hook_guard.py"]
+          optional_absent('run("transcript_audit.py", "--x")', var / "tools") == ["transcript_audit.py"]
           and optional_absent('run("a.py")', var / "tools") == []
-          and optional_absent('run("hook_guard.py")', base / "tools") == [])
+          and optional_absent('run("transcript_audit.py")', base / "tools") == [])
     check("optional B11: in this checkout no group is skipped for an optional tool",
           optional_absent("hook_guard transcript_audit context_probe browser_check", TOOLS) == [])
 
@@ -13337,7 +13557,7 @@ def test_optional_tools_300(tmp):
                                             '        pass\n')], "b11_install_keeps_optional")
     if module is not None:
         code, lines = module.install(base, d / "mut" / "tools", execute=False, skip_optional=True)
-        killed("optional B11: without the filter --skip-optional still adds it", any("hook_guard.py" in x for x in lines))
+        killed("optional B11: without the filter --skip-optional still adds it", any("transcript_audit.py" in x for x in lines))
     module = mutant(TOOLS / "dispatch_check.py", [("            own = None if a.table else adapter_table()  # 3.0.0 B11\n",
                                                    "            own = None\n")], "b11_dispatch_no_adapter")
     if module is not None:
@@ -13637,7 +13857,7 @@ def test_worktree_300(tmp):
     scope = (TOOLS / "scope_check.py").read_text(encoding="utf-8")
     check("g6: scope_check's WORKTREE line uses the same _common.find_repo (one copy, not git worktree list)",
           "_common.find_repo(root)" in scope and "worktree\", \"list\"" not in scope)
-    section = (TOOLS.parent / "templates/CLAUDE_PROJECT_SECTION.md").read_text(encoding="utf-8")
+    section = resident_rules()
     check("g5: the resident project section names PURPOSE.md (it left the must-read chain)", "PURPOSE.md" in section)
     module = mutant(TOOLS / t, [("    if repo.linked:", "    if True:")], "wt_status_always_isolated")
     if module is not None:
@@ -13829,7 +14049,7 @@ def test_variant_readme_300(tmp):
     check("g8: the NOT_PORTED table says why and what is lost", "| 基板功能 | 為什麼沒做 | 少了它會怎樣 | 替代做法 |" in text)
     check("d8: overrides of base files are listed with a reason", "| 基板檔 | 改了什麼 | 理由 |" in text)
     check("d8: each upstream item gets a 怎麼處理 row in the CHANGELOG", "| 上游項目 | 怎麼處理（沿用／改寫／不做） | 理由 |" in text)
-    check("d8: version = upstream version + variant serial", "BASE_VERSION" in text and "3.0.0-cld.1" in text)
+    check("d8: version = upstream version + variant serial", "BASE_VERSION" in text and "4.0.0+cld.3" in text)
     check("d8: the template names the shared file list", "install.py manifest" in text and "base_sync_check.py" in text)
     check("d8: no drive paths in the template (a URL such as https:// is not one)",
           not re.search(r"(?<![A-Za-z])[A-Za-z]:[\/]", text), str(re.findall(r"(?<![A-Za-z])[A-Za-z]:[\/]", text)))
@@ -13988,24 +14208,369 @@ def test_chain_size_300(tmp):
         check(f"g5: {path} exists (the details moved out of the chain)", (root / path).is_file())
 
 
+def changelog_section(text, version):
+    """4.0.0 (base bump): the body of the CHANGELOG section `## <version> — <date>` (up to the next version heading),
+    or None when there is no such heading. Shared by test_version_300 and test_version_400."""
+    m = re.search(rf"^## {re.escape(version)}[^\n]*\n(.*?)(?=^## \d|\Z)", text, re.M | re.S)
+    return m.group(1) if m else None
+
+
+def version_problems(version, text, release, top=True):
+    """4.0.0 (base bump): what is wrong with the written-down release `release` in (VERSION, CHANGELOG text). top:
+    the release is the current one (VERSION says it, its section is the first one, release.py reads the first heading
+    and stops on a mismatch); otherwise its section only has to be still there, dated and complete. Returns a list of
+    (name, detail) problems; empty is good."""
+    problems = []
+    heads = re.findall(r"^## ([^\n]*)", text, re.M)
+    dated = re.escape(release) + r" — \d{4}-\d{2}-\d{2}"
+    if top:
+        if version != release:
+            problems.append((f"VERSION is {release}", version))
+        if not (heads and re.fullmatch(dated, heads[0])):
+            problems.append((f"the first CHANGELOG heading is {release} with a date", heads[0] if heads else ""))
+    elif not any(re.fullmatch(dated, h) for h in heads):
+        problems.append((f"the CHANGELOG still has the {release} heading with a date", str(heads[:3])))
+    if any(h.startswith("Unreleased") for h in heads):
+        problems.append(("no Unreleased draft left", str(heads[:2])))
+    body = changelog_section(text, release) or ""
+    for part in ("### 新增", "### 行為改變", "### 遷移", "### 延後"):
+        if f"\n{part}\n" not in "\n" + body:
+            problems.append((f"the section has {part}", part))
+    if "對齊初衷" not in body:
+        problems.append(("the section has 對齊初衷", ""))
+    if "草稿" in body.split("\n### ")[0]:
+        problems.append(("the section no longer calls itself a draft", body[:80]))
+    return problems
+
+
+def rg400_hook(module, raw, config, paths=(), fmt="exit2"):
+    """In process: (exit, stdout, stderr) of round_check.hook_stop on a mutant (or the real module)."""
+    import contextlib
+    import io
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = module.hook_stop(raw, str(config), [pathlib.Path(p) for p in paths], fmt)
+    return code, out.getvalue(), err.getvalue()
+
+
+def test_round_guard_400(tmp):
+    """4.0.0 (cld ruling 3): round_check.py --hook stop runs the --across check on the stop event. A good sample
+    passes, a 4th round with no root-cause study blocks (exit 2, or the json decision), a second stop that was already
+    blocked only reminds, and what it cannot judge (stdin not a JSON object, a bad config, a missing file) is INVALID,
+    exit 0, never PASS. Mutation tested."""
+    head = "FIX_ROUNDS:\n- hair: "
+    root = tmp / "rg400"
+    files = {"good/RESUME_STATE.md": head + "round=2 set=1 study=NONE\n",
+             "bad/RESUME_STATE.md": head + "round=4 set=2 study=NONE\n",
+             "carry/old/RESUME_STATE.md": head + "round=3 set=1 study=NONE\n",
+             "carry/new/RESUME_STATE.md": head + "round=1 set=1 study=NONE\n",
+             "empty/note.md": "nothing here\n"}
+    for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text, encoding="utf-8")
+    for sub in ("good", "bad", "carry", "empty"):
+        (root / sub / "director_work.json").write_text('{"runtime": {}}', encoding="utf-8")
+    cfg = lambda sub: root / sub / "director_work.json"
+    r = "round_check.py"
+
+    def hook(name, code, stdin, *args, says=(), lacks=(), err_says=()):
+        global total
+        total += 1
+        says, lacks, err_says = ([x] if isinstance(x, str) else list(x) for x in (says, lacks, err_says))
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / r), "--hook", "stop", *map(str, args)],
+                              input=stdin.encode("utf-8"), capture_output=True)
+        out = done.stdout.decode("utf-8", "replace")
+        err = done.stderr.decode("utf-8", "replace")
+        if done.returncode != code or any(s not in out for s in says) or any(s in out for s in lacks) \
+                or any(s not in err for s in err_says):
+            failures.append(f"rg400 {name}: expected exit {code} with {list(says)} / stderr {list(err_says)}, got "
+                            f"{done.returncode}: {out.strip()[-300:]} | {err.strip()[-300:]}")
+
+    hook("good sample passes", 0, "{}", "--config", cfg("good"), says="ROUND_GUARD: PASS files=1 defects=1",
+         lacks="BLOCK")
+    hook("round 4 with no study blocks the stop (exit 2, reason on stderr)", 2, '{"session_id": "s1"}', "--config",
+         cfg("bad"), err_says=["ROUND_GUARD: BLOCK", "round 4 needs a root-cause study"])
+    hook("json format: the decision object, exit 0", 0, "{}", "--config", cfg("bad"), "--hook-format", "json",
+         says=['"decision": "block"', "ROUND_GUARD: BLOCK"])
+    hook("already blocked once (stop_hook_active): remind only", 0, '{"stop_hook_active": true}', "--config",
+         cfg("bad"), says="ROUND_GUARD: REMIND (already blocked once)")
+    hook("rounds carried across orders are added (3 + 1 = 4): block", 2, "{}", "--config", cfg("carry"),
+         "--across", "old", "new", err_says="ROUND_GUARD: BLOCK")
+    hook("broken JSON on stdin: INVALID, not PASS", 0, "{not json", "--config", cfg("bad"),
+         says=["ROUND_GUARD: INVALID stdin is not JSON", "not blocked"], lacks=["PASS", "BLOCK"])
+    hook("a JSON list on stdin: INVALID", 0, "[1, 2]", "--config", cfg("bad"),
+         says="ROUND_GUARD: INVALID stdin is not a JSON object", lacks="PASS")
+    hook("no RESUME_STATE: INVALID", 0, "{}", "--config", cfg("empty"), says="ROUND_GUARD: INVALID no RESUME_STATE",
+         lacks="PASS")
+    hook("a missing --across file: INVALID", 0, "{}", "--config", cfg("good"), "--across", "gone.md",
+         says=["ROUND_GUARD: INVALID", "file not found"], lacks="PASS")
+    hook("a config that cannot be read: INVALID", 0, "{}", "--config", root / "nope.json",
+         says="ROUND_GUARD: INVALID config", lacks="PASS")
+    expect("rg400: plain --across still works next to the hook", r, 1, "--across", root / "carry" / "old",
+           root / "carry" / "new", says="ROUNDS: FAIL")
+    # mutation tests: take each judgement out, a case must come out wrong
+    path = TOOLS / r
+    m = mutant(path, [("    if not failed:\n        return rt.hook_remind(f\"ROUND_GUARD: PASS",
+                       "    if False:\n        return rt.hook_remind(f\"ROUND_GUARD: PASS")], "rg400_pass")
+    if m:
+        killed("rg400_pass", rg400_hook(m, "{}", cfg("good"))[0] != 0)
+    m = mutant(path, [("    return rt.hook_block(f\"ROUND_GUARD: BLOCK", "    return (lambda *_: 0)(f\"ROUND_GUARD: BLOCK")],
+               "rg400_block")
+    if m:
+        killed("rg400_block", rg400_hook(m, "{}", cfg("bad"))[0] != 2)
+    m = mutant(path, [("    except ValueError:\n        return invalid(\"stdin is not JSON\")",
+                       "    except ValueError:\n        call = {}")], "rg400_json")
+    if m:
+        killed("rg400_json", "INVALID" not in rg400_hook(m, "{not json", cfg("good"))[1])
+    m = mutant(path, [("    if not files or bad:\n        return invalid(", "    if False:\n        return invalid(")],
+               "rg400_missing")
+    if m:
+        try:
+            got = rg400_hook(m, "{}", cfg("empty"))[1]
+        except Exception as error:  # noqa: BLE001 - a crash is a wrong outcome too
+            got = type(error).__name__
+        killed("rg400_missing", "INVALID" not in got)
+    real = load_tool_240("round_check")
+    check_400 = [rg400_hook(real, "{}", cfg("good"))[0] == 0, rg400_hook(real, "{}", cfg("bad"))[0] == 2,
+                 "INVALID" in rg400_hook(real, "{not json", cfg("good"))[1],
+                 "INVALID" in rg400_hook(real, "{}", cfg("empty"))[1]]
+    global total
+    total += 1
+    if not all(check_400):
+        failures.append(f"rg400: the real module disagrees with the mutation cases: {check_400}")
+
+
+def test_doctor_pre_tool_400(tmp):
+    """4.0.0 (cld ruling 4): doctor.py counts the B7 hook (hook_guard.py --hook pre-tool) as its own item. With it
+    (listed first, before any profile hook) the item is ENFORCED after a hook test and the classic hook_guard item is
+    not mistaken for it; a pre-tool command that does not block is NOT_ENFORCED; disableAllHooks is NOT_ENFORCED;
+    without it an INFO line says so. Mutation tested (a doctor that does not count it misses it). Merge B8: no pre-tool
+    entry is a counted WARN when another hook_guard entry is installed or runtime.danger / runtime.roles is set; with a
+    director_work.json each unfilled platform-only runtime setting is a WARN. Two more mutations."""
+    import contextlib
+    import io
+    global total
+    folder = tmp / "doctor_pre_tool_400"
+    repo, home = folder / "repo", folder / "home"
+    for path in (repo / ".claude", home / ".claude"):
+        path.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True, capture_output=True)
+    fake = folder / "claude_fake.py"
+    fake.write_text("import sys\nprint('2.1.317 (Claude Code)' if sys.argv[1:] == ['--version'] else 'no')\n",
+                    encoding="utf-8")
+    python = pathlib.Path(sys.executable).as_posix()
+    good = f'"{python}" -I -X utf8 "{(TOOLS / "hook_guard.py").as_posix()}" --hook pre-tool'
+    broken = f'"{python}" -I -X utf8 "{(folder / "gone" / "hook_guard.py").as_posix()}" --hook pre-tool'
+    settings = repo / ".claude" / "settings.local.json"
+
+    def write(command, disabled=False):
+        data = {"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": command}]}]}}
+        if command is None:
+            data = {}
+        if disabled:
+            data["disableAllHooks"] = True
+        settings.write_text(json.dumps(data), encoding="utf-8")
+
+    argv = ["--repo", str(repo), "--home", str(home), "--managed", str(folder / "managed.json"), "--fs-root",
+            str(folder), "--path-claude", str(fake)]
+    env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_PID", "DW_GIT_MODE")}
+    env["CLAUDE_CODE_EXECPATH"] = str(fake)
+
+    def doc():
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "doctor.py"), *argv],
+                              capture_output=True, encoding="utf-8", errors="replace", env=env)
+        return done.stdout + done.stderr
+
+    def line(out, name):
+        found = [x for x in out.splitlines() if re.match(r"\w+ +" + re.escape(name) + ":", x)]
+        return found[0] if found else ""
+
+    def check(name, ok, detail):
+        global total
+        total += 1
+        if not ok:
+            failures.append(f"doctor pre-tool 400 {name}: {detail[-600:]}")
+
+    write(good)
+    out = doc()
+    check("the pre-tool hook is counted and tested: ENFORCED", line(out, "hook_guard pre-tool").startswith("ENFORCED")
+          and "allow=pass block=block" in line(out, "hook_guard pre-tool"), out)
+    check("the pre-tool entry is not judged as the profile hook", line(out, "hook_guard").startswith("MISSING")
+          and "no PreToolUse entry runs hook_guard.py" in line(out, "hook_guard"), out)
+    write(broken)
+    out = doc()
+    check("a pre-tool command that does not block: NOT_ENFORCED",
+          line(out, "hook_guard pre-tool").startswith("NOT_ENFORCED"), out)
+    write(good, disabled=True)
+    out = doc()
+    check("disableAllHooks: NOT_ENFORCED", line(out, "hook_guard pre-tool").startswith("NOT_ENFORCED")
+          and "disableAllHooks" in line(out, "hook_guard pre-tool"), out)
+    write(None)
+    out = doc()
+    check("no pre-tool entry: the INFO line says so", "INFO                     hook_guard pre-tool: no PreToolUse entry"
+          in out and not line(out, "hook_guard pre-tool").startswith(("ENFORCED", "NOT_ENFORCED")), out)
+    check("is_pre_tool tells the two hooks apart", load_tool_240("doctor").is_pre_tool({"hooks": [{"command": good}]})
+          and not load_tool_240("doctor").is_pre_tool({"hooks": [{"command": good.replace(" --hook pre-tool", "")}]}),
+          good)
+    # mutation: a doctor that does not count the pre-tool entry (the 4.0.0 cld finding) must be caught
+    m = mutant(TOOLS / "doctor.py", [("    pre_tool = [e for e in found if is_pre_tool(e)]",
+                                      "    pre_tool = []")], "doctor_pre_tool_400")
+    if m:
+        write(good)
+        buf = io.StringIO()
+        old_argv = sys.argv
+        try:
+            sys.argv = ["doctor.py", *argv]
+            with env_patch({"CLAUDE_CODE_EXECPATH": str(fake)}, pop=["CLAUDE_PID"]), \
+                    contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+                m.main()
+        except SystemExit:
+            pass
+        finally:
+            sys.argv = old_argv
+        killed("doctor_pre_tool_400", not line(buf.getvalue(), "hook_guard pre-tool").startswith("ENFORCED"))
+
+    # ---- merge B8 (base bump ruling 5): no pre-tool entry is a WARN where the project expects one ----
+    def mut_doc(module):
+        buf = io.StringIO()
+        old_argv = sys.argv
+        try:
+            sys.argv = ["doctor.py", *argv]
+            with env_patch({"CLAUDE_CODE_EXECPATH": str(fake)}, pop=["CLAUDE_PID"]), \
+                    contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+                module.main()
+        except SystemExit:
+            pass
+        finally:
+            sys.argv = old_argv
+        return buf.getvalue()
+
+    config = repo / "director_work.json"
+    profile_hook = good.replace(" --hook pre-tool", " --mode block --profile worker")
+    write(profile_hook)
+    out = doc()
+    check("b8 pre-tool: another hook_guard entry and no pre-tool entry is a counted WARN",
+          line(out, "hook_guard pre-tool").startswith("WARN") and "another hook_guard entry is installed" in out
+          and "INFO                     hook_guard pre-tool" not in out, out)
+    write(None)
+    for key, value in (("roles", {"director_sessions": ["d1"]}), ("danger", {"rules": []})):
+        config.write_text(json.dumps({"runtime": {key: value}}), encoding="utf-8")
+        out = doc()
+        check(f"b8 pre-tool: runtime.{key} set and no pre-tool entry is a WARN",
+              line(out, "hook_guard pre-tool").startswith("WARN") and f"runtime.{key} is set" in out, out)
+    config.write_text(json.dumps({"runtime": {"usage": {"stop_pct": 90}}}), encoding="utf-8")
+    out = doc()
+    check("b8 pre-tool: a config without danger or roles and no hook_guard stays INFO",
+          "INFO                     hook_guard pre-tool: no PreToolUse entry" in out
+          and not line(out, "hook_guard pre-tool").startswith("WARN"), out)
+    # ---- merge B8 (RULING_B8 B8c item 2): runtime settings only a platform can fill, NOT_SET is a WARN ----
+    unset = [x for x in out.splitlines() if x.startswith("WARN") and "runtime " in x and ": NOT_SET: " in x]
+    check("b8 runtime: with a director_work.json each unfilled platform setting is a counted WARN",
+          len(unset) == 5 and line(out, "runtime restart.typing_file").startswith("WARN")
+          and int((re.findall(r"warn=(\d+)", out) or ["0"])[-1]) >= 5 and "stop_gate.timer_registry" not in out, out)
+    config.write_text(json.dumps({"runtime": {
+        "restart": {"typing_file": "typing.flag"}, "locks": {"registry": "locks.json"},
+        "stop_gate": {"timer_registry": "timers.json"},
+        "usage": {"file": "u.json", "accounts": {"a": "a.json"}, "account_env": "DW_ACCOUNT", "exempt_pct": 3}}}),
+        encoding="utf-8")
+    out = doc()
+    check("b8 runtime: all six set, no NOT_SET line", ": NOT_SET: " not in out and "runtime settings" not in out, out)
+    config.write_text(json.dumps({"runtime": "x"}), encoding="utf-8")
+    out = doc()
+    check("b8 runtime: a runtime block that cannot be read is one WARN",
+          line(out, "runtime settings").startswith("WARN") and "cannot read" in out, out)
+    config.unlink()
+    out = doc()
+    check("b8 runtime: no director_work.json is an INFO line, never a WARN",
+          "INFO                     runtime settings: no director_work.json" in out and ": NOT_SET: " not in out, out)
+    m = mutant(TOOLS / "doctor.py", [("        if wanted:", "        if False:")], "doctor_b8_pre_tool_warn")
+    if m:
+        write(profile_hook)
+        killed("doctor b8: the pre-tool WARN taken out", not line(mut_doc(m), "hook_guard pre-tool").startswith("WARN"))
+    m = mutant(TOOLS / "doctor.py", [('                if status == "NOT_SET":', "                if False:")],
+               "doctor_b8_runtime_unset")
+    if m:
+        write(None)
+        config.write_text(json.dumps({"runtime": {}}), encoding="utf-8")
+        killed("doctor b8: the runtime NOT_SET WARN taken out", ": NOT_SET: " not in mut_doc(m))
+        config.unlink()
+
+
 def test_version_300(tmp):
-    """3.0.0 (item 8): the release is written down: VERSION says 3.0.0, the top CHANGELOG section is 3.0.0 with a
-    date (release.py reads the first heading and stops on a mismatch), no Unreleased draft is left above it, and the
-    section keeps its 新增 / 行為改變 / 遷移 / 延後 parts and the 對齊初衷 line."""
+    """3.0.0 (item 8): the release is written down. Since 4.0.0 (base bump) 3.0.0 is no longer the top: its section
+    is still in the CHANGELOG with its date, no Unreleased draft is left, and the section keeps its 新增 / 行為改變 /
+    遷移 / 延後 parts and the 對齊初衷 line. The current release is test_version_400's."""
+    version, text = upstream_300(TOOLS.parent)
+    bad = version_problems(version, text, "3.0.0", top=False)
+    check("3.0.0: the section is still written down, dated and complete", not bad, str(bad))
+
+
+def test_version_400(tmp):
+    """4.0.0 (base bump): the release is written down: VERSION says 4.0.0, the top CHANGELOG section is 4.0.0 with a
+    date, no Unreleased draft, the 新增 / 行為改變 / 遷移 / 延後 parts and the 對齊初衷 line; the BREAKING items N10
+    and N13 are in 行為改變, 遷移 points to docs/15, 延後 names the 4.1.0 items. The cld ruling items 3 and 4 were
+    fixed in 4.0.0 (round_check --hook stop, doctor's pre-tool item): 新增 names them, 延後 and docs/14 已知限制 no
+    longer do, and the JSON reminders are left to each variant's adapter (no 4.1.0). Merge B8 (WO item B, C): PEP 440,
+    L-400-04, L-400-05, the --plain false positive, the C5 CI receipt and the must-read slimming moved from 延後 to 新增 or
+    行為改變; 延後 keeps two items (C6 for 4.1.0, the real cross-platform handoff for the variants); docs/14 已知限制
+    drops the fixed lines and keeps the dwlock design limit and the typing file. Read through upstream_300, so a
+    variant runs it unchanged. Counterexamples: each broken copy is caught."""
     root = TOOLS.parent
     version, text = upstream_300(root)
-    check("3.0.0: VERSION is 3.0.0", version == "3.0.0", version)
-    heads = re.findall(r"^## ([^\n]*)", text, re.M)
-    top = heads[0] if heads else ""
-    check("3.0.0: the first CHANGELOG heading is 3.0.0 with a date",
-          re.fullmatch(r"3\.0\.0 — \d{4}-\d{2}-\d{2}", top) is not None, top)
-    check("3.0.0: no Unreleased draft left", not any(h.startswith("Unreleased") for h in heads), str(heads[:2]))
-    body = re.search(r"^## 3\.0\.0[^\n]*\n(.*?)(?=^## \d)", text, re.M | re.S)
-    body = body.group(1) if body else ""
-    for part in ("### 新增", "### 行為改變", "### 遷移", "### 延後"):
-        check(f"3.0.0: the section has {part}", f"\n{part}\n" in "\n" + body, part)
-    check("3.0.0: the section has 對齊初衷", "對齊初衷" in body)
-    check("3.0.0: the section no longer calls itself a draft", "草稿" not in body.split("\n### ")[0], body[:80])
+    bad = version_problems(version, text, "4.0.0")
+    for name, detail in bad:
+        check(f"4.0.0: {name}", False, detail)
+    check("4.0.0: VERSION and the top CHANGELOG section are 4.0.0, dated and complete", not bad, str(bad))
+    body = changelog_section(text, "4.0.0") or ""
+
+    def part(name):
+        m = re.search(rf"^### {name}\n(.*?)(?=^### |\Z)", body, re.M | re.S)
+        return m.group(1) if m else ""
+    changed = part("行為改變")
+    for item in ("N10", "N13"):
+        rows = [l for l in changed.splitlines() if "BREAKING" in l and f"（{item}）" in l]
+        check(f"4.0.0: 行為改變 marks {item} BREAKING", len(rows) == 1, str(rows)[:120])
+    check("4.0.0: 遷移 points to docs/15_upgrading.md", "docs/15_upgrading.md" in part("遷移"))
+    later = part("延後")
+    done = part("新增") + part("行為改變")
+    for word in ("PEP 440", "L-400-04", "L-400-05", "必讀瘦身", "`lang_check --plain`", "（C5"):
+        check(f"4.0.0: {word} moved from 延後 to 新增 / 行為改變 (merge B8)", word not in later
+              and len([l for l in done.splitlines() if word in l]) >= 1)
+    items = [l for l in later.splitlines() if l.startswith("- ")]
+    check("4.0.0: 延後 keeps two items: C6 for 4.1.0 and the real cross-platform handoff (merge B8)", len(items) == 2
+          and "C6" in items[0] and "4.1.0" in items[0] and "跨平台" in items[1], str(items)[:200])
+    for word in ("--round-guard", "hook 模式", "guard_entries", "pre-tool"):
+        check(f"4.0.0: 延後 no longer names {word} (fixed in 4.0.0)", word not in later)
+    rows = [l for l in later.splitlines() if "stop_gate" in l]
+    check("4.0.0: 延後 leaves the JSON reminders to the variants' adapters, no 4.1.0", len(rows) == 1
+          and "轉接層" in rows[0] and "4.1.0" not in rows[0], str(rows)[:120])
+    added = part("新增")
+    for word in ("`round_check --hook stop`", "`hook_guard --hook pre-tool`"):
+        check(f"4.0.0: 新增 names {word}", len([l for l in added.splitlines() if word in l]) == 1)
+    check("4.0.0: 對齊初衷 is one line", len([l for l in body.splitlines() if l.startswith("對齊初衷")]) == 1
+          and not re.search(r"^對齊初衷[^\n]*\n1\. ", body, re.M))
+    limits = (root / "docs" / "14_user_guide.md").read_text(encoding="utf-8")
+    limits = limits.split("\n## 已知限制", 1)[-1].split("\n## ", 1)[0] if "\n## 已知限制" in limits else ""
+    for word in ("hook 模式", "guard_entries", "systemMessage", "PEP 440", "L-400-04", "L-400-05", "這幾項工具還沒做",
+                 "沒有跨專案的登記表", "豁免上限"):
+        check(f"4.0.0: docs/14 已知限制 no longer has the {word} line", word not in limits)
+    for word in ("（設計限制，見 docs/06b）", "`runtime.restart.typing_file`"):
+        check(f"4.0.0: docs/14 已知限制 keeps the line with {word} (not fully fixed, merge B8)", word in limits)
+    rows = [l for l in limits.splitlines() if "`stop_gate.py`" in l and "`usage_line.py`" in l]
+    check("4.0.0: docs/14 已知限制 says the variants' adapters wrap JSON, no 4.1.0", len(rows) == 1
+          and "轉接層" in rows[0] and "4.1.0" not in rows[0], str(rows)[:120])
+    check("4.0.0: docs/14 已知限制 was found", bool(limits))
+    # counterexamples: a copy with the old top, an Unreleased draft, a missing part, an old VERSION
+    head = text.split("\n## 4.0.0", 1)[0]
+    cases = {
+        "3.0.0 still on top": (version, head + "\n" + text[text.find("## 3.0.0"):]),
+        "an Unreleased draft above": (version, text.replace("\n## 4.0.0", "\n## Unreleased\n\n- x\n\n## 4.0.0", 1)),
+        "no 延後 part": (version, text.replace("\n### 延後\n", "\n### later\n", 1)),
+        "VERSION left at 3.0.0": ("3.0.0", text),
+        "a draft section": (version, text.replace("## 4.0.0 — ", "## 4.0.0 — 草稿 ", 1)),
+    }
+    for name, (v, t) in cases.items():
+        killed(f"version 4.0.0 counterexample: {name}", bool(version_problems(v, t, "4.0.0")))
 
 
 def upstream_300(root):
@@ -14463,7 +15028,7 @@ def test_review_docs_300(tmp):
     to the verdict, and VARIANT_README is three parts plus the upstream record."""
     root = TOOLS.parent
     log = upstream_300(root)[1]
-    top = log.split("\n## ", 2)[1]
+    top = changelog_section(log, "3.0.0") or ""  # 4.0.0 (base bump): the 3.0.0 section, no longer the first one
     install = (root / "tools" / "install.py").read_text(encoding="utf-8")
     sync = root / "tools" / "base_sync_check.py"
     sync_text = sync.read_text(encoding="utf-8") if sync.is_file() else ""
@@ -15285,7 +15850,9 @@ def test_report_skeleton_300(tmp):
     expect("skeleton B8: with --match it is refused", "gate_check.py", 2, "--report-skeleton", order, "--match", report,
            order)
     expect("skeleton B8: a missing order is refused", "gate_check.py", 2, "--report-skeleton", root / "nope.md")
-    commands = [line for line in out.splitlines() if line.startswith("python ")]
+    # 4.0.0 B8g: the printed commands say python on Windows, python3 elsewhere (no `python` on Ubuntu)
+    word = "python " if os.name == "nt" else "python3 "
+    commands = [line for line in out.splitlines() if line.startswith(word)]
     check("skeleton B8: evidence + scope_check + match commands", len(commands) == 3, out[-900:])
     if len(commands) != 3:
         return
@@ -15345,7 +15912,8 @@ def test_report_skeleton_300(tmp):
              lambda m: "--candidate" not in m.report_skeleton(strict_order, repo)[1][-1]),
             ("CHECKS not turned into commands", [("        if ac in checks:\n            commands.append(",
                                                   "        if False:\n            commands.append(")],
-             lambda m: len([c for c in m.report_skeleton(order, repo)[1] if c.startswith("python ")]) != 3)):
+             lambda m: len([c for c in m.report_skeleton(order, repo)[1]
+                            if c.startswith(word)]) != 3)):
         mutated = mutant(TOOLS / "gate_check.py", swaps, f"b8_{name.replace(' ', '_')}")
         if mutated is not None:
             killed(f"skeleton B8: {name}", wrong(mutated))
@@ -15354,7 +15922,7 @@ def test_report_skeleton_300(tmp):
 def test_bootstrap_add_paths_300(tmp):
     """3.0.0 B13 (cdx report on e93b51d): bootstrap_repo --add with a hook path that starts with `/` gave git an
     absolute path, so check-ignore gave no answer and the entry FAILed. Now git is asked about the project-relative
-    path and the line keeps its anchor; on Windows `\` and an absolute path inside the project work too, and a path
+    path and the line keeps its anchor; on Windows `\\` and an absolute path inside the project work too, and a path
     outside the project (what Git Bash makes of a leading `/`) is a usage error."""
     repo = tmp / "bootstrap_add_300" / "proj one"
     repo.mkdir(parents=True)
@@ -15377,8 +15945,18 @@ def test_bootstrap_add_paths_300(tmp):
            0, "--repo", repo, "--add", inside, says="DONE  /.claude/hooks/z.py: added; git check-ignore confirms")
     check("bootstrap B13: ... and git ignores it", ignored(".claude/hooks/z.py"))
     outside = str(tmp / "bootstrap_add_300" / "elsewhere" / "x.py")
-    expect("bootstrap B13: an absolute path outside the project is a usage error", "bootstrap_repo.py", 2, "--repo",
-           repo, "--add", outside, says=["BOOTSTRAP_REPO: FAIL input: --add", "is outside the project"])
+    if os.name == "nt":  # a drive path outside the project is a file-system path: usage error
+        expect("bootstrap B13: an absolute path outside the project is a usage error", "bootstrap_repo.py", 2,
+               "--repo", repo, "--add", outside, says=["BOOTSTRAP_REPO: FAIL input: --add", "is outside the project"])
+    else:  # B9c: since B9b (P2-11, RULING_B9B_400 item 1) POSIX reads it as .gitignore syntax: an anchored pattern
+        expect("bootstrap B13 (POSIX, B9b P2-11): a /path outside the project is the anchored pattern plus a WARN",
+               "bootstrap_repo.py", 0, "--repo", repo, "--add", outside,
+               says=["~ WARN ANCHORED_ROOT_NAME", f"DONE  {outside}: added; git check-ignore confirms",
+                     "BOOTSTRAP_REPO: DONE"], lacks="is outside the project")
+        check("bootstrap B13 (POSIX): the exclude line is the anchored pattern as given",
+              outside in exclude.read_text(encoding="utf-8").splitlines(), exclude.read_text(encoding="utf-8"))
+        check("bootstrap B13 (POSIX): git ignores <project>/<that path> at the root only",
+              ignored(outside.lstrip("/")) and not ignored("sub/" + outside.lstrip("/")))
     if os.name == "nt":
         expect("bootstrap B13 (Windows): backslashes are read as /", "bootstrap_repo.py", 0, "--repo", repo,
                "--add", ".claude\\hooks\\y.py", says="DONE  .claude/hooks/y.py: added; git check-ignore confirms")
@@ -15666,6 +16244,6832 @@ def find_repo_300(path):
     return load_common_300().find_repo(path)
 
 
+PA400_HEAD = "GOVERNANCE     = Standard\n"
+PA400_ROW = "| {name} | https://example.invalid/{name} | MIT | 2026-10-01 | 1200 stars | yes | yes | low | {verdict} | {why} |\n"
+PA400_TABLE = ("| 候選 | 連結 | 授權 | 最後更新日 | 星數或使用量 | 有沒有人維護 | Windows 能不能用 | 安裝風險 | 判定 | 理由 |\n"
+               "|---|---|---|---|---|---|---|---|---|---|\n")
+
+
+def pa400_order(rules="4.0.0", kind="NEEDS_RESEARCH", rows=3, extra="", verdicts=("推薦", "觀察", "不採用"), c0=True,
+                r02=True):
+    """TYPED_ORDER with the 4.0.0 header lines and a C0 section of `rows` candidates (None: leave a line out).
+    4.0.0 (R-02): an order with DW_RULES is a whole 4.0.0 order: it also has the R-02 acceptance columns
+    (AF400_TABLE) and CONTINUES_ROUNDS_OF, so test_prior_art_gate_400's --strict cases fail only on C0.
+    r02=False keeps the old acceptance table and leaves CONTINUES_ROUNDS_OF out (af400_order puts its own in)."""
+    if rules and r02:
+        extra += "CONTINUES_ROUNDS_OF = NONE\n"
+    head = PA400_HEAD + (f"DW_RULES       = {rules}\n" if rules else "") + (f"RESEARCH_CLASS = {kind}\n" if kind else "")
+    text = TYPED_ORDER.format(base="abc123").replace(PA400_HEAD, head + extra, 1)
+    if c0:
+        text += "\n## C0. 既有做法調查\n" + PA400_TABLE + "".join(
+            PA400_ROW.format(name=f"tool-{n}", verdict=verdicts[n % len(verdicts)], why="fits the need")
+            for n in range(rows))
+    return text.replace(AF400_OLD, AF400_TABLE) if rules and r02 else text
+
+
+def test_prior_art_gate_400(tmp):
+    """4.0.0 (P-RESEARCH, R-04 merged): gate_check --order wants a C0 survey (>= 3 candidates) on a NEEDS_RESEARCH
+    order: NO_PRIOR_ART / PRIOR_ART_TOO_THIN fail an order with DW_RULES = 4.0.0 and, with --strict, any order; an older
+    order only gets WARN. A ROUTINE order passes, and gets RESEARCH_CLASS_SUSPECT when it says a trigger word.
+    With --strict the C0 field notes (empty field, unknown 判定, no BORROWED_FROM) block too.
+    Mutation tested: the check taken out, 3 turned into 2, the grace period dropped or --strict ignored."""
+    d = tmp / "prior_art_400"
+    d.mkdir()
+
+    def order(name, text):
+        (d / f"{name}.md").write_text(text, encoding="utf-8")
+        return d / f"{name}.md"
+
+    g = "gate_check.py"
+    ok = order("pa_ok", pa400_order())
+    expect("prior art 4.0.0: a C0 with 3 candidates passes", g, 0, "--order", ok, says="OK",
+           lacks=["✗", "PRIOR_ART", "RESEARCH_CLASS"])
+    no_c0 = order("pa_no_c0", pa400_order(c0=False))
+    expect("prior art 4.0.0: no C0 is blocked", g, 1, "--order", no_c0, says="✗ NO_PRIOR_ART")
+    thin = order("pa_thin", pa400_order(rows=2))
+    expect("prior art 4.0.0: 2 candidates are blocked", g, 1, "--order", thin,
+           says="✗ PRIOR_ART_TOO_THIN: 2 candidate(s) in C0, at least 3")
+    routine = order("pa_routine", pa400_order(kind="ROUTINE", c0=False))
+    expect("prior art 4.0.0: ROUTINE (the short list) needs no C0", g, 0, "--order", routine, says="OK",
+           lacks=["PRIOR_ART", "SUSPECT"])
+    legacy = order("pa_legacy", pa400_order(rules=None, c0=False))
+    expect("prior art 4.0.0: an order without DW_RULES only gets WARN", g, 0, "--order", legacy,
+           says=["~ WARN NO_PRIOR_ART", "--strict blocks"], lacks="✗")
+    legacy_thin = order("pa_legacy_thin", pa400_order(rules=None, rows=2))
+    expect("prior art 4.0.0: a thin C0 without DW_RULES only gets WARN", g, 0, "--order", legacy_thin,
+           says="~ WARN PRIOR_ART_TOO_THIN", lacks="✗")
+    expect("prior art 4.0.0: --strict blocks an order without DW_RULES", g, 1, "--order", legacy, "--strict",
+           says="✗ NO_PRIOR_ART")
+    expect("prior art 4.0.0: --strict blocks a thin C0 without DW_RULES", g, 1, "--order", legacy_thin, "--strict",
+           says="✗ PRIOR_ART_TOO_THIN")
+    expect("prior art 4.0.0: a later DW_RULES is held too", g, 1, "--order",
+           order("pa_later", pa400_order(rules="4.1", c0=False)), says="✗ NO_PRIOR_ART")
+    expect("prior art 4.0.0: RESEARCH_CLASS missing fails a 4.0.0 order", g, 1, "--order",
+           order("pa_no_class", pa400_order(kind=None)), says="RESEARCH_CLASS: missing")
+    expect("prior art 4.0.0: an unknown RESEARCH_CLASS fails a 4.0.0 order", g, 1, "--order",
+           order("pa_bad_class", pa400_order(kind="EASY")), says="RESEARCH_CLASS: must be one of")
+    for word in ("第一次", "algorithm", "業界"):
+        expect(f"prior art 4.0.0: ROUTINE saying {word} gets RESEARCH_CLASS_SUSPECT", g, 0, "--order",
+               order(f"pa_suspect_{len(word)}", pa400_order(kind="ROUTINE", c0=False) + f"- CONTEXT: {word} parser\n"),
+               says=["~ WARN RESEARCH_CLASS_SUSPECT", word], lacks="✗")
+    expect("prior art 4.0.0: a trigger word inside C0 does not make ROUTINE suspect", g, 0, "--order",
+           order("pa_routine_c0", pa400_order(kind="ROUTINE").replace("fits the need", "業界 standard")),
+           lacks="SUSPECT")
+    expect("prior art 4.0.0: an ASCII trigger needs a whole word", g, 0, "--order",
+           order("pa_word", pa400_order(kind="ROUTINE", c0=False) + "- CONTEXT: algorithms_v2 parser\n"),
+           lacks="SUSPECT")
+    built = order("pa_built", pa400_order(verdicts=("觀察", "不採用")))
+    expect("prior art 4.0.0: building here without BORROWED_FROM is a warning", g, 0, "--order", built,
+           says="~ WARN PRIOR_ART_NO_BORROW")
+    expect("prior art 4.0.0: building here with BORROWED_FROM filled is fine", g, 0, "--order",
+           order("pa_borrowed", built.read_text(encoding="utf-8") + "\nBORROWED_FROM: tool-0 (its parser layout)\n"),
+           lacks="PRIOR_ART_NO_BORROW")
+    expect("prior art 4.0.0: a 判定 outside the vocabulary is a warning", g, 0, "--order",
+           order("pa_verdict", pa400_order(verdicts=("推薦", "maybe"))), says="~ WARN PRIOR_ART_VERDICT")
+    empty = pa400_order().replace("| MIT |", "|  |", 1)
+    expect("prior art 4.0.0: an empty field is a warning (write 未找到)", g, 0, "--order", order("pa_empty", empty),
+           says=["~ WARN PRIOR_ART_FIELDS", "授權 empty", "未找到"])
+    for name, path, mark in (("building here without BORROWED_FROM", built, "✗ PRIOR_ART_NO_BORROW"),
+                             ("a 判定 outside the vocabulary", d / "pa_verdict.md", "✗ PRIOR_ART_VERDICT"),
+                             ("an empty field", d / "pa_empty.md", "✗ PRIOR_ART_FIELDS")):
+        expect(f"prior art 4.0.0: --strict blocks {name}", g, 1, "--order", path, "--strict", says=mark,
+               lacks="WARN PRIOR_ART_")
+    (d / "PRIOR_ART_parser.md").write_text("# PRIOR_ART\n" + PA400_TABLE + "".join(
+        PA400_ROW.format(name=f"tool-{n}", verdict="推薦", why="fits") for n in range(3)), encoding="utf-8")
+    pointer = pa400_order(c0=False, extra="PRIOR_ART      = PRIOR_ART_parser.md  # the C0 file\n")
+    expect("prior art 4.0.0: PRIOR_ART = <file> next to the order counts as the C0", g, 0, "--order",
+           order("pa_pointer", pointer), says="OK", lacks="PRIOR_ART_")
+    expect("prior art 4.0.0: PRIOR_ART pointing at no file is blocked", g, 1, "--order",
+           order("pa_pointer_gone", pointer.replace("PRIOR_ART_parser.md", "PRIOR_ART_gone.md")),
+           says="✗ NO_PRIOR_ART: PRIOR_ART = PRIOR_ART_gone.md: file not found")
+    expect("prior art 4.0.0: --strict still refuses a kind it does not apply to", g, 2, "--report",
+           d / "pa_ok.md", "--strict")
+
+    vocab = json.loads((TOOLS / "vocabulary.json").read_text(encoding="utf-8"))
+    real = mutant(TOOLS / "gate_check.py", [], "gate_check_pa400_real")
+    check("prior art 4.0.0: trigger words, classes and fields come from vocabulary.json",
+          real is not None and [w for w, _ in real.RESEARCH_TRIGGERS] == vocab["research_triggers"]
+          and list(real.RESEARCH_CLASSES) == vocab["research_classes"] and len(vocab["research_triggers"]) >= 20
+          and list(real.PRIOR_ART_FIELDS) == vocab["prior_art_fields"], "vocabulary.json research_* keys")
+
+    cases = [(no_c0, (), 1), (thin, (), 1), (ok, (), 0), (routine, (), 0), (legacy, (), 0), (legacy, ("--strict",), 1),
+             (legacy_thin, ("--strict",), 1), (built, (), 0), (built, ("--strict",), 1)]
+
+    def wrong_with(module):
+        wrong = []
+        for path, extra_args, want in cases:
+            try:
+                got = g2_main(module, "--order", path, *extra_args)
+            except Exception as error:  # a mutant that crashes is a wrong answer
+                got = f"crashed {type(error).__name__}"
+            if got != want:
+                wrong.append(f"{path.name} {' '.join(extra_args)}: exit {got}, want {want}")
+        return wrong
+    global total
+    total += 1
+    if real is None or wrong_with(real):
+        failures.append(f"prior art 4.0.0: in process: {real and wrong_with(real)}")
+    for name, swaps in (
+            ("check taken out", [("problems += prior_art_problems(text, files[0], a.strict, notes)", "pass")]),
+            ("3 turned into 2", [("PRIOR_ART_MIN = 3", "PRIOR_ART_MIN = 2")]),
+            ("no grace period", [("enforced = strict or (rules_version", "enforced = True or (rules_version")]),
+            ("--strict ignored", [("enforced = strict or (rules_version", "enforced = False or (rules_version")]),
+            ("--strict ignored on C0 fields", [("notes, problems if strict else None)", "notes, None)")])):
+        module = mutant(TOOLS / "gate_check.py", swaps, "gate_check_pa400_mutant")
+        killed(f"prior art 4.0.0: {name}", module is None or wrong_with(module))
+
+    # the templates: the order carries the 4.0.0 lines and a C0 section in the template's place (before C. and the
+    # acceptance table); PRIOR_ART.md has every field; TASK_REPORT has RESEARCH / REFERENCES_TRIED
+    work_order = (TEMPLATES / "WORK_ORDER.md").read_text(encoding="utf-8")
+    prior_art = (TEMPLATES / "PRIOR_ART.md").read_text(encoding="utf-8") if (TEMPLATES / "PRIOR_ART.md").is_file() else ""
+    task_report = (TEMPLATES / "TASK_REPORT.md").read_text(encoding="utf-8")
+    c0_template = real.c0_section(work_order) if real is not None else None
+    check("prior art 4.0.0: WORK_ORDER has DW_RULES, RESEARCH_CLASS, PRIOR_ART and a C0 section before C.",
+          "DW_RULES       = 4.0.0" in work_order and f"RESEARCH_CLASS = <{' | '.join(vocab['research_classes'])}>"
+          in work_order and "PRIOR_ART      = <" in work_order and c0_template is not None
+          and work_order.index("## C0.") < work_order.index("## C. ") < work_order.index("## E. "))
+    for name, text in (("WORK_ORDER C0", c0_template or ""), ("PRIOR_ART.md", prior_art)):
+        head = real.prior_art_table(text)[0] if real is not None else []
+        check(f"prior art 4.0.0: {name} table has every field of vocabulary.json prior_art_fields",
+              all(any(f in h for h in head) for f in vocab["prior_art_fields"]), str(head))
+        check(f"prior art 4.0.0: {name} spells the verdicts and BORROWED_FROM",
+              " / ".join(vocab["prior_art_verdicts"]) in text and "BORROWED_FROM：" in text and "未找到" in text)
+    outside = work_order.replace(c0_template or "", "")
+    hits = [w for w, pattern in (real.RESEARCH_TRIGGERS if real is not None else []) if pattern.search(outside)]
+    check("prior art 4.0.0: WORK_ORDER outside C0 holds no trigger word (a ROUTINE order from it is not suspect)",
+          real is not None and not hits, str(hits))
+    check("prior art 4.0.0: PRIOR_ART.md has 3 candidate rows to fill",
+          prior_art.count("| <名稱> |") == 3 and prior_art.count("<網址>") == 3)
+    filled = prior_art.replace("| <名稱> |", "| tool |").replace("<判定>", "推薦")
+    check("prior art 4.0.0: a filled PRIOR_ART.md counts 3 candidates", real is not None
+          and real.prior_art_notes(filled, "PRIOR_ART.md", []) == 3 and real.prior_art_notes(prior_art, "x", []) == 0)
+    check("prior art 4.0.0: TASK_REPORT has RESEARCH and REFERENCES_TRIED after FAILED_ATTEMPTS",
+          re.search(r"^FAILED_ATTEMPTS:.*\nRESEARCH: .*N/A.*\nREFERENCES_TRIED: .*GAP", task_report, re.M) is not None)
+    check("prior art 4.0.0: STOP_RULES ask for REFERENCES_TRIED and say 未查證",
+          re.search(r"^- STOP_RULES：.*REFERENCES_TRIED.*未查證", work_order, re.M) is not None)
+    head, tail = pa400_order().split("\n## C0.", 1)
+    expect("prior art 4.0.0: a C0 section before the acceptance table (the template's layout) passes", g, 0,
+           "--order", order("pa_layout", head.replace("| ID | 類型 |", "## C0." + tail + "\n## E. 驗收條件\n| ID | 類型 |", 1)),
+           says="OK", lacks="PRIOR_ART")
+
+    # the docs: the top principle is the first sentence of docs/01; docs/02 points to C0; docs/06b has the details
+    docs = TOOLS.parent / "docs"
+    first = next(line for line in (docs / "01_roles_authority.md").read_text(encoding="utf-8").splitlines()
+                 if line.strip() and not line.startswith("#"))
+    check("prior art 4.0.0: docs/01 starts with the top principle", "最高原則" in first and "先研究" in first
+          and "C0" in first, first)
+    check("prior art 4.0.0: docs/02 asks for C0 after the asset inventory",
+          "盤點不只看專案內：RESEARCH_CLASS = NEEDS_RESEARCH 的工單另外交 C0 既有做法調查（`templates/WORK_ORDER.md`），"
+          "交了才准開第 1 輪（4.0.0）。" in (docs / "02_work_orders_gates.md").read_text(encoding="utf-8"))
+    rules = (docs / "06b_on_demand_procedures.md").read_text(encoding="utf-8")
+    rules = rules[rules.find("### 先研究現成做法（4.0.0"):]
+    rules = rules[:rules.find("\n#", 5)]
+    check("prior art 4.0.0: docs/06b holds the details (scope, ROUTINE list, C0, fields, judging, grace, tools)",
+          all(w in rules for w in ("兩樣都查", "改錯字、改設定值、重跑既有流程、照已核准的設計做小修", "PRIOR_ART = <路徑>",
+                                   "至少 3 個候選", "未找到", "「零相依」不是拒絕的理由", "BORROWED_FROM:", "至少兩種搜尋工具",
+                                   "NO_PRIOR_ART", "PRIOR_ART_TOO_THIN", "RESEARCH_CLASS_SUSPECT",
+                                   "NO_PRIOR_ART_BEFORE_SET2", "DW_RULES = 4.0.0", "--strict", "REFERENCES_TRIED")),
+          rules[:80])
+
+    # round_check: set 2 starts only after a C0 (a warning, never a FAIL)
+    study = "## SET 1\n| item | test conditions | reference conditions |\n|---|---|---|\n| fps | 30 | 60 |\n\n" \
+            "WHERE: the input clip\nALTERNATIVES: a ready asset\nDECISION: re-capture\n"
+
+    def rounds(name, row, resume_extra="", study_extra="", files=()):
+        folder = d / f"rounds_{name}"
+        folder.mkdir()
+        (folder / "STUDY.md").write_text(study + study_extra, encoding="utf-8")
+        for f in files:
+            (folder / f).write_text("# PRIOR_ART\n", encoding="utf-8")
+        resume = folder / "RESUME_STATE.md"
+        resume.write_text(f"PROGRESS: x\n{resume_extra}\nFIX_ROUNDS:\n- hair: {row}\nOPEN_DECISIONS: NONE\n",
+                          encoding="utf-8")
+        return resume
+
+    set2 = "round=4 set=2 study=STUDY.md"
+    r = "round_check.py"
+    no_c0 = rounds("none", set2)
+    expect("prior art 4.0.0: round_check warns when set 2 starts without a C0", r, 0, "--resume", no_c0,
+           says=["~ WARN NO_PRIOR_ART_BEFORE_SET2 hair: round 4 is in set 2", "ROUNDS: PASS"])
+    expect("prior art 4.0.0: round_check set 1 needs no C0 yet", r, 0, "--resume",
+           rounds("set1", "round=3 set=1 study=NONE"), lacks="NO_PRIOR_ART")
+    expect("prior art 4.0.0: round_check PRIOR_ART: <file> counts", r, 0, "--resume",
+           rounds("line", set2, "PRIOR_ART: C0_parser.md\n", files=["C0_parser.md"]), lacks="NO_PRIOR_ART")
+    expect("prior art 4.0.0: round_check RESEARCH: naming no file does not count", r, 0, "--resume",
+           rounds("gone", set2, "RESEARCH: C0_gone.md\n"), says="~ WARN NO_PRIOR_ART_BEFORE_SET2")
+    expect("prior art 4.0.0: round_check RESEARCH: N/A does not count", r, 0, "--resume",
+           rounds("na", "round=7 set=3 study=STUDY.md", "RESEARCH: N/A\n",
+                  "\n## SET 2\nWHERE: x\nALTERNATIVES: y\nDECISION: z\n"), says="NO_PRIOR_ART_BEFORE_SET2")
+    expect("prior art 4.0.0: round_check a PRIOR_ART*.md beside RESUME_STATE counts", r, 0, "--resume",
+           rounds("beside", set2, files=["PRIOR_ART_hair.md"]), lacks="NO_PRIOR_ART")
+    expect("prior art 4.0.0: round_check a `## C0` section in the study counts", r, 0, "--resume",
+           rounds("study", set2, study_extra="\n## C0. 既有做法調查\n| 候選 | 連結 |\n|---|---|\n"), lacks="NO_PRIOR_ART")
+    expect("prior art 4.0.0: round_check a `## C0` section in RESUME_STATE counts", r, 0, "--resume",
+           rounds("resume", set2, "## C0\nsee the order\n"), lacks="NO_PRIOR_ART")
+    fields, folder = {"round": "4", "set": "2", "study": "STUDY.md"}, no_c0.parent
+    real_rounds = mutant(TOOLS / "round_check.py", [], "round_check_pa400_real")
+    check("prior art 4.0.0: round_check control: the real tool warns in process", real_rounds is not None and any(
+        "NO_PRIOR_ART_BEFORE_SET2" in x for x in real_rounds.check_defect("hair", fields, folder, False)))
+    tool = mutant(TOOLS / "round_check.py", [("    if not c0 and not (path.is_file()", "    if False and not (path.is_file()")],
+                  "round_check_pa400_mutant")
+    killed("prior art 4.0.0: round_check without the C0 check", tool is None or not any(
+        "NO_PRIOR_ART_BEFORE_SET2" in x for x in tool.check_defect("hair", fields, folder, False)))
+
+
+LANG400_ZH = "這一輪把語言檢查的工具做完了，測試在兩個版本都通過，接下來要整理報告並交給總監審查。"
+LANG400_EN = ("The remaining part of this report is written in English because the model switched languages in the "
+              "middle of a long reply and never came back.")
+LANG400_HANS = "这一轮把语言检查的工具做完了，测试在两个版本都通过，接下来要整理报告并交给总监审查。"
+
+
+def lang400_texts():
+    """name -> text of the cases test_lang_check_400 runs (also in process, for the mutations)."""
+    drift = "\n".join([LANG400_ZH] * 4 + ["", "## Results"] + [LANG400_EN] * 4) + "\n"  # English from line 6
+    code = "\n".join([LANG400_ZH, "", "```python", "def check(text):", "    return analyze(text, settings, po=True)",
+                      "```", "", f"改了 `tools/lang_check.py` 和 build/dw-base/tools/doctor.py，WO-012 和 "
+                      "DISPATCH_CHECK 都 OK，見 https://example.com/some/long/english/path?query=value。", LANG400_ZH]) + "\n"
+    off = "\n".join([LANG400_ZH, LANG400_ZH, "> " + LANG400_EN, "<!-- lang: off -->", LANG400_EN, LANG400_EN,
+                     LANG400_EN, "<!-- lang: on -->", LANG400_ZH]) + "\n"
+    mixed = "\n".join(([LANG400_ZH, "This line is English and it is about as long as the Chinese line before it."]
+                       * 4) + [LANG400_ZH]) + "\n"  # ratio about one half all the way, ending in Chinese
+    return {"zh": "\n".join([LANG400_ZH] * 3) + "\n", "drift": drift, "code": code, "off": off, "mixed": mixed,
+            "short": "好的，做完了。\n", "hans": "\n".join([LANG400_HANS] * 3) + "\n"}
+
+
+def lang400_transcript(path, reply):
+    """A Claude Code style JSON-lines transcript: a user line, then one assistant reply."""
+    rows = [{"type": "user", "message": {"role": "user", "content": "請回報進度"}},
+            {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": reply}]}}]
+    path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
+    return path
+
+
+PLAIN400_GLOSSARY = """# PO 名詞表
+
+| 名詞 | 白話 |
+|---|---|
+| gate | 交付前的一道檢查關卡 |
+| commit／提交 | 把改動存成一個版本紀錄 |
+| R-xx | 規則編號 |
+
+## 已熟
+
+| 名詞 | 白話 |
+|---|---|
+| PR | 合併請求 |
+"""
+
+PLAIN400_TEXT = """# 給 PO 的進度
+
+這週還在等 OD-12 的答覆。
+登入頁改版（WO-019）已經做完，WO-020（結帳流程）下週開始。
+檔案用 UTF-8 存，跑過 gate_check 工具。
+請看 gate 的結果。
+這次的 commit 結果出來，把改動存成一個版本紀錄的動作都做完了。
+PR 已經開好，gate 也再看了一次。
+The hook runs every time the agent stops and prints a reminder for the worker.
+這是一個非常非常長的句子它沒有任何標點符號一直講下去講到讀的人完全喘不過氣來還不停下來繼續講著同一件事情直到最後才結束而且還要再多講一些字讓它超過六十個字
+"""
+
+PLAIN400_FAKE_VALE = """import json, pathlib, sys
+here = pathlib.Path(__file__).resolve().parent
+(here / "args.json").write_text(json.dumps(sys.argv[1:]), encoding="utf-8")
+mode = (here / "mode.txt").read_text(encoding="utf-8").strip() if (here / "mode.txt").is_file() else "ok"
+if mode == "broken":
+    print("not json")
+    sys.exit(2)
+alert = lambda check, line, match, message: {"Action": {"Name": "", "Params": None}, "Span": [1, 5], "Check": check,
+    "Description": "", "Link": "", "Message": message, "Severity": "warning", "Match": match, "Line": line}
+print(json.dumps({sys.argv[-1]: [alert("DWPlain.Codes", 3, "OD-12", "code"), alert("DWPlain.Codes", 9, "XY-9", "code"),
+                                 alert("DWPlain.Codes", 4, "WO-020", "code"),
+                                 alert("DWPlain.Glossary", 6, "gate", "term"),
+                                 alert("DWPlain.Glossary", 7, "commit", "term"),
+                                 alert("DWPlain.Extra", 9, "utilize", "say use")]}))
+"""
+
+
+def test_plain_check_400(tmp):
+    """4.0.0 (P-PLAIN): lang_check.py --plain reminds, never stops. CODE / TERM / ENGLISH / LONG each found, and not
+    found when the code or term is explained (brackets after or around it, the glossary's own words); 已熟 terms,
+    standards such as UTF-8 and words inside gate_check are left alone; only the first use counts. No glossary: one
+    NOTE and TERM skipped. --keep-facts: a lost version is PLAIN_FACT_LOST, 3,400 = 3400. Exit 0 for any text, 2 for
+    bad arguments. Vale: a fake vale (DW_VALE or PATH) is run with --config / --output=JSON / --no-exit; B8e: its
+    DWPlain.Codes / DWPlain.Glossary alerts are left out (codes and terms: the built-in check decides, so explained
+    ones stay unreported and unexplained ones come out as without Vale), other rules merged as PLAIN_VALE; a broken
+    one is a NOTE; none prints the fallback line. --vale-styles writes the two rules. gate_check and the release dry
+    run check only the PO part. Mutation tested: every code and term explained, a huge long-sentence limit, the
+    glossary's words no longer counting as an explanation, Vale's code and term alerts merged again (B8e)."""
+    global total
+    t = "lang_check.py"
+    d = tmp / "plain_400"
+    repo, nogloss, fake, nopath = d / "repo", d / "nogloss", d / "fake", d / "nopath"
+    for folder in (repo / ".git", nogloss / ".git", fake, nopath):
+        folder.mkdir(parents=True)  # .git marks where the glossary search stops
+    glossary = repo / "PO_GLOSSARY.md"
+    glossary.write_text(PLAIN400_GLOSSARY, encoding="utf-8")
+    main = repo / "po.md"
+    main.write_text(PLAIN400_TEXT, encoding="utf-8")
+    (nogloss / "po.md").write_text(PLAIN400_TEXT, encoding="utf-8")
+
+    def plain_run(*args, env=None):
+        full = dict(os.environ)
+        full.pop("DW_VALE", None)
+        full.update(env if env is not None else {"DW_VALE": "off"})
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / t), *map(str, args)],
+                              capture_output=True, env=full, cwd=str(d))
+        return done.returncode, done.stdout.decode("utf-8", errors="replace")
+
+    def plain_case(name, args, says=(), lacks=(), code=0, env=None):
+        global total
+        total += 1
+        got, out = plain_run(*args, env=env)
+        says, lacks = [says] if isinstance(says, str) else says, [lacks] if isinstance(lacks, str) else lacks
+        if got != code or any(s not in out for s in says) or any(s in out for s in lacks):
+            failures.append(f"plain 4.0.0: {name}: expected exit {code} with {list(says)!r} and without "
+                            f"{list(lacks)!r}, got {got}: {out.strip()[-400:]}")
+        return out
+
+    out = plain_case("each kind found, with its line", ["--plain", main],
+                     says=["~ WARN PLAIN_CODE line 3: OD-12", "~ WARN PLAIN_TERM line 6: gate",
+                           "~ WARN PLAIN_ENGLISH line 9:", "~ WARN PLAIN_LONG line 10:", "PLAIN_CHECK: WARN warns=4",
+                           "~ NOTE 未偵測到 Vale，改用內建檢查"],
+                     lacks=["WO-019", "WO-020", "UTF-8", "commit", "PR ", "line 8", "NOTE PLAIN_TERM skipped"])
+    check("plain 4.0.0: gate is reported once (first use only)", out.count("PLAIN_TERM line") == 1, out[-300:])
+    plain_case("an English target has no ENGLISH / LONG", ["--plain", main, "--lang", "en"],
+               says=["PLAIN_CODE line 3", "PLAIN_TERM line 6", "PLAIN_CHECK: WARN warns=2"],
+               lacks=["PLAIN_ENGLISH", "PLAIN_LONG"])
+    explained = repo / "explained.md"
+    explained.write_text("gate（交付前的檢查）今天通過了。\nOD-12 就是登入頁的待決事項。\n", encoding="utf-8")
+    plain_case("an explained code and term are not reported", ["--plain", explained],
+               says="PLAIN_CHECK: OK warns=0", lacks="WARN")
+    bare = repo / "bare.md"
+    bare.write_text("gate 今天通過了。\nOD-12 還在等。\n", encoding="utf-8")
+    plain_case("the same text with the explanations taken out is reported", ["--plain", bare],
+               says=["PLAIN_TERM line 1: gate", "PLAIN_CODE line 2: OD-12"])
+    plain_case("no glossary: one NOTE, TERM skipped, the rest still checked", ["--plain", nogloss / "po.md"],
+               says=["~ NOTE PLAIN_TERM skipped", "PLAIN_CODE line 3", "PLAIN_LONG line 10"], lacks="PLAIN_TERM line")
+    plain_case("--glossary names the glossary", ["--plain", nogloss / "po.md", "--glossary", glossary],
+               says="PLAIN_TERM line 6: gate", lacks="skipped")
+    before, after = d / "before.md", d / "after.md"
+    before.write_text("版本 v4.0.0 在 2026-12-04 交付，改了 3,400 行，見 REPORT_B3.md 和 OD-12。\n", encoding="utf-8")
+    after.write_text("這版在 2026-12-04 交付，改了 3400 行，見 REPORT_B3.md 和 OD-12（登入頁待決）。\n", encoding="utf-8")
+    plain_case("--keep-facts: a lost version is PLAIN_FACT_LOST; 3,400 = 3400", ["--plain", after, "--keep-facts",
+               before], says=["~ WARN PLAIN_FACT_LOST line 1: v4.0.0", "PLAIN_CHECK: WARN warns=1"],
+               lacks=["FACT_LOST line 1: 3400", "FACT_LOST line 1: 2026", "FACT_LOST line 1: REPORT", "FACT_LOST line 1: OD"])
+    (d / "garbage.bin").write_bytes(bytes(range(256)) * 8)
+    (d / "empty.md").write_bytes(b"")
+    plain_case("any bytes exit 0", ["--plain", d / "garbage.bin"], says="PLAIN_CHECK:")
+    plain_case("an empty file is SKIP, exit 0", ["--plain", d / "empty.md"], says="PLAIN_CHECK: SKIP warns=0")
+    plain_case("--plain with --po is exit 2", ["--plain", "--po", main], code=2)
+    plain_case("--glossary without --plain is exit 2", [main, "--glossary", glossary], code=2)
+    plain_case("a --glossary that is not there is exit 2", ["--plain", main, "--glossary", d / "none.md"], code=2,
+               says="PLAIN_CHECK: INVALID glossary")
+    plain_case("a --keep-facts file that is not there is exit 2", ["--plain", main, "--keep-facts", d / "none.md"],
+               code=2, says="PLAIN_CHECK: INVALID input")
+    plain_case("a missing file is exit 2", ["--plain", d / "none.md"], code=2, says="PLAIN_CHECK: INVALID input")
+    config = repo / "director_work.json"
+    config.write_text(json.dumps({"language": {"user": "zh-Hant-TW", "plain": {"long_sentence": 200}}}),
+                      encoding="utf-8")
+    plain_case("language.plain.long_sentence is read", ["--plain", main, "--config", config],
+               says="PLAIN_CODE line 3", lacks="PLAIN_LONG")
+    bad = d / "bad.json"
+    bad.write_text(json.dumps({"language": {"user": "zh-Hant-TW", "plain": {"long_sentence": 0, "short": 3}}}),
+                   encoding="utf-8")
+    plain_case("a bad language.plain is exit 2", ["--plain", main, "--config", bad], code=2,
+               says=["language.plain.long_sentence", "language.plain.short"])
+
+    # Vale: a fake one that prints fixed JSON (no real Vale is downloaded or run)
+    (fake / "fake_vale.py").write_text(PLAIN400_FAKE_VALE, encoding="utf-8")
+    if os.name == "nt":
+        program = fake / "vale.bat"
+        program.write_text(f'@"{sys.executable}" -I "%~dp0fake_vale.py" %*\r\n', encoding="utf-8")
+    else:
+        program = fake / "vale"
+        program.write_text(f'#!/bin/sh\nexec "{sys.executable}" -I "$(dirname "$0")/fake_vale.py" "$@"\n',
+                           encoding="utf-8")
+        program.chmod(0o755)
+    out = plain_case("a fake Vale (DW_VALE): codes and terms by the built-in check, other rules merged",
+                     ["--plain", main], env={"DW_VALE": str(program)},
+                     says=["~ NOTE 偵測到 Vale：代號和名詞以內建檢查為準，其他 Vale 提醒併在下面",
+                           "~ WARN PLAIN_VALE line 9: utilize: say use (Vale DWPlain.Extra)",
+                           "PLAIN_CHECK: WARN warns=5"],
+                     lacks=["未偵測到 Vale", "(Vale DWPlain.Codes)", "(Vale DWPlain.Glossary)", "WO-020", "commit",
+                            "XY-9"])
+    check("plain 4.0.0: a code both find is reported once", out.count("OD-12") == 1, out[-400:])
+    _, off = plain_run("--plain", main)
+    pick = lambda text: [x for x in text.splitlines() if x.startswith(("~ WARN PLAIN_CODE", "~ WARN PLAIN_TERM"))]
+    check("plain 4.0.0 B8e: with Vale, the unexplained codes and terms are the same as without it",
+          pick(out) == pick(off) and len(pick(off)) == 2, f"{pick(out)} / {pick(off)}")
+
+    def vale_wrong(module):  # in process, for the B8e mutation: the fake Vale's code and term alerts must stay out
+        try:
+            got = module.plain_analyze(PLAIN400_TEXT, module.default_settings(None), module.read_glossary(glossary),
+                                       vale=str(program))["lines"]
+        except Exception as error:  # a mutant that crashes is a wrong answer
+            return [f"crashed {type(error).__name__}"]
+        wrong = [line for line in got if "DWPlain.Codes" in line or "DWPlain.Glossary" in line]
+        if not any(line.startswith("~ WARN PLAIN_VALE line 9: utilize") for line in got):
+            wrong.append("no PLAIN_VALE line for DWPlain.Extra")
+        return wrong + ([] if got[-1:] == ["PLAIN_CHECK: WARN warns=5"] else [f"last line {got[-1:]}"])
+
+    real_vale = mutant(TOOLS / t, [], "lang_check_plain_400_vale_real")
+    total += 1
+    if real_vale is None or vale_wrong(real_vale):
+        failures.append(f"plain 4.0.0 B8e: in process with a fake Vale: {real_vale and vale_wrong(real_vale)}")
+    module = mutant(TOOLS / t, [('if not isinstance(alert, dict) or str(alert.get("Check")) in VALE_BUILT_IN:',
+                                 "if not isinstance(alert, dict):")], "lang_check_plain_400_vale_mutant")
+    killed("plain 4.0.0 B8e: Vale's code and term alerts merged again", module is None or vale_wrong(module))
+    try:
+        args = json.loads((fake / "args.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        args = []
+    check("plain 4.0.0: Vale runs with --config, --output=JSON and --no-exit", "--config" in args
+          and "--output=JSON" in args and "--no-exit" in args and str(args[-1]).endswith("text.md"), str(args))
+    plain_case("a vale on PATH is found", ["--plain", main], env={"PATH": str(fake)}, says="~ NOTE 偵測到 Vale")
+    plain_case("no vale anywhere prints the fallback line", ["--plain", main], env={"PATH": str(nopath)},
+               says=["~ NOTE 未偵測到 Vale，改用內建檢查", "PLAIN_CHECK: WARN warns=4"])
+    (fake / "mode.txt").write_text("broken", encoding="utf-8")
+    plain_case("a Vale that does not run is a NOTE, exit 0", ["--plain", main], env={"DW_VALE": str(program)},
+               says=["~ NOTE Vale 沒跑成", "PLAIN_CHECK: WARN warns=4"])
+    styles = d / "styles"
+    plain_case("--vale-styles writes the two rules", ["--vale-styles", styles, "--glossary", glossary],
+               says=["Codes.yml", "Glossary.yml"])
+    made = (styles / "DWPlain" / "Glossary.yml").read_text(encoding="utf-8") if (
+        styles / "DWPlain" / "Glossary.yml").is_file() else ""
+    check("plain 4.0.0: Glossary.yml swaps the ASCII terms only (not 提交, not 已熟 PR)", "extends: substitution" in made
+          and '"gate": "交付前的一道檢查關卡"' in made and '"commit"' in made and "提交" not in made
+          and '"PR"' not in made, made[:300])
+    check("plain 4.0.0: Codes.yml is the conditional rule from tools/styles",
+          (styles / "DWPlain" / "Codes.yml").is_file() and (styles / "DWPlain" / "Codes.yml").read_bytes()
+          == (TOOLS / "styles" / "DWPlain" / "Codes.yml").read_bytes()
+          and "extends: conditional" in (TOOLS / "styles" / "DWPlain" / "Codes.yml").read_text(encoding="utf-8"))
+
+    # gate_check and release: the PO part only, WARN only
+    import contextlib
+    import io
+    report = repo / "REPORT.md"
+    report.write_text("# 回報\n\n內部細節：OD-13 還沒排。\n\n## 給 PO 的摘要\n\n這週還在等 OD-12 的答覆。\n\n"
+                      "## 技術細節\n\nOD-14 改了。\n", encoding="utf-8")
+    gate = mutant(TOOLS / "gate_check.py", [], "gate_check_plain_400")
+    notes, notes_none = [], []
+    if gate is not None:
+        gate.lang_notes(report.read_text(encoding="utf-8"), report, str(config), notes)
+        lone = nogloss / "REPORT.md"
+        lone.write_text(report.read_text(encoding="utf-8"), encoding="utf-8")
+        gate.lang_notes(lone.read_text(encoding="utf-8"), lone, None, notes_none)
+    check("plain 4.0.0: gate_check notes the PO part only", any(n.startswith("WARN PLAIN_CODE") and "OD-12" in n
+          for n in notes) and not any("OD-13" in n or "OD-14" in n for n in notes), str(notes))
+    check("plain 4.0.0: gate_check without a language config adds no PLAIN note",
+          not any("PLAIN_" in n for n in notes_none), str(notes_none))
+    rel = mutant(TOOLS / "release.py", [], "release_plain_400")
+    said = {}
+    for name, text in (("po", "## 4.0.0\n\n### PO 版\n\n這版還在等 OD-12。\n\n### 技術\n\nOD-13\n"),
+                       ("none", "## 4.0.0\n\n- 修了 OD-13。\n")):
+        buffer = io.StringIO()
+        try:
+            job = object.__new__(rel.Release)
+            job.notes, job.repo = text, repo
+            with contextlib.redirect_stdout(buffer):
+                job.plain(None)
+        except Exception as error:  # a crash is a wrong answer
+            buffer.write(f"crashed {type(error).__name__}")
+        said[name] = buffer.getvalue()
+    check("plain 4.0.0: the release dry run warns on the PO version only", "STEP plain: WARN" in said["po"]
+          and "OD-12" in said["po"] and "OD-13" not in said["po"], said["po"][-300:])
+    check("plain 4.0.0: no PO version is STEP plain: SKIP", "STEP plain: SKIP" in said["none"], said["none"][-300:])
+
+    # in process, for the mutations
+    cases = [(PLAIN400_TEXT, None, {("CODE", 3), ("TERM", 6), ("ENGLISH", 9), ("LONG", 10)}),
+             (PLAIN400_TEXT, "en", {("CODE", 3), ("TERM", 6)}),
+             ("gate（交付前的檢查）今天通過了。\n", None, set()), ("gate 今天通過了。\n", None, {("TERM", 1)})]
+
+    def wrong_with(module):
+        wrong = []
+        for text, tag, want in cases:
+            try:
+                terms = module.read_glossary(glossary)
+                got = {(k, n) for k, n, _ in module.plain_findings(text, module.default_settings(tag), terms)}
+            except Exception as error:  # a mutant that crashes is a wrong answer
+                got = f"crashed {type(error).__name__}"
+            if got != want:
+                wrong.append(f"{text[:12]!r} {tag}: {got}, want {want}")
+        return wrong
+
+    real = mutant(TOOLS / t, [], "lang_check_plain_400_real")
+    total += 1
+    if real is None or wrong_with(real):
+        failures.append(f"plain 4.0.0: in process: {real and wrong_with(real)}")
+    for name, swaps in (
+            ("every code and term counts as explained",
+             [("    if AFTER_OPEN.match(after) or AFTER_COLON.match(after) or SAYS_WHAT.search(sentence):",
+               "    if True:")]),
+            ("a huge long-sentence limit", [('if length > limits["long_sentence"]:',
+                                             'if length > limits["long_sentence"] * 1000:')]),
+            ("the glossary's words no longer explain a term", [("        if chunk in sentence:", "        if False:")])):
+        module = mutant(TOOLS / t, swaps, "lang_check_plain_400_mutant")
+        killed(f"plain 4.0.0: {name}", module is None or wrong_with(module))
+
+
+PLAIN_COMPOUND_GLOSSARY = "| 名詞 | 白話 |\n|---|---|\n| 凍結 | 設定好、不准再改 |\n| gate | 交付前的一道檢查關卡 |\n"
+PLAIN_COMPOUND_CASES = (  # (text, findings wanted) - 4.0.0 B8b
+    ("凍結項目（設定好、不准再改的部分）今天又多了兩項。\n", set()),  # the work order's own example
+    ("凍結清單：設定好、不准再改的那幾項。\n", set()),  # a compound before 「：」
+    ("gate 關卡（交付前看一次的檢查）都通過了。\n", set()),  # an ASCII term, a space, then the compound
+    ("OD-12號題（登入頁還沒定的事）還在等。\n", set()),  # a code is the head of a compound too
+    ("凍結項目今天又多了兩項。\n", {("TERM", 1)}),  # no explanation at all
+    ("凍結的項目（只剩兩項）都列好了。\n", {("TERM", 1)}),  # 的 starts a new phrase: the bracket is about 項目
+    ("凍結狀態調整清單（只剩兩項）都列好了。\n", {("TERM", 1)}),  # more than 4 characters: no longer one word
+    ("OD-12 號題還在等。\n", {("CODE", 1)}))
+
+
+def test_plain_compound_400(tmp):
+    """4.0.0 B8b (docs/14 known limit): lang_check.py --plain takes plain words that follow a compound word made with
+    the term or code (「凍結項目（設定好、不准再改的部分）」, 「gate 關卡：…」, 「OD-12號題（…）」) as an explanation,
+    and still reports the term when a particle such as 的 starts a new phrase, the "word" is longer than 4 characters,
+    or nothing explains it. The command line gives the same answer. Mutation tested: no compound step, particles no
+    longer stopping it, no length limit."""
+    global total
+    t = "lang_check.py"
+    d = tmp / "plain_compound_400"
+    d.mkdir(parents=True)
+    glossary = d / "PO_GLOSSARY.md"
+    glossary.write_text(PLAIN_COMPOUND_GLOSSARY, encoding="utf-8")
+
+    def wrong_with(module):
+        wrong = []
+        for text, want in PLAIN_COMPOUND_CASES:
+            try:
+                terms = module.read_glossary(glossary)
+                got = {(k, n) for k, n, _ in module.plain_findings(text, module.default_settings(None), terms)}
+            except Exception as error:  # a mutant that crashes is a wrong answer
+                got = f"crashed {type(error).__name__}"
+            if got != want:
+                wrong.append(f"{text.strip()!r}: {got}, want {want}")
+        return wrong
+
+    real = mutant(TOOLS / t, [], "lang_check_compound_400_real")
+    total += 1
+    if real is None or wrong_with(real):
+        failures.append(f"plain compound 4.0.0: in process: {real and wrong_with(real)}")
+    good, bad = d / "good.md", d / "bad.md"
+    good.write_text("".join(text for text, want in PLAIN_COMPOUND_CASES if not want), encoding="utf-8")
+    bad.write_text("".join(text for text, want in PLAIN_COMPOUND_CASES if want), encoding="utf-8")
+    old = os.environ.get("DW_VALE")
+    os.environ["DW_VALE"] = "off"
+    try:
+        expect("plain compound 4.0.0: explained compounds are not reported", t, 0, "--plain", good, "--glossary",
+               glossary, says="PLAIN_CHECK: OK warns=0", lacks="WARN PLAIN")
+        expect("plain compound 4.0.0: the unexplained ones still are", t, 0, "--plain", bad, "--glossary", glossary,
+               says=["PLAIN_TERM line 1: 凍結", "PLAIN_CODE line 4: OD-12", "PLAIN_CHECK: WARN warns=2"])
+    finally:
+        if old is None:
+            os.environ.pop("DW_VALE", None)
+        else:
+            os.environ["DW_VALE"] = old
+    for name, swaps in (
+            ("no compound step", [("    if tail:\n        after = after[tail.end():]", "    if False:\n        pass")]),
+            ("particles no longer stop a compound",
+             [('PARTICLES = "的是了在和與及或把被就也都要會但而並且"', 'PARTICLES = "~"')]),
+            ("no length limit on the compound", [("[{CJK}]){{1,4}}(?=", "[{CJK}]){{1,40}}(?=")])):
+        module = mutant(TOOLS / t, swaps, "lang_check_compound_400_mutant")
+        killed(f"plain compound 4.0.0: {name}", module is None or wrong_with(module))
+
+
+BR15_ORDER = ("# WO-900 coordinator's own work\nDW_RULES = 4.0.0\nISSUED_BY      = {issuer}  2026-12-05 10:00\n"
+              "PRIMARY_WORKER = session「{worker}」\nGOVERNANCE     = {gov}\n"
+              "| ID | 類型 | 要求 |\n|---|---|---|\n| AC-1 | AUTO | 跑得起來 |\n")
+
+
+def br15_verdict(head, signer="總監", **lines):
+    """A gate verdict of WO-900: signed second line (signer None: no line), CANDIDATE_HEAD, then KEY: value lines."""
+    text = "# GATE VERDICT — WO-900 final\n" + (f"2026-12-05 11:00 {signer}\n" if signer else "")
+    return text + f"CANDIDATE_HEAD: {head}\n" + "".join(f"{k}: {v}\n" for k, v in lines.items())
+
+
+def test_coordinator_review_400(tmp):
+    """4.0.0 B8b (L-400-04): gate_check --final fails when the coordinator's own work (the delivered order's
+    PRIMARY_WORKER, or the verdict's AUTHOR:) is reviewed by the coordinator (signed line or REVIEWER:), by a reviewer
+    with no MANAGED_BY, or by one who answers to the coordinator; also when it has no verdict at all, and when a
+    DOMAIN_REVIEW of it has the coordinator as REVIEWER or MANAGED_BY. The PO reviewing is independent. The
+    coordinator's names: built-in, ISSUED_BY, runtime.roles.director_names (--config or director_work.json above);
+    ASCII names match whole words only. Each failure prints a next step. An older project (no DW_RULES = 4.0.0
+    order) gets WARN only; another worker's work is not touched. Mutation tested."""
+    global total
+    base = tmp / "br15_400"
+    director = base / "DIRECTOR"
+    (director / "evidence" / "E2E").mkdir(parents=True)
+    _write_text(director / "evidence" / "E2E" / "run.txt", "ENTRY_POINT: python -m tool run\nEXIT_CODE: 0\n")
+    register = "| ID | 決定 | 驗收案例 |\n|---|---|---|\n| DD-02 | DOMAIN_REVIEW 不適用：只整理文字 | — |\n"
+    _write_text(director / "DECISION_REGISTER.md", register)
+    head = delivery_ok_300(base, director)
+    order, verdict = director / "orders" / "WO-900-final.md", director / "GATE_VERDICT_WO-900.md"
+    g = "gate_check.py"
+
+    def setup(worker="總監", issuer="總監", gov="Standard", rules=True, sign="總監", **lines):
+        text = BR15_ORDER.format(worker=worker, issuer=issuer, gov=gov)
+        _write_text(order, text if rules else text.replace("DW_RULES = 4.0.0\n", ""))
+        if sign is False:
+            verdict.unlink() if verdict.exists() else None
+        else:
+            _write_text(verdict, br15_verdict(head, sign, **lines))
+
+    cases = (  # (name, setup, exit, says, lacks)
+        ("the coordinator signs the verdict of its own work", {}, 1,
+         ["FAIL final", "✗ COORDINATOR_SELF_REVIEW GATE_VERDICT_WO-900.md", "next step:", "MANAGED_BY"], []),
+        ("REVIEWER: names the coordinator", {"sign": None, "REVIEWER": "總監 B"}, 1, ["COORDINATOR_SELF_REVIEW"], []),
+        ("no reviewer named", {"sign": None}, 1, ["✗ COORDINATOR_REVIEWER_UNKNOWN"], []),
+        ("the PO reviews: independent", {"sign": "PO"}, 0, ["OK   final"], ["COORDINATOR_"]),
+        ("a reviewer without MANAGED_BY", {"sign": "審查線"}, 1, ["✗ COORDINATOR_REVIEW_NO_MANAGER"], []),
+        ("a reviewer who answers to the coordinator", {"sign": "審查線", "MANAGED_BY": "總監"}, 1,
+         ["✗ COORDINATOR_REVIEW_NOT_INDEPENDENT", "審查線 answers to 總監"], []),
+        ("a reviewer who answers to the PO", {"sign": "審查線", "MANAGED_BY": "PO"}, 0, ["OK   final"], ["✗"]),
+        ("another worker's work, signed by the coordinator", {"worker": "實作線"}, 0, ["OK   final"], ["COORDINATOR_"]),
+        ("the verdict's AUTHOR: is the coordinator", {"worker": "實作線", "AUTHOR": "總監"}, 1,
+         ["COORDINATOR_SELF_REVIEW"], []),
+        ("ISSUED_BY names the coordinator", {"worker": "阿明", "issuer": "阿明", "sign": "阿明"}, 1,
+         ["COORDINATOR_SELF_REVIEW", "(阿明)"], []),
+        ("an ASCII name matches whole words only", {"worker": "directory-bot", "issuer": "PO", "sign": "director"}, 0,
+         ["OK   final"], ["COORDINATOR_"]),
+        ("own Direct work without a verdict", {"gov": "Direct", "sign": False}, 1, ["✗ COORDINATOR_NOT_REVIEWED WO-900"],
+         []),
+        ("an older project: WARN only", {"rules": False}, 0, ["OK   final", "WARN COORDINATOR_SELF_REVIEW", "a warning only"],
+         ["✗ COORDINATOR"]),
+    )
+    for name, change, code, says, lacks in cases:
+        setup(**change)
+        expect(f"br15: {name}", g, code, "--final", director, says=says, lacks=lacks)
+    # merge B8 (RULING_B8 B8b item 6): a verdict filled in from templates/GATE_VERDICT.md, REVIEWER / MANAGED_BY
+    # lines included, passes L-400-04 under --final; left as placeholders, the coordinator's signed line is the reviewer
+    template = (TEMPLATES / "GATE_VERDICT.md").read_text(encoding="utf-8")
+    check("br15: the GATE_VERDICT template has REVIEWER: and MANAGED_BY: lines",
+          re.search(r"^REVIEWER: <", template, re.M) and re.search(r"^MANAGED_BY: <", template, re.M), template[:600])
+
+    def from_template(reviewer, managed):
+        lines = template.splitlines()
+        lines[0] = "# GATE VERDICT — WO-900 final"
+        lines[1] = "2026-12-05 11:00 總監"
+        text = "\n".join(lines) + "\n"
+        text = re.sub(r"^CANDIDATE_HEAD: .*$", f"CANDIDATE_HEAD: {head}", text, flags=re.M)
+        if reviewer:
+            text = re.sub(r"^REVIEWER: .*$", f"REVIEWER: {reviewer}", text, flags=re.M)
+        if managed:
+            text = re.sub(r"^MANAGED_BY: .*$", f"MANAGED_BY: {managed}", text, flags=re.M)
+        return text
+
+    setup()
+    _write_text(verdict, from_template("審查線", "PO"))
+    expect("br15: a verdict filled in from the template (REVIEWER 審查線, MANAGED_BY PO) passes --final", g, 0,
+           "--final", director, says="OK   final", lacks="COORDINATOR_")
+    _write_text(verdict, from_template("審查線", "總監"))
+    expect("br15: the template verdict with MANAGED_BY 總監 fails", g, 1, "--final", director,
+           says="✗ COORDINATOR_REVIEW_NOT_INDEPENDENT")
+    _write_text(verdict, from_template(None, None))
+    expect("br15: the template's placeholders are not a reviewer: the signed 總監 line is", g, 1, "--final", director,
+           says="✗ COORDINATOR_SELF_REVIEW")
+    # names from director_work.json: --config, or the file in the folder above DIRECTOR
+    setup(worker="主控 B", issuer="PO", sign="主控 B")
+    expect("br15: a name the config does not list is not the coordinator", g, 0, "--final", director, says="OK   final")
+    config = _write_text(base / "cfg.json", json.dumps({"runtime": {"roles": {"director_names": ["主控 B"]}}}))
+    expect("br15: runtime.roles.director_names via --config", g, 1, "--final", director, "--config", config,
+           says="COORDINATOR_SELF_REVIEW")
+    _write_text(base / "director_work.json", config.read_text(encoding="utf-8"))
+    expect("br15: director_work.json above DIRECTOR is read", g, 1, "--final", director, says="COORDINATOR_SELF_REVIEW")
+    (base / "director_work.json").unlink()
+    # a DOMAIN_REVIEW of the coordinator's work
+    reviews = director / "reviews"
+    reviews.mkdir(parents=True, exist_ok=True)
+    snap = _write_text(reviews / "snap.txt", "規則第 5 條：三好球出局\n")
+    sha = hashlib.sha256(snap.read_bytes()).hexdigest()
+    review = reviews / "DOMAIN_REVIEW_v1.md"
+    setup(sign="PO")
+    for name, change, code, says in (
+            ("a DOMAIN_REVIEW managed by the coordinator", {"AUTHOR": "總監 B", "MANAGED_BY": "總監"}, 1,
+             "✗ COORDINATOR_REVIEW_NOT_INDEPENDENT DOMAIN_REVIEW_v1.md"),
+            ("a DOMAIN_REVIEW by the coordinator", {"AUTHOR": "總監", "REVIEWER": "協調者", "MANAGED_BY": "PO"}, 1,
+             "✗ COORDINATOR_SELF_REVIEW DOMAIN_REVIEW_v1.md"),
+            ("a DOMAIN_REVIEW of the coordinator's work managed by the PO", {"AUTHOR": "總監 B", "MANAGED_BY": "PO"}, 0,
+             "OK   final")):
+        _write_text(review, dr400_review(head, sha, **change))
+        expect(f"br15: {name}", g, code, "--final", director, says=says)
+    review.unlink()
+
+    # mutation tests, in process on the same folder states
+    states = [(c[1], c[2]) for c in cases]
+
+    def codes_of(module, change):
+        setup(**change)
+        notes = []
+        try:
+            problems = module.coordinator_review_problems(director, notes)
+        except Exception as error:  # a mutant that crashes is a wrong answer
+            return f"crashed {type(error).__name__}"
+        return (sorted(set(re.findall(r"COORDINATOR_[A-Z_]+", " ".join(problems)))),
+                sorted(set(re.findall(r"WARN (COORDINATOR_[A-Z_]+)", " ".join(notes)))))
+
+    def wrong_with(module):
+        wrong = []
+        for change, code in states:
+            got = codes_of(module, change)
+            if isinstance(got, str):
+                wrong.append(f"{change}: {got}")
+            elif bool(got[0]) != bool(code):
+                wrong.append(f"{change}: {got}")
+            elif want_codes.get(repr(change)) not in (None, got):
+                wrong.append(f"{change}: {got}, want {want_codes[repr(change)]}")
+        return wrong
+
+    real = mutant(TOOLS / "gate_check.py", [], "gate_check_br15_real")
+    want_codes = {}
+    if real is not None:
+        want_codes = {repr(change): codes_of(real, change) for change, _ in states}
+    total += 1
+    if real is None or wrong_with(real):
+        failures.append(f"br15: in process: {real and wrong_with(real)}")
+    for name, swaps in (
+            ("a self-signed verdict allowed", [("            elif is_coordinator(reviewer) or named_as(reviewer, mine):",
+                                                "            elif False:")]),
+            ("no PO exemption", [("            elif named_as(reviewer, owners):", "            elif False:")]),
+            ("a missing MANAGED_BY allowed", [("            elif managed is None:", "            elif False:")]),
+            ("a reviewer managed by the coordinator allowed",
+             [("            elif is_coordinator(managed) or named_as(managed, mine):", "            elif False:")]),
+            ("an unnamed reviewer allowed", [("            if reviewer is None:", "            if False:")]),
+            ("the signed line not read", [("        reviewer = person(signed.group(1)) if signed else None",
+                                           "        reviewer = None")]),
+            ("ISSUED_BY not read", [("            names.append(issued)", "            pass")]),
+            ("AUTHOR: of the verdict not read", [("        mine = [a for a in (author, said_author) if a and is_coordinator(a)]",
+                                                  "        mine = [a for a in (author,) if a and is_coordinator(a)]")]),
+            ("no verdict allowed", [("        if mine and verdict is None:", "        if False:")]),
+            ("ASCII names match anywhere", [('            if re.search(rf"(?<![a-z0-9_]){re.escape(alias)}(?![a-z0-9_])", name):',
+                                             "            if alias in name:")]),
+            ("a 4.0.0 project only warned", [('            problems.append(f"✗ {message}; {COORDINATOR_NEXT}")',
+                                              "            notes.append(f\"WARN {message}\")")])):
+        module = mutant(TOOLS / "gate_check.py", swaps, "gate_check_br15_mutant")
+        killed(f"br15: {name}", module is None or wrong_with(module))
+    # the config and DOMAIN_REVIEW branches, in process
+    _write_text(base / "director_work.json", json.dumps({"runtime": {"roles": {"director_names": ["主控 B"]}}}))
+
+    def config_wrong(module):
+        setup(worker="主控 B", issuer="PO", sign="主控 B")
+        try:
+            return not module.coordinator_review_problems(director, [])
+        except Exception:
+            return True
+    check("br15: in process, a config name is the coordinator", bool(real) and not config_wrong(real))
+    module = mutant(TOOLS / "gate_check.py", [("                names += [str(n) for n in roles.get(key) or [] if str(n).strip()]",
+                                               "                pass")], "gate_check_br15_cfg")
+    killed("br15: config names not read", module is None or config_wrong(module))
+    (base / "director_work.json").unlink()
+
+    def review_wrong(module):
+        setup(sign="PO")
+        wrong = []
+        for change in ({"AUTHOR": "總監 B", "MANAGED_BY": "總監"}, {"AUTHOR": "總監", "REVIEWER": "協調者", "MANAGED_BY": "PO"}):
+            _write_text(review, dr400_review(head, sha, **change))
+            try:
+                if not module.coordinator_review_problems(director, []):
+                    wrong.append(change)
+            except Exception as error:
+                wrong.append(f"crashed {type(error).__name__}")
+        # a review of another candidate is not about this delivery (domain_review_problems reports it as stale)
+        _write_text(review, dr400_review("0" * 40, sha, AUTHOR="總監", REVIEWER="總監"))
+        try:
+            if module.coordinator_review_problems(director, []):
+                wrong.append("another candidate's review counted")
+        except Exception as error:
+            wrong.append(f"crashed {type(error).__name__}")
+        review.unlink()
+        return wrong
+    check("br15: in process, coordinator DOMAIN_REVIEWs fail", bool(real) and not review_wrong(real))
+    for name, swaps in (
+            ("a DOMAIN_REVIEW by the coordinator allowed",
+             [("        if reviewer and (is_coordinator(reviewer) or named_as(reviewer, [author])):", "        if False:")]),
+            ("a DOMAIN_REVIEW managed by the coordinator allowed",
+             [("        elif reviewer and not named_as(reviewer, owners) and managed and is_coordinator(managed):",
+               "        elif False:")]),
+            ("another candidate's DOMAIN_REVIEW counted",
+             [("        if named and delivered and not same:", "        if False:")])):
+        module = mutant(TOOLS / "gate_check.py", swaps, "gate_check_br15_dr")
+        killed(f"br15: {name}", module is None or review_wrong(module))
+    setup(sign="PO")
+
+
+CI400_WORKFLOW = "name: CI\non: [push]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n"
+CI400_FAKE_GH = '''import json, os, sys
+mode = os.environ.get("CI400_MODE", "ok")
+if mode == "fail":
+    print("[]")
+    sys.stderr.write("gh: not logged in\\n")
+    sys.exit(4)
+if mode == "junk":
+    print("not json")
+    sys.exit(0)
+folder = os.environ["CI400_DIR"]
+name = "workflows.json" if sys.argv[1] == "workflow" else "runs.json"
+if sys.argv[1] == "run" and ("--commit" not in sys.argv or "--json" not in sys.argv):
+    sys.exit(9)
+sys.stdout.write(open(os.path.join(folder, name), encoding="utf-8").read())
+'''
+
+
+def test_ci_receipt_400(tmp):
+    """4.0.0 B8b (C5): delivery.py ci writes the CI receipt of the delivered commit (newest attempt per workflow,
+    run id, attempt, conclusion, the workflow file's sha256 in that commit) from gh JSON - saved files or a fake gh
+    (DW_GH), never the network. PASS / FAIL / PENDING / NO_RUN / NOT_AVAILABLE (no workflow, exit 0); gh off, failing
+    or printing junk, or only one saved file: INVALID, nothing written. record keeps the receipt for the same
+    candidate. delivery.py check and gate_check --final check a receipt that exists, and demand one only when
+    director_work.json says delivery.ci_receipt = true: CI_RECEIPT_MISSING, CI_OTHER_COMMIT, CI_NOT_PASSED,
+    CI_RECEIPT_INVALID, CI_WORKFLOW_CHANGED. Mutation tested."""
+    global total
+    base = tmp / "ci400"
+    director = base / "DIRECTOR"
+    (director / "evidence" / "E2E").mkdir(parents=True)
+    _write_text(director / "evidence" / "E2E" / "run.txt", "ENTRY_POINT: python -m tool run\nEXIT_CODE: 0\n")
+    gitc = lambda *a: subprocess.run(["git", *a], cwd=base, capture_output=True, encoding="utf-8")  # noqa: E731
+    gitc("init", "-q", "-b", "main")
+    _write_text(base / "app.txt", "v1\n")
+    (base / ".github" / "workflows").mkdir(parents=True)
+    _write_text(base / ".github" / "workflows" / "ci.yml", CI400_WORKFLOW)
+    _write_text(base / ".gitignore", "DIRECTOR/\n*.json\n")
+    gitc("add", "app.txt", ".github", ".gitignore")
+    gitc("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "first")
+    head = delivery_ok_300(base, director)
+    record = director / "evidence" / "DELIVERY.json"
+    clean = record.read_text(encoding="utf-8")
+    flows = base / "gh"
+    flows.mkdir()
+    workflows, runs = flows / "workflows.json", flows / "runs.json"
+    _write_text(workflows, json.dumps([{"id": 11, "name": "CI", "path": ".github/workflows/ci.yml", "state": "active"}]))
+
+    def run_row(rid, attempt, conclusion, status="completed", sha=None):
+        return {"databaseId": rid, "attempt": attempt, "conclusion": conclusion, "status": status,
+                "workflowName": "CI", "workflowDatabaseId": 11, "headSha": sha or head, "url": f"https://x.invalid/{rid}"}
+    good_runs = [run_row(501, 1, "failure"), run_row(501, 2, "success"), run_row(400, 1, "failure", sha="0" * 40)]
+    _write_text(runs, json.dumps(good_runs))
+    d = "delivery.py"
+    saved = ["--runs-json", runs, "--workflows-json", workflows]
+    expect("ci400: a rerun that passed: PASS (newest attempt, other commits left out)", d, 0, "ci", "--director",
+           director, "--repo", base, *saved, says=["DELIVERY_CI: PASS", "run 501 attempt=2", "runs=1"],
+           lacks="run 400")
+    ci = json.loads(record.read_text(encoding="utf-8")).get("ci") or {}
+    want = hashlib.sha256(CI400_WORKFLOW.encode("utf-8")).hexdigest()
+    check("ci400: the receipt keeps id, attempt, conclusion and the workflow file's sha256",
+          ci.get("commit") == head and ci.get("status") == "PASS" and ci.get("runs", [{}])[0].get("workflow_sha256") == want
+          and ci["runs"][0].get("id") == 501 and ci["runs"][0].get("attempt") == 2, str(ci)[:300])
+    expect("ci400: check with a passing receipt", d, 0, "check", "--director", director, "--repo", base,
+           says=["DELIVERY_CHECK: PASS", "CI PASS"])
+    expect("ci400: gate_check --final with a passing receipt", "gate_check.py", 0, "--final", director, "--repo", base,
+           says=["OK   final", "CI PASS"])
+    expect("ci400: record of the same candidate keeps the receipt", d, 0, "record", "--director", director, "--repo",
+           base, "--candidate", head, "--file", "app.txt", "--order", "WO-900", says="DELIVERY_RECORD: DONE")
+    check("ci400: the receipt survived record", "ci" in json.loads(record.read_text(encoding="utf-8")))
+    for name, rows, wf, code, says in (
+            ("the newest attempt failed: FAIL", [run_row(501, 1, "success"), run_row(501, 2, "failure")], None, 1,
+             "DELIVERY_CI: FAIL"),
+            ("cancelled is a failure", [run_row(502, 1, "cancelled")], None, 1, "DELIVERY_CI: FAIL"),
+            ("still running: PENDING", [run_row(503, 1, "", status="in_progress")], None, 1, "DELIVERY_CI: PENDING"),
+            ("workflows but no run of this commit: NO_RUN", [run_row(504, 1, "success", sha="1" * 40)], None, 1,
+             "DELIVERY_CI: NO_RUN"),
+            ("no workflow at all: NOT_AVAILABLE, not a failure", [], [], 0, "DELIVERY_CI: NOT_AVAILABLE")):
+        _write_text(runs, json.dumps(rows))
+        _write_text(workflows, json.dumps(wf if wf is not None else [{"id": 11, "path": ".github/workflows/ci.yml"}]))
+        expect(f"ci400: {name}", d, code, "ci", "--director", director, "--repo", base, *saved, says=says)
+    expect("ci400: check with a NOT_AVAILABLE receipt passes", d, 0, "check", "--director", director, "--repo", base,
+           says=["DELIVERY_CHECK: PASS", "CI NOT_AVAILABLE"])
+    _write_text(runs, json.dumps([run_row(501, 1, "failure")]))
+    _write_text(workflows, json.dumps([{"id": 11, "path": ".github/workflows/ci.yml"}]))
+    expect("ci400: a failing receipt is written", d, 1, "ci", "--director", director, "--repo", base, *saved,
+           says="DELIVERY_CI: FAIL")
+    expect("ci400: check fails on it", d, 1, "check", "--director", director, "--repo", base, says="CI_NOT_PASSED")
+    expect("ci400: so does gate_check --final", "gate_check.py", 1, "--final", director, "--repo", base,
+           says=["FAIL final", "CI_NOT_PASSED"])
+    # INVALID: nothing written
+    _write_text(record, clean)
+    _write_text(runs, json.dumps(good_runs))
+    _write_text(workflows, json.dumps([{"id": 11, "path": ".github/workflows/ci.yml"}]))
+    old = {k: os.environ.get(k) for k in ("DW_GH", "CI400_MODE", "CI400_DIR")}
+    fake = _write_text(flows / "fake_gh.py", CI400_FAKE_GH)
+    try:
+        os.environ["DW_GH"] = "off"
+        expect("ci400: gh off: INVALID", d, 2, "ci", "--director", director, "--repo", base,
+               says=["DELIVERY_CI: INVALID", "gh 不能用"])
+        expect("ci400: only one saved file: INVALID", d, 2, "ci", "--director", director, "--repo", base,
+               "--runs-json", runs, says="DELIVERY_CI: INVALID")
+        expect("ci400: a saved file that is not JSON: INVALID", d, 2, "ci", "--director", director, "--repo", base,
+               "--runs-json", base / "app.txt", "--workflows-json", workflows, says="DELIVERY_CI: INVALID")
+        os.environ.update(DW_GH=str(fake), CI400_DIR=str(flows), CI400_MODE="ok")
+        expect("ci400: a (fake) gh program", d, 0, "ci", "--director", director, "--repo", base,
+               says=["DELIVERY_CI: PASS", "run 501 attempt=2"])
+        check("ci400: the receipt says it came from gh",
+              (json.loads(record.read_text(encoding="utf-8")).get("ci") or {}).get("source") == "gh")
+        _write_text(record, clean)
+        os.environ["CI400_MODE"] = "fail"
+        expect("ci400: gh failing (not logged in): INVALID", d, 2, "ci", "--director", director, "--repo", base,
+               says=["DELIVERY_CI: INVALID", "not logged in"])
+        os.environ["CI400_MODE"] = "junk"
+        expect("ci400: gh printing junk: INVALID", d, 2, "ci", "--director", director, "--repo", base,
+               says="DELIVERY_CI: INVALID")
+        check("ci400: nothing written on INVALID", "\"ci\"" not in record.read_text(encoding="utf-8"))
+    finally:
+        for key, value in old.items():
+            os.environ.pop(key, None) if value is None else os.environ.__setitem__(key, value)
+    # off by default; on via director_work.json
+    expect("ci400: no receipt and no option: check passes", d, 0, "check", "--director", director, "--repo", base,
+           says="DELIVERY_CHECK: PASS", lacks="CI_")
+    config = _write_text(base / "director_work.json", json.dumps({"delivery": {"ci_receipt": True}}))
+    expect("ci400: delivery.ci_receipt on and no receipt", d, 1, "check", "--director", director, "--repo", base,
+           says="CI_RECEIPT_MISSING")
+    expect("ci400: gate_check --final reads the option", "gate_check.py", 1, "--final", director, "--repo", base,
+           says="CI_RECEIPT_MISSING")
+    config.unlink()
+    other = _write_text(base / "cfg.json", json.dumps({"delivery": {"ci_receipt": True}}))
+    expect("ci400: --config names the option file", d, 1, "check", "--director", director, "--repo", base,
+           "--config", other, says="CI_RECEIPT_MISSING")
+    expect("ci400: gate_check --final --config too", "gate_check.py", 1, "--final", director, "--repo", base,
+           "--config", other, says="CI_RECEIPT_MISSING")
+
+    # tampered receipts, and the mutations (in process)
+    module_path = TOOLS / "delivery.py"
+    receipt = {"commit": head, "recorded": "x", "source": "file", "status": "PASS",
+               "runs": [{"id": 501, "attempt": 2, "workflow": "CI", "workflow_id": 11, "path": ".github/workflows/ci.yml",
+                         "workflow_sha256": want, "status": "completed", "conclusion": "success", "url": "u"}]}
+
+    def with_ci(**change):
+        data = json.loads(clean)
+        ci = json.loads(json.dumps(receipt))
+        runs_change = change.pop("run", {})
+        ci.update(change)
+        ci["runs"][0].update(runs_change)
+        data["ci"] = ci
+        return data
+    tampered = (
+        ("another commit's receipt", with_ci(commit="0" * 40), "CI_OTHER_COMMIT"),
+        ("a status that does not follow from the runs", with_ci(run={"conclusion": "failure"}), "CI_RECEIPT_INVALID"),
+        ("a failed receipt", with_ci(status="FAIL", run={"conclusion": "failure"}), "CI_NOT_PASSED"),
+        ("a pending receipt", with_ci(status="PENDING", run={"status": "queued", "conclusion": ""}), "CI_NOT_PASSED"),
+        ("a workflow file that is not the delivered one", with_ci(run={"workflow_sha256": "f" * 64}),
+         "CI_WORKFLOW_CHANGED"))
+    for name, data, code in tampered:
+        _write_text(record, json.dumps(data))
+        expect(f"ci400: {name}", d, 1, "check", "--director", director, "--repo", base, says=code)
+    _write_text(record, clean)
+
+    def problems_of(module, data, required=False):
+        try:
+            return " ".join(module.ci_problems(data, base, required, []))
+        except Exception as error:  # a mutant that crashes is a wrong answer
+            return f"crashed {type(error).__name__}"
+
+    import contextlib
+    import io
+    import argparse as _argparse
+
+    def ci_written(module, rows, wf):
+        _write_text(record, clean)
+        _write_text(runs, json.dumps(rows))
+        _write_text(workflows, json.dumps(wf))
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                module.cmd_ci(_argparse.Namespace(runs_json=str(runs), workflows_json=str(workflows)), director, base)
+            return (json.loads(record.read_text(encoding="utf-8")).get("ci") or {}).get("status")
+        except Exception as error:
+            return f"crashed {type(error).__name__}"
+
+    flow = [{"id": 11, "path": ".github/workflows/ci.yml"}]
+    status_cases = ((good_runs, flow, "PASS"), ([run_row(1, 1, "failure")], flow, "FAIL"),
+                    ([run_row(2, 1, "", status="in_progress")], flow, "PENDING"), ([], flow, "NO_RUN"), ([], [], "NOT_AVAILABLE"),
+                    ([run_row(3, 2, "success"), run_row(3, 1, "failure")], flow, "PASS"),
+                    ([run_row(4, 3, "failure", sha="1" * 40)], flow, "NO_RUN"),
+                    # one workflow failed while another still runs: FAIL now, not PENDING
+                    ([run_row(5, 1, "failure"), dict(run_row(6, 1, "", status="in_progress"), workflowDatabaseId=12)],
+                     flow, "FAIL"))
+
+    def gh_wrong(module):
+        """gh off and gh failing must raise Invalid."""
+        wrong = []
+        old_gh, old_mode, old_dir = (os.environ.get(k) for k in ("DW_GH", "CI400_MODE", "CI400_DIR"))
+        try:
+            for env in ({"DW_GH": "off"}, {"DW_GH": str(fake), "CI400_MODE": "fail", "CI400_DIR": str(flows)}):
+                os.environ.update(env)
+                try:
+                    module.gh_json(["run", "list"], base, None)
+                    wrong.append(f"{env}: no error")
+                except module.Invalid:
+                    pass
+                except Exception as error:
+                    wrong.append(f"{env}: {type(error).__name__}")
+        finally:
+            for key, value in (("DW_GH", old_gh), ("CI400_MODE", old_mode), ("CI400_DIR", old_dir)):
+                os.environ.pop(key, None) if value is None else os.environ.__setitem__(key, value)
+        return wrong
+
+    def wrong_with(module):
+        wrong = [f"{name}: {problems_of(module, data)[:80]}" for name, data, code in tampered
+                 if code not in problems_of(module, data)]
+        if problems_of(module, json.loads(clean), required=False):
+            wrong.append("off by default: a problem")
+        if "CI_RECEIPT_MISSING" not in problems_of(module, json.loads(clean), required=True):
+            wrong.append("required: no CI_RECEIPT_MISSING")
+        if problems_of(module, with_ci()):
+            wrong.append(f"a good receipt: {problems_of(module, with_ci())}")
+        wrong += [f"ci {want_status}: {got}" for rows, wf, want_status in status_cases
+                  if (got := ci_written(module, rows, wf)) != want_status]
+        wrong += gh_wrong(module)
+        _write_text(record, clean)
+        return wrong
+
+    real = mutant(module_path, [], "delivery_ci400_real")
+    total += 1
+    if real is None or wrong_with(real):
+        failures.append(f"ci400: in process: {real and wrong_with(real)}")
+    for name, swaps in (
+            ("failures ignored", [("    if any(c in CI_FAILED for c in conclusions):", "    if False:")]),
+            ("running counted as done", [('    if any(str(r.get("status") or "").lower() != "completed" for r in runs):',
+                                          "    if False:")]),
+            ("the oldest attempt kept", [("            if key not in newest or rank > newest[key][0]:",
+                                          "            if key not in newest or rank < newest[key][0]:")]),
+            ("other commits' runs counted", [('            if str(row.get("headSha", "")).lower() != delivered:',
+                                              "            if False:")]),
+            ("no CI is NO_RUN", [('        receipt["status"] = "NOT_AVAILABLE"', '        receipt["status"] = "NO_RUN"')]),
+            ("another commit's receipt accepted", [('    if str(ci.get("commit", "")).lower() != delivered:', "    if False:")]),
+            ("a recorded status trusted", [("    if status != ci.get(\"status\"):", "    if False:")]),
+            ("a failed receipt accepted", [('    elif status != "PASS":', "    elif False:")]),
+            ("the workflow hash not compared", [('        if body is None or digest(body)["sha256"] != recorded:',
+                                                 "        if False:")]),
+            ("the option ignored", [('"下一步：CI 跑完後跑 delivery.py ci"] if required else []',
+                                     '"下一步：CI 跑完後跑 delivery.py ci"] if False else []')]),
+            ("always required", [('"下一步：CI 跑完後跑 delivery.py ci"] if required else []',
+                                  '"下一步：CI 跑完後跑 delivery.py ci"] if True else []')]),
+            ("gh off not refused", [('    if chosen.lower() == "off":\n        return None', '    if chosen.lower() == "off":\n        return [sys.executable, "-c", "print(\'[]\')"]')]),
+            ("a failing gh trusted", [("        if done.returncode:", "        if False:")])):
+        module = mutant(module_path, swaps, "delivery_ci400_mutant")
+        killed(f"ci400: {name}", module is None or wrong_with(module))
+    _write_text(record, clean)
+    # the option file, in process
+    cfg = _write_text(base / "director_work.json", json.dumps({"delivery": {"ci_receipt": True}}))
+    check("ci400: in process, the option is read", bool(real) and real.ci_required(director, None, []) is True)
+    module = mutant(module_path, [('        value = (data.get("delivery") or {}).get("ci_receipt", False)',
+                                   "        value = False")], "delivery_ci400_cfg")
+    killed("ci400: the option file not read", module is None or module.ci_required(director, None, []) is not True)
+    _write_text(cfg, json.dumps({"delivery": {"ci_receipt": "yes"}}))
+    notes = []
+    check("ci400: a non-boolean option is a note, not on", bool(real) and real.ci_required(director, None, notes) is False
+          and any("ci_receipt" in n for n in notes), str(notes))
+    cfg.unlink()
+
+
+def test_lang_check_400(tmp):
+    """4.0.0 (P-LANG): lang_check.py tells a text that stays in the user's language from one that drifts. A pure
+    target-language text is OK; a switch in the second half is a WARN with the line it starts on; code, paths and IDs,
+    `lang: off` blocks and quote lines are not counted; a short text is SKIP; zh-Hant with simplified characters is
+    LANG_SCRIPT. Any text exits 0, bad arguments 2; --po makes a drift an ERROR with exit 1. The hooks: prompt prints
+    one reminder line, stop blocks once (last_assistant_message first, else the transcript) and then only reminds
+    (stop_hook_active, else its own state file). dispatch_check LANG_MISSING, doctor LANG_MISMATCH, resume_inject's
+    LANG line (kept over --max-bytes), the optional lingua backend falling back, the word lists' source.
+    Mutation tested: --po without its ERROR, a lower ratio threshold, no SKIP, no second-time memory."""
+    global total
+    d = tmp / "lang_400"
+    d.mkdir()
+    texts = lang400_texts()
+    files = {}
+    for name, text in texts.items():
+        files[name] = d / f"{name}.md"
+        files[name].write_text(text, encoding="utf-8")
+    t = "lang_check.py"
+    expect("lang 4.0.0: a text in the target language is OK", t, 0, files["zh"], says="LANG_CHECK: OK",
+           lacks=["WARN", "ERROR"])
+    expect("lang 4.0.0: a switch in the second half is a WARN with its line", t, 0, files["drift"],
+           says=["~ WARN LANG_DRIFT", "from line 6", "LANG_CHECK: WARN"], lacks="ERROR")
+    expect("lang 4.0.0: code, paths, URLs and IDs are not counted", t, 0, files["code"], says="LANG_CHECK: OK",
+           lacks="LANG_DRIFT")
+    expect("lang 4.0.0: `lang: off` blocks and quote lines are not counted", t, 0, files["off"],
+           says="LANG_CHECK: OK", lacks="LANG_DRIFT")
+    expect("lang 4.0.0: a text mixed all the way (ratio about one half) is a drift", t, 0, files["mixed"],
+           says="~ WARN LANG_DRIFT")
+    expect("lang 4.0.0: a short text is SKIP", t, 0, files["short"], says="LANG_CHECK: SKIP", lacks="WARN")
+    expect("lang 4.0.0: zh-Hant with simplified characters is LANG_SCRIPT", t, 0, files["hans"],
+           says=["~ WARN LANG_SCRIPT", "simplified="], lacks="ERROR")
+    expect("lang 4.0.0: an English target reads the drift file the other way round", t, 0, files["drift"],
+           "--lang", "en", says="target=en", lacks="LANG_SCRIPT")
+    expect("lang 4.0.0: --po makes a drift an ERROR, exit 1", t, 1, files["drift"], "--po",
+           says=["✗ ERROR LANG_DRIFT", "LANG_CHECK: ERROR"])
+    expect("lang 4.0.0: --po makes simplified characters an ERROR", t, 1, files["hans"], "--po",
+           says="✗ ERROR LANG_SCRIPT")
+    expect("lang 4.0.0: --po on a clean text stays exit 0", t, 0, files["zh"], "--po", says="LANG_CHECK: OK")
+    (d / "garbage.bin").write_bytes(bytes(range(256)) * 8)
+    (d / "empty.md").write_bytes(b"")
+    expect("lang 4.0.0: any bytes exit 0", t, 0, d / "garbage.bin", says="LANG_CHECK:")
+    expect("lang 4.0.0: an empty file exits 0 (SKIP)", t, 0, d / "empty.md", says="LANG_CHECK: SKIP")
+    expect("lang 4.0.0: a missing file is exit 2", t, 2, d / "none.md", says="LANG_CHECK: INVALID")
+    expect("lang 4.0.0: a bad --min-ratio is exit 2", t, 2, files["zh"], "--min-ratio", "2")
+    expect("lang 4.0.0: an unknown option is exit 2", t, 2, files["zh"], "--no-such-option")
+    config = d / "director_work.json"
+    config.write_text(json.dumps({"language": {"user": "zh-Hant-TW", "label": "繁體中文（台灣用語）",
+                                               "check": "po_error", "min_ratio": 0.6, "min_units": 20}},
+                                 ensure_ascii=False), encoding="utf-8")
+    warn_only = d / "warn_only.json"
+    warn_only.write_text(json.dumps({"language": {"user": "zh-Hant-TW", "check": "warn"}}), encoding="utf-8")
+    bad = d / "bad.json"
+    bad.write_text(json.dumps({"language": {"user": "", "check": "loud", "min_ratio": 3}}), encoding="utf-8")
+    expect("lang 4.0.0: check warn keeps --po at a WARN", t, 0, files["drift"], "--po", "--config", warn_only,
+           says="~ WARN LANG_DRIFT", lacks="ERROR")
+    expect("lang 4.0.0: a bad language block is exit 2", t, 2, files["zh"], "--config", bad,
+           says=["language.check", "language.min_ratio", "LANG_CHECK: INVALID config"])
+
+    def hook(kind, payload, *extra):
+        raw = payload if isinstance(payload, bytes) else json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / t), "--hook", kind, "--config",
+                               str(config), *map(str, extra)], input=raw, capture_output=True)
+        return done.returncode, done.stdout.decode("utf-8", errors="replace")
+
+    def hook_case(name, ok, code, out):
+        global total
+        total += 1
+        if code != 0 or not ok:
+            failures.append(f"lang 4.0.0 hook: {name}: exit {code}: {out.strip()[-300:]}")
+
+    drifted = lang400_transcript(d / "drifted.jsonl", texts["drift"])
+    clean = lang400_transcript(d / "clean.jsonl", texts["zh"])
+    code, out = hook("prompt", {"session_id": "s1", "transcript_path": str(drifted), "prompt": "繼續",
+                                "hook_event_name": "UserPromptSubmit"})
+    lines = [x for x in out.splitlines() if x.strip()]
+    hook_case("prompt prints one reminder line for a drifted last reply", len(lines) == 1
+              and lines[0].startswith("上一則回覆") and "繁體中文（台灣用語）" in lines[0] and "{" not in lines[0], code, out)
+    code, out = hook("prompt", {"session_id": "s1", "transcript_path": str(clean), "prompt": "繼續"})
+    hook_case("prompt is silent after a clean reply", out.strip() == "", code, out)
+    state = d / "state.json"
+    first = {"session_id": "s2", "transcript_path": str(clean), "last_assistant_message": texts["drift"],
+             "hook_event_name": "Stop"}
+    code, out = hook("stop", first, "--state", state)
+    said = json.loads(out) if out.strip().startswith("{") else {}
+    hook_case("stop blocks a drifted last_assistant_message once (even with a clean transcript)",
+              said.get("decision") == "block" and "重寫" in said.get("reason", ""), code, out)
+    code, out = hook("stop", first, "--state", state)
+    said = json.loads(out) if out.strip().startswith("{") else {}
+    hook_case("stop only reminds the second time (its own state file)", "decision" not in said
+              and "systemMessage" in said, code, out)
+    code, out = hook("stop", dict(first, stop_hook_active=True), "--state", d / "fresh_state.json")
+    said = json.loads(out) if out.strip().startswith("{") else {}
+    hook_case("stop only reminds when stop_hook_active is true", "decision" not in said and "systemMessage" in said,
+              code, out)
+    code, out = hook("stop", {"session_id": "s3", "transcript_path": str(drifted)}, "--state", state)
+    said = json.loads(out) if out.strip().startswith("{") else {}
+    hook_case("stop without last_assistant_message reads the transcript", said.get("decision") == "block", code, out)
+    code, out = hook("stop", {"session_id": "s4", "transcript_path": str(drifted),
+                              "last_assistant_message": texts["zh"]}, "--state", state)
+    hook_case("stop reads last_assistant_message before the transcript", out.strip() == "", code, out)
+    for name, raw in (("not JSON", b"{not json"), ("a list", b"[1, 2]"), ("nothing", b""),
+                      ("a missing transcript", json.dumps({"transcript_path": str(d / "gone.jsonl")}).encode())):
+        code, out = hook("stop", raw, "--state", state)
+        hook_case(f"stop with {name} on stdin exits 0 and prints nothing", out.strip() == "", code, out)
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / t), "--hook", "stop", "--config",
+                           str(warn_only), "--state", str(d / "warn_state.json")],
+                          input=json.dumps({"session_id": "s5", "last_assistant_message": texts["drift"]}).encode(),
+                          capture_output=True)
+    out = done.stdout.decode("utf-8", errors="replace")
+    hook_case("stop with check warn only reminds", "systemMessage" in out and "decision" not in out,
+              done.returncode, out)
+
+    # lingua is optional: without it, one NOTE and the standard count
+    try:
+        has_lingua = importlib.util.find_spec("lingua") is not None
+    except (ImportError, ValueError):
+        has_lingua = False
+    expect("lang 4.0.0: --backend lingua falls back when lingua is not installed", t, 0, files["drift"], "--lang",
+           "en", "--backend", "lingua", says=[] if has_lingua else ["~ NOTE", "LANG_CHECK:"])
+
+    # the word lists come from vocabulary.json, with their source
+    vocab = json.loads((TOOLS / "vocabulary.json").read_text(encoding="utf-8"))
+    source = vocab.get("_lang_source", {})
+    simplified = "".join(vocab.get("lang_simplified_only", []))
+    check("lang 4.0.0: vocabulary.json names the word lists' source (OpenCC, Apache-2.0, three SHA-256)",
+          "OpenCC" in source.get("url", "") and source.get("license") == "Apache-2.0"
+          and sorted(source.get("files", {})) == ["STCharacters.txt", "TSCharacters.txt", "TWPhrases.txt"]
+          and all(re.fullmatch(r"[0-9a-f]{64}", v) for v in source.get("files", {}).values()), str(source)[:200])
+    check("lang 4.0.0: simplified-only characters hold 这 but not the shared 后 里 面", len(simplified) > 1000
+          and "这" in simplified and not any(c in simplified for c in "后里面"), str(len(simplified)))
+    check("lang 4.0.0: mainland terms map to Taiwan terms", isinstance(vocab.get("lang_terms_cn"), dict)
+          and vocab["lang_terms_cn"].get("算法") == "演算法")
+    real = mutant(TOOLS / t, [], "lang_check_400_real")
+    check("lang 4.0.0: lang_check reads its lists from vocabulary.json", real is not None
+          and real.vocabulary()[0] == set(simplified) and real.vocabulary()[1] == vocab["lang_terms_cn"])
+
+    # in process, for the mutations
+    settings = real.default_settings() if real is not None else None
+    cases = [("drift", True, ("ERROR", 1)), ("drift", False, ("WARN", 0)), ("mixed", False, ("WARN", 0)),
+             ("zh", True, ("OK", 0)), ("short", False, ("SKIP", 0)), ("hans", True, ("ERROR", 1))]
+
+    def wrong_with(module):
+        wrong = []
+        for name, po, want in cases:
+            try:
+                got = module.analyze(texts[name], module.default_settings(), po=po)
+                got = (got["status"], got["exit"])
+            except Exception as error:  # a mutant that crashes is a wrong answer
+                got = f"crashed {type(error).__name__}"
+            if got != want:
+                wrong.append(f"{name} po={po}: {got}, want {want}")
+        return wrong
+
+    def stop_twice(module):
+        """The stop hook run twice on one drifted reply with one state file: (first blocked, second blocked)."""
+        import contextlib
+        import io
+        path = d / f"mut_state_{len(list(d.glob('mut_state_*')))}.json"
+        got = []
+        for n in range(2):
+            raw = json.dumps({"session_id": "m", "last_assistant_message": texts["drift"]}).encode()
+            buffer = io.StringIO()
+            with contextlib.redirect_stdout(buffer):
+                module.hook("stop", module.default_settings(), str(path), raw)
+            got.append('"decision"' in buffer.getvalue())
+        return tuple(got)
+
+    total += 1
+    if real is None or wrong_with(real) or stop_twice(real) != (True, False):
+        failures.append(f"lang 4.0.0: in process: {real and wrong_with(real)} {real and stop_twice(real)}")
+    for name, swaps in (
+            ("--po without its ERROR", [('error = po and check == "po_error" and hard', "error = False")]),
+            ("a lower ratio threshold", [('min_ratio, min_units = settings["min_ratio"], settings["min_units"]',
+                                          'min_ratio, min_units = settings["min_ratio"] / 2, settings["min_units"]')]),
+            ("no SKIP for short texts", [("    if total < min_units:", "    if False:")])):
+        module = mutant(TOOLS / t, swaps, "lang_check_400_mutant")
+        killed(f"lang 4.0.0: {name}", module is None or wrong_with(module))
+    module = mutant(TOOLS / t, [("again = data.get(\"stop_hook_active\") is True or seen_before(path, session, digest)",
+                                 "again = data.get(\"stop_hook_active\") is True")], "lang_check_400_no_state")
+    killed("lang 4.0.0: stop without its state file", module is None or stop_twice(module) != (True, False))
+
+    # dispatch_check: LANG_MISSING on a DISPATCH line and an order without LANG, only when a language is set
+    plain, with_lang = d / "dispatch" / "plain", d / "dispatch" / "lang"  # not beside d's director_work.json
+    for folder in (plain, with_lang):
+        (folder / "orders").mkdir(parents=True)
+        (folder / "DIRECTOR_LOG.md").write_text(
+            f"DISPATCH WO-1 rev=1 sha={'0' * 64} | class=dev effort=high\n"
+            f"DISPATCH WO-2 rev=1 sha={'0' * 64} | class=dev effort=high lang=zh-Hant-TW\n", encoding="utf-8")
+        (folder / "orders" / "WO-2.md").write_text("ISSUED_BY = x\n", encoding="utf-8")
+    shutil.copy(config, with_lang / "director_work.json")
+    dc = "dispatch_check.py"
+    expect("lang 4.0.0: dispatch_check without a language prints no LANG_MISSING", dc, 1, "--log",
+           plain / "DIRECTOR_LOG.md", says="warnings=0", lacks="LANG_MISSING")
+    expect("lang 4.0.0: dispatch_check LANG_MISSING for a DISPATCH line without lang=", dc, 1, "--log",
+           with_lang / "DIRECTOR_LOG.md", says=["~ WARN LANG_MISSING WO-1 line 1: no lang=", "warnings=2"],
+           lacks="WO-2 line 2")
+    expect("lang 4.0.0: dispatch_check LANG_MISSING for an order without LANG", dc, 1, "--log",
+           with_lang / "DIRECTOR_LOG.md", says="~ WARN LANG_MISSING WO-2 WO-2.md")
+    (d / "order_ok.md").write_text("```text\nLANG           = zh-Hant-TW\nISSUED_BY = x\n```\n", encoding="utf-8")
+    expect("lang 4.0.0: dispatch_check --order passes an order with LANG", dc, 0, "--order", d / "order_ok.md",
+           says="ORDER_LANG: OK orders=1 warnings=0")
+    expect("lang 4.0.0: dispatch_check --order warns on the template's unfilled LANG", dc, 0, "--order",
+           TEMPLATES / "WORK_ORDER.md", says=["~ WARN LANG_MISSING", "ORDER_LANG: WARN"])
+
+    # doctor: the rules' 語言 line and INDEX's 回報語言 must hold language.label
+    repo = d / "doctor_repo"
+    (repo / "DIRECTOR").mkdir(parents=True)
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True, capture_output=True)
+    shutil.copy(config, repo / "DIRECTOR" / "director_work.json")
+    (repo / "CLAUDE.md").write_text("- **語言（必守）**：給人看的文字一律用 English\n", encoding="utf-8")
+    (repo / "AGENTS.md").write_text("# rules\n", encoding="utf-8")
+    (repo / "DIRECTOR" / "INDEX.md").write_text("回報語言：繁體中文（台灣用語）\n", encoding="utf-8")
+
+    def doctor():
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "doctor.py"), "--repo", str(repo),
+                               "--home", str(d / "home"), "--managed", str(d / "managed.json"), "--path-claude",
+                               str(d / "no_claude.py")], capture_output=True, encoding="utf-8")
+        return done.stdout
+    out = doctor()
+    check("lang 4.0.0: doctor LANG_MISMATCH for a rule file with another language and one without the line",
+          "~ WARN LANG_MISMATCH CLAUDE.md" in out and "~ WARN LANG_MISMATCH AGENTS.md" in out
+          and "LANG_MISMATCH INDEX.md" not in out, out[-400:])
+    (repo / "CLAUDE.md").write_text("- **語言（必守）**：給人看的文字一律用 繁體中文（台灣用語）\n", encoding="utf-8")
+    (repo / "AGENTS.md").unlink()
+    (repo / "DIRECTOR" / "INDEX.md").write_text("回報語言：English\n", encoding="utf-8")
+    out = doctor()
+    check("lang 4.0.0: doctor LANG_MISMATCH for INDEX.md, and the WARN counts in warn=",
+          "~ WARN LANG_MISMATCH INDEX.md" in out and "LANG_MISMATCH CLAUDE.md" not in out, out[-400:])
+
+    # resume_inject: the LANG line always comes first, over --max-bytes too
+    resume = d / "RESUME_STATE.md"
+    resume.write_text("PROGRESS: x\nDOING: y\nNEXT_STEP: z\nCOMMS: NONE\n\n# RESUME_STATE\nLANG: ja\n\n## 未結事項\n"
+                      + "- 很長的未結事項，一直寫下去。\n" * 200, encoding="utf-8")
+    def inject(*args):  # an empty stdin: resume_inject reads stdin when it is not a terminal (a hook's input)
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "resume_inject.py"), *map(str, args)],
+                              input=b"", capture_output=True)
+        return done.returncode, done.stdout.decode("utf-8", errors="replace")
+
+    code, out = inject("--file", resume, "--config", config, "--max-bytes", "256")
+    check("lang 4.0.0: resume_inject prints the LANG line from the config first", code == 0
+          and out.startswith("LANG: zh-Hant-TW（繁體中文（台灣用語））"), out[:200])
+    check("lang 4.0.0: resume_inject keeps the LANG line within --max-bytes", code == 0
+          and len(out.encode("utf-8")) <= 256, f"{len(out.encode('utf-8'))} bytes")
+    code, out = inject("--file", resume, "--max-bytes", "256")
+    check("lang 4.0.0: resume_inject falls back to the file's LANG: line", code == 0
+          and out.startswith("LANG: ja（日本語）"), out[:200])
+    code, out = inject("--file", d / "zh.md")
+    check("lang 4.0.0: resume_inject without any language says NOT_SET", code == 0
+          and out.startswith("LANG: NOT_SET"), out[:200])
+
+
+def govern_two_today_400(tmp, name):
+    """A release fixture with two version tags made today (v1.0.0 and v1.0.1) and a clone AHEAD with 1.1.0."""
+    origin, base, config = rel_origin(tmp, name)
+    seed = rel_clone(origin, base / "seed2")
+    rel_git(seed, "tag", "-a", "v1.0.1", "-m", "v1.0.1")
+    rel_git(seed, "push", "-q", "origin", "refs/tags/v1.0.1")
+    work = rel_clone(origin, base / "work")
+    rel_commit(work, "1.1.0")
+    return origin, base, config, work
+
+
+def test_govern_release_400(tmp):
+    """4.0.0 R-07 (PO DW4): release cadence. Two version tags today: the third release prints WARN RELEASE_CADENCE;
+    --execute without --reason stops before anything is pushed, with --reason it goes on; a dry run says PLAN; another
+    day counts 0; release_cadence.per_day_warn raises the limit and a bad value stops; a rerun is not counted. Two
+    mutations."""
+    r = "release.py"
+    origin, base, config, work = govern_two_today_400(tmp, "govern_release_400")
+    cfg = ("--config", config)
+    expect("release 4.0.0: the third release of a day, dry run: WARN and PLAN, nothing stops", r, 0, "--repo", work,
+           *cfg, says=["~ WARN RELEASE_CADENCE 2 release tag(s)", "v1.1.0 would be release 3 of the day",
+                       "STEP cadence: PLAN --execute stops here without --reason", "RELEASE: DRY_RUN"])
+    expect("release 4.0.0: the third release of a day, --execute without --reason stops", r, 1, "--repo", work, *cfg,
+           "--execute", says=["~ WARN RELEASE_CADENCE", "STEP FAIL: RELEASE_CADENCE: release 3 of", "--reason",
+                              "RELEASE: FAIL"], lacks="STEP push")
+    check("release 4.0.0: the stopped release pushed and tagged nothing",
+          "v1.1.0" not in rel_git(origin, "tag") and rel_git(origin, "rev-parse", "main") != rel_git(work, "rev-parse",
+                                                                                                     "HEAD"))
+    expect("release 4.0.0: tags of another day are not counted", r, 0, "--repo", work, *cfg, "--today", "2000-01-01",
+           says="STEP cadence: OK 0 release tag(s) on 2000-01-01", lacks="RELEASE_CADENCE")
+    three = _json_file(base / "three.json", {"release": {"selftest": "python -I -c pass"},
+                                             "release_cadence": {"per_day_warn": 3}})
+    expect("release 4.0.0: release_cadence.per_day_warn 3 lets the third through", r, 0, "--repo", work, "--config",
+           three, says="STEP cadence: OK 2 release tag(s)", lacks="RELEASE_CADENCE")
+    for bad in (0, "2", True):
+        wrong = _json_file(base / "bad.json", {"release": {"selftest": "python -I -c pass"},
+                                               "release_cadence": {"per_day_warn": bad}})
+        expect(f"release 4.0.0: per_day_warn {bad!r} stops", r, 1, "--repo", work, "--config", wrong,
+               says=["release_cadence.per_day_warn: a whole number of at least 1", "RELEASE: FAIL"])
+    code, out = run(r, "--repo", work, *cfg, "--execute", "--reason", "P0 hotfix for a crash")
+    check("release 4.0.0: with --reason the third release goes on (push and tag; no GitHub on a bare origin)",
+          code == 1 and "STEP cadence: OK release 3 of" in out and "reason: P0 hotfix for a crash" in out
+          and "STEP tag: OK v1.1.0" in out and "v1.1.0" in rel_git(origin, "tag"), out[-500:])
+    expect("release 4.0.0: a rerun of the tagged release is not a new release", r, 1, "--repo", work, *cfg, "--execute",
+           says=["STEP cadence: SKIP v1.1.0 is already at HEAD", "STEP tag: SKIP"], lacks="RELEASE_CADENCE")
+    module = mutant(TOOLS / r, [("    if len(done) < limit:\n", "    if True:\n")], "cadence_400_no_count")
+    if module is not None:
+        other = rel_clone(origin, base / "count")
+        rel_commit(other, "1.2.0")
+        code, out = call_main(module, "--repo", other, *cfg)
+        killed("release 4.0.0: without the count the third release gives no WARN", "RELEASE_CADENCE" not in out)
+    module = mutant(TOOLS / r, [("    if not why:\n        raise Stop(", "    if False:\n        raise Stop(")],
+                    "cadence_400_no_stop")
+    if module is not None:
+        o2, b2, c2, w2 = govern_two_today_400(tmp, "govern_release_400_m")
+        g2_main(module, "--repo", w2, "--config", c2, "--execute")
+        killed("release 4.0.0: without the stop --execute releases a third time with no reason",
+               "v1.1.0" in rel_git(o2, "tag"))
+
+
+def test_govern_repeat_400(tmp):
+    """4.0.0 R-08: repeat_groups.py runs a command or selftest groups N times; different results are FLAKY (exit 1),
+    the same failure every time is FAIL, every run passing is PASS; fewer than 2 runs cannot run. One mutation."""
+    t = "repeat_groups.py"
+    folder = tmp / "govern_repeat_400"
+    folder.mkdir()
+    flip = folder / "flip.py"
+    flip.write_text("import pathlib, sys\nc = pathlib.Path(sys.argv[1])\nn = int(c.read_text()) + 1 if c.exists() else 1\n"
+                    "c.write_text(str(n))\nprint('FAIL second run: details' if n == 2 else 'ok')\n"
+                    "sys.exit(1 if n == 2 else 0)\n", encoding="utf-8")
+    expect("repeat 4.0.0: a test that fails only on run 2 is FLAKY", t, 1, "--count", "3", "--", sys.executable, "-I",
+           flip, folder / "count.txt", says=["RUN 2/3: FAIL exit=1", "REPEAT: FLAKY runs=3 passed=2"])
+    expect("repeat 4.0.0: three passing runs are PASS", t, 0, "--", sys.executable, "-I", "-c", "pass",
+           says=["RUN 3/3: PASS", "REPEAT: PASS runs=3"])
+    expect("repeat 4.0.0: the same failure every run is FAIL, not FLAKY", t, 1, "--count", "2", "--", sys.executable,
+           "-I", "-c", "import sys; print('FAIL x: ' + str(id(sys))); sys.exit(3)",
+           says="REPEAT: FAIL runs=2", lacks="FLAKY")
+    expect("repeat 4.0.0: one run cannot show a flaky test", t, 2, "--count", "1", "--", sys.executable, "-c", "pass",
+           says="REPEAT: NOT_RUN --count must be at least 2")
+    expect("repeat 4.0.0: groups and a command together cannot run", t, 2, "test_x", "--", sys.executable, "-c", "pass",
+           says="REPEAT: NOT_RUN")
+    expect("repeat 4.0.0: selftest groups run in fresh processes", t, 0, "--count", "2", "--repo", TOOLS.parent,
+           "test_govern_reset_400", says=["RUN 2/2: PASS", "REPEAT: PASS runs=2"])
+    expect("repeat 4.0.0: an unknown group fails every run", t, 1, "--count", "2", "--repo", TOOLS.parent,
+           "test_no_such_group", says=["FAIL no such group: test_no_such_group", "REPEAT: FAIL runs=2"])
+    module = mutant(TOOLS / t, [], "repeat_400_real")
+    if module is not None:
+        check("repeat 4.0.0: failed-check details that differ per run are the same result",
+              module.verdict([(1, ["FAIL a: tmp1"]), (1, ["FAIL a: tmp2"])]) == "FAIL")
+        check("repeat 4.0.0: a different failed check is FLAKY",
+              module.verdict([(1, ["FAIL a: x"]), (1, ["FAIL b: x"])]) == "FLAKY")
+    module = mutant(TOOLS / t, [("    if len(set(signature(code, fails) for code, fails in results)) > 1:\n",
+                                 "    if False:\n")], "repeat_400_no_flaky")
+    if module is not None:
+        killed("repeat 4.0.0: without the comparison a pass-fail-pass run is not FLAKY",
+               module.verdict([(0, []), (1, ["FAIL t: x"]), (0, [])]) != "FLAKY")
+
+
+def test_govern_version_lag_400(tmp):
+    """4.0.0 R-09: doctor.py --version-lag. Version order with -<label>.N, MINOR lag WARN at 2 and FAIL at 4, MAJOR
+    lag, unreadable versions UNKNOWN; the CLI with a fake gh (read only: `gh api repos/<o>/<r>/releases/latest`), gh
+    failing or no upstream is UNKNOWN (exit 0), FAIL exits 1. Three mutations."""
+    module = mutant(TOOLS / "doctor.py", [], "lag_400_real")
+    if module is None:
+        return
+    lag, parse = module.version_lag, module.parse_rules_version
+    for local, latest, want in (("3.0.0", "3.1.0", "OK"), ("3.0.0", "3.2.0", "WARN"), ("3.0.0", "3.3.9", "WARN"),
+                                ("3.0.0", "3.4.0", "FAIL"), ("3.2.0", "3.2.0", "OK"), ("3.0.0-cld.2", "3.0.0", "OK"),
+                                ("v3.0.0", "3.0.0-cld.1", "OK"), ("2.5.0", "3.0.0", "WARN"), ("2.5.0", "3.4.0", "FAIL"),
+                                ("1.9.0", "3.0.0", "FAIL"), ("3.4.0", "3.0.0", "OK"), ("3.0", "3.0.0", "UNKNOWN"),
+                                ("3.0.0-rc", "3.0.0", "UNKNOWN"), ("3.0.0", "", "UNKNOWN")):
+        got = lag(local, latest)
+        check(f"version lag 4.0.0: {local} vs {latest} is {want}", got[0] == want, repr(got))
+    # merge B8 (RULING_B8 B8a item 4): the 4.0.0 variant mark + reads like the old -
+    check("version lag 4.0.0: 4.0.0+cld.2 parses (the + variant mark)", parse("4.0.0+cld.2") == (4, 0, 0, "cld", 2)
+          and parse("v4.0.0+cld.2") == parse("4.0.0-cld.2"), repr(parse("4.0.0+cld.2")))
+    for local, latest, want in (("4.0.0+cld.2", "4.0.0", "OK"), ("4.0.0", "4.0.0+cld.2", "OK"),
+                                ("4.0.0+cld.2", "4.2.0", "WARN"), ("4.0.0+cld", "4.0.0", "UNKNOWN")):
+        got = lag(local, latest)
+        check(f"version lag 4.0.0: {local} vs {latest} is {want}", got[0] == want, repr(got))
+    got = lag("4.0.0+cld.2", "4.0.0+cld.3")
+    check("version lag 4.0.0: 4.0.0+cld.2 vs 4.0.0+cld.3 compares the serial", got[0] == "OK" and "serial_behind=1" in got[1],
+          repr(got))
+    plus_shape = r'LAG_SHAPE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:[+-]([A-Za-z]+)\.(\d+))?$")'
+    mutated = mutant(TOOLS / "doctor.py", [(plus_shape, plus_shape.replace("[+-]", "-"))], "lag_400_plus")
+    if mutated is not None:
+        killed("version lag 4.0.0: without + in LAG_SHAPE 4.0.0+cld.2 is UNKNOWN", mutated.parse_rules_version("4.0.0+cld.2") is None)
+    got = lag("3.0.0-cld.1", "3.0.0-cld.3")
+    check("version lag 4.0.0: the same label compares the serial (INFO, not WARN)",
+          got[0] == "OK" and "serial_behind=2" in got[1], repr(got))
+    check("version lag 4.0.0: base 3.0.0 and its variant 3.0.0-cld.2 are the same version",
+          module.compare_rules_versions(parse("3.0.0-cld.2"), parse("3.0.0")) == 0
+          and module.compare_rules_versions(parse("3.0.0-cld.1"), parse("3.0.0-cdx.1")) is None
+          and module.compare_rules_versions(parse("3.0.10"), parse("3.0.9")) == 1)
+    folder = tmp / "govern_version_lag_400"
+    proj = folder / "proj"
+    proj.mkdir(parents=True)
+    (proj / "VERSION").write_text("3.0.0\n", encoding="utf-8")
+
+    def fake_gh(name, tag, code=0):
+        path = folder / f"{name}.py"
+        path.write_text("import sys\nif sys.argv[1:5] != ['api', 'repos/o/r/releases/latest', '--jq', '.tag_name']:\n"
+                        "    print('unexpected call', sys.argv[1:]); sys.exit(9)\n"
+                        f"print({tag!r}) if {code} == 0 else print('HTTP 404: Not Found', file=sys.stderr)\n"
+                        f"sys.exit({code})\n", encoding="utf-8")
+        return path
+    d = "doctor.py"
+    expect("version lag 4.0.0: 4 MINOR behind is FAIL (exit 1)", d, 1, "--version-lag", "--repo", proj, "--upstream",
+           "o/r", "--gh", fake_gh("gh_fail", "v3.4.0"),
+           says=["✗ FAIL VERSION_LAG local=3.0.0 latest=v3.4.0", "docs/15_upgrading.md", "VERSION_LAG: FAIL"])
+    config = _json_file(folder / "director_work.json", {"version_lag": {"repo": "o/r"}})
+    expect("version lag 4.0.0: the upstream from the config, 2 MINOR behind is WARN (exit 0)", d, 0, "--version-lag",
+           "--repo", proj, "--config", config, "--gh", fake_gh("gh_warn", "v3.2.0"),
+           says=["~ WARN VERSION_LAG local=3.0.0 latest=v3.2.0", "minor_behind=2", "VERSION_LAG: WARN"])
+    expect("version lag 4.0.0: gh failing (no network) is UNKNOWN, not a failure", d, 0, "--version-lag", "--repo",
+           proj, "--upstream", "o/r", "--gh", fake_gh("gh_down", "", 1),
+           says=["~ WARN VERSION_LAG_UNKNOWN local=3.0.0", "gh api exit 1", "VERSION_LAG: UNKNOWN"])
+    expect("version lag 4.0.0: no upstream is UNKNOWN", d, 0, "--version-lag", "--repo", proj,
+           says=["no upstream repository", "VERSION_LAG: UNKNOWN"])
+    variant = folder / "variant"
+    (variant / "tools").mkdir(parents=True)
+    _json_file(variant / "tools" / "INSTALL_MANIFEST.json", {"version": "3.0.0-cld.2"})
+    expect("version lag 4.0.0: an installed variant reads INSTALL_MANIFEST.json; same base is OK", d, 0,
+           "--version-lag", "--repo", variant, "--latest", "3.0.0", says="VERSION_LAG: OK local=3.0.0-cld.2")
+    expect("version lag 4.0.0: no local version is UNKNOWN", d, 0, "--version-lag", "--repo", folder,
+           "--latest", "3.0.0", says=["local version not found", "VERSION_LAG: UNKNOWN"])
+    for swaps, name, case in (
+            ([("    if major == 1 or minor >= LAG_WARN_MINOR:\n", "    if major == 1:\n")], "warn",
+             lambda m: m.version_lag("3.0.0", "3.2.0")[0] != "WARN"),
+            ([("    if major >= 2 or (major == 1 and b[1] >= LAG_FAIL_MINOR) or (major == 0 and minor >= LAG_FAIL_MINOR):\n",
+               "    if major >= 2:\n")], "fail", lambda m: m.version_lag("3.0.0", "3.4.0")[0] != "FAIL"),
+            ([('    return 1 if status == "FAIL" else 0\n', "    return 0\n")], "exit",
+             lambda m: g2_main(m, "--version-lag", "--local-version", "3.0.0", "--latest", "3.4.0") == 0)):
+        mutated = mutant(TOOLS / d, swaps, f"lag_400_{name}")
+        if mutated is not None:
+            killed(f"version lag 4.0.0: the {name} rule taken out", case(mutated))
+
+
+def test_govern_reset_400(tmp):
+    """4.0.0 R-13: reset_time.wake_plan. The platform's reset time (Unix seconds, milliseconds, ISO) wins, then a time
+    in the quota message, then an estimate marked 推算; a past time is never reused; none: RESET_AT UNKNOWN and a
+    30-minute poll. The CLI line and --json. Two mutations."""
+    module = mutant(TOOLS / "reset_time.py", [], "reset_400_real")
+    if module is None:
+        return
+    plan = module.wake_plan
+    now = "2026-12-04T10:00:00Z"
+    noon = int(datetime.datetime(2026, 12, 4, 12, tzinfo=datetime.timezone.utc).timestamp())
+    got = plan(now=now)
+    check("reset 4.0.0: nothing known is RESET_AT UNKNOWN with a 30-minute poll",
+          got["reset_at"] == "UNKNOWN" and got["poll_seconds"] == 1800 and got["wake_at"] is None
+          and got["line"] == "RESET_AT: UNKNOWN poll_every=1800s", repr(got))
+    for value, label in ((noon, "Unix seconds"), (noon * 1000, "milliseconds"), (str(noon), "seconds as text"),
+                         ("2026-12-04T20:00:00+08:00", "ISO with a zone"), ("2026-12-04T12:00:00Z", "ISO Z")):
+        got = plan(official=value, now=now)
+        check(f"reset 4.0.0: the official reset time as {label}",
+              got["reset_at"] == "2026-12-04T12:00:00Z" and got["wake_at"] == "2026-12-04T12:03:00Z"
+              and got["source"] == "official" and not got["estimated"] and got["poll_seconds"] is None, repr(got))
+    got = plan(official="2026-12-04T09:00:00Z", message="limit reached, resets 2026-12-04T13:00:00Z", now=now)
+    check("reset 4.0.0: a past official time is skipped, the message time is used",
+          got["source"] == "message" and got["reset_at"] == "2026-12-04T13:00:00Z", repr(got))
+    got = plan(official="soon", estimate="2026-12-04T14:00:00Z", now=now)
+    check("reset 4.0.0: an estimate is marked 推算 on the line",
+          got["estimated"] and got["source"] == "estimate" and "(推算) source=estimate" in got["line"], repr(got))
+    got = plan(official="2026-12-04T09:00:00Z", message="try later", estimate="2026-12-03T00:00:00Z", now=now)
+    check("reset 4.0.0: only past or unreadable times is UNKNOWN", got["reset_at"] == "UNKNOWN", repr(got))
+    t = "reset_time.py"
+    expect("reset 4.0.0: CLI, nothing known", t, 0, "--now", now, says="RESET_AT: UNKNOWN poll_every=1800s")
+    expect("reset 4.0.0: CLI, the official time", t, 0, "--now", now, "--official", "2026-12-04T12:00:00Z",
+           says="RESET_AT: 2026-12-04T12:00:00Z source=official wake_at=2026-12-04T12:03:00Z")
+    expect("reset 4.0.0: CLI --json", t, 0, "--now", now, "--json", says=['"reset_at": "UNKNOWN"', '"poll_seconds": 1800'])
+    expect("reset 4.0.0: an unreadable value never fails", t, 0, "--now", now, "--official", "not a time",
+           says="RESET_AT: UNKNOWN")
+    mutated = mutant(TOOLS / t, [("        if moment is None or moment <= now:\n", "        if moment is None:\n")],
+                     "reset_400_past")
+    if mutated is not None:
+        killed("reset 4.0.0: without the past check an old reset time is reused",
+               mutated.wake_plan(official="2026-12-04T09:00:00Z", message="resets 2026-12-04T13:00:00Z",
+                                 now=now)["source"] != "message")
+    mutated = mutant(TOOLS / t, [("POLL_SECONDS = 1800  #", "POLL_SECONDS = 7200  #")], "reset_400_poll")
+    if mutated is not None:
+        killed("reset 4.0.0: the UNKNOWN poll must be 30 minutes", mutated.wake_plan(now=now)["poll_seconds"] != 1800)
+
+
+GOVERN_OLD_REGISTER = ("# R\n\n## A\n| ID | 日期時間 | 決定 | 為什麼 | 來源 | 狀態 |\n|---|---|---|---|---|---|\n"
+                       "| PO-01 | 2026-12-01 | x | y | 聊天 | ACTIVE |\n")
+GOVERN_NEW_HEAD = ("## A\n| ID | 日期時間 | PO 原話 | 總監解讀 | 為什麼 | 來源 | 狀態 |\n|---|---|---|---|---|---|---|\n")
+GOVERN_OD_HEAD = "## C\n| ID | 開立時間 | 問題 | 建議 | 狀態（open / answered / closed） |\n|---|---|---|---|---|\n"
+GOVERN_TODO_HEAD = ("## D\n| ID | 開立時間 | 待辦 | 來源 | 負責 | 狀態（open / 延續 / 取消 / 被取代 / done） | 新編號或理由 |\n"
+                    "|---|---|---|---|---|---|---|\n")
+
+
+def test_govern_register_400(tmp):
+    """4.0.0 R-14 (PO DW3 / L-400-24 / L-400-10): DECISION_REGISTER WARNs from gate_check --final: no PO 原話 column, an
+    empty 原話, SCOPE_EXTENDED without an OD, a reused ID, an OD or TODO open more than 3 days; SUPERSEDED_BY <ID> and
+    SUPERSEDED rows are history (one case each, also for DD_CASE); the template gives no WARN. Two mutations.
+    G-17 (warnings only): a KIND TASTE_OR_PHASE rule with no REVIEW_AT (empty or a <placeholder>, a table row or a
+    `KIND:` block) WARNs RESTRICTION_NO_REVIEW, a filled REVIEW_AT or a SAFETY_FLOOR rule does not; a
+    RESEARCH_CONSOLIDATION*.md with no 被規則排除的選項 section WARNs RESEARCH_EXCLUDED_MISSING, the template copy does
+    not; gate_check --final prints both and still exits as before. Three more mutations."""
+    module = mutant(TOOLS / "gate_check.py", [], "register_400_real")
+    if module is None:
+        return
+    today = datetime.date(2026, 12, 4)
+
+    def notes(text, tool=module):
+        out = []
+        tool.decision_notes_400(text, "R.md", out, today)
+        return out
+    got = notes(GOVERN_OLD_REGISTER)
+    check("register 4.0.0: PO rows without a 原話 column WARN", len(got) == 1 and "WARN DECISION_QUOTE: R.md has 1 PO "
+          "row(s) but no table with a PO 原話 column" in got[0], repr(got))
+    template = (TOOLS.parent / "templates" / "DECISION_REGISTER.md").read_text(encoding="utf-8")
+    check("register 4.0.0: the template gives no WARN", notes(template) == [] and "| PO 原話 | 總監解讀 |" in template,
+          repr(notes(template)))
+    good = GOVERN_NEW_HEAD + "| PO-02 | 2026-12-01 | 「先做 A」 | 先做 A | y | 聊天 | ACTIVE |\n"
+    check("register 4.0.0: a filled 原話 row gives no WARN", notes(good) == [], repr(notes(good)))
+    got = notes(GOVERN_NEW_HEAD + "| PO-03 | 2026-12-01 |  | 解讀 | y | 聊天 | ACTIVE |\n")
+    check("register 4.0.0: an empty 原話 is named", any("WARN DECISION_QUOTE: PO-03 in R.md have no PO 原話" in n
+                                                       for n in got), repr(got))
+    got = notes(GOVERN_NEW_HEAD + "| PO-04 | 2026-12-01 | 「做 A」 | 做 A 和 B（SCOPE_EXTENDED） | y | 聊天 | ACTIVE |\n"
+                "| PO-05 | 2026-12-01 | 「做 C」 | 做 C 和 D（SCOPE_EXTENDED，OD-07） | y | 聊天 | ACTIVE |\n")
+    check("register 4.0.0: SCOPE_EXTENDED without an OD WARNs, with an OD it does not",
+          any("WARN SCOPE_EXTENDED: PO-04 in R.md" in n for n in got) and not any("PO-05" in n for n in got), repr(got))
+    got = notes(good + "| PO-02 | 2026-12-02 | 「別的」 | 別的 | y | 聊天 | ACTIVE |\n")
+    check("register 4.0.0: one ID on two rows WARNs", any("WARN DECISION_ID_DUP: PO-02 used on more than one row" in n
+                                                          for n in got), repr(got))
+    got = notes(GOVERN_OD_HEAD + "| OD-02 | 2026-11-20 | q | s | open |\n| OD-03 | 2026-12-03 | q | s | open |\n"
+                "| OD-04 | 2026-11-01 | q | s | answered |\n\n" + GOVERN_TODO_HEAD
+                + "| TODO-02 | 2026-11-25 | t | PO-01 | 總監 | 延續 | |\n| TODO-03 | 2026-11-25 | t | PO-01 | 總監 | done | |\n")
+    stale = [n for n in got if n.startswith("WARN OD_STALE")]
+    check("register 4.0.0: an OD open 14 days and a TODO 延續 9 days are stale; new, answered and done ones are not",
+          len(stale) == 1 and "OD-02 (14 days)" in stale[0] and "TODO-02 (9 days)" in stale[0]
+          and "OD-03" not in stale[0] and "OD-04" not in stale[0] and "TODO-03" not in stale[0], repr(got))
+    history = GOVERN_NEW_HEAD + ("| PO-06 | 2026-11-01 |  | 舊的 | y | 聊天 | SUPERSEDED_BY PO-08 |\n"
+                                 "| PO-07 | 2026-11-01 |  | 舊的（SCOPE_EXTENDED） | y | 聊天 | SUPERSEDED |\n")
+    check("register 4.0.0: SUPERSEDED_BY <ID> and SUPERSEDED rows are history", notes(history) == [],
+          repr(notes(history)))
+    folder = tmp / "govern_register_400" / "DIRECTOR"
+    folder.mkdir(parents=True)
+    (folder / "DECISION_REGISTER.md").write_text(
+        GOVERN_OLD_REGISTER + "\n## B\n| ID | 日期時間 | 決定 | 理由 | 影響範圍 | 回退方式 | 驗收案例 | 狀態 |\n"
+        "|---|---|---|---|---|---|---|---|\n| DD-01 | 2026-11-01 | a | b | c | d |  | SUPERSEDED_BY DD-03 |\n"
+        "| DD-02 | 2026-11-01 | a | b | c | d |  | SUPERSEDED |\n| DD-03 | 2026-11-02 | a | b | c | d |  | ACTIVE |\n",
+        encoding="utf-8")
+    code, out = run("gate_check.py", "--final", folder)
+    check("register 4.0.0: gate_check --final prints the register WARNs; SUPERSEDED_BY and SUPERSEDED DD rows need "
+          "no case", "~ WARN DECISION_QUOTE: DECISION_REGISTER.md has 1 PO row(s)" in out
+          and "~ WARN DD_CASE: DD-03 have no 驗收案例" in out, out[-600:])
+    mutated = mutant(TOOLS / "gate_check.py", [
+        ('        if any("SUPERSEDED" in c for c in cells) or all(blank(c) for c in cells[1:-1]):\n',
+         "        if all(blank(c) for c in cells[1:-1]):\n")], "register_400_history")
+    if mutated is not None:
+        killed("register 4.0.0: without the history skip a SUPERSEDED row WARNs", notes(history, mutated) != [])
+    mutated = mutant(TOOLS / "gate_check.py", [
+        ('re.fullmatch(r"\\**DD-\\d+\\**", cells[0]) or any("SUPERSEDED" in c for c in cells):',
+         're.fullmatch(r"\\**DD-\\d+\\**", cells[0]):')], "register_400_dd_history")
+    if mutated is not None:
+        found = []
+        mutated.final_problems(folder, found)
+        killed("register 4.0.0: without the DD history skip SUPERSEDED_BY / SUPERSEDED rows need a case",
+               any("DD-01" in n or "DD-02" in n for n in found))
+    # G-17: restrictive rules of taste or phase say when they are looked at again; research names what a rule kept out
+    rule_head = ("| ID | 日期時間 | 規則 | KIND | REASON | SCOPE | DECIDED_BY | REVIEW_AT | 狀態 |\n"
+                 "|---|---|---|---|---|---|---|---|---|\n")
+    check("G-17: the register template has section E with KIND and REVIEW_AT", "| ID | 日期時間 | 規則 | KIND | REASON | "
+          "SCOPE | DECIDED_BY | REVIEW_AT | 狀態 |" in template, template[-400:])
+    rules = rule_head + ("| RULE-02 | 2026-12-05 | 只用 A | TASTE_OR_PHASE | 先求穩 | 全專案 | PO |  | ACTIVE |\n"
+                         "| RULE-03 | 2026-12-05 | 只用 B | TASTE_OR_PHASE | 先求穩 | 全專案 | PO | <日期> | ACTIVE |\n"
+                         "| RULE-04 | 2026-12-05 | 只用 C | TASTE_OR_PHASE | 先求穩 | 全專案 | PO | 2027-01-05 | ACTIVE |\n"
+                         "| RULE-05 | 2026-12-05 | 不刪證據 | SAFETY_FLOOR | 安全 | 全專案 | PO |  | ACTIVE |\n")
+    got = [n for n in notes(rules) if "RESTRICTION_NO_REVIEW" in n]
+    check("G-17: TASTE_OR_PHASE rows with an empty or placeholder REVIEW_AT WARN; a dated one and SAFETY_FLOOR do not",
+          len(got) == 1 and got[0].startswith("WARN RESTRICTION_NO_REVIEW: RULE-02, RULE-03 in R.md")
+          and "RULE-04" not in got[0] and "RULE-05" not in got[0], repr(got))
+    block = "## 限制\nKIND: TASTE_OR_PHASE\nREASON: 先求穩\n\nKIND: TASTE_OR_PHASE\nREVIEW_AT: 2027-01-05\n"
+    got = [n for n in notes(block) if "RESTRICTION_NO_REVIEW" in n]
+    check("G-17: a KIND: TASTE_OR_PHASE block with no REVIEW_AT WARNs by line; one with REVIEW_AT does not",
+          len(got) == 1 and "line 2 in R.md" in got[0] and "line 5" not in got[0], repr(got))
+    mutated = mutant(TOOLS / "gate_check.py", [("                no_review.append(ident)", "                pass")],
+                     "g17_row")
+    if mutated is not None:
+        killed("G-17: without the row check a TASTE_OR_PHASE row with no REVIEW_AT gives no WARN",
+               not any("RESTRICTION_NO_REVIEW" in n for n in notes(rules, mutated)))
+    mutated = mutant(TOOLS / "gate_check.py", [('                    no_review.append(f"line {block}")',
+                                                "                    pass")], "g17_block")
+    if mutated is not None:
+        killed("G-17: without the block check a KIND: block with no REVIEW_AT gives no WARN",
+               not any("RESTRICTION_NO_REVIEW" in n for n in notes(block, mutated)))
+    research = tmp / "govern_register_400_g17" / "DIRECTOR"
+    (research / "research").mkdir(parents=True)
+    consolidation = (TOOLS.parent / "templates" / "RESEARCH_CONSOLIDATION.md").read_text(encoding="utf-8")
+    check("G-17: the research template has the 被規則排除的選項 section", "被規則排除的選項" in consolidation, "")
+    (research / "RESEARCH_CONSOLIDATION_ok.md").write_text(consolidation, encoding="utf-8")
+    (research / "research" / "RESEARCH_CONSOLIDATION_r1.md").write_text("# 研究彙整\n\n## 1. 結論\n\n用 A。\n",
+                                                                        encoding="utf-8")
+    found = []
+    module.research_notes_400(research, found)
+    check("G-17: a research consolidation with no excluded-options section WARNs; the template copy does not",
+          len(found) == 1 and found[0].startswith("WARN RESEARCH_EXCLUDED_MISSING: research/RESEARCH_CONSOLIDATION_r1.md")
+          and "_ok.md" not in found[0], repr(found))
+    code, out = run("gate_check.py", "--final", research)
+    check("G-17: gate_check --final prints ~ WARN RESEARCH_EXCLUDED_MISSING (a warning, not a failure line)",
+          "~ WARN RESEARCH_EXCLUDED_MISSING: research/RESEARCH_CONSOLIDATION_r1.md" in out
+          and "FAIL RESEARCH_EXCLUDED" not in out, out[-600:])
+    mutated = mutant(TOOLS / "gate_check.py", [("            missing.append(path.relative_to(base).as_posix())",
+                                                "            pass")], "g17_research")
+    if mutated is not None:
+        found = []
+        mutated.research_notes_400(research, found)
+        killed("G-17: without the research check a consolidation with no excluded-options section gives no WARN",
+               found == [])
+
+
+GOVERN_DOCS_400 = [
+    ("docs/06b_on_demand_procedures.md", "### 總監自決清單（4.0.0）"),
+    ("docs/06b_on_demand_procedures.md", "| 情況 | 總監怎麼做 | 依據 | 可撤回嗎 |"),
+    ("docs/06b_on_demand_procedures.md", "| 刪除、公開發布、付費、改使用者層設定 | 不自決，送 PO | `docs/08` | 不行 |"),
+    ("docs/06b_on_demand_procedures.md", "重置時間（4.0.0，R-13"),
+    ("docs/06b_on_demand_procedures.md", "（L-400-16）"), ("docs/06b_on_demand_procedures.md", "（L-400-12）"),
+    ("docs/06b_on_demand_procedures.md", "**ISO 沒寫時區就當本機時間**"),
+    ("docs/06b_on_demand_procedures.md", "喚醒紀錄（4.0.0 執行期防護 N17）"),
+    ("docs/02_work_orders_gates.md", "只有 `--execute` 會擋第 3 次發版"),
+    ("director_work.example.json", '"release_cadence": {"per_day_warn": 2}'),
+    ("director_work.example.json", '"version_lag": {"repo": "<owner>/<repo>"}'),
+    ("docs/02_work_orders_gates.md", "`RELEASE: milestone | hotfix | none`"),
+    ("docs/02_work_orders_gates.md", "（L-400-08）"), ("docs/02_work_orders_gates.md", "`DOWNSTREAMS:`"),
+    ("docs/02_work_orders_gates.md", "`READ_FULL`／`READ_PARTIAL`／`NOT_READ`"),
+    ("docs/02_work_orders_gates.md", "`立即修`、`先建模型` 或 `等資料`"),
+    ("docs/07_quality_gates.md", "templates/FLAKY_REGISTER.md"), ("docs/07_quality_gates.md", "tools/repeat_groups.py"),
+    ("docs/04_quota_efficiency.md", "doctor.py --version-lag"),
+    ("docs/13_bootstrap_details.md", "`INHERITED_UNVERIFIED`"), ("docs/13_bootstrap_details.md", "`SELF`"),
+    ("docs/13_bootstrap_details.md", "（L-400-13）"),
+    ("docs/15_upgrading.md", "一次只升一個版本，不跳版"), ("docs/15_upgrading.md", "### 升級後檢查"),
+    ("templates/WORK_ORDER.md", "- RELEASE：<milestone | hotfix | none（預設）>"),
+    ("templates/DECISION_REGISTER.md", "## D. 總待辦"), ("templates/DECISION_REGISTER.md", "`SCOPE_EXTENDED`"),
+    ("templates/FLAKY_REGISTER.md", "|"), ("templates/EXTERNAL_RESEARCH_PROMPT.md", "sha256"),
+    ("templates/RESEARCH_CONSOLIDATION.md", "NOT_READ"),
+    ("tools/README.md", "reset_time.py"), ("tools/README.md", "repeat_groups.py"),
+    # merge of B5 + B6: the must-read sentences (RULING_B5 1, RULING_B6 1) and the README map row
+    ("docs/01_roles_authority.md", "清單見 `docs/06b`「總監自決清單」"), ("README.md", "| `docs/15_upgrading.md` |"),
+    ("docs/06_resume_lossless.md", "全部做完能停，等背景工作不算；沒做完就停先寫 `WAKE_AT`"),
+    ("docs/08_safety_rules.md", "跑測試先拿鎖（`dwlock.py run`），量測獨佔"),
+    # merge B4 (item I): ACK_BY is the deadline field of the dispatch record; rule 2 says 不回覆, not 不回 ACK
+    ("docs/03_communication.md", "派工寫 `ACK_BY=<期限>`，派完排下一次檢查"),
+    ("docs/03_communication.md", "2. **不回覆**（「收到」「開始了」這類）"),
+    # merge B7 (RULING_MERGE_B4 3): the shared rules in AGENTS.md say 不回覆 too; (item A3): guard_check runs
+    # round_check --across, named the way the tool takes it
+    ("templates/AGENTS.md", "要對方立刻改行動時發；不回覆；"),
+    ("docs/15_upgrading.md", "guard_check 要跑 `round_check.py --across 舊 新…`"),
+    ("docs/07_quality_gates.md", "跑 `round_check.py --across 舊 新…`，舊的在前"),
+    ("docs/06b_on_demand_procedures.md", "時跑 `round_check.py --across 舊 新…`（前一張工單的 RESUME_STATE 在前）"),
+    ("tools/README.md", "（接續前一張工單的跑 `round_check.py --across 舊 新…`，舊的在前）"),
+    # merge B8: the variant tag, L-400-04 and L-400-05 are done in 4.0.0 (B8a, B8b); the docs say how they work
+    ("docs/15_upgrading.md", "`doctor.py --version-lag`"),
+    ("docs/07_quality_gates.md", "請加進 `runtime.roles.director_names`。"),
+    ("docs/07_quality_gates.md", "只看裁決的 `REVIEWER`／`MANAGED_BY`（`templates/GATE_VERDICT.md` 有這兩行）。"),
+    ("templates/GATE_VERDICT.md", "REVIEWER: <"), ("templates/GATE_VERDICT.md", "MANAGED_BY: <"),
+    # merge B8 (WO item H, G-17): restrictive rules say why, where, who and when they are looked at again
+    ("docs/02_work_orders_gates.md", "### 研究與設計：限制性規則（4.0.0，G-17）"),
+    ("templates/DECISION_REGISTER.md", "| ID | 日期時間 | 規則 | KIND | REASON | SCOPE | DECIDED_BY | REVIEW_AT | 狀態 |"),
+    ("templates/RESEARCH_CONSOLIDATION.md", "被規則排除的選項（4.0.0，G-17）"),
+]
+
+
+def test_govern_docs_400():
+    """4.0.0 B5: the governance rules are written where the order says (docs/02, 04, 06b, 07, 13, 15, templates), the
+    TASK_REPORT block has the three new lines inside its fence, and docs/10 has the governance lessons 137..146."""
+    root = TOOLS.parent
+    for name, phrase in GOVERN_DOCS_400:
+        path = root / name
+        text = path.read_text(encoding="utf-8") if path.is_file() else ""
+        check(f"docs 4.0.0: {name} has {phrase[:40]!r}", phrase in text)
+    report = (root / "templates" / "TASK_REPORT.md").read_text(encoding="utf-8")
+    fences = [i for i, line in enumerate(report.splitlines()) if line.startswith("```")]
+    block = "\n".join(report.splitlines()[fences[0]:fences[1]]) if len(fences) >= 2 else ""
+    check("docs 4.0.0: TASK_REPORT has DOWNSTREAM_SYNC / RESEARCH_COST / CONCLUSION_CLASS inside the report block",
+          all(f"\n{key}:" in block for key in ("DOWNSTREAM_SYNC", "RESEARCH_COST", "CONCLUSION_CLASS")))
+    lessons = (root / "docs" / "10_lessons_learned.md").read_text(encoding="utf-8")
+    check("docs 4.0.0: docs/10 has the governance lessons 137 .. 146",
+          all(f"\n{n}. **" in lessons for n in range(137, 147)))
+    on_demand = (root / "docs" / "06b_on_demand_procedures.md").read_text(encoding="utf-8")
+    spots = [on_demand.find(h) for h in ("\n### 總監自決清單（4.0.0）", "\n### 執行期防護（4.0.0）", "\n## 為什麼")]
+    check("docs 4.0.0: docs/06b order is 總監自決清單, 執行期防護, 為什麼", -1 not in spots and spots == sorted(spots), spots)
+
+
+
+def rg_hook_400(tool, args, payload, cwd=None):
+    """4.0.0 B6: one hook run (stdin JSON) -> (exit code, stdout, stderr)."""
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / tool), *map(str, args)], cwd=cwd,
+                          input=json.dumps(payload), capture_output=True, encoding="utf-8")
+    return done.returncode, done.stdout, done.stderr
+
+
+def rg_quiet_400(fn, *args, stdin=None):
+    """Call a tool function with stdout (and stdin) swapped; returns (result, printed text)."""
+    import contextlib
+    import io
+    out, old = io.StringIO(), sys.stdin
+    try:
+        if stdin is not None:
+            sys.stdin = io.StringIO(stdin)
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            result = fn(*args)
+    finally:
+        sys.stdin = old
+    return result, out.getvalue()
+
+
+def rg_tree_400(folder, tag):
+    """Start one own sleep tree for the stop tests: a parent python that starts a child python; both sleep. Returns
+    (parent Popen, child PID). Only these processes (started here) are ever stopped by the tests."""
+    child_file = folder / f"{tag}_child.pid"
+    script = ("import subprocess, sys, time, pathlib\n"
+              "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"
+              f"pathlib.Path({str(child_file)!r}).write_text(str(c.pid))\n"
+              "time.sleep(120)\n")
+    parent = subprocess.Popen([sys.executable, "-I", "-c", script, f"dw_tree_{tag}"], stdin=subprocess.DEVNULL)
+    for _ in range(200):
+        if child_file.is_file() and child_file.read_text().strip():
+            return parent, int(child_file.read_text().strip())
+        time.sleep(0.05)
+    return parent, None
+
+
+def rg_cleanup_400(procs, rt, pids=()):
+    """Kill what a test started and may have left (own Popen handles and the child PIDs it recorded, as (pid, start
+    time) pairs). 4.0.0 B9e: a recorded child is mostly gone already (the stop under test ended it) and Windows soon
+    gives its PID to another process, which a kill by PID then ended (another lane's git, no output). Only a process
+    that still is the recorded one is ended: on Windows through a handle opened and checked first."""
+    for proc in procs:
+        try:
+            proc.kill()
+            proc.wait(timeout=10)
+        except Exception:  # noqa: BLE001 - already gone
+            pass
+    pc = load_tool_240("pause_ctl")
+    for pid, born in pids:
+        if not pid or born is None:
+            continue
+        if os.name == "nt":
+            kernel, handles = pc.nt_handles([pid], born)
+            for handle in handles.values():
+                kernel.TerminateProcess(handle, 1)
+                kernel.CloseHandle(handle)
+        elif rt.process_created(pid) == born:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
+
+
+def test_runtime_guards_400(tmp):
+    """4.0.0 B6 (N1 N2 N3 N4 N12 N16 N17 N18): whole-tree stop and safe restart, ACK deadlines, the usage stop line,
+    the owner lock with PERF / FUNC classes, the loop_guard blocking hook and the closing check with the wake record;
+    every rule with a mutation."""
+    d = tmp / "runtime_guards_400"
+    d.mkdir()
+    rt = load_tool_240("_runtime")
+    cfg = d / "director_work.json"
+
+    def config(**blocks):
+        cfg.write_text(json.dumps({"schema_version": 1, "runtime": blocks}), encoding="utf-8")
+        return cfg
+
+    # ---- N1: whole-tree stop (only own sleep trees) ----
+    started, extra = [], []
+    try:
+        (d / "pids.txt").write_text("", encoding="utf-8")
+        config(stop_tree={"pid_file": "pids.txt", "log": "logs/stop.log", "match": []})
+        parent, child = rg_tree_400(d, "own")
+        started.append(parent)
+        extra.append((child, rt.process_created(child) if child else None))
+        foreign = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], stdin=subprocess.DEVNULL)
+        started.append(foreign)
+        (d / "pids.txt").write_text(f"{parent.pid}  # test tree\n", encoding="utf-8")
+        check("n1: the own tree started (parent and child live)",
+              child is not None and rt.owner_alive(parent.pid) and rt.owner_alive(child), str(child))
+        code, out = run("pause_ctl.py", "stop", "--pause", "--root", foreign.pid, "--config", cfg)
+        log_text = (d / "logs" / "stop.log").read_text(encoding="utf-8") if (d / "logs" / "stop.log").is_file() else ""
+        parent.wait(timeout=20)
+        check("n1 stop: the whole tree is gone, re-checked, and the log line has the time and the PIDs",
+              code == 0 and f"STOPPED {parent.pid}" in out and f"STOPPED {child}" in out and "STOP: DONE" in out
+              and not rt.owner_alive(child) and re.search(r"^\S+T\S+ STOP roots=\d+ stopped=2 remaining=0 refused=1 "
+                                                          rf"pids=[\d,]*{child}", log_text, re.M) is not None,
+              out[-500:] + log_text)
+        check("n1 stop: a process that is not the project's is refused and still runs",
+              f"NOT_OURS {foreign.pid}" in out and foreign.poll() is None and rt.owner_alive(foreign.pid), out[-300:])
+        sig = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)", "dw_sig_400"],
+                               stdin=subprocess.DEVNULL)
+        started.append(sig)
+        code, out = run("pause_ctl.py", "stop", "--root", sig.pid, "--match", r"dw_sig_400", "--config", cfg)
+        sig.wait(timeout=20)
+        check("n1 stop: a command-line signature marks a process as the project's", code == 0
+              and f"STOPPED {sig.pid}" in out, out[-300:])
+        expect("n1 stop: no root is an input error", "pause_ctl.py", 2, "stop", "--config", cfg, says="STOP: INVALID")
+        pc = load_tool_240("pause_ctl")
+        procs = {1: (0, 0.0, "x", "python other.py"), 2: (1, 0.0, "y", "python dw_sig_400")}
+        check("n1 ours(): listed, signature, neither", pc.ours(1, procs, [1], []) and pc.ours(2, procs, [], ["dw_sig"])
+              and not pc.ours(1, procs, [], ["dw_sig"]))
+        module = mutant(TOOLS / "pause_ctl.py", [("    if pid in listed:\n        return True\n    command",
+                                                  "    return True\n    command")], "n1_any_pid_is_ours")
+        if module is not None:
+            killed("n1: a process that is not the project's would be stopped", module.ours(1, procs, [], ["dw_sig"]))
+        module = mutant(TOOLS / "pause_ctl.py", [("    if psutil is not None:\n        for member",
+                                                  "    return\n    if psutil is not None:\n        for member")],
+                        "n1_no_kill")
+        if module is not None:
+            p2, c2 = rg_tree_400(d, "mut")
+            started.append(p2)
+            extra.append((c2, rt.process_created(c2) if c2 else None))
+            (d / "pids.txt").write_text(f"{p2.pid}\n", encoding="utf-8")
+            args = argparse_ns(root=[], pause=True, pid_file=None, match=[], log=None, settle=0.2, config=str(cfg))
+            code, out = rg_quiet_400(module.cmd_stop, args)
+            killed("n1: without the kill the re-check reports REMAINING", code == 1 and f"REMAINING {p2.pid}" in out)
+    finally:
+        rg_cleanup_400(started, rt, extra)
+
+    # ---- N1: safe restart ----
+    (d / "DIRECTOR_LOG.md").write_text("DISPATCH WO-7 rev=1 sha=" + "a" * 64 + " | class=dev effort=high\n",
+                                       encoding="utf-8")
+    config(restart={"dispatch_log": "DIRECTOR_LOG.md", "inflight_globs": ["*.lock"], "typing_file": None},
+           stop_tree={"pid_file": "pids.txt"})
+    expect("n1 restart: a dispatched order with no DONE defers the restart", "pause_ctl.py", 1, "restart", "--config",
+           cfg, says=["NOTICE: restart deferred", "WO-7", "RESTART: DEFERRED 1", "~ NOT_AVAILABLE typing"])
+    with open(d / "DIRECTOR_LOG.md", "a", encoding="utf-8") as fh:
+        fh.write("DONE WO-7\n")
+    expect("n1 restart: nothing in flight is OK", "pause_ctl.py", 0, "restart", "--config", cfg, says="RESTART: OK")
+    (d / "run.lock").write_text("x", encoding="utf-8")
+    expect("n1 restart: a lock file defers it", "pause_ctl.py", 1, "restart", "--config", cfg, says="lock file run.lock")
+    (d / "run.lock").unlink()
+    (d / "typing.flag").write_text("x", encoding="utf-8")
+    config(restart={"dispatch_log": "DIRECTOR_LOG.md", "inflight_globs": [], "typing_file": "typing.flag",
+                    "typing_window_s": 600}, stop_tree={"pid_file": "pids.txt"})
+    expect("n1 restart: the user typing just now defers it", "pause_ctl.py", 1, "restart", "--config", cfg,
+           says="the user typed")
+    module = mutant(TOOLS / "pause_ctl.py", [("        if still:\n            reasons.append",
+                                              "        if False:\n            reasons.append")], "n1_no_inflight")
+    if module is not None:
+        (d / "DIRECTOR_LOG.md").write_text("DISPATCH WO-8 rev=1 sha=" + "b" * 64 + "\n", encoding="utf-8")
+        settings, base = rt.load_runtime(cfg)
+        reasons, _ = rg_quiet_400(module.inflight, settings, base)
+        killed("n1: in-flight dispatch work would not defer the restart", not any("WO-8" in r for r in reasons))
+
+    # ---- N1: PAUSE pre-tool hook ----
+    flag = d / "PAUSE"
+    bash = {"tool_name": "Bash", "tool_input": {"command": "echo hi > out.txt"}}
+    code, _, err = rg_hook_400("pause_ctl.py", ["hook", "pre-tool", "--flag", flag], bash)
+    check("n1 hook: no flag lets a call through", code == 0, err)
+    flag.write_text("PAUSE by Director at 2026-12-04T20:00:00+08:00: test\n", encoding="utf-8")
+    code, _, err = rg_hook_400("pause_ctl.py", ["hook", "pre-tool", "--flag", flag], bash)
+    check("n1 hook: while paused a write / run is blocked (exit 2, reason on stderr)",
+          code == 2 and "PAUSED by Director" in err, f"{code} {err}")
+    code, out, _ = rg_hook_400("pause_ctl.py", ["hook", "pre-tool", "--flag", flag, "--hook-format", "json"], bash)
+    check("n1 hook: the JSON form is a block decision", code == 0 and json.loads(out or "{}").get("decision") == "block",
+          out)
+    for name, call in (("Read", {"tool_name": "Read", "tool_input": {"file_path": "a.md"}}),
+                       ("pause status", {"tool_name": "Bash", "tool_input": {"command": "python tools/pause_ctl.py status --flag F"}})):
+        code, _, err = rg_hook_400("pause_ctl.py", ["hook", "pre-tool", "--flag", flag], call)
+        check(f"n1 hook: {name} still passes while paused", code == 0, err)
+    module = mutant(TOOLS / "pause_ctl.py", [("    if not flag.exists():\n        return 0\n    name",
+                                              "    if True:\n        return 0\n    name")], "n1_hook_ignores_flag")
+    if module is not None:
+        code, _ = rg_quiet_400(module.cmd_hook, argparse_ns(flag=str(flag), director=None, allow_tool=[],
+                                                            hook_format="exit2"), stdin=json.dumps(bash))
+        killed("n1: the hook would not block while paused", code == 0)
+    flag.unlink()
+
+    # ---- N2: ACK deadline ----
+    sha = " rev=1 sha=" + "c" * 64
+    log = d / "ack_log.md"
+    log.write_text("\n".join([
+        f"DISPATCH WO-1{sha} | class=dev effort=high ACK_BY=2026-12-04T10:00:00Z",
+        f"DISPATCH WO-2{sha} | class=dev effort=high ACK_BY=2026-12-04T10:00:00Z",
+        f"DISPATCH WO-3{sha} | class=dev effort=high ACK_BY=2026-12-04T23:00:00Z",
+        f"DISPATCH WO-4{sha} | class=dev effort=high",
+        "ACK WO-2"]) + "\n", encoding="utf-8")
+    code, out = run("dispatch_check.py", "--log", log, "--overdue", "--now", "2026-12-04T12:00:00Z")
+    check("n2 --overdue: only the record past ACK_BY with no ACK is listed",
+          code == 1 and "OVERDUE WO-1 " in out and "WO-2" not in out and "WO-3" not in out and "WO-4" not in out
+          and "ACK_CHECK: OVERDUE 1 records_with_ack_by=3" in out, out[-400:])
+    expect("n2 --overdue: all acknowledged is OK", "dispatch_check.py", 0, "--log", log, "--overdue", "--now",
+           "2026-12-04T09:00:00Z", says="ACK_CHECK: OK")
+    dc = load_tool_240("dispatch_check")
+    module = mutant(TOOLS / "dispatch_check.py", [("        if not acked and stamp < now:",
+                                                   "        if False:")], "n2_no_overdue")
+    if module is not None:
+        now = datetime.datetime(2026, 12, 4, 12, tzinfo=datetime.timezone.utc)
+        killed("n2: an overdue record would not be listed", module.overdue(log.read_text(encoding="utf-8"), now) == [])
+    check("n2 overdue(): the unmutated function lists WO-1",
+          [w for w, _ in dc.overdue(log.read_text(encoding="utf-8"),
+                                    datetime.datetime(2026, 12, 4, 12, tzinfo=datetime.timezone.utc))] == ["WO-1"])
+
+    # ---- N3: usage stop line ----
+    usage = d / "usage.json"
+    config(usage={"file": "usage.json"})
+    heavy = {"tool_name": "Bash", "tool_input": {"command": "python -I -X utf8 tools/selftest.py"}}
+    light = {"tool_name": "Bash", "tool_input": {"command": "git status"}}
+    for pct, state, code_want in ((79, "OK", 0), (80, "WRAP_UP", 0), (85, "STOP", 1)):
+        usage.write_text(json.dumps({"rate_limits": {"five_hour": {"used_percentage": pct},
+                                                     "seven_day": {"used_percentage": 10}}}), encoding="utf-8")
+        expect(f"n3 check at {pct}%", "usage_line.py", code_want, "check", "--config", cfg,
+               says=[f"USAGE: {pct}%", f"USAGE_LINE: {state}"])
+        code, out, err = rg_hook_400("usage_line.py", ["--hook", "pre-tool", "--config", cfg], heavy)
+        want = {79: (0, ""), 80: (0, "USAGE_WRAP_UP"), 85: (2, "USAGE_STOP")}[pct]
+        check(f"n3 pre-tool heavy at {pct}%", code == want[0] and want[1] in (out + err)
+              and (pct != 79 or not (out + err).strip()), f"{code} {out} {err}")
+    code, out, err = rg_hook_400("usage_line.py", ["--hook", "pre-tool", "--config", cfg], light)
+    check("n3 pre-tool: light work at 85% is reminded, not blocked", code == 0 and "USAGE_WRAP_UP" in out, out + err)
+    usage.write_text("{broken", encoding="utf-8")
+    expect("n3 unreadable usage warns and does not fail", "usage_line.py", 0, "check", "--config", cfg,
+           says=["~ WARN USAGE_UNKNOWN", "USAGE_LINE: UNKNOWN"])
+    code, out, err = rg_hook_400("usage_line.py", ["--hook", "pre-tool", "--config", cfg], heavy)
+    check("n3 pre-tool: unreadable usage warns and never blocks", code == 0 and "~ WARN USAGE_UNKNOWN" in out,
+          out + err)
+    usage.write_text(json.dumps({"quota": {"pct": 90}}), encoding="utf-8")
+    config(usage={"file": "usage.json", "fields": {"five_hour_pct": "quota.pct"}, "warn_pct": 70, "stop_pct": 95})
+    expect("n3 field names and lines come from the config", "usage_line.py", 0, "check", "--config", cfg,
+           says=["USAGE: 90%", "USAGE_LINE: WRAP_UP"])
+    ul = load_tool_240("usage_line")
+    settings = rt.DEFAULTS
+    module = mutant(TOOLS / "usage_line.py", [('    state = "STOP" if top >= usage["stop_pct"]',
+                                               '    state = "STOP" if top >= 1000')], "n3_no_stop")
+    if module is not None:
+        data = {"rate_limits": {"five_hour": {"used_percentage": 85}}}
+        killed("n3: 85% would not reach the stop line", module.evaluate(data, settings)["state"] != "STOP")
+    module = mutant(TOOLS / "usage_line.py", [('        return None, "not JSON"', '        return {}, None')],
+                    "n3_unknown_as_zero")
+    if module is not None:
+        got = module.read_usage(text="{broken")
+        killed("n3: unreadable usage would count as a reading",
+               module.evaluate(got[0], settings)["state"] != "UNKNOWN" or got[0] is not None)
+    check("n3 evaluate(): 79 OK, 80 WRAP_UP, 85 STOP",
+          [ul.evaluate({"rate_limits": {"five_hour": {"used_percentage": p}}}, settings)["state"] for p in (79, 80, 85)]
+          == ["OK", "WRAP_UP", "STOP"])
+
+    # ---- N4 / N18: owner lock, PERF / FUNC ----
+    lock = load_tool_240("dwlock")
+    legacy = d / "legacy_heavy.lock"
+    config(locks={"dir": "locks", "func_max_parallel": 2, "legacy_mkdir": ["legacy_heavy.lock"], "stale_min": 1,
+                  "min_free_disk_gb": 0, "min_free_mem_gb": 0})
+    settings, base = rt.load_runtime(cfg)
+    me = os.getpid()
+    (s1, _), (s2, _) = rg_quiet_400(lock.try_acquire, settings, base, "FUNC", "t1", me)[0], \
+        rg_quiet_400(lock.try_acquire, settings, base, "FUNC", "t2", me)[0]
+    (s3, busy3), _ = rg_quiet_400(lock.try_acquire, settings, base, "FUNC", "t3", me)
+    owner = lock.read_owner(s1) if s1 else {}
+    check("n18 FUNC: two side by side up to func_max_parallel=2, the third is busy",
+          s1 is not None and s2 is not None and s3 is None and sorted(busy3) == ["func-1.lock", "func-2.lock"], str(busy3))
+    check("n4 the lock records its owner: pid, name, start time, purpose",
+          owner.get("pid") == me and owner.get("name") and owner.get("started") is not None
+          and owner.get("purpose") == "t1" and owner.get("class") == "FUNC", str(owner))
+    (sp, busyp), _ = rg_quiet_400(lock.try_acquire, settings, base, "PERF", "bench", me)
+    check("n18 PERF waits while FUNC runs (exclusive)", sp is None and len(busyp) == 2, str(busyp))
+    expect("n4 status lists the owners", "dwlock.py", 0, "status", "--config", cfg,
+           says=["HELD func-1.lock class=FUNC", "purpose=t1", "LOCKS: held=2"])
+    rg_quiet_400(lock.release, settings, base, "func-1.lock", me)
+    rg_quiet_400(lock.release, settings, base, "func-2.lock", me)
+    (sp, _), _ = rg_quiet_400(lock.try_acquire, settings, base, "PERF", "bench", me)
+    check("n18 PERF alone gets the lock and makes the legacy mkdir lock too", sp is not None and legacy.is_dir())
+    (sf, busyf), _ = rg_quiet_400(lock.try_acquire, settings, base, "FUNC", "t4", me)
+    (sp2, _), _ = rg_quiet_400(lock.try_acquire, settings, base, "PERF", "bench2", me)
+    check("n18 FUNC and a second PERF wait while PERF runs", sf is None and sp2 is None and busyf == ["perf.lock"],
+          str(busyf))
+    rg_quiet_400(lock.release, settings, base, "perf.lock", me)
+    check("n4 release frees the slot and the legacy folder it made", not (d / "locks" / "perf.lock").exists()
+          and not legacy.exists())
+    legacy.mkdir()
+    (sf, busyf), _ = rg_quiet_400(lock.try_acquire, settings, base, "FUNC", "t5", me)
+    (sp, _), _ = rg_quiet_400(lock.try_acquire, settings, base, "PERF", "t6", me)
+    check("n4 an old mkdir lock folder still counts as held (FUNC and PERF wait)",
+          sf is None and sp is None and busyf == ["legacy:legacy_heavy.lock"], str(busyf))
+    legacy.rmdir()
+    dead = subprocess.run([sys.executable, "-c", "import os; print(os.getpid())"], capture_output=True,
+                          encoding="utf-8")
+    dead_pid = int(dead.stdout.strip())
+    (d / "locks" / "func-1.lock").write_text(json.dumps({"pid": dead_pid, "started": 1.0, "class": "FUNC",
+                                                          "purpose": "gone"}), encoding="utf-8")
+    (d / "locks" / "func-2.lock").write_text(json.dumps({"pid": me, "started": rt.process_created(me), "class": "FUNC",
+                                                          "purpose": "alive", "taken_epoch": time.time() - 3600}),
+                                             encoding="utf-8")
+    (slot, _), out = rg_quiet_400(lock.try_acquire, settings, base, "FUNC", "t7", me)
+    _, warn = rg_quiet_400(lock.warn_old, lock.held(settings, base), settings)
+    check("n4 reclaim only a dead owner's slot; a live owner's old slot only warns",
+          slot is not None and slot.name == "func-1.lock" and "RECLAIMED func-1.lock" in out
+          and (d / "locks" / "func-2.lock").exists() and "~ WARN LOCK_OLD func-2.lock" in warn, out + warn)
+    for name in ("func-1.lock", "func-2.lock"):
+        rg_quiet_400(lock.release, settings, base, name, None)
+    code, out = run("dwlock.py", "run", "--class", "FUNC", "--purpose", "selftest", "--config", cfg, "--",
+                    sys.executable, "-c", "print('ran')")
+    check("n18 run: FUNC runs the command and frees the slot", code == 0 and "ran" in out
+          and "LOCK: RELEASED func-1.lock" in out and not list((d / "locks").glob("*.lock")), out[-300:])
+    lines = lock.precheck(settings, base, probe=(1.0, 0.5))
+    settings_low = rt.merge(settings, {"locks": {"min_free_disk_gb": 5, "min_free_mem_gb": 2}})
+    low = lock.precheck(settings_low, base, probe=(1.0, 0.5))
+    check("n4 resource precheck warns on low disk and memory, suggests a small trial, never blocks",
+          lines == [] and len(low) == 2 and all("~ WARN LOW_RESOURCES" in x and "small trial" in x for x in low), str(low))
+    check("n18 func_max_parallel default is max(1, cores // 2)",
+          lock.func_limit({"func_max_parallel": None}) == max(1, (os.cpu_count() or 2) // 2))
+    for name, swaps, case in (
+            ("n4_reclaim_live", [("    if rt.owner_alive(owner.get(\"pid\"), owner.get(\"started\")):\n        return True",
+                                  "    if False:\n        return True")], "live"),
+            ("n18_no_func_limit", [("        return value\n    return max(1, (os.cpu_count() or 2) // 2)",
+                                    "        return 99\n    return 99")], "limit"),
+            ("n18_perf_not_exclusive", [("        if perf_held or func_held:\n", "        if perf_held:\n"),
+                                        ("        clash = conflicts(folder, cls, name)", "        clash = []")], "perf"),
+            ("n18_func_ignores_perf", [("        if perf_held:\n            return None, perf_held\n",
+                                        "        pass\n"),
+                                       ("        clash = conflicts(folder, cls, name)", "        clash = []")], "func"),
+            ("n4_legacy_ignored", [("        if path is not None and path.is_dir():", "        if False:")], "legacy")):
+        module = mutant(TOOLS / "dwlock.py", swaps, name)
+        if module is None:
+            continue
+        for leftover in (d / "locks").glob("*.lock"):
+            leftover.unlink()
+        if legacy.exists():
+            legacy.rmdir()
+        if case == "live":
+            (d / "locks" / "func-1.lock").write_text(json.dumps({"pid": me, "started": rt.process_created(me),
+                                                                  "class": "FUNC"}), encoding="utf-8")
+            (got, _), _ = rg_quiet_400(module.try_acquire, settings, base, "FUNC", "m", me)
+            wrong = got is not None and got.name == "func-1.lock"
+        elif case == "limit":
+            got = [rg_quiet_400(module.try_acquire, settings, base, "FUNC", "m", me)[0][0] for _ in range(3)]
+            wrong = all(g is not None for g in got)
+        elif case == "perf":
+            rg_quiet_400(module.try_acquire, settings, base, "FUNC", "m", me)
+            (got, _), _ = rg_quiet_400(module.try_acquire, settings, base, "PERF", "m", me)
+            wrong = got is not None
+        elif case == "func":
+            rg_quiet_400(module.try_acquire, settings, base, "PERF", "m", me)
+            (got, _), _ = rg_quiet_400(module.try_acquire, settings, base, "FUNC", "m", me)
+            wrong = got is not None
+        else:
+            legacy.mkdir()
+            (got, _), _ = rg_quiet_400(module.try_acquire, settings, base, "FUNC", "m", me)
+            wrong = got is not None
+        killed(f"{name}", wrong)
+    for leftover in (d / "locks").glob("*.lock"):
+        leftover.unlink()
+    if legacy.exists():
+        legacy.rmdir()
+
+    # ---- N18: --parallel gives the sequential text ----
+    stamp = d / "par"
+    stamp.mkdir()
+    groups = []
+    for name, body in (("g_b", "print('b out'); print('FAIL b broke'); print('groups: 1/2 passed; skipped=0')"),
+                       ("g_a", "print('a out'); print('groups: 3/3 passed; skipped=1')"),
+                       ("g_c", "print('groups: 2/2 passed; skipped=0')")):
+        code_text = (f"import time, pathlib; p = pathlib.Path({str(stamp / name)!r}); "
+                     f"p.write_text(str(time.time())); time.sleep(0.8); p.write_text(p.read_text() + ' ' + str(time.time())); {body}")
+        groups.append((name, [sys.executable, "-c", code_text]))
+    par = lock.run_parallel(groups, 3)
+    spans = [tuple(map(float, (stamp / n).read_text().split())) for n in ("g_a", "g_b", "g_c")]
+    overlap = max(s for s, _ in spans) < min(e for _, e in spans)
+    seq = lock.run_parallel(sorted(groups), 1)
+    spans1 = sorted(tuple(map(float, (stamp / n).read_text().split())) for n in ("g_a", "g_b", "g_c"))
+    one_at_a_time = all(spans1[i][1] <= spans1[i + 1][0] + 0.05 for i in range(2))
+    text_par, code_par = lock.merge_group_output(par)
+    text_seq, code_seq = lock.merge_group_output(seq)
+    want = "a out\nb out\nFAIL b broke\ngroups: 6/7 passed; skipped=1"
+    check("n18 --parallel: groups run together, the output is sorted by group name and equals the sequential one",
+          overlap and one_at_a_time and text_par == text_seq == want and code_par == code_seq == 1,
+          f"{overlap} {one_at_a_time} {text_par!r}")
+    module = mutant(TOOLS / "dwlock.py", [("    return sorted(results, key=lambda r: r[0])", "    return results")],
+                    "n18_unsorted")
+    if module is not None:
+        killed("n18: unsorted parallel output would differ", module.merge_group_output(module.run_parallel(groups, 3))[0]
+               != want)
+
+    # ---- N12: loop_guard hook ----
+    lg = load_tool_240("loop_guard")
+    config(loop_guard={"state_dir": "state"})
+    target = d / "watched.txt"
+    target.write_text("one", encoding="utf-8")
+    read = {"session_id": "lg1", "tool_name": "Read", "tool_input": {"file_path": str(target)}, "cwd": str(d)}
+
+    def lg_run(call, t):
+        return rg_hook_400("loop_guard.py", ["hook", "--config", cfg, "--now", t], call)
+
+    got = [lg_run(read, 1000 + i) for i in range(5)]
+    check("n12: the same call 1-2 times is silent, 3-4 warns, 5 blocks",
+          [g[0] for g in got] == [0, 0, 0, 0, 2] and not got[1][1].strip() and "LOOP_WARN" in got[2][1]
+          and "LOOP_BLOCK repeat" in got[4][2], str([(g[0], g[1][-60:], g[2][-60:]) for g in got]))
+    read2 = dict(read, session_id="lg2")
+    lg_run(read2, 2000)
+    lg_run(read2, 2001)
+    lg_run({"session_id": "lg2", "tool_name": "Edit", "tool_input": {"file_path": str(d / "other.txt")}}, 2002)
+    code, out, _ = lg_run(read2, 2003)
+    check("n12: a write in between starts the count again", code == 0 and "LOOP_WARN" not in out, out)
+    read3 = dict(read, session_id="lg3")
+    lg_run(read3, 3000)
+    lg_run(read3, 3001)
+    target.write_text("two", encoding="utf-8")
+    code, out, _ = lg_run(read3, 3002)
+    check("n12: a changed file is not a repeat", code == 0 and "LOOP_WARN" not in out, out)
+    poll = {"session_id": "lg4", "tool_name": "Bash", "tool_input": {"command": "sleep 300"}}
+    lg_run(poll, 4000)
+    code, _, err = lg_run(poll, 4300)
+    check("n12: the same poll again within 30 min is blocked with the event hint",
+          code == 2 and "LOOP_BLOCK poll" in err and "event" in err, err)
+    poll5 = dict(poll, session_id="lg5")
+    lg_run(poll5, 5000)
+    code, _, err = lg_run(poll5, 5000 + 1900)
+    check("n12: a poll after 30 min is not blocked", code == 0, err)
+    for i in range(70):
+        lg_run({"session_id": "lg6", "tool_name": "Read", "tool_input": {"file_path": f"f{i}"}}, 6000 + i)
+    ring = json.loads((d / "state" / "loop_guard-lg6.json").read_text(encoding="utf-8"))["ring"]
+    check("n12: only the last 64 calls are kept", len(ring) == 64, str(len(ring)))
+    conf = rt.DEFAULTS["loop_guard"]
+    entry = lambda fp, t, w=False: [fp, t, w]  # noqa: E731
+    for name, swaps, wrong in (
+            ("n12_write_no_reset", [("        since = [] if entry[2] else since + [entry]",
+                                     "        since = since + [entry]")],
+             lambda m: m.hook_decide([entry("a", 1), entry("a", 2), entry("w", 3, True), entry("a", 4)], "a", False,
+                                     False, 5, conf)[0] is None),
+            ("n12_no_block", [('    if count >= conf["block"]:', '    if count >= 99:')],
+             lambda m: m.hook_decide([entry("a", i) for i in range(4)], "a", False, False, 5, conf)[0] == "block"),
+            ("n12_no_warn", [('    if count >= conf["warn"]:', '    if count >= 99:')],
+             lambda m: m.hook_decide([entry("a", i) for i in range(2)], "a", False, False, 5, conf)[0] == "warn"),
+            ("n12_no_poll", [("    if is_poll and any(", "    if False and any(")],
+             lambda m: m.hook_decide([entry("p", 10)], "p", False, True, 70, conf)[0] == "poll")):
+        module = mutant(TOOLS / "loop_guard.py", swaps, name)
+        if module is not None:
+            killed(name, not wrong(module))
+
+    # ---- N16 / N17 / N2: closing check ----
+    rs = d / "RS.md"
+    usage.write_text(json.dumps({"rate_limits": {"five_hour": {"used_percentage": 50}}}), encoding="utf-8")
+    config(usage={"file": "usage.json"},
+           stop_gate={"todo_file": "RS.md", "wake_file": "RS.md", "state_dir": "state"})
+
+    def gate(text, payload):
+        rs.write_text(text, encoding="utf-8")
+        return rg_hook_400("stop_gate.py", ["--hook", "stop", "--config", cfg, "--now", "2026-12-04T12:00:00Z"],
+                           payload)
+
+    todo = "# STATE\n## TODO\n- [x] done one\n- [ ] item two\n- [ ] item three BLOCKED on review\n"
+    wake = "WAKE_AT: 2026-12-04T16:02:00Z window=5h\nWAKE_AT: 2026-12-08T09:02:00Z window=week\n"
+    code, out, err = gate(todo, {"session_id": "s1", "last_assistant_message": "done for now"})
+    check("n16: open doable work and no legal stop blocks, naming the next item; n17 asks for the wake time",
+          code == 2 and "STOP_GATE: BLOCK" in err and "next doable item: item two" in err and "N17" in err
+          and "waiting for background work is not one" in err, err)
+    code, out, err = gate(todo, {"session_id": "s1", "last_assistant_message": "done for now"})
+    check("n16: the second trigger for the same message only reminds", code == 0 and "STOP_GATE: REMIND" in out,
+          out + err)
+    code, out, err = gate(todo, {"session_id": "s2", "last_assistant_message": "x", "stop_hook_active": True})
+    check("n16: stop_hook_active only reminds", code == 0 and "already blocked once" in out, out + err)
+    code, out, err = gate(todo + wake, {"session_id": "s3", "last_assistant_message": "BLOCKED_ON_PO: need a choice"})
+    check("n16 legal stop 1: BLOCKED_ON_PO with a wake record passes", code == 0 and "STOP_GATE: PASS" in out
+          and "BLOCKED_ON_PO" in out, out + err)
+    usage.write_text(json.dumps({"rate_limits": {"five_hour": {"used_percentage": 86}}}), encoding="utf-8")
+    code, out, err = gate(todo + wake, {"session_id": "s4", "last_assistant_message": "stopping"})
+    check("n16 legal stop 2: usage at the stop line with a wake record passes", code == 0 and "usage 86%" in out,
+          out + err)
+    usage.write_text(json.dumps({"rate_limits": {"five_hour": {"used_percentage": 50}}}), encoding="utf-8")
+    code, out, err = gate("## TODO\n- [x] a\n- [x] b\n", {"session_id": "s5", "last_assistant_message":
+                                                         "all done\n```\nunit 12/12 passed\n```"})
+    check("n16 legal stop 3: all done passes with no wake record", code == 0 and "all done" in out, out + err)
+    code, out, err = gate(todo, {"session_id": "s6", "last_assistant_message": "BLOCKED_ON_PO: need a choice"})
+    check("n17: open work without a wake record blocks even at a legal stop", code == 2 and "N17" in err
+          and "N16" not in err, err)
+    code, out, err = gate(todo + "WAKE_AT: 2026-12-04T11:00:00Z window=5h\nWAKE_AT: 2026-12-08T09:02:00Z window=week\n",
+                          {"session_id": "s7", "last_assistant_message": "BLOCKED_ON_PO"})
+    check("n17: a wake time in the past is no record", code == 2 and "window(s) 5h" in err, err)
+    config(usage={"file": "usage.json"}, stop_gate={"todo_file": "RS.md", "wake_file": "RS.md", "state_dir": "state",
+                                                  "dispatch_log": "ack_log.md"})
+    code, out, err = gate("## TODO\n- [x] a\n", {"session_id": "s8",
+                                                 "last_assistant_message": "DISPATCH WO-9 sent to the worker"})
+    check("n2 stop: a dispatch with no next check reminds (never blocks) and lists overdue ACKs",
+          code == 0 and "STOP_GATE: REMIND" in out and "N2: a request or dispatch" in out and "OVERDUE WO-1" in out,
+          out + err)
+    code, out, err = gate("no heading here\n", {"session_id": "s9", "last_assistant_message": "x"})
+    check("n16: an unreadable todo list warns and passes", code == 0 and "~ WARN TODO_UNKNOWN" in out, out + err)
+    tasks = d / "tasks.json"
+    tasks.write_text(json.dumps({"todos": [{"content": "json task", "status": "in_progress"}]}), encoding="utf-8")
+    config(usage={"file": "usage.json"}, stop_gate={"todo_json": "tasks.json", "wake_file": "RS.md", "state_dir": "state"})
+    code, out, err = gate(wake, {"session_id": "s10", "last_assistant_message": "x"})
+    check("n16: a platform task list (JSON) is read too", code == 2 and "next doable item: json task" in err, err)
+    config(usage={"file": "usage.json"}, stop_gate={"todo_file": "RS.md", "wake_file": "RS.md", "state_dir": "state"})
+    rs.write_text(todo, encoding="utf-8")
+    code, out = run("stop_gate.py", "wake", "--window", "5h", "--reset", "1796400000", "--write", "--config", cfg,
+                    "--now", "2026-12-04T12:00:00Z")
+    code2, out2 = run("stop_gate.py", "wake", "--window", "week", "--reset", "not-a-time", "--write", "--config",
+                      cfg, "--now", "2026-12-04T12:00:00Z")
+    text = rs.read_text(encoding="utf-8")
+    check("n17 wake: reset + 2 min from the official value; unreadable is RESET_AT UNKNOWN and a 30-min poll",
+          code == code2 == 0 and "RESET_AT: 2026-12-04T16:00:00Z window=5h" in text
+          and "WAKE_AT: 2026-12-04T16:02:00Z window=5h" in text and "RESET_AT: UNKNOWN window=week" in text
+          and "WAKE_AT: 2026-12-04T12:30:00Z window=week poll=30m" in text and "- [ ] item two" in text, text)
+    run("stop_gate.py", "wake", "--window", "5h", "--reset", "2026-12-04T17:00:00Z", "--margin", "3", "--write",
+        "--config", cfg, "--now", "2026-12-04T12:00:00Z")
+    text = rs.read_text(encoding="utf-8")
+    check("n17 wake: --write replaces the window's lines; ISO reset and a 3-min margin",
+          text.count("window=5h") == 2 and "WAKE_AT: 2026-12-04T17:03:00Z window=5h" in text, text)
+    usage.write_text(json.dumps({"rate_limits": {"five_hour": {"used_percentage": 50, "resets_at": 1796400000}}}),
+                     encoding="utf-8")
+    expect("n17 wake --from-usage: the 5h reset is read, the missing week reset is UNKNOWN", "stop_gate.py", 0, "wake",
+           "--from-usage", "--config", cfg, "--now", "2026-12-04T12:00:00Z",
+           says=["WAKE_AT: 2026-12-04T16:02:00Z window=5h", "RESET_AT: UNKNOWN window=week"])
+    try:
+        rt.suggest_wake(None)
+        never_infers = False
+    except ValueError:
+        never_infers = True
+    check("n17: the wake helper never makes up a reset time; R-13 has one reader (no reset_time_minimal)",
+          never_infers and not hasattr(rt, "reset_time_minimal"))
+    local17 = datetime.datetime(2026, 12, 4, 17).astimezone().astimezone(datetime.timezone.utc)
+    local17 = local17.strftime("%Y-%m-%dT%H:%M:%SZ")
+    expect("n17 wake: the shared reader: 0 and a past time are UNKNOWN, an ISO time with no zone is local time",
+           "stop_gate.py", 0, "wake", "--window", "5h", "--reset", "2026-12-04T17:00:00", "--config", cfg,
+           "--now", "2026-12-04T00:00:00Z", says=[f"RESET_AT: {local17} window=5h"])
+    for gone in ("0", "2026-12-03T00:00:00Z", "soon"):
+        expect(f"n17 wake: reset {gone!r} is RESET_AT UNKNOWN", "stop_gate.py", 0, "wake", "--window", "week",
+               "--reset", gone, "--config", cfg, "--now", "2026-12-04T00:00:00Z",
+               says=["RESET_AT: UNKNOWN window=week", "WAKE_AT: 2026-12-04T00:30:00Z window=week poll=30m"])
+    settings, base = rt.load_runtime(cfg)
+    rs.write_text(todo, encoding="utf-8")
+    sg = load_tool_240("stop_gate")
+    at = datetime.datetime(2026, 12, 4, 12, tzinfo=datetime.timezone.utc)
+    for name, swaps, message, body, want_wrong in (
+            ("n16_no_block", [("    if open_items and legal is None:", "    if False:")], "x", todo + wake, "PASS"),
+            ("n16_no_marker", [("    if marker in (message or \"\") or marker in todo_text:", "    if False:")],
+             "BLOCKED_ON_PO", todo + wake, "BLOCK"),
+            ("n17_no_wake", [("    missing = [w for w in gate[\"wake_windows\"] if w not in wakes]", "    missing = []")],
+             "BLOCKED_ON_PO", todo, "PASS"),
+            ("n16_all_done_ignored", [("    if not open_items and not blocked:", "    if False:")], "x",
+             "## TODO\n- [x] a\n", "BLOCK")):
+        module = mutant(TOOLS / "stop_gate.py", swaps, name)
+        if module is None:
+            continue
+        rs.write_text(body, encoding="utf-8")
+        killed(name, module.evaluate(message, settings, base, at)["state"] == want_wrong)
+    module = mutant(TOOLS / "stop_gate.py", [('    if call.get("stop_hook_active") is True or again or',
+                                              '    if False or')], "n16_block_again")
+    if module is not None:
+        rs.write_text(todo, encoding="utf-8")
+        code, _ = rg_quiet_400(module.hook, {"session_id": "m1", "last_assistant_message": "x",
+                                             "stop_hook_active": True}, settings, base, at, "exit2")
+        killed("n16: stop_hook_active would block again", code == 2)
+    module = mutant(TOOLS / "_runtime.py", [("    if reset is None:\n        raise ValueError",
+                                             "    if False:\n        raise ValueError")], "n17_infers")
+    if module is not None:
+        try:
+            module.suggest_wake(None)
+            wrong = True
+        except Exception:  # noqa: BLE001 - None + timedelta fails another way: still caught, but not by the rule
+            wrong = True
+        killed("n17: the helper would not refuse a missing reset time", wrong)
+    module = mutant(TOOLS / "stop_gate.py", [("    if sent and not wakes:", "    if False:")], "n2_no_remind")
+    if module is not None:
+        rs.write_text("## TODO\n- [x] a\n", encoding="utf-8")
+        cfg2 = rt.merge(settings, {"stop_gate": {"dispatch_log": None}})
+        killed("n2: a dispatch with no next check would not be reminded",
+               module.evaluate("DISPATCH WO-9 sent", cfg2, base, at)["state"] == "PASS")
+
+
+def argparse_ns(**values):
+    """4.0.0 B6: an argparse.Namespace for calling a tool's command function directly."""
+    import argparse
+    return argparse.Namespace(**values)
+
+
+RC400_STUDY = ("## SET 1\n| 項目 | 測試條件 | 參考條件 |\n|---|---|---|\n| 光 | 室內 | 室外 |\n"
+               "WHERE: 材質參數\nALTERNATIVES: 現成素材\nDECISION: 換素材\n")
+
+
+def rc400_tree(tmp, name, folders):
+    """4.0.0 (R-05): folders {sub: {file name: text}} under tmp/name; returns {sub: folder path}."""
+    root = tmp / name
+    out = {}
+    for sub, files in folders.items():
+        (root / sub).mkdir(parents=True, exist_ok=True)
+        for file_name, text in files.items():
+            (root / sub / file_name).write_text(text, encoding="utf-8")
+        out[sub] = root / sub
+    return out
+
+
+def rc400_across(module, paths):
+    """In process: (failed defects, printed text) of round_check.check_across over these files."""
+    import contextlib
+    import io
+    buf = io.StringIO()
+    files = []
+    for p in paths:
+        files += sorted(p.glob("RESUME_STATE*.md")) if p.is_dir() else [p]
+    with contextlib.redirect_stdout(buf):
+        _, failed = module.check_across(files)
+    return failed, buf.getvalue()
+
+
+def test_round_carry_400(tmp):
+    """4.0.0 (R-05, DW6, L-400-09): rounds carry over from one order to the next and a candidate tried is a round.
+    round_check --across adds up a defect's rounds over consecutive RESUME_STATE files (oldest first); a later file
+    that does not say CONTINUES_ROUNDS_OF gets ROUNDS_RESET_SUSPECT; from a total of 4 a study is needed (FAIL, exit 1)
+    and a filled study lets it pass; `candidates=a,b,c` counts as that many rounds. Mutation tested."""
+    head = "FIX_ROUNDS:\n- hair: "
+    t = rc400_tree(tmp, "rc400", {
+        "cand4": {"RESUME_STATE.md": head + "round=2 set=1 study=NONE candidates=a,b,c,d\n"},
+        "cand2": {"RESUME_STATE.md": head + "round=2 set=1 study=NONE candidates=a,b\n"},
+        "old": {"RESUME_STATE.md": head + "round=3 set=1 study=NONE\n"},
+        "plain": {"RESUME_STATE.md": head + "round=1 set=1 study=NONE\n"},
+        "cont": {"RESUME_STATE.md": "## C0\nx\nCONTINUES_ROUNDS_OF = hair\n" + head + "round=4 set=2 study=STUDY.md\n",
+                 "STUDY.md": RC400_STUDY},
+        "cont_nostudy": {"RESUME_STATE.md": "CONTINUES_ROUNDS_OF: hair\n" + head + "round=4 set=2 study=NONE\n"},
+        "restart": {"RESUME_STATE.md": head + "round=2 set=1 study=NONE\n",
+                    "WORK_ORDER.md": "CONTINUES_ROUNDS_OF = hair, gloves  # carried from the earlier order\n"},
+        "restart_cand": {"RESUME_STATE.md": "CONTINUES_ROUNDS_OF = hair\n" + head + "round=1 set=1 study=NONE "
+                                            "candidates=p,q,r\n"},
+        "none": {"RESUME_STATE.md": "CONTINUES_ROUNDS_OF = NONE\n" + head + "round=1 set=1 study=NONE\n"},
+    })
+    rs = lambda sub: t[sub] / "RESUME_STATE.md"
+    expect("rc400: 4 candidates are 4 rounds; no study: FAIL", "round_check.py", 1, "--resume", rs("cand4"),
+           says=["CANDIDATES_EXCEED_ROUNDS", "round 4 needs a root-cause study", "ROUNDS: FAIL"])
+    expect("rc400: 2 candidates in round 2 pass", "round_check.py", 0, "--resume", rs("cand2"),
+           says="ROUNDS: PASS", lacks="CANDIDATES_EXCEED_ROUNDS")
+    expect("rc400: a new order without CONTINUES_ROUNDS_OF does not reset (3 + 1 = 4, no study)", "round_check.py", 1,
+           "--across", t["old"], t["plain"], says=["ROUNDS_RESET_SUSPECT", "rounds=4", "across=yes", "ROUNDS: FAIL"])
+    expect("rc400: NONE is not a carry, still added", "round_check.py", 1, "--across", rs("old"), rs("none"),
+           says=["ROUNDS_RESET_SUSPECT", "rounds=4"])
+    expect("rc400: carried on with numbering kept (round 4) and a study: PASS", "round_check.py", 0,
+           "--across", rs("old"), rs("cont"), says=["rounds=4 set=2", "ROUNDS: PASS"], lacks="ROUNDS_RESET_SUSPECT")
+    expect("rc400: carried on, round 4, no study: FAIL exit 1", "round_check.py", 1, "--across", rs("old"),
+           rs("cont_nostudy"), says=["round 4 needs a root-cause study", "ROUNDS: FAIL"])
+    expect("rc400: CONTINUES_ROUNDS_OF from the WORK_ORDER beside it; count restarted: added (3 + 2 = 5)",
+           "round_check.py", 1, "--across", rs("old"), t["restart"], says=["ROUNDS_NOT_CONTINUED", "rounds=5"],
+           lacks="ROUNDS_RESET_SUSPECT")
+    expect("rc400: candidates switched in the next order count (3 + 3 = 6)", "round_check.py", 1, "--across",
+           rs("old"), rs("restart_cand"), says=["rounds=6"])
+    expect("rc400: carried defect never seen before", "round_check.py", 0, "--across", rs("cont"),
+           says="ROUNDS_CARRY_UNKNOWN")
+    expect("rc400: --across with a missing file", "round_check.py", 1, "--across", rs("old"), t["old"] / "nope.md",
+           says=["file not found", "ROUNDS: FAIL"])
+    expect("rc400: --across with --resume refused", "round_check.py", 2, "--across", rs("old"), "--resume", rs("old"))
+    # mutation tests: take each judgement out, a case must come out wrong
+    path = TOOLS / "round_check.py"
+    m = mutant(path, [("    if tried > rnd:  # 4.0.0", "    if False:  # 4.0.0")], "rc400_candidates")
+    if m:
+        hard = [p for p in m.check_defect("hair", {"round": "2", "set": "1", "study": "NONE", "candidates": "a,b,c,d"},
+                                          t["cand4"]) if not p.startswith("~")]
+        killed("rc400_candidates", not hard)
+    m = mutant(path, [('''                entry["total"] += done
+                notes.append(f"~ WARN ROUNDS_RESET_SUSPECT''', '''                notes.append(f"~ WARN ROUNDS_RESET_SUSPECT''')],
+               "rc400_add")
+    if m:
+        killed("rc400_add", rc400_across(m, [rs("old"), rs("plain")])[0] == 0)
+    m = mutant(path, [('entry["total"] = max(rnd, entry["total"] + tried)', 'entry["total"] += done')], "rc400_keep")
+    if m:
+        killed("rc400_keep", rc400_across(m, [rs("old"), rs("cont")])[0] != 0)
+    m = mutant(path, [('''        failed += bool(hard)
+        parts = ''', '''        failed += 0
+        parts = ''')], "rc400_fail")
+    if m:
+        killed("rc400_fail", rc400_across(m, [rs("old"), rs("cont_nostudy")])[0] == 0)
+    m = mutant(path, [('''                notes.append(f"~ WARN ROUNDS_RESET_SUSPECT {f}''', '''                (lambda *_: None)(f"~ WARN ROUNDS_RESET_SUSPECT {f}''')], "rc400_suspect")
+    if m:
+        killed("rc400_suspect", "ROUNDS_RESET_SUSPECT" not in rc400_across(m, [rs("old"), rs("plain")])[1])
+    # the real module agrees with the mutants' cases (so a killed mutant means the check, not a broken fixture)
+    real = load_tool_240("round_check")
+    check("rc400: in process, 3 + 1 = 4 without a study fails", rc400_across(real, [rs("old"), rs("plain")])[0] == 1)
+    check("rc400: in process, carried round 4 with a study passes", rc400_across(real, [rs("old"), rs("cont")])[0] == 0)
+
+
+DR400_ORDER = ("# WO-901 domain\nDW_RULES = 4.0.0\n| ID | 類型 | 要求 |\n|---|---|---|\n| AC-1 | AUTO | 跑得起來 |\n")
+
+
+def dr400_review(head, snapshot_sha, **change):
+    """4.0.0 (R-01): a DOMAIN_REVIEW file's text; change replaces or (None) drops a field."""
+    fields = {"CANDIDATE": head, "SNAPSHOT": f"snap.txt sha256={snapshot_sha}", "DOMAIN": "比賽規則",
+              "REVIEWER": "審查線", "REVIEWER_MODEL": "model-b", "AUTHOR": "實作線", "AUTHOR_MODEL": "model-a",
+              "MANAGED_BY": "總監", "VERDICT": "PASS"}
+    fields.update(change)
+    return "# DOMAIN_REVIEW\n```text\n" + "".join(f"{k} = {v}\n" for k, v in fields.items() if v is not None) + "```\n"
+
+
+def test_domain_review_400(tmp):
+    """4.0.0 (R-01, DW2): gate_check --final needs a domain review before a release. A project with a DW_RULES = 4.0.0
+    order and no DOMAIN_REVIEW*.md fails (`✗ NO_DOMAIN_REVIEW`, --warn does not soften it); an older project gets a
+    WARN; a `DOMAIN_REVIEW 不適用` row in DECISION_REGISTER.md waives it. A review needs every field, the snapshot's
+    sha256, a reviewer model other than the author's, a reviewer who does not answer to the author, VERDICT = PASS and
+    the delivered candidate. Mutation tested."""
+    base = tmp / "dr400"
+    director = base / "DIRECTOR"
+    (director / "evidence" / "E2E").mkdir(parents=True)
+    _write_text(director / "evidence" / "E2E" / "run.txt", "ENTRY_POINT: python -m tool run\nEXIT_CODE: 0\n")
+    register = "| ID | 決定 | 驗收案例 |\n|---|---|---|\n| DD-01 | 用 CSV | tests/a.py |\n"
+    _write_text(director / "DECISION_REGISTER.md", register)
+    head = delivery_ok_300(base, director)
+    g = "gate_check.py"
+    expect("dr400: an older project without a review: WARN only", g, 0, "--final", director,
+           says=["OK   final", "WARN NO_DOMAIN_REVIEW", "a warning only"])
+    _write_text(director / "orders" / "WO-901-domain.md", DR400_ORDER)
+    expect("dr400: a 4.0.0 project without a review fails", g, 1, "--final", director,
+           says=["FAIL final", "✗ NO_DOMAIN_REVIEW", "templates/DOMAIN_REVIEW.md"])
+    expect("dr400: --warn does not soften it", g, 1, "--final", director, "--warn", says="✗ NO_DOMAIN_REVIEW")
+    _write_text(director / "DECISION_REGISTER.md", register + "| DD-02 | DOMAIN_REVIEW 不適用：只整理文字 | — |\n")
+    expect("dr400: waived in DECISION_REGISTER", g, 0, "--final", director, says="DOMAIN_REVIEW waived",
+           lacks="NO_DOMAIN_REVIEW")
+    _write_text(director / "DECISION_REGISTER.md", register)
+    reviews = director / "reviews"
+    reviews.mkdir(parents=True, exist_ok=True)
+    snap = _write_text(reviews / "snap.txt", "規則第 5 條：三好球出局\n")
+    sha = hashlib.sha256(snap.read_bytes()).hexdigest()
+    review = reviews / "DOMAIN_REVIEW_v1.md"
+    cases = (
+        ("a full independent review passes", {}, 0, "OK   final", None),
+        ("the author's own model is no review", {"REVIEWER_MODEL": "Model-A"}, 1, "DOMAIN_REVIEW_SELF", None),
+        ("a person reviewing is independent", {"REVIEWER_MODEL": "HUMAN", "AUTHOR_MODEL": "HUMAN"}, 0, "OK   final", None),
+        ("the reviewer answers to the author", {"MANAGED_BY": "實作線"}, 1, "DOMAIN_REVIEW_NOT_INDEPENDENT", None),
+        ("a VERDICT other than PASS", {"VERDICT": "FAIL"}, 1, "DOMAIN_REVIEW_NOT_PASS", None),
+        ("a missing field", {"AUTHOR_MODEL": None}, 1, "AUTHOR_MODEL: missing", None),
+        ("a placeholder field", {"REVIEWER": "<審查者>"}, 1, "REVIEWER: empty or a placeholder", None),
+        ("a snapshot without its sha256", {"SNAPSHOT": "snap.txt"}, 1, "sha256=<64 hex>", None),
+        ("another candidate's review does not count", {"CANDIDATE": "0" * 40}, 1, "DOMAIN_REVIEW_STALE", "not counted"),
+    )
+    for name, change, code, says, more in cases:
+        _write_text(review, dr400_review(head, sha, **change))
+        expect(f"dr400: {name}", g, code, "--final", director, says=[says] + ([more] if more else []))
+    _write_text(review, dr400_review(head, sha))
+    snap.write_text("規則第 5 條：四好球出局\n", encoding="utf-8")
+    expect("dr400: the snapshot changed after the review", g, 1, "--final", director,
+           says="DOMAIN_REVIEW_SNAPSHOT_CHANGED")
+    snap.write_text("規則第 5 條：三好球出局\n", encoding="utf-8")
+    _write_text(reviews / "DOMAIN_REVIEW_v0.md", dr400_review(head, sha, VERDICT="FAIL"))
+    expect("dr400: an old failed review beside a passing one", g, 0, "--final", director, says="OK   final")
+    (reviews / "DOMAIN_REVIEW_v0.md").unlink()
+    # mutation tests, in process on the same folder states
+    path = TOOLS / "gate_check.py"
+
+    def problems_of(module, text=None):
+        if text is None:
+            review.unlink() if review.exists() else None
+        else:
+            _write_text(review, text)
+        try:
+            return module.domain_review_problems(director, [])
+        finally:
+            _write_text(review, dr400_review(head, sha))
+
+    real = mutant(path, [], "gate_check_dr400_real")
+    check("dr400: in process, no review fails", bool(real and problems_of(real)))
+    check("dr400: in process, a good review passes", bool(real) and not problems_of(real, dr400_review(head, sha)))
+    for name, swaps, text in (
+            ("no review allowed", [('            problems.append("✗ " + message)', '            notes.append("✗ " + message)')], None),
+            ("old rules for everyone", [("    enforced = (project_rules(base) or (0,)) >= RULES_FROM\n    problems = []\n\n    def flag",
+                                          "    enforced = False\n    problems = []\n\n    def flag")], None),
+            ("self review allowed", [("    if reviewer and author and same(reviewer, author)", "    if False")],
+             dr400_review(head, sha, REVIEWER_MODEL="model-a")),
+            ("verdict ignored", [('.split()[0].upper() != "PASS"', '.split()[0].upper() == "NEVER"')],
+             dr400_review(head, sha, VERDICT="FAIL")),
+            ("candidate ignored", [("        if delivered and named and not", "        if False and not")],
+             dr400_review(head, sha, CANDIDATE="1" * 40)),
+    ):
+        module = mutant(path, swaps, "gate_check_dr400_mutant")
+        killed(f"dr400 {name}", module is None or not problems_of(module, text))
+    snap.write_text("改過\n", encoding="utf-8")
+    module = mutant(path, [("            if hashlib.sha256(path.read_bytes()).hexdigest() != digest.group(1).lower():",
+                            "            if False:")], "gate_check_dr400_mutant")
+    killed("dr400 snapshot hash ignored", module is None or not problems_of(module, dr400_review(head, sha)))
+    snap.write_text("規則第 5 條：三好球出局\n", encoding="utf-8")
+
+
+AF400_OLD = """| ID | 類型 | 要求 | 驗證方法 | 預期 |
+|---|---|---|---|---|
+| AC-1 | AUTO | parser accepts empty input | run test_parser | exit 0 |
+| AC-2 | REVIEW | the output reads right | reviewer reads out.txt in full | no WRONG answer |
+| AC-3 | PO | PO accepts the wording | PO reads out.txt | PO says yes |
+"""
+AF400_TABLE = """| ID | 類型 | 測試層級 | 測試類型 | 要求 | 驗證方法 | 預期來源 | 預期 | 參考樣本 |
+|---|---|---|---|---|---|---|---|---|
+| AC-1 | AUTO | 單元 | 功能 | parser accepts empty input | run test_parser | SPEC | exit 0 | — |
+| AC-2 | REVIEW | 系統 | 視覺 | the output reads right | reviewer reads out.txt in full | REFERENCE_IMPL | no WRONG answer | ref/out_v1.txt |
+| AC-3 | PO | 驗收 | 可用性 | PO accepts the wording | PO reads out.txt | SPEC | PO says yes | — |
+"""
+
+
+def af400_order(swaps=(), rules="4.0.0", carry="CONTINUES_ROUNDS_OF = NONE\n", table=AF400_TABLE):
+    """The P-RESEARCH fixture (a passing 4.0.0 order with its C0) with the given acceptance table, each (old, new)
+    swapped once."""
+    text = pa400_order(rules=rules, extra=carry, r02=False)
+    assert AF400_OLD in text
+    text = text.replace(AF400_OLD, table)
+    for old, new in swaps:
+        assert text.count(old) == 1, old
+        text = text.replace(old, new)
+    return text
+
+
+def test_order_fields_400(tmp):
+    """4.0.0 (R-02, L-400-22, L-400-07, R-05 order line): an order with DW_RULES = 4.0.0 gives each AC a 測試層級, a 測試類型,
+    a 預期來源 (oracle) and, for visual or real-data checks, a 參考樣本; numbers in 預期 carry units; the order names
+    CONTINUES_ROUNDS_OF. Missing or wrong: a WARN note, `✗` under --strict. All-SELF oracles: ORACLE_SELF_ONLY. An
+    older order is not checked. Mutation tested: each check taken out, the grace period dropped, --strict ignored."""
+    d = tmp / "order_fields_400"
+    d.mkdir()
+    g = "gate_check.py"
+
+    def order(name, text):
+        (d / f"{name}.md").write_text(text, encoding="utf-8")
+        return d / f"{name}.md"
+
+    full = order("af_full", af400_order())
+    expect("order fields 4.0.0: the full table passes", g, 0, "--order", full, says="OK",
+           lacks=["✗", "AC_", "ORACLE_SELF", "ROUNDS_CARRY"])
+    expect("order fields 4.0.0: the full table passes --strict", g, 0, "--order", full, "--strict", lacks="✗")
+    old = order("af_old", af400_order(table=AF400_OLD))
+    expect("order fields 4.0.0: the old table is a warning", g, 0, "--order", old,
+           says=["~ WARN AC_FIELDS", "測試層級, 測試類型, 預期來源, 參考樣本"], lacks="✗ AC_")
+    expect("order fields 4.0.0: the old table fails --strict", g, 1, "--order", old, "--strict", says="✗ AC_FIELDS")
+    legacy = order("af_legacy", af400_order(table=AF400_OLD, rules=None, carry=""))
+    expect("order fields 4.0.0: an order without DW_RULES is not checked", g, 0, "--order", legacy,
+           lacks=["AC_FIELDS", "ROUNDS_CARRY"])
+    expect("order fields 4.0.0: an order without DW_RULES is not checked under --strict either", g, 0, "--order", legacy,
+           "--strict", lacks=["AC_FIELDS", "ROUNDS_CARRY", "✗"])
+    english = order("af_english", af400_order([("| AUTO | 單元 | 功能 |", "| AUTO | unit | functional |")]))
+    expect("order fields 4.0.0: English level and type words count", g, 0, "--order", english, "--strict", lacks="✗")
+    cases = {
+        "empty": ([("| AUTO | 單元 | 功能 |", "| AUTO |  | 功能 |")], "AC_FIELDS AC-1: 測試層級 empty"),
+        "level": ([("| AUTO | 單元 | 功能 |", "| AUTO | e2e | 功能 |")], "AC_LEVEL AC-1: 測試層級 is e2e"),
+        "type": ([("| AUTO | 單元 | 功能 |", "| AUTO | 單元 | 回歸+效能 |")], "AC_TEST_TYPE AC-1"),
+        "oracle": ([("| run test_parser | SPEC |", "| run test_parser | GUESS |")], "AC_ORACLE AC-1: 預期來源 GUESS"),
+        "self": ([("| run test_parser | SPEC |", "| run test_parser | SELF |"),
+                  ("| reviewer reads out.txt in full | REFERENCE_IMPL |", "| reviewer reads out.txt in full | SELF |"),
+                  ("| PO reads out.txt | SPEC |", "| PO reads out.txt | SELF |")], "ORACLE_SELF_ONLY"),
+        "visual": ([("| ref/out_v1.txt |", "| — |"),
+                    ("| reviewer reads out.txt in full | REFERENCE_IMPL |", "| reviewer reads out.txt in full | SPEC |")],
+                   "AC_NO_REFERENCE AC-2"),
+        "real_data": ([("| run test_parser | SPEC | exit 0 | — |", "| run test_parser | REAL_DATA | exit 0 |  |")],
+                      "AC_NO_REFERENCE AC-1"),
+    }
+    paths = {}
+    # Director ruling 2026-12-04 (merge B4, RULING_B4 item 4): AC_UNITLESS stays a WARN under --strict
+    unitless = order("af_unitless", af400_order([("| exit 0 |", "| 回應 200 |")]))
+    for extra_args in ((), ("--strict",)):
+        expect(f"order fields 4.0.0: unitless is a warning {' '.join(extra_args) or 'without --strict'}", g, 0,
+               "--order", unitless, *extra_args, says="~ WARN AC_UNITLESS AC-1: 預期 has the number 200", lacks="✗")
+    for name, (swaps, mark) in cases.items():
+        paths[name] = order(f"af_{name}", af400_order(swaps))
+        expect(f"order fields 4.0.0: {name} is a warning", g, 0, "--order", paths[name], says="~ WARN " + mark,
+               lacks="✗")
+        expect(f"order fields 4.0.0: {name} fails --strict", g, 1, "--order", paths[name], "--strict", says="✗ " + mark)
+    paths["no_carry"] = order("af_no_carry", af400_order(carry=""))
+    expect("order fields 4.0.0: no CONTINUES_ROUNDS_OF is a warning", g, 0, "--order", paths["no_carry"],
+           says="~ WARN ROUNDS_CARRY_MISSING: CONTINUES_ROUNDS_OF is missing")
+    expect("order fields 4.0.0: no CONTINUES_ROUNDS_OF fails --strict", g, 1, "--order", paths["no_carry"], "--strict",
+           says="✗ ROUNDS_CARRY_MISSING")
+    for name, swaps in (("one SELF beside an independent oracle", [("| PO reads out.txt | SPEC |", "| PO reads out.txt | SELF |")]),
+                        ("a unit after the number", [("| exit 0 |", "| 回應 200 ms |")]),
+                        ("a unit glued to the number", [("| exit 0 |", "| 5% 以內 |")]),
+                        ("a number in a code span", [("| exit 0 |", "| 印出 `200` |")]),
+                        ("two oracles in one cell", [("| run test_parser | SPEC |", "| run test_parser | SPEC + HAND_CALC |")])):
+        expect(f"order fields 4.0.0: {name} passes --strict", g, 0, "--order",
+               order(f"af_ok_{len(name)}", af400_order(swaps)), "--strict", lacks="✗")
+    unit_column = af400_order([("| 參考樣本 |\n|---|---|---|---|---|---|---|---|---|\n",
+                                "| 參考樣本 | 單位 |\n|---|---|---|---|---|---|---|---|---|---|\n"),
+                               ("| exit 0 | — |", "| 回應 200 | — | ms |"), ("| ref/out_v1.txt |", "| ref/out_v1.txt | — |"),
+                               ("| PO says yes | — |", "| PO says yes | — | — |")])
+    expect("order fields 4.0.0: a 單位 column covers the numbers of its row", g, 0, "--order",
+           order("af_unit_column", unit_column), "--strict", lacks="✗")
+    # Director ruling 2026-12-04 (merge B4): a PROPERTY oracle is INDEPENDENT only when it names its source
+    # (PROPERTY（規格第 3 條）, PROPERTY: docs/domain.md, or a 參考樣本 in its row); with no source it is SELF.
+    only_property = [("| run test_parser | SPEC |", "| run test_parser | PROPERTY |"),
+                     ("| REVIEW | 系統 | 視覺 |", "| REVIEW | 系統 | 功能 |"),
+                     ("| REFERENCE_IMPL | no WRONG answer | ref/out_v1.txt |", "| PROPERTY | no WRONG answer | — |"),
+                     ("| PO reads out.txt | SPEC |", "| PO reads out.txt | PROPERTY |")]
+    paths["property_no_source"] = order("af_property_no_source", af400_order(only_property))
+    expect("order fields 4.0.0: PROPERTY with no source counts as SELF", g, 0, "--order", paths["property_no_source"],
+           says="~ WARN ORACLE_SELF_ONLY", lacks=["✗", "AC_ORACLE"])
+    expect("order fields 4.0.0: PROPERTY with no source fails --strict", g, 1, "--order", paths["property_no_source"],
+           "--strict", says="✗ ORACLE_SELF_ONLY")
+    property_ok = []
+    for name, swap in (("a source in brackets", ("| PROPERTY | exit 0 |", "| PROPERTY（規格第 3 條：空輸入回傳空清單） | exit 0 |")),
+                       ("a source after a colon", ("| PROPERTY | exit 0 |", "| PROPERTY: docs/domain.md | exit 0 |")),
+                       ("a reference sample", ("| PROPERTY | exit 0 | — |", "| PROPERTY | exit 0 | docs/spec.md 第 3 條 |"))):
+        property_ok.append(order(f"af_property_{len(property_ok)}", af400_order(only_property + [swap])))
+        expect(f"order fields 4.0.0: PROPERTY with {name} is independent", g, 0, "--order", property_ok[-1],
+               "--strict", lacks=["✗", "ORACLE_SELF_ONLY", "AC_ORACLE"])
+    expect("order fields 4.0.0: PROPERTY with an empty or <placeholder> source is still SELF", g, 1, "--order",
+           order("af_property_empty", af400_order(only_property + [("| PROPERTY | exit 0 |", "| PROPERTY（<出處>） | exit 0 |")])),
+           "--strict", says="✗ ORACLE_SELF_ONLY")
+
+    real = load_tool_240("gate_check")
+    for cell, want in (("200 ms", None), ("200ms", None), ("回應 200", "200"), ("exit 0", None), ("`200`", None),
+                       ("v4.0.0", None), ("2026-12-04 寫入", None), ("5 %", None), ("AC-1 PASS", None), ("3 個檔", None)):
+        check(f"order fields 4.0.0: ac_unitless({cell!r})", real.ac_unitless(cell) == want, repr(real.ac_unitless(cell)))
+    vocab = json.loads((TOOLS / "vocabulary.json").read_text(encoding="utf-8"))
+    work_order = (TEMPLATES / "WORK_ORDER.md").read_text(encoding="utf-8")
+    check("order fields 4.0.0: WORK_ORDER E table has the four columns and the vocabulary",
+          "| ID | 類型 | 測試層級 | 測試類型 | 要求 | 驗證方法 | 預期來源 | 預期 | 參考樣本 |" in work_order
+          and " / ".join(vocab["ac_levels"]) in work_order and " / ".join(vocab["ac_test_types"]) in work_order
+          and " / ".join(vocab["oracle_sources"]) in work_order and "ORACLE_SELF_ONLY" in work_order
+          and "CONTINUES_ROUNDS_OF" in work_order, "templates/WORK_ORDER.md")
+    check("order fields 4.0.0: every oracle source maps to INDEPENDENT or SELF, and only SELF is SELF",
+          set(vocab["oracle_sources"].values()) == {"INDEPENDENT", "SELF"}
+          and [k for k, v in vocab["oracle_sources"].items() if v == "SELF"] == ["SELF"], "vocabulary.json")
+    check("order fields 4.0.0: PROPERTY needs a source (vocabulary.json oracle_needs_source), docs/13 says so",
+          vocab.get("oracle_needs_source") == ["PROPERTY"]
+          and "| `PROPERTY` | 性質（例如排序後長度不變、加總守恆） | 寫了出處才算 INDEPENDENT，沒寫算 SELF |"
+          in (TOOLS.parent / "docs" / "13_bootstrap_details.md").read_text(encoding="utf-8"), "docs/13")
+
+    runs = [(full, ("--strict",), 0), (full, (), 0), (old, (), 0), (old, ("--strict",), 1), (legacy, ("--strict",), 0)]
+    runs += [(path, ("--strict",), 1) for path in paths.values()]
+    runs += [(path, ("--strict",), 0) for path in property_ok]
+    runs += [(unitless, ("--strict",), 0)]
+
+    def wrong_with(module):
+        wrong = []
+        for path, extra_args, want in runs:
+            try:
+                got = g2_main(module, "--order", path, *extra_args)
+            except Exception as error:  # a mutant that crashes is a wrong answer
+                got = f"crashed {type(error).__name__}"
+            if got != want:
+                wrong.append(f"{path.name} {' '.join(extra_args)}: exit {got}, want {want}")
+        notes = []  # AC_UNITLESS exits 0 under --strict, so its note is what shows the check still runs
+        try:
+            module.ac_fields_problems(unitless.read_text(encoding="utf-8"), True, notes)
+        except Exception as error:
+            notes.append(f"crashed {type(error).__name__}")
+        if not any(n.startswith("WARN AC_UNITLESS AC-1") for n in notes):
+            wrong.append(f"{unitless.name} --strict: no WARN AC_UNITLESS note: {notes}")
+        return wrong
+    global total
+    total += 1
+    if real is None or wrong_with(real):
+        failures.append(f"order fields 4.0.0: in process: {real and wrong_with(real)}")
+    for name, swaps in (
+            ("check taken out", [("problems += ac_fields_problems(text, a.strict, notes)", "pass")]),
+            ("old orders held too", [("< RULES_FROM:\n        return []", "< (0,):\n        return []")]),
+            ("--strict ignored", [("sink = _StrictNotes(problems) if strict else notes", "sink = notes")]),
+            ("missing columns ignored", [("missing = [AC_FIELD_NAMES[f] for f in AC_FIELD_NAMES if ac_field_value(sample, f) is None]",
+                                          "missing = []")]),
+            ("empty cells ignored", [("        if empty:\n            sink.append(f\"WARN AC_FIELDS {ac}",
+                                      "        if False:\n            sink.append(f\"WARN AC_FIELDS {ac}")]),
+            ("level vocabulary ignored", [("not in AC_LEVELS:", "in ():")]),
+            ("type vocabulary ignored", [("and kind not in AC_TEST_TYPES:", "and False:")]),
+            ("oracle vocabulary ignored", [("unknown = [w for w in named if w not in ORACLE_SOURCES]", "unknown = []")]),
+            ("all SELF allowed", [("if sources and all(s == \"SELF\" for s in sources):", "if False:")]),
+            ("PROPERTY needs no source", [("\"SELF\" if w in ORACLE_NEEDS_SOURCE and w not in cited and not has_reference",
+                                           "\"SELF\" if False")]),
+            ("PROPERTY source in the cell ignored", [("            cited.add(m.group(1).upper())", "            pass")]),
+            ("PROPERTY reference sample ignored", [("w not in cited and not has_reference", "w not in cited")]),
+            ("reference sample ignored", [("(kind == \"視覺\" or {\"REAL_DATA\", \"REFERENCE_IMPL\"} & set(named)) and (",
+                                           "False and (")]),
+            ("units ignored", [("if not AC_UNIT.match(text[m.end():].lstrip()):", "if False:")]),
+            ("AC_UNITLESS fails --strict", [("            notes.append(f\"WARN AC_UNITLESS {ac}",
+                                             "            sink.append(f\"WARN AC_UNITLESS {ac}")]),
+            ("carry line ignored", [("if value is None or blank(value) or PLACEHOLDER.search(CODE.sub(\"\", value)):",
+                                     "if False:")])):
+        module = mutant(TOOLS / "gate_check.py", swaps, "gate_check_af400_mutant")
+        killed(f"order fields 4.0.0: {name}", module is None or wrong_with(module))
+
+
+FZ400_HEAD = ("| ID | 對象（檔案、函式、雜湊基準） | 凍結日期 | 凍結依據（決定編號） | CORRECTNESS | "
+              "驗證證據（DOMAIN_REVIEW 或 oracle 路徑；沒有寫 NONE） |\n|---|---|---|---|---|---|\n")
+FZ400_ROWS = ("| FZ-01 | score.py:total() | 2026-11-01 | DD-04 | VERIFIED | reviews/DOMAIN_REVIEW_v1.md |\n"
+              "| FZ-02 | replay/game1.json sha256=ab12 | 2026-11-02 | DD-05 | INHERITED_UNVERIFIED | NONE |\n")
+
+
+def fz400_run(module, *args):
+    """(exit code, output) of frozen_check's main(), in process (for the mutants)."""
+    import contextlib
+    out = _Out()
+    with contextlib.redirect_stdout(out):
+        try:
+            code = module.main([str(a) for a in args])
+        except SystemExit as stop:
+            code = stop.code if isinstance(stop.code, int) else 1
+    return code, "".join(out.parts)
+
+
+def test_frozen_list_400(tmp):
+    """4.0.0 (R-03, DW5): frozen_check.py reads a frozen list (templates/FROZEN_LIST.md). CORRECTNESS is VERIFIED
+    (evidence that exists; a DOMAIN_REVIEW must say VERDICT = PASS) or INHERITED_UNVERIFIED (`~ WARN
+    FROZEN_UNVERIFIED`); empty or no column reads as INHERITED_UNVERIFIED with a WARN; a wrong value, a missing column,
+    a bad date or a repeated ID fails. gate_check --final notes the unverified items. Mutation tested."""
+    d = tmp / "frozen_400"
+    (d / "reviews").mkdir(parents=True)
+    (d / "oracle").mkdir()
+    _write_text(d / "reviews" / "DOMAIN_REVIEW_v1.md", "```text\nVERDICT        = PASS\n```\n")
+    _write_text(d / "reviews" / "DOMAIN_REVIEW_v0.md", "```text\nVERDICT        = FAIL\n```\n")
+    _write_text(d / "oracle" / "hand_calc.csv", "input,total\n1,1\n")
+    f = "frozen_check.py"
+
+    def listing(name, rows=FZ400_ROWS, head=FZ400_HEAD):
+        return _write_text(d / f"{name}.md", "# 凍結清單\n\n" + head + rows)
+
+    lists = {}
+    lists["ok"] = listing("ok")
+    expect("frozen 4.0.0: VERIFIED with a passing review and an unverified item", f, 0, lists["ok"],
+           says=["~ WARN FROZEN_UNVERIFIED FZ-02", "FROZEN: PASS rows=2 verified=1 unverified=1"], lacks="✗")
+    expect("frozen 4.0.0: VERIFIED by an oracle file", f, 0,
+           listing("oracle", FZ400_ROWS.replace("reviews/DOMAIN_REVIEW_v1.md", "`oracle/hand_calc.csv`")),
+           says="FROZEN: PASS rows=2 verified=1")
+    lists["empty_value"] = listing("empty_value", FZ400_ROWS.replace("| INHERITED_UNVERIFIED |", "|  |"))
+    expect("frozen 4.0.0: an empty CORRECTNESS reads as INHERITED_UNVERIFIED", f, 0, lists["empty_value"],
+           says=["FROZEN_CORRECTNESS_EMPTY FZ-02", "FROZEN_UNVERIFIED FZ-02", "unverified=1"])
+    legacy_head = "| ID | 對象 | 凍結日期 | 凍結依據 | 驗證證據 |\n|---|---|---|---|---|\n"
+    lists["legacy"] = listing("legacy", "| FZ-01 | score.py | 2026-11-01 | DD-04 | NONE |\n", legacy_head)
+    expect("frozen 4.0.0: an older list without CORRECTNESS: every item unverified", f, 0, lists["legacy"],
+           says=["FROZEN_NO_CORRECTNESS", "FROZEN_UNVERIFIED FZ-01", "verified=0 unverified=1"])
+    bad = {
+        "no_evidence": (FZ400_ROWS.replace("reviews/DOMAIN_REVIEW_v1.md", "NONE"), "FROZEN_EVIDENCE FZ-01: VERIFIED needs"),
+        "gone": (FZ400_ROWS.replace("DOMAIN_REVIEW_v1.md", "DOMAIN_REVIEW_v9.md"), "not found"),
+        "failed_review": (FZ400_ROWS.replace("DOMAIN_REVIEW_v1.md", "DOMAIN_REVIEW_v0.md"), "does not say VERDICT = PASS"),
+        "value": (FZ400_ROWS.replace("| INHERITED_UNVERIFIED |", "| MAYBE |"), "FROZEN_CORRECTNESS FZ-02"),
+        "date": (FZ400_ROWS.replace("2026-11-02", "11/02"), "FZ-02: frozen date must be YYYY-MM-DD"),
+        "twice": (FZ400_ROWS.replace("FZ-02", "FZ-01"), "FZ-01: listed twice"),
+        "decision": (FZ400_ROWS.replace("| DD-05 |", "|  |"), "FZ-02: decision empty"),
+    }
+    for name, (rows, mark) in bad.items():
+        lists[name] = listing(name, rows)
+        expect(f"frozen 4.0.0: {name} fails", f, 1, lists[name], says=["✗ ", mark, "FROZEN: FAIL"])
+    lists["no_column"] = listing("no_column", "| FZ-01 | score.py | 2026-11-01 | INHERITED_UNVERIFIED | NONE |\n",
+                                 "| ID | 對象 | 凍結日期 | CORRECTNESS | 驗證證據 |\n|---|---|---|---|---|\n")
+    expect("frozen 4.0.0: a missing column fails", f, 1, lists["no_column"], says="FROZEN_FORMAT: the table has no column for decision")
+    expect("frozen 4.0.0: a file without a frozen table is exit 2", f, 2, _write_text(d / "none.md", "# 凍結清單\n沒有表\n"),
+           says="no frozen table")
+    (d / "latin1.md").write_bytes("| ID | 對象 | CORRECTNESS |\n".encode("utf-8") + b"\xff\xfe bad\n")
+    expect("frozen 4.0.0: a file that is not UTF-8 is exit 2", f, 2, d / "latin1.md", says="cannot be read as UTF-8")
+    away = tmp / "frozen_400_away"
+    away.mkdir()
+    moved = _write_text(away / "FROZEN_LIST.md", "# 凍結清單\n\n" + FZ400_HEAD + FZ400_ROWS)
+    expect("frozen 4.0.0: evidence is relative to the list's folder", f, 1, moved, says="not found")
+    expect("frozen 4.0.0: --root names the evidence folder", f, 0, moved, "--root", d, says="FROZEN: PASS")
+    template = (TEMPLATES / "FROZEN_LIST.md").read_text(encoding="utf-8")
+    check("frozen 4.0.0: the template has the six columns, both values and DW5",
+          FZ400_HEAD.splitlines()[0] in template and "INHERITED_UNVERIFIED" in template and "`VERIFIED`" in template
+          and "不必先解凍" in template and "characterization test" in template, "templates/FROZEN_LIST.md")
+
+    # gate_check --final (an older project: WARN notes only) notes the unverified items of DIRECTOR/FROZEN_LIST.md
+    base = tmp / "frozen_400_final"
+    director = base / "DIRECTOR"
+    (director / "evidence" / "E2E").mkdir(parents=True)
+    _write_text(director / "evidence" / "E2E" / "run.txt", "ENTRY_POINT: python -m tool run\nEXIT_CODE: 0\n")
+    _write_text(director / "DECISION_REGISTER.md", "| ID | 決定 | 驗收案例 |\n|---|---|---|\n| DD-01 | 用 CSV | tests/a.py |\n")
+    delivery_ok_300(base, director)
+    expect("frozen 4.0.0: --final without a frozen list says nothing about it", "gate_check.py", 0, "--final", director,
+           lacks="FROZEN")
+    (director / "reviews").mkdir()
+    _write_text(director / "reviews" / "DOMAIN_REVIEW_v1.md", "```text\nVERDICT        = PASS\n```\n")
+    _write_text(director / "FROZEN_LIST.md", "# 凍結清單\n\n" + FZ400_HEAD + FZ400_ROWS)
+    expect("frozen 4.0.0: --final notes each unverified frozen item", "gate_check.py", 0, "--final", director,
+           says="~ WARN FROZEN_UNVERIFIED FZ-02", lacks="FROZEN_UNVERIFIED FZ-01")
+    _write_text(director / "FROZEN_LIST.md", "# 凍結清單\n\n" + FZ400_HEAD + FZ400_ROWS.replace("_v1.md", "_v7.md"))
+    expect("frozen 4.0.0: --final notes a frozen list problem without failing", "gate_check.py", 0, "--final", director,
+           says=["WARN FROZEN_LIST FROZEN_EVIDENCE FZ-01", "frozen_check.py fails on it"])
+
+    real = load_tool_240("frozen_check")
+    want = {name: (0 if name in ("ok", "empty_value", "legacy") else 1) for name in lists}
+    marks = {"ok": "FROZEN_UNVERIFIED FZ-02", "empty_value": "FROZEN_UNVERIFIED FZ-02", "legacy": "FROZEN_UNVERIFIED FZ-01"}
+
+    def wrong_with(module):
+        wrong = []
+        for name, path in lists.items():
+            try:
+                code, out = fz400_run(module, path)
+            except Exception as error:  # a mutant that crashes is a wrong answer
+                code, out = f"crashed {type(error).__name__}", ""
+            if code != want[name] or (name in marks and marks[name] not in out):
+                wrong.append(f"{name}: exit {code}, want {want[name]}")
+        return wrong
+    global total
+    total += 1
+    if wrong_with(real):
+        failures.append(f"frozen 4.0.0: in process: {wrong_with(real)}")
+    for name, swaps in (
+            ("VERIFIED without evidence accepted", [("problems.append(f\"FROZEN_EVIDENCE {ident}: VERIFIED needs",
+                                                     "str(f\"FROZEN_EVIDENCE {ident}: VERIFIED needs")]),
+            ("evidence existence ignored", [("if not file.is_file():", "if False and not file.is_file():"),
+                                            ("elif file.name.upper()", "elif file.is_file() and file.name.upper()")]),
+            ("review verdict ignored", [("if not verdict or verdict.group(1).upper() != \"PASS\":", "if False:")]),
+            ("unknown value accepted", [("if value and value not in CORRECTNESS:", "if False:")]),
+            ("empty read as VERIFIED", [("if value == \"VERIFIED\":", "if value in (\"VERIFIED\", \"\"):")]),
+            ("unverified not warned", [("warnings.append(f\"WARN FROZEN_UNVERIFIED {ident}", "str(f\"WARN FROZEN_UNVERIFIED {ident}")]),
+            ("date ignored", [("if \"date\" in where and not DATE.fullmatch", "if False and not DATE.fullmatch")]),
+            ("repeat ignored", [("elif ident in seen:", "elif False:")]),
+            ("missing column ignored", [("if missing:\n        problems.append", "if False:\n        problems.append")])):
+        module = mutant(TOOLS / "frozen_check.py", swaps, "frozen_check_fz400_mutant")
+        killed(f"frozen 4.0.0: {name}", module is None or wrong_with(module))
+    gate = load_tool_240("gate_check")
+    notes = []
+    gate.frozen_notes(director, notes)
+    check("frozen 4.0.0: gate_check.frozen_notes reads DIRECTOR/FROZEN_LIST.md", any("FROZEN_EVIDENCE" in n for n in notes),
+          repr(notes))
+    module = mutant(TOOLS / "gate_check.py", [("        frozen_notes(a.final, notes)  # 4.0.0 (R-03, DW5): notes only\n", "")],
+                    "gate_check_fz400_mutant")
+    killed("frozen 4.0.0: --final hook taken out",
+           module is None or "FROZEN_LIST" not in "".join(fz400_final(module, director)))
+
+
+def fz400_final(module, director):
+    """The output of a gate_check module's --final run, in process."""
+    import contextlib
+    out = _Out()
+    old = sys.argv
+    sys.argv = [module.__file__, "--final", str(director)]
+    try:
+        with contextlib.redirect_stdout(out):
+            try:
+                module.main()
+            except SystemExit:
+                pass
+    finally:
+        sys.argv = old
+    return out.parts
+
+
+KT400_HEAD = "| ID | 陷阱 | 症狀 | 檢查指令 | 讀回實際值 |\n|---|---|---|---|---|\n"
+KT400_ROWS = ("| KT-01 | 開頭多了 BOM | 欄位讀不到 | `pygrep: ^\\xef\\xbb\\xbf` `files: \\.(md\\|txt)$` | 讀前 3 個位元組 |\n"
+              "| KT-02 | 寫死的通關密語 | 公開文字有密語 | `pygrep: open sesame` `args: -i` | 讀回檔案內容 |\n"
+              "| KT-03 | 數字沒寫單位 | 門檻各自解讀 | `run: python -I tools/gate_check.py --order ORDER.md` | 單位並排 |\n")
+
+
+def kt400_yaml_hooks(text):
+    """The hooks of an exported `repos:` block as dicts (the small YAML subset trap_export writes)."""
+    hooks = []
+    for line in text.splitlines():
+        got = re.match(r"\s+(- )?(\w+): (.*)$", line)
+        if not got or line.lstrip().startswith("#"):
+            continue
+        if got.group(1) and got.group(2) == "id":
+            hooks.append({})
+        if hooks and got.group(2) in ("id", "name", "entry", "language", "files", "types", "args"):
+            value = got.group(3)
+            if value.startswith("'") and value.endswith("'"):
+                value = value[1:-1].replace("''", "'")
+            hooks[-1][got.group(2)] = value
+    return hooks
+
+
+def test_known_traps_400(tmp):
+    """4.0.0 (R-12): templates/KNOWN_TRAPS.md and trap_export.py. Each trap needs a check that runs (`pygrep:` or
+    `run:`; words only or a bare <placeholder> is TRAP_NO_CHECK); the pygrep checks export as a pre-commit `repos:`
+    block (id, name, entry, language: pygrep, files or types, args; the format checked against pre-commit's
+    documentation and source, 2026-12-04) and --scan applies them the way pygrep does (bytes, per line; --multiline,
+    --negate, files). Mutation tested."""
+    d = tmp / "traps_400"
+    d.mkdir()
+    f = "trap_export.py"
+
+    def listing(name, rows=KT400_ROWS, head=KT400_HEAD):
+        return _write_text(d / f"{name}.md", "# 已知陷阱\n\n" + head + rows)
+
+    ok = listing("ok")
+    expect("traps 4.0.0: export prints a local pygrep repo", f, 0, ok,
+           says=["repos:\n  - repo: local\n    hooks:\n", "      - id: known-trap-kt-01\n",
+                 "        entry: '^\\xef\\xbb\\xbf'\n", "        language: pygrep\n", "        files: '\\.(md|txt)$'\n",
+                 "        types: [text]\n", "        args: [-i]\n", "#   KT-03: python -I tools/gate_check.py --order ORDER.md",
+                 "https://pre-commit.com/#pygrep", "TRAPS: PASS traps=3 hooks=2"],
+           lacks=["known-trap-kt-03", "✗"])
+    got, out = run(f, ok)
+    hooks = kt400_yaml_hooks(out)
+    check("traps 4.0.0: two hooks, each with the keys a local pygrep hook needs",
+          len(hooks) == 2 and all({"id", "name", "entry", "language"} <= set(h) and ("files" in h or "types" in h)
+                                  and h["language"] == "pygrep" for h in hooks), repr(hooks))
+    check("traps 4.0.0: the exported entry, compiled as bytes like pygrep, finds the trap",
+          len(hooks) == 2 and re.compile(hooks[0]["entry"].encode()).search(b"\xef\xbb\xbf# title\n") is not None
+          and re.compile(hooks[1]["entry"].encode(), re.I).search(b"say OPEN SESAME\n") is not None
+          and re.search(hooks[0]["files"], "docs/a.md") is not None and re.search(hooks[0]["files"], "a.py") is None,
+          repr(hooks))
+    quoted = listing("quoted", "| KT-07 | it's a trap | x | `pygrep: don't` | y |\n")
+    got, out = run(f, quoted)
+    hooks = kt400_yaml_hooks(out)
+    check("traps 4.0.0: a quote in a name or pattern is doubled (YAML single-quoted)",
+          "entry: 'don''t'" in out and "name: 'KT-07 it''s a trap'" in out and hooks and hooks[0]["entry"] == "don't",
+          out[-300:])
+    target = d / "hooks.yaml"
+    expect("traps 4.0.0: --out writes the hooks to a new file", f, 0, ok, "--out", target, says="written=hooks.yaml",
+           lacks="repos:")
+    check("traps 4.0.0: --out wrote the same text the export prints",
+          target.is_file() and target.read_text(encoding="utf-8") == run(f, ok)[1].rsplit("TRAPS:", 1)[0], "")
+    expect("traps 4.0.0: --out does not replace a file", f, 2, ok, "--out", target, says="exists; --force")
+    expect("traps 4.0.0: --out --force replaces it", f, 0, ok, "--out", target, "--force", says="TRAPS: PASS")
+    expect("traps 4.0.0: --out and --scan do not go together", f, 2, ok, "--out", d / "x.yaml", "--scan", d)
+    bad = {
+        "words_only": ("| KT-09 | 不要再這樣做 | x | 以後小心 | y |\n", "TRAP_NO_CHECK KT-09"),
+        "placeholder": ("| KT-09 | 某陷阱 | x | `run: <指令>` | y |\n", "TRAP_NO_CHECK KT-09"),
+        "regex": ("| KT-09 | 某陷阱 | x | `pygrep: (open` | y |\n", "TRAP_REGEX KT-09: pygrep does not compile"),
+        "files_regex": ("| KT-09 | 某陷阱 | x | `pygrep: a` `files: [md` | y |\n", "TRAP_REGEX KT-09: files does not compile"),
+        "args": ("| KT-09 | 某陷阱 | x | `pygrep: a` `args: --fast` | y |\n", "TRAP_ARGS KT-09: unknown arg --fast"),
+        "twice": (KT400_ROWS.replace("KT-02", "KT-01"), "TRAP_FORMAT KT-01: listed twice"),
+    }
+    for name, (rows, mark) in bad.items():
+        expect(f"traps 4.0.0: {name} fails", f, 1, listing(name, rows), says=["✗ ", mark, "TRAPS: FAIL"])
+    expect("traps 4.0.0: a table without an ID column fails", f, 1,
+           listing("no_id", "| a | `pygrep: a` |\n", "| 陷阱 | 檢查指令 |\n|---|---|\n"), says="TRAP_FORMAT: the table has no column for id")
+    expect("traps 4.0.0: a file without a trap table is exit 2", f, 2, _write_text(d / "none.md", "# 已知陷阱\n沒有表\n"),
+           says="no trap table")
+    (d / "latin1.md").write_bytes("| ID | 陷阱 | 檢查指令 |\n".encode("utf-8") + b"\xff\xfe bad\n")
+    expect("traps 4.0.0: a file that is not UTF-8 is exit 2", f, 2, d / "latin1.md", says="cannot be read as UTF-8")
+    area = d / "area"
+    area.mkdir()
+    (area / "bom.md").write_bytes(b"\xef\xbb\xbf# title\n")
+    (area / "bom.py").write_bytes(b"\xef\xbb\xbfprint(1)\n")
+    (area / "words.txt").write_bytes(b"line one\nthen Open Sesame\n")
+    clean = d / "clean"
+    clean.mkdir()
+    (clean / "a.md").write_bytes(b"# fine\n")
+    expect("traps 4.0.0: --scan finds the traps by file and line", f, 1, ok, "--scan", area,
+           says=["TRAP KT-01 ", "bom.md:1", "TRAP KT-02 ", "words.txt:2", "TRAPS: FAIL traps=3 hits=2"], lacks="bom.py")
+    expect("traps 4.0.0: --scan of a clean folder passes", f, 0, ok, "--scan", clean, says="TRAPS: PASS traps=3 hits=0")
+    whole = listing("whole", "| KT-11 | 少了授權行 | x | `pygrep: LICENSE-OK` `args: --negate` | y |\n"
+                             "| KT-12 | 兩行拼起來 | x | `pygrep: one.then` `args: --multiline` | y |\n")
+    expect("traps 4.0.0: --negate reports a file without the pattern; --multiline spans lines", f, 1, whole, "--scan", area,
+           says=["TRAP KT-11 ", "TRAP KT-12 ", "words.txt", "hits=4"], lacks="words.txt:")
+    template = TEMPLATES / "KNOWN_TRAPS.md"
+    text = template.read_text(encoding="utf-8")
+    check("traps 4.0.0: the template has the columns and no OS or product names",
+          all(w in text for w in ("| ID | 陷阱 | 症狀 | 為什麼 | 檢查指令 | 讀回實際值 | 出現時怎麼做 |", "TRAP_NO_CHECK",
+                                  "trap_export.py", "--scan"))
+          and not re.search(r"windows|linux|macos|ubuntu|powershell|bash|unity|blender", text, re.I), "")
+    # hooks=3 = the template's pygrep traps (KT-01, KT-02, KT-07). 加 pygrep 陷阱要跟著改 (here and in
+    # test_trace_gaps_400, L-400-21).
+    expect("traps 4.0.0: the template exports", f, 0, template, says=["known-trap-kt-01", "known-trap-kt-02", "hooks=3"])
+    lines = d / "lines"
+    lines.mkdir()
+    (lines / "mixed.py").write_bytes(b"a = 1\r\nb = 2\n")
+    (lines / "crlf.py").write_bytes(b"a = 1\r\nb = 2\r\n")
+    (lines / "lf.py").write_bytes(b"a = 1\nb = 2\n")
+    (lines / "bom.md").write_bytes(b"\xef\xbb\xbf# t\n")
+    expect("traps 4.0.0: the template's checks find a BOM and mixed line endings, not one consistent style", f, 1,
+           template, "--scan", lines, says=["TRAP KT-01 ", "bom.md:1", "TRAP KT-02 ", "mixed.py", "hits=2"],
+           lacks=["crlf.py", "lf.py"])
+
+    def wrong_with(module):
+        cases = [((ok,), 0, "language: pygrep"), ((listing("m_words", bad["words_only"][0]),), 1, "TRAP_NO_CHECK"),
+                 ((listing("m_place", bad["placeholder"][0]),), 1, "TRAP_NO_CHECK"),
+                 ((listing("m_regex", bad["regex"][0]),), 1, "TRAP_REGEX"),
+                 ((listing("m_twice", bad["twice"][0]),), 1, "listed twice"),
+                 ((listing("m_args", bad["args"][0]),), 1, "TRAP_ARGS"),
+                 ((quoted,), 0, "entry: 'don''t'"), ((ok, "--scan", area), 1, "hits=2"),
+                 ((ok, "--scan", clean), 0, "hits=0"), ((whole, "--scan", area), 1, "hits=4"),
+                 ((template, "--scan", lines), 1, "mixed.py"), ((ok, "--out", target), 2, "exists")]
+        for args, code, mark in cases:
+            try:
+                got, out = fz400_run(module, *args)
+            except Exception:
+                return True
+            if got != code or mark not in out or (args[1:2] == ("--scan",) and "bom.py" in out):
+                return True
+        return False
+
+    for name, swaps in (
+            ("no check accepted", [('if not check["pygrep"] and not check["run"]:', "if False:")]),
+            ("placeholder run accepted", [('check["run"] = [r for r in check["run"] if not re.fullmatch(r"<[^<>]*>", r)]',
+                                           "pass")]),
+            ("regex not compiled", [('re.compile(check[key].encode("utf-8"), trap["flags"]) if key == "pygrep" else '
+                                     're.compile(check[key])', "None")]),
+            ("repeat ignored", [("if ident in seen:", "if False:")]),
+            ("unknown arg ignored", [("if arg not in ARGS:", "if False:"), ("trap[\"flags\"] |= ARGS[arg]",
+                                                                            "trap[\"flags\"] |= ARGS.get(arg, 0)")]),
+            ("quote not doubled", [("return \"'\" + text.replace(\"'\", \"''\") + \"'\"", "return \"'\" + text + \"'\"")]),
+            ("not pygrep", [('"        language: pygrep"]', '"        language: system"]')]),
+            ("files ignored", [('not trap["files"] or re.search(trap["files"], f.as_posix())', "True")]),
+            ("negate ignored", [('if "--negate" in trap["args"]:', "if False:")]),
+            ("multiline ignored", [('elif "--multiline" in trap["args"]:', "elif False:")]),
+            ("escaped bar kept", [('if ch == "\\\\" and line[i + 1:i + 2] == "|":', "if False:")]),
+            ("file replaced", [("if out.exists() and not a.force:", "if False:")])):
+        module = mutant(TOOLS / "trap_export.py", swaps, "trap_export_kt400_mutant")
+        killed(f"traps 4.0.0: {name}", module is None or wrong_with(module))
+
+
+MG400_SCRIPTS = {
+    "noop.py": "pass\n",
+    "touch.py": "import sys\nopen(sys.argv[1], 'a', encoding='utf-8').write('x')\n",
+    "remove.py": "import os, sys\nos.remove(sys.argv[1])\n",
+    "untracked.py": "import sys\nopen(sys.argv[1], 'w', encoding='utf-8').write('log')\n",
+    "fail.py": "import sys\nprint('boom')\nsys.exit(3)\n",
+    "commit.py": ("import subprocess, sys\nsubprocess.run(['git', '-C', sys.argv[1], '-c', 'user.name=t', '-c', "
+                  "'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', "
+                  "'x'], check=True)\n"),
+    "counter.py": ("import pathlib, sys\nstate = pathlib.Path(sys.argv[1])\nn = int(state.read_text()) if state.exists() "
+                   "else 0\nstate.write_text(str(n + 1))\nvalues = sys.argv[2].split(',')\n"
+                   "if values[n % len(values)] != '-':\n    print('took', values[n % len(values)], 'ms')\n"),
+    "second.py": ("import pathlib, sys\nstate = pathlib.Path(sys.argv[1])\nn = int(state.read_text()) if state.exists() "
+                  "else 0\nstate.write_text(str(n + 1))\nif n == 1:\n    open(sys.argv[2], 'a').write('x')\n"),
+}
+
+
+def test_measure_guard_400(tmp):
+    """4.0.0 (N9): measure_guard.py hashes the tracked files (content on disk, HEAD, the tracked list) before and after
+    each run; a change makes the result INVALID and names the files and the run; untracked output does not count.
+    --repeat (default 5) reports min / median / max; --metric needs --unit (L-400-22); a failed run or a missing metric
+    is FAIL. Mutation tested."""
+    base = tmp / "measure_400"
+    scripts = base / "scripts"
+    scripts.mkdir(parents=True)
+    for name, text in MG400_SCRIPTS.items():
+        _write_text(scripts / name, text)
+    made, states = [], []
+
+    def repo():
+        folder = base / f"repo{len(made)}"
+        folder.mkdir()
+        _write_text(folder / "a.txt", "a\n")
+        _write_text(folder / "b.txt", "b\n")
+        made.append(folder)
+        return git_fixture(folder)
+
+    def fresh(name):
+        states.append(name)
+        return base / f"{name}{len(states)}.state"
+
+    def cmd(script, *args):
+        return [sys.executable, "-I", scripts / script, *args]
+
+    f = "measure_guard.py"
+    clean = repo()
+    expect("measure 4.0.0: an unchanged tree is VALID, with the default 5 runs and their range", f, 0, "--repo", clean,
+           "--", *cmd("noop.py"), says=["2 tracked files hashed", "run 5/5: exit 0", "~ ESTIMATE: 5 runs",
+                                        "MEASURE: VALID runs=5 wall_s min="], lacks="✗")
+    r = repo()
+    expect("measure 4.0.0: a run that edits a tracked file is INVALID and names it", f, 1, "--repo", r, "--repeat", 2, "--",
+           *cmd("touch.py", r / "a.txt"), says=["✗ run 1 changed the work tree: a.txt", "MEASURE: INVALID changed=1 runs=1,2"],
+           lacks=["MEASURE: VALID", "b.txt"])
+    r = repo()
+    expect("measure 4.0.0: a run that deletes a tracked file is INVALID", f, 1, "--repo", r, "--repeat", 1, "--",
+           *cmd("remove.py", r / "b.txt"), says=["changed the work tree: b.txt", "MEASURE: INVALID changed=1"])
+    r = repo()
+    expect("measure 4.0.0: a run that commits (HEAD moves) is INVALID", f, 1, "--repo", r, "--repeat", 1, "--",
+           *cmd("commit.py", r), says=["changed the work tree: HEAD", "MEASURE: INVALID"])
+    r = repo()
+    expect("measure 4.0.0: untracked output does not count", f, 0, "--repo", r, "--repeat", 2, "--",
+           *cmd("untracked.py", r / "out.log"), says="MEASURE: VALID runs=2")
+    r = repo()
+    expect("measure 4.0.0: the run that changed the tree is named", f, 1, "--repo", r, "--repeat", 3, "--",
+           *cmd("second.py", fresh("second"), r / "a.txt"), says=["✗ run 2 changed", "changed=1 runs=2\n"])
+    expect("measure 4.0.0: a failed run is FAIL, with its last output", f, 1, "--repo", clean, "--repeat", 2, "--",
+           *cmd("fail.py"), says=["run 1/2: exit 3", "boom", "MEASURE: FAIL failed_runs=2 runs=2"])
+    expect("measure 4.0.0: --metric reports the range with its unit", f, 0, "--repo", clean, "--repeat", 3,
+           "--metric", r"took (\d+(?:\.\d+)?) ms", "--unit", "ms", "--", *cmd("counter.py", fresh("metric"), "10,30,20.5"),
+           says=["run 2/3: exit 0", ", ms 30", "metric ms min=10 median=20.5 max=30 spread=20"])
+    expect("measure 4.0.0: a run without the metric is FAIL", f, 1, "--repo", clean, "--repeat", 3,
+           "--metric", r"took (\d+) ms", "--unit", "ms", "--", *cmd("counter.py", fresh("gap"), "10,-,20"),
+           says=["metric not found", "MEASURE: FAIL failed_runs=1"])
+    expect("measure 4.0.0: --metric without --unit is a usage error", f, 2, "--repo", clean, "--metric", r"took (\d+)", "--",
+           *cmd("noop.py"), says=[])
+    expect("measure 4.0.0: a metric regex without one group is a usage error", f, 2, "--repo", clean, "--metric", "took",
+           "--unit", "ms", "--", *cmd("noop.py"))
+    expect("measure 4.0.0: no command is a usage error", f, 2, "--repo", clean)
+    outside = base / "not_a_repo"
+    outside.mkdir()
+    expect("measure 4.0.0: a folder that is not a git work tree is exit 2", f, 2, "--repo", outside, "--repeat", 1, "--",
+           *cmd("noop.py"), says="not a git work tree")
+
+    def wrong_with(module):
+        cases = [
+            (lambda: ["--repo", clean, "--", *cmd("noop.py")], 0, "VALID runs=5"),
+            (lambda: ["--repo", clean, "--metric", "took (\\d+)", "--", *cmd("noop.py")], 2, ""),
+            (lambda: ["--repo", clean, "--repeat", 2, "--", *cmd("fail.py")], 1, "FAIL failed_runs=2"),
+            (lambda: ["--repo", clean, "--repeat", 3, "--metric", "took (\\d+) ms", "--unit", "ms", "--",
+                      *cmd("counter.py", fresh("m_gap"), "10,-,20")], 1, "FAIL failed_runs=1"),
+            (lambda: ["--repo", repo(), "--repeat", 1, "--", *cmd("commit.py", made[-1])], 1, "INVALID"),
+            (lambda: ["--repo", repo(), "--repeat", 1, "--", *cmd("remove.py", made[-1] / "b.txt")], 1, "INVALID"),
+            (lambda: ["--repo", repo(), "--repeat", 2, "--", *cmd("untracked.py", made[-1] / "out.log")], 0, "VALID"),
+            (lambda: ["--repo", repo(), "--repeat", 3, "--", *cmd("second.py", fresh("m_second"), made[-1] / "a.txt")],
+             1, "changed=1 runs=2\n"),
+            (lambda: ["--repo", repo(), "--repeat", 1, "--", *cmd("touch.py", made[-1] / "a.txt")], 1, "INVALID")]
+        import contextlib
+        for args, code, mark in cases:
+            try:
+                with contextlib.redirect_stderr(_Out()):  # argparse's usage errors
+                    got, out = fz400_run(module, *args())
+            except Exception:
+                return True
+            if got != code or mark not in out:
+                return True
+        return False
+
+    for name, swaps in (
+            ("tree not compared", [("moved = changed(state, after)", "moved = []")]),
+            ("deleted file ignored", [('state[name] = "MISSING"', "pass"),
+                                      ("set(before) | set(after)", "set(before) & set(after)")]),
+            ("HEAD ignored", [('state = {"HEAD": head.decode().strip() if code == 0 and head.strip() else "NONE"}',
+                               'state = {"HEAD": "NONE"}')]),  # 4.0.0 B9e: anchors follow git_strict
+            ("untracked counted", [('git_strict(repo, "ls-files", "-z")',
+                                    'git_strict(repo, "ls-files", "-z", "--cached", "--others")')]),
+            ("each run not compared to the one before", [("        state = after\n", "")]),
+            ("one run by default", [('default=5, help="how many runs (default 5)"', 'default=1, help="runs"')]),
+            ("unit not required", [('if a.metric and not (a.unit or "").strip():', "if False:")]),
+            ("failed run ignored", [("            failed += 1\n            note +=", "            note +=")]),
+            ("missing metric ignored", [('note = ", metric not found"\n                failed += 1',
+                                         'note = ", metric not found"')])):
+        module = mutant(TOOLS / "measure_guard.py", swaps, "measure_guard_mg400_mutant")
+        killed(f"measure 4.0.0: {name}", module is None or wrong_with(module))
+
+
+def test_trace_gaps_400(tmp):
+    """4.0.0 (B4): one acceptance condition each for the lessons the traceability table had as partly covered.
+    L-400-03: a DOMAIN_REVIEW names the cheap checks that passed first (CHEAP_CHECKS; missing = WARN, a failed one = ✗).
+    L-400-04: the coordinator's own work is reviewed too (AUTHOR = 總監 with MANAGED_BY = 總監 is not independent).
+    L-400-19: measure_guard --diff says how many runs it takes to tell a difference from noise (16 / d² per version at
+    5 % / 80 %, the textbook rule of thumb) and warns when the series is shorter. L-400-21: KNOWN_TRAPS KT-07 finds the
+    replacement character U+FFFD that a wrong encoding leaves in documents and data. Mutation tested."""
+    base = tmp / "gaps_400"
+    director = base / "DIRECTOR"
+    (director / "evidence" / "E2E").mkdir(parents=True)
+    _write_text(director / "evidence" / "E2E" / "run.txt", "ENTRY_POINT: python -m tool run\nEXIT_CODE: 0\n")
+    _write_text(director / "DECISION_REGISTER.md", "| ID | 決定 | 驗收案例 |\n|---|---|---|\n| DD-01 | 用 CSV | tests/a.py |\n")
+    head = delivery_ok_300(base, director)
+    _write_text(director / "orders" / "WO-901-domain.md", DR400_ORDER)
+    reviews = director / "reviews"
+    reviews.mkdir(parents=True, exist_ok=True)
+    snap = _write_text(reviews / "snap.txt", "規則第 5 條：三好球出局\n")
+    sha = hashlib.sha256(snap.read_bytes()).hexdigest()
+    review = reviews / "DOMAIN_REVIEW_v1.md"
+    good = "`python -I tools/selftest.py` exit=0, 數字檢查 FAIL=0, 0 failed"
+    g = "gate_check.py"
+    cases = (
+        ("L-400-03 the cheap checks named and passed", {"CHEAP_CHECKS": good}, 0, ["OK   final"],
+         ["NO_CHEAP_CHECKS", "BEFORE_CHEAP_CHECKS"]),
+        ("L-400-03 no CHEAP_CHECKS is a warning", {}, 0, ["OK   final", "~ WARN DOMAIN_REVIEW_NO_CHEAP_CHECKS"], ["✗"]),
+        ("L-400-03 a placeholder CHEAP_CHECKS is a warning", {"CHEAP_CHECKS": "<指令> exit=0"}, 0,
+         ["WARN DOMAIN_REVIEW_NO_CHEAP_CHECKS"], ["✗"]),
+        ("L-400-03 a cheap check that exited 1", {"CHEAP_CHECKS": "`python -I tools/selftest.py` exit=1"}, 1,
+         ["FAIL final", "✗ DOMAIN_REVIEW DOMAIN_REVIEW_v1.md: DOMAIN_REVIEW_BEFORE_CHEAP_CHECKS"], []),
+        ("L-400-03 a cheap check marked FAIL", {"CHEAP_CHECKS": "單元測試 FAIL，先送審"}, 1,
+         ["✗ DOMAIN_REVIEW DOMAIN_REVIEW_v1.md: DOMAIN_REVIEW_BEFORE_CHEAP_CHECKS"], []),
+        ("L-400-04 the coordinator's own work, managed by the coordinator", {"CHEAP_CHECKS": good, "AUTHOR": "總監",
+                                                                          "MANAGED_BY": "總監"}, 1,
+         ["DOMAIN_REVIEW_v1.md: DOMAIN_REVIEW_NOT_INDEPENDENT", "AUTHOR (總監)"], []),
+        ("L-400-04 the coordinator's own work, reviewer managed by the PO", {"CHEAP_CHECKS": good, "AUTHOR": "總監",
+                                                                          "MANAGED_BY": "PO"}, 0, ["OK   final"],
+         ["NOT_INDEPENDENT"]),
+    )
+    for name, change, code, says, lacks in cases:
+        _write_text(review, dr400_review(head, sha, **change))
+        expect(f"gaps 4.0.0: {name}", g, code, "--final", director, says=says, lacks=lacks or None)
+    text = (TEMPLATES / "DOMAIN_REVIEW.md").read_text(encoding="utf-8")
+    check("gaps 4.0.0: the DOMAIN_REVIEW template has CHEAP_CHECKS and says the coordinator is reviewed too",
+          "CHEAP_CHECKS" in text and "先便宜、後昂貴" in text and "AUTHOR 寫總監" in text, "")
+
+    def review_problems(module, change):
+        _write_text(review, dr400_review(head, sha, **change))
+        notes = []
+        try:
+            return module.domain_review_problems(director, notes), notes
+        finally:
+            _write_text(review, dr400_review(head, sha, CHEAP_CHECKS=good))
+
+    path = TOOLS / "gate_check.py"
+    real = mutant(path, [], "gate_check_gaps400_real")
+    failed_cheap = {"CHEAP_CHECKS": "`x` exit=2"}
+    no_cheap = {}
+    own = {"CHEAP_CHECKS": good, "AUTHOR": "總監", "MANAGED_BY": "總監"}
+    check("gaps 4.0.0: in process, the real tool flags all three",
+          bool(real) and bool(review_problems(real, failed_cheap)[0]) and bool(review_problems(real, own)[0])
+          and any("NO_CHEAP_CHECKS" in n for n in review_problems(real, no_cheap)[1]))
+    for name, swaps, change, wrong in (
+            ("L-400-03 failed cheap check ignored", [('    elif re.search(r"\\b[Ee][Xx]', '    elif False and re.search(r"\\b[Ee][Xx]')],
+             failed_cheap, lambda got: not got[0]),
+            ("L-400-03 missing cheap checks not warned", [('notes.append(f"WARN DOMAIN_REVIEW_NO_CHEAP_CHECKS',
+                                                        '(lambda *a: None)(f"WARN DOMAIN_REVIEW_NO_CHEAP_CHECKS')],
+             no_cheap, lambda got: not any("NO_CHEAP_CHECKS" in n for n in got[1])),
+            ("L-400-04 manager equal to author allowed", [('    if values.get("MANAGED_BY") and values.get("AUTHOR") and same(',
+                                                        '    if False and values.get("MANAGED_BY") and values.get("AUTHOR") and same(')],
+             own, lambda got: not got[0])):
+        module = mutant(path, swaps, "gate_check_gaps400_mutant")
+        try:
+            killed(f"gaps 4.0.0: {name}", module is None or wrong(review_problems(module, change)))
+        except Exception:
+            killed(f"gaps 4.0.0: {name}", True)
+
+    # L-400-19: how many runs it takes
+    scripts = base / "scripts"
+    scripts.mkdir()
+    _write_text(scripts / "counter.py", MG400_SCRIPTS["counter.py"])
+    folder = base / "repo"
+    folder.mkdir()
+    _write_text(folder / "a.txt", "a\n")
+    repo = git_fixture(folder)
+    states = []
+
+    def counter(values):
+        states.append(values)
+        return [sys.executable, "-I", scripts / "counter.py", base / f"c{len(states)}.state", values]
+
+    f = "measure_guard.py"
+    metric = ["--metric", r"took (\d+(?:\.\d+)?) ms", "--unit", "ms"]
+    expect("gaps 4.0.0: L-400-19 a pilot of 4 runs cannot tell 2 ms apart (sd 2.58 ms needs 27)", f, 0, "--repo", repo,
+           "--repeat", 4, *metric, "--diff", 2, "--", *counter("10,14,8,12"),
+           says=["~ RUNS_NEEDED: 27 runs per version to tell 2 ms apart", "~ WARN UNDERPOWERED: 4 runs cannot tell 2 ms",
+                 "MEASURE: VALID runs=4", "runs_needed=27"])
+    expect("gaps 4.0.0: L-400-19 a large difference needs few runs, no warning", f, 0, "--repo", repo, "--repeat", 4,
+           *metric, "--diff", 20, "--", *counter("10,14,8,12"), says=["runs_needed=2"], lacks="UNDERPOWERED")
+    expect("gaps 4.0.0: L-400-19 one run has no spread", f, 0, "--repo", repo, "--repeat", 1, *metric, "--diff", 2, "--",
+           *counter("10"), says="WARN RUNS_NEEDED unknown", lacks="runs_needed=")
+    expect("gaps 4.0.0: L-400-19 --diff without --metric is a usage error", f, 2, "--repo", repo, "--diff", 2, "--",
+           *counter("10"))
+    expect("gaps 4.0.0: L-400-19 --diff 0 is a usage error", f, 2, "--repo", repo, *metric, "--diff", 0, "--",
+           *counter("10"))
+    mg = mutant(TOOLS / "measure_guard.py", [], "measure_guard_gaps400_real")
+    check("gaps 4.0.0: L-400-19 runs_needed matches 16 / d² per version (d = difference / sd)",
+          bool(mg) and mg.runs_needed(1, 1) == 16 and mg.runs_needed(2, 1) == 63 and mg.runs_needed(1, 2) == 4
+          and mg.runs_needed(1, 10) == 2, "")
+
+    def measure_wrong(module):
+        import contextlib
+        cases = [(["--repo", repo, "--repeat", 4, *metric, "--diff", 2, "--", *counter("10,14,8,12")], 0,
+                  ["runs_needed=27", "UNDERPOWERED"]),
+                 (["--repo", repo, "--repeat", 4, *metric, "--diff", 20, "--", *counter("10,14,8,12")], 0,
+                  ["runs_needed=2"]),
+                 (["--repo", repo, "--diff", 2, "--", *counter("10")], 2, [])]
+        for args, code, marks in cases:
+            try:
+                with contextlib.redirect_stderr(_Out()):
+                    got, out = fz400_run(module, *args)
+            except Exception:
+                return True
+            if got != code or any(m not in out for m in marks):
+                return True
+        return False
+
+    for name, swaps in (
+            ("L-400-19 one-sample formula", [("2 * (z_alpha + z_power) ** 2", "(z_alpha + z_power) ** 2")]),
+            ("L-400-19 no floor of 2", [("max(2, math.ceil(", "max(1, math.ceil(")]),
+            ("L-400-19 short series not warned", [("if needed > a.repeat:", "if False:")]),
+            ("L-400-19 --diff accepted alone", [("if a.diff is not None and (not a.metric or a.diff <= 0):", "if False:")])):
+        module = mutant(TOOLS / "measure_guard.py", swaps, "measure_guard_gaps400_mutant")
+        killed(f"gaps 4.0.0: {name}", module is None or measure_wrong(module))
+
+    # L-400-21: the encoding trap
+    area = base / "encoding"
+    area.mkdir()
+    (area / "notes.md").write_bytes("欄位：\ufffd\ufffd\n".encode("utf-8"))
+    (area / "data.csv").write_bytes("id,name\n1,\ufffd\n".encode("utf-8"))
+    (area / "test_decode.py").write_bytes("assert '\ufffd' == '\\ufffd'\n".encode("utf-8"))
+    (area / "clean.md").write_bytes("欄位：名稱\n".encode("utf-8"))
+    template = TEMPLATES / "KNOWN_TRAPS.md"
+    t = "trap_export.py"
+    # hooks=3 = the template's pygrep traps; 加 pygrep 陷阱要跟著改 (see test_known_traps_400)
+    expect("gaps 4.0.0: L-400-21 KT-07 exports as a hook", t, 0, template, says=["known-trap-kt-07", "hooks=3"])
+    expect("gaps 4.0.0: L-400-21 KT-07 finds U+FFFD in documents and data, not in code", t, 1, template, "--scan", area,
+           says=["TRAP KT-07 ", "notes.md:1", "data.csv:2", "hits=2"], lacks=["test_decode.py", "clean.md"])
+    tpl = template.read_text(encoding="utf-8")
+    check("gaps 4.0.0: L-400-21 the template itself has no U+FFFD (it would trip its own check)", "\ufffd" not in tpl, "")
+    changed_tpl = _write_text(base / "KNOWN_TRAPS_mutant.md", tpl.replace("`pygrep: \\xef\\xbf\\xbd`", "`pygrep: \\xef\\xbf\\xbe`"))
+    got, out = run(t, changed_tpl, "--scan", area)
+    killed("gaps 4.0.0: L-400-21 KT-07 pattern changed", "TRAP KT-07" not in out)
+
+    # merge B4: the batch placeholders are lessons 147..151, the oracle table in docs/13 has its own title
+    lessons = (TOOLS.parent / "docs" / "10_lessons_learned.md").read_text(encoding="utf-8")
+    check("gaps 4.0.0: docs/10 has the quality lessons 147 .. 151 and no batch placeholder number",
+          all(f"\n{n}. **" in lessons for n in range(147, 152)) and not re.search(r"^L-B\d-\d", lessons, re.M))
+    details = (TOOLS.parent / "docs" / "13_bootstrap_details.md").read_text(encoding="utf-8")
+    check("gaps 4.0.0: docs/13 has the oracle table under its own title, not a batch placeholder title",
+          "\n## 驗收條件的預期來源和獨立性（4.0.0，R-02）" in details and not re.search(r"^## B\d-\d\.", details, re.M))
+    # merge B4 (RULING_B4 items 4-6): the --strict reason, the R-10 / 5a pointers, the L-087 and L-088 (4) pointers
+    numbered = {m.group(1): m.group(2) for m in re.finditer(r"(?m)^(\d+)\. (\*\*.*)$", lessons)}
+    check("gaps 4.0.0: lesson 147 ends with the L-087 pointer, lesson 20 with the L-088 (4) pointer",
+          "收件匣 L-087" in numbered.get("147", "") and "收件匣 L-088 第 4 點" in numbered.get("20", "")
+          and lessons.count("收件匣 L-087") == 1 and lessons.count("收件匣 L-088") == 1, "docs/10")
+    gates, quality = ((TOOLS.parent / "docs" / name).read_text(encoding="utf-8")
+                      for name in ("02_work_orders_gates.md", "07_quality_gates.md"))
+    fifth = quality.split("### 5a.", 1)[-1].split("\n### ", 1)[0]
+    check("gaps 4.0.0: L-400-18 docs/02 R-10 and docs/07 5a point at each other for the shuffle and the control group",
+          "領域審查（`docs/07` 第 5a 節）也照這幾點" in gates and "打亂順序" in fifth and "`docs/02` R-10" in fifth,
+          "docs/02, docs/07")
+    # RULING_B5 item 9: docs/13 R-15 cites B4's templates/FROZEN_LIST.md and docs/07 section 5a; both exist after the merge
+    check("gaps 4.0.0: docs/13 R-15 cites templates/FROZEN_LIST.md and docs/07 5a, and both exist",
+          "（`templates/FROZEN_LIST.md`）" in details and "`docs/07` 5a 節" in details
+          and (TEMPLATES / "FROZEN_LIST.md").is_file() and "\n### 5a. " in quality, "docs/13")
+    # RULING_B4 item 1 (DW5): the resident safety rules say frozen is not verified; the README map names docs/07 5a
+    check("gaps 4.0.0: docs/08 says frozen is not verified correct, the README map names docs/07 section 5a",
+          "凍結是不准無意中改，不代表已驗證正確（`docs/07` 第 5 節）" in
+          (TOOLS.parent / "docs" / "08_safety_rules.md").read_text(encoding="utf-8")
+          and "修正上限、第 5a 節領域審查 |" in (TOOLS.parent / "README.md").read_text(encoding="utf-8"), "docs/08, README")
+    check("gaps 4.0.0: tools/README says why AC_UNITLESS stays a WARN under --strict",
+          "只有 `AC_UNITLESS` 仍印 WARN" in (TOOLS / "README.md").read_text(encoding="utf-8"), "tools/README.md")
+
+
+def sf_hook_400(tool, args, payload, cwd, env=None):
+    """4.0.0 B7: one hook run with stdin JSON in cwd (env: extra variables) -> (exit, stdout + stderr)."""
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / tool), *map(str, args)], cwd=cwd,
+                          input=json.dumps(payload), capture_output=True, encoding="utf-8",
+                          env=dict(os.environ, **(env or {})))
+    return done.returncode, done.stdout + done.stderr
+
+
+def test_safety_400(tmp):
+    """4.0.0 B7 (N5 N6 N7 N10 N11 N13 DW6): good / bad samples; an atomic write that fails half way leaves the old
+    file; trash and restore; a dangerous command is blocked and a safe look-alike passes; a merged worktree that was
+    not removed is listed; the must-read chain with AGENTS.md imported; missing rule-load records are listed; a done
+    claim with no output is refused and the stop hook blocks once, then only reminds; a director write is blocked and
+    a worker write passes. Tests never delete outside their own temp folder and never run a dangerous command (the
+    commands are only matched as strings). Every rule with a mutation."""
+    d = tmp / "safety_400"
+    d.mkdir()
+    rt = load_tool_240("_runtime")
+    samples = TOOLS / "samples"
+
+    def copy_samples(folder, *names):
+        folder.mkdir(parents=True, exist_ok=True)
+        for name in names:
+            shutil.copyfile(samples / name, folder / name)
+        return folder
+
+    # ---- N5: format definitions and the fixed samples ----
+    code, out = run("format_check.py", "samples")
+    check("n5: every good / bad sample gives its exit and text (format_check.py samples)",
+          code == 0 and re.search(r"^SAMPLES: PASS (\d+)/\1$", out, re.M) is not None and "SAMPLE FAIL" not in out,
+          out[-600:])
+    manifest = json.loads((samples / "MANIFEST.json").read_text(encoding="utf-8"))
+    b7 = {c["item"] for c in manifest["cases"] if c.get("batch") == "B7"}
+    check("n5: the samples hold a B7 case for N5, N6, N7, N10, N11, N13 and DW6",
+          {"N5", "N6", "N7", "N10", "N11", "N13", "DW6"} <= {w for item in b7 for w in item.split()}, str(sorted(b7)))
+    b4 = {c["item"] for c in manifest["cases"] if c.get("batch") == "B4"}  # merge B7 (item A2): R-01 / N9 need git
+    check("n5: the samples hold a B4 case for R-02, R-03, R-05 and R-12 (merge B7)",
+          {"R-02", "R-03", "R-05", "R-12"} <= b4, str(sorted(b4)))
+    schema = json.loads((TOOLS / "schemas/task_report.schema.json").read_text(encoding="utf-8"))
+    vocab = json.loads((TOOLS / "vocabulary.json").read_text(encoding="utf-8"))
+    check("n5: the report format's RESULT words are vocabulary.json report_results",
+          schema["properties"]["RESULT"]["enum"] == vocab["report_results"], str(schema["properties"]["RESULT"]))
+    swapped = d / "samples_swapped"
+    copy_samples(swapped, "lang_good.md", "lang_bad.md")
+    (swapped / "MANIFEST.json").write_text(json.dumps({"cases": [
+        {"id": "swapped", "tool": "lang_check.py", "args": ["{sample}", "--po", "--lang", "zh-Hant-TW"],
+         "good": "lang_bad.md", "bad": "lang_good.md"}]}), encoding="utf-8")
+    expect("n5: a sample pair given the wrong way round fails the runner", "format_check.py", 1, "samples", "--dir",
+           swapped, says="SAMPLES: FAIL 2 of 2")
+    fc_bad = d / "report_result_word.md"
+    fc_bad.write_text((samples / "report_good.md").read_text(encoding="utf-8").replace("RESULT: PASS", "RESULT: DONE"),
+                      encoding="utf-8")
+    expect("n5: a RESULT word outside the vocabulary is the only problem of this report", "format_check.py", 1,
+           "report", fc_bad, "--engine", "stdlib", says="$.RESULT: one of PASS", lacks="$.HEAD")
+    module = mutant(TOOLS / "format_check.py", [("            good = done.returncode == want and (not says or says in out)",
+                                                 "            good = not says or says in out")], "n5_exit_ignored")
+    if module is not None:
+        killed("n5: the samples runner would not look at the exit code", module.run_samples(swapped)[0] == 0)
+    module = mutant(TOOLS / "format_check.py", [('    if "enum" in schema and value not in schema["enum"]:',
+                                                 "    if False:")], "n5_no_enum")
+    if module is not None:
+        killed("n5: a RESULT outside the vocabulary would pass the format", module.check("report", fc_bad, "stdlib")[0] == 0)
+
+    # ---- N6: atomic writes, the NOW line, the closing check ----
+    common = load_tool_240("_common")
+    target = d / "atomic" / "state.json"
+    common.write_text_atomic(target, "old\n")
+
+    def cut_write(c):
+        """A write that fails half way (the data cannot be written): (old content kept, stray files)."""
+        try:
+            c.write_bytes_atomic(target, "not bytes")
+        except TypeError:
+            pass
+        kept = target.is_file() and target.read_bytes() == b"old\n"
+        return kept, sorted(p.name for p in target.parent.iterdir() if p.name != target.name)
+
+    kept, stray = cut_write(common)
+    check("n6: a write that fails half way leaves the old file as it was and no temp file", kept and stray == [],
+          str(stray))
+    common.write_json_atomic(target, {"n": 2})
+    check("n6: a finished write replaces the file", json.loads(target.read_text(encoding="utf-8")) == {"n": 2})
+    common.write_text_atomic(target, "old\n")
+    module = mutant(TOOLS / "_common.py", [('    fd, temp = tempfile.mkstemp(prefix=".dw-", suffix=".tmp", dir=str(target.parent))',
+                                            "    fd, temp = os.open(str(target), os.O_WRONLY | os.O_CREAT | os.O_TRUNC), str(target)")],
+                    "n6_write_in_place")
+    if module is not None:
+        killed("n6: writing in place would lose the old file on a failed write", not cut_write(module)[0])
+    common.write_text_atomic(target, "old\n")
+    module = mutant(TOOLS / "_common.py", [("            os.unlink(temp)\n        raise\n    return target",
+                                            "            pass\n        raise\n    return target")], "n6_temp_left")
+    if module is not None:
+        killed("n6: a failed write would leave its temp file", cut_write(module)[1] != [])
+    for stray_name in [p for p in target.parent.iterdir() if p.name != target.name]:
+        stray_name.unlink()  # only the mutant's temp file, inside this test's own folder
+    code, out = run("_common.py", "--now")
+    check("n6: the NOW line comes from the clock with the local offset",
+          code == 0 and re.fullmatch(r"NOW: \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d \(clock\)", out.strip()) is not None,
+          out)
+    left = copy_samples(d / "leftovers", "leftovers.json")
+    expect("n6 leftovers: a clean folder is CLEAN after the NOW line", "stop_gate.py", 0, "leftovers", "--config",
+           left / "leftovers.json", says=["NOW: ", "LEFTOVERS: CLEAN"])
+    (left / ".dw-cut.tmp").write_bytes(b"half")
+    expect("n6 leftovers: a cut temp file is listed, nothing is removed", "stop_gate.py", 1, "leftovers", "--config",
+           left / "leftovers.json", says=["TEMP ", ".dw-cut.tmp", "LEFTOVERS: FOUND 1"])
+    check("n6 leftovers: it only lists (the temp file is still there)", (left / ".dw-cut.tmp").is_file())
+    module = mutant(TOOLS / "stop_gate.py", [('    lines += [f"TEMP {p}" for p in temp_files(base, conf)]',
+                                              "    lines += []")], "n6_no_temp")
+    if module is not None:
+        settings, base = rt.load_runtime(str(left / "leftovers.json"))
+        killed("n6: a cut temp file would not be listed", module.leftovers(settings, base) == [])
+
+    # ---- N7: trash and restore ----
+    proj = d / "trash_proj"
+    proj.mkdir()
+    victim = proj / "old_notes.txt"
+    victim.write_text("keep me\n", encoding="utf-8")
+    (proj / "plan.md").write_text("uses keep.txt only\n", encoding="utf-8")
+    (proj / "keep.txt").write_text("still used\n", encoding="utf-8")
+    expect("n7 trash: a referenced candidate moves nothing", "delete_guard.py", 1, "keep.txt", victim.name, "--refs",
+           "*.md", "--trash", "--root", proj, "--project-trash", cwd=proj, says="TRASH: NOT_RUN")
+    expect("n7 trash: a candidate that is not there moves nothing (all or nothing)", "delete_guard.py", 1, victim.name,
+           "gone.txt", "--refs", "*.md", "--trash", "--root", proj, "--project-trash", cwd=proj,
+           says="TRASH: NOT_RUN gone.txt")
+    check("n7 trash: both files are still where they were", victim.is_file() and (proj / "keep.txt").is_file())
+    code, out = run("delete_guard.py", victim.name, "--refs", "*.md", "--trash", "--root", proj, "--project-trash",
+                    cwd=proj)
+    entries = common.trash_entries(proj)
+    check("n7 trash: a clean candidate is moved into .dw_trash with its original path, not deleted",
+          code == 0 and "TRASH: moved 1" in out and not victim.exists() and len(entries) == 1
+          and entries[0]["original"] == str(victim.resolve()) and pathlib.Path(entries[0]["stored"]).is_file(), out)
+    expect("n7 trash: --trash-list shows it", "delete_guard.py", 0, "--trash-list", "--root", proj,
+           says=["old_notes.txt", "TRASH: 1 entries"])
+    victim.write_text("new file in the way\n", encoding="utf-8")
+    expect("n7 restore: refused while something is at the path (never overwrites)", "delete_guard.py", 1,
+           "--restore", victim, "--root", proj, says="RESTORE: REFUSED")
+    check("n7 restore: the file in the way is untouched", victim.read_text(encoding="utf-8") == "new file in the way\n")
+    common.trash(victim, proj, use_system=False)  # the file in the way goes to the trash too
+    expect("n7 restore: the newest copy comes back", "delete_guard.py", 0, "--restore", victim, "--root", proj,
+           says="RESTORE: DONE")
+    check("n7 restore: it is the file that was in the way (newest first)",
+          victim.read_text(encoding="utf-8") == "new file in the way\n")
+    victim.unlink()  # inside this test's own folder
+    expect("n7 restore: the older copy comes back next", "delete_guard.py", 0, "--restore", victim, "--root", proj,
+           says="RESTORE: DONE")
+    check("n7 restore: the first file is back", victim.read_text(encoding="utf-8") == "keep me\n")
+    expect("n7 restore: nothing left is NOT_FOUND", "delete_guard.py", 1, "--restore", proj / "never.txt", "--root",
+           proj, says="RESTORE: NOT_FOUND")
+    module = mutant(TOOLS / "_common.py", [("    if target.exists():\n        raise FileExistsError(f\"{target} exists; move it away first",
+                                            "    if False:\n        raise FileExistsError(f\"{target} exists; move it away first")],
+                    "n7_restore_overwrites")
+    if module is not None:
+        common.trash(victim, proj, use_system=False)
+        victim.write_text("in the way\n", encoding="utf-8")
+        try:
+            module.restore(proj, original=victim)
+            wrong = True
+        except FileExistsError:
+            wrong = False
+        killed("n7: restore would overwrite the file in the way", wrong)
+    module = mutant(TOOLS / "_common.py", [("        os.replace(str(source), str(stored)) if _same_drive(source, folder) else _move(source, stored)",
+                                            "        os.remove(str(source))")], "n7_trash_deletes")
+    if module is not None:
+        doomed = proj / "doomed.txt"  # inside this test's own folder
+        doomed.write_text("x\n", encoding="utf-8")
+        entry = module.trash(doomed, proj, use_system=False)
+        killed("n7: a trash that deletes would leave nothing to restore", not pathlib.Path(entry["stored"]).exists())
+
+    # ---- N7: dangerous commands blocked, safe look-alikes pass (matched as strings, never run) ----
+    calm = d / "hook_cwd"
+    calm.mkdir()
+    bash = lambda command: {"session_id": "w-1", "tool_name": "Bash", "tool_input": {"command": command}}  # noqa: E731
+    blocked = [("git push --force origin main", "D01"), ("git push origin +main", "D01"),
+               ("git reset --hard HEAD~1", "D02"), ("git clean -fd", "D03"), ("rm -rf build", "D04"),
+               ("git config --global user.name x", "D06"), ("bash -c 'git reset --hard'", "D02")]
+    for command, rule in blocked:
+        code, out = sf_hook_400("hook_guard.py", ["--hook", "pre-tool"], bash(command), calm)
+        check(f"n7 danger: {command!r} is blocked by {rule}", code == 2 and f"DANGER_BLOCKED [{rule}]" in out, out)
+    code, out = sf_hook_400("hook_guard.py", ["--hook", "pre-tool"], {"session_id": "w-1", "tool_name": "PowerShell",
+                            "tool_input": {"command": "Remove-Item -Recurse build"}}, calm)
+    check("n7 danger: a PowerShell recursive delete is blocked by D04", code == 2 and "[D04]" in out, out)
+    code, out = sf_hook_400("hook_guard.py", ["--hook", "pre-tool"], {"session_id": "w-1", "tool_name": "Write",
+                            "tool_input": {"file_path": str(pathlib.Path.home() / ".gitconfig"), "content": "x"}}, calm)
+    check("n7 danger: writing a user-level settings file is blocked by D06", code == 2 and "[D06]" in out, out)
+    for command in ("git push origin main", "git clean -n", "git clean --dry-run", "git reset --soft HEAD~1",
+                    "rm one.txt", 'echo "git reset --hard"', "git format-patch -1", "git status"):
+        code, out = sf_hook_400("hook_guard.py", ["--hook", "pre-tool"], bash(command), calm)
+        check(f"n7 danger: the safe look-alike {command!r} passes", code == 0 and "BLOCKED" not in out, out)
+    off = d / "danger_off.json"
+    off.write_text(json.dumps({"runtime": {"danger": {"off": ["D03"]}}}), encoding="utf-8")
+    code, out = sf_hook_400("hook_guard.py", ["--hook", "pre-tool", "--config", off], bash("git clean -fd"), calm)
+    check("n7 danger: a project can switch one rule off by id", code == 0, out)
+    hg_input = lambda call: json.dumps(call)  # noqa: E731
+    module = mutant(TOOLS / "hook_guard.py", [('any(rule["match"].search(line) and not (rule["unless"] and rule["unless"].search(line)) for line in lines)',
+                                               'any(rule["match"].search(line) for line in lines)')], "n7_no_unless")
+    if module is not None:
+        killed("n7: git clean -n would be blocked without the unless part",
+               rg_quiet_400(module.pre_tool_hook, None, "exit2", stdin=hg_input(bash("git clean -n")))[0] == 2)
+    module = mutant(TOOLS / "hook_guard.py", [("    hit = danger_hit(rules, lines, written, cwd, home)", "    hit = None")],
+                    "n7_no_danger")
+    if module is not None:
+        killed("n7: a force push would pass without the danger table",
+               rg_quiet_400(module.pre_tool_hook, None, "exit2", stdin=hg_input(bash("git push --force")))[0] == 0)
+
+    # ---- N7 (L-400-20): merged worktrees that were not removed ----
+    repo = d / "wt_repo"
+    repo.mkdir()
+    g = lambda *a, cwd=repo: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c",  # noqa: E731
+                                             "commit.gpgsign=false", *a], cwd=cwd, capture_output=True, encoding="utf-8")
+    g("init", "-q", "-b", "main")
+    g("commit", "-q", "--allow-empty", "-m", "base")
+    merged_wt, open_wt = d / "wt_done", d / "wt_open"
+    g("worktree", "add", "-q", "-b", "done-branch", str(merged_wt))
+    g("worktree", "add", "-q", "-b", "open-branch", str(open_wt))
+    g("commit", "-q", "--allow-empty", "-m", "done work", cwd=merged_wt)
+    g("merge", "-q", "--ff-only", "done-branch")
+    g("commit", "-q", "--allow-empty", "-m", "not merged yet", cwd=open_wt)
+    code, out = run("worktree.py", "merged", repo)
+    check("n7 worktree: the merged worktree is listed, the unmerged one is not",
+          code == 1 and "MERGED_NOT_REMOVED" in out and "branch=done-branch" in out and "open-branch" not in out
+          and "WORKTREES: LEFT 1" in out, out)
+    check("n7 worktree: it only lists (both worktrees are still there)", merged_wt.is_dir() and open_wt.is_dir())
+    g("merge", "-q", "--no-ff", "--no-edit", "open-branch")
+    expect("n7 worktree: after the merge both are listed", "worktree.py", 1, "merged", repo,
+           says=["branch=open-branch", "WORKTREES: LEFT 2"])
+    expect("n7 worktree: --into an older commit lists only what it holds", "worktree.py", 1, "merged", repo, "--into",
+           "HEAD~1", says=["branch=done-branch", "WORKTREES: LEFT 1"], lacks="open-branch")
+    wt = load_tool_240("worktree")
+    module = mutant(TOOLS / "worktree.py", [("        if code:\n            continue\n        dirty = uncommitted(path)",
+                                             "        dirty = uncommitted(path)")], "n7_every_worktree_merged")
+    if module is not None:
+        killed("n7: an unmerged worktree would be listed as merged",
+               any("open-branch" in line for line in module.merged_left(str(repo), "HEAD~1")[1]))
+    check("n7 worktree: the module reads the same as the command", wt.merged_left(str(repo))[0] == 1)
+    # B9b (review P2-10): a worktree just opened from the trunk has no commit of its own, so it is not merged; a dirty
+    # merged worktree lists its files and gets no removal hint.
+    fresh_wt = d / "wt_fresh"
+    g("worktree", "add", "-q", "-b", "fresh-branch", str(fresh_wt))
+    (fresh_wt / "draft.txt").write_text("work in progress\n", encoding="utf-8")
+    code, out = run("worktree.py", "merged", repo)
+    fresh = [line for line in out.splitlines() if "fresh-branch" in line]
+    check("b9b worktree: a fresh worktree (no commit of its own) is NOT_MERGED_NO_COMMITS, not counted",
+          code == 1 and len(fresh) == 1 and fresh[0].startswith("NOT_MERGED_NO_COMMITS") and "removes it" not in fresh[0]
+          and "uncommitted: draft.txt" in fresh[0] and "WORKTREES: LEFT 2" in out, out)
+    (merged_wt / "left.txt").write_text("not committed\n", encoding="utf-8")
+    code, out = run("worktree.py", "merged", repo)
+    done = [line for line in out.splitlines() if "done-branch" in line]
+    check("b9b worktree: a merged worktree with an uncommitted file is DIRTY_MERGED, lists it, no removal hint",
+          code == 1 and len(done) == 1 and done[0].startswith("DIRTY_MERGED") and "left.txt" in done[0]
+          and "removes it" not in done[0] and "WORKTREES: LEFT 2" in out, out)
+    (merged_wt / "left.txt").unlink()
+    alone = d / "wt_alone"
+    alone.mkdir()
+    g("init", "-q", "-b", "main", cwd=alone)
+    g("commit", "-q", "--allow-empty", "-m", "base", cwd=alone)
+    g("worktree", "add", "-q", "-b", "only-fresh", str(d / "wt_alone_fresh"), cwd=alone)
+    expect("b9b worktree: only a fresh worktree -> CLEAN, exit 0", "worktree.py", 0, "merged", alone,
+           says=["NOT_MERGED_NO_COMMITS", "branch=only-fresh", "WORKTREES: CLEAN"], lacks="MERGED_NOT_REMOVED")
+    module = mutant(TOOLS / "worktree.py", [("        if own is False:", "        if False:")],
+                    "b9b_fresh_counts_as_merged")
+    if module is not None:
+        killed("b9b: a fresh worktree would be called merged without the own-commit check",
+               any(line.startswith("MERGED_NOT_REMOVED") for line in module.merged_left(str(alone))[1]))
+    module = mutant(TOOLS / "worktree.py", [("        elif dirty:", "        elif False:")], "b9b_dirty_removal_hint")
+    if module is not None:
+        (merged_wt / "left.txt").write_text("not committed\n", encoding="utf-8")
+        killed("b9b: a dirty merged worktree would get the removal hint without the dirty check",
+               any(line.startswith("MERGED_NOT_REMOVED") and "done-branch" in line
+                   for line in module.merged_left(str(repo))[1]))
+        (merged_wt / "left.txt").unlink()
+
+    # ---- N10: the must-read chain with AGENTS.md imported ----
+    root = TOOLS.parent
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    resident = re.findall(r"^\| `(docs/[^`]+)` \|.*\*\*每輪必讀\*\*", readme, re.M)
+    chain_files = [root / "README.md", root / "BOOTSTRAP.md"] + [root / f for f in resident]
+    section = TEMPLATES / "CLAUDE_PROJECT_SECTION.md"
+    check("n10: the Claude section imports the shared rules on a line of its own",
+          "@AGENTS.md" in section.read_text(encoding="utf-8").splitlines() and (TEMPLATES / "AGENTS.md").is_file())
+    code, out = run("memory_size_check.py", "--chain", *chain_files, "--rules-file", section)
+    check("n10: the chain counts AGENTS.md through the import and stays within 24 KB",
+          code == 0 and "CHAIN: PASS" in out and "imports=1" in out and "AGENTS.md [imported by CLAUDE_PROJECT_SECTION.md]"
+          in out, out.strip().splitlines()[-1] if out.strip() else out)
+    gone = d / "chain_gone"
+    gone.mkdir()
+    (gone / "CLAUDE.md").write_text("\n".join(["## 總監制（Director mode）：Claude Code", "@AGENTS.md", ""]),
+                                    encoding="utf-8")
+    expect("n10: an import that is not there is MISSING, never a silent pass", "memory_size_check.py", 1, "--chain",
+           root / "README.md", "--rules-file", gone / "CLAUDE.md", says=["NOT_FOUND", "CHAIN: MISSING"])
+    module = mutant(TOOLS / "memory_size_check.py", [("                for target in imports_of(raw):",
+                                                      "                for target in []:")], "n10_no_import")
+    if module is not None:
+        printed = rg_quiet_400(module.chain, chain_files, 24576, [section])[1]
+        killed("n10: the chain would leave the imported rules out", "[imported by" not in printed)
+
+    # ---- N11: missing rule-load records ----
+    rl = copy_samples(d / "rules_load", "rules_load_good.json", "rules_load_bad.json", "rl_sessions.jsonl",
+                      "rl_log.jsonl", "rl_log_short.jsonl")
+    expect("n11: every session and subagent with a record is OK", "doctor.py", 0, "--rules-load", "--config",
+           rl / "rules_load_good.json", says="RULES_LOAD: OK sessions=2")
+    expect("n11: a subagent without the expected record is listed, exit 1", "doctor.py", 1, "--rules-load", "--config",
+           rl / "rules_load_bad.json", says=["RULES_NOT_LOADED session=s1 agent=a7", "RULES_LOAD: MISSING 1 of 2"])
+    (rl / "none.json").write_text(json.dumps({"runtime": {}}), encoding="utf-8")
+    expect("n11: no record source is UNKNOWN with a WARN, never OK", "doctor.py", 0, "--rules-load", "--config",
+           rl / "none.json", says=["~ WARN RULES_LOAD_UNKNOWN", "RULES_LOAD: UNKNOWN"], lacks="RULES_LOAD: OK")
+    recorded = d / "rules_load" / "rec.jsonl"
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "doctor.py"), "--rules-load-record",
+                           str(recorded)], input='{"session_id": "s9", "file_path": "AGENTS.md"}', capture_output=True,
+                          encoding="utf-8")
+    line = json.loads(recorded.read_text(encoding="utf-8").splitlines()[0]) if recorded.is_file() else {}
+    check("n11: the recorder appends the hook's JSON with the time, exit 0",
+          done.returncode == 0 and line.get("session_id") == "s9" and "recorded_at" in line, done.stderr)
+    module = mutant(TOOLS / "doctor.py", [("        if got is None or lacking:", "        if False:")], "n11_no_missing")
+    if module is not None:
+        killed("n11: a session with no record would pass", module.rules_load_check(rl / "rules_load_bad.json")[0] == 0)
+
+    # ---- N13: a done claim needs real output; the stop hook blocks once, then reminds ----
+    rep = copy_samples(d / "report", "report_good.md", "report_no_output.md", "n13_output.log")
+    expect("n13: RESULT PASS with no real output is refused", "gate_check.py", 1, "--report", rep / "report_no_output.md",
+           says="no real output", cwd=rep)
+    expect("n13: RESULT PASS that names an output file that exists passes", "gate_check.py", 0, "--report",
+           rep / "report_good.md", cwd=rep)
+    gc = load_tool_240("gate_check")
+    no_output = (rep / "report_no_output.md").read_text(encoding="utf-8")
+    module = mutant(TOOLS / "gate_check.py", [("        if not real_output(text, folder):", "        if False:")],
+                    "n13_report_no_output")
+    if module is not None:
+        killed("n13: a PASS report with no output would pass",
+               not any("no real output" in p for p in module.check_report(no_output, [], rep)))
+    check("n13: the real check names the missing output", any("no real output" in p for p in gc.check_report(no_output, [], rep)))
+    st = copy_samples(d / "stop", "stop_done.json", "RS_done.md", "usage_ok.json")
+    args = ["--hook", "stop", "--config", st / "stop_done.json", "--now", "2026-12-04T12:00:00Z"]
+    claim = {"session_id": "s2", "last_assistant_message": "all done"}
+    code, out = sf_hook_400("stop_gate.py", args, claim, st)
+    check("n13 stop: done with no output blocks", code == 2 and "STOP_GATE: BLOCK" in out and "N13" in out, out)
+    code, out = sf_hook_400("stop_gate.py", args, claim, st)
+    check("n13 stop: the same claim again only reminds (blocked once)", code == 0 and "STOP_GATE: REMIND" in out, out)
+    code, out = sf_hook_400("stop_gate.py", args, dict(claim, session_id="s3", stop_hook_active=True), st)
+    check("n13 stop: stop_hook_active only reminds", code == 0 and "STOP_GATE: BLOCK" not in out, out)
+    code, out = sf_hook_400("stop_gate.py", args, {"session_id": "s4", "last_assistant_message":
+                                                   "all done\n```\nunit 12/12 passed\n```"}, st)
+    check("n13 stop: done with the output pasted passes", code == 0 and "STOP_GATE: PASS" in out, out)
+    code, out = sf_hook_400("stop_gate.py", args, {"session_id": "s5", "last_assistant_message": "not done yet"}, st)
+    check("n13 stop: 'not done' is no done claim", code == 0 and "N13" not in out, out)
+    settings, base = rt.load_runtime(str(st / "stop_done.json"))
+    module = mutant(TOOLS / "stop_gate.py", [("    claim = output_missing(message, settings, base, now, transcript)", "    claim = None")],
+                    "n13_stop_no_output")
+    if module is not None:
+        at = datetime.datetime(2026, 12, 4, 12, tzinfo=datetime.timezone.utc)
+        killed("n13: a done claim with no output would stop", module.evaluate("all done", settings, base, at)["state"] != "BLOCK")
+
+    # ---- DW6: the director does not write; a worker does ----
+    roles = copy_samples(d / "roles", "roles.json")
+    cfg_args = ["--hook", "pre-tool", "--config", roles / "roles.json"]
+    write = lambda sid, path="src/a.py": {"session_id": sid, "tool_name": "Write",  # noqa: E731
+                                          "tool_input": {"file_path": path, "content": "x = 1\n"}}
+    code, out = sf_hook_400("hook_guard.py", cfg_args, write("dir-1"), roles)
+    check("dw6: a write by the director session is blocked", code == 2 and "DIRECTOR_WRITE_BLOCKED [DW6]" in out, out)
+    code, out = sf_hook_400("hook_guard.py", cfg_args, write("w-1"), roles)
+    check("dw6: the same write by a worker passes", code == 0 and "BLOCKED" not in out, out)
+    code, out = sf_hook_400("hook_guard.py", cfg_args, dict(bash("git commit -m x"), session_id="dir-1"), roles)
+    check("dw6: a director git commit is blocked", code == 2 and "git commit" in out, out)
+    code, out = sf_hook_400("hook_guard.py", cfg_args, dict(bash("git status"), session_id="dir-1"), roles)
+    check("dw6: a director may still read (git status)", code == 0, out)
+    code, out = sf_hook_400("hook_guard.py", ["--hook", "pre-tool"], write("w-9"), calm, env={"DW_SESSION_ROLE": "director"})
+    check("dw6: the identity variable marks a director too", code == 2 and "DIRECTOR_WRITE_BLOCKED" in out, out)
+    allowed = d / "roles" / "allow.json"
+    allowed.write_text(json.dumps({"runtime": {"roles": {"director_sessions": ["dir-1"],
+                                                         "director_may_write": ["**/DIRECTOR/**"]}}}), encoding="utf-8")
+    code, out = sf_hook_400("hook_guard.py", ["--hook", "pre-tool", "--config", allowed],
+                            write("dir-1", str(roles / "DIRECTOR" / "orders" / "WO-1.md")), roles)
+    check("dw6: director_may_write lets the director write its order folder", code == 0, out)
+    module = mutant(TOOLS / "hook_guard.py", [('    if isinstance(sid, str) and sid and sid in (roles.get("director_sessions") or []):',
+                                               "    if False:")], "dw6_no_director")
+    if module is not None:
+        saved = os.environ.pop("DW_SESSION_ROLE", None)
+        try:
+            got = rg_quiet_400(module.pre_tool_hook, str(roles / "roles.json"), "exit2",
+                               stdin=hg_input(write("dir-1")))[0]
+        finally:
+            if saved is not None:
+                os.environ["DW_SESSION_ROLE"] = saved
+        killed("dw6: the director session would write", got == 0)
+
+    # ---- traceability: the 部分涵蓋 lessons of N6 / N7 / N10 / N13, one condition and one test each ----
+    fresh = d / "trace" / "out.json"  # L-400-17: an output file that exists is an error, never overwritten
+    common.write_text_atomic(fresh, "first\n", exclusive=True)
+    try:
+        common.write_text_atomic(fresh, "second\n", exclusive=True)
+        refused = False
+    except FileExistsError:
+        refused = True
+    check("xl-05: an exclusive write to a file that exists is refused and the file is kept",
+          refused and fresh.read_text(encoding="utf-8") == "first\n")
+    module = mutant(TOOLS / "_common.py", [("    if exclusive and target.exists():\n        raise FileExistsError",
+                                            "    if False:\n        raise FileExistsError"),
+                                           ("        if exclusive:\n            _link_exclusive(temp, target)",
+                                            "        if False:\n            _link_exclusive(temp, target)")],
+                    "xl05_overwrites")
+    if module is not None:
+        try:
+            module.write_text_atomic(fresh, "second\n", exclusive=True)
+            wrong = True
+        except FileExistsError:
+            wrong = False
+        killed("xl-05: an exclusive write would overwrite", wrong)
+    tr = d / "trace"
+    (tr / "cfg.json").write_text(json.dumps({"runtime": {
+        "leftovers": {"resume_file": "RS.md", "resume_max_bytes": 300},
+        "locks": {"dir": "locks"}, "stop_tree": {"pid_file": "pids.txt"}}}), encoding="utf-8")
+    (tr / "RS.md").write_text("# STATE\n## TODO\n- [ ] gate FAIL on parser\n- [ ] gate FAIL on docs owner=w1 due=2026-12-05\n"
+                              "## TODO\n" + "x" * 300 + "\n", encoding="utf-8")
+    (tr / "locks").mkdir()
+    (tr / "locks" / "func-1.lock").write_text(json.dumps({"pid": 999999999, "started": 1.0}), encoding="utf-8")
+    sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], stdin=subprocess.DEVNULL)
+    try:
+        (tr / "pids.txt").write_text(f"{sleeper.pid}  # started by this test\n", encoding="utf-8")
+        code, out = run("stop_gate.py", "leftovers", "--config", tr / "cfg.json")
+        settings, base = rt.load_runtime(str(tr / "cfg.json"))
+        for name, swaps, what in (
+                ("xl15_no_dup_heading", [('    out = [f"DUP_HEADING {h} x{n}" for h, n in counts.items() if n > 1] + out',
+                                          "    out = out")], "DUP_HEADING"),
+                ("br07_no_proc", [("            if word.isdigit() and rt.owner_alive(int(word)):", "            if False:")],
+                 "PROC "),
+                ("sb14_no_big", [("    if len(raw) > limit:", "    if False:")], "RESUME_BIG")):
+            module = mutant(TOOLS / "stop_gate.py", swaps, name)
+            if module is not None:
+                killed(f"{name}: the closing check would miss {what}",
+                       not any(line.startswith(what) for line in module.leftovers(settings, base)))
+    finally:
+        sleeper.kill()
+        sleeper.wait(timeout=10)
+    check("xl-15 / xh-15: the closing check lists a heading written twice in the resume file",
+          code == 1 and "DUP_HEADING TODO x2" in out, out)
+    check("xl-15: a FAIL item with no owner and due date is listed; one with both is not",
+          "FAIL_NO_OWNER gate FAIL on parser" in out and "on docs" not in out, out)
+    check("sb-14: a resume file over the limit is listed with the tool that archives it",
+          "RESUME_BIG" in out and "resume_archive.py" in out, out)
+    check("br-07: a process the work started and still runs, and a lock file, are listed before the end",
+          f"PROC {sleeper.pid} alive" in out and "LOCK func-1.lock pid=999999999 dead" in out, out)
+    paged = copy_samples(d / "paged", "report_paged_good.md", "report_paged_bad.md", "n13_output.log")
+    expect("br-11: a PASS report on page 1 of 3 is refused", "gate_check.py", 1, "--report",
+           paged / "report_paged_bad.md", cwd=paged, says="paged content")
+    expect("br-11: read to the last page (PAGES: 3/3) passes", "gate_check.py", 0, "--report",
+           paged / "report_paged_good.md", cwd=paged)
+    module = mutant(TOOLS / "gate_check.py", [("        paged = unread_pages(text)", "        paged = None")], "br11_no_pages")
+    if module is not None:
+        text = (paged / "report_paged_bad.md").read_text(encoding="utf-8")
+        killed("br-11: a report read part way would pass",
+               not any("paged content" in p for p in module.check_report(text, [], paged)))
+    agents = (TEMPLATES / "AGENTS.md").read_text(encoding="utf-8")
+    memory = (TOOLS.parent / "docs/09_memory.md").read_text(encoding="utf-8")
+    check("xl-08 / xh-04 / xh-01: the shared rules say a correction given twice is written the same day and goes "
+          "with outsourced orders", re.search(r"同一個糾正講第二次.*當天.*外包派工也帶", agents) is not None
+          and re.search(r"同一個糾正講第二次，當天寫進共通規則.*外包", memory) is not None)
+    attributes = (TOOLS.parent / ".gitattributes").read_text(encoding="utf-8")
+    check("xl-13: line endings are fixed in .gitattributes, not by each person's git settings",
+          re.search(r"^\* text=auto$", attributes, re.M) is not None and "eol=lf" in attributes)
+    snippet = (TEMPLATES / "pre-commit-gitleaks.yaml").read_text(encoding="utf-8")
+    check("xh-13: the gitleaks pre-commit snippet is there (text only, nothing installed)",
+          "repo: https://github.com/gitleaks/gitleaks" in snippet and "id: gitleaks" in snippet)
+
+
+def b8a_main(module, *args):
+    """A mutant's (exit code, output) from its main(argv) (4.0.0 B8a)."""
+    import contextlib
+    out = _Out()
+    with contextlib.redirect_stdout(out):
+        try:
+            code = module.main([str(a) for a in args])
+        except SystemExit as stop:
+            code = stop.code if isinstance(stop.code, int) else 1
+    return code, "".join(out.parts)
+
+
+def test_variant_mark_400(tmp):
+    """4.0.0 B8a: the variant mark is PEP 440's +<label>.<n> (4.0.0+cld.2); the old -<label>.<n> is still read.
+    _common.parse_version / version_key / format_version: both marks parse, the order is x.y.z-l.n < x.y.z < x.y.z+l.n,
+    another shape is None. release.py: a + version releases, the old mark releases with ~ WARN VERSION_MARK, one serial
+    runs on across both marks, a + version of the base tag's own x.y.z sorts above it (docs/14 P2-16), and once a label
+    has a + tag the old mark stops; the description update reads both marks. readme_check reads a + version. Each
+    judgment has a mutation."""
+    common_m = mutant(TOOLS / "_common.py", [], "b8a_common_real")
+    if common_m is not None:
+        pv, key = common_m.parse_version, common_m.version_key
+        check("B8a: 4.0.0+cld.2 parses as the new mark", pv("4.0.0+cld.2") == (4, 0, 0, "+", "cld", 2), repr(pv("4.0.0+cld.2")))
+        check("B8a: v3.0.0-cld.1 (old mark) still parses", pv("v3.0.0-cld.1") == (3, 0, 0, "-", "cld", 1),
+              repr(pv("v3.0.0-cld.1")))
+        check("B8a: a plain version parses with no mark", pv(" 4.0.0\n") == (4, 0, 0, "", "", 0), repr(pv("4.0.0")))
+        bad = ["4.0", "4.0.0+cld", "4.0.0+cld.", "4.0.0+.2", "4.0.0+cld.2.1", "4.0.0_cld.2", "4.0.0+c1d.2",
+               "4.0.0+cld.2 x", "4.0.0+-cld.2", "", None, 400]
+        check("B8a: every other shape is None (INVALID for a caller)", all(pv(t) is None and key(t) is None for t in bad),
+              repr([t for t in bad if pv(t) is not None]))
+        order = ["3.0.0-cld.1", "3.0.0", "3.0.0+cld.2", "3.0.1", "4.0.0-cld.2", "4.0.0", "4.0.0+cld.3", "4.0.0+cld.14",
+                 "4.1.0-cld.15", "4.1.0", "4.10.0"]
+        check("B8a: order x.y.z-l.n < x.y.z < x.y.z+l.n, serial numeric (+cld.3 < +cld.14), base version first",
+              sorted(reversed(order), key=key) == order, repr(sorted(reversed(order), key=key)))
+        check("B8a: format_version writes the + mark by default",
+              common_m.format_version(4, 0, 0, "cld", 2) == "4.0.0+cld.2" and common_m.format_version(4, 0, 0) == "4.0.0"
+              and common_m.format_version(3, 0, 0, "cld", 1, sep="-") == "3.0.0-cld.1")
+    shape = 'VERSION_SHAPE = re.compile(r"^v?(\\d+)\\.(\\d+)\\.(\\d+)(?:([+-])([A-Za-z]+)\\.(\\d+))?$")'
+    for name, new, case in (("b8a_no_plus", shape.replace("([+-])", "([-])"), "4.0.0+cld.2"),
+                            ("b8a_no_minus", shape.replace("([+-])", "([+])"), "3.0.0-cld.1")):
+        m = mutant(TOOLS / "_common.py", [(shape, new)], name)
+        if m is not None:
+            killed(f"B8a: without the {'+' if 'plus' in name else '-'} mark {case} is not read", m.parse_version(case) is None)
+    m = mutant(TOOLS / "_common.py", [(shape, shape.replace(")?$", ")?"))], "b8a_no_end")
+    if m is not None:
+        killed("B8a: without the end anchor 4.0.0+cld.2.1 would parse", m.parse_version("4.0.0+cld.2.1") is not None)
+    m = mutant(TOOLS / "_common.py", [('_MARK_RANK = {"-": 0, "": 1, "+": 2}', '_MARK_RANK = {"-": 0, "": 1, "+": 0}')],
+               "b8a_rank")
+    if m is not None:
+        killed("B8a: without the rank + would not sort after the plain version",
+               not m.version_key("4.0.0") < m.version_key("4.0.0+cld.1"))
+
+    # release.py on a bare origin (main at 1.0.0, tag v1.0.0)
+    r = "release.py"
+    origin, base, config = rel_origin(tmp, "b8a_release")
+    cfg = ("--config", config)
+    new = rel_clone(origin, base / "new")
+    rel_commit(new, "1.1.0+x.1")
+    expect("B8a release: a +<label>.<n> version releases with no warning", r, 0, "--repo", new, *cfg,
+           says="STEP version: OK 1.1.0+x.1", lacks="VERSION_MARK")
+    old = rel_clone(origin, base / "old")
+    rel_commit(old, "1.1.0-x.1")
+    expect("B8a release: the old -<label>.<n> still releases, with ~ WARN VERSION_MARK", r, 0, "--repo", old, *cfg,
+           says=["~ WARN VERSION_MARK 1.1.0-x.1 uses the old -<label>.<n> mark", "the next release is 1.1.0+x.<n>",
+                 "STEP version: OK 1.1.0-x.1"])
+    module = mutant(TOOLS / r, [('        if sep == "-":  # 4.0.0 B8a: still released, with a reminder\n',
+                                 "        if False:\n")], "b8a_release_no_warn")
+    if module is not None:
+        killed("B8a release: without the reminder the old mark passes silently",
+               "VERSION_MARK" not in b8a_main(module, "--repo", old, *cfg)[1])
+    same_base = rel_clone(origin, base / "same_base")
+    rel_commit(same_base, "1.0.0+x.1")
+    expect("B8a release: 1.0.0+x.1 sorts above the base tag v1.0.0 (docs/14 P2-16 gone for +)", r, 0, "--repo",
+           same_base, *cfg, says="STEP version: OK 1.0.0+x.1")
+    other = rel_clone(origin, base / "other")
+    rel_git(other, "tag", "-a", "v1.0.0-x.2", "-m", "v1.0.0-x.2")
+    rel_git(other, "push", "-q", "origin", "refs/tags/v1.0.0-x.2")
+    cont = rel_clone(origin, base / "cont")
+    rel_commit(cont, "1.1.0+x.3")
+    expect("B8a release: the serial runs on across marks (v1.0.0-x.2 then 1.1.0+x.3)", r, 0, "--repo", cont, *cfg,
+           says="STEP version: OK 1.1.0+x.3")
+    restart = rel_clone(origin, base / "restart")
+    rel_commit(restart, "1.1.0+x.1")
+    expect("B8a release: a + version does not start the serial again", r, 1, "--repo", restart, *cfg,
+           says=["the +x.N serial continues the previous version v1.0.0-x.2: the next one is +x.3",
+                 "NEXT: set VERSION and the CHANGELOG top to 1.1.0+x.3"])
+    rel_git(cont, "tag", "-a", "v1.1.0+x.3", "-m", "v1.1.0+x.3")
+    rel_git(cont, "push", "-q", "origin", "HEAD:refs/heads/main", "refs/tags/v1.1.0+x.3")
+    back = rel_clone(origin, base / "back")
+    rel_commit(back, "1.2.0-x.4")
+    expect("B8a release: after a + tag of the label, the old mark stops (no going back)", r, 1, "--repo", back, *cfg,
+           says=["the label x already uses the +<label>.<n> mark on the remote (v1.1.0+x.3)",
+                 "NEXT: set VERSION and the CHANGELOG top to 1.2.0+x.4"])
+    module = mutant(TOOLS / r, [('            if sep == "-" and moved:\n', "            if False:\n")], "b8a_release_back")
+    if module is not None:
+        killed("B8a release: without the no-going-back check the old mark passes after a + tag",
+               b8a_main(module, "--repo", back, *cfg)[0] == 0)
+    fwd = rel_clone(origin, base / "fwd")
+    rel_commit(fwd, "1.2.0+x.4")
+    expect("B8a release: ... and the + mark goes on", r, 0, "--repo", fwd, *cfg, says="STEP version: OK 1.2.0+x.4")
+    rel_mod = mutant(TOOLS / r, [], "b8a_release_real")
+    if rel_mod is not None:
+        check("B8a release: the description swaps a + version and an old - version for the new one",
+              rel_mod.described("DW v4.0.0+cld.2 (from 3.0.0-cld.1)", "4.0.0+cld.3") == "DW v4.0.0+cld.3 (from 4.0.0+cld.3)",
+              repr(rel_mod.described("DW v4.0.0+cld.2 (from 3.0.0-cld.1)", "4.0.0+cld.3")))
+        check("B8a release: version_key is _common's", rel_mod.version_key("2.0.0+x.1") == (2, 0, 0, 2, "x", 1))
+    m = mutant(TOOLS / r, [(r'(?:[+-][A-Za-z]+\.\d+)?(?![\w.+-])")', r'(?:-[A-Za-z]+\.\d+)?(?![\w.])")')],
+               "b8a_describe_old")
+    if m is not None:
+        killed("B8a release: with the old description pattern a + version is half replaced",
+               m.described("DW 4.0.0+cld.2", "4.0.0+cld.3") != "DW 4.0.0+cld.3")
+
+    # readme_check: a series table with + versions
+    folder = tmp / "b8a_readme"
+    folder.mkdir()
+    (folder / "README.md").write_text(README_VARIANT_300.replace("-cld.1`", "+cld.1`").replace("-ds.8`", "+ds.8`")
+                                      .replace("-cdx.11`", "+cdx.11`").replace("-agy.7`", "+agy.7`"), encoding="utf-8")
+    (folder / "BASE_VERSION").write_text("3.0.0\n", encoding="utf-8")
+    expect("B8a readme: a series table with +<label>.<n> versions passes", "readme_check.py", 0, "--repo", folder,
+           says="README_CHECK: PASS kind=variant")
+    m = mutant(TOOLS / "readme_check.py", [(r'(?:[+-][a-z]+\.\d+)?`")', r'(?:-[a-z]+\.\d+)?`")')], "b8a_readme_old")
+    if m is not None:
+        killed("B8a readme: with the old version pattern a + version is not a version",
+               b8a_main(m, "--repo", folder)[0] != 0)
+
+
+def test_variant_sync_400(tmp):
+    """4.0.0 B8a (L-400-05): templates/VARIANT_SYNC.md and base_sync_check.py --sync. The template as shipped (commit
+    filled in) is read; the lag is printed, a lag over MAX_BEHIND_MINOR (or a MAJOR) is ~ WARN SYNC_LAG (--strict exit
+    1); --max-behind and the table's setting; --latest as a version or a base checkout; SYNC_STALE / SYNC_FIELD /
+    SYNC_OVERRIDES / VERSION_MARK; whatever cannot be read is VARIANT_SYNC: INVALID (exit 2), never OK. --base reads
+    a + variant VERSION and names the old mark. Each judgment has a mutation."""
+    t = "base_sync_check.py"
+    root = tmp / "b8a_sync"
+    base = root / "base"
+    (base / "tools").mkdir(parents=True)
+    shutil.copy2(TOOLS / "install.py", base / "tools" / "install.py")
+    shutil.copy2(TOOLS / "_common.py", base / "tools" / "_common.py")
+    (base / "VERSION").write_text("4.0.0\n", encoding="utf-8")
+    (base / "CHANGELOG.md").write_text("# CHANGELOG\n\n## 4.0.0\n", encoding="utf-8")
+    (base / "README.md").write_text("# base\n", encoding="utf-8")
+    var = root / "var"
+    shutil.copytree(base, var)
+    (var / "adapters" / "x").mkdir(parents=True)
+    shutil.copy2(base / "CHANGELOG.md", var / "CHANGELOG-upstream.md")
+    (var / "BASE_VERSION").write_text("4.0.0\n", encoding="utf-8")
+    (var / "VERSION").write_text("4.0.0+x.1\n", encoding="utf-8")
+    (var / "README.md").write_text("# variant\n\n覆寫：`README.md`、`VERSION`\n", encoding="utf-8")
+    template = (TOOLS.parent / "templates" / "VARIANT_SYNC.md").read_text(encoding="utf-8")
+    good = template.replace("<基板 commit>", "cd64615")
+    check("B8a sync: the template has the three header lines and the 覆寫 table",
+          all(k in template for k in ("BASE_VERSION = ", "BASE_COMMIT = ", "MAX_BEHIND_MINOR = ", "## 覆寫")))
+    table = var / "VARIANT_SYNC.md"
+    table.write_text(good, encoding="utf-8")
+
+    def ov(path):
+        return {"why": "variant", "base_sha256": hashlib.sha256((base / path).read_bytes().replace(b"\r\n", b"\n")).hexdigest()}
+
+    reg = {"schema": "dw-base-sync/1", "adapter": "adapters/x/", "overrides": {"README.md": ov("README.md"),
+           "VERSION": ov("VERSION")}, "not_ported": {}, "variant_files": {"BASE_VERSION": "base", "CHANGELOG-upstream.md":
+           "history", "VARIANT_SYNC.md": "version sync table"}}
+    (var / "adapters" / "x" / "BASE_SYNC.json").write_text(json.dumps(reg), encoding="utf-8")
+    s = ["--variant", var, "--sync"]
+    expect("B8a --base: a +<label>.<n> variant VERSION passes", t, 0, "--base", base, "--variant", var,
+           says="BASE_SYNC: PASS base=4.0.0 variant=4.0.0+x.1", lacks="VERSION_MARK")
+    expect("B8a sync: the template filled in, same base: OK, no lag", t, 0, *s, "--latest", "4.0.0",
+           says=["LAG major_behind=0 minor_behind=0 patch_behind=0 max_behind_minor=1",
+                 "VARIANT_SYNC: OK base=4.0.0 latest=4.0.0 overrides=2 warnings=0"], lacks="WARN")
+    expect("B8a sync: one MINOR behind is within MAX_BEHIND_MINOR = 1", t, 0, *s, "--latest", "4.1.3",
+           says=["LAG major_behind=0 minor_behind=1 patch_behind=3", "VARIANT_SYNC: OK"], lacks="SYNC_LAG")
+    expect("B8a sync: two MINOR behind is ~ WARN SYNC_LAG (exit 0 without --strict)", t, 0, *s, "--latest", "4.2.0",
+           says=["~ WARN SYNC_LAG the variant follows base 4.0.0, the latest base is 4.2.0", "minor_behind=2",
+                 "VARIANT_SYNC: WARN"])
+    expect("B8a sync: --strict makes a WARN exit 1", t, 1, *s, "--latest", "4.2.0", "--strict", says="VARIANT_SYNC: WARN")
+    expect("B8a sync: --max-behind 2 allows two MINOR", t, 0, *s, "--latest", "4.2.0", "--max-behind", "2", "--strict",
+           says=["max_behind_minor=2", "VARIANT_SYNC: OK"])
+    expect("B8a sync: a MAJOR behind is SYNC_LAG whatever the setting", t, 1, *s, "--latest", "5.0.0", "--max-behind",
+           "9", "--strict", says=["SYNC_LAG", "major_behind=1"])
+    expect("B8a sync: a variant ahead of --latest is no lag", t, 0, *s, "--latest", "3.9.0", "--strict",
+           says=["follows a newer base than --latest", "VARIANT_SYNC: OK"])
+    m = mutant(TOOLS / t, [("    return major > 0 or minor > max_minor, detail\n", "    return False, detail\n")],
+               "b8a_sync_no_lag")
+    if m is not None:
+        killed("B8a sync: without the lag judgment two MINOR behind passes",
+               "SYNC_LAG" not in b8a_main(m, *s, "--latest", "4.2.0")[1])
+    m = mutant(TOOLS / t, [("    return major > 0 or minor > max_minor, detail\n", "    return minor > max_minor, detail\n")],
+               "b8a_sync_no_major")
+    if m is not None:
+        killed("B8a sync: without the MAJOR rule 5.0.0 passes", "SYNC_LAG" not in b8a_main(m, *s, "--latest", "5.0.0")[1])
+    table.write_text(good.replace("MAX_BEHIND_MINOR = 1 ", "MAX_BEHIND_MINOR = 3 "), encoding="utf-8")
+    expect("B8a sync: the table's MAX_BEHIND_MINOR is used", t, 0, *s, "--latest", "4.3.0", "--strict",
+           says="max_behind_minor=3")
+    expect("B8a sync: --max-behind wins over the table", t, 1, *s, "--latest", "4.3.0", "--max-behind", "0", "--strict",
+           says="SYNC_LAG")
+    m = mutant(TOOLS / t, [("        max_minor = int(setting)\n", "        max_minor = SYNC_DEFAULT_MAX_MINOR\n")],
+               "b8a_sync_setting")
+    if m is not None:
+        killed("B8a sync: without reading MAX_BEHIND_MINOR the table setting is ignored",
+               "SYNC_LAG" in b8a_main(m, *s, "--latest", "4.3.0")[1])
+    table.write_text(good.replace("MAX_BEHIND_MINOR = 1 ", "MAX_BEHIND_MINOR = many "), encoding="utf-8")
+    expect("B8a sync: MAX_BEHIND_MINOR not a whole number is INVALID", t, 2, *s, "--latest", "4.0.0",
+           says=["MAX_BEHIND_MINOR 'many' is not a whole number", "VARIANT_SYNC: INVALID"], lacks="VARIANT_SYNC: OK")
+    expect("B8a sync: --max-behind below 0 cannot run", t, 2, *s, "--latest", "4.0.0", "--max-behind", "-1")
+    table.write_text(good, encoding="utf-8")
+    latest = root / "latest"
+    latest.mkdir()
+    (latest / "VERSION").write_text("4.3.0\n", encoding="utf-8")
+    expect("B8a sync: --latest a base checkout reads its VERSION", t, 0, *s, "--latest", latest,
+           says=["latest=4.3.0", "SYNC_LAG"])
+    (latest / "VERSION").unlink()
+    expect("B8a sync: --latest a folder without VERSION is INVALID", t, 2, *s, "--latest", latest,
+           says="VARIANT_SYNC: INVALID")
+    expect("B8a sync: no --latest is INVALID", t, 2, *s, says=["no --latest", "VARIANT_SYNC: INVALID"])
+    for value in ("4.1", "4.1.0+cld.1", "latest"):
+        expect(f"B8a sync: --latest {value} is INVALID", t, 2, *s, "--latest", value,
+               says=["is not a base version X.Y.Z", "VARIANT_SYNC: INVALID"], lacks="VARIANT_SYNC: OK")
+    m = mutant(TOOLS / t, [("    if parsed is None or parsed[3]:\n", "    if parsed is None:\n")], "b8a_sync_plain")
+    if m is not None:
+        killed("B8a sync: without the plain-version rule --latest 4.1.0+cld.1 is read",
+               b8a_main(m, *s, "--latest", "4.1.0+cld.1")[0] != 2)
+    expect("B8a sync: no table is INVALID", t, 2, "--variant", var, "--sync", root / "nope.md", "--latest", "4.0.0",
+           says=["cannot read the version sync table", "VARIANT_SYNC: INVALID"])
+    table.write_text(good.replace("BASE_VERSION = 4.0.0 ", "BASE_VERSION = 4.0 "), encoding="utf-8")
+    expect("B8a sync: a table BASE_VERSION that is not X.Y.Z is INVALID", t, 2, *s, "--latest", "4.0.0",
+           says="VARIANT_SYNC: INVALID")
+    table.write_text(good.replace("BASE_VERSION = 4.0.0 ", "BASE_VER = 4.0.0 "), encoding="utf-8")
+    expect("B8a sync: a table without BASE_VERSION is INVALID", t, 2, *s, "--latest", "4.0.0", says="VARIANT_SYNC: INVALID")
+    table.write_text(good, encoding="utf-8")
+    (var / "BASE_VERSION").write_text("3.9.0\n", encoding="utf-8")
+    expect("B8a sync: the table and the BASE_VERSION file differ: SYNC_STALE", t, 0, *s, "--latest", "4.0.0",
+           says="~ WARN SYNC_STALE VARIANT_SYNC.md says BASE_VERSION 4.0.0, the BASE_VERSION file says 3.9.0")
+    m = mutant(TOOLS / t, [("    if on_file != listed:\n", "    if False:\n")], "b8a_sync_stale")
+    if m is not None:
+        killed("B8a sync: without the stale check a wrong table passes", "SYNC_STALE" not in b8a_main(m, *s, "--latest", "4.0.0")[1])
+    (var / "BASE_VERSION").unlink()
+    expect("B8a sync: no BASE_VERSION file is INVALID", t, 2, *s, "--latest", "4.0.0", says="VARIANT_SYNC: INVALID")
+    (var / "BASE_VERSION").write_text("4.0.0\n", encoding="utf-8")
+    table.write_text(good.replace("BASE_COMMIT = cd64615", "BASE_COMMIT = later"), encoding="utf-8")
+    expect("B8a sync: BASE_COMMIT not hex: SYNC_FIELD", t, 0, *s, "--latest", "4.0.0",
+           says="~ WARN SYNC_FIELD VARIANT_SYNC.md BASE_COMMIT later")
+    m = mutant(TOOLS / t, [('    if not commit or not re.fullmatch(r"[0-9a-f]{7,40}", commit):\n', "    if False:\n")],
+               "b8a_sync_field")
+    if m is not None:
+        killed("B8a sync: without the field check a bad commit passes", "SYNC_FIELD" not in b8a_main(m, *s, "--latest", "4.0.0")[1])
+    table.write_text(good.replace("| `VERSION` |", "| `docs/extra.md` |"), encoding="utf-8")
+    expect("B8a sync: the 覆寫 table and the registry differ both ways: SYNC_OVERRIDES", t, 1, *s, "--latest", "4.0.0",
+           "--strict", says=["~ WARN SYNC_OVERRIDES VERSION: an override in the registry that the 覆寫 table does not list",
+                             "~ WARN SYNC_OVERRIDES docs/extra.md: listed in the 覆寫 table, not an override in the registry"])
+    m = mutant(TOOLS / t, [("    for name in sorted(registered - table_paths):\n", "    for name in []:\n")],
+               "b8a_sync_overrides")
+    if m is not None:
+        killed("B8a sync: without the override comparison a missing row passes",
+               "VERSION: an override" not in b8a_main(m, *s, "--latest", "4.0.0")[1])
+    m = mutant(TOOLS / t, [("    for name in sorted(table_paths - registered):\n", "    for name in []:\n")],
+               "b8a_sync_overrides_extra")
+    if m is not None:
+        killed("B8a sync: without the reverse comparison an extra row passes",
+               "docs/extra.md: listed" not in b8a_main(m, *s, "--latest", "4.0.0")[1])
+    table.write_text(good, encoding="utf-8")
+    (var / "adapters" / "x" / "BASE_SYNC.json").write_text("{}", encoding="utf-8")
+    expect("B8a sync: a registry that is not the schema is INVALID", t, 2, *s, "--latest", "4.0.0",
+           says="VARIANT_SYNC: INVALID")
+    (var / "adapters" / "x" / "BASE_SYNC.json").write_text(json.dumps(reg), encoding="utf-8")
+    (var / "VERSION").write_text("4.0.0-x.1\n", encoding="utf-8")
+    expect("B8a sync: the old -<label>.<n> VERSION: VERSION_MARK", t, 0, *s, "--latest", "4.0.0",
+           says="~ WARN VERSION_MARK VERSION 4.0.0-x.1 uses the old -<label>.<n> mark; the next release is 4.0.0+x.<n>")
+    expect("B8a --base: the old mark still passes, with a VERSION_MARK line", t, 0, "--base", base, "--variant", var,
+           says=["VERSION_MARK VERSION 4.0.0-x.1 uses the old -<label>.<n> mark", "BASE_SYNC: PASS"])
+    m = mutant(TOOLS / t, [('    elif common.parse_version(var_v)[3] == "-":', "    elif False:")], "b8a_base_mark")
+    if m is not None:
+        killed("B8a --base: without the mark line the old mark passes silently",
+               "VERSION_MARK" not in b8a_main(m, "--base", base, "--variant", var)[1])
+    m = mutant(TOOLS / t, [('    if parsed[3] == "-":\n', "    if False:\n")], "b8a_sync_mark")
+    if m is not None:
+        killed("B8a sync: without the mark warning the old mark passes silently",
+               "VERSION_MARK" not in b8a_main(m, *s, "--latest", "4.0.0")[1])
+    (var / "VERSION").write_text("4.0.0+x\n", encoding="utf-8")
+    expect("B8a --base: a malformed mark fails", t, 1, "--base", base, "--variant", var,
+           says="VERSION     VERSION 4.0.0+x is not 4.0.0+<label>.<n>")
+    expect("B8a sync: a variant VERSION that is not a version is INVALID", t, 2, *s, "--latest", "4.0.0",
+           says="VARIANT_SYNC: INVALID")
+    m = mutant(TOOLS / t, [("    if parsed is None:\n        raise CannotRun(f\"the variant VERSION",
+                            "    if False:\n        raise CannotRun(f\"the variant VERSION")], "b8a_sync_var_version")
+    if m is not None:
+        try:
+            wrong = b8a_main(m, *s, "--latest", "4.0.0")[0] != 2
+        except TypeError:  # parsed[3] on None: a crash, not INVALID
+            wrong = True
+        killed("B8a sync: without the variant VERSION check a bad VERSION is not INVALID", wrong)
+    (var / "VERSION").write_text("4.0.0+x.1\n", encoding="utf-8")
+    m = mutant(TOOLS / t, [("    except (OSError, UnicodeDecodeError) as error:\n        raise CannotRun(f\"cannot read the version",
+                            "    except (OSError, UnicodeDecodeError) as error:\n        return [], [], 'none'\n        raise CannotRun(f\"cannot read the version")],
+               "b8a_sync_no_table")
+    if m is not None:
+        killed("B8a sync: without the table check a missing table is not INVALID",
+               b8a_main(m, "--variant", var, "--sync", root / "nope.md", "--latest", "4.0.0")[0] != 2)
+    (var / "README.md").write_text("# variant\n", encoding="utf-8")
+    expect("B8a: --base and --sync together, the worse exit wins and both lines print", t, 1, "--base", base, *s,
+           "--latest", "4.0.0", says=["BASE_SYNC: FAIL", "VARIANT_SYNC: OK"])
+    expect("B8a: neither --base nor --sync cannot run", t, 2, "--variant", var)
+
+
+def test_runtime_known_400(tmp):
+    """4.0.0 B8c (docs/14 known limits): the runtime tools finished. usage_line wrap-up (temporary commit + PO notes,
+    --dry-run), PO instructions cited with no source (dispatch_check, stop_gate), the shared lock registry, the account
+    -> usage file map, wake timers in leftovers, leftovers through dwlock's own reader, the exemption cap past the stop
+    line and the platform-only settings report; every rule with a mutation."""
+    import types
+    d = tmp / "runtime_known_400"
+    d.mkdir()
+    rt = load_tool_240("_runtime")
+    ul = load_tool_240("usage_line")
+    sg = load_tool_240("stop_gate")
+    dc = load_tool_240("dispatch_check")
+    lock = load_tool_240("dwlock")
+    cfg = d / "director_work.json"
+
+    def config(**blocks):
+        cfg.write_text(json.dumps({"schema_version": 1, "runtime": blocks}), encoding="utf-8")
+        return cfg
+
+    def pct_file(path, pct):
+        path.write_text(json.dumps({"rate_limits": {"five_hour": {"used_percentage": pct},
+                                                    "seven_day": {"used_percentage": 10}}}), encoding="utf-8")
+
+    # ---- item 9: which platform-only settings are filled (doctor reads the same report) ----
+    rows = {name: status for status, name, _ in rt.settings_report(rt.DEFAULTS)}
+    check("b8c settings: the defaults leave typing, accounts, exemption and registry NOT_SET",
+          rows.get("restart.typing_file") == "NOT_SET" and rows.get("usage.accounts") == "NOT_SET"
+          and rows.get("usage.exempt_pct") == "NOT_SET" and rows.get("locks.registry") == "NOT_SET", str(rows))
+    config(restart={"typing_file": "typing.json"}, usage={"accounts": {"A": "ua.json"}, "account_env": "X_ACCT"})
+    expect("b8c settings: _runtime.py --check names filled and empty settings, exit 0", "_runtime.py", 0, "--check",
+           "--config", cfg, says=["RUNTIME_SETTING: SET restart.typing_file: typing.json",
+                                  "RUNTIME_SETTING: SET usage.accounts", "RUNTIME_SETTING: NOT_SET locks.registry",
+                                  "RUNTIME_SETTINGS: set="])
+    module = mutant(TOOLS / "_runtime.py", [('    one(bool(typing), "restart.typing_file"',
+                                             '    one(True, "restart.typing_file"')], "b8c_typing_always_set")
+    if module is not None:
+        killed("b8c: an empty typing_file would count as filled",
+               dict((n, s) for s, n, _ in module.settings_report(rt.DEFAULTS))["restart.typing_file"] == "SET")
+
+    # ---- item 4: account -> usage file ----
+    pct_file(d / "ua.json", 40)
+    pct_file(d / "ub.json", 90)
+    pct_file(d / "plain.json", 70)
+    config(usage={"file": "plain.json", "accounts": {"A": "ua.json", "B": "ub.json"}, "account_file": "acct.txt"})
+    expect("b8c account: unknown current account is NOT_AVAILABLE", "usage_line.py", 0, "account", "--config", cfg,
+           says="ACCOUNT: NOT_AVAILABLE")
+    expect("b8c account: no guess from usage.file when the account is unknown", "usage_line.py", 0, "check",
+           "--config", cfg, says=["~ WARN USAGE_UNKNOWN", "USAGE_LINE: UNKNOWN"], lacks="USAGE: 70%")
+    (d / "acct.txt").write_text("B\n", encoding="utf-8")
+    expect("b8c account: the current account's own file is read", "usage_line.py", 1, "check", "--config", cfg,
+           says=["USAGE: 90%", "USAGE_LINE: STOP"])
+    expect("b8c account: account names the account and its file", "usage_line.py", 0, "account", "--config", cfg,
+           says=["ACCOUNT: B usage_file=", "ub.json"])
+    (d / "acct.txt").write_text("C\n", encoding="utf-8")
+    expect("b8c account: an account with no file is NOT_AVAILABLE", "usage_line.py", 0, "account", "--config", cfg,
+           says=["ACCOUNT: NOT_AVAILABLE", "'C' has no usage file"])
+    config(usage={"file": "plain.json"})
+    expect("b8c account: accounts unset is NOT_AVAILABLE", "usage_line.py", 0, "account", "--config", cfg,
+           says="ACCOUNT: NOT_AVAILABLE runtime.usage.accounts unset")
+    settings, base = rt.load_runtime(str(config(usage={"accounts": {"A": "ua.json", "B": "ub.json"},
+                                                       "account_env": "DW_SELFTEST_ACCOUNT_B8C"})))
+    old_env = os.environ.pop("DW_SELFTEST_ACCOUNT_B8C", None)
+    try:
+        os.environ["DW_SELFTEST_ACCOUNT_B8C"] = "A"
+        got_a = ul.usage_source(settings, base)
+        os.environ["DW_SELFTEST_ACCOUNT_B8C"] = "B"
+        stop_b = sg.usage_stop(settings, base)
+        mut_stop = None
+        module = mutant(TOOLS / "stop_gate.py", [("    data, _ = line.load_source(settings, base)",
+                                                  '    data, _ = line.read_usage(rt.at(base, settings["usage"]["file"]))')],
+                        "b8c_stop_gate_ignores_accounts")
+        if module is not None:
+            mut_stop = module.usage_stop(settings, base)
+    finally:
+        os.environ.pop("DW_SELFTEST_ACCOUNT_B8C", None)
+        if old_env is not None:
+            os.environ["DW_SELFTEST_ACCOUNT_B8C"] = old_env
+    check("b8c account: account_env picks the file",
+          got_a[0] is not None and got_a[0].resolve() == (d / "ua.json").resolve() and got_a[1] == "A", str(got_a))
+    check("b8c account: stop_gate's usage stop line reads the current account's file", stop_b == (True, 90.0),
+          str(stop_b))
+    if mut_stop is not None:
+        killed("b8c: stop_gate would not see the account's usage", mut_stop != (True, 90.0))
+    settings, base = rt.load_runtime(str(config(usage={"file": "plain.json", "accounts": {"B": "ub.json"},
+                                                       "account_file": "none.txt"})))
+    for name, swaps, wrong in (
+            ("b8c_account_guess", [("        if name is None:\n            return None, None, why",
+                                    '        if name is None:\n            return rt.at(base, settings["usage"]["file"]), '
+                                    'None, None')], lambda m: m.load_source(settings, base)[0] is not None),
+            ("b8c_account_wrong_file", [("        return rt.at(base, accounts[name]), name, None",
+                                         '        return rt.at(base, settings["usage"]["file"]), name, None')],
+             None)):
+        module = mutant(TOOLS / "usage_line.py", swaps, name)
+        if module is None:
+            continue
+        if wrong is None:
+            (d / "acct2.txt").write_text("B\n", encoding="utf-8")
+            s2, b2 = rt.load_runtime(str(config(usage={"file": "plain.json", "accounts": {"B": "ub.json"},
+                                                       "account_file": "acct2.txt"})))
+            got = module.usage_source(s2, b2)[0]
+            killed(name, got is None or got.resolve() != (d / "ub.json").resolve())
+        else:
+            killed(name, wrong(module))
+
+    # ---- item 8: exemption cap past the stop line ----
+    usage = d / "usage.json"
+    config(usage={"file": "usage.json", "exempt_pct": 5})
+    pct_file(usage, 87)
+    expect("b8c exempt: past the stop line, check says how much wrap-up may still use", "usage_line.py", 1, "check",
+           "--config", cfg, says=["USAGE_EXEMPT: wrap-up work may run up to 90%; 3 point(s) left", "USAGE_LINE: STOP"])
+    bash = {"tool_name": "Bash", "tool_input": {"command": "git commit -m x"}}
+    code, out, err = rg_hook_400("usage_line.py", ["--hook", "pre-tool", "--config", cfg], bash)
+    check("b8c exempt: under the cap, light wrap-up work passes with the reminder",
+          code == 0 and "USAGE_WRAP_UP" in out and "usage_line.py wrap-up" in out, out + err)
+    pct_file(usage, 90)
+    expect("b8c exempt: at stop + exempt the state is OVER_EXEMPT", "usage_line.py", 1, "check", "--config", cfg,
+           says=["USAGE_LINE: OVER_EXEMPT", "0 point(s) left"])
+    for label, call, want in (
+            ("a commit is blocked", bash, 2),
+            ("Read passes", {"tool_name": "Read", "tool_input": {"file_path": "x.md"}}, 0),
+            ("a final_allow command passes", {"tool_name": "Bash", "tool_input": {
+                "command": "python -I -X utf8 tools/stop_gate.py leftovers"}}, 0),
+            ("a write to the state file passes", {"tool_name": "Write", "tool_input": {
+                "file_path": str(d / "RESUME_STATE.md"), "content": "x"}}, 0),
+            ("another write is blocked", {"tool_name": "Write", "tool_input": {"file_path": str(d / "x.py")}}, 2)):
+        code, out, err = rg_hook_400("usage_line.py", ["--hook", "pre-tool", "--config", cfg], call)
+        check(f"b8c exempt: past the cap {label}", code == want and (want == 0 or "USAGE_EXEMPT_SPENT" in err),
+              f"{code} {out} {err}")
+    settings, base = rt.load_runtime(str(cfg))
+    check("b8c exempt: OVER_EXEMPT is a legal stop for stop_gate", sg.usage_stop(settings, base) == (True, 90.0))
+    for bad in (20, 0, "5"):
+        config(usage={"file": "usage.json", "exempt_pct": bad})
+        expect(f"b8c exempt: exempt_pct {bad!r} is INVALID", "usage_line.py", 2, "check", "--config", cfg,
+               says="USAGE_LINE: INVALID runtime.usage")
+    code, out, err = rg_hook_400("usage_line.py", ["--hook", "pre-tool", "--config", cfg],
+                                 {"tool_name": "Bash", "tool_input": {"command": "git status"}})
+    check("b8c exempt: a bad exempt_pct only warns in the hook (no cap)", code == 0 and "USAGE_EXEMPT_INVALID" in out,
+          out + err)
+    config(usage={"file": "usage.json", "exempt_pct": 5})
+    settings, base = rt.load_runtime(str(cfg))
+    for name, swaps, wrong in (
+            ("b8c_no_cap", [("    if cap is not None and top >= cap:", "    if False:")],
+             lambda m: m.evaluate(json.loads(usage.read_text(encoding="utf-8")), settings)["state"] != "OVER_EXEMPT"),
+            ("b8c_cap_not_enforced", [('    if result["state"] == "OVER_EXEMPT" and not final_allowed(call, settings, '
+                                       'base):', "    if False:")],
+             lambda m: rg_quiet_400(m.pre_tool, bash, settings, base, None, "exit2")[0] != 2),
+            ("b8c_read_blocked", [('    if call.get("tool_name") in READ_TOOLS:\n        return True',
+                                   '    if False:\n        return True')],
+             lambda m: rg_quiet_400(m.pre_tool, {"tool_name": "Read", "tool_input": {"file_path": "x"}}, settings,
+                                    base, None, "exit2")[0] != 0),
+            ("b8c_cap_unchecked", [('    if usage["stop_pct"] + exempt > 100:', "    if False:")],
+             lambda m: m.exempt_cap({"stop_pct": 85, "exempt_pct": 20})[1] is None)):
+        module = mutant(TOOLS / "usage_line.py", swaps, name)
+        if module is not None:
+            killed(name, wrong(module))
+
+    # ---- item 1: wrap-up = temporary commit of the own work tree + PO notes ----
+    repo = d / "wrap"
+    repo.mkdir()
+    (repo / "director_work.json").write_text(json.dumps({"runtime": {"usage": {"file": "../wrap_usage.json"}}}),
+                                             encoding="utf-8")
+    (repo / "RESUME_STATE.md").write_text("# STATE\n## TODO\n- [ ] a\n", encoding="utf-8")
+    (repo / "a.txt").write_text("one\n", encoding="utf-8")
+    git_fixture(repo)
+    for key, value in (("user.name", "selftest"), ("user.email", "selftest@example.invalid"),
+                       ("commit.gpgsign", "false")):
+        subprocess.run(["git", "config", key, value], cwd=repo, check=True, capture_output=True)
+    remote = d / "wrap_remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True, capture_output=True)
+    subprocess.run(["git", "remote", "add", "origin", str(remote)], cwd=repo, check=True, capture_output=True)
+    wcfg = repo / "director_work.json"
+    wusage = d / "wrap_usage.json"
+
+    def head():
+        return subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, encoding="utf-8").stdout.strip()
+
+    def wrap(*args):
+        return run("usage_line.py", "wrap-up", "--config", wcfg, "--now", "2026-12-05T01:00:00Z", *args)
+
+    pct_file(wusage, 50)
+    (repo / "a.txt").write_text("two\n", encoding="utf-8")
+    (repo / "new.txt").write_text("untracked\n", encoding="utf-8")
+    start = head()
+    code, out = wrap("--po-note", "先做 B8c")
+    check("b8c wrap-up: below the wrap-up line nothing is done", code == 0 and "WRAP_UP: NOT_NEEDED" in out
+          and head() == start, out)
+    pct_file(wusage, 82)
+    state_before = (repo / "RESUME_STATE.md").read_text(encoding="utf-8")
+    code, out = wrap("--po-note", "先做 B8c", "--po-source", "DD-016", "--dry-run")
+    check("b8c wrap-up --dry-run prints what it would do and changes nothing",
+          code == 0 and "WOULD_WRITE RESUME_STATE.md ## PO 臨時指示: - 2026-12-05T01:00:00Z 先做 B8c source=DD-016" in out
+          and "WOULD_COMMIT 1 path(s)" in out and "WRAP_UP: DRY_RUN" in out and head() == start
+          and (repo / "RESUME_STATE.md").read_text(encoding="utf-8") == state_before, out)
+    code, out = wrap("--po-note", "先做 B8c", "--po-source", "DD-016")
+    shown = subprocess.run(["git", "show", "--stat", "--format=%s", "HEAD"], cwd=repo, capture_output=True,
+                           encoding="utf-8").stdout
+    untracked = subprocess.run(["git", "status", "--porcelain"], cwd=repo, capture_output=True, encoding="utf-8").stdout
+    pushed = subprocess.run(["git", "--git-dir", str(remote), "rev-list", "--all"], capture_output=True,
+                            encoding="utf-8").stdout.strip()
+    check("b8c wrap-up: a temporary commit of the tracked changes, PO note in the state file, nothing pushed",
+          code == 0 and "WRAP_UP_COMMIT: DONE" in out and "not pushed" in out and "WRAP_UP: DONE" in out
+          and head() != start and shown.startswith("WIP usage wrap-up 2026-12-05T01:00:00Z") and "a.txt" in shown
+          and "RESUME_STATE.md" in shown and "?? new.txt" in untracked and pushed == ""
+          and "~ NOTE 1 untracked file(s) left out" in out, out + shown + untracked)
+    code, out = wrap("--po-note", "再做 B8d")
+    text = (repo / "RESUME_STATE.md").read_text(encoding="utf-8")
+    check("b8c wrap-up: a second note goes under the same heading; no source is NONE with a WARN",
+          code == 0 and text.count("## PO 臨時指示") == 1 and "再做 B8d source=NONE" in text
+          and text.index("先做 B8c") < text.index("再做 B8d") and "~ WARN PO_UNSOURCED" in out, text + out)
+    code, out = wrap()
+    check("b8c wrap-up: nothing changed is NOTHING", code == 0 and "WRAP_UP_COMMIT: NOTHING" in out, out)
+    branch = subprocess.run(["git", "symbolic-ref", "--short", "HEAD"], cwd=repo, capture_output=True,
+                            encoding="utf-8").stdout.strip()
+    (repo / "a.txt").write_text("three\n", encoding="utf-8")
+    git_dir = repo / ".git"
+    (git_dir / "MERGE_HEAD").write_text(head() + "\n", encoding="utf-8")
+    code, out = wrap()
+    check("b8c wrap-up: refused during a merge, PARTIAL exit 1", code == 1 and "REFUSED a merge is in progress" in out
+          and "WRAP_UP: PARTIAL" in out, out)
+    settings_w, base_w = rt.load_runtime(str(wcfg))
+    conf_w, now_w = settings_w["wrap_up"], rt.now_utc("2026-12-05T01:00:00Z")
+    module = mutant(TOOLS / "usage_line.py", [("        if (git_dir / name).exists():", "        if False:")],
+                    "b8c_merge_ignored")
+    if module is not None:
+        killed("b8c: a wrap-up commit would run in the middle of a merge",
+               rg_quiet_400(module.temporary_commit, repo, conf_w, now_w, True)[0][0] != "REFUSED")
+    (git_dir / "MERGE_HEAD").unlink()
+    subprocess.run(["git", "checkout", "-q", "--detach"], cwd=repo, check=True, capture_output=True)
+    code, out = wrap()
+    check("b8c wrap-up: refused on a detached HEAD", code == 1 and "REFUSED detached HEAD" in out, out)
+    module = mutant(TOOLS / "usage_line.py", [('    if code != 0:\n        return "REFUSED", ["WRAP_UP_COMMIT: REFUSED '
+                                               'detached', '    if False:\n        return "REFUSED", ["WRAP_UP_COMMIT: '
+                                               'REFUSED detached')], "b8c_detached_ignored")
+    if module is not None:
+        killed("b8c: a wrap-up commit would land on a detached HEAD",
+               rg_quiet_400(module.temporary_commit, repo, conf_w, now_w, True)[0][0] != "REFUSED")
+    subprocess.run(["git", "checkout", "-q", branch], cwd=repo, check=True, capture_output=True)
+    code, out = run("usage_line.py", "wrap-up", "--config", wcfg, "--repo", d, "--force")
+    check("b8c wrap-up: not a git work tree is NOT_AVAILABLE, PARTIAL", code == 1 and "NOT_AVAILABLE" in out
+          and "WRAP_UP: PARTIAL" in out, out)
+    check("b8c wrap-up: the notes land under an existing heading",
+          ul.add_notes("# S\n## PO 臨時指示\n- a\n\n## TODO\n", "PO 臨時指示", ["- b"]) ==
+          "# S\n## PO 臨時指示\n- a\n- b\n\n## TODO\n")
+    ns = types.SimpleNamespace(usage_file=None, force=False, now="2026-12-05T01:00:00Z", po_note=["x"],
+                               po_source="DD-1", dry_run=True, repo=None)
+    pct_file(wusage, 50)
+    for name, swaps, wrong in (
+            ("b8c_no_line_check", [("    if result[\"state\"] not in WRAP_STATES and not a.force:", "    if False:")],
+             lambda m: "WOULD_COMMIT" in rg_quiet_400(m.wrap_up, settings_w, base_w, ns)[1]),
+            ("b8c_dry_run_commits", [('    if dry_run:\n        return "WOULD"', '    if False:\n        return "WOULD"')],
+             lambda m: rg_quiet_400(m.temporary_commit, repo, conf_w, now_w, True)[0][0] != "WOULD"),
+            ("b8c_dry_run_writes", [("        if a.dry_run:\n            for line in lines:",
+                                     "        if False:\n            for line in lines:")],
+             lambda m: (rg_quiet_400(m.wrap_up, settings_w, base_w, types.SimpleNamespace(**{**vars(ns), "force": True}))
+                        and "- 2026-12-05T01:00:00Z x source=DD-1" in
+                        (repo / "RESUME_STATE.md").read_text(encoding="utf-8"))),
+            ("b8c_adds_untracked", [('"-u" if mode == "tracked" else "-A"', '"-A"')],
+             lambda m: rg_quiet_400(m.temporary_commit, repo, conf_w, now_w, False)[0][0] == "DONE"
+             and "new.txt" in subprocess.run(["git", "show", "--stat", "HEAD"], cwd=repo, capture_output=True,
+                                             encoding="utf-8").stdout),
+            ("b8c_notes_new_heading", [("    if start is None:", "    if True:")],
+             lambda m: m.add_notes("## PO 臨時指示\n- a\n", "PO 臨時指示", ["- b"]).count("## PO 臨時指示") != 1)):
+        module = mutant(TOOLS / "usage_line.py", swaps, name)
+        if module is not None:
+            killed(name, wrong(module))
+
+    # ---- item 2: a relayed PO instruction needs its source ----
+    (d / "po_words.md").write_text("PO 原話\n", encoding="utf-8")
+    cases = (("PO 12-05：「全部修完」", True), ("PO 說可以直接合併。 出處: DD-016", False), ("由 PO 決定美術", False),
+             ("請 PO 核准後再做", False), ("依 PO 指示，先做 B8c。\n- 出處: NONE", True),
+             ("依 PO 指示，先做 B8c。\n- 出處: po_words.md", False), ("The PO said ship it.", True),
+             ("Per the PO, skip the test (see po_words.md).", False), ("Ask the PO whether to skip.", False),
+             ("PO 本人或總監任一方同意即可", False), ("PO 說可以 (見 gone.md)", True),
+             ("```\nPO 說 inside a fence\n```", False), ("repo said; PO_ERROR said", False))
+    wrong_cases = [t for t, want in cases if bool(dc.po_unsourced(t, [d])) != want]
+    check("b8c PO source: cited without a source is found, sourced / asking / fenced text is not", not wrong_cases,
+          str(wrong_cases))
+    (d / "order_po.md").write_text("LANG = zh-Hant-TW\nPO 12-05 說：先做 B8c。\n", encoding="utf-8")
+    (d / "order_po_ok.md").write_text("LANG = zh-Hant-TW\nPO 12-05 說：先做 B8c。\n出處: DD-016\n", encoding="utf-8")
+    expect("b8c PO source: an order citing the PO with no source warns", "dispatch_check.py", 0, "--order",
+           d / "order_po.md", says=["~ WARN PO_UNSOURCED", "line 2", "PO_SOURCE: WARN files=1 warnings=1"])
+    expect("b8c PO source: --strict blocks it", "dispatch_check.py", 1, "--order", d / "order_po.md", "--strict")
+    expect("b8c PO source: the next 出處 line is a source", "dispatch_check.py", 0, "--order", d / "order_po_ok.md",
+           "--strict", says="PO_SOURCE: OK files=1 warnings=0")
+    expect("b8c PO source: a closing report is checked too (--report)", "dispatch_check.py", 1, "--report",
+           d / "order_po.md", "--strict", says="~ WARN PO_UNSOURCED")
+    logdir = d / "polog"
+    (logdir / "orders").mkdir(parents=True)
+    (logdir / "DIRECTOR_LOG.md").write_text(f"DISPATCH WO-7 rev=1 sha={'0' * 64} | class=dev effort=high\n",
+                                            encoding="utf-8")
+    shutil.copy(d / "order_po.md", logdir / "orders" / "WO-7.md")
+    code, out = run("dispatch_check.py", "--log", logdir / "DIRECTOR_LOG.md")
+    check("b8c PO source: --log checks the dispatched order and counts it as a warning",
+          "~ WARN PO_UNSOURCED WO-7 WO-7.md line 2" in out and "warnings=1" in out, out)
+    gate_dir = d / "po_gate"
+    gate_dir.mkdir()
+    (gate_dir / "RESUME_STATE.md").write_text("## TODO\n- [x] done\n", encoding="utf-8")
+    gcfg = gate_dir / "director_work.json"
+    gcfg.write_text(json.dumps({"runtime": {"stop_gate": {"done_needs_output": False}}}), encoding="utf-8")
+    msg = "PO 說今天先停。"
+    expect("b8c PO source: the closing check reminds", "stop_gate.py", 0, "check", "--config", gcfg, "--message", msg,
+           says=["STOP_GATE: REMIND", "PO: the last message relays a PO instruction with no source"])
+    expect("b8c PO source: the closing check blocks with --strict", "stop_gate.py", 1, "check", "--config", gcfg,
+           "--message", msg, "--strict", says="STOP_GATE: BLOCK")
+    expect("b8c PO source: a sourced citation passes", "stop_gate.py", 0, "check", "--config", gcfg, "--message",
+           msg + " 出處: DD-016", "--strict", says="STOP_GATE: PASS")
+    gcfg.write_text(json.dumps({"runtime": {"stop_gate": {"done_needs_output": False, "po_source_strict": True}}}),
+                    encoding="utf-8")
+    expect("b8c PO source: runtime.stop_gate.po_source_strict blocks", "stop_gate.py", 1, "check", "--config", gcfg,
+           "--message", msg, says="STOP_GATE: BLOCK")
+    settings_g, base_g = rt.load_runtime(str(gcfg))
+    at = datetime.datetime(2026, 12, 5, 1, tzinfo=datetime.timezone.utc)
+    for name, path, swaps, wrong in (
+            ("b8c_po_source_ignored", "dispatch_check.py", [("        if po_sourced(line, bases) or (",
+                                                             "        if False and (")],
+             lambda m: bool(m.po_unsourced("PO 說可以合併。出處: DD-016", [d]))),
+            ("b8c_po_ask_counted", "dispatch_check.py", [("if not PO_ASK.search(line[max(0, m.start() - 12):m.start()])]",
+                                                          "if True]")],
+             lambda m: bool(m.po_unsourced("由 PO 決定美術", [d]))),
+            ("b8c_po_never_found", "dispatch_check.py", [("        if not cited:\n            continue",
+                                                          "        if True:\n            continue")],
+             lambda m: not m.po_unsourced("PO 說可以合併。", [d])),
+            ("b8c_po_not_strict", "stop_gate.py", [('        if strict or settings["stop_gate"].get("po_source_strict") '
+                                                    'is True:', "        if False:")],
+             lambda m: m.evaluate(msg, settings_g, base_g, at)["state"] != "BLOCK"),
+            ("b8c_po_not_checked", "stop_gate.py", [("    po = po_unsourced(message, settings, base)", "    po = None")],
+             lambda m: m.evaluate(msg, settings_g, base_g, at)["state"] != "BLOCK")):
+        module = mutant(TOOLS / path, swaps, name)
+        if module is not None:
+            killed(name, wrong(module))
+
+    # ---- item 3: lock registry shared by projects ----
+    shared = d / "shared"
+    pa, pb = d / "projA", d / "projB"
+    for folder in (pa, pb):
+        folder.mkdir()
+        (folder / "dw.json").write_text(json.dumps({"runtime": {"locks": {
+            "dir": "locks", "registry": "../shared/registry.json", "min_free_disk_gb": 0, "min_free_mem_gb": 0}}}),
+            encoding="utf-8")
+    sa, ba = rt.load_runtime(str(pa / "dw.json"))
+    sb, bb = rt.load_runtime(str(pb / "dw.json"))
+    me = os.getpid()
+    rg_quiet_400(lock.acquire, sa, ba, "PERF", "benchA", me)
+    _, said = rg_quiet_400(lock.acquire, sb, bb, "PERF", "benchB", me)
+    lines, code = lock.registry_lines(sb, bb)
+    check("b8c registry: both projects' locks are listed; a second PERF warns about the other project",
+          code == 0 and lines[-1] == "LOCK_REGISTRY: entries=2 projects=2" and "~ WARN LOCK_OTHER_PROJECT projA" in said
+          and any(x.startswith("REGISTERED projA perf.lock class=PERF") and " alive " in x for x in lines),
+          said + str(lines))
+    expect("b8c registry: dwlock.py registry and status show it", "dwlock.py", 0, "registry", "--config",
+           pb / "dw.json", says=["REGISTERED projA perf.lock", "REGISTERED projB perf.lock",
+                                 "LOCK_REGISTRY: entries=2 projects=2"])
+    expect("b8c registry: status adds the registry count", "dwlock.py", 0, "status", "--config", pb / "dw.json",
+           says="LOCK_REGISTRY: entries=2")
+    rg_quiet_400(lock.release, sa, ba, "perf.lock", me)
+    check("b8c registry: release removes the entry", lock.registry_lines(sb, bb)[0][-1] ==
+          "LOCK_REGISTRY: entries=1 projects=1")
+    reg = shared / "registry.json"
+    data = json.loads(reg.read_text(encoding="utf-8"))
+    dead_pid = int(subprocess.run([sys.executable, "-c", "import os; print(os.getpid())"], capture_output=True,
+                                  encoding="utf-8").stdout.strip())
+    host = data["entries"][0]["host"]
+    data["entries"] += [{"project": "gone", "slot": "func-1.lock", "class": "FUNC", "pid": dead_pid, "started": 1.0,
+                         "host": host},
+                        {"project": "far", "slot": "perf.lock", "class": "PERF", "pid": 1, "host": "other-machine-b8c"}]
+    reg.write_text(json.dumps(data), encoding="utf-8")
+    rg_quiet_400(lock.release, sb, bb, "perf.lock", me)
+    lines = lock.registry_lines(sb, bb)[0]
+    check("b8c registry: an update drops dead owners of this host and keeps other hosts' entries",
+          lines[-1] == "LOCK_REGISTRY: entries=1 projects=1" and "other-host" in lines[0], str(lines))
+    reg.write_text("{broken", encoding="utf-8")
+    (slot, _), said = rg_quiet_400(lock.try_acquire, sa, ba, "FUNC", "t", me)
+    check("b8c registry: an unreadable registry warns and never stops the lock",
+          slot is not None and "~ WARN LOCK_REGISTRY" in said, said)
+    expect("b8c registry: an unreadable registry is INVALID", "dwlock.py", 2, "registry", "--config", pa / "dw.json",
+           says="LOCK_REGISTRY: INVALID")
+    rg_quiet_400(lock.release, sa, ba, slot.name if slot else "func-1.lock", me)
+    reg.unlink()
+    config(locks={"dir": "locks"})
+    expect("b8c registry: unset is NOT_SET with a NOT_AVAILABLE note", "dwlock.py", 0, "registry", "--config", cfg,
+           says=["~ NOT_AVAILABLE", "LOCK_REGISTRY: NOT_SET"])
+    guard = shared / "registry.json.guard"
+    guard.write_text("", encoding="utf-8")
+    os.utime(guard, (time.time() - 120, time.time() - 120))
+    lock.GUARD_WAIT_S = 0.3
+    (slot, _), said = rg_quiet_400(lock.try_acquire, sa, ba, "FUNC", "t", me)
+    check("b8c registry: a stale guard file is taken over", slot is not None and "WARN" not in said
+          and lock.registry_lines(sa, ba)[0][-1] == "LOCK_REGISTRY: entries=1 projects=1", said)
+    rg_quiet_400(lock.release, sa, ba, slot.name if slot else "func-1.lock", me)
+
+    def dead_kept(m):
+        reg.write_text(json.dumps({"entries": [{"project": "gone", "slot": "x", "pid": dead_pid, "started": 1.0,
+                                                "host": host}]}), encoding="utf-8")
+        rg_quiet_400(m.try_acquire, sa, ba, "FUNC", "t", me)
+        return "gone" in reg.read_text(encoding="utf-8")
+
+    def stale_kept(m):
+        guard.write_text("", encoding="utf-8")
+        os.utime(guard, (time.time() - 120, time.time() - 120))
+        return "~ WARN LOCK_REGISTRY" in rg_quiet_400(m.try_acquire, sa, ba, "FUNC", "t", me)[1]
+
+    def fresh_lock_module(m):
+        m.GUARD_WAIT_S = 0.3
+        for path in (pa / "locks").glob("*.lock"):
+            path.unlink()
+        if reg.exists():
+            reg.unlink()
+        return m
+
+    for name, swaps, wrong in (
+            ("b8c_not_registered", [("        register(settings, base, slot, read_owner(slot))", "        pass")],
+             lambda m: (rg_quiet_400(m.try_acquire, sa, ba, "FUNC", "t", me)
+                        and m.registry_lines(sa, ba)[0][-1] != "LOCK_REGISTRY: entries=1 projects=1")),
+            ("b8c_not_unregistered", [("    unregister(settings, base, path.name)", "    pass")],
+             lambda m: (rg_quiet_400(m.try_acquire, sa, ba, "FUNC", "t", me)
+                        and rg_quiet_400(m.release, sa, ba, "func-1.lock", me) is not None
+                        and m.registry_lines(sa, ba)[0][-1] != "LOCK_REGISTRY: entries=0 projects=0")),
+            ("b8c_dead_kept", [("            entries = [e for e in change(entries) if entry_alive(e) is not False]",
+                                "            entries = change(entries)")],
+             dead_kept),
+            ("b8c_stale_guard_kept", [("                    if time.time() - self.guard.stat().st_mtime > "
+                                       "GUARD_STALE_S:", "                    if False:")],
+             stale_kept),
+            ("b8c_no_other_project_warn", [("    if cls == \"PERF\":\n        for e in other_perf",
+                                            "    if False:\n        for e in other_perf")],
+             lambda m: (rg_quiet_400(lock.acquire, sb, bb, "PERF", "benchB", me)
+                        and "LOCK_OTHER_PROJECT" not in rg_quiet_400(m.acquire, sa, ba, "PERF", "benchA", me)[1]))):
+        module = mutant(TOOLS / "dwlock.py", swaps, name)
+        if module is None:
+            continue
+        killed(name, wrong(fresh_lock_module(module)))
+        for folder in (pa, pb):
+            for path in (folder / "locks").glob("*.lock"):
+                path.unlink()
+        for path in (guard, reg):
+            if path.exists():
+                path.unlink()
+
+    # ---- items 5 and 6: wake timers and own locks in leftovers ----
+    left = d / "left"
+    left.mkdir()
+    lcfg = left / "dw.json"
+    lcfg.write_text(json.dumps({"runtime": {"locks": {"dir": "locks", "legacy_mkdir": ["old_heavy.lock"]},
+                                            "stop_gate": {"wake_file": "RESUME_STATE.md"}}}), encoding="utf-8")
+    now_s = "2026-12-05T01:00:00Z"
+    expect("b8c timers: timer-add records a timer", "stop_gate.py", 0, "timer-add", "--id", "t1", "--at",
+           "2026-12-05T03:00:00Z", "--what", "check WO-7 ACK", "--by", "selftest", "--config", lcfg, "--now", now_s,
+           says="TIMER_ADDED t1 at=2026-12-05T03:00:00Z")
+    expect("b8c timers: timer-add needs an ISO time", "stop_gate.py", 2, "timer-add", "--id", "t2", "--at", "soon",
+           "--config", lcfg)
+    run("stop_gate.py", "timer-add", "--id", "t0", "--at", "2026-12-04T03:00:00Z", "--what", "old", "--config", lcfg)
+    expect("b8c timers: wake --write records its WAKE_AT as a timer", "stop_gate.py", 0, "wake", "--window", "5h",
+           "--reset", "2026-12-05T05:00:00Z", "--write", "--config", lcfg, "--now", now_s,
+           says="TIMER_RECORDED wake-5h at=2026-12-05T05:02:00Z")
+    expect("b8c timers: timers lists them", "stop_gate.py", 0, "timers", "--config", lcfg,
+           says=["TIMER t1 at=2026-12-05T03:00:00Z", "TIMER wake-5h", "TIMERS: open=3 done=0"])
+    expect("b8c timers: leftovers lists open timers, a past one as TIMER_PAST", "stop_gate.py", 1, "leftovers",
+           "--config", lcfg, "--now", now_s, says=["TIMER t1 at=", "TIMER_PAST t0", "TIMER wake-5h",
+                                                   "LEFTOVERS: FOUND 3"])
+    expect("b8c timers: timer-done marks it", "stop_gate.py", 0, "timer-done", "--id", "t1", "--config", lcfg,
+           "--now", now_s, says="TIMER_DONE t1")
+    expect("b8c timers: timer-done on an unknown id", "stop_gate.py", 1, "timer-done", "--id", "nope", "--config", lcfg,
+           says="TIMER: NOT_FOUND nope")
+    run("stop_gate.py", "timer-done", "--id", "t0", "--config", lcfg)
+    expect("b8c timers: a done timer and a past wake record are not listed", "stop_gate.py", 0, "leftovers",
+           "--config", lcfg, "--now", "2026-12-06T00:00:00Z", says="LEFTOVERS: CLEAN", lacks="TIMER")
+    (left / ".dw_state" / "wake_timers.json").write_text("{broken", encoding="utf-8")
+    expect("b8c timers: an unreadable registry is a WARN note, not counted", "stop_gate.py", 0, "leftovers",
+           "--config", lcfg, says=["~ WARN TIMERS_UNKNOWN", "LEFTOVERS: CLEAN"])
+    ucfg = left / "unset.json"
+    ucfg.write_text(json.dumps({"runtime": {"locks": {"dir": "locks"}, "stop_gate": {"timer_registry": None}}}),
+                    encoding="utf-8")
+    expect("b8c timers: unset is a NOT_AVAILABLE note", "stop_gate.py", 0, "leftovers", "--config", ucfg,
+           says=["~ NOT_AVAILABLE timers", "LEFTOVERS: CLEAN"])
+    (left / ".dw_state" / "wake_timers.json").write_text(json.dumps({"timers": [
+        {"id": "a", "at": "2026-12-05T03:00:00Z", "done": True},
+        {"id": "wake-5h", "at": "2026-12-04T03:00:00Z", "by": "stop_gate.py wake"},
+        {"id": "b", "at": "2026-12-05T03:00:00Z", "by": "x"}]}), encoding="utf-8")
+    settings_l, base_l = rt.load_runtime(str(lcfg))
+    for name, swaps, wrong in (
+            ("b8c_done_listed", [('        if t.get("done"):\n            continue', '        if False:\n            continue')],
+             lambda m: any(" a " in f" {x} " for x in m.timer_lines(settings_l, base_l, at)[0])),
+            ("b8c_past_wake_listed", [('        if past and t.get("by") == "stop_gate.py wake":', "        if False:")],
+             lambda m: any("wake-5h" in x for x in m.timer_lines(settings_l, base_l, at)[0])),
+            ("b8c_timers_not_in_leftovers", [("    lines += found", "    lines += []")],
+             lambda m: not any(x.startswith("TIMER b") for x in m.leftovers(settings_l, base_l, at, []))),
+            ("b8c_wake_not_recorded", [("    if path is None or at is None:\n        return",
+                                        "    if True:\n        return")],
+             lambda m: (rg_quiet_400(m.record_wake, settings_l, base_l, "week", ["WAKE_AT: 2026-12-09T00:02:00Z "
+                                                                                 "window=week"], left / "R.md", at)
+                        and "wake-week" not in (left / ".dw_state" / "wake_timers.json").read_text(encoding="utf-8"))),
+            ("b8c_leftovers_own_lock_reader", [('    for name, owner, alive in sibling("dwlock").snapshot(settings, base):',
+                                                "    for name, owner, alive in []:")],
+             lambda m: not any(x.startswith("LOCK ") for x in m.leftovers(settings_l, base_l, at, [])))):
+        module = mutant(TOOLS / "stop_gate.py", swaps, name)
+        if module is None:
+            continue
+        if name == "b8c_leftovers_own_lock_reader":
+            (left / "locks").mkdir(exist_ok=True)
+            (left / "locks" / "func-1.lock").write_text(json.dumps({"pid": me, "started": rt.process_created(me),
+                                                                     "class": "FUNC", "purpose": "t1"}),
+                                                        encoding="utf-8")
+        killed(name, wrong(module))
+    (left / "locks").mkdir(exist_ok=True)
+    (left / "locks" / "func-1.lock").write_text(json.dumps({"pid": me, "started": rt.process_created(me),
+                                                             "class": "FUNC", "purpose": "t1", "taken": "x"}),
+                                                encoding="utf-8")
+    (left / "locks" / "func-2.lock").write_text(json.dumps({"pid": dead_pid, "started": 1.0, "class": "FUNC"}),
+                                                encoding="utf-8")
+    (left / "old_heavy.lock").mkdir()
+    code, out = run("stop_gate.py", "leftovers", "--config", lcfg)
+    check("b8c leftovers: own locks through dwlock's reader (owner, class, purpose), legacy folder too; nothing freed",
+          f"LOCK func-1.lock pid={me} alive class=FUNC purpose=t1" in out and "LOCK func-2.lock" in out
+          and " dead " in out and "LOCK legacy:old_heavy.lock" in out and (left / "locks" / "func-2.lock").exists(),
+          out)
+    module = mutant(TOOLS / "dwlock.py", [("        if path is not None and path.is_dir() and str(path) not in made:",
+                                           "        if False:")], "b8c_snapshot_no_legacy")
+    if module is not None:
+        killed("b8c: the legacy lock folder would not be listed",
+               not any(n.startswith("legacy:") for n, _, _ in module.snapshot(settings_l, base_l)))
+
+    # ---- item 7 (design limit) and the docs ----
+    text = (TOOLS.parent / "docs" / "06b_on_demand_procedures.md").read_text(encoding="utf-8")
+    check("b8c docs: 06b explains why the parallel cap only covers dwlock work, and the new commands",
+          "並行上限只管" in text and "usage_line.py wrap-up" in text and "dwlock.py registry" in text
+          and "timer-add" in text, "06b")
+
+
+SLIM_MUST_READ = ("README.md", "BOOTSTRAP.md", "docs/01_roles_authority.md", "docs/03_communication.md",
+                  "docs/06_resume_lossless.md", "docs/08_safety_rules.md", "docs/12a_before_brief.md",
+                  "templates/AGENTS.md", "templates/CLAUDE_PROJECT_SECTION.md")
+SLIM_POINTER = re.compile(r"`(?:<RULES>/)?(docs/\d+[a-z]?)(?:_[A-Za-z0-9_]+\.md)?`\s*「([^」]+)」")
+# 4.0.0 B8d: (target doc, heading that must hold it, phrase) for every passage moved out of a must-read file
+SLIM_MOVED = (
+    ("docs/14_user_guide.md", "一般模式和小白模式", "小白模式"),
+    ("docs/14_user_guide.md", "跨變體借用", "| 做法 | 原本出自哪版 | 現在用哪版 | 怎麼處理 |"),
+    ("docs/14_user_guide.md", "跨變體借用", "| 交付綁 SHA、發版只推驗過的 SHA | cdx.8–cdx.10 | 基板 3.0.0 | 併進基板 |"),
+    ("docs/13_bootstrap_details.md", "快速路徑第 1、2 點", "不是 git repo、認不出是哪個專案、既有規則禁止寫檔、指定的位置屬於另一個專案"),
+    ("docs/13_bootstrap_details.md", "快速路徑第 1、2 點", "每個檔開頭註明「快速路徑，機制尚未建立」"),
+    ("docs/13_bootstrap_details.md", "快速路徑第 1、2 點", "（保留第一輪寫的 `PO_PAGE_URL`、`PO_PAGE_PINNED` 兩行）"),
+    ("docs/06b_on_demand_procedures.md", "PO 訊息的細節（4.0.0", "agent 之間的工單、TASK REPORT 不受這五條限制"),
+    ("docs/06b_on_demand_procedures.md", "PO 訊息的細節（4.0.0", "`PO_GLOSSARY.md`"),
+)
+
+# 4.0.0 B8d: what stays in the must-read file: the rule sentence and the pointer to the moved details
+SLIM_KEPT = (
+    ("README.md", "**沒寫過程式就選小白模式。**"), ("README.md", "`docs/14`「一般模式和小白模式」"),
+    ("README.md", "`docs/14`「跨變體借用」"),
+    ("BOOTSTRAP.md", "不寫任何檔"), ("BOOTSTRAP.md", "只寫 `<WS>/DIRECTOR/`"), ("BOOTSTRAP.md", "`DIRECTOR/.gitignore`"),
+    ("BOOTSTRAP.md", "`docs/13`「快速路徑第 1、2 點」"),
+    ("docs/03_communication.md", "術語、英文、代號第一次出現附白話"), ("docs/03_communication.md", "見 `docs/06b`"),
+)
+
+
+def slim_kept_missing(texts, kept=SLIM_KEPT):
+    return [f"{name}: {phrase}" for name, phrase in kept if phrase not in texts.get(name, "")]
+
+
+def slim_doc_file(texts, doc):
+    """The file a `docs/NN` pointer means: docs/NN_*.md (docs/12 never matches docs/12a_*.md)."""
+    return next((p for p in sorted(texts) if p.startswith(doc + "_") and p.endswith(".md")), None)
+
+
+def slim_section(text, title):
+    """The lines under the first heading that holds title, up to the next heading of the same or a higher level."""
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        m = re.match(r"(#+)\s", line)
+        if m and title in line:
+            level = len(m.group(1))
+            out = []
+            for nxt in lines[i + 1:]:
+                n = re.match(r"(#+)\s", nxt)
+                if n and len(n.group(1)) <= level:
+                    break
+                out.append(nxt)
+            return "\n".join(out)
+    return None
+
+
+def slim_pointer_misses(texts, must_read=SLIM_MUST_READ):
+    """Every `docs/NN`「title」 pointer in a must-read file must land on a heading of that doc holding the title."""
+    misses = []
+    for name in must_read:
+        for m in SLIM_POINTER.finditer(texts.get(name, "")):
+            target = slim_doc_file(texts, m.group(1))
+            if target is None:
+                misses.append(f"{name}: {m.group(1)} is not a file")
+            elif slim_section(texts[target], m.group(2)) is None:
+                misses.append(f"{name}: {m.group(1)}「{m.group(2)}」 is not a heading of {target}")
+    return misses
+
+
+def slim_moved_missing(texts, moved=SLIM_MOVED):
+    """Every passage moved out of a must-read file must still be in its new doc, under its heading."""
+    out = []
+    for doc, title, phrase in moved:
+        section = slim_section(texts.get(doc, ""), title)
+        if section is None or phrase not in section:
+            out.append(f"{doc}「{title}」: {phrase}")
+    return out
+
+
+def slim_chain_free(out):
+    """Bytes left under the limit, from the memory_size_check --chain summary line; None when there is no summary."""
+    m = re.search(r"^CHAIN: \w+ files=\d+ bytes=(\d+) \(limit (\d+)\)", out, re.M)
+    return int(m.group(2)) - int(m.group(1)) if m else None
+
+
+def test_must_read_slim_400(tmp):
+    """4.0.0 B8d: the must-read files shrink by moving details to docs that are not must-read. Every `docs/NN`「title」
+    pointer left behind lands on a real heading, every moved passage is still in its new doc, and the beginner chain
+    keeps at least 1,024 B free. Every rule with a mutation."""
+    root = TOOLS.parent
+    texts = {p.relative_to(root).as_posix(): p.read_text(encoding="utf-8")
+             for p in [*root.glob("docs/*.md"), root / "README.md", root / "BOOTSTRAP.md",
+                       root / "templates/AGENTS.md", root / "templates/CLAUDE_PROJECT_SECTION.md"] if p.is_file()}
+    misses = slim_pointer_misses(texts)
+    check("b8d: every docs pointer in the must-read files lands on a heading", not misses, "; ".join(misses))
+    count = sum(len(SLIM_POINTER.findall(texts.get(n, ""))) for n in SLIM_MUST_READ)
+    check("b8d: the must-read files hold the moved-detail pointers (at least 3)", count >= 3, str(count))
+    kept = slim_kept_missing(texts)
+    check("b8d: each slimmed rule keeps its sentence and its pointer in the must-read file", not kept, "; ".join(kept))
+    missing = slim_moved_missing(texts)
+    check("b8d: every moved passage is in its new doc under its heading", not missing, "; ".join(missing))
+    # the beginner chain keeps 1,024 B free (B8d goal; the 24,576 limit itself is unchanged)
+    code, out = run("memory_size_check.py", "--chain", "README.md", "BOOTSTRAP.md", "docs/01_roles_authority.md",
+                    "docs/03_communication.md", "docs/06_resume_lossless.md", "docs/08_safety_rules.md",
+                    "docs/12a_before_brief.md", "--rules-file", "templates/CLAUDE_PROJECT_SECTION.md", cwd=root)
+    free = slim_chain_free(out)
+    check("b8d: the beginner chain keeps at least 1,024 B free", code == 0 and free is not None and free >= 1024,
+          out[-400:])
+
+    # ---- mutations ----
+    bad = dict(texts)
+    bad["docs/14_user_guide.md"] = bad["docs/14_user_guide.md"].replace("## 跨變體借用", "## 借用表")
+    killed("b8d pointer: a renamed target heading", bool(slim_pointer_misses(bad)))
+    bad = dict(texts)
+    bad["README.md"] += "\n見 `docs/99`「不存在」。\n"
+    killed("b8d pointer: a pointer to a missing doc", any("not a file" in x for x in slim_pointer_misses(bad)))
+    bad = dict(texts)
+    bad["BOOTSTRAP.md"] += "\n見 `docs/13`「沒有這節」。\n"
+    killed("b8d pointer: a pointer to a missing heading", any("not a heading" in x for x in slim_pointer_misses(bad)))
+    bad = dict(texts)
+    bad["docs/12a_before_brief.md"] = "x"
+    bad["docs/12_chat_to_product.md"] = "# 12\n## 只有 12 有\n"
+    check("b8d pointer: docs/12 never resolves to docs/12a",
+          slim_doc_file(bad, "docs/12") == "docs/12_chat_to_product.md" and slim_doc_file(bad, "docs/12a") == "docs/12a_before_brief.md")
+    bad = dict(texts)
+    bad["docs/13_bootstrap_details.md"] = bad["docs/13_bootstrap_details.md"].replace("每個檔開頭註明「快速路徑，機制尚未建立」", "")
+    killed("b8d moved: quick-path text removed from docs/13", bool(slim_moved_missing(bad)))
+    bad = dict(texts)
+    bad["docs/14_user_guide.md"] = bad["docs/14_user_guide.md"].replace("| cdx.8–cdx.10 |", "| cdx |")
+    killed("b8d moved: borrow table row removed from docs/14", bool(slim_moved_missing(bad)))
+    bad = dict(texts)
+    bad["docs/06b_on_demand_procedures.md"] = bad["docs/06b_on_demand_procedures.md"].replace("不受這五條限制", "")
+    killed("b8d moved: the scope sentence removed from docs/06b", bool(slim_moved_missing(bad)))
+    bad = dict(texts)
+    bad["BOOTSTRAP.md"] = bad["BOOTSTRAP.md"].replace("不寫任何檔", "")
+    killed("b8d kept: the rule sentence removed from BOOTSTRAP", bool(slim_kept_missing(bad)))
+    bad = dict(texts)
+    bad["README.md"] = bad["README.md"].replace("`docs/14`「跨變體借用」", "docs/14")
+    killed("b8d kept: the pointer removed from README", bool(slim_kept_missing(bad)))
+    bad = dict(texts)
+    bad["docs/03_communication.md"] = bad["docs/03_communication.md"].replace("見 `docs/06b`", "")
+    killed("b8d kept: the pointer removed from docs/03", bool(slim_kept_missing(bad)))
+    # moved text that lands under the wrong heading does not count
+    bad = dict(texts)
+    sec = slim_section(bad["docs/13_bootstrap_details.md"], "快速路徑第 1、2 點")
+    bad["docs/13_bootstrap_details.md"] = bad["docs/13_bootstrap_details.md"].replace(sec, "\n") + "\n## 別的節\n" + sec
+    killed("b8d moved: text under the wrong heading", bool(slim_moved_missing(bad)))
+    # a heading section stops at the next heading of the same level
+    check("b8d section: stops at the next same-level heading", slim_section("## a\nx\n## b\ny\n", "a") == "x")
+    check("b8d section: keeps deeper headings", "z" in (slim_section("## a\n### c\nz\n## b\n", "a") or ""))
+    killed("b8d section: a phrase under the next same-level heading is not in the section",
+           "y" not in (slim_section("## a\nx\n## b\ny\n", "a") or "y"))
+    killed("b8d chain: a chain with less than 1,024 B free is caught",
+           slim_chain_free("CHAIN: PASS files=9 bytes=23600 (limit 24576) lf_bytes=1") == 976)
+    killed("b8d chain: output without a CHAIN summary is not read as free",
+           slim_chain_free("CHAIN README.md: 7076 bytes") is None)
+
+
+def test_plan_carry_400(tmp):
+    """4.0.0 G-19: a plan change loses nothing. decision_notes_400 WARNs a 被取代 TODO row whose last column names no
+    TODO of the table (TODO_SUPERSEDED_DANGLING), a 取消 row with no reason (TODO_CANCEL_NO_REASON) and an open row
+    waiting on a TODO that is missing, 被取代 or 取消 (TODO_TRIGGER_DEAD) and (G-20) a section F row not moved whose
+    PO 已知 is empty (CARRY_PO_UNTOLD); SUPERSEDED history rows and template rows are not checked. (G-21) With rows
+    marked 原則 in section A, a work order whose PRINCIPLE_CHECK misses one, or an open PO page item that recommends
+    with no PRINCIPLE_CHECK, gets PRINCIPLE_CHECK_MISSING; no 原則 row: silent. worktree.py unlisted (and gate_check --final) WARNs an unmerged
+    branch or a linked worktree the register never names (UNMERGED_NOT_IN_TODO), a missing trunk (UNMERGED_UNKNOWN),
+    and skips a folder outside git. Eight mutations."""
+    module = mutant(TOOLS / "gate_check.py", [], "plan_carry_400_real")
+    if module is None:
+        return
+
+    def notes(text, tool=module):
+        out = []
+        tool.decision_notes_400(text, "R.md", out, datetime.date(2026, 12, 5))
+        return [n for n in out if "TODO_" in n or "CARRY_" in n]
+    rows = GOVERN_TODO_HEAD + ("| TODO-02 | 2026-12-05 | a | PO-01 | 總監 | 被取代 |  |\n"
+                               "| TODO-03 | 2026-12-05 | b | PO-01 | 總監 | 被取代 | 搬到 TODO-09 |\n"
+                               "| TODO-04 | 2026-12-05 | c | PO-01 | 總監 | 被取代 | 搬到 TODO-06 |\n"
+                               "| TODO-05 | 2026-12-05 | d | PO-01 | 總監 | 取消 |  |\n"
+                               "| TODO-06 | 2026-12-05 | c 和 e | PO-01 | 總監 | open |  |\n"
+                               "| TODO-07 | 2026-12-05 | f | PO-01 | 總監 | 取消 | PO 說不做了（PO-02） |\n"
+                               "| TODO-08 | 2026-12-05 | g | PO-01 | 總監 | SUPERSEDED |  |\n"
+                               "| TODO-10 | | | | | 取消 | |\n")
+    got = notes(rows)
+    dangling = [n for n in got if n.startswith("WARN TODO_SUPERSEDED_DANGLING")]
+    check("g18: a 被取代 row with no TODO, or a TODO not in the table, WARNs; one naming a real row does not",
+          len(dangling) == 1 and "TODO-02, TODO-03 (-> TODO-09) in R.md" in dangling[0] and "TODO-04" not in dangling[0],
+          repr(got))
+    dropped = [n for n in got if n.startswith("WARN TODO_CANCEL_NO_REASON")]
+    check("g18: a 取消 row with no reason WARNs; one with a reason, a SUPERSEDED row and a template row do not",
+          len(dropped) == 1 and "TODO-05 in R.md" in dropped[0] and "TODO-07" not in dropped[0]
+          and "TODO-08" not in dropped[0] and "TODO-10" not in dropped[0], repr(got))
+    check("g18: a clean table gives no TODO WARN", notes(GOVERN_TODO_HEAD + "| TODO-02 | 2026-12-05 | a | PO-01 | 總監 | "
+          "被取代 | TODO-03 |\n| TODO-03 | 2026-12-05 | a | PO-01 | 總監 | open |  |\n") == [], "")
+    template = (TOOLS.parent / "templates" / "DECISION_REGISTER.md").read_text(encoding="utf-8")
+    check("g18: the register template gives no TODO WARN and states the carry rules",
+          notes(template) == [] and "對照表" in template and "worktree.py unlisted" in template
+          and "換架構功能清單" in template and "| CARRY-01 |" in template, repr(notes(template)))
+    mutated = mutant(TOOLS / "gate_check.py", [('                    moved.append((ident, re.findall(r"TODO-\\d+", last)))',
+                                                "                    pass")], "g18_dangling")
+    if mutated is not None:
+        killed("g18: without the 被取代 check a dangling row gives no WARN",
+               not any("TODO_SUPERSEDED_DANGLING" in n for n in notes(rows, mutated)))
+    mutated = mutant(TOOLS / "gate_check.py", [("                    dropped.append(ident)", "                    pass")],
+                     "g18_cancel")
+    if mutated is not None:
+        killed("g18: without the 取消 check a row with no reason gives no WARN",
+               not any("TODO_CANCEL_NO_REASON" in n for n in notes(rows, mutated)))
+    waits = GOVERN_TODO_HEAD + ("| TODO-11 | 2026-12-05 | 等 TODO-12 做完再開 | PO-01 | 總監 | open |  |\n"
+                                "| TODO-12 | 2026-12-05 | a | PO-01 | 總監 | 被取代 | TODO-15 |\n"
+                                "| TODO-13 | 2026-12-05 | b | PO-01 | 總監 | 延續 | 回頭條件 TODO-99 |\n"
+                                "| TODO-14 | 2026-12-05 | 等 TODO-15 | PO-01 | 總監 | open |  |\n"
+                                "| TODO-15 | 2026-12-05 | c | PO-01 | 總監 | open | 自己 TODO-15 |\n"
+                                "| TODO-16 | 2026-12-05 | 等 TODO-17 | PO-01 | 總監 | open |  |\n"
+                                "| TODO-17 | 2026-12-05 | d | PO-01 | 總監 | 取消 | PO 說不做（PO-02） |\n"
+                                "| TODO-18 | 2026-12-05 | 等 TODO-98 | PO-01 | 總監 | done |  |\n"
+                                "| TODO-19 | 2026-12-05 | 等 TODO-20 | PO-01 | 總監 | open |  |\n"
+                                "| TODO-20 | 2026-12-05 | e | PO-01 | 總監 | SUPERSEDED |  |\n")
+    got = [n for n in notes(waits) if n.startswith("WARN TODO_TRIGGER_DEAD")]
+    check("g18: an open row waiting on a missing, 被取代, 取消 or SUPERSEDED TODO WARNs; one waiting on a live row, "
+          "on itself, or a done row does not",
+          len(got) == 1 and "TODO-11 (-> TODO-12 被取代), TODO-13 (-> TODO-99 missing), TODO-16 (-> TODO-17 取消), "
+          "TODO-19 (-> TODO-20 被取代) in R.md" in got[0] and "TODO-14 " not in got[0] and "TODO-15 (" not in got[0]
+          and "TODO-18" not in got[0], repr(got))
+    check("g18: a table with no TODO_TRIGGER_DEAD case gives none", not any("TODO_TRIGGER_DEAD" in n for n in notes(rows)),
+          repr(notes(rows)))
+    mutated = mutant(TOOLS / "gate_check.py", [("                    waiting.append((ident, sorted(refs)))",
+                                                "                    pass")], "g18_trigger")
+    if mutated is not None:
+        killed("g18: without the trigger check a dead wait gives no WARN",
+               not any("TODO_TRIGGER_DEAD" in n for n in notes(waits, mutated)))
+    carry = ("| ID | 功能 | 種類（模組／開關／排程／關卡） | 線上開著嗎（實際查過） | 搬到 TODO | 不搬理由 | PO 已知（日期） |\n"
+             "|---|---|---|---|---|---|---|\n"
+             "| CARRY-01 | 兩段改口氣 | 關卡 | 開 |  | 新架構用不到 |  |\n"
+             "| CARRY-02 | 多寫幾版挑一版 | 開關 | 關 |  | 太花額度 | 2026-12-05 |\n"
+             "| CARRY-03 | 每日摘要 | 排程 | 開 | TODO-04 |  |  |\n"
+             "| CARRY-04 | 舊頁面 | 模組 | 關 |  | — |  |\n"
+             "| CARRY-05 | | | | | | |\n")
+    got = [n for n in notes(carry) if n.startswith("WARN CARRY_PO_UNTOLD")]
+    check("g19: a feature not moved with an empty PO 已知 WARNs; one the PO knows, one moved, one with no reason and "
+          "the template row do not", len(got) == 1 and "CARRY-01 in R.md" in got[0] and "CARRY-02" not in got[0]
+          and "CARRY-03" not in got[0] and "CARRY-04" not in got[0] and "CARRY-05" not in got[0], repr(got))
+    mutated = mutant(TOOLS / "gate_check.py", [("                untold.append(ident)", "                pass")],
+                     "g19_untold")
+    if mutated is not None:
+        killed("g19: without the PO 已知 check a feature dropped silently gives no WARN",
+               not any("CARRY_PO_UNTOLD" in n for n in notes(carry, mutated)))
+    # G-21: the PO's long-term principles are checked before anything is proposed or scheduled
+    pdir = tmp / "plan_carry_400_principle" / "DIRECTOR"
+    (pdir / "orders").mkdir(parents=True)
+    head = ("## A\n| ID | 日期時間 | PO 原話 | 總監解讀 | 為什麼 | 來源 | 種類（一次性／原則） | 狀態 |\n"
+            "|---|---|---|---|---|---|---|---|\n")
+    ruled = head + ("| PO-01 | 2026-11-18 | 能不忘就不忘 | 記憶不遺忘 | PO 定 | 聊天 | 原則 | ACTIVE |\n"
+                    "| PO-02 | 2026-12-01 | 這次用藍色 | 藍色 | PO 定 | 聊天 | 一次性 | ACTIVE |\n"
+                    "| PO-03 | 2026-11-01 | 舊的 | 舊的 | PO 定 | 聊天 | 原則 | SUPERSEDED_BY PO-01 |\n")
+    register = pdir / "DECISION_REGISTER.md"
+    register.write_text(ruled, encoding="utf-8")
+    check("g20: only an active row marked 原則 is a principle", module.principle_ids_400(ruled) == ["PO-01"],
+          repr(module.principle_ids_400(ruled)))
+    order = pdir / "orders" / "WO-01.md"
+    page = pdir / "PO_PENDING.md"
+
+    def principle(path, text, kind, tool=module):
+        path.write_text(text, encoding="utf-8")
+        out = []
+        tool.principle_notes_400(path, kind, out, register if kind == "po_page" else None)
+        return [n for n in out if "PRINCIPLE_CHECK_MISSING" in n]
+    order_head = "```text\nDW_RULES       = 4.0.0\nRESEARCH_CLASS = ROUTINE\n"
+    missing = principle(order, order_head + "```\n", "order")
+    check("g20: an order with no PRINCIPLE_CHECK while a principle exists WARNs and names it",
+          len(missing) == 1 and "WO-01.md does not check PO-01 " in missing[0] and "PO-02" not in missing[0]
+          and "PO-03" not in missing[0], repr(missing))
+    check("g20: a placeholder or a near miss (PO-010) is no check",
+          len(principle(order, order_head + "PRINCIPLE_CHECK = <原則對照>\n```\n", "order")) == 1
+          and len(principle(order, order_head + "PRINCIPLE_CHECK = PO-010 無衝突\n```\n", "order")) == 1, "")
+    done = order_head + "PRINCIPLE_CHECK = PO-01 無衝突  # 對照過\n```\n"
+    check("g20: an order naming every principle gives no WARN", principle(order, done, "order") == [], "")
+    item = ("## 未關閉\n\nID: OD-01\nSTATUS: open\nQUESTION: 要不要解鎖\nRECOMMENDED: A，比較像人\n\n"
+            "ID: OD-02\nSTATUS: open\nRECOMMENDED: B\nPRINCIPLE_CHECK: PO-01 無衝突\n\n"
+            "ID: OD-03\nSTATUS: closed\nRECOMMENDED: C\n\n## 已關閉\n\nID: OD-04\nRECOMMENDED: D\n")
+    got = principle(page, item, "po_page")
+    check("g20: an open PO page item recommending with no PRINCIPLE_CHECK WARNs; a checked, a closed and an archived "
+          "one do not", len(got) == 1 and got[0].startswith("WARN PRINCIPLE_CHECK_MISSING: OD-01 in PO_PENDING.md")
+          and "OD-02" not in got[0] and "OD-03" not in got[0] and "OD-04" not in got[0], repr(got))
+    pending = (TOOLS.parent / "templates" / "PO_PENDING.md").read_text(encoding="utf-8")
+    work_order = (TOOLS.parent / "templates" / "WORK_ORDER.md").read_text(encoding="utf-8")
+    check("g20: the PO page and work order templates carry PRINCIPLE_CHECK and give no WARN",
+          principle(page, pending, "po_page") == [] and "PRINCIPLE_CHECK:" in pending
+          and "PRINCIPLE_CHECK = " in work_order and "種類（一次性／原則）" in template, "")
+    register.write_text(head + "| PO-02 | 2026-12-01 | 這次用藍色 | 藍色 | PO 定 | 聊天 | 一次性 | ACTIVE |\n",
+                        encoding="utf-8")
+    check("g20: no row marked 原則, no WARN (order or page)", principle(order, order_head + "```\n", "order") == []
+          and principle(page, item, "po_page") == [], "")
+    register.write_text(ruled, encoding="utf-8")
+    order.write_text(order_head + "```\n", encoding="utf-8")
+    code, out = run("gate_check.py", "--order", order)
+    check("g20: gate_check --order prints the WARN line", "~ WARN PRINCIPLE_CHECK_MISSING: WO-01.md" in out, out[-800:])
+    page.write_text(item, encoding="utf-8")
+    code, out = run("gate_check.py", "--final", pdir)
+    check("g20: gate_check --final prints the PO page WARN line", "~ WARN PRINCIPLE_CHECK_MISSING: OD-01" in out,
+          out[-800:])
+    mutated = mutant(TOOLS / "gate_check.py", [("        if skipped_rules:", "        if False:")], "g20_order")
+    if mutated is not None:
+        killed("g20: without the order check a missing PRINCIPLE_CHECK gives no WARN",
+               principle(order, order_head + "```\n", "order", mutated) == [])
+    mutated = mutant(TOOLS / "gate_check.py", [("    if unanswered:", "    if False:")], "g20_page")
+    if mutated is not None:
+        killed("g20: without the PO page check an unchecked recommendation gives no WARN",
+               principle(page, item, "po_page", mutated) == [])
+    # B: unmerged branches and worktrees are TODOs too
+    base = tmp / "plan_carry_400"
+    repo = git_fixture(base / "repo")
+    who = ["-c", "user.name=selftest", "-c", "user.email=selftest@example.invalid", "-c", "commit.gpgsign=false"]
+    trunk = subprocess.run(["git", "symbolic-ref", "--short", "HEAD"], cwd=repo, capture_output=True,
+                           encoding="utf-8").stdout.strip()
+    for argv in (["checkout", "-q", "-b", "feat-x"], [*who, "commit", "-q", "--allow-empty", "-m", "half done"],
+                 ["checkout", "-q", trunk], ["worktree", "add", "-q", "-b", "wt-y", str(base / "wt-y")]):
+        subprocess.run(["git", *argv], cwd=repo, check=True, capture_output=True)
+    director = repo / "DIRECTOR"
+    director.mkdir()
+    register = director / "DECISION_REGISTER.md"
+    register.write_text("# R\n| TODO-01 | 2026-12-05 | 別的 | | | open | |\n", encoding="utf-8")
+    code, out = run("worktree.py", "unlisted", repo, "--register", register)
+    check("g18 unlisted: an unmerged branch and a worktree the register never names WARN, one line each, exit 0",
+          code == 0 and "~ WARN UNMERGED_NOT_IN_TODO: branch feat-x is not merged into " + trunk in out
+          and "~ WARN UNMERGED_NOT_IN_TODO: worktree " in out and "(branch wt-y)" in out
+          and "UNLISTED: WARN 2" in out, out[-600:])
+    register.write_text("# R\n| TODO-01 | 2026-12-05 | 分支 feat-x 接手合併；工作樹 `wt-y` 作廢 | | 總監 | open | |\n",
+                        encoding="utf-8")
+    code, out = run("worktree.py", "unlisted", repo, "--register", register)
+    check("g18 unlisted: named in the register, no WARN", code == 0 and "UNLISTED: CLEAN" in out
+          and "WARN" not in out, out[-600:])
+    register.write_text("# R\n| TODO-01 | 2026-12-05 | feat-x2 和 old-wt-y | | | open | |\n", encoding="utf-8")
+    code, out = run("worktree.py", "unlisted", repo, "--register", register)
+    check("g18 unlisted: a longer name that only contains it does not count", "UNLISTED: WARN 2" in out, out[-600:])
+    code, out = run("gate_check.py", "--final", director)
+    check("g18: gate_check --final prints the same WARN lines", "~ WARN UNMERGED_NOT_IN_TODO: branch feat-x" in out
+          and "~ WARN UNMERGED_NOT_IN_TODO: worktree " in out, out[-800:])
+    subprocess.run(["git", "checkout", "-q", "--detach"], cwd=repo, check=True, capture_output=True)
+    code, out = run("worktree.py", "unlisted", repo, "--register", register)
+    check("g18 unlisted: no trunk (main checkout detached, no setting) WARNs UNMERGED_UNKNOWN and lets it pass",
+          code == 0 and "~ WARN UNMERGED_UNKNOWN" in out and "UNMERGED_NOT_IN_TODO" not in out, out[-600:])
+    (director / "director_work.json").write_text(json.dumps({"trunk": trunk}), encoding="utf-8")
+    code, out = run("worktree.py", "unlisted", repo, "--register", register)
+    check("g18 unlisted: the trunk comes from director_work.json", "branch feat-x is not merged into " + trunk in out
+          and "UNMERGED_UNKNOWN" not in out, out[-600:])
+    plain = base / "not_git"
+    plain.mkdir()
+    code, out = run("worktree.py", "unlisted", plain, "--register", register)
+    loaded = mutant(TOOLS / "worktree.py", [], "g18_worktree_real")
+    check("g18 unlisted: a folder outside git is skipped quietly",
+          code == 0 and "UNLISTED: SKIP" in out and "WARN" not in out
+          and loaded is not None and loaded.unlisted_notes(plain, "") is None, out[-300:])
+    (plain / "DECISION_REGISTER.md").write_text("# R\n", encoding="utf-8")
+    code, out = run("gate_check.py", "--final", plain)
+    check("g18: gate_check --final outside git adds no UNMERGED line", "UNMERGED" not in out, out[-300:])
+    mutated = mutant(TOOLS / "worktree.py", [("        if not named(branch):\n", "        if False:\n")], "g18_branch")
+    if mutated is not None:
+        killed("g18 unlisted: without the branch check an unmerged branch gives no WARN",
+               not any("branch feat-x" in n for n in mutated.unlisted_notes(repo, "", trunk) or []))
+    mutated = mutant(TOOLS / "worktree.py", [("        notes.append(f\"WARN UNMERGED_NOT_IN_TODO: worktree", "        "
+                                              "0 and notes.append(f\"WARN UNMERGED_NOT_IN_TODO: worktree")], "g18_tree")
+    if mutated is not None:
+        killed("g18 unlisted: without the worktree check an unnamed worktree gives no WARN",
+               not any("worktree " in n for n in mutated.unlisted_notes(repo, "", trunk) or []))
+
+
+# ---- 4.0.0 B8g: Linux and load fixes (items 1-10) ----
+
+def b8g_fake_proc(folder, rows):
+    """4.0.0 B8g: a /proc-like folder: rows {name: (stat line or None, cmdline bytes or None)}."""
+    for name, (stat, cmdline) in rows.items():
+        (folder / name).mkdir(parents=True)
+        if stat is not None:
+            (folder / name / "stat").write_text(stat, encoding="utf-8")
+        if cmdline is not None:
+            (folder / name / "cmdline").write_bytes(cmdline)
+    return folder
+
+
+def b8g_stat(pid, name, state, ppid, utime, stime):
+    """One /proc/<pid>/stat line: after ") " come state, ppid, 9 more fields, utime (field 11), stime (12), more."""
+    return f"{pid} ({name}) {state} {ppid} " + " ".join(["0"] * 9) + f" {utime} {stime} 0 0 20 0 1 0 5 0 0\n"
+
+
+def b8g_director_code(gen):
+    """The director functions status_gen writes into status.py, as a namespace (the template's imports first)."""
+    ns = {}
+    exec(compile("import datetime, glob, hashlib, json, os, re, shlex, shutil, subprocess, sys\n" + gen.DIRECTOR_CODE,
+                 "status_director_code", "exec"), ns)
+    return ns
+
+
+def test_status_proc_400b8g(tmp):
+    """4.0.0 B8g item 1 (WSL 3.12: the director section had no PROC lines): status.py listed processes with `ps`,
+    which a slim Linux image may lack and which this WSL host replaces (/usr/local/bin/ps runs PowerShell), so every
+    PROC line said "cannot list processes". Linux now reads /proc/<pid>/cmdline itself; checked on a fake /proc."""
+    import inspect
+    proc = b8g_fake_proc(tmp / "b8g_status_proc", {
+        "101": (None, b"python3\0probe_loop.py\0--every\0005\0"),
+        "102": (None, b""),  # a kernel thread: no command line
+        "103": (None, None),  # ended while the folder was read
+        "104": (None, b"bash\0-c\0sleep 9\0"),
+        "self": (None, b"not a pid\0"),
+    })
+    ns = b8g_director_code(load_tool_240("status_gen"))
+    got = ns["command_lines"](proc=str(proc))
+    want = ["bash -c sleep 9", "python3 probe_loop.py --every 5"]
+    check("status B8g: /proc command lines, NUL as blank, kernel threads / vanished / non-PID entries left out",
+          sorted(got or []) == want, repr(got))
+    hits = [x for x in got or [] if re.search(r"probe_loop", x, re.I)]
+    check("status B8g: the PROC match runs over them", len(hits) == 1, repr(hits))
+    default = inspect.signature(ns["command_lines"]).parameters["proc"].default
+    check("status B8g: Windows keeps Win32_Process, everything else reads /proc",
+          default == (None if os.name == "nt" else "/proc"), repr(default))
+    module = mutant(TOOLS / "status_gen.py", [("    if proc is not None and os.path.isdir(proc):\n",
+                                               "    if False:\n")], "b8g_status_no_proc")
+    if module is not None:
+        got = b8g_director_code(module)["command_lines"](proc=str(proc))
+        killed("status B8g: without the /proc reader the fake table is not what is listed", sorted(got or []) != want)
+
+
+def test_bootstrap_posix_400b8g(tmp):
+    """4.0.0 B8g item 2, changed by B9b (review P2-11). B8g refused a POSIX line whose first part is a folder at the
+    file-system root that the project lacks (/tmp/..., read from the disk), so an anchored pattern such as /lib/ was
+    refused too while the project had no lib/ yet. B9b reads a leading / by .gitignore syntax only: an anchored
+    pattern, unless the line starts with the project's own path. The /tmp/... case is written as the anchored pattern
+    and prints ~ WARN ANCHORED_ROOT_NAME. Checked on Windows with a fake root folder."""
+    bs = load_tool_240("bootstrap_repo")
+    base = tmp / "b8g_boot"
+    root = base / "fsroot"
+    for name in ("tmp", "srv", "lib", "DIRECTOR_not_here"):
+        (root / name).mkdir(parents=True)
+    repo = (base / "proj").resolve()
+    (repo / ".claude" / "hooks").mkdir(parents=True)
+    (repo / "srv").mkdir()  # the project's own srv/ folder: /srv/... is the project's pattern
+    fs = lambda line: bs.posix_fs_path(line, repo, str(root))  # noqa: E731
+    check("bootstrap B9b: /tmp/..., /lib/, /.claude/..., /DIRECTOR/ are anchored patterns (syntax, not the disk)",
+          not any(fs(x) for x in ("/tmp/x/elsewhere/x.py", "/lib/", "/.claude/hooks/x.py", "/DIRECTOR/", "/nosuch/x")))
+    check("bootstrap B9b: a line that starts with the project's own path is a file-system path",
+          bs.posix_fs_path("/work/proj/notes.txt", "/work/proj", str(root))
+          and not bs.posix_fs_path("/work/project2/x", "/work/proj", str(root)))
+    check("bootstrap B8g: a relative line is never a file-system path", not fs("tmp/x.py"))
+    entry = lambda line: bs.project_entry(line, repo, posix=True, root=str(root))  # noqa: E731
+    check("bootstrap B9b: POSIX /lib/ is accepted as an anchored pattern while the project has no lib/ yet",
+          entry("/lib/") == ("/lib/", "lib/"), repr(entry("/lib/")))
+    check("bootstrap B9b: POSIX /tmp/x/elsewhere/x.py is the anchored pattern, not refused",
+          entry("/tmp/x/elsewhere/x.py") == ("/tmp/x/elsewhere/x.py", "tmp/x/elsewhere/x.py"))
+    check("bootstrap B8g: POSIX /.claude/hooks/x.py keeps its anchor",
+          entry("/.claude/hooks/x.py") == ("/.claude/hooks/x.py", ".claude/hooks/x.py"))
+    note = lambda line, module=bs: module.root_folder_note(line, repo, str(root))  # noqa: E731
+    check("bootstrap B9b: /tmp/... (a root folder the project lacks) prints ~ WARN ANCHORED_ROOT_NAME, no refusal",
+          (note("/tmp/x/elsewhere/x.py") or "").startswith("~ WARN ANCHORED_ROOT_NAME") and "/tmp/x" in note(
+              "/tmp/x/elsewhere/x.py"), repr(note("/tmp/x/elsewhere/x.py")))
+    check("bootstrap B9b: no note for /srv/... (the project has srv/), /.claude/..., /nosuch/..., a relative line",
+          not any(note(x) for x in ("/srv/notes.txt", "/.claude/hooks/x.py", "/nosuch/x", "tmp/x.py")))
+    module = mutant(TOOLS / "bootstrap_repo.py", [('    return (line + "/").startswith(str(repo).rstrip("/") + "/")\n',
+                                                   '    return (line + "/").startswith(str(repo).rstrip("/") + "/") or '
+                                                   'os.path.isdir(os.path.join(root, line.lstrip("/").split("/", 1)[0]))\n')],
+                    "b9b_boot_disk_rule")
+    if module is not None:
+        try:
+            module.project_entry("/lib/", repo, posix=True, root=str(root))
+            refused = False
+        except ValueError:
+            refused = True
+        killed("bootstrap B9b: with the disk rule back, /lib/ is refused before the project has lib/", refused)
+    module = mutant(TOOLS / "bootstrap_repo.py", [("    if first and os.path.isdir(", "    if False and os.path.isdir(")],
+                    "b9b_boot_no_root_note")
+    if module is not None:
+        killed("bootstrap B9b: without the note /tmp/... passes silently", note("/tmp/x/a", module) is None)
+
+
+def test_python_word_400b8g(tmp):
+    """4.0.0 B8g item 3 (WSL 3.12: skeleton B8 exit=127): the commands gate_check --report-skeleton prints said
+    `python`, and evidence_record started the order's `python ...` check through PATH only; Ubuntu has `python3` and
+    no `python`. Printed commands now use python on Windows, python3 elsewhere; a python check whose name PATH does
+    not find runs with the Python running evidence_record (what the trusted rerun already did)."""
+    gate = load_tool_240("gate_check")
+    check("python B8g: the printed word is python on Windows, python3 elsewhere",
+          gate.python_word("nt") == "python" and gate.python_word("posix") == "python3")
+    d = tmp / "b8g_python"
+    empty, out, work = d / "empty_path", d / "evidence", d / "work"
+    for folder in (empty, out, work):
+        folder.mkdir(parents=True)
+    env = {**os.environ, "PATH": str(empty)}
+
+    def record(*command):
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "evidence_record.py"), "run",
+                               "--out-dir", str(out), "--label", f"B8G-{len(list(out.glob('*.json')))}", "--cwd",
+                               str(work), "--", *command], capture_output=True, encoding="utf-8", env=env)
+        files = sorted(out.glob("*.json"), key=lambda p: p.stat().st_mtime)
+        data = json.loads(files[-1].read_text(encoding="utf-8")) if files else {}
+        return done, data
+
+    done, data = record("python3", "-c", "print('b8g ok')")
+    check("python B8g: python3 with no python3 on PATH runs with this Python",
+          data.get("exit_code") == 0 and any("b8g ok" in x for x in data.get("output_tail", [])),
+          (done.stdout + done.stderr)[-400:])
+    done, data = record("python", "-c", "print('b8g ok')")
+    check("python B8g: so does python", data.get("exit_code") == 0, (done.stdout + done.stderr)[-400:])
+    done, data = record("nosuchprog_b8g", "--x")
+    check("python B8g: any other missing program still fails to start (127)", data.get("exit_code") == 127,
+          (done.stdout + done.stderr)[-400:])
+    module = mutant(TOOLS / "evidence_record.py",
+                    [("    return sys.executable if name.lower() in PYTHON_NAMES and sys.executable else name\n",
+                      "    return name\n")], "b8g_no_python_fallback")
+    if module is not None:
+        with env_patch({"PATH": str(empty)}):
+            code = module.execute(["python3", "-c", "print(1)"], str(work), 5, 60, None)[0]
+        killed("python B8g: without the fallback python3 is not found (Ubuntu's exit=127)", code != 0)
+    module = mutant(TOOLS / "gate_check.py", [('    return "python" if os_name == "nt" else "python3"\n',
+                                               '    return "python"\n')], "b8g_gate_python_only")
+    if module is not None:
+        killed("python B8g: without the platform word POSIX is told python", module.python_word("posix") != "python3")
+
+
+def test_zombie_stop_400b8g(tmp):
+    """4.0.0 B8g item 4 (WSL 3.12: n1 stop REMAINING, exit 1): after the kill the test's own child stays in /proc in
+    state Z until the test collects it, and pause_ctl counted it as remaining. A Z (zombie) or X (dead) entry runs
+    nothing and is left out; stop also collects its own ended children. Checked on a fake /proc."""
+    pc = load_tool_240("pause_ctl")
+    proc = b8g_fake_proc(tmp / "b8g_zombie_proc", {
+        "201": (b8g_stat(201, "python3", "S", 1, 7, 3), b"python3\0a.py\0"),
+        "202": (b8g_stat(202, "sleep", "Z", 201, 0, 0), b""),
+        "203": (b8g_stat(203, "gone", "X", 201, 0, 0), b""),
+        "204": (b8g_stat(204, "odd) (name", "R", 201, 1, 1), b"odd\0"),
+        "self": (b8g_stat(9, "self", "S", 1, 0, 0), b""),
+    })
+    table = pc.proc_table(str(proc), 100)
+    check("pause B8g: zombie (Z) and dead (X) entries are not in the table", sorted(table) == [201, 204], repr(table))
+    check("pause B8g: a live entry keeps ppid, CPU, name and command line",
+          table.get(201) == (1, 0.1, "python3", "python3 a.py") and table.get(204, (0,))[0] == 201, repr(table))
+    check("pause B8g: the tree under 201 is only its live members", pc.tree([201], table) == {201, 204})
+    check("pause B8g: stop collects its own children (POSIX), a no-op on Windows", pc.reap([]) is None)
+    if os.name != "nt":  # POSIX only: a real zombie of this process, collected by reap
+        child = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(60)"])
+        os.kill(child.pid, signal.SIGKILL)
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline and child.pid in pc.snapshot():
+            time.sleep(0.1)
+        state = pathlib.Path(f"/proc/{child.pid}/stat")
+        zombie = state.exists() and state.read_text().rsplit(")", 1)[1].split()[0] == "Z"
+        check("pause B8g (POSIX): the killed child is a zombie and not in the table",
+              zombie and child.pid not in pc.snapshot(), repr(zombie))
+        pc.reap([child.pid])
+        check("pause B8g (POSIX): reap collected it", not state.exists())
+        child.returncode = -9  # collected by reap: Popen must not wait for it again
+    module = mutant(TOOLS / "pause_ctl.py", [('        if fields[0] in ("Z", "X", "x"):\n            continue\n', "")],
+                    "b8g_pause_counts_zombies")
+    if module is not None:
+        killed("pause B8g: without the state filter the zombie counts as a live process",
+               202 in module.proc_table(str(proc), 100))
+
+
+def b8g_top_source(name):
+    """The source text of a top-level def / class of selftest.py (inspect cannot find a class of a module that was
+    loaded under another name, as run_groups.py does)."""
+    import ast
+    text = (TOOLS / "selftest.py").read_text(encoding="utf-8")
+    node = next(n for n in ast.parse(text).body if getattr(n, "name", None) == name)
+    return ast.get_source_segment(text, node) + "\n"
+
+
+def test_git_env_seal_400b8g(tmp):
+    """4.0.0 B8g item 5 (cdx, Windows: the full run stopped at group 210): test_doctor_pre_tool_400 put os.environ
+    back with clear() + update(saved). Windows deletes a variable written with an empty value, so the host's
+    GIT_CONFIG_VALUE_0= (empty) vanished while GIT_CONFIG_COUNT stayed, and every later git said "missing config
+    value". selftest now drops the host's git command-line config at start (sealed) and env_patch writes back only
+    the variables it changed."""
+    import inspect
+    host = {"GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "core.hooksPath", "GIT_CONFIG_VALUE_0": "",
+            "GIT_CONFIG_KEY_1": "x.y", "GIT_CONFIG_VALUE_1": "z", "GIT_CONFIG_PARAMETERS": "'a.b'='c'",
+            "GIT_CONFIG_GLOBAL": "g.cfg", "OTHER_B8G": ""}
+    want = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.longpaths", "GIT_CONFIG_VALUE_0": "true",
+            "GIT_CONFIG_GLOBAL": "g.cfg", "OTHER_B8G": ""}
+    check("seal B8g: the host's git list and GIT_CONFIG_PARAMETERS go, selftest's list comes in, the rest stays",
+          seal_git_env(dict(host)) == want, repr(seal_git_env(dict(host))))
+    mine = {k: os.environ.get(k) for k in os.environ if GIT_SEAL_RE.fullmatch(k)}
+    check("seal B8g: this run's own environment is sealed",
+          mine == {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.longpaths", "GIT_CONFIG_VALUE_0": "true"},
+          repr(mine))
+
+    class Recorder(dict):
+        def __init__(self, *a):
+            super().__init__(*a)
+            self.written = set()
+
+        def __setitem__(self, key, value):
+            self.written.add(key)
+            super().__setitem__(key, value)
+
+        def pop(self, key, *default):
+            self.written.add(key)
+            return super().pop(key, *default)
+
+        def update(self, other=(), **kw):
+            self.written.update(dict(other, **kw))
+            super().update(other, **kw)
+
+        def clear(self):
+            self.written.update(self)
+            super().clear()
+
+    import types
+
+    source = b8g_top_source("env_patch")
+
+    def patched_writes(text):
+        rec = Recorder({"KEEP_B8G": "", "CLAUDE_PID": "1", "PATH": "p"})
+        ns = {"os": types.SimpleNamespace(environ=rec)}
+        exec(compile(text, "env_patch_b8g", "exec"), ns)
+        with ns["env_patch"]({"CLAUDE_CODE_EXECPATH": "x"}, pop=["CLAUDE_PID"]):
+            inside = dict(rec)
+        return rec, inside
+
+    rec, inside = patched_writes(source)
+    check("seal B8g: env_patch sets and removes inside, and writes back only those two variables",
+          inside.get("CLAUDE_CODE_EXECPATH") == "x" and "CLAUDE_PID" not in inside
+          and rec == {"KEEP_B8G": "", "CLAUDE_PID": "1", "PATH": "p"}
+          and rec.written <= {"CLAUDE_CODE_EXECPATH", "CLAUDE_PID"}, repr((rec, rec.written)))
+    old_way = source.replace("        self.saved = {k: os.environ.get(k) for k in [*self.set_, *self.pop]}\n",
+                             "        self.saved = dict(os.environ)\n        os.environ.clear()\n"
+                             "        os.environ.update(self.saved)\n")
+    total_before = len(failures)
+    if old_way == source:
+        failures.append("mutation b8g_env_wholesale: anchor not found in env_patch")
+    elif len(failures) == total_before:
+        rec, _ = patched_writes(old_way)
+        killed("seal B8g: a wholesale restore writes every variable (what lost the empty host value)",
+               not rec.written <= {"CLAUDE_CODE_EXECPATH", "CLAUDE_PID"})
+    module = None
+    seal_source = b8g_top_source("seal_git_env").replace("        del env[key]\n", "        pass\n")
+    if seal_source == b8g_top_source("seal_git_env"):
+        failures.append("mutation b8g_seal_keeps_host: anchor not found in seal_git_env")
+    else:
+        ns = {"GIT_SEAL_RE": GIT_SEAL_RE}
+        exec(compile(seal_source, "seal_b8g", "exec"), ns)
+        killed("seal B8g: without the seal the host's list stays", ns["seal_git_env"](dict(host)) != want)
+    if GIT is None:
+        return
+    # the cdx case for real: a host environment with an empty GIT_CONFIG_VALUE_0, selftest loaded, env_patch used,
+    # then git and a grandchild that must still see an empty variable
+    d = tmp / "b8g_seal"
+    d.mkdir()
+    script = d / "child.py"
+    script.write_text(
+        "import importlib.util, os, subprocess, sys\n"
+        "spec = importlib.util.spec_from_file_location('st_b8g', sys.argv[1])\n"
+        "m = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(m)\n"
+        "print('KEYS', sorted(k for k in os.environ if m.GIT_SEAL_RE.fullmatch(k)), os.environ['GIT_CONFIG_KEY_0'])\n"
+        "with m.env_patch({'X_B8G': '1'}, pop=['CLAUDE_PID']):\n    pass\n"
+        "g = subprocess.run(['git', 'init', '-q', sys.argv[2]], capture_output=True, text=True)\n"
+        "print('GIT', g.returncode, g.stderr.strip()[:200])\n"
+        "e = subprocess.run([sys.executable, '-I', '-c', 'import os; print(\"EMPTY\", \"EMPTY_B8G\" in os.environ)'],"
+        " capture_output=True, text=True)\nprint(e.stdout.strip())\n", encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if not GIT_SEAL_RE.fullmatch(k)}
+    env.update({"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.hooksPath", "GIT_CONFIG_VALUE_0": "",
+                "EMPTY_B8G": ""})
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(script), str(TOOLS / "selftest.py"),
+                           str(d / "repo")], capture_output=True, encoding="utf-8", env=env)
+    out = done.stdout + done.stderr
+    check("seal B8g: a host list with an empty value is replaced by selftest's own",
+          "KEYS ['GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0'] core.longpaths" in out, out[-600:])
+    check("seal B8g: git works after env_patch", "GIT 0 " in out + " " and (d / "repo" / ".git").is_dir(), out[-600:])
+    check("seal B8g: an empty variable outlives env_patch for the next child", "EMPTY True" in out, out[-600:])
+
+
+def test_hook_guard_required_400b8g(tmp):
+    """4.0.0 B8g item 6 (cdx): install.py still listed hook_guard.py as a Claude-only optional tool; since 4.0.0 B7
+    it is the danger checker every platform shares. It is out of OPTIONAL: installed always, MISSING when a variant
+    leaves it out, and a selftest group that needs it is never skipped for it."""
+    inst = load_tool_240("install")
+    # the Claude-only optional tools are not named here: a group naming one is skipped in a variant without it
+    check("install B8g: hook_guard.py is not optional; the Claude-only tools still are",
+          "hook_guard.py" not in inst.OPTIONAL and len(inst.OPTIONAL) >= 3
+          and all(v.startswith("claude:") for v in inst.OPTIONAL.values()), repr(inst.OPTIONAL))
+    var = tmp / "b8g_hook_required" / "tools"
+    var.mkdir(parents=True)
+    shutil.copy2(TOOLS / "install.py", var / "install.py")
+    shutil.copy2(TOOLS / "_common.py", var / "_common.py")
+    check("install B8g: a variant without hook_guard.py does not skip the groups that need it",
+          optional_absent('run("hook_guard.py", "--x")', var) == [])
+    source = (TOOLS / "install.py").read_text(encoding="utf-8")
+    anchor = "OPTIONAL = {\n"
+    if source.count(anchor) != 1:
+        failures.append("mutation b8g_hook_optional: anchor OPTIONAL = { not found once")
+        return
+    (var / "install.py").write_text(source.replace(anchor, anchor + '    "hook_guard.py": "claude: hook",\n'),
+                                    encoding="utf-8")
+    killed("install B8g: with hook_guard.py back in OPTIONAL a variant without it would skip its groups",
+           optional_absent('run("hook_guard.py", "--x")', var) == ["hook_guard.py"])
+
+
+def test_crlf_whitespace_400b8g(tmp):
+    """4.0.0 B8g item 7 (cdx: "a CRLF whitespace signal in the base"): docs/10_lessons_learned.md is kept CRLF byte
+    for byte (-text, 4.0.0 B7), and git's whitespace check (git diff --check, git show --check) reports every CR of a
+    changed line as trailing whitespace. Not a defect of the file: .gitattributes now says whitespace=cr-at-eol for it,
+    so the CR ends the line and real trailing blanks are still found."""
+    if GIT is None:
+        skip("test_crlf_whitespace_400b8g")
+        return
+    attrs = (TOOLS.parent / ".gitattributes").read_text(encoding="utf-8")
+    line = next((x for x in attrs.splitlines() if x.startswith("docs/10_lessons_learned.md ")), "")
+    check("crlf B8g: the CRLF file is -text with whitespace=cr-at-eol", line.split()[1:] == ["-text", "whitespace=cr-at-eol"],
+          line)
+    d = tmp / "b8g_crlf"
+
+    def diff_check(attributes):
+        repo = d / f"r{len(list(d.glob('r*'))) if d.exists() else 0}"
+        (repo / "docs").mkdir(parents=True)
+        g = lambda *a: subprocess.run(["git", "-c", "core.autocrlf=false", "-c", "user.name=t",  # noqa: E731
+                                       "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *a],
+                                      cwd=repo, capture_output=True, encoding="utf-8")
+        g("init", "-q")
+        (repo / ".gitattributes").write_text(attributes, encoding="utf-8")
+        target = repo / "docs" / "10_lessons_learned.md"
+        target.write_bytes("# 教訓\r\n\r\n第一條\r\n".encode("utf-8"))
+        g("add", "-A")
+        g("commit", "-q", "-m", "base")
+        target.write_bytes("# 教訓\r\n\r\n第一條，改過\r\n".encode("utf-8"))
+        clean = g("diff", "--check")
+        target.write_bytes("# 教訓\r\n\r\n第一條，改過  \r\n".encode("utf-8"))
+        blanks = g("diff", "--check")
+        return clean, blanks
+
+    clean, blanks = diff_check(attrs)
+    check("crlf B8g: a changed CRLF line is not trailing whitespace", clean.returncode == 0, clean.stdout[-300:])
+    check("crlf B8g: real trailing blanks before the CRLF are still reported",
+          blanks.returncode != 0 and "trailing whitespace" in blanks.stdout, blanks.stdout[-300:])
+    old = attrs.replace("docs/10_lessons_learned.md -text whitespace=cr-at-eol", "docs/10_lessons_learned.md -text")
+    if old == attrs:
+        failures.append("mutation b8g_crlf_signal: .gitattributes anchor not found")
+        return
+    clean, _ = diff_check(old)
+    killed("crlf B8g: without the attribute every changed CRLF line is trailing whitespace again",
+           clean.returncode != 0 and "trailing whitespace" in clean.stdout)
+
+
+def b8g_escape_warnings(source, name):
+    """The invalid-escape warnings compiling source gives (SyntaxWarning on 3.12, DeprecationWarning before)."""
+    import warnings
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        compile(source, name, "exec")
+    return [f"{name}:{w.lineno}: {w.message}" for w in caught if "invalid escape sequence" in str(w.message)]
+
+
+def test_escape_warnings_400b8g(tmp):
+    """4.0.0 B8g item 8 (Python 3.12 printed SyntaxWarning: invalid escape sequence for selftest.py and others):
+    `\\d`, `\\o`, `\\C`, `\\`` in normal strings. Each backslash is doubled, so every string keeps its value; no Python
+    file of the base warns any more."""
+    files = sorted(TOOLS.rglob("*.py")) + sorted(TEMPLATES.rglob("*.py"))
+    found = [w for path in files for w in b8g_escape_warnings(path.read_text(encoding="utf-8"), path.name)]
+    check("escape B8g: no invalid escape sequence in any tools/ or templates/ Python file", not found and len(files) > 50,
+          "; ".join(found[:5]) + f" ({len(files)} files)")
+    source = (TOOLS / "bootstrap_repo.py").read_text(encoding="utf-8")
+    anchor = "On Windows `\\\\` is read as `/`"
+    if source.count(anchor) != 1:
+        failures.append("mutation b8g_escape_back: bootstrap_repo.py docstring anchor not found once")
+        return
+    killed("escape B8g: the old single backslash is found again",
+           bool(b8g_escape_warnings(source.replace(anchor, "On Windows `\\` is read as `/`"), "bootstrap_repo.py")))
+
+
+def test_stop_wait_400b8g(tmp):
+    """4.0.0 B8g item 9 (B8e full run under load: "pause_ctl procs after the stop ... got 1", passes alone): a kill
+    returns before the process has left the process table. procs reports the moment by design, so test_pause now waits
+    (bounded) before it asks; stop itself reads the table again until its members are gone or --settle seconds pass
+    (it slept a fixed second before). wait_gone does both."""
+    import inspect
+    pc = load_tool_240("pause_ctl")
+    tables = [{5: (1, 0, "x", "x"), 6: (1, 0, "y", "y")}, {5: (1, 0, "x", "x")}, {}]
+    calls = []
+
+    def snap():
+        calls.append(1)
+        return tables[min(len(calls), len(tables)) - 1]
+
+    table, left = pc.wait_gone([5, 6], 30, snap, step=0)
+    check("stop B8g: waits until the stopped processes are gone, then stops waiting",
+          left == [] and table == {} and len(calls) == 3, repr((table, left, len(calls))))
+    started = time.monotonic()
+    table, left = pc.wait_gone([5], 0.3, lambda: {5: (1, 0, "x", "x")}, step=0.05)
+    check("stop B8g: a process that does not end is still reported after the limit",
+          left == [5] and 0.25 <= time.monotonic() - started < 10, repr((left, time.monotonic() - started)))
+    table, left = pc.wait_gone([5], 30, lambda: {5: (77, 0, "new", "new")}, before={5: (1, 0, "x", "x")}, step=0)
+    check("stop B8g: a reused PID (other parent) is not waited for", left == [], repr(left))
+    source = (TOOLS / "pause_ctl.py").read_text(encoding="utf-8")
+    check("stop B8g: stop uses the bounded wait, --settle is its limit (default 10)",
+          "after = wait_gone(everyone, a.settle, table, before)[0]" in source
+          and 'p.add_argument("--settle", type=float, default=10.0,' in source)
+    check("stop B8g: test_pause waits for its stopped processes before procs",
+          'load_tool_240("pause_ctl").wait_gone([busy.pid, idle.pid, child], 60)' in inspect.getsource(test_pause))
+    module = mutant(TOOLS / "pause_ctl.py", [("        if not left or time.monotonic() >= deadline:\n",
+                                              "        if True:\n")], "b8g_stop_no_wait")
+    if module is not None:
+        calls.clear()
+        killed("stop B8g: without the wait the second read is never made", module.wait_gone([5, 6], 30, snap, step=0)[1] != [])
+
+
+def b8g_fake_psutil(value):
+    """A stand-in psutil whose Process(pid).create_time() is value (Unix seconds, psutil's base)."""
+    import types
+    return types.SimpleNamespace(Process=lambda pid: types.SimpleNamespace(create_time=lambda: value))
+
+
+def b8g_owner_kept(lock, rt_module, folder, pid, started):
+    """(still live, the lock file still there) after dwlock.live() reads a FUNC slot written with started."""
+    import contextlib
+    import io
+    path = folder / "func-1.lock"
+    path.write_text(json.dumps({"pid": pid, "started": started, "class": "FUNC", "purpose": "b8g"}), encoding="utf-8")
+    saved = lock.rt
+    lock.rt = rt_module
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            alive = lock.live(path)
+    finally:
+        lock.rt = saved
+    kept = path.exists()
+    if kept:
+        path.unlink()
+    return alive, kept
+
+
+def test_start_time_400b8g(tmp):
+    """4.0.0 B8g item 10 (dsh: 3.11 and 3.9 full runs at once, 3.11 ended with LOCK: REFUSED func-1.lock): the start
+    time _runtime.process_created() gives was psutil's Unix seconds where psutil is installed (3.11), FILETIME seconds
+    since 1601 on Windows without it (uv 3.9) and clock ticks after boot on Linux without it. dwlock wrote one and read
+    the other, took the live owner for a reused PID and RECLAIMED its FUNC slot. All three now give Unix seconds; a value
+    written in an old base is converted when read, never trusted as is."""
+    rt = load_tool_240("_runtime")
+    check("start B8g: FILETIME of 1970-01-01 is Unix second 0",
+          rt.filetime_seconds(0x019DB1DE, 0xD53E8000) == 0.0, repr(rt.filetime_seconds(0x019DB1DE, 0xD53E8000)))
+    proc = b8g_fake_proc(tmp / "b8g_start_proc", {"77": (b8g_stat(77, "python3", "S", 1, 0, 0), b"python3\0")})
+    stat = proc / "77" / "stat"
+    fields = stat.read_text(encoding="utf-8").split()
+    fields[21] = "12345"  # field 22: clock ticks after boot
+    stat.write_text(" ".join(fields) + "\n", encoding="utf-8")
+    (proc / "stat").write_text("cpu  1 2 3\nbtime 1700000000\nprocesses 9\n", encoding="utf-8")
+    got = rt.proc_created(77, str(proc), 100)
+    check("start B8g: /proc start = btime + ticks / SC_CLK_TCK (psutil's formula)", got == 1700000123.45, repr(got))
+    (proc / "stat").write_text("cpu  1 2 3\n", encoding="utf-8")
+    check("start B8g: no btime: the process lives, start unknown (0.0)", rt.proc_created(77, str(proc), 100) == 0.0)
+    now = 1796400000.25
+    check("start B8g: an old Windows value (since 1601) of the same process is the same start",
+          rt.same_start(now + rt.WINDOWS_EPOCH_OFFSET, now) and not rt.same_start(now + rt.WINDOWS_EPOCH_OFFSET + 5, now))
+    check("start B8g: an old Linux value (ticks after boot) of the same process is the same start",
+          rt.same_start((now - 1700000000) * 100, now, 1700000000, 100)
+          and not rt.same_start((now - 1700000000 - 5) * 100, now, 1700000000, 100)
+          and not rt.same_start((now - 1700000000) * 100, now))
+    check("start B8g: another start time is another process", not rt.same_start(now - 5, now) and rt.same_start(now + 0.5, now))
+    lock = load_tool_240("dwlock")
+    folder = tmp / "b8g_start_locks"
+    folder.mkdir()
+    t0 = time.time()
+    child = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(120)"])
+    t1 = time.time()
+    try:
+        real = rt._psutil()  # the real psutil where this Python has it, else a stand-in giving psutil's base
+        if real is None:  # psutil's own formula: Linux boot time + start ticks, Windows creation time (wall clock)
+            if os.name != "nt" and os.path.isdir("/proc"):
+                boot = next(float(x.split()[1]) for x in pathlib.Path("/proc/stat").read_text().splitlines()
+                            if x.startswith("btime "))
+                ticks = pathlib.Path(f"/proc/{child.pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
+                stand_in = b8g_fake_psutil(boot + int(ticks) / os.sysconf("SC_CLK_TCK"))
+            else:
+                stand_in = b8g_fake_psutil((t0 + t1) / 2)
+            rt._psutil = lambda: stand_in
+        written = rt.process_created(child.pid)
+        rt._psutil = lambda: None
+        native = rt.process_created(child.pid)
+        # Linux counts from the boot time, which can drift from the wall clock on a long uptime: 60 s still tells
+        # Unix seconds from the old bases (years apart)
+        slack = 1 if os.name == "nt" else 60
+        check("start B8g: without psutil the start is Unix seconds (the clock around Popen)",
+              native is not None and t0 - slack <= native <= t1 + slack, repr((t0, native, t1)))
+        check(f"start B8g: with ({'real' if real else 'stand-in'}) and without psutil the same process gives the same "
+              "start (within 1 s)", written is not None and abs(written - native) <= 1.0, repr((written, native)))
+        check("start B8g: dwlock: written with psutil, read without it: the live owner keeps its slot",
+              b8g_owner_kept(lock, rt, folder, child.pid, written) == (True, True))
+        old = (native + rt.WINDOWS_EPOCH_OFFSET) if os.name == "nt" else written
+        check("start B8g: dwlock: a slot an old 3.9 wrote (FILETIME base) still belongs to its live owner",
+              b8g_owner_kept(lock, rt, folder, child.pid, old) == (True, True))
+        check("start B8g: dwlock: a slot whose start is not this process's is reclaimed (a reused PID)",
+              b8g_owner_kept(lock, rt, folder, child.pid, written - 100) == (False, False))
+        for name, swaps in (
+                ("b8g_filetime_unconverted", [("    return ((int(high) << 32) + int(low)) / 1e7 - WINDOWS_EPOCH_OFFSET\n",
+                                               "    return ((int(high) << 32) + int(low)) / 1e7\n")]),
+                ("b8g_proc_unconverted", [('    return boot + ticks / (tick or os.sysconf("SC_CLK_TCK"))\n',
+                                           "    return ticks\n")])):
+            module = mutant(TOOLS / "_runtime.py", swaps, name)
+            if module is None:
+                continue
+            module._psutil = lambda: None
+            if name == "b8g_filetime_unconverted":
+                wrong = module.filetime_seconds(0x019DB1DE, 0xD53E8000) != 0.0
+                native_chain = os.name == "nt"
+            else:
+                (proc / "stat").write_text("btime 1700000000\n", encoding="utf-8")
+                wrong = module.proc_created(77, str(proc), 100) != 1700000123.45
+                native_chain = os.name != "nt" and os.path.isdir("/proc")
+            if native_chain:  # this platform's own path: dwlock then takes the live owner's slot
+                wrong = wrong and b8g_owner_kept(lock, module, folder, child.pid, written) == (False, False)
+            killed(f"start B8g: {name}: the start time is no longer Unix seconds and dwlock reclaims a live slot"
+                   if native_chain else f"start B8g: {name}: the start time is no longer Unix seconds", wrong)
+    finally:
+        child.kill()
+        child.wait()
+
+
+def b8g_old_mark_lines(text):
+    """Lines that still give the variant version with the old mark X.Y.Z-<label>.N as the rule (a line that calls it
+    the old one, 舊 / old, is fine)."""
+    old = re.compile(r"X\.Y\.Z-<?(?:標籤|label|平台)")
+    return [line for line in text.splitlines() if old.search(line) and "舊" not in line and "old" not in line]
+
+
+def test_version_mark_docs_400b8g(tmp):
+    """4.0.0 B8g item 11: README's 版號規則 still gave a variant version as `X.Y.Z-<標籤>.N`; since B8a the mark is
+    `X.Y.Z+<標籤>.N` and the old `-` stays valid only for versions already released. No base document states the old
+    mark as the rule (a variant's own README is its own: only the shared documents are read there)."""
+    root = TOOLS.parent
+    variant = (root / "BASE_VERSION").is_file()
+    names = ([] if variant else ["README.md"]) + ["BOOTSTRAP.md", "tools/README.md"] + sorted(
+        f"docs/{p.name}" for p in (root / "docs").glob("*.md"))
+    stale = {name: b8g_old_mark_lines((root / name).read_text(encoding="utf-8"))
+             for name in names if (root / name).is_file()}
+    stale = {name: lines for name, lines in stale.items() if lines}
+    check("version B8g: no base document gives X.Y.Z-<label>.N as the variant version rule", not stale, repr(stale))
+    if not variant:
+        rule = [line for line in (root / "README.md").read_text(encoding="utf-8").splitlines()
+                if line.startswith("基板 `X.Y.Z`；變體")]
+        check("version B8g: README's rule says X.Y.Z+<標籤>.N and that the old - versions stay valid",
+              len(rule) == 1 and "`X.Y.Z+<標籤>.N`" in rule[0] and "舊 `-`" in rule[0], repr(rule))
+    doctor = load_tool_240("doctor")
+    check("version B8g: doctor's message names the + mark",
+          "[+<label>.<n>]" in doctor.version_lag("4.0", "4.0.0")[1], doctor.version_lag("4.0", "4.0.0")[1])
+    killed("version B8g: the old README line is found again",
+           bool(b8g_old_mark_lines("基板 `X.Y.Z`；變體 `X.Y.Z-<標籤>.N`，序號接續前一版，不歸 1。\n")))
+
+
+def test_dwlock_race_400b9b(tmp):
+    """4.0.0 B9b (review P1-2, P2-7): a PERF and a FUNC acquire started at the same moment could both get a slot (the
+    look at the held slots and the making of the slot file were two steps). Now both are one step under
+    <lock dir>/_acquire.guard, the folder is read once more after the slot file exists (a clash withdraws it), and a
+    slot file a few seconds old whose owner is not written yet is not reclaimed. Checked with real processes started
+    together (50 rounds: never both), threads (100 rounds: exactly one each round), and a mutation for each part.
+    P2-7: acquire without --pid prints ~ WARN LOCK_NO_PID."""
+    import contextlib
+    import io
+    import threading
+
+    lock = load_tool_240("dwlock")
+    d = tmp / "b9b_race"
+    d.mkdir()
+    cfg = d / "cfg.json"
+    cfg.write_text(json.dumps({"runtime": {"locks": {"dir": "locks"}}}), encoding="utf-8")
+    folder = d / "locks"
+    me = os.getpid()
+
+    def clear():
+        if folder.is_dir():
+            for path in folder.iterdir():
+                path.unlink()
+
+    # 1. real processes, started together: each waits for the same moment, then acquires; nobody releases in a round,
+    # so two ACQUIRED in one round is two holders at once.
+    owner = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
+    starter = ("import sys, time, importlib.util\n"
+               "spec = importlib.util.spec_from_file_location('dwlock_race', sys.argv[1])\n"
+               "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n"
+               "settings, base = m.rt.load_runtime(sys.argv[2])\n"
+               "at = float(sys.argv[4])\n"
+               "while time.time() < at:\n"
+               "    pass\n"
+               "slot, busy = m.try_acquire(settings, base, sys.argv[3], 'race', int(sys.argv[5]))\n"
+               "print('ACQUIRED' if slot is not None else 'BUSY')\n")
+    rounds, both, none, broken = 50, 0, 0, []
+    try:
+        for _ in range(rounds):
+            clear()
+            at = time.time() + 0.4
+            procs = [subprocess.Popen([sys.executable, "-I", "-c", starter, str(TOOLS / "dwlock.py"), str(cfg), cls,
+                                       repr(at), str(owner.pid)], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                      encoding="utf-8") for cls in ("PERF", "FUNC")]
+            outs = [proc.communicate(timeout=60) for proc in procs]
+            got = [out.strip() for out, _ in outs]
+            broken += [err.strip()[-200:] for _, err in outs if err.strip()]
+            both += got == ["ACQUIRED", "ACQUIRED"]
+            none += got == ["BUSY", "BUSY"]
+    finally:
+        owner.kill()
+        owner.wait()
+    clear()
+    check(f"dwlock B9b: PERF and FUNC started together in {rounds} rounds (real processes): never both ACQUIRED",
+          both == 0 and not broken, f"both={both} errors={broken[:2]}")
+    check("dwlock B9b: and every round one of them got the slot (no round where both gave up)", none == 0,
+          f"none={none}")
+
+    # 2. threads, 100 rounds: exactly one of PERF / FUNC each round.
+    settings, base = lock.rt.load_runtime(str(cfg))
+
+    def thread_race(module, n=100):
+        both = 0
+        with contextlib.redirect_stdout(io.StringIO()):  # once for all threads: a per-call swap would race too
+            for _ in range(n):
+                clear()
+                gate, got = threading.Barrier(2), {}
+
+                def go(cls):
+                    gate.wait()
+                    got[cls] = module.try_acquire(settings, base, cls, "race", me)[0] is not None
+
+                workers = [threading.Thread(target=go, args=(c,)) for c in ("PERF", "FUNC")]
+                for w in workers:
+                    w.start()
+                for w in workers:
+                    w.join()
+                both += all(got.values())
+        clear()
+        return both
+
+    check("dwlock B9b: threads, 100 rounds: never both", thread_race(lock) == 0)
+
+    # 3. the second look: a peer's PERF file the first look missed (held() is made to see nothing) makes FUNC withdraw.
+    def missed_peer(module):
+        clear()
+        folder.mkdir(exist_ok=True)
+        (folder / "perf.lock").write_text(json.dumps({"pid": me, "started": lock.rt.process_created(me),
+                                                       "class": "PERF"}), encoding="utf-8")
+        real_held = module.held
+        module.held = lambda *a: {}
+        try:
+            (slot, busy), _ = rg_quiet_400(module.try_acquire, settings, base, "FUNC", "late", me)
+        finally:
+            module.held = real_held
+        left = sorted(p.name for p in folder.glob("*.lock"))
+        clear()
+        return slot, busy, left
+
+    slot, busy, left = missed_peer(lock)
+    check("dwlock B9b: the second look sees the peer's perf.lock, gives its own file back, reports busy",
+          slot is None and busy == ["perf.lock"] and left == ["perf.lock"], f"{slot} {busy} {left}")
+    folder.mkdir(exist_ok=True)
+    (folder / "func-1.lock").write_text("", encoding="utf-8")  # a peer FUNC still writing its owner
+    (slot, busy), _ = rg_quiet_400(lock.try_acquire, settings, base, "PERF", "late", me)
+    check("dwlock B9b: a slot file whose owner is not written yet still blocks PERF (class read from its name)",
+          slot is None and "func-1.lock" in busy and (folder / "func-1.lock").exists(), f"{slot} {busy}")
+    clear()
+
+    # 4. the guard: while another acquire holds _acquire.guard, nobody gets a slot (busy after the short wait).
+    folder.mkdir(exist_ok=True)
+    guard = folder / "_acquire.guard"
+    guard.write_text("", encoding="utf-8")
+    lock.GUARD_WAIT_S = 0.3
+    (slot, busy), _ = rg_quiet_400(lock.try_acquire, settings, base, "FUNC", "guarded", me)
+    check("dwlock B9b: a held _acquire.guard makes the acquire wait, then busy", slot is None and
+          busy == ["_acquire.guard"], f"{slot} {busy}")
+    os.utime(guard, (time.time() - 120, time.time() - 120))
+    (slot, busy), _ = rg_quiet_400(lock.try_acquire, settings, base, "FUNC", "stale guard", me)
+    check("dwlock B9b: a guard older than 30 s is a leftover: removed, the slot is taken",
+          slot is not None and not guard.exists(), f"{slot} {busy}")
+    clear()
+
+    # 5. a slot file being written (empty, under 5 s old) is not reclaimed; an old empty one is.
+    folder.mkdir(exist_ok=True)
+    (folder / "func-1.lock").write_text("", encoding="utf-8")
+    young, out = rg_quiet_400(lock.held, settings, base)
+    check("dwlock B9b: an empty slot file made just now is not reclaimed", "func-1.lock" in young
+          and (folder / "func-1.lock").exists() and "RECLAIMED" not in out, out)
+    os.utime(folder / "func-1.lock", (time.time() - 60, time.time() - 60))
+    old, out = rg_quiet_400(lock.held, settings, base)
+    check("dwlock B9b: an empty slot file a minute old is reclaimed", "func-1.lock" not in old
+          and "RECLAIMED func-1.lock" in out, out)
+    clear()
+
+    # 6. P2-7: acquire without --pid warns; with --pid it does not.
+    code, out = run("dwlock.py", "acquire", "--class", "FUNC", "--purpose", "no pid", "--config", cfg)
+    check("dwlock B9b: acquire without --pid prints ~ WARN LOCK_NO_PID and still acquires",
+          code == 0 and "~ WARN LOCK_NO_PID" in out and "--pid" in out and "LOCK: ACQUIRED" in out, out)
+    clear()
+    code, out = run("dwlock.py", "acquire", "--class", "FUNC", "--purpose", "pid", "--pid", me, "--config", cfg)
+    check("dwlock B9b: acquire with --pid gives no LOCK_NO_PID", code == 0 and "LOCK_NO_PID" not in out, out)
+    clear()
+
+    # mutations
+    guard_line = "        with RegistryGuard(folder / ACQUIRE_GUARD):"
+    rescan_line = "        clash = conflicts(folder, cls, name)"
+    module = mutant(TOOLS / "dwlock.py", [(guard_line, "        if True:"), (rescan_line, "        clash = []")],
+                    "b9b_no_guard_no_second_look")
+    if module is not None:
+        killed("b9b: without the guard and the second look, threads get both slots", thread_race(module, 200) > 0)
+    module = mutant(TOOLS / "dwlock.py", [(rescan_line, "        clash = []")], "b9b_no_second_look")
+    if module is not None:
+        killed("b9b: without the second look, a peer the first look missed is ignored",
+               missed_peer(module)[0] is not None)
+    module = mutant(TOOLS / "dwlock.py", [(guard_line, "        if True:")], "b9b_no_guard")
+    if module is not None:
+        folder.mkdir(exist_ok=True)
+        guard.write_text("", encoding="utf-8")
+        module.GUARD_WAIT_S = 0.3
+        killed("b9b: without the guard, a held _acquire.guard is ignored",
+               rg_quiet_400(module.try_acquire, settings, base, "FUNC", "m", me)[0][0] is not None)
+        clear()
+    module = mutant(TOOLS / "dwlock.py", [("    if not owner and young(path):", "    if False:")], "b9b_reclaim_writing")
+    if module is not None:
+        folder.mkdir(exist_ok=True)
+        (folder / "func-1.lock").write_text("", encoding="utf-8")
+        killed("b9b: without the grace, a slot being written is reclaimed",
+               "func-1.lock" not in rg_quiet_400(module.held, settings, base)[0])
+        clear()
+    check("dwlock B9b: no_pid_note names the pid only when --pid is missing",
+          "pid=7" in (lock.no_pid_note(None, 7) or "") and lock.no_pid_note(7, 7) is None)
+    module = mutant(TOOLS / "dwlock.py", [("    if given:\n        return None\n    return (f\"~ WARN LOCK_NO_PID",
+                                           "    if True:\n        return None\n    return (f\"~ WARN LOCK_NO_PID")],
+                    "b9b_no_pid_warn")
+    if module is not None:
+        killed("b9b: without the check, acquire without --pid is silent", module.no_pid_note(None, 7) is None)
+
+
+def test_carry_lost_400b9b(tmp):
+    """4.0.0 B9b (review P2-8; the review calls it G-21, the code and docs call the CARRY table G-20): a section F row
+    with both 搬到 TODO and 不搬理由 empty was silent, and so was one moved to a TODO-<n> that is not in the table.
+    Now CARRY_DROPPED and CARRY_DANGLING, from decision_notes_400 (so gate_check --final prints them)."""
+    import datetime
+
+    module = load_tool_240("gate_check")
+
+    def notes(text, tool=module):
+        out = []
+        tool.decision_notes_400(text, "R.md", out, datetime.date(2026, 12, 5))
+        return [n for n in out if "CARRY_" in n]
+
+    todo = GOVERN_TODO_HEAD + "| TODO-04 | 2026-12-05 | 每日摘要搬新架構 | PO-01 | 總監 | open | |\n\n"
+    carry = ("## F\n| ID | 功能 | 種類（模組／開關／排程／關卡） | 線上開著嗎（實際查過） | 搬到 TODO | 不搬理由 | PO 已知（日期） |\n"
+             "|---|---|---|---|---|---|---|\n"
+             "| CARRY-01 | 夜間備份 | 排程 | 開 |  |  |  |\n"
+             "| CARRY-02 | 舊審查關卡 | 關卡 | 開 | TODO-77 |  |  |\n"
+             "| CARRY-03 | 每日摘要 | 排程 | 開 | TODO-04 |  |  |\n"
+             "| CARRY-04 | 匯出 | 模組 | 開 |  | 沒人用 | 2026-12-05 |\n"
+             "| CARRY-05 | 舊頁面 | 模組 | 關 | 之後再說 |  |  |\n"
+             "| CARRY-06 | 舊通知 | 開關 | 關 | — | <理由> |  |\n"
+             "| CARRY-07 | | | | | | |\n")
+    got = notes(todo + carry)
+    lost = [n for n in got if n.startswith("WARN CARRY_DROPPED")]
+    hang = [n for n in got if n.startswith("WARN CARRY_DANGLING")]
+    check("b9b carry: both columns empty -> CARRY_DROPPED (a dash or a <placeholder> is empty too); the template row "
+          "and the filled rows are not named", len(lost) == 1 and "CARRY-01, CARRY-06 in R.md" in lost[0]
+          and not any(x in lost[0] for x in ("CARRY-02", "CARRY-03", "CARRY-04", "CARRY-05", "CARRY-07")), repr(lost))
+    check("b9b carry: a 搬到 TODO naming a TODO-<n> not in the table, or no TODO-<n> at all -> CARRY_DANGLING; one in "
+          "the table is fine", len(hang) == 1 and "CARRY-02 (-> TODO-77)" in hang[0] and "CARRY-05 (-> 之後再說)" in hang[0]
+          and "CARRY-03" not in hang[0], repr(hang))
+    clean = (todo + carry.replace("| TODO-77 |", "| TODO-04 |").replace("| 之後再說 |", "| TODO-04 |")
+             .replace("| CARRY-01 | 夜間備份 | 排程 | 開 |  |  |  |", "| CARRY-01 | 夜間備份 | 排程 | 開 | TODO-04 |  |  |")
+             .replace("| — | <理由> |  |", "|  | 新架構不用 | 2026-12-05 |"))
+    check("b9b carry: a table with every feature moved or given up gives neither", not any(
+        n.startswith(("WARN CARRY_DROPPED", "WARN CARRY_DANGLING")) for n in notes(clean)), repr(notes(clean)))
+    template = (TEMPLATES / "DECISION_REGISTER.md").read_text(encoding="utf-8")
+    check("b9b carry: the template's empty F row gives no CARRY WARN", notes(template) == [], repr(notes(template)))
+    for name, swaps, word in (
+            ("b9b_carry_dropped", [("                carry_lost.append(ident)", "                pass")],
+             "CARRY_DROPPED"),
+            ("b9b_carry_dangling", [("        if not refs or missing:", "        if False:")], "CARRY_DANGLING")):
+        mutated = mutant(TOOLS / "gate_check.py", swaps, name)
+        if mutated is not None:
+            killed(f"{name}: without the check the lost feature gives no {word}",
+                   not any(word in n for n in notes(todo + carry, mutated)))
+
+
+def test_handoff_lang_config_400b9b(tmp):
+    """4.0.0 B9b (review P2-12a): handoff export skipped the language check in silence when director_work.json could
+    not be read. Now `~ WARN LANG_CONFIG <file>: <problem>`; export still passes (a reminder). Mutation tested."""
+    d = tmp / "handoff_lang_config_400b9b"
+    repo, director = handoff_fixture_300(d)
+    config = director / "director_work.json"
+    code, out = run("handoff.py", "export", "--director", director)
+    check("b9b handoff: no director_work.json -> no LANG_CONFIG", code == 0 and "LANG_CONFIG" not in out, out)
+    config.write_text('{"language": {"user": "zh-Hant-TW",}', encoding="utf-8")
+    code, out = run("handoff.py", "export", "--director", director)
+    check("b9b handoff: a director_work.json that is not JSON -> ~ WARN LANG_CONFIG ... cannot read ... not checked; "
+          "export still exits 0", code == 0 and "~ WARN LANG_CONFIG" in out and "cannot read (JSONDecodeError)" in out
+          and "not checked" in out, out)
+    config.write_text(json.dumps({"language": "zh-Hant-TW"}), encoding="utf-8")
+    code, out = run("handoff.py", "export", "--director", director)
+    check("b9b handoff: a language block that is not an object -> LANG_CONFIG, not checked",
+          code == 0 and "~ WARN LANG_CONFIG" in out and "not checked" in out, out)
+    config.write_text(json.dumps({"language": {"user": "zh-Hant-TW", "check": "loud"}}), encoding="utf-8")
+    code, out = run("handoff.py", "export", "--director", director)
+    check("b9b handoff: one bad key -> LANG_CONFIG names it, the rest is still used",
+          code == 0 and "language.check" in out and "checked with what could be read" in out, out)
+    config.write_text(json.dumps({"language": {"user": "zh-Hant-TW"}}), encoding="utf-8")
+    code, out = run("handoff.py", "export", "--director", director)
+    check("b9b handoff: a good director_work.json -> no LANG_CONFIG", code == 0 and "LANG_CONFIG" not in out, out)
+    config.write_text("{not json", encoding="utf-8")
+    module = mutant(TOOLS / "handoff.py", [("for problem in problems]", "for problem in []]")], "b9b_lang_config_silent")
+    if module is not None:
+        killed("b9b handoff: without the note an unreadable config is silent again",
+               not any("LANG_CONFIG" in n for n in module.lang_notes(director)))
+
+
+def test_privacy_lesson_code_400b9b(tmp):
+    """4.0.0 B9b (review P2-1): the source projects' lesson codes (two letters, a dash, two digits) were in the public
+    CHANGELOG, docs, templates and tools. They are neutral numbers now (L-400-01, ...) and privacy_scan has a
+    lesson_code rule, so one that comes back is a HIT (release.py uses the same rules). The codes are built from
+    escapes here, so this file does not hit itself. Mutation tested."""
+    ps = load_tool_240("privacy_scan")
+    d = tmp / "privacy_lesson_400b9b"
+    repo = d / "repo"
+    (repo / "tools").mkdir(parents=True)
+    subprocess.run(["git", "-C", str(repo), "init", "-q"], capture_output=True)
+    (repo / "tools" / "privacy_allow.txt").write_bytes((TOOLS / "privacy_allow.txt").read_bytes())
+    codes = [p + "-1" + str(n) for n, p in enumerate(ps.LESSON_PREFIXES)]
+    (repo / "lessons.md").write_text("".join(f"- rule ({c})\n" for c in codes), encoding="utf-8")
+    (repo / "fine.md").write_text("- rule (L-400-04), A" + codes[0] + ", " + codes[1] + "99, x\n",
+                                  encoding="utf-8")
+    code, out = run("privacy_scan.py", "--repo", repo)
+    hits = [line for line in out.splitlines() if line.startswith("HIT ")]
+    check("b9b privacy: each source lesson code is a lesson_code HIT", code == 1 and all(
+        any(h.startswith(f"HIT lesson_code lessons.md:{n} ") for h in hits) for n in range(1, len(codes) + 1)), out)
+    check("b9b privacy: a neutral number, a code inside a longer word or a longer number is no HIT",
+          not any(" fine.md:" in h for h in hits), out)
+    texts = [path for path in TOOLS.parent.rglob("*") if path.is_file() and ".git" not in path.parts
+             and path.suffix in (".md", ".py", ".json", ".txt", ".sh", ".ps1", ".yml", ".html")]
+    found = [f"{path.name}:{n}" for path in texts
+             for n, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1)
+             if ps.RULES["lesson_code"].search(line)]
+    check("b9b privacy: the public repo has no source lesson code", not found, repr(found[:10]))
+    module = mutant(TOOLS / "privacy_scan.py", [('    "lesson_code": re.compile(', '    "lesson_code_off": re.compile(')],
+                    "b9b_no_lesson_rule")
+    if module is not None:
+        killed("b9b privacy: without the rule a source lesson code passes", not any(
+            rule == "lesson_code" for rule, _ in module.line_hits(codes[0], list(module.RULES.items()), [])))
+
+
+def test_wsl_bash_warn_400b8g(tmp):
+    """4.0.0 B8g item 12 (cld report): on Windows `dwlock.py run -- bash ...` started System32's bash.exe, the WSL
+    launcher (CreateProcess looks in System32 before PATH), so the command ran in Linux and found no Windows Python.
+    run now prints `~ WARN WSL_BASH` with the hint to give Git Bash's full path, and still runs the command. Checked
+    with a fake Windows folder, so it runs on every system."""
+    import contextlib
+    import io
+
+    lock = load_tool_240("dwlock")
+    d = tmp / "b8g_wsl_bash"
+    win, empty, own = d / "Windows", d / "empty", d / "own"
+    for folder in (win / "System32", empty, own):
+        folder.mkdir(parents=True)
+    (win / "System32" / "bash.exe").write_bytes(b"")
+    (own / "bash.exe").write_bytes(b"")
+
+    def note(command, first=(empty,), system_root=win, windows=True, module=lock):
+        return module.wsl_bash_warning(list(command), str(system_root), [str(x) for x in first], windows)
+
+    line = note(["bash", "-c", "python -V"])
+    check("dwlock B8g: a bare bash that Windows finds in System32 (WSL) prints ~ WARN WSL_BASH with the Git Bash hint",
+          bool(line) and line.startswith("~ WARN WSL_BASH") and "Git Bash" in line, repr(line))
+    check("dwlock B8g: so does BASH.exe", bool(note(["BASH.exe", "-c", "x"])))
+    check("dwlock B8g: a full path (Git Bash) gives no warning",
+          note([str(d / "Git" / "bin" / "bash.exe"), "-c", "x"]) is None)
+    check("dwlock B8g: a bash.exe in a folder searched before System32 gives no warning",
+          note(["bash"], first=(empty, own)) is None)
+    check("dwlock B8g: no WSL launcher, no warning", note(["bash"], system_root=d / "nowin") is None)
+    check("dwlock B8g: not Windows, no warning", note(["bash"], windows=False) is None)
+    check("dwlock B8g: other commands give no warning", note([sys.executable, "-c", "pass"]) is None)
+    cfg = d / "dw.json"
+    cfg.write_text(json.dumps({"runtime": {"locks": {"dir": "locks"}}}), encoding="utf-8")
+    seen = []
+    lock.wsl_bash_warning = lambda command: seen.append(list(command)) or "~ WARN WSL_BASH (b8g stand-in)"
+    out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+    with contextlib.redirect_stdout(out):
+        code = lock.main(["run", "--class", "FUNC", "--purpose", "b8g wsl bash", "--config", str(cfg), "--",
+                          sys.executable, "-c", "pass"])
+    out.flush()
+    text = out.buffer.getvalue().decode("utf-8")
+    check("dwlock B8g: run prints the warning and still runs the command (a note, not a stop)",
+          code == 0 and "~ WARN WSL_BASH (b8g stand-in)" in text and "LOCK: RELEASED" in text
+          and seen == [[sys.executable, "-c", "pass"]], text[-400:])
+    module = mutant(TOOLS / "dwlock.py", [("    if not windows or not command:\n", "    if True:\n")],
+                    "b8g_no_wsl_bash_note")
+    if module is not None:
+        killed("dwlock B8g: without the check a bare bash to the WSL launcher prints nothing",
+               note(["bash", "-c", "x"], module=module) is None)
+
+
+def test_guard_fixes_400b9a(tmp):
+    """4.0.0 B9a (guard fixes): P1-1 a commit message or a --grep text that names a danger passes --hook pre-tool and
+    a danger behind git's global options is still blocked; P2-5 remote branch delete and del / rd / rmdir /s; P2-3 and
+    dsh P1-2: DW6 counts the git forms that change something (config, update-ref, notes, gc, fetch, replace ...), the
+    read forms pass, mkdir / patch and MCP write tools (patterns) count; P2-6 the target DW6 names; P2-13 a subagent
+    call (agent_id) is not the director; P2-4 N13 claim words and real output of this turn; P2-9 / P2-12b usage
+    windows whose reset passed and the state file by path; cld P1-3 / P2-3 pause_ctl lines and WebFetch / WebSearch,
+    and the classic hook_guard pause. Commands are only matched as strings, never run. Each fix with a mutation."""
+    d = tmp / "guard_fixes_400b9a"
+    d.mkdir()
+    rt = load_tool_240("_runtime")
+    calm = d / "calm"
+    calm.mkdir()
+    clean = {"DW_SESSION_ROLE": ""}
+    pre = ["--hook", "pre-tool"]
+    hg_input = lambda call: json.dumps(call)  # noqa: E731
+    bash = lambda command, sid="w-1": {"session_id": sid, "tool_name": "Bash",  # noqa: E731
+                                       "tool_input": {"command": command}}
+    pwsh = lambda command, sid="w-1": {"session_id": sid, "tool_name": "PowerShell",  # noqa: E731
+                                       "tool_input": {"command": command}}
+
+    # ---- P1-1: text options are not commands; global options do not hide a danger ----
+    for command in ('git commit -m "docs: never push --force"', 'git commit -m "note: avoid reset --hard"',
+                    'git commit -m "fix git clean rule"', 'git log --grep "reset --hard"',
+                    'git commit -m "note; git reset --hard is forbidden"', "git commit -F msg.txt",
+                    'git log --format="%h push --force"', "git push origin main -o --force"):
+        code, out = sf_hook_400("hook_guard.py", pre, bash(command), calm, env=clean)
+        check(f"b9a P1-1: {command!r} passes --hook pre-tool (text, not a command)",
+              code == 0 and "BLOCKED" not in out, out)
+    # ---- P1-1 / P2-5: still blocked, and the new remote-delete and Windows recursive-delete forms ----
+    for command, rule in (("git -C . reset --hard HEAD~1", "D02"), ("git -c a=b push --force origin main", "D01"),
+                          ("git --no-pager clean -fd", "D03"), ('git commit -m "x" && git push --force', "D01"),
+                          ("git push origin :feature", "D01"), ("git push --delete origin feature", "D01"),
+                          ("git push -d origin feature", "D01"), ("cmd /c del /s /q build", "D04"),
+                          ("rd /s /q build", "D04"), ("rmdir /s build", "D04"), ("del /s old.tmp", "D04")):
+        code, out = sf_hook_400("hook_guard.py", pre, bash(command), calm, env=clean)
+        check(f"b9a P1-1/P2-5: {command!r} is blocked by {rule}", code == 2 and f"DANGER_BLOCKED [{rule}]" in out, out)
+    for command in ("git push origin HEAD:refs/heads/x", "git push -u origin feature", "git push --follow-tags",
+                    "del one.txt", "rd empty_dir", "rmdir empty_dir", "git clean -n -d"):
+        code, out = sf_hook_400("hook_guard.py", pre, bash(command), calm, env=clean)
+        check(f"b9a P2-5: the safe look-alike {command!r} passes", code == 0 and "BLOCKED" not in out, out)
+    module = mutant(TOOLS / "hook_guard.py", [("        lines = [danger_line(n, r) for n, r in commands]",
+                                               '        lines = [" ".join([n] + list(r)) for n, r in commands]')],
+                    "b9a_no_canonical_git")
+    if module is not None:
+        killed("b9a P1-1: git -C . reset --hard would pass without the canonical git line",
+               rg_quiet_400(module.pre_tool_hook, None, "exit2",
+                            stdin=hg_input(bash("git -C . reset --hard HEAD~1")))[0] == 0)
+    module = mutant(TOOLS / "hook_guard.py", [("        if word in GIT_TEXT_OPTS:", "        if False:")],
+                    "b9a_text_opts_kept")
+    if module is not None:
+        killed("b9a P1-1: a text option's value would be read as a command",
+               rg_quiet_400(module.pre_tool_hook, None, "exit2",
+                            stdin=hg_input(bash("git push origin main -o --force")))[0] == 2)
+
+    # ---- P2-3 / dsh P1-2: DW6 git read forms pass, write forms are blocked ----
+    roles = d / "roles.json"
+    roles.write_text(json.dumps({"runtime": {"roles": {"director_sessions": ["dir-1"]}}}), encoding="utf-8")
+    dw = ["--hook", "pre-tool", "--config", roles]
+    reads = ["git status", "git log --oneline -5", "git branch", "git branch -a", "git branch --list wo-*",
+             "git branch -vv", "git branch --show-current", "git tag", "git tag -l v4*", "git stash list",
+             "git stash show -p", "git worktree list", "git config --get user.name", "git config --list",
+             "git config -l", "git config --get-all remote.origin.fetch", "git config user.name", "git notes list",
+             "git notes show HEAD", "git show-ref", "git remote -v", "git reflog", "git fetch --dry-run",
+             "git push --dry-run origin main", "git clean -n", "git apply --check fix.patch", "git replace -l",
+             "git symbolic-ref HEAD", "git bisect log", "git submodule status", "git sparse-checkout list"]
+    for command in reads:
+        code, out = sf_hook_400("hook_guard.py", dw, bash(command, "dir-1"), calm, env=clean)
+        check(f"b9a dsh P1-2: the director's read form {command!r} passes DW6", code == 0 and "BLOCKED" not in out, out)
+    writes = [("git branch feature", "branch"), ("git branch -D old", "branch"), ("git tag v1", "tag"),
+              ("git tag -d v1", "tag"), ("git stash", "stash"), ("git stash push -m x", "stash"),
+              ("git stash drop", "stash"), ("git worktree add ../x", "worktree"), ("git config user.name x", "config"),
+              ("git config --unset user.name", "config"), ("git config set user.name x", "config"),
+              ("git notes add -m hi", "notes"), ("git update-ref refs/heads/x HEAD", "update-ref"), ("git gc", "gc"),
+              ("git fetch origin", "fetch"), ("git replace a b", "replace"), ("git remote add o url", "remote"),
+              ("git reflog expire --all", "reflog"), ("git push origin main", "push"), ("git clean -fd", "clean"),
+              ("git apply fix.patch", "apply"), ("git symbolic-ref HEAD refs/heads/x", "symbolic-ref"),
+              ("git diff --output=x.diff HEAD", "diff")]
+    for command, sub in writes:
+        code, out = sf_hook_400("hook_guard.py", dw, bash(command, "dir-1"), calm, env=clean)
+        check(f"b9a P2-3/dsh P1-2: the director's {command!r} is blocked by DW6",
+              code == 2 and f"DIRECTOR_WRITE_BLOCKED [DW6] git {sub}" in out, out)
+    code, out = sf_hook_400("hook_guard.py", dw, bash("git update-ref refs/heads/x HEAD"), calm, env=clean)
+    check("b9a P2-3: a worker's git update-ref passes (DW6 is for the director only)", code == 0, out)
+    settings_dw, _ = rt.load_runtime(str(roles))
+    write_tools = settings_dw["roles"]["write_tools"]
+    module = mutant(TOOLS / "hook_guard.py", [("        gits = [git_split(r)[0] for n, r in commands if n == \"git\" and git_change(*git_split(r))]",
+                                               "        gits = [git_split(r)[0] for n, r in commands if n == \"git\" and git_split(r)[0] in GIT_CHANGES]")],
+                    "b9a_dw6_no_read_forms")
+    if module is not None:
+        killed("dsh P1-2: git stash list / git branch would count as director writes without git_change",
+               bool(module.call_facts(bash("git stash list"), write_tools)[3])
+               or bool(module.call_facts(bash("git branch"), write_tools)[3]))
+    module = mutant(TOOLS / "hook_guard.py", [('        return first not in ("list", "show")', "        return True")],
+                    "b9a_dw6_stash_list_writes")
+    if module is not None:
+        killed("dsh P1-2: git stash list would count as a write", bool(module.call_facts(bash("git stash list"), write_tools)[3]))
+    module = mutant(TOOLS / "hook_guard.py", [('"update-ref", "symbolic-ref"', '"symbolic-ref"')], "b9a_dw6_no_update_ref")
+    if module is not None:
+        killed("b9a P2-3: git update-ref would not count as a write",
+               not module.call_facts(bash("git update-ref refs/heads/x HEAD"), write_tools)[3])
+
+    # ---- P2-3: mkdir, patch and MCP write tools (patterns) ----
+    for call, what in ((bash("mkdir newdir", "dir-1"), "newdir"), (pwsh("md newdir2", "dir-1"), "newdir2"),
+                       (bash("patch -p1 < fix.diff", "dir-1"), "patch"), (bash("patch -o out.c in.c fix.diff", "dir-1"), "out.c"),
+                       ({"session_id": "dir-1", "tool_name": "mcp__files__write_file",
+                         "tool_input": {"path": "src/m.py", "content": "x"}}, "src/m.py"),
+                       ({"session_id": "dir-1", "tool_name": "mcp__files__create_directory",
+                         "tool_input": {"path": "newdir3"}}, "newdir3")):
+        code, out = sf_hook_400("hook_guard.py", dw, call, calm, env=clean)
+        check(f"b9a P2-3: the director's {call['tool_name']} {what} is blocked by DW6",
+              code == 2 and f"DIRECTOR_WRITE_BLOCKED [DW6] {what}" in out, out)
+    for call in (bash("mkdir newdir"), {"session_id": "dir-1", "tool_name": "mcp__files__read_file",
+                                        "tool_input": {"path": "src/m.py"}}):
+        code, out = sf_hook_400("hook_guard.py", dw, call, calm, env=clean)
+        check(f"b9a P2-3: {call['tool_name']} by {call['session_id']} passes (worker mkdir, director MCP read)",
+              code == 0 and "BLOCKED" not in out, out)
+    module = mutant(TOOLS / "hook_guard.py", [("        written += [w for n, r in commands if n in MAKE_DIRS or n == \"patch\" for w in made_words(n, r)]",
+                                               "        written += []")], "b9a_dw6_no_mkdir")
+    if module is not None:
+        killed("b9a P2-3: mkdir would not count as a write", not module.call_facts(bash("mkdir newdir"), write_tools)[1])
+    module = mutant(TOOLS / "hook_guard.py", [('        if tool == entry or any(c in entry for c in "*?[") and fnmatch.fnmatchcase(tool.lower(), entry.lower()):',
+                                               "        if tool == entry:")], "b9a_dw6_no_patterns")
+    if module is not None:
+        call = {"session_id": "dir-1", "tool_name": "mcp__files__write_file", "tool_input": {"path": "src/m.py"}}
+        killed("b9a P2-3: an MCP write tool would not count without patterns", not module.call_facts(call, write_tools)[1])
+
+    # ---- P2-6: DW6 names the real target ----
+    for call, what, lacks in ((bash("sed -i 's/a/b/' src/a.py", "dir-1"), "src/a.py", "s/a/b/"),
+                              (bash("sed -i -e 's/a/b/' src/b.py", "dir-1"), "src/b.py", "s/a/b/"),
+                              (pwsh("New-Item -ItemType File -Path src/c.py", "dir-1"), "src/c.py", "File"),
+                              (pwsh("New-Item src/d.py -ItemType File", "dir-1"), "src/d.py", "File"),
+                              (pwsh("Set-Content -Path src/e.py -Value x", "dir-1"), "src/e.py", "[DW6] x:")):
+        code, out = sf_hook_400("hook_guard.py", dw, call, calm, env=clean)
+        check(f"b9a P2-6: DW6 names {what} for {call['tool_input']['command']!r}",
+              code == 2 and f"[DW6] {what}:" in out and lacks not in out.split("[DW6]", 1)[-1].split(":", 1)[0], out)
+    module = mutant(TOOLS / "hook_guard.py", [("        return edit_script_words(name, rest)", "        pass")],
+                    "b9a_sed_script_as_target")
+    if module is not None:
+        killed("b9a P2-6: sed -i would name its script, not the file",
+               module.call_facts(bash("sed -i 's/a/b/' src/a.py"), write_tools)[1][:1] != ["src/a.py"])
+    module = mutant(TOOLS / "hook_guard.py", [("            return cmdlet_words(name, rest)", "            pass")],
+                    "b9a_new_item_type_as_target")
+    if module is not None:
+        killed("b9a P2-6: New-Item would name its -ItemType value, not -Path",
+               module.call_facts(pwsh("New-Item -ItemType File -Path src/c.py"), write_tools)[1][:1] != ["src/c.py"])
+
+    # ---- P2-13: a subagent call (agent_id) is not the director ----
+    sub_write = {"session_id": "dir-1", "agent_id": "agent-7", "agent_type": "Explore", "tool_name": "Write",
+                 "tool_input": {"file_path": "src/a.py", "content": "x"}}
+    code, out = sf_hook_400("hook_guard.py", dw, sub_write, calm, env=clean)
+    check("b9a P2-13: a write inside a subagent of the director session (agent_id) passes DW6", code == 0, out)
+    main_write = {k: v for k, v in sub_write.items() if k not in ("agent_id", "agent_type")}
+    code, out = sf_hook_400("hook_guard.py", dw, dict(main_write, agent_type="director-agent"), calm, env=clean)
+    check("b9a P2-13: agent_type alone (--agent in the main session) still counts as the director",
+          code == 2 and "DIRECTOR_WRITE_BLOCKED" in out, out)
+    module = mutant(TOOLS / "hook_guard.py", [("    if isinstance(agent, str) and agent.strip():", "    if False:")],
+                    "b9a_subagent_is_director")
+    if module is not None:
+        saved = os.environ.pop("DW_SESSION_ROLE", None)
+        try:
+            got = rg_quiet_400(module.pre_tool_hook, str(roles), "exit2", stdin=hg_input(sub_write))[0]
+        finally:
+            if saved is not None:
+                os.environ["DW_SESSION_ROLE"] = saved
+        killed("b9a P2-13: a subagent's write would be blocked as the director's", got == 2)
+
+    # ---- P2-4: N13 claim words and real output of this turn ----
+    sg = load_tool_240("stop_gate")
+    sgd = d / "sg"
+    sgd.mkdir()
+    (sgd / "cfg.json").write_text(json.dumps({"runtime": {"stop_gate": {"todo_file": "RESUME_STATE.md",
+                                                                        "wake_windows": []}}}), encoding="utf-8")
+    (sgd / "RESUME_STATE.md").write_text("# R\n## TODO\n- [x] a\n", encoding="utf-8")
+    settings_sg, base_sg = rt.load_runtime(str(sgd / "cfg.json"))
+    for message in ("The upload completed; next I will run tests.", "這個問題已完成一半…", "Is it done? Let me check.",
+                    "half done, the rest follows", "測試尚未完成。"):
+        check(f"b9a P2-4: {message!r} is no done claim", sg.done_claim(message) is None, sg.done_claim(message))
+    for message in ("全部完成。", "all done.", "Done: the report is written."):
+        check(f"b9a P2-4: {message!r} is a done claim", sg.done_claim(message) is not None, message)
+    now = rt.now_utc()
+    old = time.time() - 2 * 86400
+    (sgd / "README.md").write_text("x\n", encoding="utf-8")
+    os.utime(sgd / "README.md", (old, old))
+    (sgd / "ev.json").write_text(json.dumps({"command": "x", "exit_code": 0, "artifacts": []}), encoding="utf-8")
+    os.utime(sgd / "ev.json", (old, old))
+    (sgd / "run.log").write_text("ok\n", encoding="utf-8")
+    ten = time.time() - 600
+    (sgd / "ten.log").write_text("ok\n", encoding="utf-8")
+    os.utime(sgd / "ten.log", (ten, ten))
+    missing = lambda message, transcript=None: sg.output_missing(message, settings_sg, base_sg, now, transcript)  # noqa: E731
+    check("b9a P2-4: a file that only exists (old README.md) is no output", missing("全部完成，見 README.md。") is not None)
+    check("b9a P2-4: a file written in this turn is output", missing("全部完成，見 run.log。") is None)
+    check("b9a P2-4: an evidence record is output however old", missing("all done, see ev.json") is None)
+    check("b9a P2-4: a file name that does not exist is no output", missing("all done, log: nope_run.log") is not None)
+    transcript = sgd / "t.jsonl"
+    transcript.write_text("\n".join(json.dumps(e) for e in (
+        {"type": "user", "timestamp": (now - datetime.timedelta(seconds=60)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+         "message": {"role": "user", "content": "run the tests"}},
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "unit 99/99 passed"}]}},
+        {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "content": "unit 12/12 passed"}]}},
+    )) + "\n", encoding="utf-8")
+    t = str(transcript)
+    check("b9a P2-4: a ``` block whose line is in a tool result of the transcript is output",
+          missing("all done\n```\nunit 12/12 passed\n```", t) is None)
+    check("b9a P2-4: a ``` block that no tool printed (only the assistant wrote it) is no output",
+          missing("all done\n```\nunit 99/99 passed\n```", t) is not None)
+    check("b9a P2-4: with no transcript a ``` block still counts", missing("all done\n```\nunit 99/99 passed\n```") is None)
+    check("b9a P2-4: a file written before this turn's prompt is no output (transcript)",
+          missing("all done, see ten.log", t) is not None)
+    check("b9a P2-4: with no transcript a file within output_fresh_s counts", missing("all done, see ten.log") is None)
+    code, out = sf_hook_400("stop_gate.py", ["--hook", "stop", "--config", sgd / "cfg.json"],
+                            {"session_id": "s1", "last_assistant_message": "全部完成，見 README.md。"}, sgd)
+    check("b9a P2-4: the stop hook blocks a done claim that names only an old file", code == 2 and "N13" in out, out)
+    code, out = sf_hook_400("stop_gate.py", ["--hook", "stop", "--config", sgd / "cfg.json"],
+                            {"session_id": "s2", "last_assistant_message": "Is it done? Let me check."}, sgd)
+    check("b9a P2-4: the stop hook lets a question pass", code == 0 and "N13" not in out, out)
+    module = mutant(TOOLS / "stop_gate.py", [('        if end and end.group(0) in "?？":', "        if False:")],
+                    "b9a_question_is_claim")
+    if module is not None:
+        killed("b9a P2-4: a question would be a done claim", module.done_claim("Is it done? Let me check.") is not None)
+    module = mutant(TOOLS / "stop_gate.py", [("if NOT_BEFORE.search(before[-8:]) or PART_BEFORE.search(before) or PART_AFTER.search(after):",
+                                              "if NOT_BEFORE.search(before[-8:]):")], "b9a_partial_is_claim")
+    if module is not None:
+        killed("b9a P2-4: 'completed; next' would be a done claim",
+               module.done_claim("The upload completed; next I will run tests.") is not None)
+    module = mutant(TOOLS / "stop_gate.py", [("fresh = path.is_file() and (", "fresh = path.is_file() or (")],
+                    "b9a_any_file_is_output")
+    if module is not None:
+        killed("b9a P2-4: an old README.md would count as output",
+               module.output_missing("全部完成，見 README.md。", settings_sg, base_sg, now) is None)
+    module = mutant(TOOLS / "stop_gate.py", [("        if seen is None or any(x in seen for x in lines):", "        if True:")],
+                    "b9a_any_block_is_output")
+    if module is not None:
+        killed("b9a P2-4: a ``` block no tool printed would count as output",
+               module.output_missing("all done\n```\nunit 99/99 passed\n```", settings_sg, base_sg, now, t) is None)
+    # B9c: a relative file name is looked up from base and from the current folder only when it is in the workspace
+    # (WSL run of 3844276: the runner's fresh clone was the current folder and its new README.md counted as output).
+    other = d / "sg_other"
+    other.mkdir()
+    (other / "README.md").write_text("fresh, but not in the project\n", encoding="utf-8")
+    (other / "done.log").write_text("fresh, but not in the project\n", encoding="utf-8")
+    (sgd / "sub").mkdir()
+    (sgd / "sub" / "sub_run.log").write_text("ok\n", encoding="utf-8")
+    ws = d / "sg_ws"
+    (ws / "DIRECTOR").mkdir(parents=True)
+    (ws / "repo").mkdir()
+    (ws / "DIRECTOR" / "director_work.json").write_text(json.dumps({"runtime": {"stop_gate": {"wake_windows": []}}}),
+                                                        encoding="utf-8")
+    (ws / "repo" / "done.log").write_text("ok\n", encoding="utf-8")
+    settings_ws, base_ws = rt.load_runtime(str(ws / "DIRECTOR" / "director_work.json"))
+    here = os.getcwd()
+    try:
+        os.chdir(other)
+        check("b9c P2-4: a fresh README.md in an unrelated current folder, an old one in base: no output",
+              missing("全部完成，見 README.md。") is not None)
+        check("b9c P2-4: an unrelated current folder is not looked in",
+              sg.output_roots(base_sg) == [base_sg.resolve()], sg.output_roots(base_sg))
+        check("b9c P2-4: a <repo>/../DIRECTOR config, current folder outside that workspace: no output",
+              sg.output_missing("all done, see done.log", settings_ws, base_ws, now) is not None)
+        module = mutant(TOOLS / "stop_gate.py", [("[root / name for root in roots]",
+                                                  "[base / name, pathlib.Path.cwd() / name]")], "b9c_any_cwd")
+        if module is not None:
+            killed("b9c P2-4: looking in any current folder would count the unrelated fresh README.md",
+                   module.output_missing("全部完成，見 README.md。", settings_sg, base_sg, now) is None)
+        module = mutant(TOOLS / "stop_gate.py", [(
+            "    if cwd != base and inside.startswith(os.path.normcase(str(home)).rstrip(os.sep) + os.sep):\n",
+            "    if cwd != base:\n")], "b9c_cwd_not_in_workspace")
+        if module is not None:
+            killed("b9c P2-4: a current folder outside the workspace would be looked in",
+                   module.output_missing("全部完成，見 README.md。", settings_sg, base_sg, now) is None)
+        os.chdir(sgd / "sub")
+        check("b9c P2-4: a current folder inside base is still looked in (a file written there this turn counts)",
+              missing("all done, see sub_run.log") is None)
+        os.chdir(ws / "repo")
+        check("b9c P2-4: a <repo>/../DIRECTOR config, current folder <repo>: a file written there counts",
+              sg.output_missing("all done, see done.log", settings_ws, base_ws, now) is None)
+    finally:
+        os.chdir(here)
+
+    # ---- P2-9 / P2-12b: usage windows whose reset passed; the state file by its whole path ----
+    ul = load_tool_240("usage_line")
+    ud = d / "ul"
+    (ud / "state").mkdir(parents=True)
+    (ud / "other").mkdir()
+    (ud / "cfg.json").write_text(json.dumps({"runtime": {"usage": {"file": "usage.json", "exempt_pct": 5},
+                                                         "wrap_up": {"state_file": "state/RESUME_STATE.md"}}}),
+                                 encoding="utf-8")
+    settings_ul, base_ul = rt.load_runtime(str(ud / "cfg.json"))
+    at = datetime.datetime(2026, 12, 4, 12, tzinfo=datetime.timezone.utc)
+    usage = lambda pct, reset, week=None: {"rate_limits": dict(  # noqa: E731
+        {"five_hour": {"used_percentage": pct, "resets_at": reset}},
+        **({"seven_day": {"used_percentage": week[0], "resets_at": week[1]}} if week else {}))}
+    passed, future = 1700000000, 1900000000
+    got = ul.evaluate(usage(92, passed), settings_ul, at)
+    check("b9a P2-9: a window whose reset passed is UNKNOWN", got["state"] == "UNKNOWN" and "reset time passed" in got["why"], got)
+    got = ul.evaluate(usage(92, future), settings_ul, at)
+    check("b9a P2-9: the same use with a future reset still counts", got["state"] == "OVER_EXEMPT" and got["pct"] == 92, got)
+    got = ul.evaluate(usage(92, passed, (50, future)), settings_ul, at)
+    check("b9a P2-9: only the live window counts when one reset passed", got["state"] == "OK" and got["pct"] == 50, got)
+    got = ul.evaluate({"rate_limits": {"five_hour": {"used_percentage": 92}}}, settings_ul, at)
+    check("b9a P2-9: no reset field keeps the old reading", got["state"] == "OVER_EXEMPT", got)
+    (ud / "usage.json").write_text(json.dumps(usage(92, passed)), encoding="utf-8")
+    expect("b9a P2-9: check prints UNKNOWN and exits 0 when the reset passed", "usage_line.py", 0, "check", "--config",
+           ud / "cfg.json", "--now", "2026-12-04T12:00:00Z", says=["USAGE_LINE: UNKNOWN", "reset time passed"])
+    code, out = sf_hook_400("usage_line.py", ["--hook", "pre-tool", "--config", ud / "cfg.json", "--now", "2026-12-04T12:00:00Z"],
+                            bash("python tools/selftest.py"), ud)
+    check("b9a P2-9: pre-tool does not block heavy work on a passed window", code == 0 and "USAGE_STOP" not in out, out)
+    check("b9a P2-9: a passed window is no legal stop for stop_gate", sg.usage_stop(settings_ul, base_ul, at) == (False, None),
+          sg.usage_stop(settings_ul, base_ul, at))
+    (ud / "usage.json").write_text(json.dumps(usage(92, future)), encoding="utf-8")
+    check("b9a P2-9: a live window over the line is still a legal stop", sg.usage_stop(settings_ul, base_ul, at)[0] is True)
+    module = mutant(TOOLS / "usage_line.py", [("                if window_passed(data, usage, name, now):", "                if False:")],
+                    "b9a_passed_window_counts")
+    if module is not None:
+        killed("b9a P2-9: a passed window would still stop work",
+               module.evaluate(usage(92, passed), settings_ul, at)["state"] != "UNKNOWN")
+    write = lambda path, cwd=None: {"tool_name": "Write", "cwd": str(cwd or ud),  # noqa: E731
+                                    "tool_input": {"file_path": str(path), "content": "x"}}
+    check("b9a P2-12b: the same file name in another folder is not the state file",
+          not ul.final_allowed(write(ud / "other" / "RESUME_STATE.md"), settings_ul, base_ul))
+    check("b9a P2-12b: the configured state file passes", ul.final_allowed(write(ud / "state" / "RESUME_STATE.md"), settings_ul, base_ul))
+    check("b9a P2-12b: a relative path is taken from the call's cwd",
+          ul.final_allowed(write("state/RESUME_STATE.md"), settings_ul, base_ul)
+          and not ul.final_allowed(write("RESUME_STATE.md", ud / "other"), settings_ul, base_ul))
+    module = mutant(TOOLS / "usage_line.py", [("and same_file(target, call, state):", "and pathlib.Path(target).name == state.name:")],
+                    "b9a_state_by_name")
+    if module is not None:
+        killed("b9a P2-12b: a same-name file elsewhere would pass",
+               module.final_allowed(write(ud / "other" / "RESUME_STATE.md"), settings_ul, base_ul))
+
+    # ---- cld P1-3 / P2-3: pause_ctl lines and read tools; the classic hook_guard pause has no such gap ----
+    flag = d / "PAUSE"
+    flag.write_text("PAUSE by Director at 2026-12-04T20:00:00+08:00: test\n", encoding="utf-8")
+    hook = ["hook", "pre-tool", "--flag", flag]
+    win_path = r"D" r":\dw\tools\pause_ctl.py"
+    for call in (bash("python tools/pause_ctl.py status"), bash("py -I -X utf8 tools/pause_ctl.py procs"),
+                 bash("python -u pause_ctl.py stop --director DIR"), pwsh(f"python {win_path} status"),
+                 bash("python tools/pause_ctl.py status && python tools/pause_ctl.py procs"),
+                 {"tool_name": "WebFetch", "tool_input": {"url": "https://example.invalid/", "prompt": "x"}},
+                 {"tool_name": "WebSearch", "tool_input": {"query": "x"}}, {"tool_name": "Read", "tool_input": {"file_path": "a"}}):
+        code, _, err = rg_hook_400("pause_ctl.py", hook, call)
+        check(f"cld P1-3/P2-3: while paused {call['tool_name']} {call['tool_input']} passes", code == 0, err)
+    for call in (bash("python tools/pause_ctl.py status; rm -rf build"), bash("python tools/pause_ctl.py status && echo hi > x.txt"),
+                 bash("python tools/pause_ctl.py status # ok\nrm x.txt"), bash('bash -c "python pause_ctl.py status; rm x.txt"'),
+                 bash("python tools/pause_ctl.py status > out.txt"), bash("python tools/pause_ctl.py status $(rm x.txt)"),
+                 bash("echo pause_ctl.py status"), bash("python evil.py pause_ctl.py status"),
+                 bash("python tools/pause_ctl.py off"), pwsh(f"python {win_path} status; Remove-Item x.txt"),
+                 {"tool_name": "Bash", "tool_input": {"command": "python tools/pause_ctl.py status", "run_in_background": True}},
+                 {"tool_name": "Write", "tool_input": {"file_path": "pause_ctl.py status", "content": "pause_ctl.py status"}}):
+        code, _, err = rg_hook_400("pause_ctl.py", hook, call)
+        check(f"cld P1-3: while paused {call['tool_input']} is blocked", code == 2 and "PAUSED by" in err, f"{code} {err}")
+    import argparse  # noqa: PLC0415
+    pc_args = argparse.Namespace(flag=str(flag), director=None, allow_tool=[], hook_format="exit2")
+    module = mutant(TOOLS / "pause_ctl.py", [("    return bool(commands) and all(pause_command(n, r) for n, r in commands)",
+                                              "    return bool(commands) and any(pause_command(n, r) for n, r in commands)")],
+                    "b9a_pause_any_segment")
+    if module is not None:
+        killed("cld P1-3: one allowed segment would let the whole line through",
+               module.pause_allowed(bash("python tools/pause_ctl.py status; rm -rf build")))
+    module = mutant(TOOLS / "pause_ctl.py", [("    if guard.has_redirect(command, shell):", "    if False:")],
+                    "b9a_pause_redirect")
+    if module is not None:
+        killed("cld P1-3: a redirect would pass the pause", module.pause_allowed(bash("python tools/pause_ctl.py status > out.txt")))
+    module = mutant(TOOLS / "pause_ctl.py", [('"file_search", "view", "search", "WebFetch", "WebSearch")',
+                                              '"file_search", "view", "search")')], "b9a_pause_no_web_read")
+    if module is not None:
+        got = rg_quiet_400(module.cmd_hook, pc_args, stdin=json.dumps({"tool_name": "WebFetch", "tool_input": {"url": "x"}}))[0]
+        killed("cld P2-3: WebFetch would be blocked while paused", got == 2)
+    rules_path = TOOLS / "guard_rules.json"
+    for command, want in (("python tools/pause_ctl.py status", 0), ("python tools/pause_ctl.py status; rm -rf build", 2),
+                          ("python tools/pause_ctl.py status && echo hi > x.txt", 2),
+                          ("python tools/pause_ctl.py status # ok\nrm x.txt", 2),
+                          ('bash -c "python tools/pause_ctl.py status; rm x.txt"', 2)):
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "hook_guard.py"), "--mode", "block", "--rules",
+                               str(rules_path), "--profile", "worker", "--pause-flag", str(flag)], capture_output=True,
+                              encoding="utf-8", input=json.dumps({"tool_name": "Bash", "tool_input": {"command": command}}))
+        check(f"cld P1-3: the classic hook_guard pause gives exit {want} for {command!r}", done.returncode == want,
+              f"{done.returncode} {done.stderr.strip()[:200]}")
+    module = mutant(TOOLS / "hook_guard.py", [("    return bool(commands) and all(any(re.fullmatch(r, \" \".join([n] + [quote_blank(a) for a in rest]), re.I | re.S) for r in allowed)",
+                                               "    return bool(commands) and any(any(re.fullmatch(r, \" \".join([n] + [quote_blank(a) for a in rest]), re.I | re.S) for r in allowed)")],
+                    "b9a_classic_pause_any")
+    if module is not None:
+        data = json.loads(rules_path.read_text(encoding="utf-8"))
+        killed("cld P1-3: the classic pause would let a compound line through with one allowed part",
+               module.pause_allows(data, "worker", bash("python tools/pause_ctl.py status; rm -rf build")))
+
+
+WIN_NO_START = 3221225794  # 0xC0000142 STATUS_DLL_INIT_FAILED, as Python reports a Windows status exit code
+
+
+class B9eFailingGit:
+    """4.0.0 B9e: the in-process fake git. Inside `with`, a git call (argv[0] git or git.exe) whose words hold every
+    word of one of `groups` fails with `rc`, an empty stdout and `stderr`; every other call runs for real. It swaps
+    subprocess.run itself, so it reaches every tool module and git wrapper (on Windows a fake git script on PATH would
+    not: ["git", ...] only finds git.exe). hits counts the calls it failed, so a case can show the fault was hit."""
+
+    def __init__(self, *groups, rc=WIN_NO_START, stderr=""):
+        self.groups, self.rc, self.stderr, self.hits, self.real = groups, rc, stderr, 0, None
+
+    def __enter__(self):
+        self.real = subprocess.run
+
+        def fake(args, *rest, **kw):
+            words = [str(w) for w in args] if isinstance(args, (list, tuple)) else [str(args)]
+            if words and os.path.basename(words[0]).lower() in ("git", "git.exe") \
+                    and any(all(g in words for g in group) for group in self.groups):
+                self.hits += 1
+                text = kw.get("text") or kw.get("encoding") or kw.get("errors") or kw.get("universal_newlines")
+                out, err = ("", self.stderr) if text else (b"", self.stderr.encode())
+                if kw.get("check"):
+                    raise subprocess.CalledProcessError(self.rc, args, out, err)
+                return subprocess.CompletedProcess(args, self.rc, out, err)
+            return self.real(args, *rest, **kw)
+        subprocess.run = fake
+        return self
+
+    def __exit__(self, *exc):
+        subprocess.run = self.real
+        return False
+
+
+def b9e_outcome(fn, *args, **kw):
+    """("ok", result) or ("raised", "Type: message"): what a call did, for a case and its mutation alike."""
+    try:
+        return "ok", fn(*args, **kw)
+    except Exception as error:  # noqa: BLE001 - every way of failing is an outcome to compare
+        return "raised", f"{type(error).__name__}: {error}"
+
+
+def b9e_cli(module, prog, *args):
+    """(exit code or SystemExit text, stdout) of a tool's main() that reads sys.argv, run in this process."""
+    import contextlib
+    import io
+    out, old = _Out(), sys.argv
+    sys.argv = [prog, *map(str, args)]
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            try:
+                code = module.main()
+            except SystemExit as stop:
+                code = stop.code
+    finally:
+        sys.argv = old
+    return code, "".join(out.parts)
+
+
+def test_git_fail_400b9e(tmp):
+    """4.0.0 B9e (WO_DW400_B9E_GITFAIL_1205): a git call that fails is never read as an answer. Step 1: expect() shows
+    the end of stderr; doctor's worktree / isolation say CONFIGURED_NOT_VERIFIED `git rev-parse failed: <git's words>`
+    and never "the main checkout"; setup_project_settings says git's words for --show-toplevel, stops on a failed
+    --git-common-dir and prints GIT_ERROR for a failed check-ignore. Step 3 (the git-call inventory): delivery,
+    gate_check (after-verdict, BASE_REF), handoff, measure_guard, readme_check, release, scope_check, usage_line,
+    worktree and worker_clone.sh fail closed with git's words. The fault is the in-process fake git (B9eFailingGit:
+    exit 0xC0000142 with no output, the signature of a git process that could not start, or 128 with a stderr line).
+    Each fix has a mutation that puts the code from before B9e back, and the case must then come out wrong."""
+    global total
+    d = tmp / "git_fail_400b9e"
+    repo, wt = d / "repo", d / "wt"
+    repo.mkdir(parents=True)
+    say = "fatal: simulated b9e failure"
+    git225(repo, "init", "-q", "-b", "main")
+    first = commit225(repo, "start", {"a.txt": "a\n", "VERSION": "4.0.0\n", "BASE_VERSION": "4.0.0\n",
+                                      "README.md": "# x\n", "tools/readme_check.py": "# stub\n"})
+    git225(repo, "worktree", "add", "-q", "-b", "feat", str(wt))
+    commit225(wt, "feat work", {"f.txt": "f\n"})
+    git225(repo, "merge", "-q", "--ff-only", "feat")
+
+    # ---- step 1: expect() shows the end of stderr ----
+    before = len(failures)
+    expect("b9e probe that must fail", "setup_project_settings.py", 0, "--window", "abc")
+    got = failures[before:]
+    del failures[before:]
+    total -= 1
+    check("b9e step 1: a failed expect() shows the end of the tool's stderr",
+          len(got) == 1 and "| stderr: " in got[0] and "invalid int value" in got[0].split("| stderr: ")[-1], str(got))
+    tail = '                        + (f" | stderr: {err}"' + ' if err else ""))'  # split: the test must not hold the anchor
+    module = mutant(TOOLS / "selftest.py", [(tail, "                        )")], "b9e_selftest_no_stderr")
+    if module is not None:
+        module.expect("b9e probe that must fail", "setup_project_settings.py", 0, "--window", "abc")
+        killed("b9e step 1: without the stderr tail a failure says nothing about why",
+               "invalid int value" not in "".join(module.failures))
+
+    # ---- step 1: doctor ----
+    home, root, box = d / "home", d / "fs_root", d / "box_root"
+    for folder in (home, root, box):
+        folder.mkdir()
+    (box / ".dockerenv").write_text("", encoding="utf-8")
+    doc_args = ["--repo", wt, "--home", home, "--managed", d / "managed.json"]
+
+    def doctor_run(module, fs_root, *groups, rc=WIN_NO_START, stderr=""):
+        with B9eFailingGit(*groups, rc=rc, stderr=stderr) as fake:
+            code, out = b9e_cli(module, "doctor.py", *doc_args, "--fs-root", fs_root)
+        return fake.hits, out
+
+    def line_of(out, name):
+        return next((line for line in out.splitlines() if f" {name}:" in line or f" {name} " in line), "")
+
+    doctor = mutant(TOOLS / "doctor.py", [], "b9e_doctor_real")
+    hits, out = doctor_run(doctor, root, ["rev-parse", "--git-dir"])
+    work = line_of(out, "worktree")
+    check("b9e step 1: doctor, git rev-parse --git-dir fails: worktree CONFIGURED_NOT_VERIFIED with git's exit code",
+          hits >= 1 and "CONFIGURED_NOT_VERIFIED" in work and "git rev-parse failed" in work and "0xC0000142" in work
+          and "main checkout" not in out, out[-1500:])
+    hits, out = doctor_run(doctor, box, ["rev-parse", "--git-common-dir"], rc=128, stderr=say)
+    iso = line_of(out, "isolation")
+    check("b9e step 1: doctor in a container, rev-parse fails: isolation CONFIGURED_NOT_VERIFIED in git's words",
+          hits >= 1 and "CONFIGURED_NOT_VERIFIED" in iso and "git rev-parse failed" in iso and say in iso, out[-1500:])
+    hits, out = doctor_run(doctor, root)
+    check("b9e step 1: doctor without a fault: the linked worktree is ENFORCED",
+          "ENFORCED" in line_of(out, "worktree") and "git rev-parse failed" not in out, out[-1500:])
+    with B9eFailingGit(["rev-parse", "--git-dir"]):
+        dirs = doctor.git_dirs(wt)
+    check("b9e step 1: doctor.git_dirs gives the error, not two empty strings",
+          dirs[:2] == ("", "") and dirs[2] and "0xC0000142" in dirs[2], repr(dirs))
+    with B9eFailingGit(["rev-parse", "--show-toplevel"], rc=128, stderr=say):
+        top = doctor.git_top(wt)
+    check("b9e step 1: doctor.git_top says git's own words", top[0] is None and say in top[1], repr(top))
+    module = mutant(TOOLS / "doctor.py", [("        if git_error:\n            item(\"CONFIGURED_NOT_VERIFIED\", \"worktree\"",
+                                           "        if False:\n            item(\"CONFIGURED_NOT_VERIFIED\", \"worktree\"")],
+                    "b9e_doctor_no_worktree_error")
+    if module is not None:
+        killed("b9e step 1: without the fix a failed rev-parse reads as the main checkout",
+               "main checkout" in doctor_run(module, root, ["rev-parse", "--git-dir"])[1])
+    module = mutant(TOOLS / "doctor.py", [('    if git_error and mode != "shared":  # 4.0.0 B9e: git could not tell which '
+                                           ".git this is; say so, decide nothing", "    if False:  # mutation")],
+                    "b9e_doctor_no_isolation_error")
+    if module is not None:
+        out = doctor_run(module, box, ["rev-parse", "--git-common-dir"], rc=128, stderr=say)[1]
+        killed("b9e step 1: without the fix isolation in a container hides the failed rev-parse",
+               "git rev-parse failed" not in line_of(out, "isolation"))
+    module = mutant(TOOLS / "doctor.py", [("        if done.returncode != 0 or not done.stdout.strip():\n"
+                                           "            said = \" \".join((done.stderr or \"\").split())[-300:] or \"no output\"\n",
+                                           "        if False:\n            said = ''\n")], "b9e_doctor_git_dirs_rc")
+    if module is not None:
+        with B9eFailingGit(["rev-parse", "--git-dir"]):
+            dirs = module.git_dirs(wt)
+        killed("b9e step 1: without the exit-code check git_dirs gives no error", not dirs[2])
+    module = mutant(TOOLS / "doctor.py", [(" (git rev-parse --show-toplevel exit {exit_text(top.returncode)}: {said})\"",
+                                           "\"")], "b9e_doctor_git_top_words")
+    if module is not None:
+        with B9eFailingGit(["rev-parse", "--show-toplevel"], rc=128, stderr=say):
+            top = module.git_top(wt)
+        killed("b9e step 1: without the fix git_top drops git's words", say not in str(top[1]))
+
+    # ---- step 1: setup_project_settings ----
+    def setup_run(module, *groups, rc=128):
+        with B9eFailingGit(*groups, rc=rc, stderr=say) as fake:
+            code, out = b9e_cli(module, "setup_project_settings.py", "--repo", repo)
+        return fake.hits, str(code), out
+
+    setup = mutant(TOOLS / "setup_project_settings.py", [], "b9e_setup_real")
+    hits, code, out = setup_run(setup, ["rev-parse", "--show-toplevel"])
+    check("b9e step 1: setup, --show-toplevel fails: the message carries git's words",
+          hits >= 1 and "not inside a git repo" in code and say in code, code + out[-500:])
+    hits, code, out = setup_run(setup, ["rev-parse", "--git-common-dir"], rc=WIN_NO_START)
+    check("b9e step 1: setup, --git-common-dir fails: stop with git's exit code (no backup in the worktree)",
+          hits >= 1 and "--git-common-dir failed" in code and "0xC0000142" in code, code + out[-500:])
+    hits, code, out = setup_run(setup, ["check-ignore"])
+    check("b9e step 1: setup, check-ignore fails: GIT_ERROR in git's words, not NOT_IGNORED",
+          hits >= 1 and "GIT_ERROR" in out and say in out and "NOT_IGNORED" not in out, code + out[-800:])
+    module = mutant(TOOLS / "setup_project_settings.py", [
+        ('        sys.exit(f"not inside a git repo; pass --repo <path> (git rev-parse --show-toplevel {git_said(top)})")',
+         '        sys.exit("not inside a git repo; pass --repo <path>")')], "b9e_setup_top_words")
+    if module is not None:
+        killed("b9e step 1: without the fix setup drops git's words", say not in setup_run(module, ["--show-toplevel"])[1])
+    module = mutant(TOOLS / "setup_project_settings.py", [
+        ("    if found.returncode != 0 or not found.stdout.strip():  # 4.0.0 B9e: Path(\"\") would put the backup and log "
+         "in the worktree", "    if False:  # mutation")], "b9e_setup_common_dir")
+    if module is not None:
+        killed("b9e step 1: without the fix a failed --git-common-dir goes on with the worktree as the common dir",
+               "--git-common-dir failed" not in setup_run(module, ["--git-common-dir"])[1])
+    module = mutant(TOOLS / "setup_project_settings.py", [
+        ("        if ignored.returncode not in (0, 1):  # 4.0.0 B9e: 1 is \"not ignored\"; anything else is git failing, "
+         "in its words", "        if False:  # mutation"),
+        ("        if ignored.returncode == 1:", "        if ignored.returncode != 0:")], "b9e_setup_check_ignore")
+    if module is not None:
+        killed("b9e step 1: without the fix a failed check-ignore reads as NOT_IGNORED",
+               "GIT_ERROR" not in setup_run(module, ["check-ignore"])[2])
+
+    head = git225(repo, "rev-parse", "HEAD")
+    # ---- delivery.committed ----
+    delivery = mutant(TOOLS / "delivery.py", [], "b9e_delivery_real")
+    check("b9e delivery: committed() reads a committed file and None for one that is not there",
+          delivery.committed(repo, head, "a.txt").replace(b"\r", b"") == b"a\n"
+          and delivery.committed(repo, head, "nothere.txt") is None)
+    for group, anchor in ((["ls-tree"], '        raise git_failed(listed, f"ls-tree {sha[:12]} -- {path}")'),
+                          (["cat-file", "blob"], '        raise git_failed(blob, f"cat-file blob {sha[:12]}:{path}")')):
+        with B9eFailingGit(group) as fake:
+            kind, said = b9e_outcome(delivery.committed, repo, head, "a.txt")
+        check(f"b9e delivery: git {group[0]} fails: Invalid in git's words, not 'not in the commit'",
+              fake.hits >= 1 and kind == "raised" and "Invalid" in said and "0xC0000142" in said, said)
+        module = mutant(TOOLS / "delivery.py", [(anchor, "        return None")], f"b9e_delivery_{group[0]}")
+        if module is not None:
+            with B9eFailingGit(group):
+                kind, said = b9e_outcome(module.committed, repo, head, "a.txt")
+            killed(f"b9e delivery: without the fix a failed {group[0]} reads as 'not in the commit'", kind == "ok")
+
+    # ---- gate_check --after-verdict and BASE_REF ----
+    cand = commit225(repo, "candidate", {"app.py": "a = 2\n"})
+    commit225(repo, "late code", {"lib/z.py": "z = 1\n"})
+    (d / "DIRECTOR" / "gates").mkdir(parents=True)
+    verdict = _write_text(d / "DIRECTOR" / "gates" / "WO-009-GATE.md",
+                          AV224_VERDICT.format(wo="WO-009", order="WO-009-x.md", head=cand))
+    gate = mutant(TOOLS / "gate_check.py", [], "b9e_gate_real")
+    lines, count, _ = gate.after_verdict([str(verdict)], str(repo), None, True)
+    check("b9e gate after-verdict: without a fault the late code commit fails", count == 1 and lines[0].startswith("FAIL"),
+          str(lines))
+    with B9eFailingGit(["rev-list", "--reverse"]) as fake:
+        lines, count, _ = gate.after_verdict([str(verdict)], str(repo), None, True)
+    check("b9e gate after-verdict: git rev-list fails: FAIL NOT_CHECKED in git's words, never OK",
+          fake.hits >= 1 and count >= 1 and lines[0].startswith("FAIL") and any("NOT_CHECKED git rev-list" in l for l in lines),
+          str(lines))
+    module = mutant(TOOLS / "gate_check.py", [('    if code:  # 4.0.0 B9e: a git that failed listed nothing; never "no commit '
+                                               'after the verdict" (that was OK)', "    if False:  # mutation")],
+                    "b9e_gate_after_verdict")
+    if module is not None:
+        with B9eFailingGit(["rev-list", "--reverse"]):
+            lines, count, _ = module.after_verdict([str(verdict)], str(repo), None, True)
+        killed("b9e gate after-verdict: without the fix a failed rev-list is OK", count == 0 and lines[0].startswith("OK"))
+    origin, proj = d / "origin", d / "proj"
+    origin.mkdir()
+    git225(origin, "init", "-q", "-b", "main")
+    old_sha = commit225(origin, "one", {"o.txt": "1\n"})
+    commit225(origin, "two", {"o.txt": "2\n"})
+    git225(d, "clone", "-q", str(origin), str(proj))
+    order_text = f"BASE_REF = origin/main @ {old_sha}\n"
+    config = {"check": True, "fetch": False, "strict": True}
+
+    def base_ref(module, *groups):
+        with B9eFailingGit(*groups) as fake:
+            problems = module.base_ref_problems(order_text, proj, config, [], {})
+        return fake.hits, " | ".join(problems)
+
+    hits, said = base_ref(gate)
+    check("b9e gate BASE_REF: without a fault 1 commit behind is a problem", "1 commit(s) behind" in said, said)
+    hits, said = base_ref(gate, ["rev-list", "--count"])
+    check("b9e gate BASE_REF: git rev-list --count fails: not compared, in git's words (never 'not stale')",
+          hits >= 1 and "git rev-list --count failed (exit 3221225794 (0xC0000142))" in said, said)
+    hits, said = base_ref(gate, ["remote"])
+    check("b9e gate BASE_REF: git remote fails: says so, not 'no remote'",
+          hits >= 1 and "git remote failed" in said and "has no remote" not in said, said)
+    module = mutant(TOOLS / "gate_check.py", [
+        ('    if code or code2:  # 4.0.0 B9e: a count git could not make is not 0 behind ("not stale")', "    if False:"),
+        ("    behind, ahead = int(behind or 0), int(ahead or 0)",
+         "    behind, ahead = int(behind or 0) if not code else 0, int(ahead or 0) if not code2 else 0")],
+        "b9e_gate_base_ref_count")
+    if module is not None:
+        killed("b9e gate BASE_REF: without the fix a failed count is 'not stale'", base_ref(module, ["rev-list", "--count"])[1] == "")
+    module = mutant(TOOLS / "gate_check.py", [('    if code:  # 4.0.0 B9e: say git failed, not "the repository has no remote"',
+                                               "    if False:  # mutation")], "b9e_gate_base_ref_remote")
+    if module is not None:
+        killed("b9e gate BASE_REF: without the fix a failed git remote reads as 'no remote'",
+               "git remote failed" not in base_ref(module, ["remote"])[1])
+
+    # ---- measure_guard ----
+    measure = ["--repo", repo, "--repeat", "1", "--", sys.executable, "-c", "pass"]
+    guard = mutant(TOOLS / "measure_guard.py", [], "b9e_measure_real")
+    code, out = call_main(guard, *measure)
+    check("b9e measure_guard: without a fault the run is VALID", code == 0 and "MEASURE: VALID" in out, out)
+    with B9eFailingGit(["ls-files"]) as fake:
+        code, out = call_main(guard, *measure)
+    check("b9e measure_guard: git ls-files fails: INVALID in git's words, never VALID",
+          fake.hits >= 1 and code == 1 and "MEASURE: INVALID the guard could not read" in out and "0xC0000142" in out, out)
+    module = mutant(TOOLS / "measure_guard.py", [("        raise GitFailed(f\"git {' '.join(args[:2])} failed (exit {code}): {said}\")",
+                                                  '        return done.returncode, b""')], "b9e_measure_guard")
+    if module is not None:
+        with B9eFailingGit(["ls-files"]):
+            out = call_main(module, *measure)[1]
+        killed("b9e measure_guard: without the fix two failed snapshots compare equal: VALID", "MEASURE: VALID" in out)
+
+    # ---- readme_check.read ----
+    readme = mutant(TOOLS / "readme_check.py", [], "b9e_readme_real")
+    check("b9e readme_check: read() at a revision: the text, and None for a file that is not there",
+          readme.read(repo, "HEAD", "BASE_VERSION") == "4.0.0\n" and readme.read(repo, "HEAD", "nothere") is None)
+    for group, anchor, new in (
+            (["show"], '        raise Invalid(f"git show {rev}:{name} failed ({said(proc)})")', "        return None"),
+            (["ls-tree"], '            raise Invalid(f"git ls-tree {rev} -- {name} failed ({said(listed)})")',
+             "            return None")):
+        with B9eFailingGit(group, rc=128, stderr=say) as fake:
+            kind, said = b9e_outcome(readme.read, repo, "HEAD", "BASE_VERSION")
+        check(f"b9e readme_check: git {group[0]} fails: Invalid in git's words (a variant is not checked as the base)",
+              fake.hits >= 1 and kind == "raised" and say in said, said)
+        module = mutant(TOOLS / "readme_check.py", [(anchor, new)], f"b9e_readme_{group[0]}")
+        if module is not None:
+            with B9eFailingGit(group, rc=128, stderr=say):
+                kind, said = b9e_outcome(module.read, repo, "HEAD", "BASE_VERSION")
+            killed(f"b9e readme_check: without the fix a failed {group[0]} reads as 'no BASE_VERSION'",
+                   kind == "ok" and said is None)
+
+    # ---- release: at_head, the README gate, the privacy scan of the change ----
+    release = mutant(TOOLS / "release.py", [], "b9e_release_real")
+    job_args = (repo, {"remote": "origin", "branch": "main", "director": "DIRECTOR"}, False, False, None)
+    job = release.Release(*job_args)
+    check("b9e release: at_head reads VERSION, None for a file HEAD does not have",
+          job.at_head("VERSION") == "4.0.0\n" and job.at_head("nothere") is None)
+    cases = [("at_head", ["show"], lambda m: m.Release(*job_args).at_head("VERSION"),
+              ("            raise RuntimeError(f\"git show HEAD:{name}: {(proc.stderr or proc.stdout).strip()[:400] or "
+               "'no output'}\")", "            return None")),
+             ("readme gate", ["ls-tree"], lambda m: rg_quiet_400(m.Release(*job_args).readme),
+              ('        if not git(self.repo, "ls-tree", "--name-only", "HEAD", "--", "tools/readme_check.py"):',
+               '        if git(self.repo, "cat-file", "-e", "HEAD:tools/readme_check.py", check=False).returncode != 0:')),
+             ("privacy scan of the change", ["-U0"], lambda m: m.scan(repo, first, "HEAD"),
+              ("               check=True)", "               check=False)"))]
+    for what, group, call, swap in cases:
+        groups = [group, ["cat-file"]] if what == "readme gate" else [group]
+        with B9eFailingGit(*groups, rc=128, stderr=say) as fake:
+            kind, said = b9e_outcome(call, release)
+        check(f"b9e release {what}: git fails: RuntimeError in git's words (RELEASE: FAIL), never skipped or empty",
+              fake.hits >= 1 and kind == "raised" and "RuntimeError" in said and say in said, said)
+        module = mutant(TOOLS / "release.py", [swap], f"b9e_release_{what.split()[0]}")
+        if module is not None:
+            with B9eFailingGit(*groups, rc=128, stderr=say):
+                kind, said = b9e_outcome(call, module)
+            killed(f"b9e release {what}: without the fix a failed git is read as an answer", kind == "ok")
+
+    # ---- scope_check.read_at ----
+    scope = mutant(TOOLS / "scope_check.py", [], "b9e_scope_real")
+    check("b9e scope_check: read_at gives the bytes, None for a path that is not there",
+          scope.read_at(repo, "HEAD", "a.txt").replace(b"\r", b"") == b"a\n" and scope.read_at(repo, "HEAD", "nothere") is None)
+    for group in (["ls-tree"], ["cat-file", "blob"]):
+        with B9eFailingGit(group, rc=128, stderr=say) as fake:
+            kind, said = b9e_outcome(scope.read_at, repo, "HEAD", "a.txt")
+        check(f"b9e scope_check: git {group[0]} fails: RuntimeError in git's words, not 'a new file'",
+              fake.hits >= 1 and kind == "raised" and say in said, said)
+    module = mutant(TOOLS / "scope_check.py", [
+        ("        raise RuntimeError(f\"git cat-file blob {rev}:{path}: {done.stderr.decode('utf-8', 'replace').strip()[-300:]}\")",
+         "        return None")], "b9e_scope_read_at")
+    if module is not None:
+        with B9eFailingGit(["cat-file", "blob"], rc=128, stderr=say):
+            kind, said = b9e_outcome(module.read_at, repo, "HEAD", "a.txt")
+        killed("b9e scope_check: without the fix a failed cat-file makes a protected file 'new'", kind == "ok" and said is None)
+
+    # ---- usage_line.temporary_commit ----
+    usage = mutant(TOOLS / "usage_line.py", [], "b9e_usage_real")
+    conf = {"add": "tracked"}
+    status, said = usage.temporary_commit(repo, conf, None, True)
+    check("b9e usage_line: without a fault the dry run would commit", status == "WOULD", str(said))
+    for group, anchor in ((["--absolute-git-dir"], '    if code != 0 or not git_dir.strip():  # 4.0.0 B9e: Path("") looked '
+                                                   "in the current folder and saw no merge"),
+                          (["status", "--porcelain=v1"], '    if code != 0:  # 4.0.0 B9e: a status git could not read is not '
+                                                         '"nothing changed"')):
+        with B9eFailingGit(group, rc=128, stderr=say) as fake:
+            status, said = usage.temporary_commit(repo, conf, None, True)
+        check(f"b9e usage_line: git {group[-1]} fails: FAILED in git's words, no commit",
+              fake.hits >= 1 and status == "FAILED" and say in " ".join(said), str(said))
+        module = mutant(TOOLS / "usage_line.py", [(anchor, "    if False:  # mutation")], f"b9e_usage_{group[0].strip('-')}")
+        if module is not None:
+            with B9eFailingGit(group, rc=128, stderr=say):
+                status = module.temporary_commit(repo, conf, None, True)[0]
+            killed(f"b9e usage_line: without the fix a failed {group[-1]} goes on to commit", status != "FAILED")
+
+    # ---- worktree.merged_left ----
+    tree = mutant(TOOLS / "worktree.py", [], "b9e_worktree_real")
+    code, lines = tree.merged_left(str(repo))
+    check("b9e worktree: without a fault the merged worktree is MERGED_NOT_REMOVED",
+          any(l.startswith("MERGED_NOT_REMOVED") and "branch=feat" in l for l in lines), str(lines))
+    for group, anchor in ((["reflog"], '    if code != 0:  # 4.0.0 B9e: a reflog git could not read is not "no reflog"'),
+                          (["merge-base", "--is-ancestor"], '        if code not in (0, 1):  # 4.0.0 B9e: 1 is "not merged"; '
+                                                            "any other exit code is a git that failed")):
+        with B9eFailingGit(group, rc=128, stderr=say) as fake:
+            code, lines = tree.merged_left(str(repo))
+        check(f"b9e worktree: git {group[0]} fails: GIT_ERROR (not judged), never MERGED_NOT_REMOVED",
+              fake.hits >= 1 and code == 1 and any(l.startswith("GIT_ERROR") and say in l for l in lines)
+              and not any(l.startswith("MERGED_NOT_REMOVED") for l in lines), str(lines))
+        module = mutant(TOOLS / "worktree.py", [(anchor, "    if False:  # mutation" if group == ["reflog"]
+                                                 else "        if False:  # mutation")], f"b9e_worktree_{group[0]}")
+        if module is not None:
+            with B9eFailingGit(group, rc=128, stderr=say):
+                lines = module.merged_left(str(repo))[1]
+            killed(f"b9e worktree: without the fix a failed {group[0]} is not reported as a git error",
+                   not any(l.startswith("GIT_ERROR") for l in lines))
+
+    # ---- handoff.repo_state (last: it makes the main checkout dirty) ----
+    (repo / "dirty.txt").write_text("x\n", encoding="utf-8")
+    director = d / "DIRECTOR"
+    hand = mutant(TOOLS / "handoff.py", [], "b9e_handoff_real")
+    state = hand.repo_state(repo, director)
+    check("b9e handoff: without a fault the untracked file is listed", "?? dirty.txt" in state["worktrees"][0]["dirty"],
+          str(state["worktrees"]))
+    with B9eFailingGit(["status", "--porcelain"]) as fake:
+        kind, said = b9e_outcome(hand.repo_state, repo, director)
+    check("b9e handoff: git status fails: Invalid in git's words, never 'clean'",
+          fake.hits >= 1 and kind == "raised" and "Invalid" in said and "0xC0000142" in said, said)
+    module = mutant(TOOLS / "handoff.py", [
+        ("    if done.returncode != 0:\n        code = done.returncode\n",
+         "    if done.returncode != 0:\n        return None\n        code = done.returncode\n"),
+        ('            if pathlib.Path(tree["path"]).is_dir() and not bare else ""\n',
+         '            if pathlib.Path(tree["path"]).is_dir() and not bare else ""\n        status = status or ""\n')],
+        "b9e_handoff_status")
+    if module is not None:
+        with B9eFailingGit(["status", "--porcelain"]):
+            kind, said = b9e_outcome(module.repo_state, repo, director)
+        killed("b9e handoff: without the fix a failed git status reads as a clean worktree", kind == "ok")
+
+    # ---- worker_clone.sh create: a failed `git remote` (fake git script on PATH, bash only) ----
+    bash = doctor.git_bash() if os.name == "nt" else shutil.which("bash")
+    if not bash:
+        return skip("b9e worker_clone.sh case", "no bash (Git Bash on Windows)")
+    shim = d / "shim"
+    shim.mkdir()
+    fake_git = shim / "git"
+    fake_git.write_bytes((f'#!/bin/sh\nif [ "$#" -eq 3 ] && [ "$1" = "-C" ] && [ "$3" = "remote" ]; then\n'
+                          f'  echo "{say}" >&2; exit 3\nfi\nexec "$B9E_REAL_GIT" "$@"\n').encode())
+    fake_git.chmod(0o755)
+    # Git Bash's bin/bash.exe puts its own git first on PATH, so the shim goes in front inside bash, as a POSIX path
+    front = ('B9E_REAL_GIT="$(command -v git)"; export B9E_REAL_GIT; s="$1"; shift; '
+             'if command -v cygpath >/dev/null 2>&1; then s="$(cygpath -u "$s")"; fi; PATH="$s:$PATH"; exec bash "$@"')
+    old_box = d / "box_old"
+    old_box.mkdir()
+    text = (TOOLS / "container" / "worker_clone.sh").read_bytes()
+    new = (b'  REMOTES="$(git -C "$DIR" remote)" || die "git remote failed in $DIR; cannot confirm the clone has no remote"\n'
+           b'  [ -z "$REMOTES" ] || die "internal: remote left in $DIR"')
+    old = b'  [ -z "$(git -C "$DIR" remote)" ] || die "internal: remote left in $DIR"'
+
+    def clone(script, name):
+        return subprocess.run([bash, "-c", front, "b9e", str(shim), script.as_posix(), "create", "--repo", repo.as_posix(),
+                               "--base", "main", "--branch", f"wb{name}", "--dir", (d / f"clone_{name}").as_posix()],
+                              capture_output=True, encoding="utf-8", errors="replace")
+
+    done = clone(TOOLS / "container" / "worker_clone.sh", "new")
+    check("b9e worker_clone.sh: git remote fails after the clone: exit 2 with the reason, never CREATED",
+          done.returncode == 2 and "git remote failed" in done.stderr and "CREATED" not in done.stdout,
+          f"{done.returncode} {done.stdout[-300:]} {done.stderr[-300:]}")
+    total += 1
+    if text.count(new) != 1:
+        failures.append(f"mutation b9e_worker_clone_remote: anchor found {text.count(new)} times, not once")
+    else:
+        (old_box / "worker_clone.sh").write_bytes(text.replace(new, old))
+        done = clone(old_box / "worker_clone.sh", "old")
+        if not (done.returncode == 0 and "CREATED" in done.stdout):
+            failures.append("mutation b9e_worker_clone_remote: the test still passes with the check taken out "
+                            f"({done.returncode} {done.stderr[-200:]})")
+
+    # ---- B9e root cause: ending a process by PID must never hit a PID Windows has already given to another process
+    # (a second kill of an ended child ended another lane's git: exit code 15 or 1, no output). A live process of this
+    # test stands in for "the process that now holds a reused PID": its recorded start is set before its real start,
+    # which is what a reused PID looks like (a newer process under an old number). Its own Popen handle keeps the PID.
+    rt, pc = load_tool_240("_runtime"), load_tool_240("pause_ctl")
+
+    def sleeper():
+        proc = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(120)"], stdin=subprocess.DEVNULL)
+        procs.append(proc)
+        born, deadline = rt.process_created(proc.pid), time.monotonic() + 20
+        while born is None and time.monotonic() < deadline:
+            time.sleep(0.05)
+            born = rt.process_created(proc.pid)
+        return proc, born
+
+    def survives(proc):
+        try:
+            proc.wait(timeout=1.5)
+        except subprocess.TimeoutExpired:
+            return True
+        return False
+
+    def ended(proc):
+        try:
+            proc.wait(timeout=20)
+        except subprocess.TimeoutExpired:
+            return False
+        return True
+
+    procs = []
+    stop_dir = d / "stop"
+    stop_dir.mkdir()
+    stop_cfg = stop_dir / "director_work.json"
+    stop_cfg.write_text(json.dumps({"schema_version": 1, "runtime": {"stop_tree": {
+        "pid_file": "pids.txt", "log": "logs/stop.log", "match": []}}}), encoding="utf-8")
+
+    def stop_with_clock(module, proc, born):
+        """pause_ctl stop --pause on proc, with the clock saying the process table was read 5 s before proc started."""
+        import types  # noqa: PLC0415
+        (stop_dir / "pids.txt").write_text(f"{proc.pid}\n", encoding="utf-8")
+        module.time = types.SimpleNamespace(time=lambda: born - 5, monotonic=time.monotonic, sleep=time.sleep)
+        args = argparse_ns(root=[], pause=True, pid_file=None, match=[], log=None, settle=0.5, config=str(stop_cfg))
+        return rg_quiet_400(module.cmd_stop, args)
+
+    try:
+        p, born = sleeper()
+        pc.kill_tree(p.pid, [p.pid], born - 5)
+        check("b9e kill_tree: a process that started after the table was read (a reused PID) is not ended", survives(p))
+        pc.kill_tree(p.pid, [p.pid], born + 1)
+        check("b9e kill_tree: the process the table showed is ended", ended(p))
+        p, born = sleeper()
+        module = mutant(TOOLS / "pause_ctl.py", [("    return created is not None and (since is None or created <= since + 0.01)",
+                                                  "    return created is not None")], "b9e_kill_reused_pid")
+        if module is not None:
+            module.kill_tree(p.pid, [p.pid], born - 5)
+            killed("b9e: without the start-time check kill_tree ends the process now holding the PID", ended(p))
+        p, born = sleeper()
+        code, out = stop_with_clock(mutant(TOOLS / "pause_ctl.py", [], "b9e_stop_fresh"), p, born)
+        check("b9e stop: a PID the table showed but now held by a newer process is left alone and reported REMAINING",
+              survives(p) and code == 1 and f"REMAINING {p.pid}" in out, f"{code} {out[-300:]}")
+        p, born = sleeper()
+        module = mutant(TOOLS / "pause_ctl.py", [("kill_tree(pid, [m for m in members[pid] if m != os.getpid()], read_at)",
+                                                  "kill_tree(pid, [m for m in members[pid] if m != os.getpid()])")],
+                        "b9e_stop_no_read_time")
+        if module is not None:
+            stop_with_clock(module, p, born)
+            killed("b9e: without the time the table was read, stop ends the process now holding the PID", ended(p))
+        p, born = sleeper()
+        rg_cleanup_400([], rt, [(p.pid, born - 5)])
+        check("b9e test cleanup: a recorded PID now held by a newer process is left alone", survives(p))
+        rg_cleanup_400([], rt, [(p.pid, born)])
+        check("b9e test cleanup: the recorded process itself is ended", ended(p))
+    finally:
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -15834,6 +23238,7 @@ def main():
         guarded(test_optional_items_300, tmp)
         guarded(test_chain_size_300, tmp)
         guarded(test_version_300, tmp)
+        guarded(test_version_400, tmp)
         guarded(test_spec_reapprove_300, tmp)
         guarded(test_spec_content_300, tmp)
         guarded(test_worktree_gate_300, tmp)
@@ -15858,6 +23263,52 @@ def main():
         guarded(test_scope_candidate_300, tmp)
         guarded(test_base_sync_check_300, tmp)
         guarded(test_po_item_ch_300, tmp)
+        guarded(test_prior_art_gate_400, tmp)
+        guarded(test_lang_check_400, tmp)
+        guarded(test_plain_check_400, tmp)
+        guarded(test_plain_compound_400, tmp)
+        guarded(test_coordinator_review_400, tmp)  # 4.0.0 B8b (L-400-04)
+        guarded(test_ci_receipt_400, tmp)  # 4.0.0 B8b (C5)
+        guarded(test_govern_release_400, tmp)
+        guarded(test_govern_repeat_400, tmp)
+        guarded(test_govern_version_lag_400, tmp)
+        guarded(test_govern_reset_400, tmp)
+        guarded(test_govern_register_400, tmp)
+        guarded(test_govern_docs_400)
+        guarded(test_runtime_guards_400, tmp)
+        guarded(test_round_carry_400, tmp)
+        guarded(test_round_guard_400, tmp)
+        guarded(test_doctor_pre_tool_400, tmp)
+        guarded(test_domain_review_400, tmp)
+        guarded(test_order_fields_400, tmp)
+        guarded(test_frozen_list_400, tmp)
+        guarded(test_known_traps_400, tmp)
+        guarded(test_measure_guard_400, tmp)
+        guarded(test_trace_gaps_400, tmp)
+        guarded(test_safety_400, tmp)
+        guarded(test_variant_mark_400, tmp)  # 4.0.0 B8a
+        guarded(test_variant_sync_400, tmp)  # 4.0.0 B8a
+        guarded(test_runtime_known_400, tmp)
+        guarded(test_must_read_slim_400, tmp)
+        guarded(test_plan_carry_400, tmp)  # 4.0.0 G-19
+        guarded(test_status_proc_400b8g, tmp)
+        guarded(test_bootstrap_posix_400b8g, tmp)
+        guarded(test_python_word_400b8g, tmp)
+        guarded(test_zombie_stop_400b8g, tmp)
+        guarded(test_git_env_seal_400b8g, tmp)
+        guarded(test_hook_guard_required_400b8g, tmp)
+        guarded(test_crlf_whitespace_400b8g, tmp)
+        guarded(test_escape_warnings_400b8g, tmp)
+        guarded(test_stop_wait_400b8g, tmp)
+        guarded(test_start_time_400b8g, tmp)
+        guarded(test_version_mark_docs_400b8g, tmp)
+        guarded(test_wsl_bash_warn_400b8g, tmp)
+        guarded(test_guard_fixes_400b9a, tmp)
+        guarded(test_dwlock_race_400b9b, tmp)  # 4.0.0 B9b
+        guarded(test_carry_lost_400b9b, tmp)  # 4.0.0 B9b
+        guarded(test_handoff_lang_config_400b9b, tmp)  # 4.0.0 B9b
+        guarded(test_privacy_lesson_code_400b9b, tmp)  # 4.0.0 B9b
+        guarded(test_git_fail_400b9e, tmp)  # 4.0.0 B9e
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

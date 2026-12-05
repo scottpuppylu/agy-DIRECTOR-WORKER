@@ -184,8 +184,7 @@ def main():
     if invalid:
         print(common.partial_line(invalid))
     if a.json_out:
-        with open(a.json_out, "w", encoding="utf-8") as fh:
-            json.dump(res, fh, ensure_ascii=False, indent=2)
+        common.write_text_atomic(a.json_out, json.dumps(res, ensure_ascii=False, indent=2), newline=None)
     return 0 if files else 1
 
 

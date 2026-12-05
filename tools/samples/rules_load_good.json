@@ -1,0 +1,1 @@
+{"runtime": {"rules_load": {"log": "rl_log.jsonl", "sessions_log": "rl_sessions.jsonl", "expect": ["AGENTS.md"]}}}

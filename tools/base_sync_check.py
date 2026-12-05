@@ -4,6 +4,8 @@ same one): a variant is the base copied byte for byte plus its adapter.
 
   python -I -X utf8 tools/base_sync_check.py --base <checkout of the base at BASE_VERSION> [--variant .]
                                              [--registry adapters/<platform>/BASE_SYNC.json]
+  python -I -X utf8 tools/base_sync_check.py --sync [VARIANT_SYNC.md] --latest <X.Y.Z | base checkout>
+                                             [--variant .] [--registry ...] [--max-behind N] [--strict]
 
 --variant defaults to the current folder; --registry to the one adapters/*/BASE_SYNC.json of the variant (none, or
 more than one, cannot run: name it).
@@ -20,17 +22,36 @@ install.py's own manifest) must be in the variant with the same bytes (CRLF read
   variant_rules {name: text}  steps the variant adds around base files it does not change (e.g. the beginner
                fast path running hooks.py before the first question): documentation, a text is required
   adapter      the variant's own folder (adapters/<platform>/); every file there is the variant's
-3.0.0 B11: a base tools/ file install.py marks optional (OPTIONAL: hook_guard.py, transcript_audit.py,
-context_probe.py, browser_check.py - only Claude uses them) may be left out without a not_ported entry: line
+3.0.0 B11: a base tools/ file install.py marks optional (OPTIONAL: transcript_audit.py,
+context_probe.py, browser_check.py - only Claude uses them; hook_guard.py since 4.0.0 B8g is required) may be left out without a not_ported entry: line
 `OPTIONAL <path> (<what for>)`, not MISSING. A variant that carries one carries it unchanged (or as an override).
-Also: BASE_VERSION = the base's VERSION, the variant's VERSION is BASE_VERSION-<label>.<n> (release.py compares the
-whole), and CHANGELOG-upstream.md is the base's CHANGELOG.md (a byte copy).
+Also: BASE_VERSION = the base's VERSION, the variant's VERSION is BASE_VERSION+<label>.<n> (release.py compares the
+whole; 4.0.0 B8a: the old BASE_VERSION-<label>.<n> still passes, with a VERSION_MARK line), and CHANGELOG-upstream.md
+is the base's CHANGELOG.md (a byte copy).
 
 Lines: SAME (count only) / OVERRIDE / ADDED / NOT_PORTED / OPTIONAL, problems as MISSING / CHANGED (a base file differs and is not
 an override) / EXTRA (a variant file outside the adapter, not listed) / STALE / OVERRIDE_STALE / REGISTRY / VERSION /
 UPSTREAM / README.
 Last line `BASE_SYNC: PASS|FAIL base=<v> variant=<v> same=N overrides=N added=N problems=N`; exit 0 / 1 / 2 (cannot
 run: no VERSION, no registry, a registry that is not the schema). No release while it fails. Standard library only.
+
+--sync (4.0.0 B8a, L-400-05: variants that keep following an old base): the variant's version sync table, VARIANT_SYNC.md
+in the variant (templates/VARIANT_SYNC.md; another path as the argument), says which base version it follows, how far
+behind it may fall, and which base files it overrides. The tool reads the table's header lines
+  BASE_VERSION = X.Y.Z    the base this variant follows (the same as the BASE_VERSION file)
+  BASE_COMMIT = <hex>     the frozen base commit (7-40 hex)
+  MAX_BEHIND_MINOR = N    how many MINOR versions behind the latest base is still fine (default 1; --max-behind wins)
+and the `path` cells of its 覆寫 table, and checks them against the variant:
+  INVALID (exit 2): no table, no BASE_VERSION file or registry, a version that is not X.Y.Z, no --latest or a
+          --latest that is not X.Y.Z (or a checkout without VERSION), MAX_BEHIND_MINOR not a whole number >= 0
+  WARN:   SYNC_LAG       the latest base is a MAJOR ahead, or more than MAX_BEHIND_MINOR MINOR ahead
+          SYNC_STALE     the table's BASE_VERSION is not the BASE_VERSION file
+          SYNC_OVERRIDES an override of the registry the table does not list, or a listed one the registry lacks
+          SYNC_FIELD     BASE_COMMIT missing or not 7-40 hex
+          VERSION_MARK   the variant's VERSION still uses the old -<label>.<n> mark
+The difference itself is printed, never written by hand: `LAG major_behind=.. minor_behind=.. patch_behind=..`.
+Last line `VARIANT_SYNC: OK|WARN|INVALID base=<v> latest=<v> ...`; exit 0 (OK, WARN), 1 (WARN with --strict), 2.
+--base and --sync can run together (the worse exit wins).
 """
 import argparse
 import hashlib
@@ -42,6 +63,11 @@ import re
 import sys
 
 SCHEMA = "dw-base-sync/1"
+SYNC_FILE = "VARIANT_SYNC.md"
+SYNC_DEFAULT_MAX_MINOR = 1
+_SPEC = importlib.util.spec_from_file_location("dw_common", pathlib.Path(__file__).with_name("_common.py"))
+common = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(common)
 
 
 class CannotRun(Exception):
@@ -166,32 +192,166 @@ def check(base, variant, registry):
     listed = (v.get("BASE_VERSION") or b"").decode("utf-8", errors="replace").strip()
     if listed != base_v:
         bad.append(f"VERSION     BASE_VERSION is {listed or 'missing'}, the base is {base_v}")
-    if not re.fullmatch(re.escape(base_v) + r"-[a-z]+\.[1-9]\d*", var_v):
-        bad.append(f"VERSION     VERSION {var_v} is not {base_v}-<label>.<n>")
+    if not re.fullmatch(re.escape(base_v) + r"[+-][a-z]+\.[1-9]\d*", var_v):
+        bad.append(f"VERSION     VERSION {var_v} is not {base_v}+<label>.<n>")
+    elif common.parse_version(var_v)[3] == "-":  # 4.0.0 B8a: the old mark is read, the next release uses +
+        lines.append(f"VERSION_MARK VERSION {var_v} uses the old -<label>.<n> mark; the next release is "
+                     f"{base_v}+<label>.<n> (release.py)")
     if v.get("CHANGELOG-upstream.md") != b.get("CHANGELOG.md"):
         bad.append("UPSTREAM    CHANGELOG-upstream.md is not a copy of the base CHANGELOG.md")
     return lines, bad, counts, base_v, var_v
 
 
+# ---------------------------------------------------------------- --sync (4.0.0 B8a, L-400-05) --------------------------
+def sync_header(text, key):
+    """The value of a `KEY = value` header line (a ` #` comment cut off), or None when the line is missing."""
+    m = re.search(rf"^[ \t]*{re.escape(key)}[ \t]*=[ \t]*(.*)$", text, re.M)
+    return re.split(r"\s+#", m.group(1))[0].strip() if m else None
+
+
+def sync_overrides(text):
+    """The backticked paths in the first column of the 覆寫 table (the `## 覆寫` section), as a set."""
+    m = re.search(r"^##[ \t]+覆寫[^\n]*\n(.*?)(?=^##[ \t]|\Z)", text, re.M | re.S)
+    paths = set()
+    for line in (m.group(1).splitlines() if m else []):
+        cells = [c.strip() for c in line.strip().strip("|").split("|")] if line.lstrip().startswith("|") else []
+        hit = re.fullmatch(r"`([^`]+)`", cells[0]) if cells else None
+        if hit:
+            paths.add(hit.group(1))
+    return paths
+
+
+def plain_version(text, what):
+    """(major, minor, patch) of a base version X.Y.Z; CannotRun (INVALID) for anything else, a variant mark too."""
+    parsed = common.parse_version(text or "")
+    if parsed is None or parsed[3]:
+        raise CannotRun(f"{what} {text!r} is not a base version X.Y.Z")
+    return parsed[:3]
+
+
+def latest_version(value):
+    """The latest base version from --latest: X.Y.Z itself, or the VERSION of a base checkout."""
+    if not value:
+        raise CannotRun("no --latest: give the latest base version (X.Y.Z) or a checkout of the latest base")
+    path = pathlib.Path(value)
+    if path.is_dir():
+        return version(path)
+    return value.strip()
+
+
+def lag(mine, latest, max_minor):
+    """(warn?, detail) for the base version a variant follows against the latest base."""
+    major = latest[0] - mine[0]
+    minor = latest[1] - mine[1] if major == 0 else latest[1]
+    patch = latest[2] - mine[2] if major == 0 and latest[1] == mine[1] else latest[2]
+    if major < 0 or (major == 0 and (minor < 0 or (minor == 0 and patch < 0))):
+        return False, "major_behind=0 minor_behind=0 patch_behind=0 (the variant follows a newer base than --latest)"
+    detail = f"major_behind={major} minor_behind={max(minor, 0)} patch_behind={max(patch, 0)}"
+    return major > 0 or minor > max_minor, detail
+
+
+def sync_check(variant, table, latest_arg, registry, max_behind=None):
+    """(lines, warnings, summary); CannotRun is INVALID."""
+    variant = pathlib.Path(variant)
+    path = pathlib.Path(table) if table else variant / SYNC_FILE
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError) as error:
+        raise CannotRun(f"cannot read the version sync table {path} ({type(error).__name__}); copy "
+                        f"templates/{SYNC_FILE} into the variant and fill it in")
+    listed = sync_header(text, "BASE_VERSION")
+    mine = plain_version(listed, f"{path.name} BASE_VERSION")
+    file_path = variant / "BASE_VERSION"
+    if not file_path.is_file():
+        raise CannotRun(f"no BASE_VERSION in {variant}")
+    on_file = file_path.read_text(encoding="utf-8-sig").strip()
+    plain_version(on_file, "BASE_VERSION")
+    latest_text = latest_version(latest_arg)
+    latest = plain_version(latest_text, "--latest")
+    setting = sync_header(text, "MAX_BEHIND_MINOR")
+    if max_behind is not None:
+        max_minor = max_behind
+    elif setting is None:
+        max_minor = SYNC_DEFAULT_MAX_MINOR
+    elif re.fullmatch(r"\d+", setting):
+        max_minor = int(setting)
+    else:
+        raise CannotRun(f"{path.name} MAX_BEHIND_MINOR {setting!r} is not a whole number >= 0")
+    reg = read_registry(registry or find_registry(variant))
+    lines, warns = [], []
+    behind, detail = lag(mine, latest, max_minor)
+    lines.append(f"LAG {detail} max_behind_minor={max_minor}")
+    if behind:
+        warns.append(f"~ WARN SYNC_LAG the variant follows base {listed}, the latest base is {latest_text} ({detail}; "
+                     f"more than {max_minor} MINOR or a MAJOR behind): align with the latest base")
+    if on_file != listed:
+        warns.append(f"~ WARN SYNC_STALE {path.name} says BASE_VERSION {listed}, the BASE_VERSION file says {on_file}: "
+                     "update the table when you align")
+    commit = sync_header(text, "BASE_COMMIT")
+    if not commit or not re.fullmatch(r"[0-9a-f]{7,40}", commit):
+        warns.append(f"~ WARN SYNC_FIELD {path.name} BASE_COMMIT {commit or 'missing'}: the frozen base commit, 7-40 hex")
+    registered, table_paths = set(reg.get("overrides", {})), sync_overrides(text)
+    for name in sorted(registered - table_paths):
+        warns.append(f"~ WARN SYNC_OVERRIDES {name}: an override in the registry that the 覆寫 table does not list")
+    for name in sorted(table_paths - registered):
+        warns.append(f"~ WARN SYNC_OVERRIDES {name}: listed in the 覆寫 table, not an override in the registry")
+    var_path = variant / "VERSION"
+    var_v = var_path.read_text(encoding="utf-8-sig").strip() if var_path.is_file() else ""
+    parsed = common.parse_version(var_v)
+    if parsed is None:
+        raise CannotRun(f"the variant VERSION {var_v or 'missing'!r} is not X.Y.Z+<label>.<n>")
+    if parsed[3] == "-":
+        warns.append(f"~ WARN VERSION_MARK VERSION {var_v} uses the old -<label>.<n> mark; the next release is "
+                     f"{on_file}+{parsed[4]}.<n>")
+    summary = f"base={listed} latest={latest_text} overrides={len(registered)} warnings={len(warns)}"
+    return lines, warns, summary
+
+
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")  # before parse_args: --help prints during parsing
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--base", required=True, help="a checkout of the base at BASE_VERSION")
+    ap.add_argument("--base", help="a checkout of the base at BASE_VERSION (the byte-for-byte check)")
     ap.add_argument("--variant", default=".", help="the variant checkout (default: the current folder)")
     ap.add_argument("--registry", help="default: the one adapters/*/BASE_SYNC.json of the variant")
+    ap.add_argument("--sync", nargs="?", const="", default=None, metavar="VARIANT_SYNC.md",
+                    help="4.0.0 B8a: check the version sync table (default <variant>/VARIANT_SYNC.md)")
+    ap.add_argument("--latest", help="with --sync: the latest base version X.Y.Z, or a checkout of the latest base")
+    ap.add_argument("--max-behind", type=int, help="with --sync: MINOR versions behind that are still fine "
+                                                   "(default: MAX_BEHIND_MINOR of the table, else 1)")
+    ap.add_argument("--strict", action="store_true", help="with --sync: a WARN exits 1")
     a = ap.parse_args(argv)
-    try:
-        lines, bad, counts, base_v, var_v = check(a.base, a.variant, a.registry or find_registry(a.variant))
-    except CannotRun as error:
-        print(f"base_sync_check: {error}")
-        print("BASE_SYNC: FAIL (cannot run)")
-        return 2
-    for line in lines + bad:
-        print(line)
-    print(f"BASE_SYNC: {'FAIL' if bad else 'PASS'} base={base_v} variant={var_v} same={counts['same']} "
-          f"overrides={counts['overrides']} added={counts['added']} problems={len(bad)}"
-          + (f" optional={counts['optional']}" if counts["optional"] else ""))
-    return 1 if bad else 0
+    if a.base is None and a.sync is None:
+        ap.error("give --base (the byte-for-byte check), --sync (the version sync table), or both")
+    if a.max_behind is not None and a.max_behind < 0:
+        ap.error("--max-behind is a whole number >= 0")
+    codes = []
+    if a.base is not None:
+        try:
+            lines, bad, counts, base_v, var_v = check(a.base, a.variant, a.registry or find_registry(a.variant))
+        except CannotRun as error:
+            print(f"base_sync_check: {error}")
+            print("BASE_SYNC: FAIL (cannot run)")
+            codes.append(2)
+        else:
+            for line in lines + bad:
+                print(line)
+            print(f"BASE_SYNC: {'FAIL' if bad else 'PASS'} base={base_v} variant={var_v} same={counts['same']} "
+                  f"overrides={counts['overrides']} added={counts['added']} problems={len(bad)}"
+                  + (f" optional={counts['optional']}" if counts["optional"] else ""))
+            codes.append(1 if bad else 0)
+    if a.sync is not None:
+        try:
+            lines, warns, summary = sync_check(a.variant, a.sync or None, a.latest, a.registry, a.max_behind)
+        except CannotRun as error:
+            print(f"base_sync_check --sync: {error}")
+            print("VARIANT_SYNC: INVALID")
+            codes.append(2)
+        else:
+            for line in lines + warns:
+                print(line)
+            print(f"VARIANT_SYNC: {'WARN' if warns else 'OK'} {summary}")
+            codes.append(1 if warns and a.strict else 0)
+    return max(codes)
 
 
 if __name__ == "__main__":

@@ -31,6 +31,16 @@ import json
 import pathlib
 import sys
 
+
+def dw_common():
+    """tools/_common.py loaded by path (the tools run under python -I): atomic writes (4.0.0 N6)."""
+    import importlib.util  # noqa: PLC0415
+    import pathlib as _pathlib  # noqa: PLC0415
+    spec = importlib.util.spec_from_file_location("dw_common", _pathlib.Path(__file__).with_name("_common.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
 SCHEMA = "build-stamp-v1"
 
 
@@ -119,7 +129,7 @@ def main(argv=None):
                 ap.error("stamp needs --sources and --out")
             stamp = {"schema": SCHEMA, "time": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
                      "source_roots": a.sources, "sources": hashes(a.sources), "build": hashes(a.build)}
-            pathlib.Path(a.out).write_text(json.dumps(stamp, indent=1) + "\n", encoding="utf-8")
+            dw_common().write_text_atomic(a.out, json.dumps(stamp, indent=1) + "\n", newline=None)
             print(f"STAMP {a.out}: sources={len(stamp['sources'])} build={len(stamp['build'])}")
             return 0
         if not a.stamp:

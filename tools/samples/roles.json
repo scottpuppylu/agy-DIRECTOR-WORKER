@@ -1,0 +1,9 @@
+{
+ "runtime": {
+  "roles": {
+   "director_sessions": [
+    "dir-1"
+   ]
+  }
+ }
+}

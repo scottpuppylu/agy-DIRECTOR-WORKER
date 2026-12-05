@@ -1,0 +1,9 @@
+# 4.0.0 B7 (N7): gitleaks as a pre-commit hook, so a token or key is caught before it is committed.
+# Text only: DW installs nothing. Copy this into the project's .pre-commit-config.yaml when the project uses
+# pre-commit (https://pre-commit.com). Snippet as in the gitleaks README (checked 2026-12-04); pin rev to the
+# release you have checked. gitleaks is MIT licensed and runs locally; no account is needed.
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.24.2
+    hooks:
+      - id: gitleaks
