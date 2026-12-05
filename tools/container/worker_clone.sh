@@ -68,10 +68,11 @@ import_bundle() {  # $1: the bundle file
   # bundle's prerequisites) takes the new objects first. git before 2.47 does
   # not fsck objects fetched from a bundle, so index-pack --strict and fsck
   # check them here. REPO gets nothing until they pass. The quarantine goes in
-  # the caller's temp folder: TMPDIR, else (Git Bash) TEMP; Git Bash's own /tmp
-  # is the machine-wide user temp whatever TEMP says.
+  # the caller's temp folder: TMPDIR, else (Git Bash) TEMP as a Windows path.
+  # Git Bash's own /tmp is not the same folder in every bash process (the first
+  # live MSYS process picks it) and may not exist at all.
   local base="${TMPDIR:-}"
-  if [ -z "$base" ] && [ -n "${TEMP:-}" ] && command -v cygpath >/dev/null 2>&1; then base="$(cygpath -u "$TEMP")"; fi
+  if [ -z "$base" ] && [ -n "${TEMP:-}" ] && command -v cygpath >/dev/null 2>&1; then base="$(cygpath -m "$TEMP")"; fi
   base="${base:-/tmp}"
   q="$(mktemp -d "${base%/}/worker_clone.XXXXXXXX" 2>&1)" || die "mktemp -d in $base failed: $q"
   QDIR="$q"

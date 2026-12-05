@@ -6,6 +6,31 @@
 - **MINOR**：新增規則、文件、工具或選項，舊檔案照樣通過。
 - **PATCH**：修正文字、修 bug，規則不變。
 
+## 4.0.1 — 2026-12-05
+
+PATCH：只修 bug，規則不變，舊檔案和舊設定照樣通過。4.0.0 在 GitHub 的 Windows runner 上有 3 項共用測試失敗（本機全過），原因都是 runner 環境和本機不同：
+
+### 新增
+
+- 沒有新規則、新工具或新選項。
+
+### 行為改變
+
+- `run_worker.sh`、`worker_clone.sh`：沒有 TMPDIR 時，Git Bash 下改用 `cygpath -m "$TEMP"`（Windows 路徑）當暫存資料夾。原本的 `cygpath -u` 會得到 `/tmp/...`，而 Git Bash 的 `/tmp` 是由同一使用者第一個還在跑的 MSYS 程式決定的，不同的 bash 可能指到不同資料夾；runner 上 TEMP 不存在時還會出現 `could not find /tmp`，錯誤訊息也說不出真正的資料夾。
+- selftest（container）：產生的資料夾和 TEMP 比對改成「是不是同一個資料夾」（`os.path.samefile`），8.3 短路徑（`RUNNER~1`）和長路徑都算同一個；另加一項檢查，傳出去的路徑要是 Windows 路徑，不是 `/tmp` 路徑。
+- selftest（B8g 突變測試）：Windows 啟動程式時也會找啟動者自己的資料夾，runner 的 Python 旁邊有 `python3.exe`，所以拿掉後備時 `python3` 還是找得到，測試抓不到。突變測試改成照 POSIX 的方式只在 PATH 找程式，另加一項正面對照：沒拿掉後備時要能跑。
+- selftest（dns_allow）：UDP 拿到的空埠不一定能綁 TCP（Windows 有只排除 TCP 的連接埠範圍，綁了會 WinError 10013）。改成兩種都綁得到才用那個埠，綁不到就換埠重試。
+
+### 遷移
+
+- 不用做任何事。變體把 `BASE_SYNC.json` 的 `base_version` 改成 `4.0.1`，拿掉為這三項 CI 修正加的覆寫即可。
+
+### 延後
+
+- 沒有。
+
+對齊初衷：初衷 5（成品要真的對：測試在 CI 和本機都要真的測到，不放寬比對）。
+
 ## 4.0.0 — 2026-12-05
 
 MAJOR：有三項會讓照舊做法從通過變成不通過或被擋：共通規則搬到 `AGENTS.md`（N10）、說完成要附實際輸出（N13）、總監只派工和審查（DW6）。這三項在「行為改變」標 BREAKING，怎麼改見「遷移」；其餘是新增的規則、工具和範本，舊檔案照樣通過，只多提醒。最高原則改成「做新東西前先研究別人的做法和現成成品」；每輪必讀的上限沒有放寬；新工具只用標準庫，外部套件（lingua、psutil、Vale）都是選用。

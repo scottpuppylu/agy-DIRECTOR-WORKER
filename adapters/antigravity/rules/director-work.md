@@ -17,4 +17,4 @@ description: "DIRECTOR-WORK (agydw) shared + Antigravity workspace rules"
 - **語言（必守，4.0.0）**：給人看的文字一律用 <language.label>（設定只在 `director_work.json` 的 `language`）。範圍包括：回報、TASK REPORT、gate 裁決、收尾摘要、提問和確認、恢復摘要、交接檔和 RESUME_STATE、給 PO 的文件、session 之間的訊息。程式碼、指令、檔名、識別字、commit 訊息維持原文。派工單和 subagent 提示詞的第一行寫 `LANG: <language.user>`。壓縮或恢復後，第一步先重讀這一行。
 - **時間**：時間戳一律讀系統時鐘。
 - **同一個糾正講第二次**：當天寫進本檔（共通規則），外包派工也帶；細節見 `<RULES>/docs/09_memory.md`。
-- **Antigravity 專屬**：總監資料夾在專案內 `DIRECTOR/`（已排除不進 git）；初衷卡過 `DIRECTOR/tools/spec_gate.py` 前不寫產品碼、不建分支、不派動手子代理；待決優先用 `ask_question` 同步記進 `DIRECTOR/PO_PENDING.md`；Python 工具加 `-B -I -X utf8`；細節見 `<RULES>/adapters/antigravity/README.md`。
+- **Antigravity 專屬**：總監資料夾在專案內 `DIRECTOR/`（已排除不進 git）；初衷卡過 `DIRECTOR/tools/spec_gate.py` 前不寫產品碼、不建分支、不派動手子代理；`approve` 只有使用者能跑：卡確認後印完整一行（絕對路徑）給他貼到終端機；待決優先用 `ask_question` 同步記進 `DIRECTOR/PO_PENDING.md`；Python 工具加 `-B -I -X utf8`；細節見 `<RULES>/adapters/antigravity/README.md`。

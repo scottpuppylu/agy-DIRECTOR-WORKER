@@ -6190,13 +6190,21 @@ def test_container(tmp):
     done, read, gen = real_run("ok", env={"TMPDIR": (folder / "no-such-temp").as_posix()})
     check("a TMPDIR that does not exist: exit 2 with mktemp's reason, docker never runs",
           done.returncode == 2 and "mktemp -d in" in done.stderr and "no-such-temp" in done.stderr and read("gen") is None, done.stderr)
-    if os.name == "nt":  # Git Bash: /tmp is the machine-wide user temp whatever TEMP says, so TEMP is used
+    if os.name == "nt":  # Git Bash: /tmp is not the same folder in every bash process, so TEMP is used as a Windows path
         temp_dir = folder / "lane_temp"
         temp_dir.mkdir()
         done, read, gen = real_run("ok", env={"TMPDIR": None, "TEMP": str(temp_dir), "TMP": str(temp_dir)})
+
+        def same_dir(a, b):  # the same folder however it is spelled (8.3 short name, long name, / or \)
+            try:
+                return os.path.samefile(a, b)
+            except OSError:
+                return False
         check("Git Bash without TMPDIR: the generated files go under TEMP and are removed",
-              done.returncode == 0 and gen is not None and gen.parent == temp_dir and not gen.exists(),
+              done.returncode == 0 and gen is not None and same_dir(gen.parent, temp_dir) and not gen.exists(),
               f"rc={done.returncode} gen={gen} {done.stderr}")
+        check("Git Bash without TMPDIR: the generated folder is passed on as a Windows path, not a /tmp path",
+              re.match(r"[A-Za-z]:/", read("gen") or "") is not None, f"gen={read('gen')!r}")
     left = sorted(p.name for p in run_tmp.iterdir())
     check("nothing is left in TMPDIR after the runs", left == [], str(left))
     check("--login adds the sign-in hosts; the command comes last",
@@ -6630,12 +6638,24 @@ def test_dns_allow(tmp):
         check(f"answer_for_worker refuses an upstream answer with {label}", dns.answer_for_worker(bad, sent, q, worker) is None)
 
     # The real servers, on free local ports, with a fake upstream that answers every A query with 192.0.2.7.
+    # A free UDP port is not always free for TCP: Windows keeps TCP-only excluded port ranges (Hyper-V, WinNAT;
+    # `netsh int ipv4 show excludedportrange protocol=tcp`), where the TCP bind fails with WinError 10013. So a port
+    # is taken only when both binds work, and another one is tried otherwise.
+    def udp_tcp_pair():
+        for _ in range(20):
+            udp, tcp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM), socket.socket()
+            try:
+                udp.bind(("127.0.0.1", 0))
+                tcp.bind(("127.0.0.1", udp.getsockname()[1]))
+                return udp, tcp
+            except OSError:
+                udp.close()
+                tcp.close()
+        raise OSError("no local port free for both UDP and TCP in 20 tries")
+
     seen = []
-    up = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    up.bind(("127.0.0.1", 0))
+    up, up_tcp = udp_tcp_pair()
     up.settimeout(5)
-    up_tcp = socket.socket()
-    up_tcp.bind(("127.0.0.1", up.getsockname()[1]))
     up_tcp.listen(4)
     up_tcp.settimeout(5)
 
@@ -6664,17 +6684,23 @@ def test_dns_allow(tmp):
 
     for target in (fake_udp, fake_tcp):
         threading.Thread(target=target, daemon=True).start()
-    probe = socket.socket()
-    probe.bind(("127.0.0.1", 0))
-    port = probe.getsockname()[1]
-    probe.close()
     import io
     log = io.StringIO()
     resolver = dns.Resolver(["api.anthropic.com"], ["127.0.0.1"], log=log, upstream_port=up.getsockname()[1])
     servers = []
     try:
         ready = threading.Event()
-        servers = dns.serve(resolver, port, ready)
+        for attempt in range(5):  # dns.serve binds UDP and TCP on one port: take one where both binds just worked
+            probe_udp, probe_tcp = udp_tcp_pair()
+            port = probe_udp.getsockname()[1]
+            probe_udp.close()
+            probe_tcp.close()
+            try:
+                servers = dns.serve(resolver, port, ready)
+                break
+            except OSError:
+                if attempt == 4:
+                    raise
         ready.wait(5)
         client = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         client.settimeout(5)
@@ -14514,13 +14540,14 @@ def test_version_400(tmp):
     L-400-04, L-400-05, the --plain false positive, the C5 CI receipt and the must-read slimming moved from 延後 to 新增 or
     行為改變; 延後 keeps two items (C6 for 4.1.0, the real cross-platform handoff for the variants); docs/14 已知限制
     drops the fixed lines and keeps the dwlock design limit and the typing file. Read through upstream_300, so a
-    variant runs it unchanged. Counterexamples: each broken copy is caught."""
+    variant runs it unchanged. Counterexamples: each broken copy is caught. Since 4.0.1 (PATCH) 4.0.0 is no longer the
+    top: its section only has to be still there, dated and complete; the current release is test_version_401's."""
     root = TOOLS.parent
     version, text = upstream_300(root)
-    bad = version_problems(version, text, "4.0.0")
+    bad = version_problems(version, text, "4.0.0", top=False)
     for name, detail in bad:
         check(f"4.0.0: {name}", False, detail)
-    check("4.0.0: VERSION and the top CHANGELOG section are 4.0.0, dated and complete", not bad, str(bad))
+    check("4.0.0: the section is still written down, dated and complete", not bad, str(bad))
     body = changelog_section(text, "4.0.0") or ""
 
     def part(name):
@@ -14560,17 +14587,45 @@ def test_version_400(tmp):
     check("4.0.0: docs/14 已知限制 says the variants' adapters wrap JSON, no 4.1.0", len(rows) == 1
           and "轉接層" in rows[0] and "4.1.0" not in rows[0], str(rows)[:120])
     check("4.0.0: docs/14 已知限制 was found", bool(limits))
-    # counterexamples: a copy with the old top, an Unreleased draft, a missing part, an old VERSION
+    # counterexamples: a copy without the 4.0.0 section, an Unreleased draft, a missing part, a draft section
     head = text.split("\n## 4.0.0", 1)[0]
+    at = text.find("\n## 4.0.0")
     cases = {
-        "3.0.0 still on top": (version, head + "\n" + text[text.find("## 3.0.0"):]),
+        "the 4.0.0 section dropped": (version, head + "\n" + text[text.find("## 3.0.0"):]),
         "an Unreleased draft above": (version, text.replace("\n## 4.0.0", "\n## Unreleased\n\n- x\n\n## 4.0.0", 1)),
-        "no 延後 part": (version, text.replace("\n### 延後\n", "\n### later\n", 1)),
-        "VERSION left at 3.0.0": ("3.0.0", text),
+        "no 延後 part": (version, text[:at] + text[at:].replace("\n### 延後\n", "\n### later\n", 1)),
         "a draft section": (version, text.replace("## 4.0.0 — ", "## 4.0.0 — 草稿 ", 1)),
     }
     for name, (v, t) in cases.items():
-        killed(f"version 4.0.0 counterexample: {name}", bool(version_problems(v, t, "4.0.0")))
+        killed(f"version 4.0.0 counterexample: {name}", bool(version_problems(v, t, "4.0.0", top=False)))
+
+
+def test_version_401(tmp):
+    """4.0.1 (PATCH, CI runner fixes): the release is written down: VERSION says 4.0.1, the top CHANGELOG section is
+    4.0.1 with a date, no Unreleased draft, the 新增 / 行為改變 / 遷移 / 延後 parts and one 對齊初衷 line; it says
+    PATCH and names the runner fixes. Read through upstream_300, so a variant runs it unchanged.
+    Counterexamples: each broken copy is caught."""
+    version, text = upstream_300(TOOLS.parent)
+    bad = version_problems(version, text, "4.0.1")
+    for name, detail in bad:
+        check(f"4.0.1: {name}", False, detail)
+    check("4.0.1: VERSION and the top CHANGELOG section are 4.0.1, dated and complete", not bad, str(bad))
+    body = changelog_section(text, "4.0.1") or ""
+    check("4.0.1: the section says PATCH", "PATCH" in body.split("\n### ")[0])
+    for word in ("cygpath -m", "os.path.samefile", "B8g", "dns_allow"):
+        check(f"4.0.1: the section names {word}", word in body)
+    check("4.0.1: 對齊初衷 is one line", len([l for l in body.splitlines() if l.startswith("對齊初衷")]) == 1)
+    head = text.split("\n## 4.0.1", 1)[0]
+    at = text.find("\n## 4.0.1")
+    cases = {
+        "4.0.0 still on top": (version, head + "\n" + text[text.find("## 4.0.0"):]),
+        "an Unreleased draft above": (version, text.replace("\n## 4.0.1", "\n## Unreleased\n\n- x\n\n## 4.0.1", 1)),
+        "no 延後 part": (version, text[:at] + text[at:].replace("\n### 延後\n", "\n### later\n", 1)),
+        "VERSION left at 4.0.0": ("4.0.0", text),
+        "a draft section": (version, text.replace("## 4.0.1 — ", "## 4.0.1 — 草稿 ", 1)),
+    }
+    for name, (v, t) in cases.items():
+        killed(f"version 4.0.1 counterexample: {name}", bool(version_problems(v, t, "4.0.1")))
 
 
 def upstream_300(root):
@@ -21375,12 +21430,46 @@ def test_python_word_400b8g(tmp):
     done, data = record("nosuchprog_b8g", "--x")
     check("python B8g: any other missing program still fails to start (127)", data.get("exit_code") == 127,
           (done.stdout + done.stderr)[-400:])
+
+    # Windows' CreateProcess also looks in the starting program's own folder, and the GitHub runner's Python has a
+    # python3.exe next to python.exe, so there a bare "python3" starts even with an empty PATH. The mutation runs
+    # therefore start programs the POSIX way (a bare name is looked up in PATH only), as on Ubuntu.
+    def posix_lookup(name, path):
+        exts = [""] + (os.environ.get("PATHEXT", ".EXE").split(os.pathsep) if os.name == "nt" else [])
+        for folder in filter(None, path.split(os.pathsep)):
+            for ext in exts:
+                candidate = os.path.join(folder, name + ext)
+                if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                    return candidate
+        return None
+
+    def posix_popen(args, *rest, **kwargs):
+        if isinstance(args, (list, tuple)) and args and not re.search(r"[\\/]", str(args[0])):
+            found = posix_lookup(str(args[0]), (kwargs.get("env") or os.environ).get("PATH", ""))
+            if found is None:
+                raise FileNotFoundError(2, "not found in PATH", str(args[0]))
+            args = [found, *args[1:]]
+        return subprocess.Popen(args, *rest, **kwargs)
+
+    def posix_start(module):
+        shim = type(sys)("subprocess_posix_lookup")
+        shim.__dict__.update(subprocess.__dict__)
+        shim.Popen = posix_popen
+        module.subprocess = shim
+        return module
+
+    module = mutant(TOOLS / "evidence_record.py", [], "b8g_posix_lookup_real")
+    if module is not None:
+        with env_patch({"PATH": str(empty)}):
+            code = posix_start(module).execute(["python3", "-c", "print(1)"], str(work), 5, 60, None)[0]
+        check("python B8g: started the POSIX way (PATH only), the real tool still runs python3 (exit 0)", code == 0,
+              f"exit={code}")
     module = mutant(TOOLS / "evidence_record.py",
                     [("    return sys.executable if name.lower() in PYTHON_NAMES and sys.executable else name\n",
                       "    return name\n")], "b8g_no_python_fallback")
     if module is not None:
         with env_patch({"PATH": str(empty)}):
-            code = module.execute(["python3", "-c", "print(1)"], str(work), 5, 60, None)[0]
+            code = posix_start(module).execute(["python3", "-c", "print(1)"], str(work), 5, 60, None)[0]
         killed("python B8g: without the fallback python3 is not found (Ubuntu's exit=127)", code != 0)
     module = mutant(TOOLS / "gate_check.py", [('    return "python" if os_name == "nt" else "python3"\n',
                                                '    return "python"\n')], "b8g_gate_python_only")
@@ -23239,6 +23328,7 @@ def main():
         guarded(test_chain_size_300, tmp)
         guarded(test_version_300, tmp)
         guarded(test_version_400, tmp)
+        guarded(test_version_401, tmp)
         guarded(test_spec_reapprove_300, tmp)
         guarded(test_spec_content_300, tmp)
         guarded(test_worktree_gate_300, tmp)

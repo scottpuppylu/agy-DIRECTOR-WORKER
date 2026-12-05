@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Token & context usage report + R-13 quota/reset helper for agy-DIRECTOR-WORKER (4.0.0+agy.8).
+"""Token & context usage report + R-13 quota/reset helper for agy-DIRECTOR-WORKER (4.0.1+agy.9).
 
 Uses single-pass streaming, G7 `workspacePaths` attribution, and frozen base
 `tools/_common.py` D7 `usage_number` / `usage_partial` / `partial_line` checks

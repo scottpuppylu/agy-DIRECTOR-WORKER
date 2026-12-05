@@ -1,6 +1,6 @@
 # Antigravity 轉接層（`adapters/antigravity/`）
 
-本目錄是 `DIRECTOR-WORK 4.0.0`（凍結 `80942a9`）的 Antigravity（App 2.0 / IDE / CLI）變體轉接層（版本 `4.0.0+agy.8`），與上游純規則／治理基底分工：**基底 `tools/` 原樣保留，平台適配、Hook 與外掛全部集中於 `adapters/antigravity/`**。
+本目錄是 `DIRECTOR-WORK 4.0.1`（公開發版 commit `6ed4b2d`）的 Antigravity（App 2.0 / IDE / CLI）變體轉接層（版本 `4.0.1+agy.9`），與上游純規則／治理基底分工：**基底 `tools/` 原樣保留，平台適配、Hook 與外掛全部集中於 `adapters/antigravity/`**。
 
 ## 一、與基底 `tools/` 的分工（新增／沿用上游／被取代）
 
@@ -12,10 +12,10 @@
 | **新增** | `agy_hook_bridge.py` | **G3** 單一進程 `post-tool`（`audit_log` + `poll_hint` + `inject_scan`）、`session-start`（注入 `LANG:`/`NOW:` 與可選 **N11** `doctor --rules-load-record`）、`pre-invocation`（壓縮偵測與可選 `--lang-hook` 上一則回覆檢查去重）與 **G6** `stop-check`（串接 `--lang-hook` / `--stop-gate` / `--round-guard` 與 worktree-aware RESUME_STATE 檢查） |
 | **新增** | `agy_rules_sync.py`、`rules/director-work.md` | **N10** 單一來源規則產生器：由純 Python stdlib 從基板 `templates/AGENTS.md` 加上 `trigger: always_on` YAML frontmatter 與短附註產生工作區規則，另支援 `--split-agents-md` 多平台拆分 |
 | **新增** | `agy_audit.py`、`agy_usage.py` | `transcript.jsonl`／`transcript_full.jsonl` 雜湊鏈與單遍串流 Token 統計（**G7**／**D7**）；4.0.0 新增 `--record-statusline`（Antigravity CLI `statusLine` 官方額度寫入 `usage.json`）與 `--reset-plan`（委派 `tools/reset_time.py`，App/IDE 無官方檔時 `--pacific-fallback` 推算太平洋午夜標 `(推算)`） |
-| **新增** | `agy_setup.py`、`agy_setup_check.py`、`agy_doctor.py` | 一鍵在 `<REPO>/DIRECTOR/`（**R3**）初始化／升級、`--runtime-guard` 一鍵開啟 4.0.0 護欄、`--split-agents-md`、`--user-snippet` 僅印不寫、`agy_rules_sync` YAML 標頭驗證、`agy_doctor.py --probe-hooks` 實跑探針 |
-| **新增** | `hooks.antigravity.json`、`plugin/director-work/`、`workflows/`、`fixtures/` | Hook 範本、精簡外掛（`4.0.0+agy.8`，內建 `seatbelt_hook.py` fallback）、並行 `gate_verify_workflow.py`（保留 `af0e859` 單一 exit code 檢查） |
-| **新增** | `agy_version.py`、`base_sync_check.py`、`VARIANT.json`、`BASE_SYNC.json`、`selftest_antigravity.py` | PEP 440 `+agy.N` 單調序號檢查（銜接 `3.0.0-agy.7` → `4.0.0+agy.8`，永不歸 `1`）、委派基板 `tools/base_sync_check.py`、變體強度/必讀鏈宣告與轉接層全套自檢 |
-| **沿用上游** | `tools/_common.py`、`_runtime.py`、`spec_gate.py`、`safety_gate.py`、`gate_check.py`、`scope_check.py`、`hook_guard.py`、`lang_check.py`、`stop_gate.py`、`round_check.py`、`usage_line.py`、`reset_time.py`、`pause_ctl.py`、`dwlock.py`、`doctor.py`（`--rules-load*`）、`base_sync_check.py`、`readme_check.py`、`privacy_scan.py` 等 | 全部與 `4.0.0`（`80942a9`）逐位元組相同（僅 `tools/selftest.py` 調整 2 處非 Claude README 問句） |
+| **新增** | `agy_setup.py`、`agy_setup_check.py`、`agy_doctor.py` | 一鍵在 `<REPO>/DIRECTOR/`（**R3**）初始化／升級、`--runtime-guard` 一鍵開啟 4.0.0 護欄、`--split-agents-md`、`--user-snippet` 僅印不寫、`--apply-user-snippet`（PO 在對話同意後寫使用者層，寫前備份）、`agy_rules_sync` YAML 標頭驗證、`agy_doctor.py --probe-hooks` 實跑探針 |
+| **新增** | `hooks.antigravity.json`、`plugin/director-work/`、`workflows/`、`fixtures/` | Hook 範本、精簡外掛（`4.0.1+agy.9`，內建 `seatbelt_hook.py` fallback）、並行 `gate_verify_workflow.py`（保留 `af0e859` 單一 exit code 檢查） |
+| **新增** | `agy_version.py`、`base_sync_check.py`、`VARIANT.json`、`BASE_SYNC.json`、`selftest_antigravity.py` | PEP 440 `+agy.N` 單調序號檢查（銜接 `3.0.0-agy.7` → `4.0.0+agy.8` → `4.0.1+agy.9`，永不歸 `1`）、委派基板 `tools/base_sync_check.py`、變體強度/必讀鏈宣告與轉接層全套自檢 |
+| **沿用上游** | `tools/_common.py`、`_runtime.py`、`spec_gate.py`、`safety_gate.py`、`gate_check.py`、`scope_check.py`、`hook_guard.py`、`lang_check.py`、`stop_gate.py`、`round_check.py`、`usage_line.py`、`reset_time.py`、`pause_ctl.py`、`dwlock.py`、`doctor.py`（`--rules-load*`）、`base_sync_check.py`、`readme_check.py`、`privacy_scan.py` 等 | 全部與 `4.0.1`（`6ed4b2d`）逐位元組相同（僅 `tools/selftest.py` 調整 2 處非 Claude README 問句） |
 | **平台取代（未單獨使用 CLI 入口）** | `setup_project_settings.py`、`poll_hint.py`、`transcript_audit.py`、`usage_report.py`、`browser_check.py`、`context_probe.py`、`choice_reconcile.py` | 檔案留在 `tools/` 以保持基底同步；Antigravity 由 `agy_setup.py`、`agy_hook_bridge.py`、`agy_audit.py`、`agy_usage.py`、`agy_doctor.py` 承接 |
 
 ## 二、安裝與驗證順序（R3 專案內目錄＋`.agent/rules/`）
@@ -28,9 +28,15 @@
    ```powershell
    python -B -I -X utf8 <RULES>/adapters/antigravity/agy_setup.py --repo <REPO> --init-director --runtime-guard --register-director <CID> --apply
    ```
-   - **小白模式**加 `--beginner`：強制安裝 `agydw-spec-gate`、`.agent/rules/director-work.md` 與 `agydw-guard --hard-only`；即使搭配 `--runtime-guard`，也只啟用無害的 `--lang-hook`、`--stop-gate`、`--rules-load-log`，**維持 `--hard-only` 不開軟規則警告**（除非明確另加 `--director-no-edit` / `--danger-guard`）。`--hard-only` 仍擋不可逆的 git：`G01`／`D01` 強制推送、`D02` `git reset --hard`、`D03` `git clean`。DW6（總監不改專案檔）依基板設計在小白模式預設不開，需要時由操作者加 `--director-no-edit`。
+   - **小白模式**加 `--beginner`：強制安裝 `agydw-spec-gate`、`.agent/rules/director-work.md` 與 `agydw-guard --hard-only`；即使搭配 `--runtime-guard`，也只啟用無害的 `--lang-hook`、`--stop-gate`、`--rules-load-log`，**維持 `--hard-only` 不開軟規則警告**（除非明確另加 `--director-no-edit` / `--danger-guard`）。`--hard-only` 仍擋不可逆的 git：`G01`／`D01` 強制推送、`D02` `git reset --hard`、`D03` `git clean`。DW6（總監不改專案檔）依基板設計在小白模式預設不開；要開時由總監自己用同一行安裝指令加 `--director-no-edit --apply` 重跑，不叫使用者操作。
    - 多平台（與 Claude / Codex / DeepSeek 共用 repo）可加 `--split-agents-md`：共用段落寫到 `<REPO>/AGENTS.md`，`.agent/rules/director-work.md` 改為 `@../../AGENTS.md` 引用。
-   - 若要看使用者層級 `~/.gemini/config/hooks.json` 或 Antigravity CLI `statusLine` 設定片段，可加 `--user-snippet`（只印到螢幕，不自動改使用者家目錄；先問 PO 同意再手動套用）。
+   - 使用者層 `~/.gemini/`：`--user-snippet` 只印出片段。PO 在對話同意後（開始提示詞的同意句就算），由代理自己在同一行安裝指令加 `--apply-user-snippet` 寫入，不叫使用者手動貼：
+     - 寫之前先把要改的檔逐位元組備份成 `<檔名>.agydw-<時間>.bak`，備份失敗就一個字都不寫；
+     - 只合併本套件、本專案的項目（`hooks.json` 的 `agydw-*` 群組、CLI `settings.json` 的 `statusLine`），其他鍵原樣保留；使用者停用過的群組（`enabled: false`）照樣停用；
+     - 同名項目屬於別的專案，或 `statusLine` 是使用者自己的，就不動，印 `AGY_USER_SNIPPET: SKIPPED part=… reason=…`；檔案讀不懂就印 `FAILED`、不寫；
+     - 寫完重讀核對，印 `AGY_USER_SNIPPET: APPLIED backup=<備份路徑；沒改是 none> changed=<n> skipped=<n>`；只加 `--apply-user-snippet`、不加 `--apply` 時只印計畫。
+     - 可指定範圍：`statusline`（用 Antigravity CLI 時建議，R-13 額度要它）、`hooks`（使用者層 Hook 會在**所有**工作區生效，只在 `agy_doctor.py` 說工作區 Hook 沒載入時才用）、`all`（預設兩者）。
+     - 要在第一次安裝那一行就加：之後 R6 初衷卡關卡會擋 BRIEF 通過前的安裝指令。
 3. 嚴格檢查與實跑探針：
    ```powershell
    python -B -I -X utf8 DIRECTOR/adapters/antigravity/agy_setup_check.py --strict DIRECTOR --repo <REPO>
@@ -41,6 +47,10 @@
 
 - **`spec_gate_hook.py` 原則**：讀不到或解析失敗的 stdin JSON、`GATE_RULES.json`、`spec_gate.py`，或缺少 `cwd` 的相對寫入路徑，一律回傳 `{"decision": "deny"}`（Fail-Closed）；永遠即時呼叫 `spec_gate.check()`，不寫通過快取。
 - **就算初衷卡已 PASS 仍永遠攔截**：`spec_gate.py approve`、`gate_check.py --snapshot`，以及寫入 `DIRECTOR/tools/**`、`DIRECTOR/adapters/**`、`DIRECTOR/brief-history/**`、`.agents/hooks*.json`、`.agents/plugins.json`、`seatbelt_hook.py`。
+- **規格核准只有使用者本人能跑（無法避免）**：`spec_gate.py approve` 被上一條永遠攔截，因為 Antigravity 沒有 `UserPromptSubmit`，hook 讀不到使用者原話，證明不了是本人核准。為了讓使用者最省事：
+  - 使用者說卡對後，總監把 BRIEF 改成 `LOCKED`（記時間和原話），再把**完整一行**印給使用者複製，不叫他自己拼：用總監自己在跑的 Python 絕對路徑，加 `-B -I -X utf8 "<REPO>/DIRECTOR/tools/spec_gate.py" approve --brief "<REPO>/DIRECTOR/BRIEF.md"`（`<REPO>` 換成實際路徑）。
+  - 貼到哪裡：Antigravity 的對話框沒有 Claude Code `!` 那種「使用者自己直接跑一行」的方式（官方文件的輸入框只有 `/` 指令和 `@` 提及；2026-12-05 查 `antigravity.google/docs/cli/reference.md`、`features.md` 與本機內建 `antigravity_guide`）。所以要貼到終端機：App 2.0 在側邊面板按 **+** 選 **Terminal**（或 Ctrl+J）開內建終端機，不用離開 App；IDE 用內建終端機；CLI 另開一個終端機分頁。
+  - 使用者跑完，總監用 `spec_gate.py check` 確認 `SPEC_GATE: PASS` 再開工。
 - **宿主與工具已知限制**：
   1. Antigravity `.agents/hooks.json` 沒有 Claude Code 的 `onFailure: "block"` 欄位；若 Python 直譯器未能啟動仍受宿主制約，應搭配 `request review`／worktree 隔離。
   2. Antigravity `PostToolUse` 雖新版支援 `overwriteResult`，但其設計為「整段取代輸出」而非讀到並原地修改工具原本 stdout（hook stdin 不附帶工具原始輸出），因此無法對已讀出的 `.env`/憑證做局部遮罩；維持 **`PreToolUse` `G50`/`G53` 阻擋讀取＋`audit_log` 寫入遮罩**為主控制。
@@ -52,14 +62,14 @@
 
 - `adapters/antigravity/base_sync_check.py --base <BASE_DIR>`（及 `--sync VARIANT_SYNC.md --latest <BASE>`）核對 `BASE_VERSION`、`CHANGELOG-upstream.md`、4 份覆寫 `base_sha256` 與版本同步表 `VARIANT_SYNC.md`。
 - `adapters/antigravity/agy_rules_sync.py --check` 確認 `rules/director-work.md` 與 `templates/AGENTS.md` 同步且 `.agent/rules/director-work.md` + `README.md` + `BOOTSTRAP.md` + 四份必讀（+ 小白 `12a`）維持 `<= 24,576 B`。
-- `agy_version.py` 強制 PEP 440 `+agy.N` 接續歷史 `-agy.K` 遞增序號（`3.0.0-agy.7` → **`4.0.0+agy.8`**，不歸 `1`，不退回 `-agy.`）。
+- `agy_version.py` 強制 PEP 440 `+agy.N` 接續歷史 `-agy.K` 遞增序號（`3.0.0-agy.7` → `4.0.0+agy.8` → **`4.0.1+agy.9`**，不歸 `1`，不退回 `-agy.`）。
 - 完整轉接層測試：`python -B -I -X utf8 adapters/antigravity/selftest_antigravity.py`。
 
 ## 五、4.0.0 轉接層對照（SPEC_VARIANTS_400 §1 第 3 點逐項）
 
 | 規格項目 | Antigravity 實作／狀態 | 平台限制與替代做法 |
 |---|---|---|
-| **專案層預設／使用者層先問 PO** | `agy_setup.py --apply` 僅寫 `<REPO>/DIRECTOR/`、`.agents/`、`.agent/rules/` 與 `.git/info/exclude`；`--user-snippet` 僅印出 `~/.gemini/` 範例不主動寫入 | 原生使用者層 `~/.gemini/config/hooks.json` 與 CLI `settings.json` 需經 PO 明確核准才修改 |
+| **專案層預設／使用者層經 PO 在對話同意** | `agy_setup.py --apply` 僅寫 `<REPO>/DIRECTOR/`、`.agents/`、`.agent/rules/` 與 `.git/info/exclude`；`--user-snippet` 僅印出 `~/.gemini/` 片段；`--apply-user-snippet` 才寫使用者層 | 原生使用者層 `~/.gemini/config/hooks.json` 與 CLI `settings.json`：PO 在對話同意後由代理寫入，寫前備份、只合併本套件本專案的項目、寫完重讀核對 |
 | **P-LANG（含 DW1）** | `director_work.json` `language`、`SessionStart`/`PreInvocation` compaction 注入 `LANG:` ＋系統時鐘 `NOW:`、`PreInvocation --lang-hook` 提示、`Stop --lang-hook` 接 `tools/lang_check.py --hook stop` | **本平台不支援 `UserPromptSubmit` hook，替代做法是於 `PreInvocation` 檢查最近一則助理回覆並以 SHA-256 去重（每則飄移回覆只提醒一次）** |
 | **R-13 額度重置時間** | **Antigravity CLI**：`statusLine` JSON 官方提供 `quota.<bucket>.reset_time` / `reset_in_seconds` / `remaining_fraction`，由 `agy_usage.py --record-statusline` 寫入 `usage.json`（`source=official`）。**App 2.0 / IDE**：無本機官方檔 | **本平台 App 2.0 / IDE 不提供官方本機額度／重置時間檔，替代做法是 `agy_usage.py --reset-plan --pacific-fallback` 依美國太平洋時間午夜（含 PST/PDT 夏令時間，純 stdlib）計算並明確標成 `(推算)`（`source=estimate`）；不傳該旗標時維持 `RESET_AT: UNKNOWN` 每 30 分鐘輪詢** |
 | **N10 共用規則單一來源（不用 `ruler`）** | `agy_rules_sync.py` 由基板 `templates/AGENTS.md` 單向產生 `rules/director-work.md`，部署為 `.agent/rules/director-work.md`（或 `--split-agents-md` 寫入 `<REPO>/AGENTS.md` + `@../../AGENTS.md`） | **決定不用外部 `ruler` 工具**：(1) 避免 Node/npm 外部依賴、維持純 Python stdlib 可重現驗證；(2) `.agent/rules/*.md` 缺閉合 `trigger: always_on` YAML frontmatter 會被 Antigravity 靜默略過；(3) Antigravity 會同時累計載入 `<REPO>/AGENTS.md` 與 `.agent/rules/*.md`，若用 `ruler` 雙寫會重複佔滿 24 KB 必讀鏈 |

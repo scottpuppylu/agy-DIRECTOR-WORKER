@@ -1,6 +1,6 @@
 ---
 name: dw-bootstrap
-description: Initialize or upgrade an Antigravity repository for agy-DIRECTOR-WORKER 4.0.0+agy.8 (DIRECTOR/ inside repo, .agent/rules/, B7 hooks).
+description: Initialize or upgrade an Antigravity repository for agy-DIRECTOR-WORKER 4.0.1+agy.9 (DIRECTOR/ inside repo, .agent/rules/, B7 hooks).
 ---
 # `/dw-bootstrap` — 初始化或升級專案治理環境
 
@@ -11,4 +11,4 @@ description: Initialize or upgrade an Antigravity repository for agy-DIRECTOR-WO
 3. 驗證所有設定與 Hook 實跑探針：
    `python -B -I -X utf8 adapters/antigravity/agy_setup_check.py --strict <REPO>/DIRECTOR --repo <REPO>`
    `python -B -I -X utf8 adapters/antigravity/agy_doctor.py --repo <REPO> --probe-hooks`
-4. 完成需求對談後填寫 `DIRECTOR/BRIEF.md`，再由使用者或總監執行 `spec_gate.py approve` 解除 R6 初衷卡關卡。
+4. 完成需求對談、使用者說卡對後，總監把 `DIRECTOR/BRIEF.md` 改成 `LOCKED`（記時間和原話），再把**完整一行** `spec_gate.py approve` 指令（Python 與檔案都用絕對路徑）印給使用者複製；由使用者本人貼到終端機跑（App 2.0：側邊面板 **+** → **Terminal** 或 Ctrl+J；對話框沒有 `!` 直接跑的方式）。總監不能代跑（`spec_gate_hook.py` 永遠攔截，證明不了是本人核准）。使用者跑完，總監用 `spec_gate.py check` 確認 `SPEC_GATE: PASS` 才解除 R6 初衷卡關卡。

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Self-test suite for adapters/antigravity (agy-DIRECTOR-WORKER 4.0.0+agy.8).
+"""Self-test suite for adapters/antigravity (agy-DIRECTOR-WORKER 4.0.1+agy.9).
 
 Exercises R6 (`spec_gate_hook.py`), `agy_guard.py` (fail-closed, G00/G01/G02/G43/G50/G53,
 PowerShell `-Path:`, `find_by_name`, `--protect`, MCP mapping, `--pause-flag`, `--overwrite-utf8`),
 plugin schema & `seatbelt_hook.py`, `agy_hook_bridge.py`, `agy_audit.py` + `agy_usage.py`
 (P0-2 subagent discovery, G7, D7, R-13 `--record-statusline` & `--reset-plan`), `agy_rules_sync.py`
 (N10 single-source `.agent/rules/` & `--split-agents-md`), `agy_setup.py` + `agy_setup_check.py` +
-`agy_doctor.py` (R3 `<REPO>/DIRECTOR/`, `--beginner`/`--general`, `--runtime-guard`, `--user-snippet`,
+`agy_doctor.py` (R3 `<REPO>/DIRECTOR/`, `--beginner`/`--general`, `--runtime-guard`, `--user-snippet`, `--apply-user-snippet`,
 4.0.0 P-LANG/DW6/B7/N1/N3/N7/N11/N13/N16/N17/R-05 hooks), `workflows/gate_verify_workflow.py`,
 base B1/B2/B4/B15/B19 + `VARIANT.json` + `--rules-file` 24 KB chain, `agy_version.py` (`+agy.N`),
 and `base_sync_check.py` (incl. `VARIANT_SYNC.md --sync --latest --strict`).
@@ -602,13 +602,17 @@ def test_setup_doctor(tmp):
     check("setup --no-copy-tools points to rules ROOT", str(ROOT.as_posix()).lower() in json.dumps(hooks_nc).lower())
     run_py(setup_py, ["--repo", str(repo), "--rules", str(ROOT), "--copy-tools", "--apply"], check_zero=True)
     hooks_rc = json.loads((repo / ".agents" / "hooks.json").read_text(encoding="utf-8"))
-    check("setup --copy-tools re-enables copied tools", str(director.as_posix()).lower() in json.dumps(hooks_rc).lower())
+    # agy_setup writes and prints resolved paths; TEMP may be an 8.3 short name (the GitHub runner's RUNNER~1), so the
+    # folder is compared in its resolved (long) spelling, the same way the tool spells it
+    director_real = pathlib.Path(os.path.realpath(director)).as_posix().lower()
+    check("setup --copy-tools re-enables copied tools", director_real in json.dumps(hooks_rc).lower(),
+          f"want={director_real} hooks={json.dumps(hooks_rc)}")
 
     # Worktree resolves primary repo DIRECTOR/
     wt = tmp / "setup_wt"
     run_git(repo, "worktree", "add", "-b", "wt-test", str(wt))
     rc_wt, out_wt, err_wt = run_py(setup_py, ["--repo", str(wt), "--rules", str(ROOT), "--apply"])
-    check("setup worktree uses primary DIRECTOR/", rc_wt == 0 and str(director.as_posix()).lower() in out_wt.lower(), out_wt + err_wt)
+    check("setup worktree uses primary DIRECTOR/", rc_wt == 0 and director_real in out_wt.lower(), out_wt + err_wt)
     run_git(repo, "worktree", "remove", "--force", str(wt))
 
 
@@ -738,7 +742,7 @@ def test_version_and_base_sync(tmp):
     bs_py = HERE / "base_sync_check.py"
 
     rc, out, err = run_py(ver_py, ["--root", str(ROOT)])
-    check("agy_version PASS on current checkout", rc == 0 and "AGY_VERSION: PASS" in out and "serial=8" in out, out + err)
+    check("agy_version PASS on current checkout", rc == 0 and "AGY_VERSION: PASS" in out and "serial=9" in out, out + err)
 
     # Synthetic downgrade reset-to-.1 failure (3.x series)
     vrepo = init_git_repo(tmp / "vrepo", {"BASE_VERSION": "2.6.0\n", "VERSION": "2.6.0-agy.6\n", "CHANGELOG.md": "## 2.6.0-agy.6\n"})
@@ -1304,6 +1308,209 @@ def test_remerge2_web_tools(tmp):
     (ddir / "PAUSE").unlink()
 
 
+def test_apply_user_snippet(tmp):
+    """agy no-manual: --apply-user-snippet backs up first, merges only this package's entries for this project,
+    re-reads to verify and prints AGY_USER_SNIPPET: APPLIED backup=...; without the flag home stays untouched."""
+    setup_py = HERE / "agy_setup.py"
+    home = tmp / "us_home"
+    hooks_f = home / ".gemini" / "config" / "hooks.json"
+    sett_f = home / ".gemini" / "antigravity-cli" / "settings.json"
+    hooks_f.parent.mkdir(parents=True)
+    sett_f.parent.mkdir(parents=True)
+    user_hooks = {"my-hook": {"Stop": [{"type": "command", "command": "echo mine"}]}}
+    user_sett = {"theme": "dark", "telemetry": False}
+    hooks_bytes = (json.dumps(user_hooks, indent=4) + "\n").encode("utf-8")
+    sett_bytes = (json.dumps(user_sett) + "\n").encode("utf-8")
+    hooks_f.write_bytes(hooks_bytes)
+    sett_f.write_bytes(sett_bytes)
+    env = {"HOME": str(home), "USERPROFILE": str(home)}
+    repo = init_git_repo(tmp / "us_repo")
+    ddir = (repo / "DIRECTOR").resolve()
+
+    def baks():
+        return sorted(p.name for p in home.rglob("*.agydw-*.bak"))
+
+    rc0, out0, err0 = run_py(setup_py, ["--repo", str(repo), "--init-director", "--beginner", "--apply"], env_extra=env)
+    check("USER_SNIPPET no flag: setup DONE, home files byte-identical, no backup",
+          rc0 == 0 and "AGY_SETUP: DONE" in out0 and "AGY_USER_SNIPPET" not in out0
+          and hooks_f.read_bytes() == hooks_bytes and sett_f.read_bytes() == sett_bytes and not baks(),
+          out0 + err0)
+
+    rc1, out1, err1 = run_py(setup_py, ["--repo", str(repo), "--beginner", "--apply-user-snippet"], env_extra=env)
+    check("USER_SNIPPET without --apply is a dry run (no write, no backup)",
+          rc1 == 0 and "AGY_USER_SNIPPET: DRY_RUN changes=2" in out1
+          and hooks_f.read_bytes() == hooks_bytes and sett_f.read_bytes() == sett_bytes and not baks(),
+          out1 + err1)
+
+    rc2, out2, err2 = run_py(setup_py, ["--repo", str(repo), "--beginner", "--apply", "--apply-user-snippet"], env_extra=env)
+    m = re.search(r"^AGY_USER_SNIPPET: APPLIED backup=(\S+) changed=2 skipped=0$", out2, re.M)
+    bak_paths = [pathlib.Path(x) for x in m.group(1).split(";")] if m else []
+    check("USER_SNIPPET --apply prints APPLIED backup=<both files> changed=2",
+          rc2 == 0 and m is not None and len(bak_paths) == 2 and all(b.is_file() for b in bak_paths), out2 + err2)
+    by_name = {b.name.split(".agydw-")[0]: b for b in bak_paths}
+    check("USER_SNIPPET backups are byte-identical to the files before the write",
+          by_name.get("hooks.json") is not None and by_name["hooks.json"].read_bytes() == hooks_bytes
+          and by_name.get("settings.json") is not None and by_name["settings.json"].read_bytes() == sett_bytes,
+          str(bak_paths))
+    h_after = json.loads(hooks_f.read_text(encoding="utf-8"))
+    s_after = json.loads(sett_f.read_text(encoding="utf-8"))
+    check("USER_SNIPPET hooks.json: user's group kept, only agydw-* groups added for this project",
+          h_after.get("my-hook") == user_hooks["my-hook"]
+          and set(h_after) == {"my-hook", "agydw-spec-gate", "agydw-guard", "agydw-audit-and-bridge"}
+          and ddir.as_posix().lower() in json.dumps(h_after["agydw-spec-gate"]).replace("\\\\", "/").lower(),
+          json.dumps(h_after)[:400])
+    sl_cmd = (s_after.get("statusLine") or {}).get("command", "")
+    check("USER_SNIPPET settings.json: user's keys kept, statusLine records this project's quota",
+          s_after.get("theme") == "dark" and s_after.get("telemetry") is False
+          and "agy_usage.py" in sl_cmd and "--record-statusline" in sl_cmd
+          and (ddir / "director_work.json").as_posix().lower() in sl_cmd.lower(),
+          json.dumps(s_after))
+
+    # user disabled our group; re-apply keeps enabled:false and is idempotent otherwise
+    h_after["agydw-guard"]["enabled"] = False
+    hooks_f.write_text(json.dumps(h_after, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    n_bak = len(baks())
+    rc3, out3, err3 = run_py(setup_py, ["--repo", str(repo), "--beginner", "--apply", "--apply-user-snippet"], env_extra=env)
+    h3 = json.loads(hooks_f.read_text(encoding="utf-8"))
+    check("USER_SNIPPET re-run: APPLIED backup=none changed=0, user's enabled:false kept, no new backup",
+          rc3 == 0 and "AGY_USER_SNIPPET: APPLIED backup=none changed=0 skipped=0" in out3
+          and h3["agydw-guard"].get("enabled") is False and len(baks()) == n_bak,
+          out3 + err3)
+
+    # another project's / the user's own entries are never overwritten
+    other = init_git_repo(tmp / "us_other")
+    h_before = hooks_f.read_bytes()
+    s_before = sett_f.read_bytes()
+    rc4, out4, err4 = run_py(setup_py, ["--repo", str(other), "--init-director", "--beginner", "--apply", "--apply-user-snippet"], env_extra=env)
+    check("USER_SNIPPET another project: both parts SKIPPED, files byte-identical, no backup",
+          rc4 == 0 and "AGY_USER_SNIPPET: SKIPPED part=hooks" in out4 and "AGY_USER_SNIPPET: SKIPPED part=statusLine" in out4
+          and "APPLIED backup=none changed=0 skipped=2" in out4
+          and hooks_f.read_bytes() == h_before and sett_f.read_bytes() == s_before and len(baks()) == n_bak,
+          out4 + err4)
+    own_sl = {"statusLine": {"command": "my-statusline.exe"}, "theme": "light"}
+    sett_f.write_text(json.dumps(own_sl) + "\n", encoding="utf-8")
+    own_bytes = sett_f.read_bytes()
+    rc5, out5, err5 = run_py(setup_py, ["--repo", str(repo), "--beginner", "--apply", "--apply-user-snippet", "statusline"], env_extra=env)
+    check("USER_SNIPPET user's own statusLine: SKIPPED, settings.json byte-identical; hooks part not requested",
+          rc5 == 0 and "SKIPPED part=statusLine" in out5 and "part=hooks" not in out5
+          and sett_f.read_bytes() == own_bytes and hooks_f.read_bytes() == h_before,
+          out5 + err5)
+
+    # unreadable file: FAILED, nothing written, no backup
+    sett_f.write_bytes(b"{ not json")
+    rc6, out6, err6 = run_py(setup_py, ["--repo", str(repo), "--beginner", "--apply", "--apply-user-snippet"], env_extra=env)
+    check("USER_SNIPPET broken settings.json: FAILED rc=1, files unchanged, no backup",
+          rc6 == 1 and "AGY_USER_SNIPPET: FAILED" in out6 and sett_f.read_bytes() == b"{ not json"
+          and hooks_f.read_bytes() == h_before and len(baks()) == n_bak,
+          out6 + err6)
+
+    # backup must exist before the write: a failing backup means nothing is written
+    import contextlib
+    import io
+    mod = _load_fresh(setup_py, "_agy_setup_us_mut")
+    home2 = tmp / "us_home2"
+    sf2 = home2 / ".gemini" / "antigravity-cli" / "settings.json"
+    sf2.parent.mkdir(parents=True)
+    sf2.write_bytes(sett_bytes)
+    order = []
+    real_backup, real_write = mod._backup_exact, mod._COMMON.write_json_atomic
+
+    def spy_backup(path, stamp):
+        order.append(("backup", pathlib.Path(path).name))
+        return real_backup(path, stamp)
+
+    class _Spy:
+        def __getattr__(self, name):
+            return getattr(real_common, name)
+
+        @staticmethod
+        def write_json_atomic(path, value, **kw):
+            order.append(("write", pathlib.Path(path).name, any(pathlib.Path(path).parent.glob("*.agydw-*.bak"))))
+            return real_write(path, value, **kw)
+
+    real_common = mod._COMMON
+    mod._backup_exact = spy_backup
+    mod._COMMON = _Spy()
+    hobj = {"agydw-guard": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "x " + ddir.as_posix()}]}]}}
+    sl = {"statusLine": {"command": "py agy_usage.py --record-statusline --config " + (ddir / "director_work.json").as_posix()}}
+    with contextlib.redirect_stdout(io.StringIO()) as buf_ok:
+        rc7 = mod.apply_user_snippet(hobj, sl, ddir, ddir / "director_work.json", parts="statusline", apply=True, home=home2)
+    check("USER_SNIPPET order: backup written before the file is replaced",
+          rc7 == 0 and order[:2] == [("backup", "settings.json"), ("write", "settings.json", True)], str(order) + buf_ok.getvalue())
+
+    def broken_backup(path, stamp):
+        raise OSError("disk full (test)")
+
+    mod._backup_exact = broken_backup
+    home3 = tmp / "us_home3"
+    sf3 = home3 / ".gemini" / "antigravity-cli" / "settings.json"
+    sf3.parent.mkdir(parents=True)
+    sf3.write_bytes(sett_bytes)
+    with contextlib.redirect_stdout(io.StringIO()) as buf_bad:
+        rc8 = mod.apply_user_snippet(hobj, sl, ddir, ddir / "director_work.json", parts="all", apply=True, home=home3)
+    check("USER_SNIPPET failing backup: FAILED, nothing written",
+          rc8 == 1 and "FAILED reason=backup failed" in buf_bad.getvalue() and sf3.read_bytes() == sett_bytes
+          and not (home3 / ".gemini" / "config" / "hooks.json").exists(),
+          buf_bad.getvalue())
+
+
+def test_approve_user_line(tmp):
+    """Unreleased (no manual steps, Director ruling): `spec_gate.py approve` stays user-only (the hook cannot prove
+    the user's own words: Antigravity has no UserPromptSubmit), so the docs must make it one copy-paste: the Director
+    prints the whole line with absolute paths, the user pastes it into a terminal (no `!` input in Antigravity).
+    Each wording check is fed a broken copy too."""
+    ars = _load_fresh(HERE / "agy_rules_sync.py", "_test_agy_rs_approve")
+
+    start = (ROOT / "README.md").read_text(encoding="utf-8")
+    adapter = (HERE / "README.md").read_text(encoding="utf-8")
+    skill = (HERE / "plugin" / "director-work" / "skills" / "dw-bootstrap" / "SKILL.md").read_text(encoding="utf-8")
+    rules = (HERE / "rules" / "director-work.md").read_text(encoding="utf-8")
+
+    def problems(start, adapter, skill, block):
+        found = []
+        prompt = start.split("```text", 1)[-1].split("```", 1)[0]
+        if "規格核准這一步要我自己在終端機跑一行，你給我完整指令" not in prompt:
+            found.append("start prompt lacks the user-runs-one-line sentence")
+        for word in ("規格核准只有使用者本人能跑", "完整一行", 'spec_gate.py" approve --brief', "UserPromptSubmit",
+                     "沒有 Claude Code `!`", "Terminal", "SPEC_GATE: PASS"):
+            if word not in adapter:
+                found.append(f"adapter README lacks {word}")
+        step4 = next((line for line in skill.splitlines() if line.startswith("4. ")), "")
+        if "總監執行" in step4 or "或總監" in step4:
+            found.append("dw-bootstrap SKILL still lets the Director run approve")
+        for word in ("完整一行", "使用者本人", "總監不能代跑", "絕對路徑"):
+            if word not in step4:
+                found.append(f"dw-bootstrap SKILL step 4 lacks {word}")
+        if "`approve` 只有使用者能跑" not in block or "完整一行（絕對路徑）" not in block:
+            found.append("AGY_BLOCK lacks the approve line rule")
+        return found
+
+    bad = problems(start, adapter, skill, ars.AGY_BLOCK)
+    check("APPROVE_LINE: start prompt, adapter README, dw-bootstrap SKILL and AGY_BLOCK agree", not bad, "; ".join(bad))
+    check("APPROVE_LINE: generated rules file carries the AGY_BLOCK rule", ars.AGY_BLOCK in rules)
+    check("APPROVE_LINE: AGY_BLOCK within its byte limit", len(ars.AGY_BLOCK.encode("utf-8")) <= ars.AGY_BLOCK_MAX)
+    mutants = {
+        "prompt sentence gone": (start.replace("規格核准這一步要我自己在終端機跑一行，你給我完整指令", ""), adapter, skill, ars.AGY_BLOCK),
+        "README line gone": (start, adapter.replace("完整一行", "指令"), skill, ars.AGY_BLOCK),
+        "SKILL back to Director": (start, adapter, skill.replace("總監不能代跑", "或總監執行"), ars.AGY_BLOCK),
+        "AGY_BLOCK rule gone": (start, adapter, skill, ars.AGY_BLOCK.replace("`approve` 只有使用者能跑", "")),
+    }
+    missed = [name for name, args in mutants.items() if not problems(*args)]
+    check("APPROVE_LINE: every mutant caught", not missed, str(missed))
+
+    # the exact line the Director prints is still denied when the agent tries to run it itself
+    repo = init_git_repo(tmp / "approve_repo", {"src/app.py": "print('hi')\n"})
+    director = repo / "DIRECTOR"
+    director.mkdir(parents=True, exist_ok=True)
+    brief = director / "BRIEF.md"
+    line = f'"{PY}" -B -I -X utf8 "{TOOLS / "spec_gate.py"}" approve --brief "{brief}"'
+    base_args = ["--brief", str(brief), "--director", str(director), "--tools", str(TOOLS),
+                 "--rules", str(HERE / "GATE_RULES.json")]
+    rc, dec, _, _ = hook_call(HERE / "spec_gate_hook.py", base_args,
+                              agy_tool_payload("run_command", {"CommandLine": line}), cwd=repo)
+    check("APPROVE_LINE: the printed line run by the agent is denied", rc == 0 and dec.get("decision") == "deny", str(dec))
+
+
 def test_live_hygiene():
     rc, out, err = run_py(TOOLS / "privacy_scan.py", ["--repo", str(ROOT)])
     check("privacy_scan repo CLEAN", rc == 0 and "PRIVACY_SCAN: CLEAN" in out, out + err)
@@ -1329,6 +1536,8 @@ def main():
         test_400_adapter_wiring(tmp)
         test_agy8_review_fixes(tmp)
         test_remerge2_web_tools(tmp)
+        test_apply_user_snippet(tmp)
+        test_approve_user_line(tmp)
         test_live_hygiene()
 
     status = "FAIL" if FAILURES else "PASS"

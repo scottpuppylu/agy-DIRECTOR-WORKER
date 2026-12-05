@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Antigravity PreToolUse Spec Gate hook (4.0.0+agy.8, item R6). Fail-closed.
+"""Antigravity PreToolUse Spec Gate hook (4.0.1+agy.9, item R6). Fail-closed.
 
 Blocks product-code edits, branches, worktrees, non-read-only commands, mutating MCP
 calls, and coding subagent dispatch until `DIRECTOR/BRIEF.md` passes `spec_gate.py`.

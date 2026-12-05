@@ -1,6 +1,39 @@
 # CHANGELOG
 
-版本號在 `VERSION`（`4.0.0+agy.8`，依 4.0.0 變體規格 `SPEC_VARIANTS_400`（建置文件，不隨本 repo 發佈）採用 PEP 440 `+agy.N` 格式接續 `3.0.0-agy.7` 遞增，永不歸 `1`）。基板 `4.0.0` 原文完整保留於 `CHANGELOG-upstream.md`。
+版本號在 `VERSION`（`4.0.1+agy.9`，依 4.0.0 變體規格 `SPEC_VARIANTS_400`（建置文件，不隨本 repo 發佈）採用 PEP 440 `+agy.N` 格式接續 `3.0.0-agy.7`、`4.0.0+agy.8` 遞增，永不歸 `1`）。基板 `4.0.1` 原文完整保留於 `CHANGELOG-upstream.md`。
+
+## 4.0.1+agy.9 — 2026-12-05
+
+這一版接著 4.0.0+agy.8，合三件事：跟上基板 4.0.1（PATCH，公開發版 commit `6ed4b2d`，標籤 `v4.0.1`）；GitHub 自動測試的修正（4.0.0+agy.8 的兩個自動測試流程在 GitHub 的 Windows 測試機上失敗，本機全過）；工單 WO_AGY_DSH_NO_MANUAL_STEPS（PO：「不要讓使用者多做事情」）：使用者層設定不再叫使用者手動貼，改由代理在 PO 對話同意後自己寫。
+
+### 跟上基板 4.0.1（CI runner 修正）
+
+- 基板 4.0.1 的 `tools/container/run_worker.sh`、`tools/container/worker_clone.sh` 逐位元組帶進來；`tools/selftest.py` 是本變體的覆寫（只改 README 兩處問句），照基板 4.0.0 到 4.0.1 的差異逐行改過，和基板 4.0.1 仍只差那兩處。修了什麼見 `CHANGELOG-upstream.md` 的 4.0.1 一節：Git Bash 暫存資料夾改用 `cygpath -m "$TEMP"`、container 測試用 `os.path.samefile` 比資料夾、B8g 突變測試只在 PATH 找程式、dns_allow 要 UDP 和 TCP 都綁得到。CI 修正還沒發版時暫時加的兩個 container 覆寫拿掉，現在和基板相同。
+- `BASE_VERSION` 改成 4.0.1，`VARIANT_SYNC.md` 的 `BASE_COMMIT` 改成 `6ed4b2d`，`CHANGELOG-upstream.md` 換成基板 4.0.1 的；`README.md`、`CHANGELOG.md`、`VERSION`、`tools/selftest.py` 四個覆寫照基板 4.0.1 重審（基板只改了版號、系列表、CHANGELOG 和上面的測試修正），`base_sha256` 換新。
+- adapter 測試 2 項（`setup --copy-tools re-enables copied tools`、`setup worktree uses primary DIRECTOR/`）：`selftest_antigravity.py` 拿沒解析過的 `DIRECTOR` 路徑去比，runner 的 TEMP 是 8.3 短路徑（`RUNNER~1`），`agy_setup.py` 寫進 hooks.json 和印出來的是解析過的長路徑，所以對不上。改成先用 `os.path.realpath` 取得同一種寫法再比。`agy_setup.py` 本身沒錯，沒改。
+- 轉接層的版本字樣（各工具開頭說明、`agy_setup.py` 與 `agy_audit.py` 的備用版號、外掛 `plugin.json`、README）改成 `4.0.1+agy.9`；記錄某一版做了什麼的註解照舊寫 `4.0.0+agy.8`。
+- 根目錄 README 系列表改成目前版號：基板 `4.0.1`、cld `4.0.1+cld.4`、dsh `4.0.1+ds.10`、cdx `4.0.1+cdx.16`、agy `4.0.1+agy.9`。
+
+### 免手動（WO_AGY_DSH_NO_MANUAL_STEPS）
+
+PO：「不要讓使用者多做事情」。使用者層設定不再叫使用者手動貼，改由代理在 PO 對話同意後自己寫。
+
+- 新增 `agy_setup.py --apply-user-snippet [all|statusline|hooks]`：寫 `~/.gemini/config/hooks.json`、`~/.gemini/antigravity-cli/settings.json`。不加 `--apply` 只印計畫（`AGY_USER_SNIPPET: DRY_RUN`）；加 `--apply` 時先逐位元組備份（`<檔名>.agydw-<時間>.bak`），只合併本套件、本專案的項目（別的專案或使用者自己的項目印 `SKIPPED`，不覆蓋；使用者設的 `enabled: false` 保留），寫完重讀核對，最後印 `AGY_USER_SNIPPET: APPLIED backup=… changed=… skipped=…`。設定檔壞掉或備份失敗就 `FAILED`，什麼都不寫。不帶開關時照舊不碰使用者層。
+- 開始提示詞第 3 點加同意句：「我同意你把本套件的 statusLine／Hook 寫進 `~/.gemini/`（只限這些、寫前備份）」；第 0 點小白安裝行註明 CLI 加 `--apply-user-snippet statusline`。
+- `adapters/antigravity/README.md`：DW6「由操作者加 `--director-no-edit`」改成總監自己重跑；`--user-snippet`「先問 PO 同意再手動套用」改成 PO 在對話同意後由代理用 `--apply-user-snippet` 寫入；使用者層表格同步改寫。
+- `selftest_antigravity.py` 新增 `test_apply_user_snippet`（12 項：不帶開關不寫、乾跑不寫、寫前備份且與原檔相同、只動本套件項目、重跑不重寫、別的專案不覆蓋、使用者自己的 statusLine 不覆蓋、壞檔與備份失敗都不寫、備份在寫入之前）。
+- 小白必讀鏈仍 PASS 且留 ≥ 1,024 B（README 順手精簡三處用字）。
+- R6 `spec_gate.py approve` 仍只有使用者本人能跑（總監裁定：安全設計不改；Antigravity 沒有 `UserPromptSubmit`，hook 證明不了是本人核准）。改成使用者最省事的做法：使用者說卡對後，總監把完整一行（Python 與檔案都用絕對路徑）印給使用者複製，貼到終端機跑；Antigravity 對話框沒有 `!` 直接跑的方式（2026-12-05 查官方文件與本機內建說明），App 2.0 用側邊面板 **+** → **Terminal**（或 Ctrl+J）。寫進 `adapters/antigravity/README.md` 第三節、`dw-bootstrap` SKILL 第 4 步（不再寫「總監執行 approve」）、`.agent/rules/director-work.md` 的 Antigravity 段（`agy_rules_sync.py` 重新產生，459 B ≤ 500 B）、開始提示詞第 4 點（「規格核准這一步要我自己在終端機跑一行，你給我完整指令」）。
+- `selftest_antigravity.py` 新增 `test_approve_user_line`（5 項，含 4 個 mutation；印給使用者的那一行若由代理自己跑，hook 照樣擋）。
+
+### 遷移
+
+- 從 4.0.0+agy.8 升上來：基板 4.0.1 不用做任何事（見 `CHANGELOG-upstream.md` 的 4.0.1「遷移」）。要讓代理寫使用者層設定時，在對話裡同意後由代理跑 `agy_setup.py --apply-user-snippet`（先不加 `--apply` 看計畫）；不同意就照舊，什麼都不用做。
+
+### 對齊初衷
+
+- 成品要真的對（初衷 5）：測試在 GitHub 自動測試和本機都要真的測到，不放寬比對。
+- PO：「不要讓使用者多做事情」：能由代理做的設定，PO 同意後代理自己做，不叫使用者手動貼。
 
 ## 4.0.0+agy.8 — 2026-12-05
 

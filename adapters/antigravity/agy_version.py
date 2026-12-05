@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Verify monotonic `+agy.N` / `-agy.N` variant version numbering across base upgrades (4.0.0+agy.8).
+"""Verify monotonic `+agy.N` / `-agy.N` variant version numbering across base upgrades (4.0.1+agy.9).
 
 Enforces the variant serial rule:
-  - `VERSION` matches `<BASE_VERSION>+agy.<N>` for 4.x+ (PEP 440, e.g. `4.0.0+agy.8`) or
+  - `VERSION` matches `<BASE_VERSION>+agy.<N>` for 4.x+ (PEP 440, e.g. `4.0.1+agy.9`) or
     legacy `<BASE_VERSION>-agy.<N>` for 3.x (when no `+agy.` history exists).
   - `N` strictly never resets to 1 when `BASE_VERSION` bumps (N > max prior agy.K seen in
     `CHANGELOG.md` headings and optional git tags).
@@ -39,7 +39,7 @@ def check_version(root, check_git_tags=True):
     base_ver = bf.read_text(encoding="utf-8-sig").strip()
     m = AGY_VER_RE.fullmatch(ver)
     if not m:
-        problems.append(f"VERSION `{ver}` must match `<BASE_VERSION>+agy.<N>` (e.g. `4.0.0+agy.8`)")
+        problems.append(f"VERSION `{ver}` must match `<BASE_VERSION>+agy.<N>` (e.g. `4.0.1+agy.9`)")
         return problems, {"version": ver, "base_version": base_ver, "serial": None, "history_nums": []}
 
     ver_base, ver_sep, serial = m.group(1), m.group(2), int(m.group(3))

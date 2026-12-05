@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Base sync check, Antigravity adapter entry (4.0.0+agy.8). Since base 3.0.0 B6 the check itself is the base's
+"""Base sync check, Antigravity adapter entry (4.0.1+agy.9). Since base 3.0.0 B6 the check itself is the base's
 tools/base_sync_check.py (one copy for every variant); this file only keeps the old path working and fills in this
 variant's defaults:
 

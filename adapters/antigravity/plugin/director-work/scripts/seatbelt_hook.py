@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Antigravity plugin PreToolUse seatbelt hook for director-work (4.0.0+agy.8).
+"""Antigravity plugin PreToolUse seatbelt hook for director-work (4.0.1+agy.9).
 
 Fail-closed self-contained seatbelt that delegates to `<ADAPTER>/agy_guard.py` +
 `<ROOT>/tools/guard_rules.json` when available outside `.agents/`, and falls back

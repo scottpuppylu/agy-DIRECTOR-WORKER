@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Workspace bootstrap & upgrade helper for agy-DIRECTOR-WORKER (4.0.0+agy.8). Dry-run by default; --apply writes.
+"""Workspace bootstrap & upgrade helper for agy-DIRECTOR-WORKER (4.0.1+agy.9). Dry-run by default; --apply writes.
 
 Places the project's `DIRECTOR/` folder INSIDE `<PRIMARY_REPO>/DIRECTOR/` (item R3),
 git-ignores it via shared `.git/info/exclude` + `DIRECTOR/.gitignore`, deploys
@@ -51,7 +51,7 @@ def read_version(rules_root):
         txt = vf.read_text(encoding="utf-8-sig", errors="replace").strip()
         if txt:
             return txt
-    return "4.0.0+agy.8"
+    return "4.0.1+agy.9"
 
 
 def _read_language_settings(director_dir, rules_root):
@@ -993,6 +993,167 @@ def _norm_opt_path(val, base_dir=None):
         return p.as_posix() if hasattr(p, "as_posix") else s.replace("\\", "/")
 
 
+USER_SNIPPET_PARTS = ("all", "statusline", "hooks")
+
+
+def _user_gemini_paths(home=None):
+    """User-level Antigravity files: (~/.gemini/config/hooks.json, ~/.gemini/antigravity-cli/settings.json)."""
+    h = pathlib.Path(home) if home else pathlib.Path(os.path.expanduser("~"))
+    g = h / ".gemini"
+    return g / "config" / "hooks.json", g / "antigravity-cli" / "settings.json"
+
+
+def _commands_in(obj):
+    out = []
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if k == "command" and isinstance(v, str):
+                out.append(v)
+            else:
+                out.extend(_commands_in(v))
+    elif isinstance(obj, list):
+        for v in obj:
+            out.extend(_commands_in(v))
+    return out
+
+
+def _mentions_path(text, path_like):
+    want = pathlib.Path(path_like).resolve().as_posix()
+    hay = str(text or "").replace("\\", "/")
+    if os.name == "nt":
+        return want.lower() in hay.lower()
+    return want in hay
+
+
+def _read_json_obj(path):
+    """(obj, error). Missing file -> ({}, None); unreadable / not a JSON object -> (None, reason)."""
+    if not path.exists():
+        return {}, None
+    if not path.is_file():
+        return None, f"{path.as_posix()} is not a file"
+    try:
+        obj = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as exc:
+        return None, f"cannot parse {path.as_posix()} ({type(exc).__name__}); not touched"
+    if not isinstance(obj, dict):
+        return None, f"{path.as_posix()} is not a JSON object; not touched"
+    return obj, None
+
+
+def _backup_exact(path, stamp):
+    """Copy `path` byte for byte to `<name>.agydw-<stamp>.bak` (exclusive create, fsync, re-read compare)."""
+    data = path.read_bytes()
+    bak = path.with_name(f"{path.name}.agydw-{stamp}.bak")
+    n = 0
+    while bak.exists():
+        n += 1
+        bak = path.with_name(f"{path.name}.agydw-{stamp}-{n}.bak")
+    with open(bak, "xb") as fh:
+        fh.write(data)
+        fh.flush()
+        os.fsync(fh.fileno())
+    if bak.read_bytes() != data:
+        raise OSError(f"backup {bak.as_posix()} does not match {path.as_posix()}")
+    return bak
+
+
+def plan_user_snippet(hooks_obj, cli_status, director_dir, cfg_path, parts="all", home=None):
+    """Plan the user-level merge. Only this package's entries for THIS project change; everything else stays.
+
+    Returns (plans, skipped, error). plans: [(path, before_obj, after_obj, managed_keys)];
+    skipped: [(part, reason)]; error: reason string when a file cannot be read safely (nothing is written then).
+    """
+    hooks_path, settings_path = _user_gemini_paths(home)
+    plans, skipped = [], []
+    if parts in ("all", "hooks"):
+        cur, err = _read_json_obj(hooks_path)
+        if err:
+            return [], [], err
+        if isinstance(cur.get("hooks"), dict) and not any(k.startswith("agydw-") for k in cur):
+            return [], [], f"{hooks_path.as_posix()} uses a Claude-style 'hooks' wrapper; not touched"
+        clash = []
+        for k in hooks_obj:
+            old = cur.get(k)
+            if old is None:
+                continue
+            if not isinstance(old, dict) or not any(_mentions_path(c, director_dir) for c in _commands_in(old)):
+                clash.append(k)
+        if clash:
+            skipped.append(("hooks", f"{hooks_path.as_posix()} already has {', '.join(clash)} for another project or edited by the user; left as is"))
+        else:
+            new = dict(cur)
+            for k, v in hooks_obj.items():
+                old = cur.get(k)
+                grp = {}
+                if isinstance(old, dict) and old.get("enabled") is False:
+                    grp["enabled"] = False
+                for hk, hv in v.items():
+                    grp[hk] = json.loads(json.dumps(hv))
+                new[k] = grp
+            plans.append((hooks_path, cur, new, tuple(hooks_obj.keys())))
+    if parts in ("all", "statusline"):
+        cur, err = _read_json_obj(settings_path)
+        if err:
+            return [], [], err
+        old = cur.get("statusLine")
+        old_cmd = " ".join(_commands_in(old)) if old is not None else ""
+        ours = "agy_usage.py" in old_cmd and "--record-statusline" in old_cmd
+        if old is not None and not ours:
+            skipped.append(("statusLine", f"{settings_path.as_posix()} already has the user's own statusLine; left as is"))
+        elif old is not None and not _mentions_path(old_cmd, cfg_path):
+            skipped.append(("statusLine", f"{settings_path.as_posix()} statusLine records quota for another project; left as is"))
+        else:
+            new = dict(cur)
+            new["statusLine"] = json.loads(json.dumps(cli_status["statusLine"]))
+            plans.append((settings_path, cur, new, ("statusLine",)))
+    return plans, skipped, None
+
+
+def apply_user_snippet(hooks_obj, cli_status, director_dir, cfg_path, parts="all", apply=False, home=None, stamp=None):
+    """--apply-user-snippet: back up, merge only this package's entries, re-read and verify. Returns exit code."""
+    plans, skipped, err = plan_user_snippet(hooks_obj, cli_status, director_dir, cfg_path, parts=parts, home=home)
+    if err:
+        print(f"AGY_USER_SNIPPET: FAILED reason={err}")
+        return 1
+    for part, why in skipped:
+        print(f"AGY_USER_SNIPPET: SKIPPED part={part} reason={why}")
+    todo = [p for p in plans if p[1] != p[2]]
+    if not apply:
+        for path, before, after, _keys in plans:
+            verb = "OK" if before == after else ("MERGE" if path.exists() else "WRITE")
+            print(f"AGY_USER_SNIPPET: PLAN {verb} {path.as_posix()}")
+        print(f"AGY_USER_SNIPPET: DRY_RUN changes={len(todo)} skipped={len(skipped)} (add --apply to write; a backup is made first)")
+        return 0
+    stamp = stamp or datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    backups = []
+    try:
+        for path, _before, _after, _keys in todo:
+            if path.exists():
+                backups.append(_backup_exact(path, stamp))
+    except OSError as exc:
+        print(f"AGY_USER_SNIPPET: FAILED reason=backup failed ({exc}); nothing written")
+        return 1
+    done = []
+    for path, before, after, keys in todo:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            _COMMON.write_json_atomic(path, after)
+            reread = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as exc:
+            print(f"AGY_USER_SNIPPET: FAILED reason=write/re-read of {path.as_posix()} failed ({type(exc).__name__}: {exc})")
+            return 1
+        others_same = {k: v for k, v in reread.items() if k not in keys} == {k: v for k, v in before.items() if k not in keys}
+        ours_same = all(reread.get(k) == after.get(k) for k in keys)
+        if not (others_same and ours_same):
+            print(f"AGY_USER_SNIPPET: FAILED reason=re-read of {path.as_posix()} does not match the plan (backup kept)")
+            return 1
+        done.append(path)
+        print(f"AGY_USER_SNIPPET: WROTE {path.as_posix()} keys={','.join(keys)}")
+    bk = ";".join(b.as_posix() for b in backups) or "none"
+    print(f"AGY_USER_SNIPPET: APPLIED backup={bk} changed={len(done)} skipped={len(skipped)}")
+    return 0
+
+
 def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -1033,6 +1194,9 @@ def main(argv=None):
     ap.add_argument("--director-no-edit", action=argparse.BooleanOptionalAction, default=False, help="4.0.0 DW6: block file writes in director sessions")
     ap.add_argument("--runtime-guard", action=argparse.BooleanOptionalAction, default=False, help="4.0.0: enable full runtime guards (in --beginner: only lang/stop/rules-load logs, keeps --hard-only)")
     ap.add_argument("--user-snippet", action="store_true", help="print user-level ~/.gemini/config/hooks.json & CLI statusLine snippets without modifying home files")
+    ap.add_argument("--apply-user-snippet", nargs="?", const="all", choices=USER_SNIPPET_PARTS, default=None,
+                    help="after the PO agreed in chat: with --apply, back up and merge this package's user-level entries into "
+                         "~/.gemini/ (all | statusline | hooks; default all), re-read to verify, print AGY_USER_SNIPPET: APPLIED backup=...")
     ap.add_argument("--enable", action="store_true")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--apply", action="store_true")
@@ -1309,18 +1473,24 @@ def main(argv=None):
             print(("APPLY " if a.apply else "PLAN  ") + act)
         for n in notes:
             print(n)
+        py_cli = q(sys.executable)
+        usage_py = q(active_adapter_dir / "agy_usage.py")
+        cfg_raw = (director_dir / "director_work.json") if dir_active else (repo / "DIRECTOR" / "director_work.json")
+        cli_status = {"statusLine": {"command": f"{py_cli} -B -I -X utf8 {usage_py} --record-statusline --config {q(cfg_raw)}"}}
         if getattr(a, "user_snippet", False):
-            py_cli = q(sys.executable)
-            usage_py = q(active_adapter_dir / "agy_usage.py")
-            cfg_clip = q(director_dir / "director_work.json") if dir_active else q(repo / "DIRECTOR" / "director_work.json")
-            cli_status = {"statusLine": {"command": f"{py_cli} -B -I -X utf8 {usage_py} --record-statusline --config {cfg_clip}"}}
-            print("# USER_SNIPPET: Not written automatically (ask PO approval before modifying user-level ~/.gemini/).")
+            print("# USER_SNIPPET: print only. To write it, add --apply-user-snippet --apply once the PO agreed in chat "
+                  "(backs up first, merges only this package's entries for this project).")
             print("# 1) User-level ~/.gemini/config/hooks.json (optional fallback):")
             print(json.dumps(hooks_obj, indent=2, ensure_ascii=False))
             print("# 2) Antigravity CLI ~/.gemini/antigravity-cli/settings.json statusLine (for R-13 quota.reset_time):")
             print(json.dumps(cli_status, indent=2, ensure_ascii=False))
         mode_desc = "beginner(hard-only)" if getattr(eff, "beginner", False) else f"general({eff.guard_mode})"
         print(f"AGY_SETUP: {'DONE' if a.apply else 'DRY_RUN'} director={director_dir.as_posix()} mode={mode_desc} steps={len(actions)}")
+        if a.apply_user_snippet:
+            return apply_user_snippet(
+                hooks_obj, cli_status, director_dir if dir_active else (repo / "DIRECTOR"), cfg_raw,
+                parts=a.apply_user_snippet, apply=bool(a.apply),
+            )
         return 0
 
     if a.apply:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate `.agent/rules/director-work.md` from the single-source base `templates/AGENTS.md` (4.0.0+agy.8, N10).
+"""Generate `.agent/rules/director-work.md` from the single-source base `templates/AGENTS.md` (4.0.1+agy.9, N10).
 
 `agydw` keeps shared governance rules in the base `templates/AGENTS.md` without using Node/npm `ruler`:
 - Antigravity requires YAML frontmatter (`trigger: always_on`) at the top of `.agent/rules/*.md` or silently ignores it.
@@ -43,7 +43,8 @@ CHANGES = (
 )
 AGY_BLOCK = (
     "- **Antigravity 專屬**：總監資料夾在專案內 `DIRECTOR/`（已排除不進 git）；初衷卡過 "
-    "`DIRECTOR/tools/spec_gate.py` 前不寫產品碼、不建分支、不派動手子代理；待決優先用 "
+    "`DIRECTOR/tools/spec_gate.py` 前不寫產品碼、不建分支、不派動手子代理；`approve` 只有使用者能跑：卡確認後"
+    "印完整一行（絕對路徑）給他貼到終端機；待決優先用 "
     "`ask_question` 同步記進 `DIRECTOR/PO_PENDING.md`；Python 工具加 `-B -I -X utf8`；細節見 "
     "`<RULES>/adapters/antigravity/README.md`。"
 )

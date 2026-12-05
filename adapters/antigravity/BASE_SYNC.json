@@ -3,27 +3,27 @@
   "adapter": "adapters/antigravity/",
   "overrides": {
     "README.md": {
-      "why": "Antigravity variant landing page (4.0.0+agy.8, aligned to frozen base 80942a9: B8a/B8d must-read slimming + 24,576 B CRLF chain budget with adapters/antigravity/rules/director-work.md)",
-      "base_sha256": "cbaed3ecafd8e90c059a8bb457954f798b93fea9fb9cf99549548024b32e0074"
+      "why": "Antigravity variant landing page (4.0.1+agy.9, aligned to base 4.0.1 (6ed4b2d): B8a/B8d must-read slimming + 24,576 B CRLF chain budget with adapters/antigravity/rules/director-work.md)",
+      "base_sha256": "a356ce107f872eccd35d9cb36146ff6a65af252cf87a21001a827b3af83e87e1"
     },
     "CHANGELOG.md": {
-      "why": "4.0.0+agy.8 release history, upstream 80942a9 handling table, SPEC_VARIANTS_400 mapping, NOT_PORTED/NOT_VERIFIED, and preserved 3.0.0-agy.7 & 2.6.0-agy.* history; base CHANGELOG.md kept byte-for-byte in CHANGELOG-upstream.md",
-      "base_sha256": "4d6ddca66b22c2fb28c3fdd92ac2842ff8f86cfb12d82b74b5a99ce17bce5c94"
+      "why": "4.0.1+agy.9 release history, upstream 80942a9 handling table, SPEC_VARIANTS_400 mapping, NOT_PORTED/NOT_VERIFIED, and preserved 3.0.0-agy.7 & 2.6.0-agy.* history; base CHANGELOG.md kept byte-for-byte in CHANGELOG-upstream.md",
+      "base_sha256": "7ef6fddf0a72e0ff48b1e9fa0649d53f6dd560ac64d6c69afae0471c55c7a202"
     },
     "VERSION": {
-      "why": "Antigravity variant version identifier in PEP 440 +agy.N continuing monotonic serial from 3.0.0-agy.7 (4.0.0+agy.8)",
-      "base_sha256": "e1d49c569ae09b2ede16e2d83820a3809b35eb6c44c13ba9b5330598d6b8f43c"
+      "why": "Antigravity variant version identifier in PEP 440 +agy.N continuing monotonic serial from 3.0.0-agy.7 (4.0.1+agy.9)",
+      "base_sha256": "cd6321af37482f49efc326524a9fcd7fc86902a48da8d4bbd3dc718d290c3fea"
     },
     "tools/selftest.py": {
-      "why": "Only adapts the 2 Claude-Desktop-only README needles in test_onboarding_v210 and PO_PAGE_WANTED to Antigravity's ask_question + PO_PENDING.md wording (no docs/11); re-verified byte-synced against frozen base 80942a9",
-      "base_sha256": "0f88d473707971286cb26ddf2af8e2a22c4c9bd49dd1da0e3851aa76b4374e51"
+      "why": "Only adapts the 2 Claude-Desktop-only README needles in test_onboarding_v210 and PO_PAGE_WANTED to Antigravity's ask_question + PO_PENDING.md wording (no docs/11); re-verified byte-synced against base 4.0.1 (6ed4b2d)",
+      "base_sha256": "09521d40f4680a4c528553f39abd85a3fbf2d0c153b331fe98e0c5ebff5bec7d"
     }
   },
   "not_ported": {},
   "variant_files": {
     "BASE_VERSION": "Frozen base release version checked by tools/base_sync_check.py",
-    "VARIANT_SYNC.md": "4.0.0 B8a variant version sync ledger (BASE_VERSION=4.0.0, BASE_COMMIT=80942a9, MAX_BEHIND_MINOR=1) checked by base_sync_check.py --sync",
-    "CHANGELOG-upstream.md": "Verbatim byte copy of base CHANGELOG.md (80942a9) inspected by base tools/selftest.py",
+    "VARIANT_SYNC.md": "4.0.0 B8a variant version sync ledger (BASE_VERSION=4.0.1, BASE_COMMIT=6ed4b2d, MAX_BEHIND_MINOR=1) checked by base_sync_check.py --sync",
+    "CHANGELOG-upstream.md": "Verbatim byte copy of base CHANGELOG.md (4.0.1, 6ed4b2d) inspected by base tools/selftest.py",
     ".github/workflows/antigravity-adapter.yml": "CI workflow testing adapters/antigravity, N10 rules sync, B8a VARIANT_SYNC, B19 rules-included 24 KB chain, readme_check, privacy_scan, and python3-only PATH"
   },
   "variant_rules": {
@@ -32,6 +32,6 @@
     "spec_gate_hook": "R6: adapters/antigravity/spec_gate_hook.py checks BRIEF.md live (no cache) before product writes/branches/subagents across general and beginner modes",
     "runtime_b7_hooks": "4.0.0 P-LANG, DW6, N1, N3, N7, N11, N13, N16, N17, R-05 wired via --runtime-guard / individual flags in agy_setup.py + agy_guard.py + agy_hook_bridge.py; --beginner keeps --hard-only without soft rules (P1-2)",
     "quota_reset_r13": "Antigravity CLI statusLine quota.reset_time recorded by agy_usage.py --record-statusline (official); App/IDE falls back to Pacific midnight marked (推算) only with --pacific-fallback",
-    "monotonic_agy_version": "VERSION uses PEP 440 +agy.N continuing from 3.0.0-agy.7 -> 4.0.0+agy.8 (never resets to 1, blocks -agy downgrade), verified by agy_version.py"
+    "monotonic_agy_version": "VERSION uses PEP 440 +agy.N continuing from 3.0.0-agy.7 -> 4.0.0+agy.8 -> 4.0.1+agy.9 (never resets to 1, blocks -agy downgrade), verified by agy_version.py"
   }
 }

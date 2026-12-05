@@ -128,8 +128,11 @@ else
   if [ -n "$WTNAME" ]; then
     [ -d "$GITCOMMON/worktrees/$WTNAME" ] || die "no worktree named $WTNAME under --git-common"
     [ -f "$WORKTREE/.git" ] || die "--worktree-name needs a linked worktree (its .git is a file)"
+    # Temp folder: TMPDIR, else (Git Bash) TEMP as a Windows path. Git Bash's /tmp
+    # is not the same folder in every bash process (the first live MSYS process
+    # picks it), so a /tmp path is not passed on.
     tbase="${TMPDIR:-}"
-    if [ -z "$tbase" ] && [ -n "${TEMP:-}" ] && command -v cygpath >/dev/null 2>&1; then tbase="$(cygpath -u "$TEMP")"; fi
+    if [ -z "$tbase" ] && [ -n "${TEMP:-}" ] && command -v cygpath >/dev/null 2>&1; then tbase="$(cygpath -m "$TEMP")"; fi
     tbase="${tbase:-/tmp}"
     g="$(mktemp -d "${tbase%/}/run_worker.XXXXXXXX" 2>&1)" || die "mktemp -d in $tbase failed: $g"
     GEN="$g"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Antigravity PreToolUse seat-belt guard (4.0.0+agy.8). Fail-closed.
+"""Antigravity PreToolUse seat-belt guard (4.0.1+agy.9). Fail-closed.
 
 Maps Antigravity native tool calls (`run_command`, `read_file`, `view_file`,
 `find_by_name`, `grep_search`, `write_file`, `write_to_file`, `edit_file`,
