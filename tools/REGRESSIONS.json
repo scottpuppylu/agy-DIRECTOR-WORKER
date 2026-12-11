@@ -1502,6 +1502,14 @@
       "expect": "agy doctor/setup_check C1B sync: NOT_ENFORCED hook script / install with exit 1, WARN changed file, stop_gate todo status (KI-045), setup_check TODO_MISSING note",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_104_agy_no_kill_by_bare_pid",
+      "ki": "KI-104",
+      "added": "5.0.0",
+      "expect": "agy KI-104: no os.kill (signal not 0), os.killpg, TerminateProcess or taskkill /PID by a bare PID in adapters/antigravity (adapter, hooks, plugin scripts) unless marked # pid-safe; the scan finds a planted one and leaves os.kill(pid, 0), a marked line and Popen.kill() alone",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
     }
   ]
 }

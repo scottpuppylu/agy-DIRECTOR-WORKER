@@ -3491,6 +3491,38 @@ def test_agy_doctor_setup_check_c1b_sync(tmp):
           "doctor.missing_hook_scripts(" in doc_src, "")
 
 
+def test_ki_104_agy_no_kill_by_bare_pid(tmp):
+    """5.0.0 KI-104 (C1C sync item 5): the base test scans tools/*.py only; the adapter's own code (agy_*.py, the hooks,
+    the plugin scripts) gets the same rule: no os.kill (signal not 0), os.killpg, TerminateProcess or taskkill /PID by
+    a bare PID that may have been reused, unless the line carries `# pid-safe: <why>`. A Popen's own .kill() is fine."""
+    def kills(source, name):
+        lines, found = source.splitlines(), []
+        for node in ast.walk(ast.parse(source)):
+            if not isinstance(node, ast.Call):
+                continue
+            f, args = node.func, node.args
+            hit = (isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id == "os"
+                   and (f.attr == "killpg" or f.attr == "kill" and not (len(args) > 1 and isinstance(args[1], ast.Constant)
+                                                                         and args[1].value == 0)))
+            hit = hit or isinstance(f, ast.Attribute) and f.attr == "TerminateProcess"
+            words = [a.value for a in (args[0].elts if args and isinstance(args[0], (ast.List, ast.Tuple)) else [])
+                     if isinstance(a, ast.Constant)]
+            hit = hit or "taskkill" in words and "/PID" in words
+            if hit and "# pid-safe:" not in lines[node.lineno - 1]:
+                found.append(f"{name}:{node.lineno}")
+        return found
+
+    files = sorted(f for f in HERE.rglob("*.py") if "__pycache__" not in f.parts)
+    bad = [hit for f in files for hit in kills(f.read_text(encoding="utf-8-sig"), f.relative_to(HERE).as_posix())]
+    check("KI-104 agy: no kill by a bare PID in the adapter or plugin code", len(files) >= 10 and not bad,
+          f"files={len(files)} {', '.join(bad[:8])}")
+    sample = "import os, subprocess\ndef stop(pid):\n    os.kill(pid, 9)\n    subprocess.run(['taskkill', '/PID', str(pid)])\n"
+    check("KI-104 agy mutation: the scan finds os.kill and taskkill /PID by a bare PID", kills(sample, "x.py") == ["x.py:3", "x.py:4"],
+          str(kills(sample, "x.py")))
+    check("KI-104 agy: a liveness probe os.kill(pid, 0), a marked line and Popen.kill() are left alone",
+          not kills("import os\nos.kill(1, 0)\nos.kill(1, 9)  # pid-safe: test\nproc.kill()\n", "x.py"))
+
+
 def test_agy_blind_audit_antigravity_transcript(tmp):
     """5.0.0 (KI-172 in agy): gate_check takes a visual verdict only with `BLIND_AUDIT: PASS`, and the base
     `transcript_audit.py blind` reads Claude transcripts only, so on an Antigravity reviewer conversation it said
@@ -3645,6 +3677,7 @@ def main():
         test_agy_g43_own_brain_work_writable(tmp)
         test_agy_blind_audit_antigravity_transcript(tmp)
         test_agy_doctor_setup_check_c1b_sync(tmp)
+        test_ki_104_agy_no_kill_by_bare_pid(tmp)
         test_live_hygiene()
 
     status = "FAIL" if FAILURES else "PASS"
