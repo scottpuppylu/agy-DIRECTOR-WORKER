@@ -26,7 +26,7 @@
 
 ## 檔案地圖
 
-必讀合計 ≤ 24 KB（`README.md` → `BOOTSTRAP.md` → 下表四份 **每輪必讀**，小白另加 `docs/12a`，連同 `.agent/rules/director-work.md` 總監段由 `memory_size_check.py --chain --rules-file` 量測）。
+必讀合計 ≤ 24 KB：`README.md` → `BOOTSTRAP.md` → 下表四份 **每輪必讀**（小白加 `docs/12a`）＋ `.agent/rules/director-work.md` 總監段，用 `memory_size_check.py --chain --rules-file` 量。
 
 | 檔案 | 內容 | 何時讀 |
 |---|---|---|
@@ -58,18 +58,18 @@
 
 ## 新增
 
-`adapters/antigravity/`（逐項見其 `README.md`）：`spec_gate_hook.py`、`agy_guard.py`、`agy_hook_bridge.py`、`agy_rules_sync.py`、`agy_usage.py`、`agy_setup.py`、`agy_doctor.py`、`agy_version.py`、`plugin/director-work/`、`VARIANT.json`。根目錄另加：`VARIANT_SYNC.md`、`CHANGELOG-upstream.md`、`BASE_VERSION`、`.github/workflows/antigravity-adapter.yml`。
+`adapters/antigravity/`：`spec_gate_hook.py` 與 `agy_*.py`（hook、安裝、檢查、額度）、`plugin/director-work/`、`VARIANT.json`（逐檔見其 `README.md` 第一節）。根目錄另加：`VARIANT_SYNC.md`、`CHANGELOG-upstream.md`、`BASE_VERSION`、`.github/workflows/antigravity-adapter.yml`。
 
 ## 沿用上游
 
-其餘基板檔全部與基板 4.0.1（`6ed4b2d`）逐位元組相同（`tools/base_sync_check.py` 驗證）。覆寫 5 檔（記於 `BASE_SYNC.json` 與 `VARIANT_SYNC.md`）：`README.md`、`CHANGELOG.md`、`VERSION`（`4.0.1+agy.9`）、`tools/selftest.py`（僅改 README 兩處問句）、`tools/REGRESSIONS.json`（基板登記表加上 agy 自己的回歸測試）。
+其餘基板檔與基板 4.0.1（`6ed4b2d`）逐位元組相同（`tools/base_sync_check.py` 驗證）。覆寫 5 檔，原因記在 `BASE_SYNC.json`：`README.md`、`CHANGELOG.md`、`VERSION`、`tools/selftest.py`、`tools/REGRESSIONS.json`。
 
 ## 拿掉（NOT_PORTED）
 
 不刪基板檔；宿主差異替代詳見 `adapters/antigravity/README.md`：
-- 無 `UserPromptSubmit` / `InstructionsLoaded` / `autoCompactWindow`（改 `PreInvocation` 前輪提醒、SessionStart `doctor --rules-load-record`、`CHECKPOINT` 重注）。
-- App 2.0 / IDE 無官方額度檔（CLI 用 `statusLine` 官方欄位；App 改 `--pacific-fallback` 標 `(推算)`）。
-- `PostToolUse` `overwriteResult` 僅能整段覆蓋（改以 `PreToolUse` 擋讀＋`audit_log` 遮罩為主）。
+- 無 `UserPromptSubmit`／`InstructionsLoaded`／`autoCompactWindow`：改 `PreInvocation` 提醒、SessionStart 記規則載入、`CHECKPOINT` 重注。
+- App 2.0／IDE 無官方額度檔：CLI 讀 `statusLine`，App 用 `--pacific-fallback` 標 `(推算)`。
+- `PostToolUse` 只能整段覆蓋：改 `PreToolUse` 擋讀＋`audit_log` 遮罩。
 
 ## 跨變體借用
 
@@ -83,7 +83,7 @@ python -B -I -X utf8 adapters/antigravity/agy_setup_check.py --strict <REPO>/DIR
 python -B -I -X utf8 adapters/antigravity/agy_doctor.py --repo <REPO> --probe-hooks
 ```
 
-`DOCTOR_AGY` `fail=0` 即完成；小白模式加 `--beginner`（保有 `agydw-spec-gate` 與 `--hard-only`：仍擋強制推送、`reset --hard`、`git clean`；DW6 預設不開）。憑證 AG53（5.0.0 前叫 G53）擋常見讀法，不保證全部。
+`DOCTOR_AGY` `fail=0` 即完成；小白模式加 `--beginner`（保有 `agydw-spec-gate` 與 `--hard-only`：仍擋強制推送、`reset --hard`、`git clean`；DW6 預設不開）。憑證 AG53 擋常見讀法，不保證全部。
 
 ## 換手提示詞
 
@@ -93,7 +93,7 @@ python -B -I -X utf8 adapters/antigravity/agy_doctor.py --repo <REPO> --probe-ho
 
 ## 版號規則
 
-基板 `X.Y.Z`；變體 `X.Y.Z+<標籤>.N`，序號接續前一版，不歸 1；舊 `-` 版號仍有效。本變體 `3.0.0-agy.7` → `4.0.0+agy.8` → **`4.0.1+agy.9`**，`agy_version.py` 檢查。
+基板 `X.Y.Z`；變體 `X.Y.Z+<標籤>.N`，序號接續前一版，不歸 1；舊 `-` 版號仍有效。本變體 `4.0.0+agy.8` → **`4.0.1+agy.9`**，`agy_version.py` 檢查。
 
 ## CHANGELOG
 
