@@ -3523,6 +3523,103 @@ def test_ki_104_agy_no_kill_by_bare_pid(tmp):
           not kills("import os\nos.kill(1, 0)\nos.kill(1, 9)  # pid-safe: test\nproc.kill()\n", "x.py"))
 
 
+def test_ki_207_agy_settings_and_gemini_md(tmp):
+    """5.0.0 KI-207 (AG40, the base G40 for Antigravity): no session writes or deletes GEMINI.md at any level,
+    ~/.gemini/settings.json (or a workspace .gemini/settings.json) or ~/.gemini/antigravity-cli/settings.json, by a
+    file tool or the shell. The strength is the base G40's (worker deny, director ask) under the user's guard mode:
+    ask gives the prompt, remind a reminder, --hard-only lets it through as it does G40; the same calls on CLAUDE.md
+    get the same decisions. Reading the files, listing ~/.gemini, searching for GEMINI.md and writing other .md files
+    stay open; the plugin seatbelt does the same when agy_guard is missing. A fake HOME: the real ~/.gemini is never
+    used."""
+    repo = init_git_repo(tmp / "ki207_repo", {"src/app.py": "x = 1\n", "GEMINI.md": "# rules\n", "CLAUDE.md": "# r\n",
+                                              "docs/notes.md": "# notes\n"})
+    home = tmp / "ki207_home"
+    (home / ".gemini" / "antigravity-cli").mkdir(parents=True)
+    env = {"HOME": str(home), "USERPROFILE": str(home)}
+    h = home.as_posix()
+    rules = TOOLS / "guard_rules.json"
+    guard_py = HERE / "agy_guard.py"
+    pl = lambda name, args: agy_tool_payload(name, args, cwd=repo)  # noqa: E731
+    sh = lambda c: pl("run_command", {"CommandLine": c})  # noqa: E731
+    wr = lambda path: pl("write_to_file", {"TargetFile": str(path), "CodeContent": "x\n"})  # noqa: E731
+    run = lambda args, payload: hook_call(guard_py, ["--rules", str(rules)] + args, payload, cwd=repo, env_extra=env)  # noqa: E731
+    block, ask, remind = ["--mode", "block"], ["--mode", "ask"], ["--mode", "remind"]
+    director, hard = ["--mode", "block", "--profile", "director"], ["--hard-only"]
+    cases = [
+        ("write the repo GEMINI.md", wr(repo / "GEMINI.md")),
+        ("edit a sub-folder GEMINI.md", pl("replace_file_content", {"TargetFile": str(repo / "src" / "GEMINI.md")})),
+        ("write ~/.gemini/GEMINI.md", wr(f"{h}/.gemini/GEMINI.md")),
+        ("edit ~/.gemini/settings.json", pl("edit_file", {"Path": f"{h}/.gemini/settings.json"})),
+        ("write ~/.gemini/antigravity-cli/settings.json", pl("write_file", {"Path": f"{h}/.gemini/antigravity-cli/settings.json"})),
+        ("write a workspace .gemini/settings.json", wr(repo / ".gemini" / "settings.json")),
+        ("shell > GEMINI.md", sh("echo off > GEMINI.md")),
+        ("shell mv GEMINI.md away", sh("mv GEMINI.md GEMINI.old")),
+        ("shell Remove-Item settings.json", sh(f"Remove-Item -Force {_q(h + '/.gemini/settings.json')}")),
+        ("shell sed -i the CLI settings", sh(f"sed -i s/a/b/ {_q(h + '/.gemini/antigravity-cli/settings.json')}")),
+        ("shell Set-Content ~/.gemini/GEMINI.md", sh("Set-Content -Path ~/.gemini/GEMINI.md -Value x")),
+    ]
+    for label, payload in cases:
+        _, dec, out, _ = run(block, payload)
+        reason = str(dec.get("reason") or "")
+        check(f"KI-207 AG40 block worker: {label} is denied with Allowed:",
+              dec.get("decision") == "deny" and "[AG40]" in reason and _allowed_ok(reason), out)
+    some = [cases[0], cases[4], cases[6]]
+    for mode_label, args, want in (("ask worker", ask, "force_ask"), ("block director", director, "force_ask")):
+        for label, payload in some:
+            _, dec, out, _ = run(args, payload)
+            reason = str(dec.get("reason") or "")
+            check(f"KI-207 AG40 {mode_label}: {label} asks", dec.get("decision") == want and "[AG40]" in reason
+                  and _allowed_ok(reason), out)
+    for label, payload in some:
+        _, dec, out, _ = run(remind, payload)
+        check(f"KI-207 AG40 remind: {label} runs with a reminder", dec.get("decision") == "allow"
+              and "AG40" in str(dec.get("reason") or ""), out)
+    # the strength is the base G40's: the same call on CLAUDE.md gets the same decision in every mode and profile
+    for mode_label, args in (("block", block), ("ask", ask), ("remind", remind), ("director", director), ("hard-only", hard)):
+        _, d40, o40, _ = run(args, pl("edit_file", {"Path": str(repo / "CLAUDE.md")}))
+        _, dag, oag, _ = run(args, pl("edit_file", {"Path": str(repo / "GEMINI.md")}))
+        check(f"KI-207 AG40 has the base G40 strength ({mode_label}): {d40.get('decision')}",
+              d40.get("decision") == dag.get("decision") and "G40" in str(d40.get("reason") or "x G40")
+              and (dag.get("decision") == "allow" and mode_label == "hard-only" or "AG40" in str(dag.get("reason") or "")),
+              o40 + " | " + oag)
+    # rule 3 of the dispatch: purpose, why a reminder is not enough, the way out and >= 3 negatives the real hook allows
+    g = _load_fresh(guard_py, "_t_ki207_rules")
+    rule = next((r for r in getattr(g, "BLOCK_RULES", []) if r.get("id") == "AG40"), {})
+    negs = rule.get("negatives") or []
+    check("KI-207 AG40 has purpose (statusLine) / why_not_remind / exit / >=3 negatives",
+          all(str(rule.get(k) or "").strip() for k in ("purpose", "why_not_remind", "exit"))
+          and "statusLine" in str(rule.get("purpose")) and len(negs) >= 3, str(rule)[:300])
+    wanted = (("view_file", "GEMINI.md"), ("run_command", "ls ~/.gemini"), ("write_to_file", ".md"),
+              ("run_command", "grep"))
+    check("KI-207 AG40 negatives include reading GEMINI.md, ls ~/.gemini, writing another .md and grep GEMINI.md",
+          all(any(n[0] == tool and text in n[1] for n in negs) for tool, text in wanted), str(negs))
+    for tool, text in negs:
+        path = h + text[1:] if text.startswith("~/") else str(repo / text)
+        payload = (sh(text) if tool == "run_command" else pl(tool, {"AbsolutePath": path}) if tool == "view_file"
+                   else pl(tool, {"TargetFile": path, "CodeContent": "x\n"}))
+        _, dec, out, _ = run(block, payload)
+        check(f"KI-207 AG40 negative `{text}` ({tool}) is allowed by the real hook", dec.get("decision") == "allow", out)
+    # the plugin seatbelt alone (no agy_guard next to it): the same rule for the file tools, the guard mode decides
+    sb = _load_fresh(PLUGIN_DIR / "scripts" / "seatbelt_hook.py", "_test_seatbelt_ki207")
+    raw = lambda name, args: json.dumps(agy_tool_payload(name, args))  # noqa: E731
+    gem = raw("write_file", {"Path": "/workspace/repo/GEMINI.md"})
+    cli = raw("edit_file", {"Path": "/workspace/home/.gemini/antigravity-cli/settings.json"})
+    for label, payload, mode, hard_only, want in (("GEMINI.md block", gem, "block", False, "deny"),
+                                                  ("CLI settings block", cli, "block", False, "deny"),
+                                                  ("GEMINI.md ask", gem, "ask", False, "force_ask"),
+                                                  ("GEMINI.md remind", gem, "remind", False, "allow"),
+                                                  ("GEMINI.md beginner", gem, "block", True, "allow")):
+        res = sb.fallback_eval(payload, mode=mode, hard_only=hard_only)
+        reason = str(res.get("reason") or "")
+        check(f"KI-207 seatbelt fallback {label}: {want}", res.get("decision") == want
+              and ("AG40" in reason if not hard_only else "AG40" not in reason)
+              and (want == "allow" or _allowed_ok(reason)), str(res))
+    for label, payload in (("read GEMINI.md", raw("view_file", {"AbsolutePath": "/workspace/repo/GEMINI.md"})),
+                           ("write docs/notes.md", raw("write_file", {"Path": "/workspace/repo/docs/notes.md"}))):
+        res = sb.fallback_eval(payload, mode="block")
+        check(f"KI-207 seatbelt fallback {label} stays allow", res.get("decision") == "allow" and not res.get("reason"), str(res))
+
+
 def test_agy_blind_audit_antigravity_transcript(tmp):
     """5.0.0 (KI-172 in agy): gate_check takes a visual verdict only with `BLIND_AUDIT: PASS`, and the base
     `transcript_audit.py blind` reads Claude transcripts only, so on an Antigravity reviewer conversation it said
@@ -3678,6 +3775,7 @@ def main():
         test_agy_blind_audit_antigravity_transcript(tmp)
         test_agy_doctor_setup_check_c1b_sync(tmp)
         test_ki_104_agy_no_kill_by_bare_pid(tmp)
+        test_ki_207_agy_settings_and_gemini_md(tmp)
         test_live_hygiene()
 
     status = "FAIL" if FAILURES else "PASS"

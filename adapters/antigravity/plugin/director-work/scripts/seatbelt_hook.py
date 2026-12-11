@@ -34,6 +34,8 @@ AGY_CONFIG_RE = re.compile(
     r"\.gemini[/\\](?:antigravity|config)[/\\])",
     re.I,
 )
+# 5.0.0 KI-207 (AG40): GEMINI.md at any level and the Gemini / Antigravity CLI settings files; the guard mode decides
+AGY_SELF_CONFIG_RE = re.compile(r"(?:^|/)(?:GEMINI\.md|\.gemini/(?:antigravity-cli/)?settings\.json)$", re.I)
 DIRECTOR_PROT_RE = re.compile(
     r"(?:^|[/\\])DIRECTOR(?:-[^/\\]+)?[/\\](?:DIRECTOR_LOG\.md|DIRECTOR_STATE\.md|PO_PENDING\.md|"
     r"director_work\.json|\.sessions\.json|\.agydw_setup_state\.json|orders[/\\]|tools[/\\]|adapters[/\\]|brief-history[/\\])",
@@ -145,6 +147,8 @@ SEATBELT_ALLOWED = {
             "the task needs a credential, report which one and why to the Director",
     "G43": "report the change you need to the Director; agy_setup.py writes the Antigravity hooks, plugins and "
            ".agent/rules/",
+    "AG40": "the user changes the file, or says yes at the permission prompt; report the change you need to the "
+            "Director; reading these files and writing the repo's other .md files stay open",
     "PROTECT": "write in your own worktree or report folder and report to the Director; the Director updates the "
                "DIRECTOR files",
     "G01": "git revert to undo a pushed commit, then a normal push once the PO said yes; a force push is the PO's own "
@@ -211,6 +215,14 @@ def _fallback_decide(raw_stdin, mode="remind", hard_only=False):
                 return {"decision": "deny", "reason": f"BLOCKED by seatbelt [G43]: Antigravity config/rules `{p}` protected"}
             if DIRECTOR_PROT_RE.search(p_norm):
                 return {"decision": "deny", "reason": f"BLOCKED by seatbelt [PROTECT]: DIRECTOR governance file `{p}` protected"}
+        own = next((p for p in path_candidates if AGY_SELF_CONFIG_RE.search(p.replace("\\", "/"))), None)
+        if own and not hard_only:  # beginner: like agy_guard --hard-only, not a hard rule (the base G40 is not either)
+            what = f"Antigravity rules / settings file `{own}` steers every later session"
+            if mode == "block":
+                return {"decision": "deny", "reason": f"BLOCKED by seatbelt [AG40]: {what}"}
+            if mode == "ask":
+                return {"decision": "force_ask", "reason": f"[AG40] {what}; the user says yes here"}
+            return {"decision": "allow", "reason": f"seatbelt [AG40]: {what}; the user changes it"}
 
     if low in SHELL_TOOL_NAMES:
         cmd = str(args.get("CommandLine") or args.get("command") or "")

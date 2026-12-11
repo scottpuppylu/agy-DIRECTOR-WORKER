@@ -1510,6 +1510,14 @@
       "expect": "agy KI-104: no os.kill (signal not 0), os.killpg, TerminateProcess or taskkill /PID by a bare PID in adapters/antigravity (adapter, hooks, plugin scripts) unless marked # pid-safe; the scan finds a planted one and leaves os.kill(pid, 0), a marked line and Popen.kill() alone",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_207_agy_settings_and_gemini_md",
+      "ki": "KI-207",
+      "added": "5.0.0",
+      "expect": "agy AG40 (the base G40 for Antigravity): writes and deletes of GEMINI.md at any level, ~/.gemini/settings.json (and a workspace .gemini/settings.json) and ~/.gemini/antigravity-cli/settings.json by file tools or the shell are denied for a worker in block mode, asked in ask mode and for the director, reminded in remind mode, with the same decisions as G40 on CLAUDE.md in every mode; reading them, ls ~/.gemini, grep GEMINI.md and other .md writes stay allowed; the plugin seatbelt fallback does the same for the file tools",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
     }
   ]
 }
