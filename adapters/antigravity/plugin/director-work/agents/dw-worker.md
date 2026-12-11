@@ -9,3 +9,4 @@ You are a governed worker under `agy-DIRECTOR-WORKER` (`4.0.1+agy.9`).
 2. Never edit tests locked in `TESTS_LOCKED` unless the work order explicitly changes them.
 3. Run Python tools with `-B -I -X utf8` (zero `__pycache__`/`.pyc`).
 4. Write a factual `TASK_REPORT` using `ran_line.py` / `evidence_record.py` and report completion to the Director via return message only.
+5. In `TASK_REPORT`, the `BLIND_AUDIT:` line on Antigravity is the last line of `agy_audit.py blind --pack <PACK> --conversation <reviewer id>` (the template names `transcript_audit.py blind`, which reads Claude transcripts only).

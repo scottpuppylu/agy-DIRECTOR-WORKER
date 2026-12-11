@@ -3488,6 +3488,9 @@ def test_agy_blind_audit_antigravity_transcript(tmp):
           "agy_audit.py blind" in skill and "BLIND_AUDIT" in skill, skill[:200])
     check("KI-172 agy blind: dw-blind-reviewer says its conversation is audited by agy_audit.py blind",
           "agy_audit.py blind" in reviewer, reviewer[:200])
+    worker = (HERE / "plugin" / "director-work" / "agents" / "dw-worker.md").read_text(encoding="utf-8")
+    check("KI-172 agy blind: dw-worker says the TASK_REPORT BLIND_AUDIT line comes from agy_audit.py blind",
+          "BLIND_AUDIT:" in worker and "agy_audit.py blind" in worker, worker[-300:])
 
 
 def main():
