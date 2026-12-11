@@ -25,7 +25,7 @@
 - 初衷卡改了以後（2.1，shadow：只加 `~` 提示，不改 exit code；舊工單照樣通過）：
   - 工單可以選填 `BRIEF_REVISION` 和 `BRIEF_FINGERPRINTS_V1`，值照抄 `gate_check.py --brief BRIEF.md` 印的兩行。每條 B 的指紋是 `brief-row-v1\n` 加上 [ID, 類別, 內容, 怎麼算做到] 精簡 JSON 的 sha256。
   - `--order / --match / --preflight` 加 `--brief BRIEF.md`：工單記的那條 B 被改掉，印 `~ BRIEF_STALE <WO> <B> <受影響的 AC>`（舊條件驗過，新條件待重驗）；被刪掉是「需求已取消，待調整範圍」。同一編號出現兩次、欄數不對，或工單沒記指紋，印 `~ BRIEF_UNCONFIRMED`（依據未確認）。
-  - 初衷卡定版時跑 `spec_gate.py approve --brief BRIEF.md`（3.0.0；舊的 `gate_check.py --brief BRIEF.md --snapshot brief-history` 寫同一個快照）：只收 LOCKED、有版次、有使用者確認時間和原話、未決事項清掉、現成方案調查有寫的卡，原子寫入快照，印一行 `BRIEF_LOCKED rev=<n> sha=<雜湊> snapshot=<路徑>`，原樣寫進 `DIRECTOR_LOG`。沒過這一關，`--hash` 不印工單的 DISPATCH 行。之後加 `--dispatch-log` 時，以最新一行 BRIEF_LOCKED 為依據；定版後的草稿不算。
+  - 初衷卡定版時，使用者在對話裡說對，代理就跑 `spec_gate.py approve --from-chat`（有宿主對話紀錄就加 `--transcript <檔>`，工具在紀錄裡找使用者原話，找不到或只在代理自己的話裡就拒絕；沒有紀錄時是誠實制，原話照寫在卡上、記成 verified=false）。核准是使用者的決定，代理只負責把證據交給工具，不能自己核准（5.0.0 KI-031）；同一個工具 `spec_gate.py approve --brief BRIEF.md`（3.0.0；舊的 `gate_check.py --brief BRIEF.md --snapshot brief-history` 寫同一個快照）：只收 LOCKED、有版次、有使用者確認時間和原話、未決事項清掉、現成方案調查有寫的卡，原子寫入快照，印一行 `BRIEF_LOCKED rev=<n> sha=<雜湊> snapshot=<路徑>`，原樣寫進 `DIRECTOR_LOG`。沒過這一關，`--hash` 不印工單的 DISPATCH 行。之後加 `--dispatch-log` 時，以最新一行 BRIEF_LOCKED 為依據；定版後的草稿不算。
   - 派工時用 `--hash 工單 --snapshot order-history` 留下工單原檔。工單改版、用 `EVIDENCE_EQUIVALENT` 沿用舊證據時，`--match ... --order-history order-history` 拿舊工單記的指紋比對；條件變了就印 `BRIEF_STALE`，找不到舊工單就印 `BRIEF_UNCONFIRMED`。
 - Worker 不改工單的驗收條件和規格。發現條件做不到、互相矛盾或有錯，回報 `BLOCKED` 並寫明原因，由總監裁決後改工單。
 - 總監改工單時 `REVISION` 加 1，在 H 節記一列（誰改、原因、影響的 AC）。派工時用 `gate_check.py --hash` 印出工單雜湊，把它印的 `DISPATCH <WO-ID> rev=<n> sha=<雜湊>` 那行原樣寫進 `DIRECTOR_LOG`（同一工單以最新一行為準）；worker 在報告填 `ORDER_SHA256`。審查時 `--match ... --dispatch-log DIRECTOR_LOG.md` 拿派工紀錄比對：工單被改過再重算雜湊也會被查出；DISPATCH 必須獨占一行，引用、縮排或圍欄裡的不算；沒有紀錄時各模式都失敗。這是事後查出，不是事前防止：誰都還是改得動工單。
@@ -46,11 +46,12 @@
 
 - 每條限制性規則（不做、擋掉、只准）都寫明理由、適用範圍、誰決定的、什麼時候回頭看，記在 `DECISION_REGISTER.md` E 節（`KIND`、`REASON`、`SCOPE`、`DECIDED_BY`、`REVIEW_AT`）。
 - 換架構或換計畫前，從程式和線上設定列 `DECISION_REGISTER.md` F 節「換架構功能清單」；不搬的用白話整批告訴 PO，PO 知道了才算定案（4.0.0，G-20）。
+- 開新計畫、換計畫用 `templates/PLAN.md`：每項工單對照防重犯索引（`templates/ANTI_REPEAT_INDEX.md`）寫一致或取代，總表沒結的問題都有工單帶或附決定編號，列研究覆蓋，舊計畫每項寫在「舊承諾對照」；交出前跑 `python -I tools/plan_check.py PLAN.md --ledger KNOWN_ISSUES.md --index ANTI_REPEAT_INDEX.md --old-plan 舊計畫.md`（5.0.0，KI-002）。
 - 限制分兩類，分開記：
   - `SAFETY_FLOOR` 安全底線（資料外洩、權限、花費上限、不可逆操作）：只有 PO 能改。
   - `TASTE_OR_PHASE` 品味或階段目標（風格、先後順序、比較範圍）：每個大階段結束時重新檢查一次，`REVIEW_AT` 寫日期或哪個階段結束。沒寫，`gate_check.py --final` 印 `~ WARN RESTRICTION_NO_REVIEW`。
 - 研究和設計因為某條規則排除了選項，報告要列出「被哪條規則擋掉、擋掉什麼、解開會怎樣」，不默默濾掉：`templates/RESEARCH_CONSOLIDATION.md` 的「被規則排除的選項」一節，沒有就寫 `NONE`。研究彙整缺這一節，`gate_check.py --final` 印 `~ WARN RESEARCH_EXCLUDED_MISSING`。
-- PO 放寬或推翻一條規則時，搜尋這條規則在程式、文件、工單、記憶裡的所有副本，一次改完；舊的那列標 `SUPERSEDED_BY <新 ID>`。
+- PO 放寬或推翻一條規則時，搜尋這條規則在程式、文件、工單、記憶裡的所有副本，一次改完；舊的那列標 `SUPERSEDED_BY <新 ID>`。`tools/rule_copies.py <ID> --root . --root <記憶資料夾> --register DECISION_REGISTER.md --new <新 ID>` 列出所有副本，舊列沒標就 FAIL（5.0.0）。
 - 引用 PO 的限制，照原話的程度寫：「輕微可以」不能寫成「一律擋」。
 - 重大升級前，盤點一次「被擋掉的好建議」（哪條規則、擋掉什麼、建議解開還是維持），交給 PO 決定。
 - 這幾項只提醒、不擋。為什麼：限制寫成「永遠」，又沒寫回頭條件，PO 早已放寬的事還被擋著，好建議幾週沒做也沒人看到（`docs/10` 第 152 條）。

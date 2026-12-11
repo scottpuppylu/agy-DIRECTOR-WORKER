@@ -9,7 +9,8 @@ on. The "safety" block may turn single switches on or tighten them on top of tha
 {"default_strength": "light"} (dshdw: SPEC_VARIANTS_300 default light); the rules checkout and an installed DIRECTOR/
 have the same layout (tools/ and adapters/<name>/ side by side). The default then counts as "standard" does below
 (no PO answer needed for it). A VARIANT.json that cannot be read, a value that is not a strength, or two files that
-disagree is a problem (the gates fail) and the default stays "standard"; no VARIANT.json key: "standard".
+disagree is a problem (the gates fail) and the default stays "standard"; no VARIANT.json key: "standard". A reinstall
+backup folder (adapters/<name>.bak-*) is not read (5.0.0, KI-086).
 
   switch                     light  standard  strict  what it does
   tests_first                off    on        on      the order carries TESTS_LOCKED (`- NONE  # why` for docs-only
@@ -80,6 +81,8 @@ def variant_default(tools_dir=None):
     folder = pathlib.Path(tools_dir) if tools_dir else pathlib.Path(__file__).resolve().parent
     found, problems = {}, []
     for path in sorted(folder.parent.glob("adapters/*/" + VARIANT_FILE)):
+        if ".bak-" in path.parent.name or path.parent.name.endswith(".bak"):  # 5.0.0 KI-086: a reinstall backup
+            continue
         name = path.relative_to(folder.parent).as_posix()
         try:
             data = json.loads(path.read_text(encoding="utf-8-sig"))
@@ -241,7 +244,10 @@ def field(text, key):
     return re.split(r"\s+#", m.group(1))[0].strip() if m else None
 
 
-NONE_WHY = re.compile(r"^[ 	]*(?:-[ 	]+|TESTS_LOCKED[ 	]*[:：=][ 	]*)NONE[ 	]+#[ 	]*\S", re.M)
+# 5.0.0 (KI-084, review P2-2): searched only in the TESTS_LOCKED lines (locked_text), never the whole order, so a
+# `- NONE  # n/a` of another list cannot give the lock its reason; the inline list form `- TESTS_LOCKED: NONE # why`
+# counts too.
+NONE_WHY = re.compile(r"^[ 	]*(?:-[ 	]+)?(?:TESTS_LOCKED[ 	]*[:：=][ 	]*)?NONE[ 	]+#[ 	]*\S", re.M)
 
 
 def list_items(text, key):
@@ -271,7 +277,9 @@ def file_hash(path):
 def _git_blob(repo, rev, rel_path):
     """Bytes of rel_path at git revision rev, or None if unavailable."""
     try:
-        done = subprocess.run(["git", "-C", str(repo), "cat-file", "blob", f"{rev}:{rel_path}"], capture_output=True,
+        # 5.0.0 KI-085 (review P2-5): `./` makes the path relative to --repo (as --lock-tests wrote it), not to the
+        # top of the repository, so a --repo that is a subfolder reads the same file.
+        done = subprocess.run(["git", "-C", str(repo), "cat-file", "blob", f"{rev}:./{rel_path}"], capture_output=True,
                               timeout=60)
     except (OSError, subprocess.SubprocessError):
         return None
@@ -379,6 +387,21 @@ def locked_items(text):
     return None if items is None and not inline else (items or []) + inline
 
 
+def locked_text(text):
+    """5.0.0 (KI-084): the TESTS_LOCKED lines only: the `TESTS_LOCKED:` line with its `- item` lines, and inline
+    `TESTS_LOCKED: ...` lines."""
+    out, lines = [], text.splitlines()
+    for n, line in enumerate(lines):
+        if re.fullmatch(r"\s*TESTS_LOCKED\s*[:：]\s*", line):
+            for item in lines[n + 1:]:
+                if not re.match(r"\s*-\s+", item):
+                    break
+                out.append(item)
+        elif re.match(r"^[ 	]*(?:-[ 	]+)?TESTS_LOCKED[ 	]*[:：=][ 	]*\S", line):
+            out.append(line)
+    return "\n".join(out)
+
+
 def check_tests(text, repo, problems, notes, candidate=None):
     """TESTS_LOCKED: `- <path> sha256=<64 hex>` per acceptance test, written before dispatch. The lock is what stops a
     worker from editing a test until it passes. With candidate (dshdw ds.7) the file is read from that commit."""
@@ -392,7 +415,7 @@ def check_tests(text, repo, problems, notes, candidate=None):
                         "write `- NONE  # why there is no test`")
         return
     if items == ["NONE"]:  # docs-only work; the reason stays in the order for the reviewer
-        if not NONE_WHY.search(text):  # review P2-3
+        if not NONE_WHY.search(locked_text(text)):  # review P2-3; 5.0.0 KI-084 (P2-2)
             problems.append("TESTS_LOCKED: `NONE` needs its reason after `#` (`- NONE  # why there is no test`)")
         return
     for item in items:
@@ -483,6 +506,28 @@ def plan_problems(order_text, ids, approved, repo):
 def lock_line(rel, digest):
     """One TESTS_LOCKED item; a path with a space is quoted."""
     return f'- "{rel}" sha256={digest}' if re.search(r"\s", rel) else f"- {rel} sha256={digest}"
+
+
+# 5.0.0 (KI-156): the gates of this file, each with its purpose, why a reminder is not enough and orders it must let
+# through under the default strength (rules_purpose_check.py check runs every negative through false_block_probe).
+BLOCK_RULES = [
+    {"id": "SAFETY", "purpose": "a worker does not turn a safety gate of a Standard / Strict order off",
+     "why_not_remind": "a gate the worker loosens for itself no longer checks that worker; only the PO may loosen it",
+     "negatives": ["GOVERNANCE = Direct\n", "GOVERNANCE = Standard\nTESTS_LOCKED:\n- NONE  # docs only\n",
+                   "GOVERNANCE = Strict\nTESTS_LOCKED: NONE  # 只改文件\n"]},
+    {"id": "TESTS_LOCKED", "purpose": "the acceptance tests of a Standard / Strict order are fixed before the work",
+     "why_not_remind": "a worker who edits the test until it passes makes the gate worthless",
+     "negatives": ["GOVERNANCE = Direct\nno tests here\n", "GOVERNANCE = Standard\nTESTS_LOCKED:\n- NONE  # why: docs\n",
+                   "GOVERNANCE = Standard\nTESTS_LOCKED: NONE # 純文件\n"]},
+]
+
+
+def false_block_probe(rule_id, negative):
+    """True when the gate RULE_ID would stop NEGATIVE (an order text) under the default strength, no PO entries."""
+    if rule_id not in ("SAFETY", "TESTS_LOCKED"):
+        raise KeyError(rule_id)
+    config = {"strength": DEFAULT_STRENGTH, **STRENGTHS[DEFAULT_STRENGTH], "_set": [], "_dir": None, "_path": None}
+    return bool(order_problems(negative, ".", config, []))
 
 
 def main(argv=None):

@@ -2,6 +2,7 @@
 <YYYY-MM-DD HH:MM，用 ran_line.py --stamp 印，不手打（2.2.5）> 總監
 ORDER: <WO-檔名.md> REVISION <n>
 CANDIDATE_HEAD: <審查的 commit，40 位，git rev-parse worker 分支>
+VERDICT_ROUND: <這張工單第幾份裁決，1、2、3…；同一張工單有兩份以上裁決時 delivery.py 取輪數最大的，不看檔案時間（5.0.0 KI-087）>
 ORDER_SHA256: <選用：gate_check.py --hash 工單>
 REPORT_SHA256: <選用：gate_check.py --hash 報告；寫了之後報告再被改，--match 會印 ~ VERDICT_RECORD>
 SESSION_ID: <寫這份裁決的 session id；要和 TASK REPORT 的不同，相同 gate_check.py --sequence 判 FAIL（2.2.5）>

@@ -39,6 +39,16 @@ unique (2.6.0, N4; docs/10 lesson 133): coverage counts distinct contents, not f
               frame is in the list, else `coverage: segment <name> has no distinct image` (the segment is INVALID).
               The last line ends with `unique=n`.
 
+blind text (5.0.0, KI-172): the pack is the BLIND layer; no text in it may carry a score, a verdict or the author's
+              conclusion: every .md / .txt / .json / .csv / .html / .yaml file and every string of manifest.json (but
+              file names and the schema) is scanned for scores (`score 7`, `8/10`, `85 分`), verdict words in capitals
+              (PASS, FAIL, ART_PASS, APPROVED, LGTM) and conclusions (fixed, improved, better than, no defects, new /
+              old version; 通過, 合格, 已修, 修好, 改善, 更好, 沒有缺點, 新版, 舊版, 驗收) -> `blind text: FILE line n
+              holds <kind>` (the words themselves are not printed). Lower-case "pass" (the camera passes behind),
+              "scoreboard", `3 分鐘` and `2/3 張` are not findings. Scores and conclusions go to the TECHNICAL / ANSWER
+              KEY layers, never into the pack.
+size (5.0.0, KI-172): a file over --max-file-mb (default 50) MB is a finding: review files stay at most 50 MB each.
+
 readme: writes PACK/README.md from the objects really in the pack: each file with size and, for PNG, width x height,
   and per manifest image its camera and frame. It holds no verdicts or scores (the blind layer stays blind).
 
@@ -69,6 +79,25 @@ LEAK = (r"(?i)(?:^|[_\-. ])(v\d+|r\d+[a-z]?|rev\d+|round\d+|set\d+|cand(?:idate)
 LOSSLESS = {"PNG", "OPEN_EXR", "EXR", "OPEN_EXR_MULTILAYER", "TIFF", "TIF"}
 IMAGE = {".png", ".jpg", ".jpeg", ".exr", ".tif", ".tiff", ".webp"}
 SKIP = {"manifest.json", "README.md"}
+TEXT = {".md", ".txt", ".json", ".csv", ".html", ".htm", ".yaml", ".yml"}
+# 5.0.0 (KI-172): what a blind reviewer must not read; dispatch_check.py --review-request uses the same table
+CONCLUSION = (
+    ("a score", r"(?i)\b(?:score|rating|grade)d?\s*[:=]?\s*\d|(?<![\d/])\d{1,3}(?:\.\d)?\s*/\s*(?:10|100)(?![\d/])"
+     r"|(?:評分|分數)\s*[:：]?\s*\d|\d+(?:\.\d)?\s*分(?![鐘鍾])"),
+    ("a verdict word", r"\b(?:PASS(?:ED)?|FAIL(?:ED)?|ART_PASS|APPROVED|ACCEPTED|LGTM)\b"),
+    ("a conclusion", r"(?i)\b(?:is fixed|was fixed|now fixed|improved|better than|worse than|no (?:visible )?defects?"
+     r"|defect[- ]free|looks good|(?:new|old|previous) version)\b|通過|合格|已修|修好|改善|更好|較好|沒有缺點|無缺陷|新版|舊版|驗收"),
+)
+BLOCK_RULES = [
+    {"id": "BLIND_TEXT", "purpose": "the blind layer carries no score, verdict or conclusion a reviewer could copy",
+     "why_not_remind": "the reviewer reads the pack, not the reminder; one 'fixed in v3' line makes the review "
+     "anchored and the pack is spent", "negatives": [
+         "Look at frames 40-44: is the glove closed at contact?", "The camera passes behind the batter.",
+         "Is the scoreboard readable? 3 分鐘內看完，第 2/3 張是側面。", "請回答：手套在第 44 格有沒有合上？"]},
+    {"id": "FILE_SIZE", "purpose": "every review file opens in the reviewer's tools (at most 50 MB each)",
+     "why_not_remind": "a file over the limit is not read at all, so its defects are silently missed",
+     "negatives": [50 * 1024 * 1024, 1024, 0]},
+]
 
 
 def png_size(path):
@@ -182,6 +211,53 @@ def readme_text(pack, data):
     return "\n".join(lines) + "\n"
 
 
+def conclusion_kinds(text):
+    """5.0.0 (KI-172): [(line number, kind)] of the CONCLUSION patterns found in text."""
+    out = []
+    for n, line in enumerate(text.splitlines(), 1):
+        for kind, pattern in CONCLUSION:
+            if re.search(pattern, line):
+                out.append((n, kind))
+    return out
+
+
+def manifest_strings(value, key=None):
+    if isinstance(value, dict):
+        return [s for k, v in value.items() if k not in ("file", "schema") for s in manifest_strings(v, k)]
+    if isinstance(value, list):
+        return [s for v in value for s in manifest_strings(v, key)]
+    return [value] if isinstance(value, str) else []
+
+
+def blind_text_findings(pack, data, max_mb):
+    """5.0.0 (KI-172): conclusions in the pack's text and files over the size limit."""
+    out = []
+    for name in pack_files(pack):
+        path = pack / name
+        if path.stat().st_size > max_mb * 1024 * 1024:
+            out.append(f"size: {name} is {path.stat().st_size / 1048576:.1f} MB, over the {max_mb:g} MB per-file limit")
+        if name == "manifest.json" or path.suffix.lower() not in TEXT:
+            continue
+        try:
+            text = path.read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeError):
+            out.append(f"blind text: {name} cannot be read as UTF-8 text")
+            continue
+        out += [f"blind text: {name} line {n} holds {kind}" for n, kind in conclusion_kinds(text)]
+    text = "\n".join(manifest_strings(data))
+    out += [f"blind text: manifest.json string {n} holds {kind}" for n, kind in conclusion_kinds(text)]
+    return out
+
+
+def false_block_probe(rule_id, negative):
+    """True when the check RULE_ID would stop NEGATIVE (a text, or a file size in bytes)."""
+    if rule_id == "BLIND_TEXT":
+        return bool(conclusion_kinds(negative))
+    if rule_id == "FILE_SIZE":
+        return negative > 50 * 1024 * 1024
+    raise KeyError(rule_id)
+
+
 def readme_findings(pack):
     path = pack / "README.md"
     if not path.is_file():
@@ -217,6 +293,7 @@ def unique_findings(pack, data):
 
 
 def main(argv=None):
+    sys.stdout.reconfigure(encoding="utf-8")  # before argparse: --help prints Chinese text on any console
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("action", choices=("check", "readme"))
     ap.add_argument("pack", help="the review pack folder (with manifest.json)")
@@ -224,8 +301,8 @@ def main(argv=None):
     ap.add_argument("--min-part-fraction", type=float, default=0.02, help="close-up part's minimum share of the image")
     ap.add_argument("--margin", type=float, default=0.0, help="pixels a subject may extend outside the image")
     ap.add_argument("--out", help="readme: write here instead of PACK/README.md")
+    ap.add_argument("--max-file-mb", type=float, default=50.0, help="5.0.0: largest review file in MB (default 50)")
     a = ap.parse_args(argv)
-    sys.stdout.reconfigure(encoding="utf-8")
     pack = pathlib.Path(a.pack).resolve()
     try:
         data = load(pack)
@@ -246,6 +323,7 @@ def main(argv=None):
         if pathlib.PurePosixPath(name).suffix.lower() in IMAGE and name not in listed and name not in SKIP:
             findings.append(f"files: {name} is in the pack but not in the manifest")
     findings += readme_findings(pack)
+    findings += blind_text_findings(pack, data, a.max_file_mb)
     unique, extra = unique_findings(pack, data)
     findings += extra
     for f in findings:

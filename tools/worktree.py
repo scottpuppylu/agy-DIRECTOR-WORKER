@@ -9,7 +9,9 @@
   python -I -X utf8 tools/worktree.py unlisted REPO --register DECISION_REGISTER.md [--trunk B] [--config CFG]  (G-19)
 
 open    `git worktree add -b <branch> <root>/<WO> <base>`: one worktree per worker, so two workers never write the
-        same folder. root defaults to <REPO>/../wt, beside the project; a worktree inside the project folder is
+        same folder. root defaults to <REPO>/../<repo name>-wt, beside the project (5.0.0 KI-094: was <REPO>/../wt,
+        which two projects in one folder shared; a <REPO>/../wt that already holds a worktree of this repo stays the
+        default), and a relative --root is read from the project folder; a worktree inside the project folder is
         refused (the director's DIRECTOR/ folder lives there). An existing folder is refused and nothing is removed.
         The branch defaults to wt/<wo>; use the order's NEW_BRANCH and BASE_REF when it names them.
         R6 (review P1-3): open runs tools/spec_gate.py check first on --brief (default <REPO>/DIRECTOR/BRIEF.md, an
@@ -80,15 +82,21 @@ def inside(path, folder):
     return p == f or p.startswith(f + os.sep)
 
 
-def worktree_line(path):
-    """The WORKTREE line for the checkout holding path, or None outside a checkout."""
-    repo = common.find_repo(path)
-    if repo is None:
-        return None
-    root = pathlib.Path(repo.root).resolve()
-    if repo.linked:
-        return f"WORKTREE: 隔離 worktree {root}"
-    return f"WORKTREE: 共用 checkout（主 checkout） {root}"
+worktree_line = common.worktree_line  # 5.0.0 (KI-099): the one copy, shared with scope_check.py
+
+
+def default_root(project):
+    """5.0.0 (KI-094, review phase 1 P2-9): <REPO>/../<repo name>-wt, so two projects beside each other that both have a
+    WO-001 do not share <REPO>/../wt. Migration: when <REPO>/../wt already holds a worktree of this repo, that folder
+    stays the default (the worktrees and notes already made there keep working)."""
+    old = project.parent / "wt"
+    mine = common.find_repo(project)
+    if old.is_dir() and mine is not None:
+        for child in old.iterdir():
+            theirs = common.find_repo(child) if child.is_dir() else None
+            if theirs is not None and theirs.linked and _key(theirs.common_dir) == _key(mine.common_dir):
+                return old
+    return project.parent / f"{project.name}-wt"
 
 
 def spec_gate_lines(brief):
@@ -112,11 +120,12 @@ def open_worktree(repo_path, order_id, branch=None, base="HEAD", root=None, brie
     if not passed:
         return 1, "\n".join(gate + ["WORKER_WORKTREE: FAIL SPEC_GATE: no worker worktree until the spec passes; "
                                     "nothing made"])
-    target = (pathlib.Path(root) if root else project.parent / "wt").resolve() / order_id
+    # 5.0.0 (KI-094): a relative --root is read from the project folder, not from wherever the command ran
+    target = ((project / root) if root else default_root(project)).resolve() / order_id
     branch = branch or f"wt/{order_id.lower()}"
     if inside(target, repo.root):
         return 1, (f"WORKER_WORKTREE: FAIL {target} is inside the project folder {project}; open worker worktrees "
-                   "beside it (default <REPO>/../wt)")
+                   "beside it (default <REPO>/../<repo name>-wt)")
     if target.exists():
         return 1, f"WORKER_WORKTREE: FAIL {target} exists; one worktree per worker, nothing removed"
     code, out = _git(project, "worktree", "add", "-q", "-b", branch, str(target), base)
@@ -305,7 +314,7 @@ def main(argv=None):
     o.add_argument("--order", required=True, metavar="WO", help="the order id, the worktree folder's name")
     o.add_argument("--branch", help="the new branch (default wt/<wo>; use the order's NEW_BRANCH)")
     o.add_argument("--base", default="HEAD", help="the start commit (the order's BASE_REF)")
-    o.add_argument("--root", help="the folder that holds the worktrees (default <REPO>/../wt)")
+    o.add_argument("--root", help="the folder that holds the worktrees (default <REPO>/../<repo name>-wt; relative: from the project folder)")
     o.add_argument("--brief", help="the brief the spec gate checks (default <REPO>/DIRECTOR/BRIEF.md)")
     sub.add_parser("status", help="the WORKTREE line for a folder").add_argument("dir")
     sub.add_parser("cwd", help="BLOCKED unless the current folder is WS").add_argument("ws")

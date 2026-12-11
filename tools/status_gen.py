@@ -41,7 +41,7 @@ not run makes status.py exit 1.
 Settings come from --config FILE (JSON, below) and/or the flags; a flag replaces the config's value.
 
   {"schema_version": 1, "name": "line-a", "logs": ["run/out.log"], "log_lines": 8, "hash_files": ["run/hashes.txt"],
-   "checksum": ["build/app.zip"], "outputs": ["run/frames"], "output_count": 5, "disk": "<WS>", "disk_min_gib": 20,
+   "checksum": ["build/app.zip"], "outputs": ["run/frames"], "output_count": 5, "disk": ".", "disk_min_gib": 20,
    "git": ".", "max_lines": 60, "width": 160}
 
 Relative paths are resolved against the config file's folder (flags: the current folder) and written into status.py
@@ -583,6 +583,11 @@ def settings(a):
         conf[key] = [str((base / p).resolve()) for p in conf[key]]
     if conf["git"]:
         conf["git"] = str((base / conf["git"]).resolve())
+    if conf["disk"]:  # 5.0.0 (KI-093, review 300 P2-8): a path on the drive to measure, never a placeholder
+        if re.search(r"<[^<>]+>", conf["disk"]):
+            raise ValueError(f"disk: {conf['disk']!r} is a placeholder; give a folder on the drive to measure "
+                             "(\".\" = the drive this config is on)")
+        conf["disk"] = str((base / conf["disk"]).resolve())
     director_settings(conf, base)
     if conf["disk_min_gib"] is not None and not conf["disk"]:
         raise ValueError("disk_min_gib needs disk")
@@ -609,7 +614,7 @@ def main(argv=None):
     ap.add_argument("--checksum", action="append", default=[], metavar="FILE")
     ap.add_argument("--outputs", action="append", default=[], metavar="DIR")
     ap.add_argument("--output-count", type=int)
-    ap.add_argument("--disk", metavar="PATH", help="a path on the drive to measure, e.g. <WS>")
+    ap.add_argument("--disk", metavar="PATH", help="a path on the drive to measure, e.g. . (5.0.0: not a <placeholder>)")
     ap.add_argument("--disk-min-gib", type=float)
     ap.add_argument("--git", metavar="DIR")
     ap.add_argument("--max-lines", type=int)

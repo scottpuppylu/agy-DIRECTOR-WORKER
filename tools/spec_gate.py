@@ -4,7 +4,7 @@ them. Only reads, except `approve`, which writes one snapshot file. The same gat
 does not depend on hook_guard (beginner mode installs no hook), gate_check.py --hash and dispatch_check.py --log run it.
 
   spec_gate.py check   [--brief DIRECTOR/BRIEF.md] [--snapshot-dir DIR]
-  spec_gate.py approve [--brief DIRECTOR/BRIEF.md] [--snapshot-dir DIR]
+  spec_gate.py approve [--brief DIRECTOR/BRIEF.md] [--snapshot-dir DIR] [--from-chat [--transcript FILE]]
 
 --brief defaults to DIRECTOR/BRIEF.md under the current folder; --snapshot-dir to brief-history/ beside the brief.
 
@@ -32,12 +32,28 @@ approve runs the same content checks and the REAPPROVE check; when they pass it 
 `gate_check.py --brief --snapshot` writes; an identical file is kept) and prints the BRIEF_LOCKED line for
 DIRECTOR_LOG.md. The sha256 reads CRLF as LF.
 
+5.0.0 (KI-031) approve --from-chat: the user says yes in the chat, the agent runs approve; nobody pastes a command.
+The approval is still the user's: the tool checks the evidence before it writes anything.
+  --transcript FILE  the host's chat record (Claude Code JSONL, or lines with role / content). `使用者確認原話` must
+                     be in a user message (spaces, line breaks and 「」 ignored). Only text parts count: tool output
+                     (tool_result), host <system-reminder> blocks, meta lines and side chains (a subagent's prompt is
+                     the agent talking) do not. Words only in the agent's own messages: SELF_APPROVAL; nowhere:
+                     NO_USER_WORDS; both FAIL with nothing written.
+  without it         the honest record: the words written on the card count, marked source=brief verified=false
+                     (the variant hooks give the transcript; base has none).
+It writes <DIR>/<版次>-<sha256>.approval.json (schema dw-approval/1: brief sha256, sha256 of the words, confirm time,
+source, verified, transcript path and sha256, message time, recorded_at from the clock) and prints an APPROVAL line.
+check then also reads that record: APPROVAL_MISMATCH when its words hash is not the card's, APPROVAL_BROKEN when it
+cannot be read. A card approved without --from-chat has no record; check does not ask for one.
+
 Last line `SPEC_GATE: PASS|FAIL|INVALID brief=<path> ...`. Exit 0 PASS, 1 FAIL, 2 INVALID (the brief is missing,
 empty or not UTF-8: no result is never a pass).
 """
 import argparse
+import datetime
 import hashlib
 import importlib.util
+import json
 import pathlib
 import re
 import sys
@@ -186,7 +202,80 @@ def content_problems(text):
     return found
 
 
-def check(brief, folder, approve=False):
+def squash(text):
+    """The words without spaces and outer quotes, for a match that ignores line breaks and 「」."""
+    return re.sub(r"\s+", "", text or "").strip("「」『』“”\"'")
+
+
+def message_texts(entry):
+    """(role, text, time) of one transcript line, or None. Claude Code JSONL ({"type", "message": {"role",
+    "content"}}) and plain {"role", "content"} lines; only text parts count (a tool_result is tool output, not the
+    user), host-injected <system-reminder> blocks are dropped, and side chains (a subagent's prompt) are skipped."""
+    if not isinstance(entry, dict) or entry.get("isSidechain") or entry.get("isMeta") or "toolUseResult" in entry:
+        return None
+    message = entry.get("message") if isinstance(entry.get("message"), dict) else entry
+    role, content = message.get("role"), message.get("content")
+    if role not in ("user", "assistant"):
+        return None
+    parts = [content] if isinstance(content, str) else [
+        part.get("text", "") for part in content if isinstance(part, dict) and part.get("type") == "text"
+    ] if isinstance(content, list) else []
+    text = re.sub(r"<system-reminder>.*?</system-reminder>", " ", "\n".join(parts), flags=re.S)
+    return role, text, entry.get("timestamp")
+
+
+def chat_evidence(words, transcript):
+    """5.0.0 KI-031: (evidence dict, None) when the user's own words are in a user message of the host transcript,
+    else (None, problem line). The agent's own messages and tool output never count."""
+    want = squash(words)
+    path = pathlib.Path(transcript)
+    try:
+        data = path.read_bytes()
+        lines = data.decode("utf-8-sig").splitlines()
+    except (OSError, UnicodeDecodeError) as error:
+        return None, f"NO_TRANSCRIPT: 讀不到對話紀錄 {path}（{type(error).__name__}）"
+    said_by = set()
+    for raw in lines:
+        try:
+            found = message_texts(json.loads(raw))
+        except ValueError:
+            continue
+        if found and want and want in squash(found[1]):
+            if found[0] == "user":
+                return {"source": "transcript", "verified": True, "transcript": path.as_posix(),
+                        "transcript_sha256": hashlib.sha256(data).hexdigest(), "message_time": found[2]}, None
+            said_by.add(found[0])
+    if said_by:
+        return None, ("SELF_APPROVAL: 使用者確認原話只出現在代理自己的訊息裡，不是使用者說的；代理不能自己核准，"
+                      "要使用者在對話裡親口確認")
+    return None, ("NO_USER_WORDS: 對話紀錄裡找不到使用者說過的這句確認原話（工具輸出、子代理的提示都不算）；"
+                  "原話要照使用者說的寫進初衷卡")
+
+
+def approval_record(text, sha, rev, evidence):
+    words = field(strip_comments(text), "使用者確認原話") or ""
+    return dict({"schema": "dw-approval/1", "rev": rev, "brief_sha256": sha,
+                 "words_sha256": hashlib.sha256(squash(words).encode("utf-8")).hexdigest(),
+                 "confirm_time": field(strip_comments(text), "使用者確認時間"),
+                 "recorded_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds")}, **evidence)
+
+
+def approval_problem(text, sha, rev, folder):
+    """check: an approval record of this brief whose words hash is not the brief's (an edited record)."""
+    target = pathlib.Path(folder) / f"{rev}-{sha}.approval.json"
+    if not target.is_file():
+        return None
+    try:
+        record = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return f"APPROVAL_BROKEN: 核准紀錄 {target.name} 讀不出來；重新跑 approve --from-chat"
+    words = field(strip_comments(text), "使用者確認原話") or ""
+    if record.get("words_sha256") != hashlib.sha256(squash(words).encode("utf-8")).hexdigest():
+        return f"APPROVAL_MISMATCH: 核准紀錄 {target.name} 記的原話不是卡上的原話"
+    return None
+
+
+def check(brief, folder, approve=False, from_chat=False, transcript=None):
     """(status, lines). status PASS / FAIL / INVALID."""
     brief = pathlib.Path(brief)
     try:
@@ -204,8 +293,21 @@ def check(brief, folder, approve=False):
         stale = reapprove_problem(data, folder)
         if stale:
             return "FAIL", [f"  - {stale}"]
+        evidence = None
+        if from_chat:  # 5.0.0 KI-031: check the user's words before anything is written
+            if transcript:
+                evidence, why = chat_evidence(field(strip_comments(text), "使用者確認原話"), transcript)
+                if why:
+                    return "FAIL", [f"  - {why}"]
+            else:
+                evidence = {"source": "brief", "verified": False}
         target, written = write_snapshot(data, folder, f"{rev}-{sha}.md")
         lines.append(f"  SNAPSHOT {target} ({'written' if written else 'already there, kept'})")
+        if evidence is not None:
+            record = pathlib.Path(folder) / f"{rev}-{sha}.approval.json"
+            body = json.dumps(approval_record(text, sha, rev, evidence), ensure_ascii=False, indent=2) + "\n"
+            load_common().write_bytes_atomic(record, body.encode("utf-8"))
+            lines.append(f"  APPROVAL {record} source={evidence['source']} verified={str(evidence['verified']).lower()}")
         lines.append(f"  BRIEF_LOCKED rev={rev} sha={sha} snapshot={folder.name}/{target.name}")
         return "PASS", lines
     if not lines:
@@ -217,8 +319,12 @@ def check(brief, folder, approve=False):
                 lines.append(f"  - CHANGED: 初衷卡在確認之後又改過（最近核准的是 {found[-1][1].name}）；"
                              "需求改了要回到關卡：和使用者談、版次 +1、重新確認，再跑 approve")
             else:
-                lines.append(f"  - NOT_APPROVED: {folder} 裡沒有這份初衷卡的快照；使用者確認後跑 "
-                             "`spec_gate.py approve`")
+                lines.append(f"  - NOT_APPROVED: {folder} 裡沒有這份初衷卡的快照；使用者在對話裡說對之後，代理跑 "
+                             "`spec_gate.py approve --from-chat`")
+        else:
+            broken = approval_problem(text, sha, rev, folder)
+            if broken:
+                lines.append(f"  - {broken}")
     return ("FAIL" if lines else "PASS"), lines
 
 
@@ -234,10 +340,10 @@ def default_folder(brief):
     return pathlib.Path(brief).parent / "brief-history"
 
 
-def run(brief, folder=None, approve=False, out=print):
+def run(brief, folder=None, approve=False, out=print, from_chat=False, transcript=None):
     """Print the result lines and the SPEC_GATE line; return the exit code (0 / 1 / 2). For gate_check and
     dispatch_check, which load this file by path."""
-    status, lines = check(brief, folder or default_folder(brief), approve)
+    status, lines = check(brief, folder or default_folder(brief), approve, from_chat, transcript)
     for line in lines:
         out(line)
     out(f"SPEC_GATE: {status} brief={brief}" + ("" if status == "PASS" else " (不准派工：先把需求和規格談完、使用者確認)"))
@@ -250,8 +356,16 @@ def main(argv=None):
     ap.add_argument("action", choices=("check", "approve"))
     ap.add_argument("--brief", default="DIRECTOR/BRIEF.md", metavar="BRIEF.md")
     ap.add_argument("--snapshot-dir", metavar="DIR")
+    ap.add_argument("--from-chat", action="store_true", help="5.0.0: approve from the user's words in the chat; "
+                    "writes <版次>-<sha256>.approval.json beside the snapshot")
+    ap.add_argument("--transcript", metavar="FILE", help="5.0.0: the host's chat record (JSONL); the user's words "
+                    "must be in a user message there")
     a = ap.parse_args(argv)
-    return run(a.brief, a.snapshot_dir, a.action == "approve")
+    if (a.from_chat or a.transcript) and a.action != "approve":
+        ap.error("--from-chat / --transcript go with approve")
+    if a.transcript and not a.from_chat:
+        ap.error("--transcript needs --from-chat")
+    return run(a.brief, a.snapshot_dir, a.action == "approve", from_chat=a.from_chat, transcript=a.transcript)
 
 
 if __name__ == "__main__":

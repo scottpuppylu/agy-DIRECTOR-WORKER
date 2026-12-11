@@ -67,6 +67,17 @@
 # after docker returns, on an error, or on INT / TERM / HUP. A signal does not
 # remove it while docker still runs: bash runs the trap only after docker exits.
 # --dry-run removes it too, so the printed paths are gone afterwards.
+#
+# Leftovers (5.0.0, KI-102 / KI-103): every real run has such a folder; it also
+# holds the container id (docker --cidfile) and an owner line (this process,
+# system, host). On exit the container is removed by that id if it still
+# exists: docker run --rm removes it only when the docker client sees it end,
+# so a killed client (SIGKILL, a closed window) left it running. A run killed
+# with SIGKILL runs no trap at all, so the next run sweeps the temp folder: a
+# run_worker.* folder of this user, written on this system and host, whose
+# owner process is gone, loses its container and is removed (one stderr line
+# each). Folders of other users, other hosts, a live process (a reused process
+# number too: it is kept, never guessed) or from before 5.0.0 are left alone.
 set -euo pipefail
 
 IMAGE="dw-worker:1.2.0"
@@ -78,7 +89,12 @@ LOGIN_HOSTS=("claude.ai" "platform.claude.com" "console.anthropic.com")
 
 die() { echo "run_worker: $*" >&2; exit 2; }
 GEN=""
-trap 'rm -rf ${GEN:+"$GEN"}' EXIT
+OWNER="$$ $(uname -s 2>/dev/null) $(uname -n 2>/dev/null)"
+cleanup() {
+  if [ -n "$GEN" ] && [ -s "$GEN/cid" ]; then docker rm -f "$(cat "$GEN/cid")" >/dev/null 2>&1 || true; fi
+  rm -rf ${GEN:+"$GEN"}
+}
+trap cleanup EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
@@ -101,6 +117,30 @@ while [ $# -gt 0 ]; do
     *) die "unknown argument: $1" ;;
   esac
 done
+
+# The temp folder: TMPDIR, else (Git Bash) TEMP as a Windows path. Git Bash's /tmp
+# is not the same folder in every bash process (the first live MSYS process
+# picks it), so a /tmp path is not passed on.
+sweep() {
+  local d pid sys host
+  for d in "${1%/}"/run_worker.*; do
+    [ -d "$d" ] && [ -O "$d" ] && [ -f "$d/owner" ] && [ "$d" != "$GEN" ] || continue
+    read -r pid sys host < "$d/owner" || true
+    [[ "${pid:-}" =~ ^[0-9]+$ ]] && [ "$pid" != "$$" ] && [ "$sys $host" = "${OWNER#* }" ] || continue
+    ! kill -0 "$pid" 2>/dev/null || continue
+    if [ -s "$d/cid" ]; then docker rm -f "$(cat "$d/cid")" >/dev/null 2>&1 || true; fi
+    rm -rf "$d" && echo "run_worker: removed the leftover $d (its run, process $pid, is gone)" >&2
+  done
+}
+make_gen() {
+  tbase="${TMPDIR:-}"
+  if [ -z "$tbase" ] && [ -n "${TEMP:-}" ] && command -v cygpath >/dev/null 2>&1; then tbase="$(cygpath -m "$TEMP")"; fi
+  tbase="${tbase:-/tmp}"
+  [ ! -d "$tbase" ] || sweep "$tbase"
+  g="$(mktemp -d "${tbase%/}/run_worker.XXXXXXXX" 2>&1)" || die "mktemp -d in $tbase failed: $g"
+  GEN="$g"
+  printf '%s\n' "$OWNER" > "$GEN/owner"
+}
 
 [ -n "$DIRECTOR" ] && [ -d "$DIRECTOR" ] || die "--director must be an existing folder"
 [ -z "$NAME" ] || { [[ "$NAME" =~ ^[A-Za-z0-9._-]+$ ]] && [[ "$NAME" != .* ]]; } || die "--name: letters, digits, . _ - only, not starting with ."
@@ -128,14 +168,7 @@ else
   if [ -n "$WTNAME" ]; then
     [ -d "$GITCOMMON/worktrees/$WTNAME" ] || die "no worktree named $WTNAME under --git-common"
     [ -f "$WORKTREE/.git" ] || die "--worktree-name needs a linked worktree (its .git is a file)"
-    # Temp folder: TMPDIR, else (Git Bash) TEMP as a Windows path. Git Bash's /tmp
-    # is not the same folder in every bash process (the first live MSYS process
-    # picks it), so a /tmp path is not passed on.
-    tbase="${TMPDIR:-}"
-    if [ -z "$tbase" ] && [ -n "${TEMP:-}" ] && command -v cygpath >/dev/null 2>&1; then tbase="$(cygpath -m "$TEMP")"; fi
-    tbase="${tbase:-/tmp}"
-    g="$(mktemp -d "${tbase%/}/run_worker.XXXXXXXX" 2>&1)" || die "mktemp -d in $tbase failed: $g"
-    GEN="$g"
+    make_gen
     printf 'gitdir: /repo-git/worktrees/%s\n' "$WTNAME" > "$GEN/dotgit"
     printf '/work/.git\n' > "$GEN/gitdir"
     # Its own record stays writable (index, HEAD, logs); its gitdir file points at /work/.git, so prune keeps it.
@@ -255,9 +288,10 @@ if [ "$DRY" = 1 ]; then
   [ -z "$GEN" ] || echo "run_worker: --dry-run: the generated files under $GEN are removed on exit; a real run makes new ones" >&2
   exit 0
 fi
-# Nothing to remove: docker takes this process over. Otherwise docker runs as a
-# child, so the EXIT trap removes GEN after the container is gone.
-[ -n "$GEN" ] || exec "${ARGS[@]}"
+# docker runs as a child, so the EXIT trap removes the container (if it is still
+# there) and GEN after docker returns (5.0.0: no exec, the clone run too).
+[ -n "$GEN" ] || make_gen
+ARGS=("${ARGS[@]:0:2}" --cidfile "$GEN/cid" "${ARGS[@]:2}")
 rc=0
 "${ARGS[@]}" || rc=$?
 exit "$rc"

@@ -26,7 +26,8 @@ installed --mode is kept, and an entry without one counts as remind.
 --protect-director DIR makes that hook also cover Write / Edit with --protect DIR (no edits to DIR/orders/** and
 DIR/DIRECTOR_LOG.md); the worktree named by --director-worktree keeps the plain hook. An installed hook_guard entry
 with another matcher or --protect shows MISSING (hooks.PreToolUse matcher); one whose command is not exactly the one
-this copy would write (another Python, a hook_guard.py that moved) shows MISSING (hooks.PreToolUse command). --apply
+this copy would write (a Python that is gone, a hook_guard.py that moved) shows MISSING (hooks.PreToolUse command);
+5.0.0 (KI-105): another Python that still exists, with the same script and arguments, counts as in place. --apply
 replaces it in place. Without --protect-director the installed entry's --protect is kept. A hook that is in place is
 then run twice, on a command it must allow and on one it must flag (also a Write into DIR/orders/ when protected);
 the allowed one must exit 0 with nothing on stdout, the flagged one must give its mode's answer (block: exit 2; ask:
@@ -74,7 +75,7 @@ The hook test also runs the allowed call with --loop-guard against an empty temp
 --resume-inject FILE (config resume_inject; a relative FILE is taken in each worktree) adds a SessionStart hook,
 matcher resume|compact, that runs resume_inject.py --file FILE [--max-bytes N (--resume-max-bytes, 256..10000,
 default 2048)]: after a resume or a compaction the four header lines and the open items of FILE go into context.
---inject-scan (config inject_scan: true) adds a PostToolUse hook (matcher Read|WebFetch|WebSearch|Bash|PowerShell|
+--inject-scan (5.0.0 KI-168: on by default; --no-inject-scan or config inject_scan: false leaves it out) adds a PostToolUse hook (matcher Read|WebFetch|WebSearch|Bash|PowerShell|
 Grep|mcp__.*) that runs inject_scan.py hook: a warning next to a tool result that holds planted instructions.
 Missing ones show MISSING (hooks.SessionStart resume_inject.py / hooks.PostToolUse inject_scan.py); each is test-run
 on a sample input and must exit 0.
@@ -85,8 +86,12 @@ project settings of each worktree, both running lang_check.py --config <that dir
                                     time only a reminder (stop_hook_active, or lang_check's own state file)
   UserPromptSubmit  --hook prompt   one reminder line in the context when the last reply drifted; never blocks
 Missing ones show MISSING (hooks.Stop lang_check.py / hooks.UserPromptSubmit lang_check.py); both are test-run on a
-sample input and must exit 0. User-level settings are never written: --lang-hook-user only prints the two entries and
-the user settings file to paste them into, for a person to do by hand.
+sample input and must exit 0. --lang-hook-user (5.0.0 KI-035) merges the two entries into the user settings file
+(~/.claude/settings.json) with --apply: the hooks already there are kept, an older lang_check entry is replaced, a copy
+of the old file is kept beside it (settings.json.bak-dw-<time>); without --apply it prints what it would merge.
+--no-guard-review (5.0.0 KI-033) takes an installed --review off (config guard_review: false); without either flag
+an installed one is kept. --apply also sets core.longpaths=true in each repository's own git config when it is not
+set yet (5.0.0 KI-034: paths over 260 characters on Windows), one LONGPATHS line; the global git config is not touched.
 """
 import argparse
 import datetime
@@ -192,10 +197,12 @@ def resume_entry(state, cap):
             + (f" --max-bytes {cap}" if cap else "")}]}
 
 
-def scan_entry():
-    """2.4.0 (L3): the PostToolUse entry that warns (never blocks) about instructions planted in what a tool read."""
+def scan_entry(audit=None):
+    """2.4.0 (L3): the PostToolUse entry that warns (never blocks) about instructions planted in what a tool read;
+    5.0.0 (KI-168): with an audit log each finding is also a line in it (--audit)."""
+    tail = f' --audit "{pathlib.Path(audit).as_posix()}"' if audit else ""
     return {"matcher": INJECT_MATCHER, "hooks": [{"type": "command", "command":
-            f'"{pathlib.Path(sys.executable).as_posix()}" -I -X utf8 "{INJECT.as_posix()}" hook'}]}
+            f'"{pathlib.Path(sys.executable).as_posix()}" -I -X utf8 "{INJECT.as_posix()}" hook{tail}'}]}
 
 
 def lang_entry(kind, config):
@@ -303,6 +310,45 @@ def install_permissions(data, perms, ours=None):
         have[name] = current + [p for p in items if p not in current]
 
 
+def merge_user_lang_hook(cfg_path, apply):
+    """5.0.0 KI-035: merge the two lang_check entries into the user settings file. Hooks already there stay; an
+    older lang_check.py entry of the same event is replaced. Exit 0 merged / already there / report, 1 bad file."""
+    user_file = pathlib.Path.home() / ".claude" / "settings.json"
+    try:
+        raw = user_file.read_bytes() if user_file.exists() else None
+        data = json.loads(raw.decode("utf-8-sig")) if raw else {}
+        if not isinstance(data, dict) or not isinstance(data.get("hooks", {}), dict):
+            raise ValueError("top level or hooks is not an object")
+    except (OSError, ValueError) as error:
+        print(f"LANG_HOOK_USER: BAD_JSON {user_file.as_posix()} ({error}) left untouched")
+        return 1
+    merged, changed = json.loads(json.dumps(data)), []
+    hooks = merged.setdefault("hooks", {})
+    for event, kind in LANG_EVENTS:
+        want = lang_entry(kind, cfg_path)
+        entries = hooks.get(event) if isinstance(hooks.get(event), list) else []
+        ours = [e for e in entries if "lang_check.py" in json.dumps(e)]
+        if ours == [want]:
+            continue
+        hooks[event] = [e for e in entries if "lang_check.py" not in json.dumps(e)] + [want]
+        changed.append(event)
+    if not changed:
+        print(f"LANG_HOOK_USER: OK {user_file.as_posix()} (already there)")
+        return 0
+    if not apply:
+        print(f"LANG_HOOK_USER: REPORT would merge {', '.join(changed)} into {user_file.as_posix()}; --apply writes "
+              "it (the hooks already there are kept, the old file is copied beside it)")
+        return 0
+    common = load_tool("_common")
+    if raw is not None:
+        stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+        common.write_bytes_atomic(user_file.with_name(f"settings.json.bak-dw-{stamp}"), raw)
+    user_file.parent.mkdir(parents=True, exist_ok=True)
+    common.write_bytes_atomic(user_file, (json.dumps(merged, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+    print(f"LANG_HOOK_USER: MERGED {', '.join(changed)} into {user_file.as_posix()}")
+    return 0
+
+
 def git(args, cwd):
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8")
 
@@ -400,6 +446,34 @@ def hook_command(entry):
     return guard[0] if len(guard) == 1 else None
 
 
+PY_HEAD = re.compile(r'^"([^"]+)"( -I -X utf8 "[^"]+".*)$', re.S)
+
+
+def same_command(installed, wanted):
+    """5.0.0 (KI-105): the same hook command, except the Python that runs it. A check run by another Python (py -3.9,
+    a venv) read every installed hook as MISSING; the rest (script path, arguments) must still match word for word,
+    and the installed Python must still be a python file (a Python that is gone stays MISSING)."""
+    if installed == wanted:
+        return True
+    have, want = PY_HEAD.match(str(installed or "")), PY_HEAD.match(str(wanted or ""))
+    if not (have and want and have.group(2) == want.group(2)):
+        return False
+    path = pathlib.Path(have.group(1))
+    return path.is_file() and re.match(r"(?i)^py(thon)?[\d.]*w?(\.exe)?$", path.name) is not None
+
+
+def same_entry(installed, wanted):
+    """Two hook entries alike but for the Python of their commands (same_command)."""
+    if not (isinstance(installed, dict) and isinstance(wanted, dict)):
+        return installed == wanted
+    hooks, wants = installed.get("hooks") or [], wanted.get("hooks") or []
+    rest = lambda e: {k: v for k, v in e.items() if k != "hooks"}  # noqa: E731
+    return (rest(installed) == rest(wanted) and len(hooks) == len(wants)
+            and all(isinstance(h, dict) and {k: v for k, v in h.items() if k != "command"}
+                    == {k: v for k, v in w.items() if k != "command"} and same_command(h.get("command"), w.get("command"))
+                    for h, w in zip(hooks, wants)))
+
+
 def hook_entry_matches(entry, want, exact=True):
     """Same matcher, --protect, --profile, --pause-flag and onFailure as want; with exact, also the same command, word
     for word (H04)."""
@@ -412,7 +486,7 @@ def hook_entry_matches(entry, want, exact=True):
             and review_arg(command) == review_arg(wanted) and sessions_arg(command) == sessions_arg(wanted)
             and mode_arg(command) == mode_arg(wanted)
             and loop_arg(command) == loop_arg(wanted) and loop_config_arg(command) == loop_config_arg(wanted)
-            and hook.get("onFailure") == want["hooks"][0].get("onFailure") and (not exact or command == wanted))
+            and hook.get("onFailure") == want["hooks"][0].get("onFailure") and (not exact or same_command(command, wanted)))
 
 
 def answer(done):
@@ -543,7 +617,8 @@ def tested(wt, label, want, extra=()):
 def wanted_missing(data, window, plugins_off, hooks=False, want=None, perms=None, audit=None, scrub=False, ours=None,
                    extra=()):
     """What is not in place; extra: (event, entry, script) of the 2.4.0 opt-in hooks (resume_inject, inject_scan)."""
-    miss = [f"hooks.{event} {script}" for event, entry, script in extra if entry not in script_entries(data, event, script)]
+    miss = [f"hooks.{event} {script}" for event, entry, script in extra
+            if not any(same_entry(e, entry) for e in script_entries(data, event, script))]
     if data.get("autoCompactWindow") != window:
         miss.append("autoCompactWindow")
     if (data.get("env") or {}).get(ENV_KEY) != str(window):
@@ -559,7 +634,8 @@ def wanted_missing(data, window, plugins_off, hooks=False, want=None, perms=None
     elif hooks and want is not None and not any(hook_entry_matches(e, want) for e in guard_entries(data)):
         miss.append("hooks.PreToolUse command")
     if audit:
-        miss += [f"hooks.{event}" for event in POST_EVENTS if post_entry(audit) not in audit_entries(data, event)]
+        miss += [f"hooks.{event}" for event in POST_EVENTS
+                 if not any(same_entry(e, post_entry(audit)) for e in audit_entries(data, event))]
     if perms:
         miss += permission_problems(data, perms, ours)
     return miss
@@ -589,6 +665,8 @@ def main():
                     "guard_mode)")
     ap.add_argument("--guard-review", action="store_true", help="give guarded hooks --review: asks of the rules' review "
                     "categories go to a second model first, which uses claude -p quota (config: guard_review)")
+    ap.add_argument("--no-guard-review", action="store_true", help="5.0.0: take an installed --review off "
+                    "(config: guard_review: false)")
     ap.add_argument("--audit-log", help="action log for audit_log.py hooks; {worktree} becomes the worktree folder "
                     "name, {container} the container ID when the hook runs (config: audit_log)")
     ap.add_argument("--runtime-guard", action="store_true", help="write the runtime guard set: worker profile (unless "
@@ -605,12 +683,13 @@ def main():
     ap.add_argument("--resume-max-bytes", type=int, help="cap for --resume-inject, 256-10000 (default 2048; config: "
                     "resume_max_bytes)")
     ap.add_argument("--inject-scan", action="store_true", help="2.4.0: PostToolUse hook that warns (never blocks) when "
-                    "what a tool read holds planted instructions (inject_scan.py; config: inject_scan)")
+                    "what a tool read holds planted instructions (inject_scan.py; config: inject_scan); 5.0.0: on by default")
+    ap.add_argument("--no-inject-scan", action="store_true", help="5.0.0 (KI-168): leave the inject_scan hook out")
     ap.add_argument("--lang-hook", action="store_true", help="4.0.0: Stop and UserPromptSubmit hooks running "
                     "lang_check.py (a reply in another language: blocked once, then reminded); project settings only; "
                     "needs a director_work.json with a language block (config: lang_hook)")
-    ap.add_argument("--lang-hook-user", action="store_true", help="4.0.0: print the two lang_check entries and the "
-                    "user settings file to paste them into; writes nothing")
+    ap.add_argument("--lang-hook-user", action="store_true", help="4.0.0: the two lang_check entries for the "
+                    "user settings file; 5.0.0: --apply merges them in (old hooks kept, a backup beside it)")
     ap.add_argument("--only-this", action="store_true", help="only the worktree given by --repo, not all worktrees")
     ap.add_argument("--skip", action="append", default=[], help="skip worktrees whose path contains this text (repeatable)")
     ap.add_argument("--apply", action="store_true", help="write; without it nothing is written")
@@ -664,6 +743,9 @@ def main():
         except ValueError as error:
             sys.exit(f"audit_log: {error}")
     review = a.guard_review or cfg.get("guard_review") is True
+    if review and a.no_guard_review:
+        sys.exit("--guard-review and --no-guard-review together: pick one")
+    keep_review = not (a.no_guard_review or cfg.get("guard_review") is False)  # 5.0.0 KI-033
     mode = a.guard_mode or cfg.get("guard_mode")
     if mode is not None and mode not in MODES:
         sys.exit(f"guard_mode {mode!r} is not one of {', '.join(MODES)}")
@@ -686,7 +768,8 @@ def main():
     if resume_cap and not resume:
         sys.exit("--resume-max-bytes needs --resume-inject FILE")
     resume_cap = None if resume_cap == 2048 else resume_cap
-    scan = a.inject_scan or cfg.get("inject_scan") is True
+    # 5.0.0 (KI-168): on unless --no-inject-scan or config inject_scan: false ("tool output is data" leans on it)
+    scan = not a.no_inject_scan and (a.inject_scan or cfg.get("inject_scan") is not False)
     lang = a.lang_hook or cfg.get("lang_hook") is True
     if lang or a.lang_hook_user:
         if not cfg_path:
@@ -695,13 +778,8 @@ def main():
         if lang_problems or lang_settings is None:
             sys.exit(f"{cfg_path}: " + ("; ".join(lang_problems) or "no language block; add one "
                                         "(director_work.example.json shows it)"))
-    if a.lang_hook_user:  # user-level settings are never written by this tool
-        user_file = pathlib.Path.home() / ".claude" / "settings.json"
-        snippet = {"hooks": {event: [lang_entry(kind, cfg_path)] for event, kind in LANG_EVENTS}}
-        print(f"LANG_HOOK_USER: not written; to use it in every project, merge this into {user_file.as_posix()} "
-              "by hand (keep the hooks already there):")
-        print(json.dumps(snippet, indent=2))
-        return 0
+    if a.lang_hook_user:  # 5.0.0 KI-035: the tool merges, nobody pastes by hand
+        return merge_user_lang_hook(cfg_path, a.apply)
     hooks =a.hooks or cfg.get("hooks") is True or protect is not None or profile is not None or bool(audit) or loop
 
     if a.backup_dir or cfg.get("backup_dir"):
@@ -751,6 +829,10 @@ def main():
                   "worktree shares; .gitignore changes the repo and needs the PO)")
             problems += 1
             continue
+        if a.apply and git(["config", "--local", "--get", "core.longpaths"], wt).stdout.strip() != "true":  # 5.0.0 KI-034
+            done = git(["config", "--local", "core.longpaths", "true"], wt)
+            print(f"LONGPATHS   {wt} core.longpaths=true (this repository's git config)" if done.returncode == 0
+                  else f"LONGPATHS   {wt} not set: git config {git_said(done)}")
         is_director = bool(director_wt and wt.resolve() == director_wt)
         wt_profile = ("director" if is_director else profile) if profile else None
         installed = [hook_command(e) for e in guard_entries(data)]
@@ -767,7 +849,7 @@ def main():
             state = pathlib.Path(resume.replace("{worktree}", wt.name))
             extra.append(("SessionStart", resume_entry(state if state.is_absolute() else wt / state, resume_cap), "resume_inject.py"))
         if scan:
-            extra.append(("PostToolUse", scan_entry(), "inject_scan.py"))
+            extra.append(("PostToolUse", scan_entry(wt_audit_arg), "inject_scan.py"))
         if lang:
             extra += [(event, lang_entry(kind, cfg_path), "lang_check.py") for event, kind in LANG_EVENTS]
         want = None
@@ -776,7 +858,7 @@ def main():
             if protect is None and not is_director and installed and protect_arg(installed):  # keep an installed --protect
                 wt_protect = pathlib.Path(protect_arg(installed))
             wt_pause = pause or (wt_protect / "PAUSE" if wt_protect else None) if wt_profile == "worker" else None
-            want = hook_entry(wt_protect, wt_profile, wt_pause, wt_audit_arg, review or bool(installed and review_arg(installed)),
+            want = hook_entry(wt_protect, wt_profile, wt_pause, wt_audit_arg, review or (keep_review and bool(installed and review_arg(installed))),
                               smap, wt_mode, wt_loop, wt_loop_config)
         if hooks and want is None:  # without --protect-director / --guard-profile the installed entry keeps both
             kept = protect_arg(installed) if installed else None
@@ -784,7 +866,7 @@ def main():
             kept_pause = pause_arg(installed) if installed else None
             want = hook_entry(pathlib.Path(kept) if kept else None, kept_profile if kept_profile in PROFILES else None,
                               pathlib.Path(kept_pause) if kept_pause else None, wt_audit_arg,
-                              review or bool(installed and review_arg(installed)), mode=wt_mode, loop=wt_loop,
+                              review or (keep_review and bool(installed and review_arg(installed))), mode=wt_mode, loop=wt_loop,
                               loop_config=wt_loop_config)
         perms = (wanted_permissions(rules, sorted(set(map_profiles) | {wt_profile}) if smap else wt_profile, wt_mode)
                  if wt_profile else None)

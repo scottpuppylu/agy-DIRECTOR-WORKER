@@ -13,16 +13,22 @@ dispatch with no check scheduled.
 The todo list comes from runtime.stop_gate: todo_json (a platform task list: a list, or {"todos"|"tasks": [...]},
 items with status pending / in_progress / completed / blocked) or else the todo_heading section of todo_file
 (RESUME_STATE.md): `- [ ] item` open, `- [x] item` done; an open item that says BLOCKED or 卡住 is blocked.
-An unreadable todo source prints `~ WARN TODO_UNKNOWN` and passes (never blocks on a guess).
+5.0.0 (KI-045): a todo source that cannot be read (no file, no `TODO` heading, a broken task list) is not "all
+done": the stop is BLOCKed once (`TODO_UNKNOWN`, saying to add the heading), unless a legal stop below applies; a guard
+that cannot see the list must not wave the stop through. templates/RESUME_STATE.md has the `## TODO` section.
 
-The three legal stops (nothing else is a reason; waiting for background work is not one):
+The three legal stops (nothing else is a reason; waiting for background work, or for the user to open a session or
+act, is not one):
   1. BLOCKED_ON_PO      the marker (runtime.stop_gate.legal_marker) is in the last message or in the todo file
   2. usage stop line    usage at or over runtime.usage.stop_pct (usage_line.py reads it)
   3. all done           no open item
 Rules, in order:
   N16  open items that are not blocked and none of the legal stops: BLOCK, naming the next doable item
   N17  any open item (a legal stop too): the wake file must hold a future `WAKE_AT: <ISO> window=<name>` for every
-       window in wake_windows (default 5h and week); missing: BLOCK. Nothing is needed when all is done.
+       window in wake_windows; missing: BLOCK. Nothing is needed when all is done. 5.0.0 (KI-046): the default
+       "auto" asks only for the windows the platform's usage record reports (reset_time.reported_windows: a plan
+       with no 5-hour window is not asked for one); a usage record that cannot be read, or reports no window, makes
+       any one future WAKE_AT enough, with `~ WARN WAKE_WINDOWS_UNKNOWN`. A list (["5h", "week"]) is used as written.
   N2   the last message sent a request or dispatch (DISPATCH / SendMessage / 派工 / TEST REQUEST ...) and names no
        next check and no wake is recorded: REMIND (never blocks); dispatch records past ACK_BY are listed too
        (runtime.stop_gate.dispatch_log, read by dispatch_check.py --overdue).
@@ -63,6 +69,8 @@ read only (it never deletes, frees or stops anything):
                          resume_archive.py (L-400-06)
   Last line `LEFTOVERS: CLEAN` (exit 0) or `LEFTOVERS: FOUND n` (exit 1), after a `NOW:` line from the clock.
 
+wake --from-usage (5.0.0, KI-046) does only the windows the usage record reports (`WINDOW_ABSENT window=<w>` for
+the others); a record that reports none gives both windows, UNKNOWN.
 wake: prints `RESET_AT: <ISO> window=<w>` and `WAKE_AT: <reset + 2-3 min> window=<w>` from the platform's official
 reset value, read by the shared R-13 reader tools/reset_time.py (Unix seconds or milliseconds, or ISO; an ISO time
 without a zone is this computer's local time). It never infers a reset time: an unreadable value, 0, or a time already
@@ -314,6 +322,22 @@ def wake_windows(settings, base, now):
     return out
 
 
+def needed_windows(settings, base):
+    """5.0.0 (KI-046): (the windows N17 asks a WAKE_AT for, or None for "any one window", note or None).
+    runtime.stop_gate.wake_windows "auto" (the default) takes the windows the usage record reports."""
+    wanted = settings["stop_gate"].get("wake_windows", "auto")
+    if wanted != "auto":
+        return ([wanted] if isinstance(wanted, str) else list(wanted or [])), None
+    data, why = sibling("usage_line").load_source(settings, base)
+    reported, _ = sibling("reset_time").reported_windows(data if isinstance(data, dict) else {},
+                                                         settings["usage"]["fields"])
+    if reported:
+        return reported, None
+    why = why or "no 5h or week field"
+    return None, (f"~ WARN WAKE_WINDOWS_UNKNOWN the usage record reports no quota window ({why}); any one future "
+                  "WAKE_AT counts")
+
+
 def usage_stop(settings, base, now=None):
     """(at or over the stop line, percent or None). 4.0.0 B8c: the source is usage_line.load_source (the current
     account's file when runtime.usage.accounts is set)."""
@@ -342,6 +366,28 @@ def po_unsourced(message, settings, base):
     line, snippet = found[0]
     return (f"PO: the last message relays a PO instruction with no source (line {line}: {snippet}); name the PO "
             "原話檔 or the record line (出處: ..., DD- / PO- / OD-n); a relayed PO instruction is not an authorisation")
+
+
+# 5.0.0 (KI-156): the stops of this file, each with its purpose, why a reminder is not enough and closings it must let
+# through (rules_purpose_check.py check runs every negative through false_block_probe).
+BLOCK_RULES = [
+    {"id": "N13", "purpose": "a closing that says done must show the real output (a command block, a file or an "
+     "evidence record)", "why_not_remind": "a done claim with nothing to check is what made the PO redo work; the "
+     "turn can still add the output", "negatives": ["做到一半，下一步是跑測試", "Is it done?", "沒有完成，卡在登入",
+                                                  "the build is half done; next I add the tests"]},
+    {"id": "PO", "purpose": "a relayed PO instruction names its source", "why_not_remind": "it only blocks with "
+     "--strict or po_source_strict; by default it is a reminder", "negatives": [
+         "PO 說要先做 UI（出處：DD-016）", "下一步：跑 selftest", "the Director asked for a short report"]},
+]
+
+
+def false_block_probe(rule_id, negative):
+    """True when the check RULE_ID would stop NEGATIVE (a closing message)."""
+    if rule_id == "N13":
+        return done_claim(negative) is not None
+    if rule_id == "PO":
+        return bool(sibling("dispatch_check").po_unsourced(negative, []))
+    raise KeyError(rule_id)
 
 
 def evaluate(message, settings, base, now, strict=False, transcript=None):
@@ -379,14 +425,6 @@ def closing(message, settings, base, now):
     overdue = overdue_lines(settings, base, now)
     if overdue:
         remind.append("N2: dispatch records past ACK_BY with no ACK: " + "; ".join(overdue))
-    if items is None:
-        notes.append(f"~ WARN TODO_UNKNOWN {why}; not blocked")
-        return {"state": "REMIND" if remind else "PASS", "why": " | ".join(["todo unknown"] + remind), "notes": notes}
-    open_items = [t for t, s in items if s == "open"]
-    blocked = [t for t, s in items if s == "blocked"]
-    if not open_items and not blocked:
-        return {"state": "REMIND" if remind else "PASS", "why": " | ".join(["legal stop: all done"] + remind),
-                "notes": notes}
     marker = gate["legal_marker"]
     todo_text = ""
     if not gate.get("todo_json"):
@@ -394,18 +432,32 @@ def closing(message, settings, base, now):
             todo_text = rt.at(base, gate["todo_file"]).read_text(encoding="utf-8-sig")
         except OSError:
             todo_text = ""
-    legal = None
-    if marker in (message or "") or marker in todo_text:
-        legal = f"legal stop: {marker}"
-    else:
-        stop, pct = usage_stop(settings, base, now)
-        if stop:
-            legal = f"legal stop: usage {pct:g}% at or over the stop line"
+    if items is None:  # 5.0.0 (KI-045): an unreadable list is not "all done"
+        notes.append(f"~ WARN TODO_UNKNOWN {why}")
+        legal = legal_stop(message, settings, base, now, marker, todo_text)
+        if legal is not None:
+            return {"state": "REMIND" if remind else "PASS", "why": " | ".join([legal, "todo unknown"] + remind),
+                    "notes": notes}
+        heading = gate.get("todo_heading") or "TODO"
+        return {"state": "BLOCK", "notes": notes, "why": " | ".join([
+            f"TODO_UNKNOWN: the todo list cannot be read ({why}), so open work cannot be ruled out; add a `## {heading}` "
+            f"section to {gate.get('todo_file')} (`- [ ] item owner=<order> due=<date>`, `- [x]` when done; "
+            "templates/RESUME_STATE.md has it) or set runtime.stop_gate.todo_json, then stop again"] + remind)}
+    open_items = [t for t, s in items if s == "open"]
+    blocked = [t for t, s in items if s == "blocked"]
+    if not open_items and not blocked:
+        return {"state": "REMIND" if remind else "PASS", "why": " | ".join(["legal stop: all done"] + remind),
+                "notes": notes}
+    legal = legal_stop(message, settings, base, now, marker, todo_text)
     problems = []
     if open_items and legal is None:
         problems.append(f"N16: open work left and no legal stop; next doable item: {open_items[0]} (the only legal "
-                        f"stops: {marker}, usage stop line, all done; waiting for background work is not one)")
-    missing = [w for w in gate["wake_windows"] if w not in wakes]
+                        f"stops: {marker}, usage stop line, all done; waiting for background work, or for the user "
+                        "to open a session or act, is not one)")
+    need, note = needed_windows(settings, base)
+    if note:
+        notes.append(note)
+    missing = [w for w in need if w not in wakes] if need is not None else [] if wakes else ["any one (5h or week)"]
     if missing:
         problems.append(f"N17: work is open and no future WAKE_AT for window(s) {', '.join(missing)}; run "
                         "stop_gate.py wake --window W --reset <official reset> --write (unreadable reset: RESET_AT: "
@@ -414,6 +466,14 @@ def closing(message, settings, base, now):
         return {"state": "BLOCK", "why": " | ".join(problems + remind), "notes": notes}
     return {"state": "REMIND" if remind else "PASS", "why": " | ".join([legal or "wake recorded"] + remind),
             "notes": notes}
+
+
+def legal_stop(message, settings, base, now, marker, todo_text):
+    """The legal-stop reason (the marker, or usage at the stop line), or None."""
+    if marker in (message or "") or marker in todo_text:
+        return f"legal stop: {marker}"
+    stop, pct = usage_stop(settings, base, now)
+    return f"legal stop: usage {pct:g}% at or over the stop line" if stop else None
 
 
 def state_path(settings, base, session):
@@ -698,7 +758,12 @@ def main(argv=None):
         if a.from_usage:
             data, _ = sibling("usage_line").load_source(settings, base, a.usage_file)
             fields = settings["usage"]["fields"]
+            # 5.0.0 (KI-046): only the windows the record reports; one that reports none gives both (UNKNOWN, poll)
+            reported, absent = sibling("reset_time").reported_windows(data if isinstance(data, dict) else {}, fields)
             for window, key in (("5h", "five_hour_reset"), ("week", "week_reset")):
+                if reported and window in absent:
+                    print(f"WINDOW_ABSENT window={window} (the usage record does not report it; no wake needed)")
+                    continue
                 pairs.append((window, rt.dig(data or {}, fields.get(key, "")) if fields.get(key) else None))
         elif a.window and a.reset is not None:
             pairs.append((a.window, a.reset))

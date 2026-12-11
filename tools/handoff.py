@@ -50,6 +50,7 @@ DISPATCH = re.compile(r"\bDISPATCH[ \t]+([^\s|`]+?)(?:\.md)?[ \t]+rev=(\d+)[ \t]
 PASS_SHARE = 0.6
 PASS_COUNT = 14
 NONE_WORDS = ("none", "無", "沒有", "nothing", "n/a")
+NONE_PHRASES = ("沒有任何", "都沒有", "完全沒有", "一個都沒有", "目前沒有", "目前無")  # 5.0.0 KI-093
 ORDER_PREFIX = re.compile(r"([A-Za-z][A-Za-z0-9]*-\d+)(?!\d)")
 QUESTIONS = (
     ("Q01", "這個專案叫什麼？"),
@@ -159,10 +160,29 @@ def order_names(stem):
 
 
 def drafts(director, sent):
-    """Order files no DISPATCH line names, by file stem or by its leading ID."""
+    """Order files no DISPATCH line names, by file stem or by its leading ID. 5.0.0 (KI-093, review 300 P2-8): a
+    DISPATCH line that names only the ID (`WO-003`) covers a file by that ID only when it is the one file with it; with
+    two (`WO-003-login.md`, `WO-003-v2.md`) the line cannot tell which went out, so both stay drafts until a line names
+    the stem."""
     folder = director / "orders"
+    if not folder.is_dir():
+        return []
     names = {d["order"].upper() for d in sent}
-    return sorted(p.stem for p in folder.glob("*.md") if not order_names(p.stem) & names) if folder.is_dir() else []
+    stems = sorted(p.stem for p in folder.glob("*.md"))
+    leads = {}
+    for stem in stems:
+        lead = ORDER_PREFIX.match(stem)
+        if lead:
+            leads.setdefault(lead.group(1).upper(), []).append(stem)
+    out = []
+    for stem in stems:
+        own = order_names(stem)
+        lead = ORDER_PREFIX.match(stem)
+        if lead and len(leads[lead.group(1).upper()]) > 1:
+            own.discard(lead.group(1).upper())  # two files share the ID: an ID-only line does not tell which
+        if not own & names:
+            out.append(stem)
+    return out
 
 
 def open_items(director):
@@ -197,6 +217,30 @@ def external(director):
     return out
 
 
+def git_soft(repo, *args):
+    """git's stdout, or None when git fails: for a question whose "no" is an answer (no origin/HEAD, no setting)."""
+    try:
+        return git(repo, *args)
+    except Invalid:
+        return None
+
+
+def trunk_of(repo, main):
+    """(the ref the candidate branches are counted from, why or None). 5.0.0 (KI-096, review phase 1 P2-12): a main
+    checkout on a detached HEAD has no branch to count from; the trunk is origin/HEAD, else init.defaultBranch, else
+    main or master, when that branch exists. None: the candidates are NOT_CHECKED (the reason says why)."""
+    if main != "(detached)":
+        return main, None
+    head = (git_soft(repo, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD") or "").strip()
+    tries = [head] if head else []
+    tries += [(git_soft(repo, "config", "--get", "init.defaultBranch") or "").strip(), "main", "master"]
+    for name in tries:
+        if name and git_soft(repo, "rev-parse", "--verify", "-q", name + "^{commit}") is not None:
+            return name, None
+    return None, ("the main checkout is on a detached HEAD and there is no origin/HEAD, init.defaultBranch, main or "
+                  "master branch to count from")
+
+
 def repo_state(repo, director):
     listing = git(repo, "worktree", "list", "--porcelain")  # Invalid with git's words when it fails (4.0.0 B9e)
     trees, cur = [], {}
@@ -222,18 +266,23 @@ def repo_state(repo, director):
         tree.setdefault("branch", "(detached)")
         tree["path"] = rel(tree["path"], director)
     main = trees[0]["branch"] if trees else "HEAD"
-    base = "HEAD" if main == "(detached)" else main  # B9e: "(detached)..x" is no revision; git failed on it
+    base, unchecked = trunk_of(repo, main)  # B9e: "(detached)..x" is no revision; 5.0.0 KI-096: not HEAD either
     candidates = []
     refs = git(repo, "for-each-ref", "--format=%(refname:short)\t%(upstream:short)\t%(upstream:track)", "refs/heads")
-    for line in refs.splitlines():
+    for line in refs.splitlines() if base else []:
         name, upstream, track = (line.split("\t") + ["", ""])[:3]
-        if name == main:
+        if name in (main, base):
             continue
         ahead = git(repo, "rev-list", "--count", f"{base}..{name}")
         if int(ahead.strip() or 0) > 0:
             candidates.append({"branch": name, "ahead": int(ahead.strip()), "upstream": upstream, "track": track})
     stashes = len(git(repo, "stash", "list").splitlines())
-    return {"path": rel(repo, director), "main": main, "worktrees": trees, "candidates": candidates, "stashes": stashes}
+    state = {"path": rel(repo, director), "main": main, "worktrees": trees, "candidates": candidates, "stashes": stashes}
+    if base != main:
+        state["trunk"] = base
+    if unchecked:
+        state["candidates_not_checked"] = unchecked
+    return state
 
 
 def collect(director, repos):
@@ -257,6 +306,8 @@ def render(state, made):
     dirty = [f"{t['path']}：`{line}`" for r in state["repos"] for t in r["worktrees"] for line in t["dirty"]]
     cands = [f"{c['branch']}（比 {r['main']} 多 {c['ahead']} 個 commit{'，追 ' + c['upstream'] + ' ' + c['track'] if c['upstream'] else ''}）"
              for r in state["repos"] for c in r["candidates"]]
+    cands += [f"NOT_CHECKED candidates：{r['path']}：{r['candidates_not_checked']}"
+              for r in state["repos"] if r.get("candidates_not_checked")]
     stashes = [f"{r['path']}：{r['stashes']} 個 stash" for r in state["repos"] if r["stashes"]]
     parts = [
         "# 換手清單（handoff.py export 產生；不要手改，改了紀錄就重跑 export）", "",
@@ -484,7 +535,10 @@ def words(text):
 def right(answer, key):
     said = answer.strip().strip("「」\"'。.").lower()
     if key == "NONE":
-        return said in NONE_WORDS or said in ("0", "-")  # review P2-13: 「無法確定」 is not 「無」
+        # review P2-13: 「無法確定」 is not 「無」. 5.0.0 (KI-093, review 300 P2-8): the answer's first clause decides,
+        # so 「無。目前沒有」 and 「沒有任何」 are 「無」 while 「無法確定」 and 「不知道」 are not
+        first = re.split(r"[。．.，,；;！!？?：:、\s]", said, maxsplit=1)[0]
+        return said in NONE_WORDS or said in ("0", "-") or first in NONE_WORDS + NONE_PHRASES
     want = words(key)
     return bool(want) and len(want & words(answer)) / len(want) >= PASS_SHARE
 

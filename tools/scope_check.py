@@ -288,15 +288,8 @@ def protected_summary(repo, order_text, order_path, config, candidate=None):
     return check_protected(root, since, commit, paths, locked, globs)
 
 
-def worktree_line(root):
-    """2.2.5 (B10): `WORKTREE: 隔離 worktree <root>` for a linked worktree, `WORKTREE: 共用 checkout（主 checkout） <root>`
-    for the main checkout. 3.0.0: one copy with worktree.py status, read from the git folders (_common.find_repo), so a
-    path spelled through a link or a junction is never taken for an isolated worktree; None outside a checkout."""
-    repo = _common.find_repo(root)
-    if repo is None:
-        return None
-    kind = "隔離 worktree" if repo.linked else "共用 checkout（主 checkout）"
-    return f"WORKTREE: {kind} {root}"
+# 2.2.5 (B10) the WORKTREE line; 5.0.0 (KI-099): _common.worktree_line is the one copy (worktree.py status uses it too)
+worktree_line = _common.worktree_line
 
 
 def hidden_changes(root):

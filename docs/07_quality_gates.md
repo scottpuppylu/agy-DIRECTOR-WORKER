@@ -53,7 +53,7 @@
 | 10 | 第一印象：不看任何說明，一般使用者 3 秒內會不會覺得哪裡怪？說出第一個覺得怪的地方。 |
 
 - 證據規格不由作者挑：固定的視角或測試情境、全尺寸（全解析度）的局部、關鍵時刻前後的連續樣本、從啟動開始的完整流程抽樣。縮圖或總覽不算通過。
-- Worker 交件前先填這張表，附在 TASK REPORT；沒附就退回。
+- Worker 交件前先填這張表，附在 TASK REPORT；沒附就退回。有 `REVIEW_PACK:` 的報告，`gate_check.py --report` 查 10 題都答了、`KNOWN_DEFECTS` 在 `RESULT` 前、`PO_FOUND_MISSES` 和 `REVIEW_SYSTEM_FAILURES` 都在；`--verdict` 還要 `PACK_CHECK: PASS`（`pack_check.py`：盲審包不准有分數、PASS、結論字樣，單檔 50 MB 以內）和 `BLIND_AUDIT: PASS`（`transcript_audit.py blind`），缺就是 `REVIEW_INVALID`（5.0.0）。請審訊息可先跑 `dispatch_check.py --review-request`（只提示）。
 - **給 PO 之前，總監的責任**：
   1. 大量查看交給短上下文（新的 subagent 或短 session）逐項填表，每格附檔案路徑和位置；總監主 session 只開標 WRONG 或「不確定」的幾個（約 6 個以內），全部沒疑點時至少抽看 1 個。代看的人不是盲審。
   2. 盲審另外跑一次，和總監的表格對照，兩邊都沒有 WRONG 才給 PO。
@@ -104,6 +104,34 @@
 - 誰可以審：PO，或不受總監指揮的審查者。裁決寫 `REVIEWER: <審查者>`（沒寫就看第二行簽名）和 `MANAGED_BY: <審查者聽誰的>`（審查者是 PO 時可省）。DOMAIN_REVIEW 也一樣：`AUTHOR` 是總監時，`REVIEWER`、`MANAGED_BY` 都不能是總監。
 - `gate_check.py --final` 查這件事：總監自己簽、沒寫審查者、沒寫 MANAGED_BY、或審查者歸總監管，印 `✗ COORDINATOR_SELF_REVIEW`／`COORDINATOR_REVIEWER_UNKNOWN`／`COORDINATOR_REVIEW_NO_MANAGER`／`COORDINATOR_REVIEW_NOT_INDEPENDENT`（沒有裁決是 `COORDINATOR_NOT_REVIEWED`），後面接「next step」告訴你找誰審、寫哪兩行。工單寫 `DW_RULES = 4.0.0` 以後的專案判 FAIL，更舊的只印 WARN。名字對照表要放別處時，`--final` 可以加 `--config director_work.json`。交付紀錄 `DELIVERY.json` 的 `by` 欄只記錄誰跑了工具，不拿來判斷獨立；審查是否獨立，只看裁決的 `REVIEWER`／`MANAGED_BY`（`templates/GATE_VERDICT.md` 有這兩行）。
 - 規格審查（工單本身）不在這項：工單不是成品，總監寫工單、別人照做是正常分工。
+
+### 5c. 已知問題總表（5.0.0，KI-001、KI-006）
+
+- 一個版本所有已知問題記在一份總表（`templates/KNOWN_ISSUES.md`），一列一個問題：負責工單、狀態、證據。總表放私有的總監資料夾，不放公開 repo。
+- 每個沒結的問題都要有負責工單（工單編號，不是人名，不是「之後再說」）。沒有工單的問題沒人會修。
+- 標「完成」要附找得到的證據：改到相關檔的 commit、回歸測試名或證據檔。沒有證據的完成改回 `reset-to-open`，還是那張工單要做完。修好的問題要綁回歸測試。
+- 「不做」「等資料」「延後」都不是結案，要附決定編號（`DD-<數字>`），由總監或 PO 決定。
+- CHANGELOG 的「延後」段由總表產生（`known_issues_check.py --changelog-deferred`），有沒結的問題就不能寫「沒有」；`release.py` 發版前比對，不一致就停。
+- 發版規則：已知問題不帶過版本。發版時總表每一列都要是「完成且有證據」（open=0、reset=0）；`release.py` 的 ledger 步驟用 `known_issues_check.py --require-clear` 的規則，還有沒結的列（含有決定編號的延後）就停，印出 KI 編號和負責工單。
+- 完成要證明「紅轉綠」（KI-158）：證據欄寫 `red:<commit>`（回歸測試在修正前的 commit 上實跑會失敗）和 `green:<commit>`（修正後通過）。只交報告、沒改程式的列，用不上的一邊寫 `N/A（理由）`。發版時（`--require-clear`）缺一邊就停。
+- 新檢查不准誤擋（AR-083）：每個會擋的新檢查，至少附 3 個「不該擋」的反例測試（例如沒結的列不查紅綠、附理由的 N/A、小版號不要升級段）。
+- 大版號要寫升級段（KI-157）：新版的大版號變大時，CHANGELOG 那一版要有 `### 從 <舊大版號>.x 升級` 段（例如 5.0.0 寫 `### 從 4.x 升級`），寫舊工單、舊設定要改什麼；`release.py` 沒看到就停。
+- 檢查：`tools/known_issues_check.py`；`gate_check.py --final` 在總監資料夾有總表時也跑。
+
+### 5d. 計畫對照總表和防重犯索引（5.0.0，KI-002）
+
+- 計畫（`templates/PLAN.md`）每一項是一張工單，問題來源只有已知問題總表；總表每個沒結的問題，都要有一張工單帶它，或在「處置」段寫理由和決定編號。沒寫就是漏掉。
+- 每一項對照防重犯索引（`templates/ANTI_REPEAT_INDEX.md`），寫「一致 AR-<n>」或「取代 AR-<n>，因為…」；推翻舊裁定要附新裁定，不能只寫「取代」。
+- 計畫要列「研究覆蓋」：讀過哪些研究、讀到哪裡（READ／PARTIAL／MISSING），沒讀完的寫怎麼處理。
+- 換計畫時，舊計畫每一項都要在新計畫有對應的工單，或寫搬到哪、或附決定編號。
+- 檢查：`tools/plan_check.py`；`gate_check.py --final` 在總監資料夾有 `DIRECTOR/PLAN.md` 時也跑。
+
+### 5e. 回歸測試登記（5.0.0，KI-003、KI-004）
+
+- 修好一個已知問題，就寫一個回歸測試（名稱 `test_ki_<編號>_<短名>`），登記進 `tools/REGRESSIONS.json`，寫清楚預期值從哪裡來。預期值要來自規則、規格或量到的結果，不能是被測的程式自己算的。
+- `tools/regress_all.py` 一次跑完所有登記的測試。登記過的測試被刪、改名、不再被跑到或被跳過，都算失敗；跳過不算通過，因為跳過的測試什麼都沒守住。
+- 新測試（版本比 `VERSION` 新）在 CI 連跑 3 次（`regress_all.py --new --count 3`），有一次不同就是不穩，照下面的不穩測試規則處理。
+- 發版前跑一次全部回歸；標完成的已知問題沒有登記測試，`regress_all.py --ledger` 會擋。
 
 ### 6. 最終驗收屬於 PO
 
@@ -165,3 +193,29 @@
 - CI 時間預算（4.0.0，R-08）：整個 CI job 跑完不超過它 `timeout-minutes` 的 80%；單一測試不超過總時間的 10%。超過就先拆或加速，不先調高逾時。pytest 專案用 `--durations=20` 找最慢的測試；pytest-timeout 給單一測試上限（Windows 用 `timeout_method=thread`）；workflow 每個 job 都寫 `timeout-minutes`。
 - 不穩的測試（flaky，同一份程式有時過、有時不過）：第一次失敗、重跑就過的，就記進 `FLAKY_REGISTER.md`（`templates/FLAKY_REGISTER.md`），不只重跑。同一個測試記到第 3 次，必須開工單找根因；找根因的期間可以移到隔離的 job，但不刪測試。pytest-rerunfailures 只能用在那個隔離的 job，主 job 不自動重跑。
 - 新測試要在 CI 條件下連過 3 次才算數：`python -I -X utf8 tools/repeat_groups.py --count 3 <selftest 組名>`，或 `tools/repeat_groups.py -- <命令>`（pytest 專案可用 pytest-repeat 的 `--count=3`）。印 `REPEAT: FLAKY` 就照上一條處理。參考：https://testing.googleblog.com/2016/05/flaky-tests-at-google-and-how-we.html ；https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions
+
+## 不誤擋（5.0.0，KI-156、KI-188）
+
+- 每條會擋下動作的規則（`guard_rules.json` 的 deny／ask 規則，和 hook_guard、stop_gate、dispatch_check、safety_gate、delete_guard 各自的 `BLOCK_RULES` 表）都寫三件事：`purpose`（要防什麼）、`why_not_remind`（為什麼提醒不夠）、至少 3 個貼近邊界、一定要放行的反例（`example_allow`／`negatives`）。只提醒、不擋的規則不用寫。
+- `python -I -X utf8 tools/rules_purpose_check.py check`：缺欄位、反例不到 3 個、或反例被任何一道檢查（不只它自己那條）擋下，就印 `FAIL ...`、exit 1；全部正常時什麼都不印。
+- `rules_purpose_check.py replay --calls tools/samples/normal_work_calls.jsonl`：一份手寫的正常工作紀錄，所有檢查一起跑；沒標 `"expect": "block"` 的被擋是 `FALSE_BLOCK`，標了卻放行是 `MISSED`。`corpus --transcript` 可從本機對話紀錄做一份只留工具名、指令、路徑的紀錄（不留內容，不要提交）。
+- 誤擋統計：`hook_guard.py --block-log FILE` 每次擋下記一行（時間、規則、類型、決定、工具、tool_use_id，不記指令內容）；`rules_purpose_check.py overrides --log <動作紀錄>` 算每條規則擋了幾次、之後照原樣執行了幾次；`doctor.py --block-overrides <動作紀錄>` 對「至少 2 次、過半照原樣執行」的規則印 WARN，代表疑似誤擋，回頭看它的目的和反例。
+- 改這些檔案的工單要有「C1. 不誤擋」段（`templates/WORK_ORDER.md`），否則 `dispatch_check.py --order` 是 `FAIL FB_MISSING`；不動判斷的寫 `誤擋: N/A <理由>`。
+- `rules_purpose_check.py latency` 量一次 hook 執行的時間（中位數、p95、最大），大部分是 Python 啟動。
+
+## hook 延遲（5.0.0，KI-107）
+
+每次呼叫工具前，平台都會啟動一次 `hook_guard.py`。量法：`python tools/rules_purpose_check.py latency --runs 7`（每種呼叫跑 7 次，印 `LATENCY <呼叫> runs= median= p95= max=`）。5.0.0 發版前在 Windows 11、Python 3.11.9 量到：
+
+| 呼叫 | 中位數 | p95 | 最大 |
+|---|---|---|---|
+| bash git status | 203 ms | 232 ms | 232 ms |
+| bash pipeline | 212 ms | 253 ms | 253 ms |
+| read file | 199 ms | 246 ms | 246 ms |
+| write file | 200 ms | 225 ms | 225 ms |
+| denied rm | 241 ms | 294 ms | 294 ms |
+
+- 大部分是 Python 啟動和載入規則；擋下的那筆多約 40 ms（寫 stderr、找規則說明）。
+- 數字會隨機器與防毒軟體變動；換機器或改規則後重量一次，貼在發版紀錄。
+- 這是量測，不是門檻：沒有「超過幾 ms 就失敗」的規則。
+

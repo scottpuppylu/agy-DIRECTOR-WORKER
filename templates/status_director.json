@@ -16,7 +16,7 @@
   "pending_sends": {"path": "<WS>/DIRECTOR/PENDING_SENDS.md"},
   "audit": {"globs": ["<WS>/DIRECTOR/audit/*.jsonl"], "hours": 1},
   "processes": [{"label": "idle_watch", "match": "idle_watch"}],
-  "disk": "<WS>",
+  "disk": ".",
   "disk_min_gib": 20,
   "max_lines": 60
 }

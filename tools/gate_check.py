@@ -201,6 +201,13 @@ Lines starting with `~` are notes for the newer format (v0.10): they never fail 
              3.0.0 (C2 hard line, C4): also tools/delivery.py check of DIR's evidence/DELIVERY.json (no record is
              NO_DELIVERY): the delivered commit is the verified candidate and the delivered files are unchanged
              (against --repo, default the checkout holding DIR), every condition is judged in every environment.
+             5.0.0 (KI-001, KI-002): DIRECTOR/KNOWN_ISSUES.md present: known_issues_check.py runs on it (commits
+             looked up in --repo; the owner order's files from DIRECTOR/PLAN.md) and each of its FAIL lines is a
+             `KNOWN_ISSUES ...` problem (no owner, done without evidence, won't do without a decision, an evidence
+             commit off target). DIRECTOR/PLAN.md present: plan_check.py runs on it (with the ledger and
+             DIRECTOR/ANTI_REPEAT_INDEX.md when present) and each FAIL is a `PLAN ...` problem (an item without an
+             AR stance, a supersede without a reason, an open problem dropped, research coverage missing); a
+             DIRECTOR/PLAN.md with no item table (an older plan) is a note, not a problem.
 
 2.3.0 (N2, feasibility before a fix set or a frozen gate):
   --feasibility RECORD [RECORD ...]
@@ -832,6 +839,22 @@ def find_brief(order_path, brief=None):
     return folder.parent / "BRIEF.md" if above else folder / "BRIEF.md"
 
 
+def director_of(order_path):
+    """(DIRECTOR folder, found) of an order, by find_brief's rules (5.0.0 KI-089): DIRECTOR/orders/<WO>.md -> DIRECTOR;
+    an order in a folder named DIRECTOR or holding DIRECTOR_LOG.md -> that folder; a folder with DIRECTOR/ beside the
+    order -> that DIRECTOR. Before, the folder two levels up was taken whatever it was, so an order kept in DIRECTOR/
+    itself read the log, the reviews and the evidence folder of the folder above. Not found: the order's own folder
+    and found False, which the caller says out loud."""
+    folder = pathlib.Path(order_path).resolve().parent
+    if folder.name.lower() == "orders":
+        return folder.parent, True
+    if folder.name.upper() == "DIRECTOR" or (folder / "DIRECTOR_LOG.md").is_file():
+        return folder, True
+    if (folder / "DIRECTOR").is_dir():
+        return folder / "DIRECTOR", True
+    return folder, False
+
+
 def load_spec_gate():
     import importlib.util
     spec = importlib.util.spec_from_file_location("dw_spec_gate", pathlib.Path(__file__).with_name("spec_gate.py"))
@@ -1373,14 +1396,21 @@ def unread_pages(text):
 
 def real_output(text, folder=None):
     """4.0.0 B7 (N13): the real output a report names: [(kind, what)] with kind output_block, screenshot or file. A
-    file counts when it exists from the report's folder, the current folder or as an absolute path."""
+    file counts when it exists from the report's folder, the current folder or as an absolute path. 5.0.0 (KI-112):
+    the current folder counts only inside the report's workspace (stop_gate.output_roots of its DIRECTOR folder, else
+    of the report's folder): a file of the same name in an unrelated checkout is not this report's output."""
     found = []
     for block in OUTPUT_FENCE.finditer(text):
         body = block.group(1)
         if body.strip() and not re.search(r"^[ \t]*RESULT[ \t]*:", body, re.M):
             found.append(("output_block", body.strip().splitlines()[0][:60]))
-    bases = [pathlib.Path(folder)] if folder else []
-    bases.append(pathlib.Path.cwd())
+    bases = [pathlib.Path(folder)] if folder else [pathlib.Path.cwd()]
+    if folder:  # 5.0.0 (KI-112, B9c ruling 2): the current folder only inside the workspace, by stop_gate's own rule
+        home, known = director_of(pathlib.Path(folder) / "report.md")
+        up = pathlib.Path(folder).resolve().parent
+        if not known and up.name.upper() == "DIRECTOR":  # DIRECTOR/reports/<report>.md
+            home = up
+        bases += [b for b in sibling_tool("stop_gate").output_roots(home) if b not in bases]
     for word in sorted(set(FILE_WORD.findall(text))):
         path = pathlib.Path(word.strip(".").replace("\\", "/"))
         try:
@@ -2065,7 +2095,7 @@ def safety_problems(kind, order_text, order_path, repo, config_path, log_text, l
     if kind != "match":
         return problems
     ids = id_prefixes(order_ids(order_text, order_path)) or {pathlib.Path(order_path).stem.upper()}
-    director = pathlib.Path(order_path).resolve().parent.parent
+    director = director_of(order_path)[0]
     if log_text is None and (director / "DIRECTOR_LOG.md").is_file():
         log_path = (director / "DIRECTOR_LOG.md").as_posix()
         log_text = read_or_none(director / "DIRECTOR_LOG.md")
@@ -2194,9 +2224,13 @@ E2E_EXIT = re.compile(r"^[ \t]*EXIT_CODE[ \t]*[:=][ \t]*(-?\d+)\b|\bexit[ \t]*=[
                       r"|\bCommand exited with code[ \t]+(-?\d+)\b", re.I | re.M)
 # 3.0.0 B2 (from agy.6 2df3483): a RESULT / STATUS / VERDICT line that says FAIL, FAILED, ERROR, BLOCKED or PARTIAL,
 # and a count of failed tests ("3 failed"), are failure markers too; before, `RESULT: FAIL` beside `EXIT_CODE: 0` passed
+# 5.0.0 (KI-088): the count only on a test runner's summary line, anchored at the line start: pytest
+# "=== 1 failed, 2 passed ===", "2 passed, 1 failed in 0.3s", jest / vitest "Tests: 1 failed, 3 passed". Anywhere in a
+# line it also caught "passed=3 failed=0" (the 3) and prose such as "上一輪 2 failed，這輪已修".
 E2E_FAIL_MARKER = re.compile(r"^[ \t]*(?:FAILED\b|FAIL\b|ERROR:|Traceback \(most recent call last\):"
-                             r"|(?i:(?:RESULT|STATUS|VERDICT)[ \t]*[:=][ \t]*(?:FAIL|FAILED|ERROR|BLOCKED|PARTIAL)\b))"
-                             r"|(?P<count>\b[1-9]\d*[ \t]+(?i:failed)\b)", re.M)
+                             r"|(?i:(?:RESULT|STATUS|VERDICT)[ \t]*[:=][ \t]*(?:FAIL|FAILED|ERROR|BLOCKED|PARTIAL)\b)"
+                             r"|(?:=+[ \t]*)?(?:(?i:Tests|Test Suites|Test Files|Specs)[ \t]*:?[ \t]*)?"
+                             r"(?:\d+[ \t]+[A-Za-z]+[ \t]*,[ \t]*)*(?P<count>[1-9]\d*[ \t]+(?i:failed)\b))", re.M)
 E2E_PASS_MARKER = re.compile(r"^[ \t]*(?:RESULT|STATUS|VERDICT)[ \t]*[:=][ \t]*(?:PASS|OK|SUCCESS)\b", re.I | re.M)
 
 
@@ -2209,7 +2243,7 @@ def e2e_outcome(text):
     if marker:
         line = text.count("\n", 0, marker.start()) + 1
         what = "has a count of failed tests" if marker.group("count") else "starts with a failure marker"
-        problems.append(f"line {line} {what} ({marker.group(0).strip()})")
+        problems.append(f"line {line} {what} ({(marker.group('count') or marker.group(0)).strip()})")
     return problems, not problems and (0 in codes or bool(E2E_PASS_MARKER.search(text)))
 
 
@@ -2411,6 +2445,117 @@ def self_check_level(verdict_path, config_path, notes):
         notes.append(f"{path.name} verdict_self_check: \"warn\" or \"fail\", got {value!r}; {SELF_CHECK_DEFAULT} used")
         return SELF_CHECK_DEFAULT
     return value
+
+
+# 5.0.0 (KI-172, KI-173, KI-174): the review and delivery flow, checked on reports and verdicts
+NEGATED = r"(?:不|未|沒|無|免|待|勿|非|no|not|without|pending)\W{0,3}\S{0,6}\s*$"
+SELF_ACCEPT = re.compile(r"ART_PASS|已驗收|驗收通過|通過驗收|(?i:(?:\bPO accepted\b|\baccepted by the PO\b))")
+VISUAL_WORDS = re.compile(r"盲審|(?i:(?:\bblind review\b|\breview pack\b))|審查包")
+CSG_ANSWER = re.compile(r"^\s*\|\s*(10|[1-9])\s*\|.*\|\s*(OK|WRONG|看不到)\s*\|?\s*$", re.M)
+BLOCK_RULES = [
+    {"id": "REVIEW_INVALID", "purpose": "a visual verdict rests on a pack that passed pack_check and on a reviewer "
+     "proved blind (transcript_audit.py blind)", "why_not_remind": "a verdict without them reads as a real review; the "
+     "PO is shown a result nobody can trust", "negatives": [
+         "## A\nPASS\n工程 OK 成品 OK PO 驗收 PENDING_PO\n下一步: MERGE\n",
+         "REVIEW_PACK: NONE\n## A\nPASS\n",
+         "REVIEW_PACK: review/pack_a\nPACK_CHECK: PASS images=12 findings=0 unique=12\n"
+         "BLIND_AUDIT: PASS calls=20 outside=0 tools=Glob,Read\n",
+         "這次只改程式，不需要盲審。\n"]},
+    {"id": "REVIEW_REPORT_FIELDS", "purpose": "a report on a visual delivery carries the 10-question common-sense "
+     "table, the known defects first, what the PO found first and any failure of the review system itself",
+     "why_not_remind": "these four are exactly what went missing when the PO found the defects first",
+     "negatives": [
+         "RESULT: PASS\nTESTS: 12/12\n",
+         "REVIEW_PACK: n/a\nRESULT: PASS\n",
+         "KNOWN_DEFECTS: NONE\nREVIEW_PACK: pack_a\nRESULT: PARTIAL\nCOMMON_SENSE_GATE:\n"
+         + "".join(f"| {n} | q | OK |\n" for n in range(1, 11)) + "PO_FOUND_MISSES: NONE\nREVIEW_SYSTEM_FAILURES: NONE\n",
+         "不用盲審：只改說明文字。\nRESULT: PASS\n"]},
+]
+
+
+def field_value(text, key):
+    m = re.search(rf"^{key}\s*[:：][ \t]*(.*)$", text, re.M)
+    return m.group(1).strip() if m else None
+
+
+def unset(value):
+    return value is None or re.fullmatch(r"(?i)(?:none|n/?a|-|無|沒有)?|<.*>", value.strip()) is not None
+
+
+def not_negated(text, m):
+    before = text[max(0, m.start() - 12):m.start()].split("\n")[-1]
+    after = text[m.end():m.end() + 12].split("\n")[0]
+    return not re.search(NEGATED, before, re.I) and not re.search(r"<[^>\n]*$", before) and not re.match(
+        r"\W{0,3}(?:不由|不得|不能|不可|留給|保留給|只有\s*PO|由\s*PO|待|(?i:is (?:the PO's|reserved)|pending|stays with))", after)
+
+
+def review_pack_named(text):
+    return not unset(field_value(text, "REVIEW_PACK"))
+
+
+def csg_answers(text, folder):
+    """The answered question numbers of the common-sense table: inline rows or the file COMMON_SENSE_GATE names."""
+    value = field_value(text, "COMMON_SENSE_GATE") or ""
+    found = set(n for n, _ in CSG_ANSWER.findall(text))
+    path = pathlib.Path(value.split()[0]) if value.split() else None
+    if path is not None and folder is not None and not path.is_absolute():
+        path = pathlib.Path(folder) / path
+    if path is not None and path.suffix.lower() in (".md", ".txt") and path.is_file():
+        found |= set(n for n, _ in CSG_ANSWER.findall(path.read_text(encoding="utf-8-sig")))
+    return found
+
+
+def downstreams_named(folder):
+    for base in [pathlib.Path(folder), *pathlib.Path(folder).parents][:4]:
+        state = base / "DIRECTOR_STATE.md"
+        if state.is_file():
+            text = state.read_text(encoding="utf-8-sig")
+            m = re.search(r"^DOWNSTREAMS\s*[:：][ \t]*(.*)$((?:\n[ \t]*-.*)*)", text, re.M)
+            return bool(m) and not (unset(m.group(1)) and not m.group(2).strip())
+    return False
+
+
+def review_flow_problems(kind, text, folder, notes):
+    """5.0.0: REVIEW_INVALID for a visual verdict without PACK_CHECK / BLIND_AUDIT PASS (KI-172), the four report
+    fields of a visual delivery (KI-172), WARN SELF_ACCEPTANCE (KI-173) and WARN DOWNSTREAM_SYNC (KI-174)."""
+    problems = []
+    visual = review_pack_named(text)
+    if not visual and any(not_negated(text, m) for m in VISUAL_WORDS.finditer(text)):
+        notes.append("WARN REVIEW_PACK the text names a blind review but has no REVIEW_PACK: line, so the review "
+                     "checks did not run (KI-172)")
+    if visual and kind == "verdict":
+        for key, tool in (("PACK_CHECK", "pack_check.py check PACK"), ("BLIND_AUDIT", "transcript_audit.py blind")):
+            if not re.search(rf"^\s*{key}:\s*PASS\b", text, re.M):
+                problems.append(f"REVIEW_INVALID: no `{key}: PASS` line ({tool}); a visual verdict needs it (KI-172)")
+    if visual and kind == "report":
+        answered = csg_answers(text, folder)
+        if len(answered) < 10:
+            problems.append(f"COMMON_SENSE_GATE: {len(answered)}/10 questions answered OK / WRONG / 看不到 (docs/07 §3; "
+                            "KI-172)")
+        for key in ("KNOWN_DEFECTS", "PO_FOUND_MISSES", "REVIEW_SYSTEM_FAILURES"):
+            if field_value(text, key) is None or not field_value(text, key):
+                problems.append(f"{key}: missing (a visual delivery report needs it; NONE when there is none; KI-172)")
+        known, result = re.search(r"^KNOWN_DEFECTS\s*[:：]", text, re.M), re.search(r"^RESULT\s*[:：]", text, re.M)
+        if known and result and known.start() > result.start():
+            problems.append("KNOWN_DEFECTS: must come before RESULT (known defects are the first thing the PO reads)")
+        failed = re.search(r"REVIEW_INVALID|BLIND_AUDIT:\s*(?:FAIL|NOT_RUN)|PACK_CHECK:\s*(?:FAIL|NOT_RUN)", text)
+        if failed and unset(field_value(text, "REVIEW_SYSTEM_FAILURES")):
+            problems.append("REVIEW_SYSTEM_FAILURES: the report shows a failed review check but says NONE; say what "
+                            "failed (KI-172)")
+    if unset(field_value(text, "PO_ACCEPTANCE")) and any(not_negated(text, m) for m in SELF_ACCEPT.finditer(text)):
+        notes.append("WARN SELF_ACCEPTANCE ART_PASS / 已驗收 written without a `PO_ACCEPTANCE:` line naming the PO's "
+                     "record; final acceptance is the PO's (KI-173)")
+    if kind == "report" and folder is not None and field_value(text, "DOWNSTREAM_SYNC") is None and \
+            re.search(r"\bP[01]\b", text) and downstreams_named(folder):
+        notes.append("WARN DOWNSTREAM_SYNC DIRECTOR_STATE.md lists DOWNSTREAMS and this report touches a P0 / P1 but "
+                     "has no `DOWNSTREAM_SYNC: <repo> pending | done | n/a` line (KI-174)")
+    return problems
+
+
+def false_block_probe(rule_id, negative):
+    """True when the check RULE_ID would stop NEGATIVE (a verdict or report text)."""
+    kind = {"REVIEW_INVALID": "verdict", "REVIEW_REPORT_FIELDS": "report"}[rule_id]
+    return bool(review_flow_problems(kind, negative, None, []))
 
 
 def check_verdict(text, notes, self_check=SELF_CHECK_DEFAULT):
@@ -2828,7 +2973,7 @@ def report_skeleton(order_path, repo=None, evidence_dir=None):
         "```",
         "",
     ]
-    director = path.resolve().parent.parent
+    director, found = director_of(path)
     evidence = pathlib.Path(evidence_dir).resolve() if evidence_dir else director / "evidence"
     tools = pathlib.Path(__file__).resolve().parent
     py = f"{python_word()} -I -X utf8"
@@ -2837,6 +2982,10 @@ def report_skeleton(order_path, repo=None, evidence_dir=None):
     out_dir = shell_quote(evidence.as_posix())
     commands = [f"# {wo}: run these after the last commit (tick every task before that commit, so the evidence "
                 "is recorded at the HEAD the report names)"]
+    if not found and not evidence_dir:
+        commands.append(f"# NOTE: no DIRECTOR folder found for this order (not in orders/ or DIRECTOR/, no DIRECTOR_LOG.md "
+                        f"beside it); the paths below use the order's own folder {director.as_posix()}: pass "
+                        "--evidence-dir to use another")
     work_dir = re.split(r"\s+#", order_value(text, "WORK_DIR") or "")[0].strip()
     if work_dir and not PLACEHOLDER.search(work_dir) and work_dir.upper() != "NONE":
         tmp = (pathlib.Path(work_dir) / "tmp").as_posix()  # docs/02: temp files stay in WORK_DIR/tmp (worktree.py temp)
@@ -3274,6 +3423,59 @@ def frozen_notes(folder, notes):
     notes.extend(f"WARN FROZEN_LIST {problem} (frozen_check.py fails on it)" for problem in problems)
 
 
+def sibling_tool(name):
+    """A tool next to this one (tools/<name>.py), loaded as a module."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(f"dw_{name}", pathlib.Path(__file__).with_name(f"{name}.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def known_issues_problems(folder, repo, notes):
+    """5.0.0 (KI-001): with DIRECTOR/KNOWN_ISSUES.md present, --final runs known_issues_check.py on it (the commits in
+    --repo, the owner order's files from DIRECTOR/PLAN.md when present) and its FAIL lines FAIL the final check:
+    no owner, done without evidence, a won't-do without a decision, an evidence commit off target. Its WARN lines
+    are notes."""
+    base = director_base(folder)
+    path = base / "KNOWN_ISSUES.md"
+    if not path.is_file():
+        return []
+    plan = base / "PLAN.md"
+    try:
+        tool = sibling_tool("known_issues_check")
+        problems, warnings, _, _ = tool.check_ledger(path, {"base": repo} if repo else {}, [base.parent],
+                                                      plan if plan.is_file() else None)
+    except (OSError, UnicodeDecodeError, ValueError, ImportError, json.JSONDecodeError) as error:
+        return [f"KNOWN_ISSUES: {path.name} cannot be checked ({error if type(error) is ValueError else type(error).__name__}); "
+                "run known_issues_check.py"]
+    notes.extend(warnings)
+    return [f"KNOWN_ISSUES {p}" for p in problems]
+
+
+def plan_problems(folder, notes):
+    """5.0.0 (KI-002): with DIRECTOR/PLAN.md present, --final runs plan_check.py on it (the ledger and
+    DIRECTOR/ANTI_REPEAT_INDEX.md when present; research files relative to the project): an item without an AR
+    stance, a supersede without a reason, an open known issue dropped, research coverage missing or naming files
+    that are not there FAIL the final check. A plan with no item table (an older plan) is a note."""
+    base = director_base(folder)
+    path = base / "PLAN.md"
+    if not path.is_file():
+        return []
+    ledger, index = base / "KNOWN_ISSUES.md", base / "ANTI_REPEAT_INDEX.md"
+    try:
+        tool = sibling_tool("plan_check")
+        problems, warnings, _ = tool.check_plan(path, ledger if ledger.is_file() else None,
+                                                index if index.is_file() else None, roots=[base.parent])
+    except ValueError as error:
+        notes.append(f"WARN PLAN {path.name} not checked: {error}")
+        return []
+    except (OSError, UnicodeDecodeError, ImportError) as error:
+        return [f"PLAN: {path.name} cannot be checked ({type(error).__name__}); run plan_check.py"]
+    notes.extend(warnings)
+    return [f"PLAN {p}" for p in problems]
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")  # before parse_args: --help prints during parsing
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -3437,6 +3639,8 @@ def main():
             + delivery_problems(a.final, a.repo, notes, a.skip_old_e2e, a.config)  # 3.0.0 (C2, C4); B8b C5
         problems += domain_review_problems(a.final, notes)  # 4.0.0 (R-01, DW2)
         problems += coordinator_review_problems(a.final, notes, a.config)  # 4.0.0 B8b (L-400-04)
+        problems += known_issues_problems(a.final, a.repo, notes)  # 5.0.0 (KI-001)
+        problems += plan_problems(a.final, notes)  # 5.0.0 (KI-002)
         frozen_notes(a.final, notes)  # 4.0.0 (R-03, DW5): notes only
         unlisted_notes_400(a.final, a.repo, a.config, notes)  # 4.0.0 G-19: half-done work is a TODO too
         principle_notes_400(director_base(a.final) / "PO_PENDING.md", "po_page", notes,
@@ -3554,6 +3758,8 @@ def main():
                         else CHECKS[kind](text, notes))
             if kind == "verdict" and (a.match or candidate):
                 problems += verdict_binding(text, matched, candidate, notes, pairs)
+            if kind in ("report", "verdict"):  # 5.0.0 (KI-172..174)
+                problems += review_flow_problems(kind, text, files[0].resolve().parent, notes)
             if kind == "resume":  # 2.2.2: size, shadow unless --strict
                 size = resume_size(files[0].read_bytes(), *resume_limits_for(files[0], a.config, notes))
                 if size and a.strict:

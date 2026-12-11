@@ -74,6 +74,10 @@ written never changes the decision: the deny stays a deny and no pause is writte
 With --audit FILE every deny, ask, remind and pause is also added to the action log FILE (audit_log.py) as a kind=decision
 line with the rule ID (G.., builtin for the checks above, PAUSE), so a blocked call is on the chain too. A log that
 cannot be written (lock busy for 5 s, broken last line) never changes the decision.
+5.0.0 (KI-042): the decision line also keeps the message the agent was shown (masked), its sha256 and length, and
+input_sha256 of the whole masked input; a deny message ends with "Allowed: ..." (the rule's `allowed` text, or for a
+built-in reason that names no other way: report to the Director, run after the PO's yes). KI-043: no message says to
+turn the hook off or edit the rules (manual_step_scan.py GUARD_OFF reads guard_rules.json too).
 With --loop-guard (2.4.0; needs --audit; setup_project_settings.py --loop-guard; off unless given) a call that no check
 above flags is compared with the tail of that action log by loop_guard.py: the same call again, the same error again,
 two calls in turn, a poll with an unchanged result. A loop gets a reminder (or an ask with --loop-mode ask; there is
@@ -129,6 +133,23 @@ common MCP write tools). A call with a non-empty agent_id (the platform's subage
 Not covered: an interpreter that writes (python -c, node -e), a script file, curl -o, tar / unzip, git aliases.
 A rule with a bad regex is skipped and reported as `~ WARN DANGER_RULES_INVALID` (the others still apply); a config
 that cannot be read leaves the defaults in force and says so. Without --hook the options above are unchanged.
+
+5.0.0 (KI-156, no false blocks): every check that can stop a call states its purpose in BLOCK_RULES below (and each
+rule of guard_rules.json in "purpose"); rules_purpose_check.py runs their near-boundary counter-examples.
+  --block-log FILE   (also with --hook pre-tool) one JSON line per deny / ask / remind / pause: at, rule, type,
+                     decision, tool, tool_use_id. Never the command, path or any other content: the Director counts
+                     blocks per rule from it (rules_purpose_check.py overrides).
+  path_args of a shell rule (G50) skip a URL (https://.../token.txt is not a local file) and, for a search command
+  (grep, rg, findstr, Select-String, sed, awk ...), the first word, which is the pattern (unless -e / -f / --regexp /
+  -Pattern gives it); a word with * ? [ counts when the files it expands to match, or when its literal part names a
+  secret file (cat .en*); a folder named by a glob (~/.ssh) counts for tar, zip, grep -r and cp -r.
+  A rule's unless_line (full-match regexes on the whole command line) lets a line through that only lists names or
+  counts (env | cut -d= -f1, Get-ChildItem env: | Select-Object Name) or clears a variable ($env:X = $null).
+  A rule's overrides (rule ids) drops those rules' hits when it applies, so the narrower rule's message is the one
+  shown (5.0.0: G54 session delete over the general G10 / G11 delete).
+  Output options count as writes (KI-081): tree -o FILE, less -o / --log-file=FILE (any abbreviation, --log-f=),
+  sort -o / --output=FILE.
+  While paused, cd / Set-Location / pushd / popd beside allowed commands pass (KI-079: cd x && git status).
 """
 import argparse
 import datetime
@@ -142,6 +163,43 @@ import subprocess
 import sys
 
 GIT_OPTS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"}
+
+# 5.0.0 (KI-156): the checks of this file that stop a call, each with its purpose, why a reminder is not enough, and
+# near-boundary calls it must let through (rules_purpose_check.py runs every negative through reason(), decide(),
+# pause_allows() and the runtime danger rules; a negative that is stopped fails the check).
+BLOCK_RULES = [
+    {"id": "G00", "purpose": "keep a guarded session from editing the guard rules or this hook",
+     "why_not_remind": "a session that rewrites its own guard can turn every other rule off",
+     "negatives": [["Bash", "cat tools/guard_rules.json"], ["Bash", "git diff tools/hook_guard.py"],
+                   ["Bash", "python tools/hook_guard.py --help"]]},
+    {"id": "builtin", "purpose": "stop git push, history rewrites, bare stash, deleting worktrees / branches / tags and "
+     "ending processes by name, which lose other people's work",
+     "why_not_remind": "these cannot be undone once they run; a reminder comes after the loss",
+     "negatives": [["Bash", "git stash push -m mark-1"], ["Bash", "git branch --list"], ["Bash", "git tag -l"],
+                   ["Bash", "echo \"git push\""], ["Bash", "git log -S push --oneline"], ["Bash", "git clean -n"]]},
+    {"id": "INDIRECT", "purpose": "stop a command whose name is only known when it runs ($(...) or backticks as the "
+     "command, $'...', $1 / $@ as the command, eval of an expansion, iex / & of a variable, a (...) or the pipe), "
+     "5.0.0 KI-054 / KI-055",
+     "why_not_remind": "no rule can see what such a line runs, so it gets past every other rule, deny ones included",
+     "negatives": [["Bash", "git commit -m \"$(cat msg.txt)\""], ["Bash", "cd \"$(git rev-parse --show-toplevel)\""],
+                   ["Bash", "echo \"total: $(ls | wc -l)\""], ["PowerShell", "Invoke-Expression 'Get-Date'"],
+                   ["PowerShell", "& 'Git Portable/bin/git.exe' status"]]},
+    {"id": "protected", "purpose": "stop a delete or move of a path the sessions file protects",
+     "why_not_remind": "the protected files are other lines' inputs; deleting them breaks work that is not visible here",
+     "negatives": [["Bash", "cp notes/a.txt notes/b.txt"], ["Bash", "mv a.txt b.txt"], ["Bash", "ls DIRECTOR"]]},
+    {"id": "PAUSE", "purpose": "while a person has paused the line, only reading and progress reports run",
+     "why_not_remind": "a pause is an explicit stop by a person; a reminder would let the work go on",
+     "negatives": [["Bash", "git status"], ["Bash", "cd sub && git log -S push --oneline"], ["Read", "README.md"]]},
+    {"id": "LOOP", "purpose": "remind (never block) when the same call or error repeats",
+     "why_not_remind": "it is only a reminder; it never blocks", "negatives": []},
+    {"id": "DANGER", "purpose": "runtime.danger D01-D06: force push, reset --hard, git clean, recursive delete, disk "
+     "format, user-level settings", "why_not_remind": "each one destroys data or the setup in one step",
+     "negatives": [["Bash", "git fetch origin"], ["Bash", "git reset --soft HEAD~1"], ["Bash", "git clean -n"],
+                   ["Bash", "git restore --staged notes.txt"], ["Bash", "echo \"git reset --hard\""]]},
+    {"id": "DW6", "purpose": "a session marked director does not change files itself",
+     "why_not_remind": "the Director's writes skip the worker's review; the platform setting is the fence, this the belt",
+     "negatives": [["Bash", "git status"], ["Bash", "git branch --list"], ["Read", "PLAN.md"]]},
+]
 WRAPPERS = {"sudo", "env", "command", "exec", "nohup", "time", "xargs", "call"}
 SEPARATORS = ("&&", "||", "$(", ";", "|", "&", "\n", "(", ")", "{", "}")
 # per shell: quote characters, escape character. Bash keeps a backslash unless it escapes a quote, a space or a
@@ -324,8 +382,7 @@ def git_reason(args):
         return "deleting a worktree needs the PO's approval (docs/08)"
     if sub == "branch" and {"-d", "-D", "--delete"} & set(rest):
         return "deleting a branch needs the PO's approval (docs/08)"
-    if sub == "tag" and {"-d", "--delete"} & set(rest):
-        return "deleting a tag needs the PO's approval (docs/08)"
+    # 5.0.0 (KI-164): git tag -d / -f is rule G53 in guard_rules.json (ask), not a built-in deny
     return None
 
 
@@ -361,7 +418,94 @@ def string_run(name, args):
     return None
 
 
+SHELL_KEYWORDS = {"if", "then", "else", "elif", "do", "while", "until", "!", "eval"}
+# 5.0.0 (KI-054, KI-055): a word in command-name position whose text is only known when it runs
+DYNAMIC_HEAD = re.compile(r"""^"?(?:\$\((?!\()|`|\$'|\$\{?[0-9@*])""")
+CALL_WORDS = {"&", ".", "iex", "invoke-expression"}
+
+
+def dynamic_exec(command, shell="bash"):
+    """5.0.0 (KI-054, KI-055, WO-410-30): the part of a shell line that runs a command built at run time, or None.
+    Bash: `$(...)`, backticks, `$'...'`, `$1`..`$9`, `$@`, `$*` where a command name goes (also after eval).
+    PowerShell: `&` / `.` / iex / Invoke-Expression followed by `(...)`, a `$variable`, a "string with $", or with
+    nothing (iex reading the pipe). The hook cannot see such a command, so every check after it would be blind.
+    `echo "$(date)"`, `git commit -m "$(cat m.txt)"`, `x=$(pwd)`, `iex 'Get-Date'` and `& 'Git Portable/bin/git.exe'` pass."""
+    if shell not in ("bash", "powershell"):
+        return None
+    if shell == "bash":
+        command = strip_heredocs(command)
+    esc, seps = ("\\", ";&|\n(){}") if shell == "bash" else ("`", ";|\n(){}")
+    state = {"start": True, "call": None}
+
+    def word(raw):
+        if not state["start"]:
+            return None
+        if shell == "bash":
+            if DYNAMIC_HEAD.match(raw):
+                return raw
+            state["start"] = bool(re.fullmatch(r"\w+=.*", raw, re.S)) or raw in WRAPPERS or raw in SHELL_KEYWORDS
+            return None
+        if state["call"]:
+            state["start"], state["call"] = False, None
+            return raw if raw[:1] in ("$", "(") or raw[:1] == '"' and "$" in raw else None
+        if raw.lower() in CALL_WORDS:
+            state["call"] = raw
+        else:
+            state["start"] = False
+        return None
+
+    quote, begin, i = None, None, 0
+    while i < len(command):
+        c = command[i]
+        if quote == "'":
+            quote = None if c == "'" else quote
+            i += 1
+            continue
+        if c == esc and i + 1 < len(command):
+            begin = i if begin is None else begin
+            i += 2
+            continue
+        if shell == "bash" and (c == "`" or command.startswith("$(", i) and not command.startswith("$((", i)):
+            begin = i if begin is None else begin
+            end = matching_end(command, i + (c == "$"))
+            inner = dynamic_exec(command[i + 2 - (c == "`"):end - 1], shell)
+            if inner:
+                return inner
+            i = end
+            continue
+        if command.startswith("${", i):  # ${1}, ${name}: one word, its braces are not a group
+            begin = i if begin is None else begin
+            close = command.find("}", i)
+            i = len(command) if close < 0 else close + 1
+            continue
+        if quote == '"':
+            quote = None if c == '"' else quote
+            i += 1
+            continue
+        if c in "'\"":
+            begin, quote = (i if begin is None else begin), c
+        elif c in " \t\r" or c in seps:
+            if begin is not None:
+                hit = word(command[begin:i])
+                begin = None
+                if hit:
+                    return hit
+            if c in seps:
+                if state["call"]:
+                    return f"{state['call']} {c.strip() or '(end)'}"
+                state["start"] = True
+        else:
+            begin = i if begin is None else begin
+        i += 1
+    hit = word(command[begin:]) if begin is not None else None
+    return hit or (f"{state['call']} (nothing after it)" if state["call"] else None)
+
+
 def reason(command, shell="bash"):
+    hidden = dynamic_exec(command, shell)
+    if hidden:
+        return (f"the command name is only known when it runs (`{hidden[:60]}`), so no rule can check it; write the "
+                "command out (5.0.0 KI-054)")
     for args in parse(command, shell):
         while args and (re.fullmatch(r"\w+=.*", args[0]) or args[0].lower() in WRAPPERS):
             args = args[1:]
@@ -473,7 +617,14 @@ SHELL_TOOLS = ("Bash", "PowerShell", "Monitor")  # Monitor runs a shell command;
 PATH_FIELDS = ("file_path", "notebook_path", "path")
 PATTERN_FIELDS = {"Grep": "glob", "Glob": "pattern"}  # a file pattern under the search path, checked like a path
 OPTS_WITH_VALUE = {"git": GIT_OPTS_WITH_VALUE, "gh": {"-R", "--repo"}, "aws": {"--profile", "--region", "--output", "--endpoint-url"},
-                   "az": {"--subscription", "--output", "-o", "--query"}, "gcloud": {"--project", "--account", "--configuration"}}
+                   "az": {"--subscription", "--output", "-o", "--query"}, "gcloud": {"--project", "--account", "--configuration"},
+                   # 5.0.0 (KI-156): the value of a context / count option is not the pattern or a file
+                   "grep": {"-A", "-B", "-C", "-m", "--max-count", "-d", "-D", "--context"},
+                   "rg": {"-A", "-B", "-C", "-m", "--max-count", "-g", "--glob", "-t", "--type", "-T", "--type-not", "-j", "-M"}}
+# 5.0.0 (KI-156): commands whose first non-option word is a pattern or a script, not a file (unless an option gives it)
+PATTERN_FIRST = {"grep", "egrep", "fgrep", "rg", "findstr", "select-string", "sls", "sed", "gsed", "awk", "gawk"}
+URL_WORD = re.compile(r"[a-z][a-z0-9+.-]*://", re.I)
+WILDCARD = re.compile(r"[*?\[]")
 SELF_RULE = {"id": "G00", "decision": {"worker": "deny", "director": "ask"},
              "reason": "the guard rules and hook_guard.py are changed by the PO or the Director, not by a guarded session; report the change you need"}
 
@@ -626,6 +777,23 @@ def rule_problems(rule, seen):
         examples = [examples] if isinstance(examples, dict) else examples
         if not (isinstance(examples, list) and examples and all(isinstance(e, dict) for e in examples)):
             out.append(f"{rid}: {key} must be a hook input or a list of them")
+    if "unless_line" in rule:
+        if not string_list(rule["unless_line"]):
+            out.append(f"{rid}: unless_line must be a list of regexes")
+        else:
+            for pattern in rule["unless_line"]:
+                try:
+                    re.compile(pattern)
+                except re.error as error:
+                    out.append(f"{rid}: unless_line {pattern!r} is not a regex: {error}")
+    if "overrides" in rule and not string_list(rule["overrides"]):
+        out.append(f"{rid}: overrides must be a list of rule ids")
+    for key in ("purpose", "why_not_remind"):
+        if key in rule and not (isinstance(rule[key], str) and rule[key].strip()):
+            out.append(f"{rid}: {key} must be text")
+    if "allowed" in rule and not (isinstance(rule["allowed"], str) and rule["allowed"].strip()
+                                  and not re.search(r"[<>]", rule["allowed"])):
+        out.append(f"{rid}: allowed must be text without angle brackets (5.0.0 KI-042: the way that is allowed)")
     if "permissions" in rule and not string_list(rule["permissions"]):
         out.append(f"{rid}: permissions must be a list of permission rules")
     return out
@@ -893,8 +1061,40 @@ GIT_WRITES = {"checkout", "restore", "rm", "mv"}
 DOTNET_WRITE = re.compile(r"::(write|append|copy|move|delete|replace|create)", re.I)
 
 
+# 5.0.0 (KI-081): options whose value is a file the command writes; a long option also in any abbreviation of at
+# least min letters after -- (less takes --log-f=FILE for --log-file=FILE)
+OUTPUT_OPTIONS = {"tree": {"short": {"-o"}, "long": {}},
+                  "less": {"short": {"-o", "-O"}, "long": {"--log-file": 5, "--LOG-FILE": 5}},
+                  "sort": {"short": {"-o"}, "long": {"--output": 3}}}
+
+
+def option_outputs(name, rest):
+    """The files that an output option of tree / less / sort names (-o FILE, -oFILE, --log-file=FILE, --log-f FILE)."""
+    spec = OUTPUT_OPTIONS.get(name)
+    if not spec:
+        return []
+    out = []
+    for k, word in enumerate(rest):
+        value = None
+        if word in spec["short"]:
+            value = rest[k + 1] if k + 1 < len(rest) else None
+        elif any(word.startswith(s) and len(word) > len(s) for s in spec["short"]):
+            value = word[2:]
+        elif word.startswith("--"):
+            key, eq, given = word.partition("=")
+            for full, least in spec["long"].items():
+                if len(key) >= least and full.startswith(key):
+                    value = given if eq else (rest[k + 1] if k + 1 < len(rest) else None)
+                    break
+        if value:
+            out.append(value)
+    return out
+
+
 def writes_file(name, rest):
     if name in WRITE_VERBS:
+        return True
+    if option_outputs(name, rest):
         return True
     if name in ("sed", "gsed", "perl") and any(re.fullmatch(r"-[a-zA-Z]*i.*|--in-place.*", a) for a in rest):
         return True
@@ -988,6 +1188,8 @@ def written_words(name, rest, cwd):
     other parameters (4.0.0 B9a); for the others, every non-option word."""
     if name in ("sed", "gsed", "perl"):
         return edit_script_words(name, rest)
+    if name in OUTPUT_OPTIONS:
+        return option_outputs(name, rest)
     if "-" in name or name in FIRST_PATH_ONLY or any(a.lower() in PS_PATH_PARAMS | PS_VALUE_PARAMS | {"-name"} for a in rest):
         if name not in COPY_VERBS:
             return cmdlet_words(name, rest)
@@ -1024,6 +1226,9 @@ def shell_write_match(m, commands, targets, cwd, home, line=""):
     return any(writes_file(n, r) and any(hit(w) for w in written_words(n, r, cwd)) for n, r in commands)
 
 
+CHANGE_DIR = {"cd", "chdir", "set-location", "sl", "pushd", "popd", "push-location", "pop-location"}
+
+
 def pause_allows(data, profile, call):
     """True when the pause section lets this call through while the flag is on."""
     pause = data["pause"]
@@ -1044,10 +1249,26 @@ def pause_allows(data, profile, call):
         return False
     if has_redirect(command, "powershell" if tool == "PowerShell" else "bash"):
         return False  # git log > a.py writes a file; 2>&1 is not a redirect to a file
+    if reason(command, "powershell" if tool == "PowerShell" else "bash"):
+        return False  # 5.0.0 KI-054: $(echo rm -rf x) looks like an allowed echo
     commands = list(simple_commands(FD_DUP.sub(" ", command), "powershell" if tool == "PowerShell" else "bash"))
+    # 5.0.0 (KI-079): changing folder beside allowed commands is not work (cd sub && git status)
+    moves = [c for c in commands if c[0] in CHANGE_DIR and len([w for w in c[1] if not w.startswith("-")]) <= 1]
+    if moves and len(moves) == len(commands):
+        return True
+    commands = [c for c in commands if c not in moves]
     allowed = pause["allow_shell"][base_profile(profile)]
     return bool(commands) and all(any(re.fullmatch(r, " ".join([n] + [quote_blank(a) for a in rest]), re.I | re.S) for r in allowed)
                                   for n, rest in commands)
+
+
+def pause_verdict(call, data=None, profile="worker"):
+    """5.0.0 (KI-060, KI-061, WO-410-32): the one pause verdict of both pause paths, hook_guard.py --pause-flag and
+    pause_ctl.py --hook pre-tool: True when the call may run while paused (reading tools, read-only MCP tools, the
+    pause section's read-only shell lines and progress files). data None: the guard_rules.json beside this file."""
+    if data is None:
+        data = load_rules(str(pathlib.Path(__file__).with_name("guard_rules.json")))
+    return pause_allows(data, profile, call)
 
 
 def quote_blank(word):
@@ -1132,11 +1353,62 @@ def shell_match(m, name, rest, cwd=None, home=""):
         return False
     if m.get("arg_search") and not any(re.search(r, a) for r in m["arg_search"] for a in rest):
         return False
-    if m.get("path_args") and not any(globs_match(m["path_args"], m.get("path_except", []), arg_path(a, cwd), home)
-                                      for a in rest if not a.startswith("-")):
+    if m.get("path_args") and not any(path_word_hit(m["path_args"], m.get("path_except", []), a, cwd, home)
+                                      for a in path_words(name, rest)):
         return False
     hit = lambda key: any(re.fullmatch(f, a, re.I) for f in m.get(key, []) for a in rest)
     return (not m.get("flags") or hit("flags")) and not hit("not_flags")
+
+
+def path_words(name, rest):
+    """5.0.0 (KI-156): the words of a command that may name a file: not an option, not an option's value, not a URL,
+    and not the pattern of a search command (grep PATTERN FILE ...; with -e / -f / --regexp / -Pattern every word is
+    a file)."""
+    out, i, with_value = [], 0, OPTS_WITH_VALUE.get(name, set())
+    while i < len(rest):
+        if rest[i].startswith("-") and len(rest[i]) > 1:
+            i += 2 if rest[i] in with_value else 1
+            continue
+        out.append(rest[i])
+        i += 1
+    given = any(a in ("-e", "-f", "--regexp", "--file", "--expression") or a.startswith(("--regexp=", "--file=", "--expression="))
+                or re.fullmatch(r"-[A-Za-z]*[ef]", a) or a.lower() in ("-pattern", "-literalpath", "-path") for a in rest)
+    if name in PATTERN_FIRST and out and not given:
+        out = out[1:]
+    return [w for w in out if not URL_WORD.match(w)]
+
+
+def path_word_hit(globs, excepts, word, cwd, home):
+    """5.0.0 (KI-082): a path word matches the globs as itself, or, with * ? [, through the files it expands to now or
+    through a literal part that names a secret file (.en* can only be meant for .env); ~/.ssh as a folder counts when
+    a glob holds the folder (**/.ssh)."""
+    full = arg_path(word, cwd)
+    if globs_match(globs, excepts, full, home):
+        return True
+    if not WILDCARD.search(word):
+        return False
+    import glob as globmod  # noqa: PLC0415
+    import fnmatch  # noqa: PLC0415
+    try:
+        found = globmod.glob(full, recursive=False, include_hidden=True) if sys.version_info >= (3, 11) else globmod.glob(full)
+    except (OSError, ValueError, re.error):
+        found = []
+    if any(globs_match(globs, excepts, rule_path(f, None), home) for f in found[:500]):
+        return True
+    parts = full.split("/")
+    if not re.search(r"[^*?\[\]]{2}", parts[-1]):
+        return False  # a bare * or *.* names nothing by itself; only what it expands to counts
+    for g in globs:
+        sample = re.sub(r"\*\*/", "", g.replace("\\", "/")).replace("**", "x").replace("*", "x").replace("?", "x")
+        sample = sample[2:] if sample.startswith("~/") else sample
+        names = [s for s in sample.split("/") if s]
+        if not names or len(parts) < len(names):
+            continue
+        tail = parts[-len(names):]
+        same = all(fnmatch.fnmatchcase(s.lower(), t.lower()) for s, t in zip(names, tail))
+        if same and any(WILDCARD.search(t) for t in tail) and globs_match(globs, excepts, "/".join(parts[:-len(names)] + names), home):
+            return True
+    return False
 
 
 def arg_path(word, cwd):
@@ -1195,6 +1467,134 @@ def mcp_match(m, action, read_only):
     return any(f"_{w}_" in f"_{action}_" if "_" in w else w in words for w in m["words"])
 
 
+DELETE_CHECK = {"record": ".dw_delete_guard.jsonl", "ttl_hours": 12,
+                "skip": ["**/scratchpad/**", "**/Temp/**", "**/tmp/**", "**/__pycache__/**", "**/.pytest_cache/**",
+                         "**/.mypy_cache/**", "**/.ruff_cache/**", "**/node_modules/.cache/**", "**/.dw_trash/**"]}
+MEMORY_GLOB = "~/.claude/projects/*/memory/**"
+VALUE_OPTS = {"-erroraction", "-ea", "-warningaction", "-wa", "-filter", "-include", "-exclude", "-name", "-type",
+              "-maxdepth", "-mindepth", "-mtime", "-newer", "-path", "-iname"}
+
+
+def delete_targets(data, commands, cwd, home):
+    """5.0.0 (KI-165): (word, path) for each path the G10 delete commands name: the word as written (variables and ~
+    expanded, / separators) and the path as rule_path gives it, None for a wildcard or a variable the hook cannot pin
+    down (such a path never counts as checked)."""
+    rule = next((r for r in data["rules"] if r.get("id") == "G10"), None)
+    shells = [m for m in as_list(rule["match"]) if m["kind"] == "shell"] if rule else []
+    out = []
+    for name, rest in commands:
+        if not any(shell_match(m, name, rest, cwd, home) for m in shells):
+            continue
+        skip = False
+        for word in rest:
+            if skip:
+                skip = False
+                continue
+            if word.startswith("-"):
+                skip = word.lower() in VALUE_OPTS
+                continue
+            if not word.strip() or name == "find" and word in (".", "./"):
+                continue
+            written = os.path.expanduser(os.path.expandvars(re.sub(
+                r"\$env:(\w+)", lambda v: os.environ.get(v.group(1), v.group(0)), word, flags=re.I))).replace("\\", "/")
+            out.append((written, None if re.search(r"[*?$%`]", written) else arg_path(word, cwd)))
+    return out
+
+
+def under_glob(glob, target, home):
+    rx = glob_regex(glob, home)
+    target = target.rstrip("/")
+    return bool(rx.fullmatch(target) or rx.fullmatch(target + "/x"))
+
+
+def delete_records(cwd, name):
+    """5.0.0 (KI-165): the lines of the nearest delete_guard.py --record file, from the hook cwd up."""
+    folder = pathlib.Path(cwd or os.getcwd())
+    for place in (folder, *folder.parents):
+        path = place / name
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else None
+        except OSError:
+            text = None
+        if text is None:
+            continue
+        found = []
+        for line in text.splitlines():
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(entry, dict):
+                found.append(entry)
+        return found
+    return []
+
+
+def delete_check(data, hits, commands, cwd, home, now=None):
+    """5.0.0 (KI-165, KI-167): a G10 delete needs a fresh delete_guard.py --record pass for every path first (the keep /
+    reclaim lists do not overlap and nothing still names the path); scratch, temp and cache folders (delete_check.skip)
+    need none; a memory file is G56 (ask, a copy kept first) instead of G10. Without a pass the G10 ask becomes a deny;
+    the worker's deny stays a deny."""
+    g10 = next((h for h in hits if h[1] == "G10"), None)
+    if g10 is None:
+        return hits
+    conf = dict(DELETE_CHECK, **(data.get("delete_check") or {}))
+    named = delete_targets(data, commands, cwd, home)
+    rest = [h for h in hits if h[1] != "G10"]
+    # a scratch, temp or cache folder counts only when the command itself names it, not because the hook runs there
+    if named and all(any(under_glob(g, word, home) for g in conf["skip"]) for word, _ in named):
+        return rest
+    targets = None if any(full is None for _, full in named) else [full for _, full in named]
+    if targets and any(h[1] == "G56" for h in hits) and all(under_glob(MEMORY_GLOB, t, home) for t in targets):
+        return rest
+    if g10[0] != "ask" or any(h[0] == "deny" for h in rest):  # another deny wins anyway; its message stays
+        return hits
+    norm = (lambda s: s.lower()) if os.name == "nt" else (lambda s: s)
+    now = datetime.datetime.now().timestamp() if now is None else now
+    passed = set()
+    for entry in delete_records(cwd, conf["record"]):
+        at = entry.get("at_epoch")
+        if entry.get("result") == "CLEAN" and isinstance(at, (int, float)) and 0 <= now - at <= conf["ttl_hours"] * 3600:
+            passed |= {norm(p.replace("\\", "/")).rstrip("/") for p in entry.get("paths", []) if isinstance(p, str)}
+    open_ = [t for t in targets or [] if norm(t).rstrip("/") not in passed]
+    if targets and not open_:
+        return hits
+    what = "a wildcard or variable path" if targets is None else open_[0] if open_ else "this delete"
+    return rest + [("deny", "G10", f"no delete_guard pass for {what} (5.0.0 KI-165); run delete_guard.py PATHS --repo . "
+                                    "--refs FILES --record (keep / reclaim lists may not overlap; work orders, PLAN and "
+                                    "RESUME_STATE may not name the path), then delete")]
+
+
+def memory_backup(call, now=None):
+    """5.0.0 (KI-167): copy each memory file a delete names into memory/_archive before the G56 question; the note
+    says where. Copy failures are named, never fatal."""
+    tool_input = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
+    command, cwd = tool_input.get("command"), call.get("cwd") if isinstance(call.get("cwd"), str) else None
+    if not isinstance(command, str):
+        return ""
+    shell = "powershell" if call.get("tool_name") == "PowerShell" else "bash"
+    home = rule_path(str(pathlib.Path.home()), None)
+    stamp = (now or datetime.datetime.now()).strftime("%Y%m%d-%H%M%S")
+    kept = []
+    for name, rest in simple_commands(FD_DUP.sub(" ", command), shell):
+        for word in rest:
+            if word.startswith("-"):
+                continue
+            full = arg_path(word, cwd)
+            match = re.match(r"(.*/memory)/(.+)", full)
+            if not (match and under_glob(MEMORY_GLOB, full, home) and os.path.isfile(full)):
+                continue
+            archive = pathlib.Path(match.group(1)) / "_archive"
+            try:
+                archive.mkdir(exist_ok=True)
+                target = archive / f"{stamp}-{pathlib.Path(full).name}"
+                shutil.copy2(full, target)
+                kept.append(str(target).replace("\\", "/"))
+            except OSError as error:
+                kept.append(f"copy of {full} failed: {type(error).__name__}")
+    return f" (kept: {', '.join(kept)})" if kept else ""
+
+
 def decide(data, profile, call, rules_path):
     """All (decision, id, reason) the rules give for one hook input; empty when none applies."""
     tool = call.get("tool_name") if isinstance(call.get("tool_name"), str) else ""
@@ -1227,6 +1627,9 @@ def decide(data, profile, call, rules_path):
         decision = rule_decision(rule, profile)
         if decision == "none":
             continue
+        # 5.0.0 (KI-083): a whole line that only lists names, counts or clears a variable is not what the rule is for
+        if shell_call and any(re.fullmatch(p, command.strip(), re.I | re.S) for p in rule.get("unless_line", [])):
+            continue
         for m in as_list(rule["match"]):
             if (m["kind"] == "shell" and any(shell_match(m, n, r, cwd, home) for n, r in commands)
                     or m["kind"] == "path" and path_match(m, tool, targets, home)
@@ -1234,7 +1637,9 @@ def decide(data, profile, call, rules_path):
                     or m["kind"] == "mcp" and mcp_match(m, action, read_only)):
                 hits.append((decision, rule["id"], rule["reason"]))
                 break
-    return hits
+    dropped = {o for r in data["rules"] if any(h[1] == r.get("id") for h in hits) for o in r.get("overrides", [])}
+    hits = [h for h in hits if h[1] not in dropped]
+    return delete_check(data, hits, commands, cwd, home) if shell_call else hits
 
 
 def first(hits, decision):
@@ -1243,7 +1648,7 @@ def first(hits, decision):
     return found[0] if found else None
 
 
-def audit(log, call, decision, rule):
+def audit(log, call, decision, rule, message=None):
     """Add a decision line to the action log; any failure is ignored so the decision stays the same."""
     if not log:
         return
@@ -1251,9 +1656,71 @@ def audit(log, call, decision, rule):
         spec = importlib.util.spec_from_file_location("audit_log", pathlib.Path(__file__).with_name("audit_log.py"))
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        module.append_entry(module.expand(log), module.decision_entry(call, decision, rule))
+        module.append_entry(module.expand(log), module.decision_entry(call, decision, rule, message))
     except Exception:  # noqa: BLE001 - the log is a record, never a reason to block or allow
         pass
+
+
+BUILTIN_ALLOWED = ("report the step and why to the Director; once the PO said yes in the conversation it is run then "
+                   "(the hook stays on)")
+
+
+def allowed_of(data, rule, text):
+    """5.0.0 (KI-042): the allowed way shown after a deny reason: the rule's own `allowed` text; a built-in check whose
+    reason names no other way (no ';') gets the report-and-approve way. Never "turn the hook off" (KI-043)."""
+    rid = str(rule or "").split()[0] if str(rule or "").strip() else ""
+    found = next((r.get("allowed") for r in (data or {}).get("rules", []) if r.get("id") == rid), None)
+    if isinstance(found, str) and found.strip():
+        return found.strip()
+    return BUILTIN_ALLOWED if rid in ("builtin", "protected") and ";" not in (text or "") else ""
+
+
+def with_allowed(data, rule, text):
+    way = allowed_of(data, rule, text)
+    return f"{text}. Allowed: {way}" if way else text
+
+
+def block_type(rule, data=None):
+    """5.0.0 (KI-156): the kind of check behind a rule id, for the block log."""
+    head = str(rule or "").split()[0] if str(rule or "").strip() else ""
+    if head in ("PAUSE", "AUTO"):
+        return "pause"
+    if head.startswith("LOOP"):
+        return "loop"
+    if head in ("builtin", "protected"):
+        return head
+    if head == "G00":
+        return "self"
+    if head == "DW6":
+        return "director_write"
+    if re.fullmatch(r"D\d+", head):
+        return "danger"
+    category = next((r.get("category") for r in (data or {}).get("rules", []) if r.get("id") == head), None)
+    return category if isinstance(category, str) else "rule"
+
+
+def block_log(path, call, decision, rule, data=None):
+    """5.0.0 (KI-156): one line per stop or reminder, with no content (no command, path or text): time, rule id, type,
+    decision, tool name and tool_use_id. Any failure is ignored: the log never changes a decision."""
+    if not path:
+        return
+    word = lambda key: call.get(key) if isinstance(call.get(key), str) else None
+    entry = {"at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+             "rule": str(rule or "").split()[0] if str(rule or "").strip() else "", "type": block_type(rule, data),
+             "decision": decision, "tool": word("tool_name"), "tool_use_id": word("tool_use_id")}
+    try:
+        target = pathlib.Path(os.path.expanduser(path))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with open(target, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    except Exception:  # noqa: BLE001 - a record, never a reason to block or allow
+        pass
+
+
+def record(a, data, call, decision, rule, message=None):
+    """The action log line and the block log line of one decision (5.0.0 KI-042: with the message the agent saw)."""
+    audit(a.audit, call, decision, rule, message)
+    block_log(getattr(a, "block_log", None), call, decision, rule, data)
 
 
 # ---- 4.0.0 B7 (N7, DW6): the platform-neutral pre-tool hook ----
@@ -1513,7 +1980,7 @@ def director_write(roles, written, gits, cwd, home):
     return next((f"git {g}" for g in gits), None)
 
 
-def pre_tool_hook(config, fmt):
+def pre_tool_hook(config, fmt, block_path=None):
     """--hook pre-tool: block a dangerous command (runtime.danger) and any write by a director session (DW6)."""
     rt = load_runtime()
     note = ""
@@ -1529,10 +1996,12 @@ def pre_tool_hook(config, fmt):
     if is_director(call, roles):
         what = director_write(roles, written, gits, cwd, home)
         if what:
+            block_log(block_path, call, "deny", "DW6")
             return rt.hook_block(f"DIRECTOR_WRITE_BLOCKED [DW6] {what}: this session is marked director in the config "
                                  "(runtime.roles); the Director dispatches and reviews, a worker changes files", fmt)
     hit = danger_hit(rules, lines, written, cwd, home)
     if hit:
+        block_log(block_path, call, "deny", hit["id"])
         return rt.hook_block(f"DANGER_BLOCKED [{hit['id']}] {hit['what']}: {hit['reason']}", fmt)
     warn = [note] if note else []
     warn += [f"~ WARN DANGER_RULES_INVALID {p}; this rule is not checked" for p in problems]
@@ -1562,9 +2031,11 @@ def main():
                     "runtime.roles); the other options do not apply")
     ap.add_argument("--config", help="4.0.0 B7: director_work.json whose runtime block gives the danger rules and roles")
     ap.add_argument("--hook-format", choices=("exit2", "json"), default="exit2", help="4.0.0 B7: how --hook blocks")
+    ap.add_argument("--block-log", help="5.0.0: add one line per deny / ask / remind / pause to FILE (rule id, type, "
+                    "decision, tool name; never the command or a path)")
     a = ap.parse_args()
     if a.hook:
-        return pre_tool_hook(a.config, a.hook_format)
+        return pre_tool_hook(a.config, a.hook_format, a.block_log)
     loop = None
     if (a.loop_config or a.loop_mode != "remind") and not a.loop_guard:
         print("hook_guard: --loop-config / --loop-mode need --loop-guard", file=sys.stderr)
@@ -1615,9 +2086,10 @@ def main():
         a.profile = session_profile(sessions, call, a.profile)
     # one settings file serves every session of a launch folder: the Director is never held by the workers' pause
     paused = pause_state(a.pause_flag) if a.pause_flag and not (sessions is not None and a.profile == "director") else None
-    if paused and not pause_allows(data, a.profile, call):
-        print(f"PAUSED by {paused[0]} at {paused[1]}: {paused[2]}; {data['pause']['reason']}", file=sys.stderr)
-        audit(a.audit, original, "pause", "PAUSE")
+    if paused and not pause_verdict(call, data, a.profile):
+        message = f"PAUSED by {paused[0]} at {paused[1]}: {paused[2]}; {data['pause']['reason']}"
+        print(message, file=sys.stderr)
+        record(a, data, original, "pause", "PAUSE", message)
         return 2
     tool_input = call.get("tool_input") or {}
     file_path = tool_input.get("file_path") if isinstance(tool_input, dict) else None
@@ -1641,8 +2113,9 @@ def main():
         kinds = {r.get("id"): r.get("category") for r in data["rules"]}
         hard = first([h for h in hits if h[0] == "deny" and kinds.get(h[1]) in HARD_DENY], "deny")
         if hard:
-            print(f"BLOCKED by hook_guard [{hard[1]}]: {hard[2]} (a secret rule: denied in every mode)", file=sys.stderr)
-            audit(a.audit, original, "deny", hard[1])
+            message = f"{with_allowed(data, hard[1], hard[2])} (a secret rule: denied in every mode)"
+            print(f"BLOCKED by hook_guard [{hard[1]}]: {message}", file=sys.stderr)
+            record(a, data, original, "deny", hard[1], message)
             return 2
     reviewed = None
     if a.mode != "block" and (deny or why or ask):
@@ -1654,7 +2127,7 @@ def main():
             line = f"hook_guard reminder [{rule}]: {text}"
             print(json.dumps({"systemMessage": line, "hookSpecificOutput": {
                 "hookEventName": "PreToolUse", "additionalContext": line + REMIND_NOTE}}))
-        audit(a.audit, original, a.mode, rule)
+        record(a, data, original, a.mode, rule, f"[{rule}] {text}")
         return 0
     if ask and not deny and not why and a.review and not os.environ.get("DW_HOOK_REVIEW"):
         category = next((r.get("category") for r in data["rules"] if r.get("id") == ask[1]), None)
@@ -1664,22 +2137,25 @@ def main():
                 deny = ("deny", ask[1], f"second-model review: {reviewed[1]}")
     if deny or why:
         rule = deny[1] if deny else label
-        print(f"BLOCKED by hook_guard [{deny[1]}]: {deny[2]}" if deny else f"BLOCKED by hook_guard: {why}", file=sys.stderr)
-        audit(a.audit, original, "deny", rule + (f" review={reviewed[0]} via={reviewed[2]}" if reviewed else ""))
+        message = with_allowed(data, rule, deny[2] if deny else why)
+        print(f"BLOCKED by hook_guard [{deny[1]}]: {message}" if deny else f"BLOCKED by hook_guard: {message}", file=sys.stderr)
+        record(a, data, original, "deny", rule + (f" review={reviewed[0]} via={reviewed[2]}" if reviewed else ""), message)
         conf = ((data.get("auto_pause") or {}).get(base_profile(a.profile)) if a.pause_flag and data is not None and not paused
                 and not (sessions is not None and a.profile == "director") else None)
         paused_now = auto_pause(a.pause_flag, conf, rule)
         if paused_now:
             print(f"AUTO-PAUSED by hook_guard: {paused_now}; stop here, report where you stopped and wait for the Director"
                   " (pause_ctl.py off lifts it)", file=sys.stderr)
-            audit(a.audit, original, "pause", "AUTO")
+            record(a, data, original, "pause", "AUTO", paused_now)
         return 2
     if ask:
-        note = "" if not reviewed else (f" (second-model review: no objection: {reviewed[1]})" if reviewed[0] == "no_objection"
+        note = memory_backup(original) if ask[1] == "G56" else ""
+        note += "" if not reviewed else (f" (second-model review: no objection: {reviewed[1]})" if reviewed[0] == "no_objection"
                                         else f" (second-model review unavailable: {reviewed[1]})")
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
                                                  "permissionDecisionReason": f"[{ask[1]}] {ask[2]}{note}"}}))
-        audit(a.audit, original, "ask", ask[1] + (f" review={reviewed[0]} via={reviewed[2]}" if reviewed else ""))
+        record(a, data, original, "ask", ask[1] + (f" review={reviewed[0]} via={reviewed[2]}" if reviewed else ""),
+               f"[{ask[1]}] {ask[2]}{note}")
         return 0
     if loop is not None:
         found = loop.hook_reminder(original, a.audit, loop_conf)
@@ -1691,7 +2167,7 @@ def main():
             else:
                 print(json.dumps({"systemMessage": text, "hookSpecificOutput": {
                     "hookEventName": "PreToolUse", "additionalContext": text}}))
-            audit(a.audit, original, a.loop_mode, rule)
+            record(a, data, original, a.loop_mode, rule, text)
     return 0
 
 

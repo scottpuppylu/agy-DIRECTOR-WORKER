@@ -72,6 +72,16 @@ ROUTINE 只限：改錯字、改設定值、重跑既有流程、照已核准的
 - DECISION：<採用哪個做法、為什麼>
 - BORROWED_FROM：<最後自己寫時必填：借用了誰的做法>
 
+## C1. 不誤擋（SCOPE 列了會擋下動作的檔案時必填：hook_guard.py、guard_rules.json、stop_gate.py、safety_gate.py、delete_guard.py、dispatch_check.py、_runtime.py）
+`dispatch_check.py --order` 沒有這段就 `FAIL FB_MISSING`（5.0.0，KI-156）。不動判斷的工單寫一行 `誤擋: N/A <理由>` 即可。
+- 目的：<這條規則要防的事，一句話>
+1. <一定要放行的呼叫或內容，貼近邊界的>
+2. <...>
+3. <...>
+- 為什麼提醒不夠：<一句話>
+
+完工前跑 `python -I -X utf8 tools/rules_purpose_check.py check`（沒輸出才算過）和 `replay --calls tools/samples/normal_work_calls.jsonl`。
+
 ## C. 執行前檢查
 repo 與分支、工作樹乾淨、未提交修改、相關規範、相依、實際行為、能否重現、基準測試。路徑不存在先搜尋，不假設。
 製作類工單先做既有資產盤點：未合併分支（`git log --all -- <路徑>`）、需求方提供過的檔案、舊報告；結果寫進 TASK REPORT 的 DONE（docs/02）。

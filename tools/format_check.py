@@ -152,7 +152,7 @@ def check(kind, path, engine="auto"):
     try:
         text = pathlib.Path(path).read_text(encoding="utf-8-sig")
         schema_path = SCHEMAS / KINDS[kind]
-        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        schema = json.loads(schema_path.read_text(encoding="utf-8-sig"))  # 5.0.0 KI-105: BOM ok
     except (OSError, ValueError) as error:
         return 2, [f"FORMAT: FAIL {kind} {path} input: {type(error).__name__}: {error}"]
     problems, objects = [], []
@@ -191,7 +191,7 @@ def run_samples(folder, only=None):
     """(exit, lines) for the cases of folder/MANIFEST.json."""
     folder = pathlib.Path(folder).resolve()
     try:
-        manifest = json.loads((folder / "MANIFEST.json").read_text(encoding="utf-8"))
+        manifest = json.loads((folder / "MANIFEST.json").read_text(encoding="utf-8-sig"))  # 5.0.0 KI-105: BOM ok
         cases = manifest["cases"]
     except (OSError, ValueError, KeyError, TypeError) as error:
         return 2, [f"SAMPLES: FAIL input: MANIFEST.json: {type(error).__name__}: {error}"]

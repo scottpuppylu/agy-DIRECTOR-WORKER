@@ -9,7 +9,7 @@ DIRECTOR_STATE.md must say where the PO page is and whether it is pinned. Three 
   PO_PAGE_PINNED: yes
 
   PO_PAGE_URL: https://claude.ai/artifact/<id>
-  PO_PAGE_PINNED: no reason=<why>                   pinning failed: also prints a note to ask the PO to pin it
+  PO_PAGE_PINNED: no reason=<why>                   pinning failed: the agent retries pin_artifact at the next start (5.0.0 KI-032)
 
   PO_PAGE_URL: NONE reason=<why>                    no page (no Artifact tool, publishing failed, the PO said no);
                                                     PO_PAGE_PINNED may be left out or be `no reason=<why>`
@@ -34,6 +34,9 @@ step 6, director_work.json at step 7):
                       check / fetch / strict true or false (gate_check --order); release: an object, remote / branch /
                       title / tag_message / selftest strings, gh_repo owner/name or null (release.py); the other
                       known keys of the right type (an unknown key is a note)
+5.0.0 (KI-045): the todo list stop_gate.py reads (the `TODO` section of RESUME_STATE.md, or runtime.stop_gate's
+todo_file / todo_json) is read too; one that cannot be read is a `~ TODO_MISSING ...` note (never a failure, also with
+--strict: stop_gate itself blocks the stop once with TODO_UNKNOWN).
 These start in shadow mode: what they find is printed as `  ~ shadow: ...` and the exit code stays what the PO page
 check gives. --strict turns them into `  - problem` lines that fail.
 
@@ -113,7 +116,8 @@ def check_setup(text, notes):
     elif pinned.split()[:1] == ["no"]:
         setup_reason("PO_PAGE_PINNED", pinned, problems)
         if not none:
-            notes.append("PO_PAGE_PINNED no: ask the PO to pin the page in the sidebar themselves")
+            notes.append("PO_PAGE_PINNED no: retry pin_artifact at the next session start and write `yes` when it works; "
+                         "the PO is not asked to pin it (5.0.0 KI-032)")
     elif pinned != "yes" or none:
         problems.append("PO_PAGE_PINNED: `yes` or `no reason=<why>`" + (" (with PO_PAGE_URL NONE there is no page to "
                         "pin: leave the line out or write `no reason=<why>`)" if none else "") + f", got: {pinned or 'empty'}")
@@ -200,6 +204,28 @@ def check_resume_size(path, notes):
     gate = neighbour("gate_check")
     size = gate.resume_size(path.read_bytes(), *gate.resume_limits_for(path, None, notes))
     return [f"RESUME_STATE: {size}"] if size else []
+
+
+def check_resume_todo(folder, notes):
+    """5.0.0 (KI-045): the todo list stop_gate.py reads at the end of a turn (runtime.stop_gate of the
+    director_work.json beside it: the `TODO` section of todo_file, or todo_json). One that cannot be read is a
+    `TODO_MISSING` note, never a failure: stop_gate itself blocks the stop once (TODO_UNKNOWN), so setup only says so
+    early. A todo file that is not there yet is left to the `not there yet` note."""
+    config = folder / "director_work.json"
+    try:
+        gate = neighbour("stop_gate")
+        settings, base = gate.rt.load_runtime(str(config) if config.is_file() else None)
+    except Exception:  # noqa: BLE001 - a config that cannot be read is check_config's to report
+        return
+    base = base if config.is_file() else folder
+    todo = settings["stop_gate"]
+    if not todo.get("todo_json") and not gate.rt.at(base, todo.get("todo_file")).is_file():
+        return
+    items, why = gate.todo_items(settings, base)
+    if items is None:
+        notes.append(f"TODO_MISSING {why}: stop_gate.py blocks the stop once (TODO_UNKNOWN); add a "
+                     f"`## {todo.get('todo_heading') or 'TODO'}` section, one `- [ ] item owner=<order> due=<date>` "
+                     "line each (templates/RESUME_STATE.md)")
 
 
 def pattern_problem(key, value):
@@ -329,6 +355,7 @@ def check_neighbours(folder, notes):
             problems += check_resume_size(path, notes)
     if missing:
         notes.append(f"not checked, not there yet: {', '.join(missing)}")
+    check_resume_todo(folder, notes)  # 5.0.0 (KI-045): a note, never a failure
     return problems
 
 

@@ -136,7 +136,7 @@ DIRECTOR/
 
 4. **備援**：
    - 沒有 Artifact 工具（Claude Desktop 以外）、發布失敗、或使用者說不要網頁：寫 `PO_PAGE_URL: NONE reason=<原因>`（`PO_PAGE_PINNED` 行可以不寫），只用 `PO_PENDING.md` 加聊天，回覆照實說原因。使用者說不要，登記成 DD（來源、日期）。工具恢復或使用者改口後才重新發布，兩行跟著改。
-   - 發布成功但置頂失敗：寫 `PO_PAGE_PINNED: no reason=<原因>`，請使用者自己在側邊欄置頂。
+   - 發布成功但置頂失敗：寫 `PO_PAGE_PINNED: no reason=<原因>`；下次開工時代理再用 `pin_artifact` 置頂一次，成功就改成 `yes`。不叫使用者自己置頂（5.0.0）。
    - 網頁斷線、讀不到回覆：照 `docs/11`「待決頁網頁的授權與備援」的 4 步，在聊天做完、總監存進 `PO_PENDING.md`。
 5. 格式照 `templates/PO_PENDING.md`。任何一步產生的問題都放這裡（網頁加本機帳）。
 6. 從這一步起，照 `docs/06` 每輪第一步，在唯讀收集時讀待決頁（網頁和 `PO_PENDING.md`）上 PO 已回覆的項目，和聊天裡還沒處理的回答（`docs/03`）。對外分享另循 `docs/08`。

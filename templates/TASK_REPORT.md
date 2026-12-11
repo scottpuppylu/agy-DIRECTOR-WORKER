@@ -2,6 +2,7 @@
 
 ```text
 首行：<一句話結論>
+KNOWN_DEFECTS: （成品類）已知缺點，寫在 RESULT 前面；沒有寫 NONE（5.0.0）
 給 PO 看的摘要照 templates/PO_MESSAGE.md
 TASK_ID / WORKER / MODEL / BRANCH / BASE / HEAD / WORKTREE_CLEAN(yes|no)
 WORKTREE: <照抄 scope_check.py 印的 WORKTREE: 那一行（隔離 worktree / 共用 checkout），不自己寫（2.2.5）>
@@ -38,7 +39,13 @@ KNOWN_ISSUES:
 FAILED_ATTEMPTS: 試過但失敗的方法（避免下一個人重試）
 RESEARCH: C0 檔路徑（或「工單 C0 節」），ROUTINE 寫 N/A
 REFERENCES_TRIED: 試過的外部做法和結果；回報做不到、GAP 時必填
+BLOCKED_BY_GUARD: （被 hook 擋下時）規則 ID、被擋的那一步、擋下訊息裡的 Allowed 寫法試了沒有、要總監決定什麼；hook 保持開著，規則表只由工單改（5.0.0 KI-043）
 PACKS: 路徑 + SHA-256
+REVIEW_PACK: （有盲審時）盲審包資料夾；沒有寫 NONE。有寫就要附下面四行，gate_check --report / --verdict 會檢查（5.0.0）
+PACK_CHECK: 照抄 pack_check.py check 的最後一行（要 PASS）
+BLIND_AUDIT: 照抄 transcript_audit.py blind 的最後一行（要 PASS；不是 PASS 這次審查就是 REVIEW_INVALID）
+PO_FOUND_MISSES: PO 先發現、審查漏掉的缺點；沒有寫 NONE
+REVIEW_SYSTEM_FAILURES: 審查系統本身的失敗（審查跑不完、稽核 FAIL、包超過 50 MB）照實寫；沒有寫 NONE
 DECISIONS_NEEDED: 送總監（技術）或標明「PO 保留」；要 PO 看的圖片路徑
 NEXT: 下一步與資源需求（重資源分鐘數）
 DOWNSTREAM_SYNC: （有 DOWNSTREAMS 清單、又修了 P0／P1 時必填）<repo> pending | done | n/a

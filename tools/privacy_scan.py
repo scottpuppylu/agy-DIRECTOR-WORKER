@@ -19,6 +19,9 @@ calls rules_and_allows() and line_hits() here (3.0.0 B9), so there is one rule s
                 code (4.0.0 B9b, review P2-1; the map back stays outside the repo)
   private_word  a word from --words FILE or <repo>/privacy_banned.local.txt (real names, real emails; keep that file
                 local: `bootstrap_repo.py --add privacy_banned.local.txt`)
+  local_file    5.0.0 (KI-090): privacy_banned.local.txt itself in the commit (--rev) or tracked by git: the list of
+                private words would be released. Its content is never scanned (it is the word list); a copy in the
+                working tree that git does not ignore prints `~ WARN LOCAL_WORDS` (it is one `git add .` away).
 Binary files (a NUL byte) are skipped and counted.
 
 Allowed text lives in tools/privacy_allow.txt of the scanned repo (read from --rev when given), one entry per line:
@@ -54,7 +57,7 @@ RULES = {
     "owner_handle": re.compile(r"(?i)" + OWNER),
     "lesson_code": re.compile(r"(?<![A-Za-z0-9_-])(?:" + "|".join(LESSON_PREFIXES) + r")-\d{2,3}(?![0-9])"),
 }
-ALL_RULES = (*RULES, "token", "private_word")
+ALL_RULES = (*RULES, "token", "private_word", "local_file")
 
 
 class Invalid(Exception):
@@ -180,9 +183,12 @@ def scan(repo, rev=None, words_files=()):
     allow_text = by_name.get(ALLOW_PATH, b"").decode("utf-8", "replace")
     rules, allows = rules_and_allows(repo, allow_text, words_files)
     hits, scanned, binary = [], 0, 0
+    tracked = set(by_name) if rev else set(git(repo, "ls-files", "-z").decode("utf-8").split("\0"))
     for name, data in files:
-        if name == LOCAL_WORDS:
-            continue  # the local word list itself (it should be ignored by git; never released)
+        if name.rpartition("/")[2] == LOCAL_WORDS:  # the local word list itself: never scanned, never released
+            if name in tracked:  # 5.0.0 (KI-090): before, skipped by its name, so a committed list passed --rev
+                hits.append(("local_file", name, 0, f"{LOCAL_WORDS} is {'in the commit' if rev else 'tracked by git'}"))
+            continue
         for rule, text in line_hits(name, rules, allows):
             hits.append((rule, name, 0, mask(rule, text)))
         if b"\0" in data:
@@ -195,6 +201,12 @@ def scan(repo, rev=None, words_files=()):
             for rule, text in line_hits(line, rules, allows):
                 hits.append((rule, name, number, mask(rule, text)))
     return hits, scanned, binary
+
+
+def local_words_unignored(repo):
+    """The privacy_banned.local.txt files of the working tree that git neither tracks nor ignores (5.0.0 KI-090)."""
+    names = git(pathlib.Path(repo).resolve(), "ls-files", "-o", "--exclude-standard", "-z").decode("utf-8").split("\0")
+    return [n for n in names if n.rpartition("/")[2] == LOCAL_WORDS]
 
 
 def main(argv=None):
@@ -211,6 +223,10 @@ def main(argv=None):
         return 2
     for rule, name, number, shown in hits:
         print(f"HIT {rule} {name}:{number} {shown}")
+    if not a.rev:
+        for name in local_words_unignored(a.repo):
+            print(f"~ WARN LOCAL_WORDS {name} is not ignored by git: one `git add .` puts the private word list in "
+                  f"the next commit; run `bootstrap_repo.py --add {LOCAL_WORDS}` (or add it to .gitignore)")
     where = f"rev {a.rev}" if a.rev else "working tree"
     if hits:
         print(f"PRIVACY_SCAN: FAIL {len(hits)} hit(s) in {where}; files={scanned} binary_skipped={binary}")

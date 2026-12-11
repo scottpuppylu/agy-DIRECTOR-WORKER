@@ -1,6 +1,6 @@
 # 變體版本同步表（VARIANT_SYNC）
 
-本變體（`agy-DIRECTOR-WORKER` `4.0.1+agy.9`）跟隨基板 `4.0.1`（公開發版 commit `6ed4b2d`，即標籤 `v4.0.1`）。
+本變體（`agy-DIRECTOR-WORKER` `4.0.1+agy.9`）跟隨基板 `4.0.1`；5.0.0 開發中同步到基板整合分支 `v410-c1int`（commit `6d4730d`，基板 VERSION 仍是 `4.0.1`）。上一個公開發版基準是 `6ed4b2d`（標籤 `v4.0.1`）。
 
 檢查（不寫檔、不花額度）：
 
@@ -12,7 +12,7 @@ python -B -I -X utf8 tools/base_sync_check.py --sync --latest <最新基板版�
 
 ```text
 BASE_VERSION = 4.0.1        # 跟的基板版本，要和 BASE_VERSION 檔一樣
-BASE_COMMIT = 6ed4b2dafda83a5b9153a2f59626f2f2b49f09a9   # 合併進來的基板 commit（7～40 位 hex）
+BASE_COMMIT = 6d4730dff76f26265d2b2df54d69b9531ef99092   # 合併進來的基板 commit（7～40 位 hex）
 MAX_BEHIND_MINOR = 1        # 最新基板多出幾個 MINOR 還算可以；超過就 WARN
 ```
 

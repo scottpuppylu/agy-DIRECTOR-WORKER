@@ -1,0 +1,306 @@
+#!/usr/bin/env python3
+"""No false blocks (5.0.0, KI-156 / KI-188): every check that can stop a call says why, and normal work passes.
+
+  rules_purpose_check.py check [--rules guard_rules.json]
+      Each rule of guard_rules.json that denies or asks needs "purpose", "why_not_remind" and 3 or more example_allow;
+      each example_allow must pass every check below under both profiles. Each BLOCK_RULES entry of hook_guard.py,
+      stop_gate.py, dispatch_check.py, safety_gate.py and delete_guard.py needs purpose, why_not_remind and (unless it
+      only reminds) 3 or more negatives, each run through that file's own probe (hook_guard: its rules, its built-in
+      checks, the runtime danger rules, the pause allow list and the director write check). Prints nothing when all
+      is well; otherwise one `FAIL ...` line per problem and exit 1.
+  rules_purpose_check.py replay --calls FILE.jsonl [--rules F] [--profile worker|director] [--summary]
+      Every hook input of a normal-work record (one JSON object per line: tool_name, tool_input, optional cwd, and
+      "expect": "block" for a call that must be stopped) through every check above. A stop of an unmarked call prints
+      `FALSE_BLOCK line N <check> <tool>`, a marked call that passes `MISSED line N <tool>`; either is exit 1. Prints
+      nothing when all is well (--summary adds one count line).
+  rules_purpose_check.py corpus --transcript FILE.jsonl [...] --out FILE.jsonl
+      The tool calls of Claude Code transcripts as hook inputs with no content: only the tool name and its command,
+      path, pattern or url (file contents, edit strings, prompts and the home folder are not kept). For a replay record
+      that stays on this machine; tools/samples/normal_work_calls.jsonl is written by hand.
+  rules_purpose_check.py overrides --log AUDIT.jsonl | --block-log BLOCKS.jsonl
+      --log (audit_log.py / hook_guard --audit): per rule, the stops and how many ran anyway as they were: an ask or a
+      remind followed by a result with the same tool_use_id, or a deny followed later by a result of the same tool
+      and input. Many overrides mark a false-block suspect: `OVERRIDES <rule> stops=n overridden=n`.
+      --block-log (hook_guard --block-log): stops per rule and decision only (it has no content to compare).
+  rules_purpose_check.py latency [--runs N] [--rules F]
+      Wall time of one hook_guard.py run (start to exit) for typical calls: `LATENCY <call> runs=N median=..ms
+      p95=..ms max=..ms` (KI-107). Python's own start-up is most of it.
+Exit 0 pass, 1 a problem found, 2 usage.
+
+Prior art (5.0.0 survey, see the version report): OPA `opa test` keeps allow and deny cases beside each policy (pattern
+used: counter-examples next to the rule); destructive_command_guard replays real command history against its rules
+and logs decisions only (pattern used: replay and the content-free block log). Neither is adopted as code: both
+need another runtime (Rego / Rust) and neither reads guard_rules.json.
+"""
+import argparse
+import importlib.util
+import json
+import pathlib
+import re
+import statistics
+import subprocess
+import sys
+import time
+
+TOOLS = pathlib.Path(__file__).resolve().parent
+MODULES = ("hook_guard", "stop_gate", "dispatch_check", "safety_gate", "delete_guard", "pack_check",
+           "gate_check", "rule_copies")  # 5.0.0: the last three (KI-172..175)
+PROFILES = ("worker", "director")
+KEEP_FIELDS = ("command", "file_path", "notebook_path", "path", "pattern", "glob", "url")
+_cache = {}
+
+
+def load(name):
+    if name not in _cache:
+        spec = importlib.util.spec_from_file_location(f"rpc_{name}", TOOLS / f"{name}.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _cache[name] = module
+    return _cache[name]
+
+
+class Hook:
+    """hook_guard's checks of one call, without running the hook process."""
+
+    def __init__(self, rules_path):
+        self.hg = load("hook_guard")
+        self.rules_path = str(rules_path)
+        self.data = self.hg.load_rules(self.rules_path)
+        rt = self.hg.load_runtime()
+        settings = rt.load_runtime(None)[0]
+        self.danger, _ = self.hg.danger_rules(settings.get("danger") or {})
+        self.roles = settings.get("roles") or {}
+        self.home = self.hg.rule_path(str(pathlib.Path.home()), None)
+
+    def stops(self, call, profile="worker"):
+        """The ids of every check that would stop CALL (deny or ask), in a stable order."""
+        hg, out = self.hg, []
+        out += [rid for decision, rid, _ in hg.decide(self.data, profile, call, self.rules_path) if decision in ("deny", "ask")]
+        tool_input = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
+        command = tool_input.get("command")
+        if call.get("tool_name") in hg.SHELL_TOOLS and isinstance(command, str):
+            if hg.reason(command, "powershell" if call.get("tool_name") == "PowerShell" else "bash"):
+                out.append("builtin")
+        lines, written, cwd, gits = hg.call_facts(call, self.roles.get("write_tools") or [])
+        hit = hg.danger_hit(self.danger, lines, written, cwd, self.home)
+        if hit:
+            out.append(hit["id"])
+        return out
+
+    def paused_stop(self, call, profile="worker"):
+        return not self.hg.pause_allows(self.data, profile, call)
+
+    def director_stop(self, call):
+        lines, written, cwd, gits = self.hg.call_facts(call, self.roles.get("write_tools") or [])
+        return bool(self.hg.director_write(self.roles, written, gits, cwd, self.home))
+
+
+def as_call(item):
+    """[tool, text] of a BLOCK_RULES negative as a hook input."""
+    tool, text = item
+    if tool in ("Bash", "PowerShell", "Monitor"):
+        return {"tool_name": tool, "tool_input": {"command": text}}
+    return {"tool_name": tool, "tool_input": {"file_path": text}}
+
+
+def as_list(value):
+    return value if isinstance(value, list) else [value]
+
+
+def check(rules_path):
+    problems = []
+    hook = Hook(rules_path)
+    for rule in hook.data["rules"]:
+        rid = rule["id"]
+        blocks = any(rule["decision"].get(p) in ("deny", "ask") for p in PROFILES)
+        if not blocks:
+            continue
+        for key in ("purpose", "why_not_remind"):
+            if not (isinstance(rule.get(key), str) and rule[key].strip()):
+                problems.append(f"FAIL {rid}: no {key} (what the rule is for / why a reminder is not enough)")
+        negatives = as_list(rule.get("example_allow") or [])
+        if len(negatives) < 3:
+            problems.append(f"FAIL {rid}: {len(negatives)} example_allow; a blocking rule needs 3 or more near-boundary "
+                            "calls it must let through")
+        for n, call in enumerate(negatives):
+            for profile in PROFILES:
+                got = hook.stops(call, profile)
+                if got:
+                    problems.append(f"FAIL {rid}: example_allow {n} is stopped by {', '.join(got)} [{profile}]")
+    for name in MODULES:
+        module = load(name)
+        table = getattr(module, "BLOCK_RULES", None)
+        if not isinstance(table, list):
+            problems.append(f"FAIL {name}.py: no BLOCK_RULES table (purpose, why_not_remind, negatives per check)")
+            continue
+        for entry in table:
+            rid = f"{name}:{entry.get('id')}"
+            for key in ("purpose", "why_not_remind"):
+                if not (isinstance(entry.get(key), str) and entry[key].strip()):
+                    problems.append(f"FAIL {rid}: no {key}")
+            negatives = entry.get("negatives") or []
+            reminds_only = "never blocks" in str(entry.get("why_not_remind", ""))
+            if len(negatives) < 3 and not reminds_only:
+                problems.append(f"FAIL {rid}: {len(negatives)} negatives; a blocking check needs 3 or more")
+            for item in negatives:
+                if name == "hook_guard":
+                    call = as_call(item)
+                    if entry["id"] == "PAUSE":
+                        stopped = ["PAUSE"] if hook.paused_stop(call) else []
+                    elif entry["id"] == "DW6":
+                        stopped = ["DW6"] if hook.director_stop(call) else []
+                    else:
+                        stopped = hook.stops(call, "worker")
+                else:
+                    stopped = [entry["id"]] if module.false_block_probe(entry["id"], item) else []
+                if stopped:
+                    shown = item if isinstance(item, str) else " ".join(map(str, item))
+                    problems.append(f"FAIL {rid}: negative {shown[:60]!r} is stopped by {', '.join(stopped)}")
+    for line in problems:
+        print(line)
+    return 1 if problems else 0
+
+
+def read_jsonl(path):
+    for n, line in enumerate(pathlib.Path(path).read_text(encoding="utf-8-sig").splitlines(), 1):
+        if line.strip():
+            yield n, json.loads(line)
+
+
+def replay(calls, rules_path, profile, summary):
+    hook = Hook(rules_path)
+    problems, count, marked = [], 0, 0
+    for n, call in read_jsonl(calls):
+        count += 1
+        expect = call.pop("expect", None)
+        marked += expect == "block"
+        got = hook.stops(call, profile)
+        if got and expect != "block":
+            problems.append(f"FALSE_BLOCK line {n} {','.join(got)} {call.get('tool_name')}")
+        elif not got and expect == "block":
+            problems.append(f"MISSED line {n} {call.get('tool_name')}")
+    for line in problems:
+        print(line)
+    if summary:
+        print(f"REPLAY: {'FAIL' if problems else 'OK'} calls={count} must_block={marked} problems={len(problems)}")
+    return 1 if problems else 0
+
+
+def scrub(value, home):
+    text = str(value)
+    for form in {home, home.replace("/", "\\")}:
+        if form:
+            text = re.sub(re.escape(form), "~", text, flags=re.I)
+    return text
+
+
+def corpus(transcripts, out):
+    home = pathlib.Path.home().as_posix()
+    rows = []
+    for path in transcripts:
+        for _, entry in read_jsonl(path):
+            message = entry.get("message") if isinstance(entry, dict) else None
+            content = message.get("content") if isinstance(message, dict) else None
+            for block in content if isinstance(content, list) else []:
+                if isinstance(block, dict) and block.get("type") == "tool_use" and isinstance(block.get("input"), dict):
+                    kept = {k: scrub(v, home) for k, v in block["input"].items() if k in KEEP_FIELDS and isinstance(v, str)}
+                    rows.append({"tool_name": block.get("name"), "tool_input": kept})
+    pathlib.Path(out).write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    print(f"CORPUS: calls={len(rows)} out={pathlib.Path(out).as_posix()}")
+    return 0
+
+
+def overrides(log, block_log):
+    stops, over = {}, {}
+    if block_log:
+        for _, entry in read_jsonl(block_log):
+            key = (entry.get("rule") or "?", entry.get("decision") or "?")
+            stops[key] = stops.get(key, 0) + 1
+        for (rule, decision), n in sorted(stops.items()):
+            print(f"STOPS {rule} decision={decision} n={n}")
+        return 0
+    entries = [e for _, e in read_jsonl(log) if isinstance(e, dict)]
+    for k, entry in enumerate(entries):
+        if entry.get("kind") != "decision":
+            continue
+        decision = (entry.get("result") or {}).get("status")
+        if decision not in ("deny", "ask", "remind"):
+            continue
+        rule = str(entry.get("rule") or "?").split()[0]
+        stops[rule] = stops.get(rule, 0) + 1
+        later = [e for e in entries[k + 1:] if e.get("kind") in ("result", "failure")]
+        if decision == "deny":
+            ran = any(e.get("tool") == entry.get("tool") and e.get("input") == entry.get("input") for e in later)
+        else:
+            ran = bool(entry.get("tool_use_id")) and any(e.get("tool_use_id") == entry.get("tool_use_id") for e in later)
+        over[rule] = over.get(rule, 0) + ran
+    for rule in sorted(stops):
+        print(f"OVERRIDES {rule} stops={stops[rule]} overridden={over.get(rule, 0)}")
+    return 0
+
+
+LATENCY_CALLS = {"bash git status": {"tool_name": "Bash", "tool_input": {"command": "git status"}},
+                 "bash pipeline": {"tool_name": "Bash", "tool_input": {"command": "git log --oneline -5 | head -3"}},
+                 "read file": {"tool_name": "Read", "tool_input": {"file_path": "README.md"}},
+                 "write file": {"tool_name": "Write", "tool_input": {"file_path": "notes/a.md", "content": "x"}},
+                 "denied rm": {"tool_name": "Bash", "tool_input": {"command": "rm -rf build"}}}
+
+
+def latency(runs, rules_path):
+    for name, call in LATENCY_CALLS.items():
+        times = []
+        for _ in range(runs):
+            start = time.perf_counter()
+            subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "hook_guard.py"), "--mode", "block",
+                            "--rules", str(rules_path), "--profile", "worker"], input=json.dumps(call),
+                           capture_output=True, encoding="utf-8")
+            times.append((time.perf_counter() - start) * 1000)
+        times.sort()
+        p95 = times[min(len(times) - 1, int(round(0.95 * (len(times) - 1))))]
+        print(f"LATENCY {name} runs={runs} median={statistics.median(times):.0f}ms p95={p95:.0f}ms max={times[-1]:.0f}ms")
+    return 0
+
+
+def main(argv=None):
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0], formatter_class=argparse.RawDescriptionHelpFormatter,
+                                 epilog=__doc__)
+    sub = ap.add_subparsers(dest="mode", required=True)
+    for name in ("check", "replay", "latency"):
+        p = sub.add_parser(name)
+        p.add_argument("--rules", default=str(TOOLS / "guard_rules.json"))
+    sub.choices["replay"].add_argument("--calls", required=True)
+    sub.choices["replay"].add_argument("--profile", choices=PROFILES, default="worker")
+    sub.choices["replay"].add_argument("--summary", action="store_true")
+    sub.choices["latency"].add_argument("--runs", type=int, default=5)
+    p = sub.add_parser("corpus")
+    p.add_argument("--transcript", nargs="+", required=True)
+    p.add_argument("--out", required=True)
+    p = sub.add_parser("overrides")
+    group = p.add_mutually_exclusive_group(required=True)
+    group.add_argument("--log")
+    group.add_argument("--block-log")
+    a = ap.parse_args(argv)
+    try:
+        if a.mode == "check":
+            return check(a.rules)
+        if a.mode == "replay":
+            return replay(a.calls, a.rules, a.profile, a.summary)
+        if a.mode == "corpus":
+            return corpus(a.transcript, a.out)
+        if a.mode == "overrides":
+            return overrides(a.log, a.block_log)
+        return latency(max(1, a.runs), a.rules)
+    except (OSError, ValueError) as error:
+        print(f"FAIL input: {type(error).__name__}: {error}")
+        return 2
+    except Exception as error:  # hook_guard.RulesError: the rules file itself is bad (a blank purpose, a bad regex)
+        if type(error).__name__ != "RulesError":
+            raise
+        print(f"FAIL rules: {error}")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

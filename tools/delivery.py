@@ -40,7 +40,9 @@ check   candidate == delivered (`DELIVERY_SHA`); the delivered commit is still t
         another commit is an old run, left out with a note `E2E_SKIPPED` instead of `E2E_OTHER_CANDIDATE`; a record
         without `CANDIDATE:` still fails. Without the switch nothing changes: move old records out by hand.
         CI receipt (4.0.0 B8b, C5): when the record has a `ci` block, or director_work.json (--config, else the one in
-        DIRECTOR/ or the folder above) says `"delivery": {"ci_receipt": true}`, the receipt is checked too: none while
+        DIRECTOR/ or the folder above) says `"delivery": {"ci_receipt": true}`, or (5.0.0, KI-070) the option is not
+        set and the delivered commit has a .github/workflows/*.yml|yaml file, the receipt is checked too (`false`
+        turns it off; a run without a run id is `CI_RECEIPT_INVALID`, KI-068): none while
         required is `CI_RECEIPT_MISSING`, another commit `CI_OTHER_COMMIT`, a status that does not follow from its
         runs `CI_RECEIPT_INVALID`, a workflow file whose sha256 is not the one in the delivered commit
         `CI_WORKFLOW_CHANGED`, a status other than PASS `CI_NOT_PASSED`. NOT_AVAILABLE (no CI) is a note.
@@ -198,17 +200,48 @@ def order_file(director, order):
     return found[0], None
 
 
+VERDICT_ROUND_LINE = re.compile(r"^[ \t]*(?:VERDICT_ROUND|ROUND)[ \t]*[:=][ \t]*(\d+)\b", re.I | re.M)
+VERDICT_ROUND_NAME = re.compile(r"(?:^|[^A-Za-z0-9])(?:round|r)[_-]?(\d+)(?![0-9])", re.I)
+VERDICT_SET_ASIDE = {"archive", "archived", "_archive", "old", "backup", "backups", "attic", "trash", "superseded"}
+
+
+def verdict_round(path, text):
+    """The verdict's round: a `VERDICT_ROUND: N` (or `ROUND: N`) line, else _rN / -roundN in the file name; None when
+    neither is written."""
+    named = VERDICT_ROUND_LINE.search(text)
+    if named:
+        return int(named.group(1))
+    named = VERDICT_ROUND_NAME.search(path.stem)
+    return int(named.group(1)) if named else None
+
+
 def verdict_candidate(director, repo, order):
     """(verdict file, its CANDIDATE_HEAD as a full commit, problem) of the latest *VERDICT* file naming the order
-    (review P1-4: the delivered candidate is the one the gate verdict judged)."""
+    (review P1-4: the delivered candidate is the one the gate verdict judged).
+    5.0.0 (KI-087): "latest" is the highest round, never the file time: a copy, a checkout or an edit of an old verdict
+    gave it the newest time and delivery took the old candidate. The round is a `VERDICT_ROUND: N` line, else _rN in
+    the name; folders named archive / old / backup (VERDICT_SET_ASIDE) are not read. One verdict needs no round; two or
+    more with the highest round missing or shared is AMBIGUOUS_VERDICT (a guess here delivers the wrong commit)."""
     rx = re.compile(re.escape(order) + r"(?!\d)", re.I)
     found = [p for p in director.rglob("*.md") if ".git" not in p.parts and "VERDICT" in p.name.upper()
-             and rx.search(p.name)]
+             and rx.search(p.name)
+             and not any(part.lower() in VERDICT_SET_ASIDE for part in p.relative_to(director).parts[:-1])]
     if not found:
         return None, None, (f"NO_VERDICT {order}: 找不到這張工單的裁決（檔名有 VERDICT 和 {order}，寫 CANDIDATE_HEAD）；"
                             "交付的候選要是裁決驗過的那個")
-    latest = max(found, key=lambda p: (p.stat().st_mtime, p.name))
-    named = CANDIDATE_HEAD.search(latest.read_bytes().decode("utf-8-sig", errors="replace"))
+    texts = {p: p.read_bytes().decode("utf-8-sig", errors="replace") for p in found}
+    rounds = {p: verdict_round(p, texts[p]) for p in found}
+    latest = found[0]
+    if len(found) > 1:
+        top = max((r for r in rounds.values() if r is not None), default=None)
+        tops = [p for p in found if rounds[p] == top]
+        if top is None or len(tops) > 1 or any(r is None for r in rounds.values()):
+            names = "、".join(f"{p.relative_to(director).as_posix()}（輪 {rounds[p] if rounds[p] is not None else '未寫'}）"
+                             for p in sorted(found)[:6])
+            return None, None, (f"AMBIGUOUS_VERDICT {order}: 有 {len(found)} 份裁決，分不出哪份最新：{names}。"
+                                "每份寫一行 VERDICT_ROUND: <輪數>（或檔名加 _r<輪數>），舊的也可以移到 archive/")
+        latest = tops[0]
+    named = CANDIDATE_HEAD.search(texts[latest])
     full = full_commit(repo, named.group(1).lower()) if named else None
     rel = latest.relative_to(director).as_posix()
     if full is None:
@@ -443,15 +476,30 @@ def cmd_ci(a, director, repo):
     return CI_EXIT[receipt["status"]]
 
 
-def ci_required(director, config, notes):
-    """director_work.json's delivery.ci_receipt (--config, else in DIRECTOR/ or the folder above); default False."""
+def has_workflow(repo, sha, notes):
+    """5.0.0 (KI-070): does commit sha hold a CI workflow (.github/workflows/*.yml or *.yaml)? A commit that cannot be
+    read counts as yes (fail closed: the receipt is then asked for and the missing commit is reported anyway)."""
+    if repo is None or not sha:
+        return False
+    code, out = git(repo, "ls-tree", "-r", "--name-only", sha, "--", ".github/workflows")
+    if code != 0:
+        notes.append(f"讀不到 {str(sha)[:12]} 的 .github/workflows（git exit {code}）；當成有 CI，要收據")
+        return True
+    return any(line.lower().endswith((".yml", ".yaml")) for line in out.splitlines())
+
+
+def ci_required(director, config, notes, repo=None, delivered=None):
+    """director_work.json's delivery.ci_receipt (--config, else in DIRECTOR/ or the folder above). 5.0.0 (KI-070): not
+    set means on when the delivered commit has a CI workflow and off when it has none (was: off); false turns it off."""
     found = [pathlib.Path(config)] if config else [director / "director_work.json", director.parent / "director_work.json"]
     path = next((f for f in found if f.is_file()), None)
     if path is None:
-        return False
+        return has_workflow(repo, delivered, notes)
     try:
         data = json.loads(path.read_bytes().decode("utf-8-sig"))
-        value = (data.get("delivery") or {}).get("ci_receipt", False)
+        value = (data.get("delivery") or {}).get("ci_receipt")
+        if value is None:
+            return has_workflow(repo, delivered, notes)
     except (OSError, UnicodeDecodeError, ValueError, AttributeError) as error:
         notes.append(f"{path.name}: 讀不到 delivery.ci_receipt（{error}）；當成沒開")
         return False
@@ -465,12 +513,17 @@ def ci_problems(data, repo, required, notes):
     """4.0.0 B8b (C5): what is wrong with the record's CI receipt."""
     ci = data.get("ci")
     if ci is None:
-        return ["CI_RECEIPT_MISSING: director_work.json 開了 delivery.ci_receipt，交付紀錄卻沒有 CI 收據；"
-                "下一步：CI 跑完後跑 delivery.py ci"] if required else []
+        return ["CI_RECEIPT_MISSING: 交付的 commit 有 CI workflow（或 director_work.json 開了 delivery.ci_receipt），"
+                "交付紀錄卻沒有 CI 收據；下一步：CI 跑完後跑 delivery.py ci（沒有要 CI 才把 delivery.ci_receipt 設 false）"] \
+            if required else []
     delivered = str(data.get("delivered", "")).lower()
     if not isinstance(ci, dict) or not isinstance(ci.get("runs"), list) \
             or not all(isinstance(r, dict) for r in ci["runs"]):
         return ["CI_RECEIPT_INVALID: 交付紀錄的 ci 區格式不對；重跑 delivery.py ci"]
+    no_id = [r.get("workflow") or r.get("path") or "?" for r in ci["runs"]
+             if not (isinstance(r.get("id"), int) and not isinstance(r.get("id"), bool) and r["id"] > 0)]
+    if no_id:  # 5.0.0 (KI-068, KI-069): a green CI without its run id is a claim, not evidence
+        return [f"CI_RECEIPT_INVALID: 收據的 run 沒有 run id（{', '.join(map(str, no_id))}）；重跑 delivery.py ci"]
     if str(ci.get("commit", "")).lower() != delivered:
         return [f"CI_OTHER_COMMIT: CI 收據是 {str(ci.get('commit'))[:12]} 的，不是交付的 {delivered[:12]}；"
                 "下一步：等交付的 commit 跑完 CI，再跑 delivery.py ci"]
@@ -493,7 +546,9 @@ def ci_problems(data, repo, required, notes):
             problems.append(f"CI_WORKFLOW_CHANGED {run['path']}: 收據記的 workflow 檔和交付 commit 裡的不同；"
                             "下一步：重跑 delivery.py ci")
     if not problems:
-        notes.append(f"CI {status}: {len(ci['runs'])} 個 workflow 的最新一次 run（delivery.py ci 收據）")
+        ids = ", ".join(f"{r.get('id')}/a{r.get('attempt', 1)}" for r in ci["runs"])
+        notes.append(f"CI {status}: {len(ci['runs'])} 個 workflow 的最新一次 run（delivery.py ci 收據）"
+                     + (f"：run {ids}" if ids else ""))
     return problems
 
 
@@ -516,7 +571,7 @@ def check_delivery(director, repo=None, shipped=None, skip_old_e2e=False, config
     if not data["files"]:
         problems.append("DELIVERY_FILES: 紀錄沒有列任何交付的檔")
     repo = pathlib.Path(repo) if repo else default_repo(director)
-    problems += ci_problems(data, repo, ci_required(director, config, notes), notes)  # 4.0.0 B8b (C5)
+    problems += ci_problems(data, repo, ci_required(director, config, notes, repo, delivered), notes)  # B8b (C5)
     if repo is None:
         problems.append("NOT_CHECKED files: 找不到 git repo 來核對交付的檔（給 --repo）")
     elif git(repo, "cat-file", "-e", f"{delivered}^{{commit}}")[0]:
@@ -603,7 +658,7 @@ def check_delivery(director, repo=None, shipped=None, skip_old_e2e=False, config
                 if done or (ac, env, need) in latest and latest[(ac, env, need)]["outcome"] == "FAIL":
                     continue
                 if need == "po":
-                    notes.append(f"PENDING_PO {ac}@{env}: 等 PO 自己判定（最終驗收保留給 PO）")
+                    notes.append(f"PENDING_PO {ac}@{env}: 等 PO 決定接不接受（最終驗收是 PO 的決定；證據放上待決頁，5.0.0 KI-038）")
                 elif need == "auto" and (ac, env, "manual") in latest:
                     problems.append(f"JUDGMENT_MISSING {ac}@{env} auto: only a manual run recorded；AUTO 條件要自動跑的紀錄")
                 else:

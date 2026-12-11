@@ -19,11 +19,11 @@
 | 調模型和思考程度 | `set_session_model`、`set_session_effort`（`mcp__ccd_session_mgmt__…`） | 依 `docs/05`；通常下一輪生效。 |
 | 額度重置後喚醒 | 總監自己的背景計時器，加上 `scheduled-tasks` 的排程任務當備援 | 要電腦、app、網路都開著；先演練一次（`docs/06b`）。兩者都寫進 `GUARDS.md`。 |
 | PO 待決頁 | `Artifact` 發布 `templates/choice_page.html`（`pin: true`），回覆用 `ArtifactData` 存；本機帳 `DIRECTOR/PO_PENDING.md` | 兩種模式都在第一則回覆之前發布並置頂（`BOOTSTRAP` 第 6 步），啟動提示詞的同意句就是授權；網址記在 `DIRECTOR_STATE.md` 的 `PO_PAGE_URL`。用不了或使用者說不要，照下面「待決頁網頁的授權與備援」在聊天做完。 |
-| 結束工作線 | `archive_session`（`mcp__ccd_session_mgmt__archive_session`） | 依權限模式可能要 PO 按核准。封存可以重開；不要刪除 session。封存不會刪資料夾，worktree 和輸出另外處理（`docs/06b` 刪檔前比對）。 |
+| 結束工作線 | `archive_session`（`mcp__ccd_session_mgmt__archive_session`） | 權限模式是使用者自己選的；選了要確認的模式，宿主會照設定跳確認，那是使用者的設定，不是 DW 加的步驟（5.0.0 KI-036）。封存可以重開；不要刪除 session。封存不會刪資料夾，worktree 和輸出另外處理（`docs/06b` 刪檔前比對）。 |
 
 ## 開 worker 的限制
 
-- `start_session` 只在 **PO 親自發話的那一輪**、而且 PO 用話要求開這條線時，才能直接開（`user_asked`）。被 worker 的訊息、計時器、排程任務叫醒的那一輪，直接開會被拒，只能留「提案卡」（`own_initiative`），要 PO 點了才會開。
+- `start_session` 只在 **PO 親自發話的那一輪**、而且 PO 用話要求開這條線時，才能直接開（`user_asked`）。被 worker 的訊息、計時器、排程任務叫醒的那一輪，直接開會被拒，只能留「提案卡」（`own_initiative`），開不開由 PO 決定。
 - 首批開線的同意可以和初衷卡確認併成一句回覆（`docs/12` 第三節）：貼出卡和開工說明的那則之後，使用者回「卡片對，請開一位 AI 助手做這一批」，就是 PO 親自發話、明確要求開線，可以直接開（`user_asked`）。回覆只確認卡、或只說「好」「收到」，不開。這句白話能否讓 `start_session` 接受，以工具當下的檢查為準；被拒就改留提案卡，並記進 `DIRECTOR_LOG`（NOT_VERIFIED：2.1.0 起尚未在 Desktop 實測）。呼叫送出了卻沒收到結果時，先用 `list_sessions` 和 `DISPATCH` 紀錄查有沒有已經開出來的，再決定要不要重開，避免開出第二條線。
 - 所以：要開的 worker 先在待決頁列好（工單路徑、模型、effort），請 PO 在聊天裡一次說「開 W1、W2」；總監在那一輪全部開完。不要在被叫醒的那一輪空等提案卡。
 - Strict 和 Standard 工單的規格審查（`templates/SPEC_REVIEW.md`；2.2.5 起 Standard 也必做）在**放上待決頁之前**做完：總監寫好工單的那一輪就跑 subagent，採納修改、重算 `gate_check.py --hash`，再把工單放上待決頁，列出工單路徑、REVISION、雜湊和 `SPEC_REVIEW ... adopted=` 那行。PO 說「開」的那一輪只做兩件事：把 `DISPATCH` 行寫進 `DIRECTOR_LOG`，然後 `start_session`，不在這一輪等 subagent。審完後工單又改版，就重審，更新待決頁上的 REVISION 和雜湊。原因：subagent 在背景跑時先結束這一輪，就只能留提案卡（實測 2026-11-04：在 PO 發話那一輪等審查約 4 分鐘）。

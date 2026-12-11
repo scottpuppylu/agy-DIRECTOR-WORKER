@@ -330,6 +330,19 @@ def git_common_dir(gitdir):
     return _resolve(gitdir, text) if text else gitdir
 
 
+def worktree_line(path):
+    """The report's WORKTREE line for the checkout holding path, or None outside a checkout: `WORKTREE: 隔離 worktree
+    <root>` for a linked worktree, `WORKTREE: 共用 checkout（主 checkout） <root>` for a main checkout. Read from the git
+    folders (find_repo), so a path spelled through a link or a junction is never taken for an isolated worktree and it
+    works where git is missing. 5.0.0 (KI-099): the one copy; scope_check.py, worktree.py status and gate_check's report
+    skeleton all print this line (it was two copies that printed the root two ways)."""
+    repo = find_repo(path)
+    if repo is None:
+        return None
+    root = pathlib.Path(repo.root).resolve()
+    return f"WORKTREE: {'隔離 worktree' if repo.linked else '共用 checkout（主 checkout）'} {root}"
+
+
 def find_repo(start):
     """GitRepo for the checkout holding `start` (a file or a folder), walking up its parents; None outside a repo or
     when the first .git found cannot be read. Reads files only, so it also works where git is not installed."""

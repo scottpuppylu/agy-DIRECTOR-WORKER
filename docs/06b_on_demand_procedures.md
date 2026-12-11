@@ -14,7 +14,7 @@
 6. 更新 RESUME_STATE（時間 + 恢復說明），先處理 COMMS 裡欠別人的，才繼續 NEXT_STEP。
 7. 第一則給總監的訊息只有一行：`RESUMED <TASK_ID> at <checkpoint>; next=<step>; waiting=<誰或 NONE>; redo=<第 3 步列入重做的輸出或 NONE>`。沒有需要總監知道的事就不發。總監把收到的這一行（或自己恢復時的同一行）記進 `DIRECTOR_LOG`，`metrics_report.py` 從這裡數中斷後遺失的工作。
 
-PO 手動停止後再讓它繼續，也要先完整跑一次這個程序：停止那一刻的指令可能只跑了一半，背景程序可能變成沒人管的孤兒程序。
+PO 自己停下工作線、之後再讓它繼續時，也要先完整跑一次這個程序：停止那一刻的指令可能只跑了一半，背景程序可能變成沒人管的孤兒程序。
 
 ### 每輪第一步與總監自身的恢復（2.2.0）
 
@@ -69,19 +69,21 @@ PO 手動停止後再讓它繼續，也要先完整跑一次這個程序：停�
 
 ### 推薦工具清單（4.0.0 B7）
 
-DW 的工具只用 Python 標準庫；下面的工具**不會自動安裝**，偵測到有裝才用，裝不裝由使用者決定。安裝指令只寫從官方 README 核對過的（2026-12-04）；沒核對到的寫「待驗證」，裝之前先看官方 README。會改使用者層級設定的，DW 一律不代裝。
+DW 的工具只用 Python 標準庫；下面的工具**不會自動安裝**，偵測到有裝才用，裝不裝由使用者決定。會改使用者層級設定的，DW 一律不代裝。
+
+安裝欄的標記（5.0.0，KI-072）：**[本機實測]** = 在 Windows 上裝過並用 `pip show` 讀到套件名和授權；**[官方核對]** = 指令和授權從官方 README 或文件逐字核對過（日期寫在後面），本機還沒裝過。沒有標記、核對不到的指令不寫進表。
 
 | 工具 | 授權 | 做什麼 | DW 怎麼用 | 安裝 |
 |---|---|---|---|---|
-| send2trash | BSD-3 | 刪除改成丟進系統資源回收筒 | `delete_guard.py --trash` 偵測到就用，沒有就搬到 `.dw_trash/` | `python -m pip install -U send2trash` |
-| gitleaks | MIT | 提交前掃密碼、金鑰 | `templates/pre-commit-gitleaks.yaml`；官方 README 說它功能已完整、之後只修安全問題，維護者轉往 Betterleaks | pre-commit 片段見範本；`brew install gitleaks`、docker；Windows 套件待驗證 |
-| pre-commit | MIT | 每次提交前自動跑一串檢查 | 放 gitleaks 和專案自己的檢查 | 待驗證 |
-| check-jsonschema | 待驗證 | 用 JSON Schema 驗設定檔和報告 | `format_check.py` 偵測到就用，沒有用內建的小驗證器 | `pipx install check-jsonschema` |
-| psutil | BSD-3（待驗證） | 列程序、停整棵程序樹 | `pause_ctl.py stop`、`_runtime.py` 偵測到就用 | 待驗證 |
-| ruler（預設） | MIT | 從一份 `AGENTS.md` 產生各平台的規則檔 | 見下面〈ruler 和 rulesync〉 | `npm install -g @intellectronica/ruler`（要 Node 20.19 以上） |
-| rulesync（替代） | MIT | 同上，支援的平台更多 | 同上 | `npm install -g rulesync` |
-| copier | MIT | 從範本建專案，之後跟著範本升級 | 選用；版號排序照 PEP 440，DW 變體 4.0.0 起用 `+cld.N`（合 PEP 440；舊的 `-cld.N` 不合） | `pipx install copier` 或 `uv tool install copier` |
-| ccusage | MIT（待驗證） | 讀本機對話紀錄算用量 | 額度提醒的備援來源（標「推算」） | 待驗證 |
+| send2trash | BSD-3 | 刪除改成丟進系統資源回收筒 | `delete_guard.py --trash` 偵測到就用，沒有就搬到 `.dw_trash/` | `python -m pip install -U send2trash` [本機實測 2026-12-11：Send2Trash 1.8.3，BSD License] |
+| gitleaks | MIT | 提交前掃密碼、金鑰 | `templates/pre-commit-gitleaks.yaml`；官方 README 說它功能已完整、之後只修安全問題，維護者轉往 Betterleaks | pre-commit 片段見範本；`brew install gitleaks`、docker（`zricethezav/gitleaks`）；Windows 用官方 GitHub Releases 的執行檔 [官方核對 2026-12-11；README 沒有寫 Windows 套件管理器的指令，所以不寫] ；CI 用 gitleaks-action（見 `.github/workflows/selftest.yml`） |
+| pre-commit | MIT | 每次提交前自動跑一串檢查 | 放 gitleaks 和專案自己的檢查 | `pip install pre-commit` [官方核對 2026-12-11，pre-commit.com] |
+| check-jsonschema | Apache-2.0 | 用 JSON Schema 驗設定檔和報告 | `format_check.py` 偵測到就用，沒有用內建的小驗證器 | `pipx install check-jsonschema` [官方核對 2026-12-11] |
+| psutil | BSD-3-Clause | 列程序、停整棵程序樹 | `pause_ctl.py stop`、`_runtime.py` 偵測到就用 | `python -m pip install -U psutil` [本機實測 2026-12-11：psutil 5.9.8，BSD-3-Clause] |
+| ruler（預設） | MIT | 從一份 `AGENTS.md` 產生各平台的規則檔 | 見下面〈ruler 和 rulesync〉 | `npm install -g @intellectronica/ruler`（要 Node 20.19 以上）[官方核對 2026-12-04] |
+| rulesync（替代） | MIT | 同上，支援的平台更多 | 同上 | `npm install -g rulesync` [官方核對 2026-12-04] |
+| copier | MIT | 從範本建專案，之後跟著範本升級 | 選用；版號排序照 PEP 440，DW 變體 4.0.0 起用 `+cld.N`（合 PEP 440；舊的 `-cld.N` 不合）；評估結論見 `docs/15_upgrading.md`〈copier 評估〉 | `pipx install copier` 或 `uv tool install copier` [官方核對 2026-12-04] |
+| ccusage | MIT | 讀本機對話紀錄算用量 | 額度提醒的備援來源（標「推算」） | `npx ccusage@latest`（不必全域安裝）[官方核對 2026-12-11] |
 
 **ruler 和 rulesync**（只讀了官方 README，本機沒有安裝，`--help` 沒有跑：以下都是 NOT_VERIFIED）
 
@@ -143,9 +145,10 @@ DW 的工具只用 Python 標準庫；下面的工具**不會自動安裝**，�
 - 各 worker 收到 RESUME 後自己讀檔接續；總監不替別人讀它的檔案。
 - 有限額度時唯一的取捨是**順序**：重置後先恢復 P0 和 gate 收尾的工作線。
 - 重置時間（4.0.0，R-13，取代上面「主要機制」裡的「下一次重置」）：在真正的重置時間 + 2～3 分鐘醒來。重置時間從平台的欄位讀，不估、不沿用上次的值；每次醒來重讀一次，只設一次性的計時器。讀的順序：平台官方欄位 → 額度訊息裡寫的時間 → 用量工具算出來的值（標「推算」）→ 都讀不到就記 `RESET_AT: UNKNOWN`，改成每 30 分鐘看一次。工具：`tools/reset_time.py`（其他工具 import `wake_plan()`）。讀法只有這一套：Unix 秒或毫秒、ISO 時間；**ISO 沒寫時區就當本機時間**；0 或已經過去的時間是上一個週期的，當成讀不到。
-  - 喚醒紀錄（4.0.0 執行期防護 N17）：還有未完成的工作就停，要先有喚醒紀錄：5 小時和每週各一行 `WAKE_AT`，時間是官方重置時間加 2–3 分鐘（`stop_gate.py wake --window 5h --reset <官方值> --write`，或 `--from-usage`；它用上面同一個 `reset_time.py` 讀）。讀不到重置時間就寫 `RESET_AT: UNKNOWN`，每 30 分鐘看一次；工具只換算，不自己猜重置時間。
+  - 喚醒紀錄（4.0.0 執行期防護 N17）：還有未完成的工作就停，要先有喚醒紀錄：平台用量紀錄裡有的每個窗（5 小時、每週；5.0.0 起沒有的窗不用寫）各一行 `WAKE_AT`，時間是官方重置時間加 2–3 分鐘（`stop_gate.py wake --window 5h --reset <官方值> --write`，或 `--from-usage`；它用上面同一個 `reset_time.py` 讀）。讀不到重置時間就寫 `RESET_AT: UNKNOWN`，每 30 分鐘看一次；工具只換算，不自己猜重置時間。
   - 喚醒提示詞讓醒來的 session 讀當時的待辦清單（RESUME_STATE、`DECISION_REGISTER.md` D 節），不把待辦寫死在提示詞裡（L-400-16）。
   - 換帳號接手前，先讀那個帳號還剩多少額度（L-400-12）。
+  - 平台的 session 內計時器（例如排程喚醒的 cron 工具）只在那個 session 還活著時有效：session 關掉、app 關掉或重開機，計時器就沒了。所以一定還要有上面「備援」那條不依賴 session 的路（app 層排程任務或其他 session 來叫醒）（5.0.0，KI-047）。
 
 ### RESUME_STATE 瘦身（2.2.2）
 
@@ -233,9 +236,9 @@ RESUME_STATE 每次續接都整份讀進 context，太大就是每輪多花額�
 - **鎖要寫主人。** `dwlock.py` 的鎖記 PID、程式名、啟動時間和用途；主人死了才回收，主人還活著不論多舊都只警告 `LOCK_OLD`：不碰別人的程序和工作，比逾時強制回收安全。舊的 mkdir 鎖資料夾（`locks.legacy_mkdir`）照樣算「有人在用」，取代原本只靠 mkdir 的做法。開跑前 `dwlock.py precheck` 看磁碟和記憶體，太少只警告並建議先小量試跑。
 - **測試分兩類。** PERF（量測）獨佔：有別的測試在跑就等。FUNC（功能）只在 PERF 跑時等，最多同時 `locks.func_max_parallel` 個（預設 CPU 核心數的一半，至少 1）。**不是量測的測試建議一起跑**：`run_groups.py <repo> --parallel N <組...>` 的輸出和依組名順序一個一個跑完全相同；每組各拿一個 FUNC 位子，PERF 在跑就等。整套 selftest 是 FUNC：`dwlock.py run --class FUNC --purpose selftest -- python -I -X utf8 tools/selftest.py`。
 - **打轉要擋。** `loop_guard.py hook`：記最近 64 次呼叫，中間沒有寫入、檔案也沒變才算重複；第 3 次提醒，第 5 次擋。30 分鐘內同一個輪詢再來一次直接擋，請改用事件觸發（完成檔、背景等待）。
-- **收尾檢查（三個合法停止）。** `stop_gate.py --hook stop` 讀待辦清單。只有三種情況可以停：`BLOCKED_ON_PO`（卡在 PO）、用量到停止線、全部做完。**在等背景工作不算理由**：等的時候去做下一項，或排好喚醒再停。清單還有能做的項目又不是這三種，擋一次並寫出下一項；同一則訊息再停或平台說已擋過（`stop_hook_active`），只提醒。
+- **收尾檢查（三個合法停止）。** `stop_gate.py --hook stop` 讀待辦清單。只有三種情況可以停：`BLOCKED_ON_PO`（卡在 PO）、用量到停止線、全部做完。**在等背景工作、等使用者開 session 或操作都不算理由**：等的時候去做下一項，或排好喚醒再停。讀不到待辦清單（RESUME_STATE 沒有 `## TODO` 段）不算全部做完：擋一次，補上這段再停（5.0.0；範本 `templates/RESUME_STATE.md` 有這段，每列寫負責工單和期限）。清單還有能做的項目又不是這三種，擋一次並寫出下一項；同一則訊息再停或平台說已擋過（`stop_hook_active`），只提醒。
 - **說完成要附實際輸出（4.0.0 N13）。** 回覆或報告說「完成／PASS」，要貼指令輸出（``` 段）或寫出真的存在的檔案（log、證據紀錄、截圖）；分頁內容讀到最後一頁並寫 `PAGES: n/n`。沒附：`gate_check.py --report` 不過，`stop_gate.py --hook stop` 擋一次再提醒。
-- **喚醒紀錄。** 還有未完成的工作就停，要先寫 5 小時和每週的 `WAKE_AT`；寫法和重置時間的讀法只寫在一處：〈額度重置後的喚醒〉的「重置時間」。
+- **喚醒紀錄。** 還有未完成的工作就停，要先寫 `WAKE_AT`：預設（`wake_windows: "auto"`，5.0.0）只要平台用量紀錄裡有的窗（沒有 5 小時窗的方案只寫每週）；讀不到用量紀錄時有一個未來的 `WAKE_AT` 就算，`doctor.py` 會報告；寫法和重置時間的讀法只寫在一處：〈額度重置後的喚醒〉的「重置時間」。
 - **時間照工具給的（4.0.0 N6）。** AI 不自己寫時間：狀態檔、日誌、報告要寫時間，抄工具印的 `NOW: <時間> (clock)` 那一行（`resume_inject.py` 注入時帶、`stop_gate.py leftovers` 開頭印、`_common.py --now` 單獨印）。
 - **寫檔不寫一半（N6）。** DW 工具寫狀態檔和日誌一律先寫同資料夾的暫存檔再取代（`_common.py` 的原子寫入），當掉時舊檔不變。
 - **收尾清單（N6）。** 一段工作結束前跑 `stop_gate.py leftovers`：列出暫存檔、還拿著的鎖、還活著的程序、重複標題、沒有負責人的 FAIL、太大的 RESUME_STATE；`LEFTOVERS: FOUND n` 先收乾淨再結束。它只列，不刪也不停。

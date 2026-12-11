@@ -10,7 +10,7 @@
 - 一句話：<用使用者自己的話，這個東西是什麼、給誰用>
 - 第一階段（選填）：<只鎖第一階段時，寫這一階段做到哪裡就算數；B 表只填本階段已確認的事。整張卡一次鎖完就刪掉本行>
 
-**只有使用者能改這張卡。** 總監覺得該改，先在選擇頁開一題問；使用者同意後才改，版次 +1、狀態回到 DRAFT，再請使用者確認一次。確認後跑 `spec_gate.py approve --brief <WS>/DIRECTOR/BRIEF.md` 存快照；快照之後卡又被改過，派工會被擋，要重新確認。
+**只有使用者能改這張卡。** 總監覺得該改，先在選擇頁開一題問；使用者同意後才改，版次 +1、狀態回到 DRAFT，再請使用者確認一次。使用者在對話裡確認後，由代理跑 `spec_gate.py approve --from-chat --brief <WS>/DIRECTOR/BRIEF.md` 存快照和核准紀錄（工具驗不到使用者原話就拒絕；代理不能自己核准）；快照之後卡又被改過，派工會被擋，要重新確認。
 每張工單的 `TRACES_TO` 寫它服務的 B 編號；對不到任何一條的工作不派。檢查（卡和決策登記表一起查，舊專案沒有登記表才只給卡；只有 B 列算待做項目，DD、PO、OD 列不算）：
 `trace_report.py --orders <WS>/DIRECTOR/orders --reports <報告資料夾> --decisions <WS>/DIRECTOR/BRIEF.md --decisions <WS>/DIRECTOR/DECISION_REGISTER.md`。
 

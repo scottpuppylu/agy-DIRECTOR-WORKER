@@ -52,6 +52,15 @@ and the `path` cells of its 覆寫 table, and checks them against the variant:
 The difference itself is printed, never written by hand: `LAG major_behind=.. minor_behind=.. patch_behind=..`.
 Last line `VARIANT_SYNC: OK|WARN|INVALID base=<v> latest=<v> ...`; exit 0 (OK, WARN), 1 (WARN with --strict), 2.
 --base and --sync can run together (the worse exit wins).
+
+5.0.0 (KI-098, review phase 2 P2-13): the base is pinned to a commit. --base-commit REV (or "base_commit" in the
+registry) reads the base files from that commit of the --base checkout (`git ls-tree` / `git cat-file`), not from its
+working tree, so a stray notes.txt or .venv, or an edit not committed, in the base folder changes nothing; when the
+working tree differs from that commit one line `~ WARN BASE_WORKTREE_DIFFERS` says so (not a problem). Without a pin the
+working tree is compared as before, and when it has changes git has not committed one line
+`~ WARN BASE_UNPINNED_DIRTY` names how many (give --base-commit). A REV git cannot resolve in --base cannot run (exit 2).
+A base file that cannot be read (no permission, locked) cannot run either: `BASE_SYNC: FAIL (cannot run)`, exit 2, not
+a traceback (KI-093, review 300 P2-8).
 """
 import argparse
 import hashlib
@@ -60,6 +69,7 @@ import json
 import os
 import pathlib
 import re
+import subprocess
 import sys
 
 SCHEMA = "dw-base-sync/1"
@@ -97,7 +107,10 @@ def listing(root, install):
             rel = full.relative_to(root).as_posix()
             if name.endswith(install.SKIP_SUFFIXES) or rel == ".git":
                 continue
-            out[rel] = full.read_bytes().replace(b"\r\n", b"\n")
+            try:
+                out[rel] = full.read_bytes().replace(b"\r\n", b"\n")
+            except OSError as error:  # 5.0.0 KI-093 (review 300 P2-8): no traceback
+                raise CannotRun(f"cannot read {full}: {error}")
     try:
         tools = sorted(f"tools/{f['path']}" for f in install.manifest(root)["files"])
     except install.CannotRun as error:  # no VERSION / no tools/: not a rules checkout
@@ -105,6 +118,54 @@ def listing(root, install):
     if tools != sorted(p for p in out if p.startswith("tools/")):
         raise CannotRun(f"{root}: tools/ walk and install.py manifest disagree")
     return out
+
+
+def _git(root, *args, data=None):
+    try:
+        done = subprocess.run(["git", "-C", str(root), *args], input=data, capture_output=True)
+    except OSError as error:
+        raise CannotRun(f"git did not start: {error}")
+    if done.returncode != 0:
+        raise CannotRun(f"git {' '.join(args[:2])} in {root} failed: "
+                        f"{' '.join(done.stderr.decode('utf-8', 'replace').split())[-200:] or 'no output'}")
+    return done.stdout
+
+
+def skipped(rel, install):
+    parts = rel.split("/")
+    return any(part in install.SKIP_DIRS for part in parts[:-1]) or parts[-1].endswith(install.SKIP_SUFFIXES)
+
+
+def commit_listing(root, commit, install):
+    """5.0.0 (KI-098): {path: normalized bytes} of the base files in `commit` of the checkout `root`."""
+    sha = _git(root, "rev-parse", "--verify", "-q", commit + "^{commit}").decode().strip()
+    rows = _git(root, "ls-tree", "-r", "-z", "--full-tree", sha).split(b"\0")
+    blobs = []
+    for row in rows:
+        if not row:
+            continue
+        meta, path = row.split(b"\t", 1)
+        mode, kind, obj = meta.decode().split()
+        rel = path.decode("utf-8", "replace")
+        if kind == "blob" and not skipped(rel, install):
+            blobs.append((rel, obj))
+    raw = _git(root, "cat-file", "--batch", data="".join(obj + "\n" for _, obj in blobs).encode())
+    out, at = {}, 0
+    for rel, obj in blobs:
+        end = raw.index(b"\n", at)
+        size = int(raw[at:end].split()[2])
+        out[rel] = raw[end + 1:end + 1 + size].replace(b"\r\n", b"\n")
+        at = end + 2 + size
+    return sha, out
+
+
+def worktree_changes(root, install):
+    """Paths git status names in the base checkout (skip rules applied); None when it is not a git checkout."""
+    try:
+        text = _git(root, "status", "--porcelain", "-z", "--untracked-files=all").decode("utf-8", "replace")
+    except CannotRun:
+        return None
+    return sorted(e[3:] for e in text.split("\0") if len(e) > 3 and e[2] == " " and not skipped(e[3:], install))
 
 
 def version(root):
@@ -116,7 +177,7 @@ def version(root):
 
 def read_registry(path):
     try:
-        data = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+        data = json.loads(pathlib.Path(path).read_text(encoding="utf-8-sig"))  # 5.0.0 KI-105: BOM ok
     except (OSError, ValueError) as error:
         raise CannotRun(f"registry {path}: {error}")
     if not isinstance(data, dict) or data.get("schema") != SCHEMA or not isinstance(data.get("adapter"), str):
@@ -135,7 +196,7 @@ def find_registry(variant):
     return found[0]
 
 
-def check(base, variant, registry):
+def check(base, variant, registry, base_commit=None):
     """(lines, problems, counts)."""
     install = load_install(variant)
     reg = read_registry(registry)
@@ -145,8 +206,23 @@ def check(base, variant, registry):
     for path, entry in reg.get("overrides", {}).items():
         entry = entry if isinstance(entry, dict) else {"why": entry}
         overrides[path], recorded[path] = entry.get("why"), entry.get("base_sha256")
-    b, v = listing(base, install), listing(variant, install)
+    pin = base_commit or reg.get("base_commit")
     lines, bad = [], []
+    if pin:  # 5.0.0 KI-098
+        sha, b = commit_listing(base, str(pin), install)
+        changed = worktree_changes(base, install) or []
+        head = _git(base, "rev-parse", "HEAD").decode().strip()
+        if changed or head != sha:
+            lines.append(f"~ WARN BASE_WORKTREE_DIFFERS the base folder is at {head[:12]} with {len(changed)} change(s) "
+                         f"not committed; compared commit {sha[:12]}, not the folder")
+    else:
+        b = listing(base, install)
+        changed = worktree_changes(base, install)
+        if changed:
+            lines.append(f"~ WARN BASE_UNPINNED_DIRTY the base working tree has {len(changed)} change(s) not "
+                         f"committed (first: {changed[0]}); they are compared too: give --base-commit or registry "
+                         "base_commit")
+    v = listing(variant, install)
     counts = {"same": 0, "overrides": 0, "added": 0, "optional": 0}
     optional = getattr(install, "OPTIONAL", {})  # 3.0.0 B11
     readme = v.get("README.md", b"").decode("utf-8", errors="replace")
@@ -188,7 +264,13 @@ def check(base, variant, registry):
             bad.append(f"EXTRA       {path}: only in the variant, outside {adapter} and not in variant_files")
     for path in sorted(set(overrides) - set(b)):
         bad.append(f"STALE       {path}: an override of a file the base does not have")
-    base_v, var_v = version(base), version(variant)
+    if pin:
+        base_v = b.get("VERSION", b"").decode("utf-8-sig", "replace").strip()
+        if not base_v:
+            raise CannotRun(f"no VERSION in commit {pin} of {base}")
+    else:
+        base_v = version(base)
+    var_v = version(variant)
     listed = (v.get("BASE_VERSION") or b"").decode("utf-8", errors="replace").strip()
     if listed != base_v:
         bad.append(f"VERSION     BASE_VERSION is {listed or 'missing'}, the base is {base_v}")
@@ -311,6 +393,8 @@ def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")  # before parse_args: --help prints during parsing
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--base", help="a checkout of the base at BASE_VERSION (the byte-for-byte check)")
+    ap.add_argument("--base-commit", metavar="REV", help="5.0.0 (KI-098): read the base from this commit of --base, "
+                    "not its working tree (default: the registry's base_commit)")
     ap.add_argument("--variant", default=".", help="the variant checkout (default: the current folder)")
     ap.add_argument("--registry", help="default: the one adapters/*/BASE_SYNC.json of the variant")
     ap.add_argument("--sync", nargs="?", const="", default=None, metavar="VARIANT_SYNC.md",
@@ -327,7 +411,8 @@ def main(argv=None):
     codes = []
     if a.base is not None:
         try:
-            lines, bad, counts, base_v, var_v = check(a.base, a.variant, a.registry or find_registry(a.variant))
+            lines, bad, counts, base_v, var_v = check(a.base, a.variant, a.registry or find_registry(a.variant),
+                                                   a.base_commit)
         except CannotRun as error:
             print(f"base_sync_check: {error}")
             print("BASE_SYNC: FAIL (cannot run)")

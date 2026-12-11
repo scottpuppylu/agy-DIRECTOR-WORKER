@@ -70,7 +70,7 @@
             "todo_heading": {"type": "string"},
             "todo_json": {"type": ["string", "null"]},
             "wake_file": {"type": "string"},
-            "wake_windows": {"type": "array", "items": {"type": "string"}},
+            "wake_windows": {"type": ["array", "string"], "pattern": "^auto$", "items": {"type": "string"}},
             "max_blocks": {"type": "integer", "minimum": 1},
             "legal_marker": {"type": "string", "minLength": 1},
             "dispatch_log": {"type": ["string", "null"]},

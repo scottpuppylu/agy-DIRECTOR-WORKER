@@ -1,0 +1,14 @@
+# gitleaks false positives (5.0.0, KI-073). Each one is a synthetic fixture in tools/selftest.py that tests secret masking;
+# none is a real credential (values are SYNTH... / made-up placeholders built for the test). Add a new line only with its reason.
+# curl-auth-user: selftest masking fixture (synthetic value), commit be013c6
+be013c6c674cd01058036f3d4c88da7afd558274:tools/selftest.py:curl-auth-user:5846
+# curl-auth-user: selftest masking fixture (synthetic value), commit be013c6
+be013c6c674cd01058036f3d4c88da7afd558274:tools/selftest.py:curl-auth-user:5847
+# curl-auth-header: selftest masking fixture (synthetic value), commit 6728fae
+6728fae73aa00cdfe370a9e73ccfdced956a6b03:tools/selftest.py:curl-auth-header:5744
+# generic-api-key: selftest masking fixture (synthetic value), commit 6728fae
+6728fae73aa00cdfe370a9e73ccfdced956a6b03:tools/selftest.py:generic-api-key:5909
+# generic-api-key: selftest masking fixture (synthetic value), commit 42a009f
+42a009f68c33f075067aad0a92c3f487930d79d8:tools/selftest.py:generic-api-key:5553
+# generic-api-key: selftest masking fixture (synthetic value), commit 992bd7b
+992bd7bd567d3c3419abca5402d9030fa0294c3a:tools/selftest.py:generic-api-key:1492

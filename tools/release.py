@@ -28,7 +28,17 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
              PEP 440's +<label>.<n> (4.0.0+cld.2); the old -<label>.<n> is still read and released with a
              `~ WARN VERSION_MARK` line, ordered x.y.z-<label>.n < x.y.z < x.y.z+<label>.n, and one serial runs on
              across both marks (after v4.0.0-x.2 comes 4.0.0+x.3). Once a label has a + tag on the remote, its old
-             mark stops (no going back)
+             mark stops (no going back). 5.0.0 (KI-157, AR-008): a new major version (its major above the one of
+             the highest older `## ` heading or remote tag) changes what old work orders and settings can rely on, so
+             its CHANGELOG section needs a `### 從 <old major>.x 升級` part (or `### Upgrading from <old major>.x`;
+             text after the words is fine) with text under it; missing or empty stops. A minor, patch or label bump
+             and a first release need no such part
+  ledger     5.0.0 (KI-001, KI-006): when a known-issues ledger exists (--ledger, "ledger" in the config relative to
+             the repo, else <director>/KNOWN_ISSUES.md), known_issues_check.py --require-clear must pass on it
+             (commits looked up in the repo): every row done with evidence; an open, reset-to-open or deferred row
+             stops (KI_NOT_CLEAR, a release carries no known problem forward). The 延後 part of the version's
+             CHANGELOG section at HEAD must match the ledger (`known_issues_check.py --changelog-deferred` prints
+             it). No ledger: SKIP
   readme     3.0.0 (PO 11-28): when HEAD tracks tools/readme_check.py (a DIRECTOR-WORK series repo), README.md of
              HEAD has every section of the series (readme_check.py --rev HEAD: 所屬系列 for the base, all of SPEC
              section 1-9 for a variant). Only exit 0 with the line `README_CHECK: PASS` passes: no exit code (it
@@ -74,7 +84,8 @@ A rerun after a failure skips what is already done (branch already at HEAD, tag 
 
 Config: the optional "release" object of director_work.json (--config), keys remote, branch, title ({version} is
 filled in), tag_message, selftest (a command line), gh_repo (owner/name; default from the remote URL), director (3.0.0
-B3: the DIRECTOR folder, relative to the repo; default DIRECTOR). Missing keys use the defaults above.
+B3: the DIRECTOR folder, relative to the repo; default DIRECTOR), ledger (5.0.0: the known-issues ledger, relative to
+the repo; default <director>/KNOWN_ISSUES.md). Missing keys use the defaults above.
 
 Ends with `RELEASE: DRY_RUN|DONE|FAIL ...`. Exit codes: 0 dry run clean or release done, 1 a step failed, 2 cannot run.
 Standard library plus git; gh only for the release step.
@@ -99,10 +110,12 @@ README_TIMEOUT = 120  # seconds; readme_check reads two files, a hang is a FAIL,
 DELIVERY_TIMEOUT = 300  # seconds; delivery.py check hashes the delivered files, a hang is a FAIL, never a pass
 DEFAULTS = {"remote": "origin", "branch": "main", "title": "DIRECTOR-WORK {version}",
             "tag_message": "DIRECTOR-WORK {version}", "selftest": "python -I -X utf8 tools/selftest.py", "gh_repo": None,
-            "director": "DIRECTOR"}
+            "director": "DIRECTOR", "ledger": None}
 PRIVATE_PATHS = [(re.compile(r"(^|/)DIRECTOR/"), "a DIRECTOR/ file (project state, never public)"),
                  (re.compile(r"(^|/)CLAUDE\.local\.md$"), "CLAUDE.local.md (local instructions)"),
                  (re.compile(r"(^|/)\.claude/settings\.local\.json$"), ".claude/settings.local.json (local settings)"),
+                 (re.compile(r"(^|/)privacy_banned\.local\.txt$"), "privacy_banned.local.txt (the private word list; "
+                                                                   "5.0.0 KI-090)"),
                  (re.compile(r"(^|/)\.claude/projects/|(^|/)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
                              r"\.jsonl$"), "a Claude session transcript")]
 REAL_VALUE = re.compile(r"^[A-Za-z0-9/+_=.-]{12,}$")
@@ -149,6 +162,46 @@ def changelog_top(text):
                 body.append(other)
             return (m.group(1) if m else ""), "\n".join(body).strip() + "\n"
     return None, ""
+
+
+UPGRADE_PART = r"^###\s+(?:從\s*v?{old}\.x\s*升級|upgrading\s+from\s+v?{old}\.x)"
+
+
+def changelog_versions(text):
+    """The versions of every `## ` heading of a CHANGELOG, top first."""
+    return [m.group(1) for m in re.finditer(r"^##\s+v?(\S+?)(?:[（(\s]|$)", text, re.M)]
+
+
+def major_upgrade_problem(changelog, version, tags=()):
+    """5.0.0 (KI-157, AR-008): (message, next step) when <version> is a new major version and its CHANGELOG
+    section has no `### 從 <old>.x 升級` part with text under it; None otherwise. The old major is the one of the
+    highest older version: a `## ` heading below the top or a remote tag."""
+    key = version_key(version)
+    if not key:
+        return None
+    older = [v for v in changelog_versions(changelog)[1:] + list(tags) if version_key(v) and version_key(v) < key]
+    if not older:
+        return None
+    previous = max(older, key=version_key)
+    old = version_key(previous)[0]
+    if old >= key[0]:
+        return None
+    _, section = changelog_top(changelog)
+    part, found = False, False
+    for line in section.splitlines():
+        if line.startswith("### "):
+            part = bool(re.match(UPGRADE_PART.format(old=old), line, re.I))
+            found = found or part
+            continue
+        if part and line.strip():
+            return None
+    want = f"### 從 {old}.x 升級"
+    step = (f"write under `{want}` what an old work order or setting must change to run on {key[0]}.x, commit, and "
+            "run again")
+    if found:
+        return f"{version} is a new major version (after {previous}) and its `{want}` part is empty (KI-157)", step
+    return (f"{version} is a new major version (after {previous}) but its CHANGELOG section has no `{want}` part "
+            "(KI-157, AR-008)", step)
 
 
 def load_config(path):
@@ -225,7 +278,10 @@ def line_findings(text, secrets, privacy, rules, allows, trailer=False):
 
 
 def scan(repo, base, head):
-    """Problems in base..head, each `<where>: <what>`; and notes."""
+    """Problems in base..head, each `<where>: <what>`; and notes. base None (5.0.0 KI-091, a first release): every
+    file of head against the empty tree and every commit reachable from head."""
+    span = f"{base}..{head}" if base else head
+    diff_base = base or empty_tree(repo)
     problems, notes = [], []
     secrets = secret_module()
     privacy = privacy_module()
@@ -234,13 +290,13 @@ def scan(repo, base, head):
     except privacy.Invalid as error:
         return [f"privacy rules cannot load: {error}"], notes, 0
     email_rule = [("email", privacy.RULES["email"])]
-    names = git(repo, "diff", "--name-only", "--no-renames", "--diff-filter=ACMR", f"{base}..{head}").splitlines()
+    names = git(repo, "diff", "--name-only", "--no-renames", "--diff-filter=ACMR", diff_base, head).splitlines()
     for name in names:
         for pattern, what in PRIVATE_PATHS:
             if pattern.search(name):
                 problems.append(f"{name}: {what}")
     # 4.0.0 B9e: check=True; a diff git could not make had no added line, so the privacy scan of the change found nothing
-    diff = run(["git", "-c", "core.quotepath=false", "diff", "--no-color", "--no-ext-diff", "-U0", f"{base}..{head}"], repo,
+    diff = run(["git", "-c", "core.quotepath=false", "diff", "--no-color", "--no-ext-diff", "-U0", diff_base, head], repo,
                check=True)
     current, number = "?", 0
     for raw in diff.stdout.splitlines():
@@ -258,7 +314,7 @@ def scan(repo, base, head):
             for kind, shown in line_findings(text, secrets, privacy, rules, allows):
                 problems.append(f"{current}:{number}: {kind} {shown}")
             number += 1
-    log = git(repo, "log", "--format=%H%x1f%an <%ae>%x1f%cn <%ce>%x1f%B%x1e", f"{base}..{head}")
+    log = git(repo, "log", "--format=%H%x1f%an <%ae>%x1f%cn <%ce>%x1f%B%x1e", span)
     for record in filter(None, (r.strip() for r in log.split("\x1e"))):
         sha, author, committer, body = (record.split("\x1f") + ["", "", ""])[:4]
         for who, value in (("author", author), ("committer", committer)):
@@ -270,7 +326,7 @@ def scan(repo, base, head):
                 problems.append(f"commit {sha[:10]} message: {kind} {shown}")
     if shutil.which("gitleaks"):
         proc = run(["gitleaks", "detect", "--source", ".", "--no-banner", "--redact",
-                    f"--log-opts={base}..{head}"], repo)
+                    f"--log-opts={span}"], repo)
         if proc.returncode == 1:
             problems.append("gitleaks found a leak (run it again without --redact locally to see where)")
         elif proc.returncode != 0:
@@ -282,9 +338,16 @@ def scan(repo, base, head):
     return problems, notes, len(names)
 
 
+def empty_tree(repo):
+    """The empty tree of this repository's hash (git hash-object -t tree on no input)."""
+    return run(["git", "hash-object", "-t", "tree", "--stdin"], repo, check=True, input_text="").stdout.strip()
+
+
 class Release:
-    def __init__(self, repo, config, execute, merge, version, director=None):
+    def __init__(self, repo, config, execute, merge, version, director=None, first=False):
         self.repo, self.config, self.execute, self.merge, self.version = repo, config, execute, merge, version
+        self.first = first  # 5.0.0 (KI-091): --first-release, the remote has no such branch yet
+        self.first_release = False  # set by state() when the remote branch really is missing
         self.remote, self.branch = config["remote"], config["branch"]
         self.upstream = f"{self.remote}/{self.branch}"
         self.planned = []
@@ -294,7 +357,7 @@ class Release:
     def pin(self):
         """3.0.0 B3: the commit every later check runs on, and the remote branch they were checked against."""
         self.target = self.head()
-        self.verified_remote = git(self.repo, "rev-parse", self.upstream)
+        self.verified_remote = None if self.first_release else git(self.repo, "rev-parse", self.upstream)
 
     def step(self, name, status, detail=""):
         print(f"STEP {name}: {status}" + (f" {detail}" if detail else ""))
@@ -311,7 +374,21 @@ class Release:
 
     def state(self):
         if git(self.repo, "rev-parse", "--verify", "-q", self.upstream, check=False).returncode != 0:
-            raise Stop(f"{self.upstream} does not exist after the fetch", f"check --config remote / branch")
+            if not self.first:
+                raise Stop(f"{self.upstream} does not exist after the fetch",
+                           f"check --config remote / branch; for the first release into a remote that has no "
+                           f"{self.branch} yet, run again with --first-release")
+            remote_sha = self.remote_branch_sha()
+            if remote_sha:
+                raise Stop(f"--first-release, but ls-remote shows {self.remote} {self.branch} at {remote_sha[:10]}",
+                           f"fetch again and release without --first-release")
+            self.first_release = True
+            self.step("state", "OK", f"FIRST_RELEASE {self.remote} has no {self.branch}: the push creates it with "
+                      f"HEAD ({self.head()[:10]}); every file and commit of HEAD is scanned")
+            return "first"
+        if self.first:
+            raise Stop(f"--first-release, but {self.upstream} exists: this is not a first release",
+                       "run again without --first-release")
         counts = git(self.repo, "rev-list", "--left-right", "--count", f"{self.upstream}...HEAD").split()
         behind, ahead = int(counts[0]), int(counts[1])
         current = git(self.repo, "rev-parse", "--abbrev-ref", "HEAD")
@@ -416,6 +493,9 @@ class Release:
         if higher:
             raise Stop(f"{tag} does not sort above the remote tag(s) {', '.join(higher)}",
                        f"use a version above {higher[-1]} (for example bump the base version, not only the -label.n)")
+        problem = major_upgrade_problem(changelog, version, remote_tags)  # 5.0.0 (KI-157)
+        if problem:
+            raise Stop(*problem)
         # 3.0.0 (series plan 6.9-3, the DeepSeek port's rule): the whole (upstream version, -label.N) pair must sort
         # above every remote tag (the check above) and the tag must be new.
         # 3.0.0 B14 (SPEC 1-8, PO 11-28): and the serial continues the previous tag of the same label, never back to 1
@@ -434,14 +514,54 @@ class Release:
                 raise Stop(f"{tag}: the label {key[4]} already uses the +<label>.<n> mark on the remote ({moved[-1]}); "
                            "the old -<label>.<n> mark is not used again",
                            f"set VERSION and the CHANGELOG top to {key[0]}.{key[1]}.{key[2]}+{key[4]}.{key[5]} and commit")
-        if sep == "-":  # 4.0.0 B8a: still released, with a reminder
-            print(f"~ WARN VERSION_MARK {version} uses the old -<label>.<n> mark (not PEP 440); the next release is "
-                  f"{key[0]}.{key[1]}.{key[2]}+{key[4]}.<n> (docs/15_upgrading.md)")
+        if sep == "-" and not self.tag_done:  # 5.0.0 (KI-092): stops; 4.0.0 B8a only warned, and old marks kept going out
+            raise Stop(f"{version} uses the old -<label>.<n> mark (not PEP 440: pip and packaging read 4.0.0-cld.3 as a "
+                       "post-release of 4.0.0, so it sorts wrong against 4.0.0+cld.3)",
+                       f"set VERSION and the CHANGELOG top to {key[0]}.{key[1]}.{key[2]}+{key[4]}.{key[5]} and commit "
+                       "(docs/15_upgrading.md); a tag already on the remote at HEAD is only re-checked, not stopped")
         others = [name for name in remote_tags if not version_key(name)]
         self.step("version", "OK", f"{version} = CHANGELOG top; {tag} " + ("already at HEAD (rerun)" if self.tag_done
                   else "is new") + f"; above {len(remote_tags) - len(others) - (1 if self.tag_done else 0)} remote tag(s)"
                   + (f"; {len(others)} tag(s) of another shape not compared" if others else ""))
         return version
+
+    def ledger(self, version, path=None):
+        """5.0.0 (KI-001, KI-006): the known-issues ledger passes known_issues_check.py --require-clear (every row done
+        with evidence: a release carries no known problem forward), and the CHANGELOG 延後 part of this version
+        matches it (generated from the ledger, never written by hand)."""
+        if path:
+            path = pathlib.Path(path)
+        elif self.config.get("ledger"):
+            path = self.repo / self.config["ledger"]
+        else:
+            path = self.director / "KNOWN_ISSUES.md"
+        if not path.is_file():
+            self.step("ledger", "SKIP", f"no known-issues ledger ({path.name}): nothing to compare the 延後 part with")
+            return
+        spec = importlib.util.spec_from_file_location("dw_known_issues_check", HERE / "known_issues_check.py")
+        tool = importlib.util.module_from_spec(spec)
+        try:
+            spec.loader.exec_module(tool)
+            problems, _, counts, rows = tool.check_ledger(path, {"base": str(self.repo)}, [path.parent.parent])
+            clear, _ = tool.require_clear(rows, {"base": str(self.repo)})  # --require-clear (KI-001, KI-158)
+            problems = problems + clear
+        except (OSError, UnicodeDecodeError, ValueError) as error:
+            raise Stop(f"the known-issues ledger {path.name} cannot be checked: {error}",
+                       f"run python -I tools/known_issues_check.py {path} and fix it")
+        for line in problems[:40]:
+            print(f"  - {line}")
+        if problems:
+            raise Stop(f"known_issues_check: {len(problems)} problem(s) in {path.name}",
+                       f"fix every line above (python -I tools/known_issues_check.py {path}), then run again")
+        bad, _, left, listed = tool.check_changelog(rows, self.at_head("CHANGELOG.md") or "", version)
+        for line in bad[:40]:
+            print(f"  - {line}")
+        if bad:
+            raise Stop(f"the 延後 part of the {version} CHANGELOG section does not match the ledger ({len(bad)} problem(s))",
+                       f"replace it with the output of python -I tools/known_issues_check.py {path} "
+                       "--changelog-deferred, commit, and run again")
+        self.step("ledger", "OK", f"KNOWN_ISSUES: PASS rows={counts['rows']} open=0 reset=0 (every row done); "
+                                  f"延後 matches ({left} open)")
 
     def check_worktree(self):
         dirty = run(["git", "-c", "core.quotepath=false", "status", "--porcelain", "--untracked-files=no"], self.repo)
@@ -496,7 +616,9 @@ class Release:
         self.step("selftest", "OK", last[-1] if last else f"exit 0 ({' '.join(command)})")
 
     def scan(self):
-        problems, notes, files = scan(self.repo, self.upstream, "HEAD")
+        base = None if self.first_release else self.upstream
+        span = "every commit of HEAD (first release)" if base is None else f"{self.upstream}..HEAD"
+        problems, notes, files = scan(self.repo, base, "HEAD")
         for note in notes:
             print(f"  ~ {note}")
         if problems:
@@ -504,10 +626,10 @@ class Release:
                 print(f"  - {problem}")
             if len(problems) > 40:
                 print(f"  - ... and {len(problems) - 40} more")
-            raise Stop(f"{len(problems)} item(s) must not go public ({self.upstream}..HEAD)",
+            raise Stop(f"{len(problems)} item(s) must not go public ({span})",
                        "remove them from the commits (amend or a new commit that deletes them is not enough for "
                        "history: rewrite the unpushed commits), then run again")
-        self.step("scan", "OK", f"{self.upstream}..HEAD: {files} changed file(s), commits, authors: nothing private")
+        self.step("scan", "OK", f"{span}: {files} changed file(s), commits, authors: nothing private")
 
     def privacy(self):
         """3.0.0 privacy ruling: the whole tree of HEAD (privacy_scan.py), not only base..HEAD; any hit stops."""
@@ -603,6 +725,9 @@ class Release:
             raise Stop(f"HEAD moved during the checks: it is {self.head()[:10]}, the checks ran on {head[:10]}",
                        "run release.py again: the new commit has not been checked")
         remote_sha = self.remote_branch_sha()
+        if self.first_release and remote_sha not in (None, head):  # 5.0.0 (KI-091): created by someone meanwhile
+            raise Stop(f"the remote {self.branch} appeared after verification at {remote_sha[:10]}; the checks saw none",
+                       "run release.py again without --first-release; never --force")
         if self.verified_remote and remote_sha not in (self.verified_remote, head):
             raise Stop(f"the remote {self.branch} moved after verification: ls-remote is "
                        f"{(remote_sha or 'nothing')[:10]}, the checks saw {self.verified_remote[:10]}",
@@ -761,8 +886,13 @@ def main(argv=None):
     ap.add_argument("--version", help="the version to release (default: the VERSION file)")
     ap.add_argument("--merge", action="store_true", help="when HEAD and the remote branch diverged, merge into release/<version>")
     ap.add_argument("--execute", action="store_true", help="change the remote (default: dry run)")
+    ap.add_argument("--first-release", action="store_true",
+                    help="5.0.0: the remote has no such branch yet; the push creates it and every commit of HEAD is "
+                         "scanned (without it a missing remote branch stops)")
     ap.add_argument("--director", help="the DIRECTOR folder whose evidence/DELIVERY.json binds the release "
                                        "(default: <repo>/DIRECTOR, or \"director\" in the config)")
+    ap.add_argument("--ledger", help="5.0.0: the known-issues ledger (default: \"ledger\" in the config, else "
+                                     "<director>/KNOWN_ISSUES.md); no ledger: the ledger step is SKIP")
     ap.add_argument("--reason", help="4.0.0 R-07: why this release cannot wait for the milestone; needed once "
                                      "release_cadence.per_day_warn (default 2) version tags were made today")
     ap.add_argument("--today", help=argparse.SUPPRESS)  # tests: the day whose tags are counted (YYYY-MM-DD)
@@ -777,7 +907,7 @@ def main(argv=None):
     if run(["git", "rev-parse", "--git-dir"], repo).returncode != 0:
         print(f"RELEASE: NOT_RUN {repo} is not a git repository")
         return 2
-    job = Release(repo, config, a.execute, a.merge, a.version, a.director)
+    job = Release(repo, config, a.execute, a.merge, a.version, a.director, a.first_release)
     mode = "EXECUTE" if a.execute else "DRY_RUN"
     print(f"RELEASE {mode} repo={repo} remote={job.remote} branch={job.branch}")
     try:
@@ -786,6 +916,7 @@ def main(argv=None):
         state = job.state()
         job.pin()
         version = job.check_version()
+        job.ledger(version, a.ledger)  # 5.0.0 (KI-001, KI-006)
         cadence_step(job, a.config, a.reason, a.today)  # 4.0.0 R-07
         job.readme()
         job.selftest()

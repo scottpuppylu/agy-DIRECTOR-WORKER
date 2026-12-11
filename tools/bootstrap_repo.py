@@ -14,7 +14,7 @@ The path comes from _common.exclude_file (reads .git, gitdir: and commondir only
 
 Each entry: already ignored by git (any rule) -> OK; tracked in the repo -> FAIL (an exclude line cannot hide a tracked
 file; untracking it changes the repo and needs the PO); otherwise it is added. Every entry is then checked with
-`git check-ignore`: DONE only when git says it is ignored. Never commits, never edits .gitignore.
+`git check-ignore`: DONE only when git says it is ignored. Never commits, never edits a .gitignore (5.0.0: it only makes DIRECTOR/.gitignore where there is none).
 
 3.0.0 B13 (cdx report): an --add entry is an exclude pattern relative to the project. A leading `/` (anchored to the
 project root, e.g. `/.claude/hooks/x.py`) stays in the exclude line, but git is asked about the project-relative path
@@ -24,6 +24,14 @@ a leading `/` into its own install folder unless MSYS_NO_PATHCONV=1) is a usage 
 B9b: on POSIX a leading `/` is read by .gitignore syntax only: an anchored pattern (`/lib/` is fine before the project
 has lib/), unless the line starts with the project's own path. A first part that is a folder at the file-system root
 the project lacks (`/tmp/...`) prints `~ WARN ANCHORED_ROOT_NAME` and is still written as the anchored pattern.
+
+5.0.0 (KI-095, review phase 1 P2-11): the DIRECTOR/ entry is written as the anchored line `/DIRECTOR/`, so a
+DIRECTOR/ folder deeper in the project (or `Director/` there with core.ignorecase) is not hidden; an unanchored
+`DIRECTOR/` line written before still counts as ignored (OK). info/exclude stays on this computer only, so when the
+project has a DIRECTOR/ folder bootstrap also writes `DIRECTOR/.gitignore` with `*` (the fast path's self-ignoring
+file): after a fresh clone and copying DIRECTOR/ back, the folder is out of git before bootstrap runs again. A
+DIRECTOR/.gitignore already there is left as it is; no DIRECTOR/ folder, nothing is made (a linked worktree has none).
+--check reports it as `TODO  DIRECTOR/.gitignore`.
 
 Prints one line per entry and BOOTSTRAP_REPO: DONE|TODO|FAIL. Exit 0 done, 1 work left (--check) or an entry failed,
 2 usage error (no such folder, not a git checkout, a bad --add).
@@ -37,6 +45,8 @@ import subprocess
 import sys
 
 DEFAULT_ENTRIES = (".claude/settings.local.json", "DIRECTOR/")
+LINES = {"DIRECTOR/": "/DIRECTOR/"}  # 5.0.0 KI-095: the line written for an entry (anchored at the project root)
+SELF_IGNORE = "DIRECTOR/.gitignore"
 HEADER = "# DW bootstrap_repo: local-only files (all worktrees of this repo)\n"
 
 
@@ -186,7 +196,7 @@ def main(argv=None):
         try:
             text = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
             have = {line.strip() for line in text.splitlines()}
-            fresh = [entry for entry, _ in missing if entry not in have]  # review P2-10: never the same line twice
+            fresh = [LINES.get(entry, entry) for entry, _ in missing if LINES.get(entry, entry) not in have]  # review P2-10: never the same line twice
             path.parent.mkdir(parents=True, exist_ok=True)
             if fresh:
                 with path.open("a", encoding="utf-8", newline="\n") as handle:
@@ -201,6 +211,19 @@ def main(argv=None):
                 else:
                     results.append(("FAIL", entry, "added, but git check-ignore still does not ignore it"))
 
+    own = repo / SELF_IGNORE  # 5.0.0 KI-095
+    if own.parent.is_dir() and not os.path.lexists(own) and not any(
+            status == "FAIL" and entry == "DIRECTOR/" for status, entry, _ in results):
+        if a.check:
+            results.append(("TODO", SELF_IGNORE, "write `*` so the folder ignores itself after a fresh clone too"))
+        else:
+            try:
+                with own.open("x", encoding="utf-8", newline="\n") as handle:
+                    handle.write("*\n")
+            except OSError as error:
+                results.append(("FAIL", SELF_IGNORE, f"not written: {error}"))
+            else:
+                results.append(("DONE", SELF_IGNORE, "written (`*`): the folder ignores itself"))
     for status, entry, detail in results:
         print(f"{status:5} {entry}: {detail}")
     statuses = {status for status, _, _ in results}

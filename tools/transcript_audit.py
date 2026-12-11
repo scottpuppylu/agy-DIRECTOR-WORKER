@@ -34,6 +34,14 @@ other than A-Z a-z 0-9 turned into "-" (as usage_report.py) and <root> is ~/.cla
 log. Exit 0 written, 1 refused (--out exists) or not written, 2 cannot run (no transcript, no tool call, bad
 arguments). Reads the transcripts only; writes only --out. Standard library only.
 
+Blind audit (5.0.0, KI-172): after a blind review, prove the reviewer stayed blind:
+  python -I -X utf8 transcript_audit.py blind --pack PACK --transcript REVIEWER.jsonl [--transcript ...]
+Every tool call in the reviewer's transcript must be Read, Glob or Grep, and every path it names (file_path, path,
+notebook_path; a relative one is taken from the line's cwd) must be inside PACK; a Glob / Grep without a path searches
+the reviewer's folder, which must be PACK. One line per call that is not (`OUTSIDE <tool> <what>`), then
+`BLIND_AUDIT: PASS|FAIL calls=n outside=n tools=<names>`; exit 0 PASS, 1 FAIL, 2 no tool call or unreadable. A review
+whose audit is not PASS is REVIEW_INVALID (gate_check --verdict needs this line).
+
 Limits: the transcript format is Claude Code's own and not documented; when its field names change this finds no tool
 call and exits 2. A rebuilt log shows what the transcript holds; it cannot prove nothing else was done (a transcript
 can be edited), so a hook log with AUDIT_HEAD anchors stays the stronger evidence.
@@ -43,6 +51,7 @@ import datetime
 import hashlib
 import importlib.util
 import json
+import os
 import pathlib
 import re
 import sys
@@ -268,6 +277,51 @@ def build(a):
     return 0
 
 
+BLIND_TOOLS = ("Read", "Glob", "Grep")
+
+
+def inside_pack(value, base, pack):
+    path = pathlib.Path(value)
+    full = os.path.normcase(os.path.abspath(path if path.is_absolute() else pathlib.Path(base) / path))
+    root = os.path.normcase(str(pack))
+    return full == root or full.startswith(root.rstrip("\\/") + os.sep)
+
+
+def blind(a):
+    """5.0.0 (KI-172): (exit code) of the blind audit of a reviewer's transcript."""
+    pack = pathlib.Path(a.pack).resolve()
+    counts, seen, outside, tools = {"bad_lines": 0}, set(), [], set()
+    for name in a.transcript:
+        with open(name, "rb") as fh:
+            for raw in fh:
+                line = parse(raw, counts)
+                if line is None or line.get("type") != "assistant":
+                    continue
+                base = line.get("cwd") if isinstance(line.get("cwd"), str) else str(pack)
+                for block in blocks(line, "tool_use"):
+                    if block.get("id") in seen:
+                        continue
+                    seen.add(block.get("id"))
+                    tool = str(block.get("name"))
+                    tools.add(tool)
+                    given = block.get("input") if isinstance(block.get("input"), dict) else {}
+                    if tool not in BLIND_TOOLS:
+                        outside.append(f"OUTSIDE {tool} (only Read, Glob and Grep keep a review blind)")
+                        continue
+                    paths = [given[k] for k in ("file_path", "path", "notebook_path") if isinstance(given.get(k), str)]
+                    for value in paths or ([] if tool == "Read" else [base]):
+                        if not inside_pack(value, base, pack):
+                            outside.append(f"OUTSIDE {tool} {pathlib.Path(value).as_posix()}")
+    for line in outside:
+        print(line)
+    if not seen:
+        print("BLIND_AUDIT: NOT_RUN no tool call in the transcript")
+        return 2
+    print(f"BLIND_AUDIT: {'FAIL' if outside else 'PASS'} calls={len(seen)} outside={len(outside)} "
+          f"tools={','.join(sorted(tools))}")
+    return 1 if outside else 0
+
+
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")  # before parse_args: --help prints during parsing
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -285,8 +339,17 @@ def main(argv=None):
     p.add_argument("--input-limit", type=int, default=0,
                    help="2.2.5: cut each input at this many characters (default 0: keep it whole); a cut line is "
                         "marked input_cut")
+    b = sub.add_parser("blind", help="5.0.0: check a blind reviewer used only Read / Glob / Grep inside the pack")
+    b.add_argument("--pack", required=True, help="the review pack folder the reviewer was given")
+    b.add_argument("--transcript", action="append", required=True, help="the reviewer's transcript .jsonl (repeatable)")
     a = ap.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
+    if a.cmd == "blind":
+        try:
+            return blind(a)
+        except OSError as error:
+            print(f"BLIND_AUDIT: NOT_RUN {type(error).__name__}: {error}")
+            return 2
     if a.input_limit < 0:
         print("NOT_RUN --input-limit must be 0 (no cut) or more")
         return 2

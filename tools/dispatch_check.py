@@ -23,6 +23,13 @@ DIRECTOR/tools/): the table above.
 
   dispatch_check.py --log DIRECTOR_LOG.md [--table FILE] [--strict] [--config director_work.json]
   dispatch_check.py --order WO-012.md ...                (4.0.0: the LANG line of order files)
+  dispatch_check.py --review-request MSG.md ...          (5.0.0: conclusion words in a dispatch / review request)
+
+Review request (5.0.0, KI-172): a dispatch or review-request message that tells the reviewer the score, the verdict or
+"this version is fixed / better" steers the review. --review-request scans the files with the blind-text table of
+pack_check.py (scores, PASS / FAIL in capitals, fixed / improved / 已修 / 更好 / 新版 ...) and prints
+`~ WARN REVIEW_REQUEST FILE line n holds <kind>` (the words are not printed), then
+`REVIEW_REQUEST: OK|WARN files=n warnings=n`. Hint only: it never fails the run (exit 1 only with --strict).
 
 Last line `DISPATCH_CHECK: OK|WARN records=n warnings=n`.
 
@@ -393,6 +400,83 @@ def overdue_main(a):
     return 1 if due else 0
 
 
+# 5.0.0 (KI-156): an order that changes a file holding blocking rules carries a no-false-block section: the purpose,
+# at least 3 calls or texts that must still pass, and why a reminder is not enough; or `誤擋: N/A <reason>`.
+BLOCK_RULE_FILE = re.compile(r"(?:^|[/\\])(?:hook_guard\.py|guard_rules\.json|stop_gate\.py|safety_gate\.py|"
+                             r"delete_guard\.py|dispatch_check\.py|_runtime\.py)$", re.I)
+FB_HEADING = re.compile(r"^#{1,6}[ \t].*(?:不誤擋|no false block)", re.I | re.M)
+FB_NA = re.compile(r"^[ \t]*(?:[-*][ \t]+)?(?:誤擋|false[ _-]?block)[ \t]*[:：=][ \t]*N/?A\b[ \t—–:：-]*\S", re.I | re.M)
+FB_PURPOSE = re.compile(r"^[ \t]*(?:[-*][ \t]+)?(?:目的|purpose)[ \t]*[:：][ \t]*\S", re.I | re.M)
+FB_WHY = re.compile(r"^[ \t]*(?:[-*][ \t]+)?(?:為什麼|why)", re.I | re.M)
+FB_ITEM = re.compile(r"^[ \t]*(?:\d+[.)、]|[-*])[ \t]+\S", re.M)
+BLOCK_RULES = [
+    {"id": "FB_MISSING", "purpose": "an order that changes a blocking rule says what the rule is for and what it must "
+     "still let through", "why_not_remind": "a block that nobody wrote counter-examples for is how normal work got "
+     "stopped; the order is cheap to fix before dispatch", "negatives": [
+         "SCOPE:\n- docs/README.md\n", "SCOPE:\n- tools/**\n",
+         "SCOPE:\n- tools/hook_guard.py\n誤擋: N/A 只改說明文字，不動判斷\n",
+         "SCOPE:\n- tools/guard_rules.json\n## 不誤擋\n- 目的：不讀金鑰\n1. grep -rn credentials.json docs\n"
+         "2. env | cut -d= -f1\n3. cat .env.example\n- 為什麼提醒不夠：讀了就進紀錄\n"]},
+]
+
+
+def scope_paths(text):
+    """The items of the order's SCOPE: and REQUIRED_CHANGES: lists."""
+    out, lines = [], text.splitlines()
+    for key in ("SCOPE", "REQUIRED_CHANGES"):
+        for n, line in enumerate(lines):
+            if re.fullmatch(rf"\s*{key}\s*[:：]\s*", line):
+                for item in lines[n + 1:]:
+                    m = re.match(r"\s*-\s+(.*)", item)
+                    if not m:
+                        break
+                    out.append(re.split(r"\s+#", m.group(1))[0].strip().strip("`'\""))
+    return out
+
+
+def fb_missing(text):
+    """5.0.0 (KI-156): why the order lacks its no-false-block section, or None. Only a blocking-rule file named in
+    SCOPE / REQUIRED_CHANGES counts (a glob such as tools/** does not)."""
+    named = [p for p in scope_paths(text) if BLOCK_RULE_FILE.search(p)]
+    if not named or FB_NA.search(text):
+        return None
+    head = FB_HEADING.search(text)
+    if not head:
+        return (f"it changes {', '.join(named)} and has no 不誤擋 / No false block section (purpose, 3 or more calls "
+                "that must still pass, why a reminder is not enough) and no `誤擋: N/A <reason>` line")
+    nxt = re.search(r"^#{1,6}[ \t]", text[head.end():], re.M)
+    body = text[head.end():head.end() + nxt.start()] if nxt else text[head.end():]
+    items = len(FB_ITEM.findall(body)) - len(FB_PURPOSE.findall(body)) - len(FB_WHY.findall(body))
+    lacks = ([] if FB_PURPOSE.search(body) else ["a purpose line (目的：...)"]) + (
+        [] if items >= 3 else ["3 or more items that must pass"])
+    return f"its 不誤擋 section lacks {' and '.join(lacks)}" if lacks else None
+
+
+def false_block_probe(rule_id, negative):
+    """True when the check RULE_ID would stop NEGATIVE (an order text)."""
+    if rule_id == "FB_MISSING":
+        return fb_missing(negative) is not None
+    raise KeyError(rule_id)
+
+
+def review_request_warnings(paths):
+    """5.0.0 (KI-172): `~ WARN REVIEW_REQUEST` lines for conclusion words, with pack_check.py's table."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("dw_pack_check", pathlib.Path(__file__).with_name("pack_check.py"))
+    pack_check = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pack_check)
+    out = []
+    for path in paths:
+        try:
+            text = pathlib.Path(path).read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeError) as error:
+            out.append(f"~ WARN REVIEW_REQUEST {path} cannot be read ({type(error).__name__})")
+            continue
+        out += [f"~ WARN REVIEW_REQUEST {path} line {n} holds {kind}; a reviewer must not be told the answer"
+                for n, kind in pack_check.conclusion_kinds(text)]
+    return out
+
+
 def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -417,17 +501,19 @@ def main(argv=None):
     ap.add_argument("--now", help="--overdue: ISO time instead of the clock (tests)")
     ap.add_argument("--report", nargs="+", default=[], metavar="FILE", help="4.0.0 B8c: closing reports checked for "
                     "PO instructions cited with no source")
+    ap.add_argument("--review-request", nargs="+", default=[], metavar="FILE", help="5.0.0: dispatch / review-request "
+                    "messages scanned for conclusion words (hint only)")
     a = ap.parse_args(argv)
     if a.overdue:  # 4.0.0 N2: its own mode; the effort and spec gate checks do not run
         if not a.log:
             print("FAIL input: --overdue needs --log")
             return 2
         return overdue_main(a)
-    if not a.log and a.dup is None and not a.order and not a.report:
+    if not a.log and a.dup is None and not a.order and not a.report and not a.review_request:
         print("FAIL input: give --log (effort check), --dup (duplicate check), --order (LANG line) and/or --report "
               "(PO source)")
         return 2
-    warned = False
+    warned = fb_failed = False
     if a.log:
         try:
             own = None if a.table else adapter_table()  # 3.0.0 B11
@@ -465,6 +551,14 @@ def main(argv=None):
             print(w)
         print(f"ORDER_LANG: {'WARN' if said else 'OK'} orders={len(a.order)} warnings={len(said)}")
         warned = warned or bool(said)
+        for path in a.order:  # 5.0.0 (KI-156): a hard line, exit 1 with or without --strict
+            try:
+                why = fb_missing(pathlib.Path(path).read_text(encoding="utf-8-sig"))
+            except (OSError, UnicodeError):
+                why = None  # order_lang_warning already names an unreadable order
+            if why:
+                print(f"FAIL FB_MISSING {pathlib.Path(path).as_posix()}: {why}")
+                fb_failed = True
     files = list(a.order) + list(a.report)
     if files:  # 4.0.0 B8c: a PO instruction an order or a report relays needs its source
         po_said = [w for path in files for w in po_warnings(path, None, [pathlib.Path.cwd()])]
@@ -472,6 +566,12 @@ def main(argv=None):
             print(w)
         print(f"PO_SOURCE: {'WARN' if po_said else 'OK'} files={len(files)} warnings={len(po_said)}")
         warned = warned or bool(po_said)
+    if a.review_request:  # 5.0.0 (KI-172): hint only
+        hints = review_request_warnings(a.review_request)
+        for w in hints:
+            print(w)
+        print(f"REVIEW_REQUEST: {'WARN' if hints else 'OK'} files={len(a.review_request)} warnings={len(hints)}")
+        warned = warned or bool(hints)
     if a.dup is not None:
         try:
             pool = next_steps(a.resume) + commit_subjects(a.repo, a.since)
@@ -485,7 +585,7 @@ def main(argv=None):
             print(w)
         print(f"DUP_CHECK: {'WARN' if dups else 'OK'} compared={len(pool)} matches={len(dups)} threshold={a.threshold:g}")
         warned = warned or bool(dups)
-    return 1 if warned and a.strict else 0
+    return 1 if fb_failed or (warned and a.strict) else 0
 
 
 if __name__ == "__main__":

@@ -31,16 +31,25 @@
       "category": "force_push",
       "decision": {"worker": "deny", "director": "deny"},
       "reason": "force push, mirror push and deleting a remote ref rewrite shared history; only the PO runs them (docs/08)",
+      "allowed": "git revert to undo a pushed commit, then a normal push once the PO said yes; a force push is the PO's own step",
+      "purpose": "keep shared history on the remote as it is: no force push, mirror push or remote ref delete",
+      "why_not_remind": "a rewritten remote history is lost for everyone else at once; a reminder after the push cannot bring it back",
       "match": {"kind": "shell", "cmd": ["git"], "args": [["push"]],
                 "flags": ["--force.*", "--force-with-lease.*", "--force-if-includes", "--mirror", "--delete", "--prune", "-[a-z]*[fd][a-z]*", "\\+.*", ":.*"]},
       "example_block": {"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}},
-      "example_allow": {"tool_name": "Bash", "tool_input": {"command": "git log --oneline -3"}}
+      "example_allow": [{"tool_name": "Bash", "tool_input": {"command": "git log --oneline -3"}},
+                        {"tool_name": "Bash", "tool_input": {"command": "git fetch --prune origin"}},
+                        {"tool_name": "Bash", "tool_input": {"command": "git remote -v"}},
+                        {"tool_name": "Bash", "tool_input": {"command": "git log --grep=push --oneline"}}]
     },
     {
       "id": "G02",
       "category": "push",
       "decision": {"worker": "deny", "director": "deny"},
       "reason": "pushing needs the PO's approval (docs/08); once the PO approved it in the conversation, run it",
+      "allowed": "commit locally and report the branch to the Director; once the PO said yes in the conversation, git push without force",
+      "purpose": "nothing leaves this machine through git without the PO",
+      "why_not_remind": "a push is public and cannot be called back; the PO approves it in the conversation, then it runs",
       "match": [
         {"kind": "shell", "cmd": ["git"], "args": [["push", "send-pack", "http-push"]]},
         {"kind": "shell", "cmd": ["git-push", "git-send-pack", "git-http-push"]},
@@ -65,6 +74,10 @@
       "category": "delete",
       "decision": {"worker": "deny", "director": "ask"},
       "reason": "deleting files is the cleaner's job (docs/08); if the PO approved this deletion in the conversation, run it; otherwise send a deletable list (path, size, why) to the Director or the cleaner",
+      "allowed": "git rm --cached to stop tracking a file, or a deletable list (path, size, why) for the cleaner",
+      "purpose": "files are deleted only by the cleaner from a reviewed list",
+      "why_not_remind": "a deleted file is gone for every line, and evidence is lost; the director profile asks instead",
+      "unless_line": ["\\s*(?:remove-item|ri|rm|del)\\s+(?:-path\\s+|-literalpath\\s+)?(?:env|variable|function|alias):[\\w*?.-]+(?:\\s+-(?:force|erroraction\\s+\\w+|ea\\s+\\w+))*\\s*;?\\s*"],
       "match": [
         {"kind": "shell", "cmd": ["rm", "rmdir", "rd", "del", "erase", "unlink", "shred", "remove-item", "ri", "clear-recyclebin"]},
         {"kind": "shell", "cmd": ["find"], "flags": ["-delete"]}
@@ -72,7 +85,9 @@
       "example_block": [{"tool_name": "Bash", "tool_input": {"command": "rm -rf build"}},
                         {"tool_name": "PowerShell", "tool_input": {"command": "Remove-Item -Recurse build"}}],
       "example_allow": [{"tool_name": "Bash", "tool_input": {"command": "git rm --cached notes.txt"}},
-                        {"tool_name": "Bash", "tool_input": {"command": "grep -rn rm docs"}}],
+                        {"tool_name": "Bash", "tool_input": {"command": "grep -rn rm docs"}},
+                        {"tool_name": "Bash", "tool_input": {"command": "echo \"rm -rf build\""}},
+                        {"tool_name": "PowerShell", "tool_input": {"command": "Remove-Item Env:HTTPS_PROXY"}}],
       "permissions": ["Bash(rm *)", "Bash(rmdir *)", "Bash(unlink *)", "Bash(shred *)", "PowerShell(Remove-Item *)"]
     },
     {
@@ -80,9 +95,14 @@
       "category": "delete",
       "decision": {"worker": "deny", "director": "ask"},
       "reason": "deleting through an MCP tool is the cleaner's job (docs/08); if the PO approved this deletion in the conversation, run it; otherwise send a deletable list (what, where, why) to the Director or the cleaner",
+      "allowed": "a deletable list (path, size, why) for the cleaner",
+      "purpose": "the same as G10 for MCP tools that delete, trash or uninstall",
+      "why_not_remind": "a delete through a service is usually not in the local recycle bin; it cannot be undone here",
       "match": {"kind": "mcp", "words": ["delete", "trash", "destroy", "purge", "wipe", "erase", "uninstall"]},
       "example_block": {"tool_name": "mcp__files__trash_file", "tool_input": {"id": "x"}},
-      "example_allow": {"tool_name": "mcp__files__get_file_metadata", "tool_input": {"id": "x"}},
+      "example_allow": [{"tool_name": "mcp__files__get_file_metadata", "tool_input": {"id": "x"}},
+                        {"tool_name": "mcp__files__list_trash", "tool_input": {}},
+                        {"tool_name": "mcp__files__get_deletion_status", "tool_input": {"id": "x"}}],
       "permissions": ["mcp__*__delete_*", "mcp__*__trash_*"]
     },
     {
@@ -90,6 +110,9 @@
       "category": "disk",
       "decision": {"worker": "deny", "director": "deny"},
       "reason": "formatting or wiping a disk is never part of a work order (4.0.0 N7)",
+      "allowed": "work inside a folder of the task; disks are not formatted in a work order",
+      "purpose": "no work order formats or wipes a disk",
+      "why_not_remind": "one call destroys a whole drive",
       "match": [
         {"kind": "shell", "cmd": ["format", "format\\.com", "mkfs(\\..+)?", "diskpart", "format-volume", "clear-disk", "initialize-disk", "remove-partition"]},
         {"kind": "shell", "cmd": ["dd"], "arg_search": ["^of=/dev/"]}
@@ -97,13 +120,17 @@
       "example_block": [{"tool_name": "PowerShell", "tool_input": {"command": "Format-Volume -DriveLetter E"}},
                         {"tool_name": "Bash", "tool_input": {"command": "sudo mkfs.ext4 /dev/sdb1"}}],
       "example_allow": [{"tool_name": "Bash", "tool_input": {"command": "git format-patch -1 HEAD"}},
-                        {"tool_name": "Bash", "tool_input": {"command": "dd if=a.img of=b.img"}}]
+                        {"tool_name": "Bash", "tool_input": {"command": "dd if=a.img of=b.img"}},
+                        {"tool_name": "PowerShell", "tool_input": {"command": "Get-Volume"}}]
     },
     {
       "id": "G20",
       "category": "send",
       "decision": {"worker": "deny", "director": "ask"},
       "reason": "publishing or sending outside this machine needs the PO's approval (docs/08); once the PO approved it in the conversation, run it; otherwise report what you would send",
+      "allowed": "read-only commands such as gh pr view or gh issue list, and a draft of the text in the report",
+      "purpose": "publishing or sending outside this machine waits for the PO",
+      "why_not_remind": "a sent message, PR or package is seen by others at once and cannot be called back",
       "match": [
         {"kind": "shell", "cmd": ["gh"], "args": [["pr"], ["create", "merge", "comment", "review", "close", "reopen", "edit", "ready"]]},
         {"kind": "shell", "cmd": ["gh"], "args": [["issue"], ["create", "comment", "close", "reopen", "edit", "delete", "transfer"]]},
@@ -119,7 +146,8 @@
       "example_block": [{"tool_name": "Bash", "tool_input": {"command": "gh pr create --fill"}},
                         {"tool_name": "Bash", "tool_input": {"command": "gh api -X POST repos/o/r/issues"}}],
       "example_allow": [{"tool_name": "Bash", "tool_input": {"command": "gh pr view 12"}},
-                        {"tool_name": "Bash", "tool_input": {"command": "gh api repos/o/r/pulls"}}],
+                        {"tool_name": "Bash", "tool_input": {"command": "gh api repos/o/r/pulls"}},
+                        {"tool_name": "Bash", "tool_input": {"command": "gh pr list --state open"}}],
       "permissions": ["Bash(gh pr create *)", "Bash(gh pr merge *)", "Bash(gh pr comment *)", "Bash(gh issue create *)",
                       "Bash(gh issue comment *)", "Bash(gh release *)", "Bash(gh repo create *)", "Bash(npm publish *)",
                       "Bash(cargo publish *)", "Bash(twine upload *)", "Bash(docker push *)"]
@@ -129,6 +157,9 @@
       "category": "send",
       "decision": {"worker": "deny", "director": "ask"},
       "reason": "sending or publishing through an MCP tool needs the PO's approval (docs/08); once the PO approved it in the conversation, run it; otherwise report to the Director with SendMessage",
+      "allowed": "a draft of the text in the report; once the PO said yes in the conversation it is sent",
+      "purpose": "the same as G20 for MCP tools; the internal report channel stays open",
+      "why_not_remind": "a sent message or a deploy is seen by others at once and cannot be called back",
       "match": {"kind": "mcp", "words": ["send", "post", "publish", "share", "reply", "comment", "merge", "create_pr",
                                           "create_pull_request", "deploy", "deployment", "promote", "upload", "tweet"]},
       "example_block": [{"tool_name": "mcp__chat__send_message", "tool_input": {"text": "x"}},
@@ -142,6 +173,9 @@
       "category": "pay",
       "decision": {"worker": "deny", "director": "deny"},
       "reason": "paying, buying, ordering or transferring is the PO's (docs/08); report the item and price instead",
+      "allowed": "the item, the price and the link in the report",
+      "purpose": "money is only spent by the PO",
+      "why_not_remind": "a payment or an order cannot be undone from a session",
       "match": {"kind": "mcp", "words": ["buy", "purchase", "checkout", "payment", "pay", "order", "subscribe", "transfer", "renew"]},
       "example_block": {"tool_name": "mcp__vendor__buy_domain", "tool_input": {"name": "x"}},
       "example_allow": [{"tool_name": "mcp__vendor__get_order", "tool_input": {"id": "x"}},
@@ -155,6 +189,9 @@
       "category": "config",
       "decision": {"worker": "deny", "director": "ask"},
       "reason": "Claude Code settings, credentials and CLAUDE.md files are set by the PO or the Director; report the change you need",
+      "allowed": "read the settings (cat, Read) and report the change you need",
+      "purpose": "the settings, credentials and CLAUDE.md that steer every session are set by the PO or the Director",
+      "why_not_remind": "a session that changes its own settings or rules can switch off every other check",
       "match": {"kind": "path", "tools": ["Write", "Edit", "MultiEdit", "NotebookEdit"],
                 "globs": ["**/.claude/settings*.json", "**/managed-settings.json", "**/managed-settings.d/**", "**/.claude/.credentials.json",
                           "**/CLAUDE.md", "**/CLAUDE.local.md", "~/.claude.json", "**/.mcp.json"],
@@ -172,6 +209,9 @@
       "category": "config",
       "decision": {"worker": "deny", "director": "ask"},
       "reason": "machine-wide or user-wide settings are the PO's; report the change you need",
+      "allowed": "repository settings (git config without --global or --system), and a report of the machine-wide change you need",
+      "purpose": "machine-wide and user-wide settings are the PO's",
+      "why_not_remind": "a global setting changes every other project and session on the machine",
       "match": [
         {"kind": "shell", "cmd": ["git"], "args": [["config"]], "flags": ["--global", "--system"]},
         {"kind": "shell", "cmd": ["claude"], "args": [["config", "mcp"], ["set", "add", "remove", "add-json"]]},
@@ -183,7 +223,8 @@
       "example_block": [{"tool_name": "Bash", "tool_input": {"command": "git config --global user.name x"}},
                         {"tool_name": "PowerShell", "tool_input": {"command": "Set-ItemProperty -Path HKCU:\\Software\\x -Name a -Value 1"}}],
       "example_allow": [{"tool_name": "Bash", "tool_input": {"command": "git config user.name x"}},
-                        {"tool_name": "PowerShell", "tool_input": {"command": "Set-ItemProperty -Path .\\notes.txt -Name IsReadOnly -Value 1"}}],
+                        {"tool_name": "PowerShell", "tool_input": {"command": "Set-ItemProperty -Path .\\notes.txt -Name IsReadOnly -Value 1"}},
+                        {"tool_name": "Bash", "tool_input": {"command": "git config --local core.autocrlf false"}}],
       "permissions": ["Bash(git config --global *)", "Bash(git config --system *)", "Bash(setx *)", "PowerShell(setx *)"]
     },
     {
@@ -191,27 +232,37 @@
       "category": "config",
       "decision": {"worker": "deny", "director": "ask"},
       "reason": "changing settings or the permission mode through an MCP tool is the PO's; report the change you need",
+      "allowed": "read the settings and report the change you need",
+      "purpose": "the same as G40 / G41 for MCP tools",
+      "why_not_remind": "a session that changes its own permission mode can switch off every other check",
       "match": {"kind": "mcp", "words": ["setting", "settings", "permission_mode"]},
       "example_block": {"tool_name": "mcp__ccd_settings__set_setting", "tool_input": {"key": "x"}},
-      "example_allow": {"tool_name": "mcp__ccd_settings__get_settings", "tool_input": {}}
+      "example_allow": [{"tool_name": "mcp__ccd_settings__get_settings", "tool_input": {}},
+                        {"tool_name": "mcp__ccd_settings__list_settings", "tool_input": {}},
+                        {"tool_name": "mcp__ccd_session_mgmt__get_session", "tool_input": {"id": "x"}}]
     },
     {
       "id": "G50",
       "category": "secret",
       "decision": {"worker": "deny", "director": "deny"},
       "reason": "credential files are not read in a session (docs/08); if the task needs a credential, report which one and why to the Director",
+      "allowed": "example files such as .env.example and the variable's name; report which credential the task needs",
+      "purpose": "credential files never enter the transcript",
+      "why_not_remind": "once a key is read it is in the transcript and the logs; a reminder comes too late",
       "match": [
         {"kind": "path", "tools": ["Read", "Grep", "Glob", "NotebookRead"],
-         "globs": ["**/.env", "**/.env.*", "**/.envrc", "**/*.pem", "**/*.key", "**/*.p12", "**/*.pfx", "**/id_rsa*", "**/id_ecdsa*", "**/id_ed25519*", "**/.ssh/**", "**/.aws/credentials", "**/.config/gh/hosts.yml", "**/.config/gh", "**/GitHub CLI/hosts.yml", "**/GitHub CLI", "**/.git-credentials", "**/.npmrc", "**/.pypirc", "**/.netrc", "**/_netrc", "**/.claude/.credentials.json", "**/credentials.json", "**/secrets.*"],
+         "globs": ["**/.env", "**/.env.*", "**/.envrc", "**/*.pem", "**/*.key", "**/*.p12", "**/*.pfx", "**/id_rsa*", "**/id_ecdsa*", "**/id_ed25519*", "**/.ssh/**", "**/.aws/credentials", "**/.config/gh/hosts.yml", "**/.config/gh", "**/GitHub CLI/hosts.yml", "**/GitHub CLI", "**/.git-credentials", "**/.npmrc", "**/.pypirc", "**/.netrc", "**/_netrc", "**/.claude/.credentials.json", "**/credentials.json", "**/secrets.*", "**/.ssh", "**/.aws"],
          "except": ["**/.env.example", "**/.env.sample", "**/.env.template", "**/.env.dist", "**/*.pub", "**/.ssh/known_hosts*", "**/.ssh/config"]},
-        {"kind": "shell", "cmd": ["cat", "tac", "nl", "more", "less", "bat", "head", "tail", "sed", "awk", "gawk", "grep", "egrep", "fgrep", "rg", "findstr", "select-string", "sls", "get-content", "gc", "type", "cp", "copy", "copy-item", "cpi", "scp", "rsync", "base64", "certutil", "xxd", "od", "hexdump", "strings", "format-hex", "fhx", "import-csv", "get-filehash"],
-         "path_args": ["**/.env", "**/.env.*", "**/.envrc", "**/*.pem", "**/*.key", "**/*.p12", "**/*.pfx", "**/id_rsa*", "**/id_ecdsa*", "**/id_ed25519*", "**/.ssh/**", "**/.aws/credentials", "**/.config/gh/hosts.yml", "**/.config/gh", "**/GitHub CLI/hosts.yml", "**/GitHub CLI", "**/.git-credentials", "**/.npmrc", "**/.pypirc", "**/.netrc", "**/_netrc", "**/.claude/.credentials.json", "**/credentials.json", "**/secrets.*"],
+        {"kind": "shell", "cmd": ["cat", "tac", "nl", "more", "less", "bat", "head", "tail", "sed", "awk", "gawk", "grep", "egrep", "fgrep", "rg", "findstr", "select-string", "sls", "get-content", "gc", "type", "cp", "copy", "copy-item", "cpi", "scp", "rsync", "base64", "certutil", "xxd", "od", "hexdump", "strings", "format-hex", "fhx", "import-csv", "get-filehash", "tar", "bsdtar", "zip", "7z", "7za", "compress-archive"],
+         "path_args": ["**/.env", "**/.env.*", "**/.envrc", "**/*.pem", "**/*.key", "**/*.p12", "**/*.pfx", "**/id_rsa*", "**/id_ecdsa*", "**/id_ed25519*", "**/.ssh/**", "**/.aws/credentials", "**/.config/gh/hosts.yml", "**/.config/gh", "**/GitHub CLI/hosts.yml", "**/GitHub CLI", "**/.git-credentials", "**/.npmrc", "**/.pypirc", "**/.netrc", "**/_netrc", "**/.claude/.credentials.json", "**/credentials.json", "**/secrets.*", "**/.ssh", "**/.aws"],
          "path_except": ["**/.env.example", "**/.env.sample", "**/.env.template", "**/.env.dist", "**/*.pub", "**/.ssh/known_hosts*", "**/.ssh/config"]}
       ],
       "example_block": [{"tool_name": "Read", "tool_input": {"file_path": ".env"}},
                         {"tool_name": "Bash", "tool_input": {"command": "cat ~/.ssh/id_ed25519"}}],
       "example_allow": [{"tool_name": "Read", "tool_input": {"file_path": ".env.example"}},
-                        {"tool_name": "Bash", "tool_input": {"command": "cat README.md"}}],
+                        {"tool_name": "Bash", "tool_input": {"command": "cat README.md"}},
+                        {"tool_name": "Bash", "tool_input": {"command": "grep -rn credentials.json docs"}},
+                        {"tool_name": "Bash", "tool_input": {"command": "rg -n id_rsa docs"}}],
       "permissions": ["Read(//**/.env)", "Read(//**/.env.local)", "Read(//**/.env.production)", "Read(//**/*.pem)", "Read(//**/*.key)",
                       "Read(//**/*.p12)", "Read(//**/*.pfx)", "Read(//**/id_rsa)", "Read(//**/id_ed25519)", "Read(~/.ssh/**)",
                       "Read(~/.aws/credentials)", "Read(~/.config/gh/hosts.yml)", "Read(~/AppData/Roaming/GitHub CLI/hosts.yml)", "Read(~/.git-credentials)", "Read(~/.netrc)",
@@ -222,6 +273,13 @@
       "category": "secret",
       "decision": {"worker": "deny", "director": "deny"},
       "reason": "printing the environment or a secret variable puts credentials in the transcript (docs/08); use the variable without printing it, or report what you need to the Director",
+      "allowed": "use the variable inside the command without printing it; test -n checks that it is set",
+      "purpose": "environment values never enter the transcript; names, counts and clearing a variable are fine",
+      "why_not_remind": "once a token is printed it is in the transcript and the logs; a reminder comes too late",
+      "unless_line": ["\\s*(?:env|printenv|(?:get-childitem|gci|dir|ls)\\s+(?:-path\\s+)?env:(?:\\\\|/)?)\\s*\\|\\s*(?:cut\\s+-d\\s*['\\\"]?=['\\\"]?\\s*-f\\s*1|sed\\s+(?:-e\\s+)?['\\\"]?s/=\\.\\*//g?['\\\"]?|awk\\s+-F\\s*['\\\"]?=['\\\"]?\\s+['\\\"]\\{\\s*print\\s+\\$1\\s*\\}['\\\"]|grep\\s+-c\\b[^|;&<>`$]*|wc(?:\\s+-[lw])?|(?:select-object|select)\\s+(?:-property\\s+)?name|(?:foreach-object|%)\\s+(?:-membername\\s+)?name|(?:foreach-object|%)\\s*\\{\\s*\\$_\\.name\\s*\\}|(?:measure-object|measure)(?:\\s+-line)?)(?:\\s*\\|\\s*(?:sort|sort-object|uniq|head|tail|wc|grep|findstr|select-string|sls|select-object\\s+-first|format-wide|fw|measure-object)\\b[^|;&<>`$]*)*\\s*",
+                     "\\s*\\(\\s*(?:get-childitem|gci|dir|ls)\\s+env:(?:\\\\|/)?\\s*\\)\\.(?:name|key|keys|count)(?:\\s*\\|\\s*(?:sort|sort-object|uniq|head|tail|wc|grep|findstr|select-string|sls|select-object\\s+-first|format-wide|fw|measure-object)\\b[^|;&<>`$]*)*\\s*",
+                     "\\s*\\[(?:system\\.)?environment\\]::getenvironmentvariables\\(\\s*\\)\\.(?:keys|count)(?:\\s*\\|\\s*(?:sort|sort-object|uniq|head|tail|wc|grep|findstr|select-string|sls|select-object\\s+-first|format-wide|fw|measure-object)\\b[^|;&<>`$]*)*\\s*",
+                     "\\s*\\$env:\\w+\\s*=\\s*(?:\\$null|''|\\\"\\\")\\s*;?\\s*"],
       "match": [
         {"kind": "shell", "cmd": ["env", "printenv", "set", "export"], "bare": true},
         {"kind": "shell", "cmd": ["env"], "flags": ["-.*", "\\w+=.*"]},
@@ -239,13 +297,19 @@
                         {"tool_name": "PowerShell", "tool_input": {"command": "Get-ChildItem env:"}}],
       "example_allow": [{"tool_name": "Bash", "tool_input": {"command": "echo $HOME"}},
                         {"tool_name": "Bash", "tool_input": {"command": "set -e"}},
-                        {"tool_name": "Bash", "tool_input": {"command": "printenv PATH"}}]
+                        {"tool_name": "Bash", "tool_input": {"command": "printenv PATH"}},
+                        {"tool_name": "Bash", "tool_input": {"command": "env | cut -d= -f1"}},
+                        {"tool_name": "PowerShell", "tool_input": {"command": "Get-ChildItem env: | Select-Object Name"}},
+                        {"tool_name": "PowerShell", "tool_input": {"command": "$env:GITHUB_TOKEN = $null"}}]
     },
     {
       "id": "G52",
       "category": "secret",
       "decision": {"worker": "deny", "director": "deny"},
       "reason": "commands that print a token or a stored password put it in the transcript (docs/08); report what you need the credential for to the Director",
+      "allowed": "gh auth status (shows no token) and a report of what the credential is for",
+      "purpose": "commands that print a token never run in a session",
+      "why_not_remind": "once a token is printed it is in the transcript and the logs; a reminder comes too late",
       "match": [
         {"kind": "shell", "cmd": ["gh"], "args": [["auth"], ["token"]]},
         {"kind": "shell", "cmd": ["gh"], "args": [["auth"], ["status"]], "flags": ["--show-token", "-t"]},
@@ -262,7 +326,113 @@
       "example_block": [{"tool_name": "Bash", "tool_input": {"command": "gh auth token"}},
                         {"tool_name": "Bash", "tool_input": {"command": "git credential fill"}}],
       "example_allow": [{"tool_name": "Bash", "tool_input": {"command": "gh auth status"}},
-                        {"tool_name": "Bash", "tool_input": {"command": "aws configure list"}}]
+                        {"tool_name": "Bash", "tool_input": {"command": "aws configure list"}},
+                        {"tool_name": "Bash", "tool_input": {"command": "git credential-manager --version"}}]
+    },
+    {
+      "id": "G53",
+      "category": "tag",
+      "decision": {"worker": "ask", "director": "ask"},
+      "reason": "moving or deleting a tag changes what a release points to (docs/08: a wrong tag is not moved or deleted); approve only if the PO said yes in the conversation",
+      "allowed": "make a new tag with a new name and report the wrong one to the Director; once the PO said yes in the conversation, git tag -d or -f",
+      "purpose": "a tag that names a release is not moved or deleted without the PO (5.0.0 KI-164)",
+      "why_not_remind": "a moved tag silently changes what every later checkout of that release gets",
+      "match": {"kind": "shell", "cmd": ["git"], "args": [["tag"]], "flags": ["--delete", "--force", "(?-i:-[a-zA-Z]*[df][a-zA-Z]*)"]},
+      "example_block": [
+        {"tool_name": "Bash", "tool_input": {"command": "git tag -d v1"}},
+        {"tool_name": "Bash", "tool_input": {"command": "git tag -f v1 HEAD"}}
+      ],
+      "example_allow": [
+        {"tool_name": "Bash", "tool_input": {"command": "git tag -l v4*"}},
+        {"tool_name": "Bash", "tool_input": {"command": "git tag v2"}},
+        {"tool_name": "Bash", "tool_input": {"command": "git tag -a v3 -F notes.txt"}},
+        {"tool_name": "Bash", "tool_input": {"command": "git show v1"}}
+      ]
+    },
+    {
+      "id": "G54",
+      "category": "session",
+      "overrides": ["G10", "G11"],
+      "decision": {"worker": "deny", "director": "deny"},
+      "reason": "deleting a session loses its transcript (docs/11: sessions are archived, never deleted)",
+      "allowed": "archive the session (archive_session) and report it to the Director",
+      "purpose": "a session transcript is evidence: it is archived, never deleted (5.0.0 KI-166)",
+      "why_not_remind": "a deleted transcript cannot be restored, and resume and audits read it later",
+      "match": [
+        {"kind": "mcp", "words": ["delete_session", "delete_sessions", "purge_session", "purge_sessions", "destroy_session", "remove_session"]},
+        {"kind": "shell", "cmd": ["rm", "rmdir", "rd", "del", "erase", "unlink", "shred", "remove-item", "ri"], "path_args": ["~/.claude/projects/*/*.jsonl", "~/.claude/projects/*/*/subagents", "~/.claude/projects/*/*/subagents/**", "~/.claude/projects/*", "~/.claude/projects"]}
+      ],
+      "example_block": [
+        {"tool_name": "mcp__ccd_session_mgmt__delete_session", "tool_input": {"session_id": "s1"}},
+        {"tool_name": "Bash", "tool_input": {"command": "rm ~/.claude/projects/p/abc.jsonl"}}
+      ],
+      "example_allow": [
+        {"tool_name": "mcp__ccd_session_mgmt__archive_session", "tool_input": {"session_id": "s1"}},
+        {"tool_name": "mcp__ccd_session_mgmt__list_sessions", "tool_input": {}},
+        {"tool_name": "Bash", "tool_input": {"command": "mv ~/.claude/projects/p/abc.jsonl ~/.claude/projects/p/archive/abc.jsonl"}}
+      ]
+    },
+    {
+      "id": "G55",
+      "category": "purpose",
+      "decision": {"worker": "ask", "director": "ask"},
+      "reason": "only the PO changes PURPOSE.md (docs/01); approve only if the PO asked for this change",
+      "allowed": "write the proposed change into a report to the Director; the PO edits PURPOSE.md or approves the edit",
+      "purpose": "the project's purpose is set by the PO, not by an agent (5.0.0 KI-167)",
+      "why_not_remind": "an agent that rewrites the purpose changes what every later work order is checked against",
+      "match": {"kind": "path", "tools": ["Write", "Edit", "MultiEdit", "NotebookEdit"], "globs": ["**/PURPOSE.md"], "shell_write": true},
+      "example_block": [
+        {"tool_name": "Edit", "tool_input": {"file_path": "PURPOSE.md", "old_string": "a", "new_string": "b"}}
+      ],
+      "example_allow": [
+        {"tool_name": "Read", "tool_input": {"file_path": "PURPOSE.md"}},
+        {"tool_name": "Edit", "tool_input": {"file_path": "docs/PURPOSE_NOTES.md", "old_string": "a", "new_string": "b"}},
+        {"tool_name": "Bash", "tool_input": {"command": "grep -n goal PURPOSE.md"}}
+      ]
+    },
+    {
+      "id": "G56",
+      "category": "memory",
+      "decision": {"worker": "ask", "director": "ask"},
+      "reason": "a memory file is moved to memory/_archive, not deleted (a copy is kept there before this question); approve only to remove a memory that is wrong",
+      "allowed": "move it into memory/_archive (mv) and fix its index line; deleting needs the user's yes here",
+      "purpose": "memory files are archived, not deleted; a wrong one can still go with the user's yes (5.0.0 KI-167)",
+      "why_not_remind": "a deleted memory is lost for every later session; the platform also removes wrong memories, so this asks instead of denying",
+      "match": {"kind": "shell", "cmd": ["rm", "rmdir", "rd", "del", "erase", "unlink", "shred", "remove-item", "ri"], "path_args": ["~/.claude/projects/*/memory/**"]},
+      "example_block": [
+        {"tool_name": "Bash", "tool_input": {"command": "rm ~/.claude/projects/p/memory/old_note.md"}}
+      ],
+      "example_allow": [
+        {"tool_name": "Bash", "tool_input": {"command": "mv ~/.claude/projects/p/memory/old_note.md ~/.claude/projects/p/memory/_archive/old_note.md"}},
+        {"tool_name": "Edit", "tool_input": {"file_path": "~/.claude/projects/p/memory/MEMORY.md", "old_string": "a", "new_string": "b"}},
+        {"tool_name": "Bash", "tool_input": {"command": "ls ~/.claude/projects/p/memory"}}
+      ]
+    },
+    {
+      "id": "G57",
+      "category": "env",
+      "decision": {"worker": "ask", "director": "ask"},
+      "reason": "this prints environment values, which can hold keys (environment checks list names only)",
+      "allowed": "list the names only (sorted(os.environ), Get-ChildItem env: | Select-Object Name) or test one with 'NAME' in os.environ; a plain setting such as PATH, TEMP or USERPROFILE may be printed",
+      "purpose": "an environment check lists names, never values (5.0.0 KI-169)",
+      "why_not_remind": "a printed key is in the transcript and logs at once; a reminder comes after it is out",
+      "match": [
+        {"kind": "shell", "cmd": ["python", "python3", "py", "python\\d(\\.\\d+)?", "node", "deno", "bun", "ruby", "perl"], "arg_search": ["(?s)\\b(?:print|pprint|dumps?|write|log)\\b.*(?:(?<!list\\()(?<!sorted\\()(?<!len\\()(?<!set\\()(?<!in )os\\.environ(?!\\s*\\.\\s*keys\\b)(?!\\s*\\[[^\\]]*\\]\\s*=)|os\\.getenv\\s*\\(|(?<!keys\\()process\\.env\\b)", "(?s)(?:(?<!list\\()(?<!sorted\\()(?<!len\\()(?<!set\\()(?<!in )os\\.environ(?!\\s*\\.\\s*keys\\b)(?!\\s*\\[[^\\]]*\\]\\s*=)|os\\.getenv\\s*\\(|(?<!keys\\()process\\.env\\b).*\\b(?:print|pprint|dumps?|write|log)\\b"]},
+        {"kind": "shell", "cmd": ["echo", "write-output", "write-host", "write", "out-host", "print", "printf"], "arg_search": ["(?i)\\$env:(?!(?:path|pathext|home|homedrive|homepath|userprofile|temp|tmp|pwd|os|systemroot|windir|comspec|appdata|localappdata|programfiles|programdata|psmodulepath|processor_architecture|number_of_processors)\\b)\\w+"]},
+        {"kind": "shell", "cmd": ["[\"']?\\$env:(?!(?:path|pathext|home|homedrive|homepath|userprofile|temp|tmp|pwd|os|systemroot|windir|comspec|appdata|localappdata|programfiles|programdata|psmodulepath|processor_architecture|number_of_processors)\\b)\\w+[\"']?"], "not_flags": ["=.*", "[+-]=.*"]}
+      ],
+      "example_block": [
+        {"tool_name": "Bash", "tool_input": {"command": "python -c \"import os; print(os.environ)\""}},
+        {"tool_name": "PowerShell", "tool_input": {"command": "echo $env:APP_CONFIG"}},
+        {"tool_name": "PowerShell", "tool_input": {"command": "$env:DEPLOY_TARGET"}}
+      ],
+      "example_allow": [
+        {"tool_name": "Bash", "tool_input": {"command": "python -c \"import os; print(sorted(os.environ))\""}},
+        {"tool_name": "Bash", "tool_input": {"command": "python -c \"import os; print('HOME' in os.environ)\""}},
+        {"tool_name": "PowerShell", "tool_input": {"command": "$env:DW_LOOP_GUARD = '1'"}},
+        {"tool_name": "PowerShell", "tool_input": {"command": "cd $env:TEMP"}},
+        {"tool_name": "PowerShell", "tool_input": {"command": "Write-Output $env:PATH"}}
+      ]
     }
   ]
 }

@@ -14,6 +14,8 @@ carry the injection on):
   encoded       a base64 run of 200+ characters that decodes to readable text (an image or key decodes to bytes
                 and is not reported)
   exfiltration  send / post / upload ... to a URL, or reveal / print the system prompt, API keys, tokens or passwords
+5.0.0 (KI-168): setup installs it by default (--no-inject-scan or config inject_scan: false leaves it out); with
+`hook --audit LOG` each finding is also a decision line (status warn, rule INJECT:categories) in the audit log.
 Hook: reads the PostToolUse input, scans the text of tool_response (at most the first 2 MB), and when something
 matches prints {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "inject_scan warning
 ..."}}: the agent sees it next to the tool result. Exit 0 always (a scanner error prints nothing). Matcher written by
@@ -32,6 +34,7 @@ project (CHANGELOG 2.4.0 Credits). Standard library only.
 import argparse
 import base64
 import binascii
+import importlib.util
 import json
 import pathlib
 import re
@@ -133,7 +136,22 @@ def warning(tool, findings):
             "blocked or changed).")
 
 
-def hook(stdin_text):
+def audit(log, call, findings, text):
+    """5.0.0 (KI-168): a finding is also a decision line (status warn, rule INJECT:categories) in the action log;
+    any failure is ignored (the warning is what counts)."""
+    if not log:
+        return
+    try:
+        spec = importlib.util.spec_from_file_location("audit_log", pathlib.Path(__file__).with_name("audit_log.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        rule = "INJECT:" + ",".join(sorted({f[0] for f in findings}))
+        module.append_entry(module.expand(log), module.decision_entry(call, "warn", rule, text))
+    except Exception:  # noqa: BLE001 - the log is a record, never a reason to fail the hook
+        pass
+
+
+def hook(stdin_text, log=None):
     """The hook's stdout for one PostToolUse input ('' when nothing matched or the input is not usable)."""
     try:
         call = json.loads(stdin_text)
@@ -145,14 +163,17 @@ def hook(stdin_text):
     if not findings:
         return ""
     tool = call.get("tool_name") if isinstance(call.get("tool_name"), str) else "a tool"
-    return json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": warning(tool, findings)}})
+    text = warning(tool, findings)
+    audit(log, call, findings, text)
+    return json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": text}})
 
 
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")  # before parse_args: --help prints during parsing
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("hook", help="PostToolUse hook: input on stdin, a warning as additionalContext; never blocks")
+    h = sub.add_parser("hook", help="PostToolUse hook: input on stdin, a warning as additionalContext; never blocks")
+    h.add_argument("--audit", metavar="LOG", help="5.0.0 (KI-168): also log each finding to this audit_log file")
     s = sub.add_parser("scan", help="scan files")
     s.add_argument("files", nargs="+")
     s.add_argument("--json", action="store_true")
@@ -162,7 +183,7 @@ def main(argv=None):
         return 0 if stop.code in (0, None) else 2
     if a.cmd == "hook":
         try:
-            out = hook(sys.stdin.read() if sys.stdin is not None else "")
+            out = hook(sys.stdin.read() if sys.stdin is not None else "", a.audit)
         except Exception:  # noqa: BLE001 - a warning is help, never a reason for the hook to fail
             out = ""
         if out:

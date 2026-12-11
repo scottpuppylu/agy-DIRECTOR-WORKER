@@ -1,0 +1,562 @@
+"""Check a known-issues ledger (templates/KNOWN_ISSUES.md, 5.0.0): every open problem has an owner work order, and
+nothing is marked done, dropped or waiting without something that can be checked.
+
+One ledger holds every known problem of a release. A table row of the ledger is one problem:
+
+  | ID | <problem> | <layer> | <source> | <severity> | <owner> | <status> | <evidence> | <anti-repeat entries> |
+
+Columns are found by their header names (Chinese or English: ID; 問題 / issue; 變體層 / layer; 來源 / source;
+嚴重度 / severity; 負責工單 / owner; 狀態 / status; 證據 / evidence; 相關防重犯條目 / anti-repeat). Only tables with an
+ID, an owner and a status column are read; other tables of the file are left alone. Text in brackets after a status
+is a note: `open（waiting for a decision）` is open.
+
+  owner     each item (split on 、 , ; ，；) is a work-order ID (default `WO-<n>[-<n>...]`, --owner-pattern). A person,
+            "later", "to check" or an empty cell: FAIL KI_UNOWNED / KI_OWNER_NOT_WO.
+  status    open; done / done-with-evidence; reset-to-open (it was marked done without evidence: still open, the order
+            still has to finish it). Won't do, waiting and deferred (不做, 等資料, 延後, wontfix, waiting, deferred) are
+            not closures by themselves: they need a decision ID in the evidence cell (default `DD-<n>`,
+            --decision-pattern), else FAIL KI_CLOSED_NO_DECISION. Anything else: FAIL KI_BAD_STATUS.
+  evidence  of a done row, at least one item that can be found:
+              a commit (7-40 hex digits with a digit in it; all digits only after the word "commit"): it must exist in
+                the repo of the row's layer (--repo DIR for the base layer, --repo LAYER=DIR for others; layer base,
+                基板, 全部 or all is the base repo). No repo for the layer: counted, `~ WARN KI_COMMIT_UNVERIFIED`.
+              a test name `test_...`: it must be in --registry (REGRESSIONS.json) or defined in a repo's
+                tools/selftest.py or adapters/*/selftest*.py; with neither given it is counted with
+                `~ WARN KI_TEST_UNVERIFIED`.
+              a file (a name ending in .md .txt .log .json .jsonl .py .sh .yml .yaml .csv .toml .ps1): it must exist,
+                relative to the ledger's folder or a --root.
+              a run ID (8 or more digits in a cell that says "run"): counted, `~ WARN KI_RUN_ID_UNVERIFIED`.
+            A named item that cannot be found: FAIL KI_EVIDENCE_NOT_FOUND. Nothing found at all: FAIL
+            KI_DONE_NO_EVIDENCE, the row must be reset to reset-to-open. A done row without a test name:
+            `~ WARN KI_DONE_NO_TEST` (FAIL with --strict): a fixed problem keeps a regression test.
+  target    a commit found in a repo must change a file related to the row: a path named in the row (outside the
+            evidence cell) or, with --plan, in the owner order's files column (可能動到的檔 / files). A path matches the
+            same file, the same file name, or a prefix (`docs/02` matches docs/02_x.md). No overlap: FAIL
+            KI_EVIDENCE_OFF_TARGET. No related path known: `~ WARN KI_EVIDENCE_TARGET_UNKNOWN`. A merge commit is
+            compared with its first parent.
+
+Also FAIL: a repeated ID, an empty ID, a row with fewer cells than its header (a cell was deleted).
+
+--require-clear (5.0.0: a release carries no known problem forward): every row must be done with evidence. Each
+row that is not (open, reset-to-open, and also won't do / waiting / deferred, even with a decision ID) is FAIL
+`KI_NOT_CLEAR <ID>: <status>, owner <order>`. release.py's ledger step always checks this way.
+With --require-clear each done row must also prove that its regression test went from red to green (5.0.0, KI-158):
+the evidence cell names `red:<commit>` (the test fails on that commit, before the fix) and `green:<commit>` (it passes
+there, after the fix). A side missing: FAIL KI_NO_RED_GREEN. A side that cannot apply (a done row that fixed no code,
+for example a CI report) is written `red:N/A（<reason>）`; N/A without a reason: FAIL KI_RED_GREEN_NA_NO_REASON. Red
+and green must be two commits (KI_RED_GREEN_SAME) and, when the row's layer has a --repo, both must be in it
+(KI_RED_GREEN_NOT_FOUND; no repo: `~ WARN KI_RED_GREEN_UNVERIFIED`). Rows that are not done are only reported as
+KI_NOT_CLEAR. A red commit is the code before the fix: it never counts as evidence and is never compared with the
+row's related files.
+The last line is `KNOWN_ISSUES: PASS|FAIL rows=n open=n done=n reset=n closed=n`. Exit 2: the ledger cannot be read
+or has no ledger table. Only reads.
+
+CHANGELOG 延後 (deferred) part, generated from the ledger so it cannot quietly say "nothing" (5.0.0):
+  --changelog-deferred           prints the `### 延後` part: one line per open or reset row, in ledger order.
+  --check-changelog CHANGELOG.md compares the 延後 part of the --version section (default the top `## X.Y.Z`) with
+                                 the ledger: missing part CHANGELOG_DEFERRED_MISSING; "none" while rows are open
+                                 CHANGELOG_DEFERRED_NONE_WITH_OPEN_KI; an open row not listed
+                                 CHANGELOG_DEFERRED_MISSING_KI; a done or closed row listed CHANGELOG_DEFERRED_STALE.
+                                 Last line `CHANGELOG_DEFERRED: PASS|FAIL version=X open=n listed=n`.
+
+  known_issues_check.py LEDGER.md [--repo DIR] [--repo LAYER=DIR ...] [--plan PLAN.md] [--registry REGRESSIONS.json]
+                        [--root DIR ...] [--owner-pattern RE] [--decision-pattern RE] [--strict] [--require-clear]
+                        [--changelog-deferred] [--check-changelog CHANGELOG.md [--version X.Y.Z]]
+"""
+import argparse
+import json
+import pathlib
+import re
+import subprocess
+import sys
+
+COLUMNS = {"id": ("id",), "issue": ("問題", "issue", "problem"), "layer": ("變體層", "layer", "variant"),
+           "source": ("來源", "source"), "severity": ("嚴重度", "severity"), "owner": ("負責工單", "owner"),
+           "status": ("狀態", "status"), "evidence": ("證據", "evidence"),
+           "ar": ("相關防重犯條目", "anti-repeat", "anti-repeat entries")}
+OWNER = r"WO-\d+(?:-\d+)*"
+DECISION = r"DD-\d+"
+OPEN_WORDS = ("open",)
+DONE_WORDS = ("done", "done-with-evidence")
+RESET_WORDS = ("reset-to-open",)
+CLOSE_WORDS = ("不做", "等資料", "延後", "won't do", "wont do", "wontfix", "won't fix", "waiting", "deferred")
+BASE_LAYERS = ("base", "基板", "全部", "all")
+NONE_WORDS = ("", "—", "-", "–", "n/a", "none", "無", "沒有")
+EVIDENCE_EXT = r"(?:md|txt|log|json|jsonl|py|sh|yml|yaml|csv|toml|ps1)"
+FILE_TOKEN = re.compile(r"(?<![\w./\\-])((?:[A-Za-z]:)?[\w.\-/\\]*[\w\-]\." + EVIDENCE_EXT + r")(?![\w-])")
+COMMIT_TOKEN = re.compile(r"(?<![\w./-])(commit\s+)?([0-9a-fA-F]{7,40})(?![\w-])", re.I)
+TEST_TOKEN = re.compile(r"(?<![A-Za-z0-9_])(test_[A-Za-z0-9_]+)")
+RED_GREEN = re.compile(r"(?<![A-Za-z])(red|green)\s*[:：]\s*`?\s*(?:([0-9a-fA-F]{7,40})(?![\w-])|N/?A(?![A-Za-z])"
+                       r"\s*(?:[（(]([^）)]*)[）)])?)", re.I)
+RED_COMMIT = re.compile(r"(?<![A-Za-z])red\s*[:：]\s*`?\s*[0-9a-fA-F]{7,40}(?![\w-])", re.I)
+SPLIT = re.compile(r"[、,;，；]")
+
+
+def cells(line):
+    """The cells of a Markdown table row (`\\|` is a literal bar)."""
+    line = line.strip()
+    line = line[1:] if line.startswith("|") else line
+    line = line[:-1] if line.endswith("|") and not line.endswith("\\|") else line
+    return [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", line)]
+
+
+def is_rule(row):
+    return all(re.fullmatch(r"[\s:\-]*", c) for c in row)
+
+
+def tables(text):
+    """[(header cells, [(line number, cells), ...]), ...] for every Markdown table (a row, then a --- row)."""
+    lines, found, n = text.splitlines(), [], 0
+    while n < len(lines) - 1:
+        if lines[n].lstrip().startswith("|") and lines[n + 1].lstrip().startswith("|") and is_rule(cells(lines[n + 1])):
+            head, rows, m = cells(lines[n]), [], n + 2
+            while m < len(lines) and lines[m].lstrip().startswith("|"):
+                got = cells(lines[m])
+                if not is_rule(got):
+                    rows.append((m + 1, got))
+                m += 1
+            found.append((head, rows))
+            n = m
+        else:
+            n += 1
+    return found
+
+
+def header_name(cell):
+    """A header cell without its bracketed note and emphasis, lower case: `來源(檔:行)` -> `來源`."""
+    return re.sub(r"\s*[（(].*$", "", cell.replace("*", "")).strip().lower()
+
+
+def column_map(head, columns=COLUMNS):
+    names = [header_name(c) for c in head]
+    found = {}
+    for key, words in columns.items():
+        for i, name in enumerate(names):
+            if name in words and key not in found:
+                found[key] = i
+    return found
+
+
+def ledger_tables(text):
+    """[(column map, header, rows)] of the tables that have ID, owner and status columns."""
+    out = []
+    for head, rows in tables(text):
+        cols = column_map(head)
+        if {"id", "owner", "status"} <= set(cols):
+            out.append((cols, head, rows))
+    return out
+
+
+def status_kind(cell):
+    """open / done / reset / closed / None (unknown) for a status cell; a bracketed note after it is ignored."""
+    word = re.sub(r"[（(][^）)]*[）)]", "", cell).strip().lower().strip("`*")
+    if word in OPEN_WORDS:
+        return "open"
+    if word in DONE_WORDS:
+        return "done"
+    if word in RESET_WORDS:
+        return "reset"
+    if any(w in word for w in CLOSE_WORDS):
+        return "closed"
+    return None
+
+
+def read_rows(text):
+    """[{id, issue, layer, severity, owner, status, kind, evidence, line, cells, short}] in ledger order."""
+    rows = []
+    for cols, head, body in ledger_tables(text):
+        for line, got in body:
+            row = {"line": line, "cells": got, "short": len(got) < len(head)}
+            for key in COLUMNS:
+                row[key] = got[cols[key]].strip() if key in cols and cols[key] < len(got) else ""
+            row["kind"] = status_kind(row["status"])
+            rows.append(row)
+    return rows
+
+
+def path_tokens(text):
+    """Paths named in a cell: tokens with a / or a file extension (`tools/x.py`, `docs/02`, `run_worker.sh`)."""
+    found = []
+    bare = r"(?<![\w`./-])([\w.\-]+/[\w.\-/]+|[\w\-]+\.[A-Za-z]{1,5})(?![\w`./-])"
+    for token in re.findall(r"`([^`]+)`", text) + re.findall(bare, text):
+        token = token.strip().split()[0] if token.strip() else ""
+        token = re.sub(r"^(?:\./)+", "", re.sub(r":[\d,\-]+$", "", token).replace("\\", "/"))
+        if token and not token.startswith("-") and ("/" in token or re.search(r"\.[A-Za-z]{1,5}$", token)) \
+                and not re.match(r"https?:", token):
+            found.append(token)
+    return found
+
+
+def names_in(text):
+    """Code names with an underscore in a cell (`guard_check`): they match a file of that name (guard_check.py)."""
+    return re.findall(r"(?<![\w-])([A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+)(?![\w-])", text)
+
+
+def touches(changed, related):
+    """True when a changed file (repo path) is one of the related paths (same path, same name, or a prefix)."""
+    for r in related:
+        r = r.rstrip("/")
+        if not r:
+            continue
+        if changed == r or changed.endswith("/" + r):
+            return True
+        if "/" not in r and changed.rsplit("/", 1)[-1] == r:
+            return True
+        if not re.search(r"\.[A-Za-z0-9]{1,5}$", r) and (changed.startswith(r) or ("/" + r) in ("/" + changed)):
+            return True
+    return False
+
+
+def git(repo, *args):
+    try:
+        done = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def commit_files(repo, sha):
+    """The files a commit changed (a merge: against its first parent), or None when the commit is not in repo."""
+    if git(repo, "cat-file", "-e", f"{sha}^{{commit}}") is None:
+        return None
+    parents = (git(repo, "rev-list", "--parents", "-n", "1", sha) or "").split()[1:]
+    out = git(repo, "diff", "--name-only", parents[0], sha) if parents else \
+        git(repo, "diff-tree", "-r", "--root", "--no-commit-id", "--name-only", sha)
+    return [l.strip() for l in (out or "").splitlines() if l.strip()]
+
+
+def plan_files(text):
+    """{work order: [paths]} from a plan's tables with a WO column and a files column (可能動到的檔 / files)."""
+    found = {}
+    for head, rows in tables(text):
+        cols = column_map(head, {"wo": ("wo", "工單", "work order"), "files": ("可能動到的檔", "files", "檔案")})
+        if {"wo", "files"} <= set(cols):
+            for _, got in rows:
+                if max(cols.values()) < len(got):
+                    wo = re.sub(r"[*`]", "", got[cols["wo"]]).strip()
+                    found.setdefault(wo, []).extend(path_tokens(got[cols["files"]]))
+    return found
+
+
+def test_names(registry, repos):
+    """(set of known test names, whether any source was given). Sources: the registry and the repos' self-tests."""
+    names, given = set(), False
+    if registry:
+        given = True
+        data = json.loads(pathlib.Path(registry).read_text(encoding="utf-8-sig"))  # 5.0.0 KI-105: BOM ok
+        names |= {t.get("name", "") for t in data.get("tests", []) if isinstance(t, dict)}
+    for repo in repos:
+        files = [pathlib.Path(repo) / "tools" / "selftest.py"] + sorted(pathlib.Path(repo).glob("adapters/*/selftest*.py"))
+        for path in files:
+            if path.is_file():
+                given = True
+                names |= set(re.findall(r"^def (test_\w+)\(", path.read_text(encoding="utf-8", errors="replace"), re.M))
+    return names, given
+
+
+def parse_repos(values):
+    """{layer: folder} from --repo values: `DIR` is the base layer, `LAYER=DIR` another one."""
+    repos = {}
+    for value in values or []:
+        got = re.match(r"^([A-Za-z][\w\-]*)=(.+)$", value)
+        layer, folder = (got.group(1).lower(), got.group(2)) if got else ("base", value)
+        repos["base" if layer in BASE_LAYERS else layer] = folder
+    return repos
+
+
+def row_layers(cell):
+    layers = {w.strip().lower() for w in re.split(r"[、,;，；/\s（）()＋+]+", cell) if w.strip()}
+    return {"base" if w in BASE_LAYERS else w for w in layers}
+
+
+def check_ledger(path, repos=None, roots=(), plan=None, registry=None, owner_pattern=OWNER,
+                 decision_pattern=DECISION, strict=False):
+    """(problems, warnings, counts, rows) for one ledger. Raises ValueError when it has no ledger table."""
+    path = pathlib.Path(path)
+    text = path.read_text(encoding="utf-8")
+    if not ledger_tables(text):
+        raise ValueError("no ledger table (a table with ID, owner (負責工單) and status (狀態) columns)")
+    rows = read_rows(text)
+    repos = repos or {}
+    owner_re, decision_re = re.compile(owner_pattern), re.compile(decision_pattern)
+    files_of = plan_files(pathlib.Path(plan).read_text(encoding="utf-8")) if plan else {}
+    known_tests, tests_given = test_names(registry, list(repos.values()))
+    bases = [path.parent] + [pathlib.Path(r) for r in roots]
+    problems, warnings = [], []
+    counts = {"rows": len(rows), "open": 0, "done": 0, "reset": 0, "closed": 0}
+    seen = {}
+    for row in rows:
+        ident, where = row["id"] or f"(line {row['line']})", f"line {row['line']}"
+        if row["short"]:
+            problems.append(f"KI_SHORT_ROW {ident} ({where}): fewer cells than the header (a cell was deleted)")
+        if not row["id"]:
+            problems.append(f"KI_NO_ID ({where}): the ID cell is empty")
+        elif row["id"] in seen:
+            problems.append(f"KI_DUP_ID {ident}: also on line {seen[row['id']]}")
+        else:
+            seen[row["id"]] = row["line"]
+        owners = [o.strip().strip("`*") for o in SPLIT.split(row["owner"]) if o.strip().strip("`*")]
+        if not owners or row["owner"].strip().lower() in NONE_WORDS:
+            problems.append(f"KI_UNOWNED {ident}: no owner work order (the 負責工單 cell is empty)")
+        else:
+            for owner in owners:
+                if not owner_re.fullmatch(owner):
+                    problems.append(f"KI_OWNER_NOT_WO {ident}: owner {owner!r} is not a work-order ID ({owner_pattern})")
+        kind = row["kind"]
+        if kind is None:
+            problems.append(f"KI_BAD_STATUS {ident}: status {row['status']!r} is not open, done-with-evidence, "
+                            "reset-to-open, or a closure with a decision ID")
+            continue
+        if kind == "closed":
+            if decision_re.search(row["evidence"]):
+                counts["closed"] += 1
+            else:
+                problems.append(f"KI_CLOSED_NO_DECISION {ident}: {row['status']!r} is not a closure without a decision "
+                                f"ID ({decision_pattern}) in the evidence cell; keep it open under its order instead")
+            continue
+        counts[kind] += 1
+        if kind != "done":
+            continue
+        problems_before = len(problems)
+        ev = row["evidence"]
+        found = 0
+        layers = row_layers(row["layer"]) or {"base"}
+        layer_repos = [repos[l] for l in sorted(layers) if l in repos]
+        related = []
+        for key in ("issue", "source", "layer"):
+            related += path_tokens(row.get(key, "")) + names_in(row.get(key, ""))
+        for owner in owners:
+            related += files_of.get(owner, [])
+        for prefix, sha in COMMIT_TOKEN.findall(RED_COMMIT.sub(" ", ev)):  # 5.0.0 (KI-158): red is before the fix
+            sha = sha.lower()
+            if not re.search(r"[0-9]", sha) or (sha.isdigit() and not prefix):
+                continue
+            if not layer_repos:
+                found += 1
+                warnings.append(f"WARN KI_COMMIT_UNVERIFIED {ident}: commit {sha} not checked (no --repo for layer "
+                                f"{row['layer'] or 'base'})")
+                continue
+            changed = None
+            for repo in layer_repos:
+                changed = commit_files(repo, sha)
+                if changed is not None:
+                    break
+            if changed is None:
+                problems.append(f"KI_EVIDENCE_NOT_FOUND {ident}: commit {sha} is in no repo of layer {row['layer']}")
+                continue
+            found += 1
+            if not related:
+                warnings.append(f"WARN KI_EVIDENCE_TARGET_UNKNOWN {ident}: no related file named in the row "
+                                "(or the owner order's files with --plan); commit "
+                                f"{sha} not compared")
+            elif not any(touches(c, related) for c in changed):
+                problems.append(f"KI_EVIDENCE_OFF_TARGET {ident}: commit {sha} changes none of the row's related "
+                                f"files ({', '.join(sorted(set(related))[:6])}); it changed {', '.join(changed[:6])}")
+        tests = TEST_TOKEN.findall(ev)
+        for name in tests:
+            if not tests_given:
+                found += 1
+                warnings.append(f"WARN KI_TEST_UNVERIFIED {ident}: test {name} not checked (no --registry, no self-test in a --repo)")
+            elif name in known_tests:
+                found += 1
+            else:
+                problems.append(f"KI_EVIDENCE_NOT_FOUND {ident}: test {name} is in no registry or self-test")
+        for name in FILE_TOKEN.findall(ev):
+            name = name.replace("\\", "/")
+            if any((b / name).exists() for b in bases) or pathlib.Path(name).is_absolute() and pathlib.Path(name).exists():
+                found += 1
+            else:
+                problems.append(f"KI_EVIDENCE_NOT_FOUND {ident}: file {name} does not exist (relative to the ledger's "
+                                "folder or a --root)")
+        if re.search(r"(?<![A-Za-z])run(?![A-Za-z])", ev, re.I):
+            runs = re.findall(r"(?<!\d)(\d{8,})(?!\d)", ev)
+            if runs:
+                found += len(runs)
+                warnings.append(f"WARN KI_RUN_ID_UNVERIFIED {ident}: run id {', '.join(runs)} not checked")
+        if not found and len(problems) == problems_before:
+            problems.append(f"KI_DONE_NO_EVIDENCE {ident}: marked done with no commit, test name, run-log file or run "
+                            "id that can be found; reset it to reset-to-open until the order adds the evidence")
+        elif not found:
+            problems.append(f"KI_DONE_NO_EVIDENCE {ident}: none of its evidence can be found; reset it to "
+                            "reset-to-open")
+        if not tests:
+            (problems if strict else warnings).append(
+                f"{'' if strict else 'WARN '}KI_DONE_NO_TEST {ident}: done without a regression test name "
+                "(test_ki_<id>_<name>) in the evidence cell")
+    return problems, warnings, counts, rows
+
+
+def not_clear(rows):
+    """--require-clear: one KI_NOT_CLEAR line per row that is not done (open, reset, closed by a decision, no status)."""
+    return [f"KI_NOT_CLEAR {r['id'] or '(no ID)'}: {r['status'] or 'no status'}, owner {r['owner'] or 'none'}"
+            for r in rows if r["kind"] != "done"]
+
+
+def red_green(rows, repos=None):
+    """--require-clear (5.0.0, KI-158): (problems, warnings) for the red/green proof of every done row."""
+    repos = repos or {}
+    problems, warnings = [], []
+    for row in rows:
+        if row["kind"] != "done":  # rows that are not done are reported by not_clear only
+            continue
+        ident = row["id"] or f"(line {row['line']})"
+        sides = {}
+        for side, sha, reason in RED_GREEN.findall(row["evidence"]):
+            sides.setdefault(side.lower(), []).append((sha.lower() or None, reason))
+        missing = [s for s in ("red", "green") if s not in sides]
+        if missing:
+            problems.append(f"KI_NO_RED_GREEN {ident}: done without {' and '.join(s + ':<commit>' for s in missing)} in "
+                            "the evidence cell (red: the regression test fails on the commit before the fix; green: it "
+                            "passes after it)")
+        layer_repos = [repos[l] for l in sorted(row_layers(row["layer"]) or {"base"}) if l in repos]
+        shas = {}
+        for side in ("red", "green"):
+            for sha, reason in sides.get(side, []):
+                if sha is None:
+                    if not reason.strip():
+                        problems.append(f"KI_RED_GREEN_NA_NO_REASON {ident}: {side}:N/A needs a reason in brackets, "
+                                        f"for example {side}:N/A（no code change: a CI report）")
+                    continue
+                shas.setdefault(side, sha)
+                if not layer_repos:
+                    warnings.append(f"WARN KI_RED_GREEN_UNVERIFIED {ident}: {side}:{sha} not checked (no --repo for "
+                                    f"layer {row['layer'] or 'base'})")
+                elif not any(commit_files(repo, sha) is not None for repo in layer_repos):
+                    problems.append(f"KI_RED_GREEN_NOT_FOUND {ident}: {side}:{sha} is in no repo of layer "
+                                    f"{row['layer'] or 'base'}")
+        if len(shas) == 2 and (shas["red"].startswith(shas["green"]) or shas["green"].startswith(shas["red"])):
+            problems.append(f"KI_RED_GREEN_SAME {ident}: red and green are the same commit {shas['green']}; red is the "
+                            "commit before the fix")
+    return problems, warnings
+
+
+def require_clear(rows, repos=None):
+    """--require-clear: (problems, warnings): KI_NOT_CLEAR for each row that is not done, and the red/green proof
+    of each done row (KI-158). release.py's ledger step calls this."""
+    problems, warnings = red_green(rows, repos)
+    return not_clear(rows) + problems, warnings
+
+
+def open_rows(rows):
+    return [r for r in rows if r["kind"] in ("open", "reset")]
+
+
+def deferred_section(rows):
+    """The CHANGELOG `### 延後` part generated from the ledger rows."""
+    left = open_rows(rows)
+    out = ["### 延後", ""]
+    if not left:
+        return "\n".join(out + ["- 沒有（已知問題總表沒有未結的列）。", ""])
+    out.append(f"由 `known_issues_check.py --changelog-deferred` 從已知問題總表產生：未結 {len(left)} 列。")
+    out.append("")
+    for r in left:
+        note = "，".join(x for x in (r["severity"], r["owner"], "退回未完成" if r["kind"] == "reset" else "") if x)
+        out.append(f"- {r['id']}（{note}）：{r['issue']}")
+    return "\n".join(out + [""])
+
+
+def changelog_part(text, version=None):
+    """(version, the 延後 part of that section or None, whether the section exists)."""
+    heads = list(re.finditer(r"^## +v?([^\s（(]+)", text, re.M))  # `## 5.0.0 — date`, `## 5.0.0（date）`
+    if not heads:
+        return version, None, False
+    if version is None:
+        version = heads[0].group(1)
+    for n, head in enumerate(heads):
+        if head.group(1) == version:
+            end = heads[n + 1].start() if n + 1 < len(heads) else len(text)
+            body = text[head.end():end]
+            part = re.search(r"^### +延後[^\n]*\n(.*?)(?=^### |\Z)", body, re.M | re.S)
+            return version, (part.group(1) if part else None), True
+    return version, None, False
+
+
+def check_changelog(rows, text, version=None):
+    """(problems, version, open count, listed count) for the 延後 part of a CHANGELOG section against the ledger."""
+    version, part, exists = changelog_part(text, version)
+    left = {r["id"] for r in open_rows(rows) if r["id"]}
+    if not exists:
+        return [f"CHANGELOG_DEFERRED_MISSING: no `## {version}` section"], version, len(left), 0
+    if part is None:
+        return [f"CHANGELOG_DEFERRED_MISSING: the {version} section has no `### 延後` part"], version, len(left), 0
+    all_ids = {r["id"] for r in rows if r["id"]}
+    listed = {i for i in all_ids if re.search(r"(?<![\w-])" + re.escape(i) + r"(?![\w-])", part)}
+    problems = []
+    if left and not listed:
+        problems.append(f"CHANGELOG_DEFERRED_NONE_WITH_OPEN_KI: the {version} 延後 part lists no ledger row, but "
+                        f"{len(left)} are open (paste `known_issues_check.py --changelog-deferred`)")
+    else:
+        for ident in sorted(left - listed):
+            problems.append(f"CHANGELOG_DEFERRED_MISSING_KI: {ident} is open in the ledger but not in the {version} 延後 part")
+    for ident in sorted(listed - left):
+        problems.append(f"CHANGELOG_DEFERRED_STALE: {ident} is listed in the {version} 延後 part but is done or closed "
+                        "in the ledger")
+    return problems, version, len(left), len(listed)
+
+
+def main(argv=None):
+    sys.stdout.reconfigure(encoding="utf-8")  # before parse_args: --help prints during parsing
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("ledger", help="the known-issues ledger (KNOWN_ISSUES.md)")
+    ap.add_argument("--repo", action="append", default=[], metavar="[LAYER=]DIR",
+                    help="a checkout the evidence commits are looked up in (DIR: the base layer)")
+    ap.add_argument("--plan", help="the plan: the owner order's files count as the row's related files")
+    ap.add_argument("--registry", help="REGRESSIONS.json: the test names it lists count as found")
+    ap.add_argument("--root", action="append", default=[], metavar="DIR",
+                    help="another folder evidence files are relative to (default: the ledger's folder)")
+    ap.add_argument("--owner-pattern", default=OWNER, help=f"regular expression of an owner (default {OWNER})")
+    ap.add_argument("--decision-pattern", default=DECISION, help=f"regular expression of a decision ID (default {DECISION})")
+    ap.add_argument("--strict", action="store_true", help="a done row without a test name FAILs")
+    ap.add_argument("--require-clear", action="store_true",
+                    help="every row must be done: an open, reset or closed row FAILs (KI_NOT_CLEAR)")
+    ap.add_argument("--changelog-deferred", action="store_true", help="print the CHANGELOG 延後 part from the ledger")
+    ap.add_argument("--check-changelog", metavar="CHANGELOG", help="compare its 延後 part with the ledger")
+    ap.add_argument("--version", help="with --check-changelog: the section to check (default: the top one)")
+    a = ap.parse_args(argv)
+    path = pathlib.Path(a.ledger)
+    try:
+        problems, warnings, counts, rows = check_ledger(path, parse_repos(a.repo), a.root, a.plan, a.registry,
+                                                        a.owner_pattern, a.decision_pattern, a.strict)
+    except (OSError, UnicodeDecodeError, ValueError) as error:
+        reason = error if type(error) is ValueError else f"cannot be read as UTF-8 text ({type(error).__name__})"
+        print(f"FAIL {path.name}: {reason}")
+        print("KNOWN_ISSUES: FAIL rows=0 open=0 done=0 reset=0 closed=0")
+        return 2
+    if a.changelog_deferred:
+        print(deferred_section(rows))
+        return 0
+    if a.require_clear:
+        clear, more = require_clear(rows, parse_repos(a.repo))
+        problems, warnings = problems + clear, warnings + more
+    print(f"{'FAIL' if problems else 'OK  '} {path.name}")
+    for p in problems:
+        print(f"  - {p}")
+    for w in warnings:
+        print(f"  ~ {w}")
+    failed = bool(problems)
+    print(f"KNOWN_ISSUES: {'FAIL' if problems else 'PASS'} rows={counts['rows']} open={counts['open']} "
+          f"done={counts['done']} reset={counts['reset']} closed={counts['closed']}")
+    if a.check_changelog:
+        try:
+            text = pathlib.Path(a.check_changelog).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            print(f"FAIL {a.check_changelog}: cannot be read as UTF-8 text")
+            print(f"CHANGELOG_DEFERRED: FAIL version={a.version or '?'} open=0 listed=0")
+            return 2
+        bad, version, left, listed = check_changelog(rows, text, a.version)
+        for p in bad:
+            print(f"  - {p}")
+        print(f"CHANGELOG_DEFERRED: {'FAIL' if bad else 'PASS'} version={version} open={left} listed={listed}")
+        failed = failed or bool(bad)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except Exception as error:  # the top level hides tracebacks; the problem is still reported
+        print(f"FAIL known_issues_check: internal error ({type(error).__name__})")
+        sys.exit(2)

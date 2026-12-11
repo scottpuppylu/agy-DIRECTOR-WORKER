@@ -19,7 +19,9 @@ Output, one line:
 Read the value again on every wake and set one one-shot timer; never carry the last value forward.
 
 Other tools import it: wake_plan(official=None, message=None, estimate=None, now=None, margin=WAKE_MARGIN) returns
-{"reset_at", "source", "estimated", "wake_at", "poll_seconds", "line"}. Standard library only.
+{"reset_at", "source", "estimated", "wake_at", "poll_seconds", "line"}; 5.0.0 (KI-046) reported_windows(data, fields)
+returns ([windows the platform reports], [windows it does not]) for one usage record, so a plan without a 5-hour
+window is not asked for a 5-hour wake. Standard library only.
 """
 import argparse
 import datetime
@@ -77,6 +79,30 @@ def from_message(text):
 
 def iso(moment):
     return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+# 5.0.0 (KI-046): the quota windows a usage record can hold, with the runtime.usage.fields keys that read them
+WINDOWS = (("5h", "five_hour_pct", "five_hour_reset"), ("week", "week_pct", "week_reset"))
+
+
+def _field(data, dotted):
+    for part in str(dotted or "").split("."):
+        if not isinstance(data, dict) or part not in data:
+            return None
+        data = data[part]
+    return data
+
+
+def reported_windows(data, fields):
+    """5.0.0 (KI-046): ([windows the platform reports], [windows it does not]) in one usage record (the JSON the
+    platform gives, read by usage_line). A window is reported when its used-percentage or its reset field
+    (runtime.usage.fields, dotted paths) holds a value; a plan without a 5-hour window reports only week, and the
+    platform may drop a window whose reset has passed. Only the reported windows get a wake time."""
+    reported, absent = [], []
+    for window, pct_key, reset_key in WINDOWS:
+        found = any(_field(data, fields.get(key)) is not None for key in (pct_key, reset_key) if fields.get(key))
+        (reported if found else absent).append(window)
+    return reported, absent
 
 
 def wake_plan(official=None, message=None, estimate=None, now=None, margin=WAKE_MARGIN):

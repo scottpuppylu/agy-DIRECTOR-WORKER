@@ -51,6 +51,8 @@ which were checked against the official hook reference and which are NOT_VERIFIE
   ~ WARN PLAIN_TERM line n: ...      a PO_GLOSSARY.md term with no plain words at its first use (no glossary: one
                                      ~ NOTE line and this kind is skipped)
   ~ WARN PLAIN_ENGLISH / PLAIN_LONG  a sentence mostly in English, or longer than the limit (CJK targets only)
+  ~ WARN PLAIN_MANUAL                a sentence that hands the PO a technical step (manual_step_scan.py's rules;
+                                     5.0.0 KI-039): write the decision, the agent or a tool does the step
   ~ WARN PLAIN_FACT_LOST             --keep-facts: a number, date, version, code or file name of the earlier text
                                      that this one lost
   PLAIN_CHECK: OK|WARN|SKIP warns=n  (last line)
@@ -64,6 +66,7 @@ share one script apart, line by line. When it is not installed, one `~ NOTE` lin
 """
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 import pathlib
@@ -815,10 +818,22 @@ def vale_findings(text, glossary, program, notes):
     return out
 
 
+def manual_steps(text):
+    """5.0.0 KI-039: manual_step_scan.py's hits, so the plain check and the release scan use one rule list."""
+    spec = importlib.util.spec_from_file_location("lang_check_manual_step_scan", HERE / "manual_step_scan.py")
+    if spec is None or not (HERE / "manual_step_scan.py").is_file():
+        return []
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.hits(text)
+
+
 def plain_analyze(text, settings, glossary=None, glossary_note="", before=None, vale=None):
     """{'status', 'warns', 'lines'}: the plain-words check of one text. Always a reminder (exit 0)."""
     notes = [glossary_note] if glossary_note else []
     found = plain_findings(text, settings, glossary)
+    found += [("MANUAL", n, f"{kind}: hands the user a step; write the decision only, the agent or a tool does the step "
+               f"({line[:80]})") for n, kind, line in manual_steps(text)]  # 5.0.0 KI-039
     if vale:
         have = {(k, d.split(" ", 1)[0]) for k, _, d in found}
         for kind, n, detail in vale_findings(text, glossary, vale, notes):

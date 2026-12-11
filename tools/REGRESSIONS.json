@@ -1,0 +1,1209 @@
+{
+  "schema": "dw-regressions/1",
+  "about": "Registered regression tests. tools/regress_all.py runs them all; a removed, renamed, unrun or skipped one fails. Fields: tools/README.md.",
+  "tests": [
+    {
+      "name": "test_ki_001_unowned_fails",
+      "ki": "KI-001",
+      "added": "5.0.0",
+      "expect": "the known-issues ledger format in templates/KNOWN_ISSUES.md and docs/07 (status words, evidence rules); cases are hand-written ledgers"
+    },
+    {
+      "name": "test_ki_001_done_without_evidence_resets",
+      "ki": "KI-001",
+      "added": "5.0.0",
+      "expect": "the known-issues ledger format in templates/KNOWN_ISSUES.md and docs/07 (status words, evidence rules); cases are hand-written ledgers"
+    },
+    {
+      "name": "test_ki_001_evidence_off_target",
+      "ki": "KI-001",
+      "added": "5.0.0",
+      "expect": "the known-issues ledger format in templates/KNOWN_ISSUES.md and docs/07 (status words, evidence rules); cases are hand-written ledgers"
+    },
+    {
+      "name": "test_ki_001_wontfix_needs_decision",
+      "ki": "KI-001",
+      "added": "5.0.0",
+      "expect": "the known-issues ledger format in templates/KNOWN_ISSUES.md and docs/07 (status words, evidence rules); cases are hand-written ledgers"
+    },
+    {
+      "name": "test_ki_006_changelog_deferred_from_ledger",
+      "ki": "KI-006",
+      "added": "5.0.0",
+      "expect": "the CHANGELOG rule in docs/07: the deferred part lists every open ledger row, never 'none' while one is open"
+    },
+    {
+      "name": "test_ki_006_deferred_none_with_open_ki_fails",
+      "ki": "KI-006",
+      "added": "5.0.0",
+      "expect": "the CHANGELOG rule in docs/07: the deferred part lists every open ledger row, never 'none' while one is open"
+    },
+    {
+      "name": "test_ki_002_missing_ar_fails",
+      "ki": "KI-002",
+      "added": "5.0.0",
+      "expect": "the plan format in templates/PLAN.md and templates/ANTI_REPEAT_INDEX.md (docs/07 section 5d); cases are hand-written plans"
+    },
+    {
+      "name": "test_ki_002_supersede_needs_reason",
+      "ki": "KI-002",
+      "added": "5.0.0",
+      "expect": "the plan format in templates/PLAN.md and templates/ANTI_REPEAT_INDEX.md (docs/07 section 5d); cases are hand-written plans"
+    },
+    {
+      "name": "test_ki_002_open_ki_dropped_fails",
+      "ki": "KI-002",
+      "added": "5.0.0",
+      "expect": "the plan format in templates/PLAN.md and templates/ANTI_REPEAT_INDEX.md (docs/07 section 5d); cases are hand-written plans"
+    },
+    {
+      "name": "test_ki_002_research_coverage_missing_fails",
+      "ki": "KI-002",
+      "added": "5.0.0",
+      "expect": "the plan format in templates/PLAN.md and templates/ANTI_REPEAT_INDEX.md (docs/07 section 5d); cases are hand-written plans"
+    },
+    {
+      "name": "test_ki_001_require_clear_fails_on_open",
+      "ki": "KI-001",
+      "added": "5.0.0",
+      "expect": "release rule: no known issue is carried past a release (open=0, reset=0); --require-clear and the release ledger step fail every row that is not done"
+    },
+    {
+      "name": "test_ki_001_require_clear_passes_all_done",
+      "ki": "KI-001",
+      "added": "5.0.0",
+      "expect": "release rule: a ledger where every row is done with evidence passes --require-clear and the release ledger step"
+    },
+    {
+      "name": "test_ki_001_require_clear_off_by_default",
+      "ki": "KI-001",
+      "added": "5.0.0",
+      "expect": "without --require-clear a ledger with open, reset, decided and done rows passes (planning use is unchanged)"
+    },
+    {
+      "name": "test_ki_001_require_clear_ignores_notes_and_other_tables",
+      "ki": "KI-001",
+      "added": "5.0.0",
+      "expect": "--require-clear reads only ledger tables (ID, owner, status) and ignores a bracketed note after a status"
+    },
+    {
+      "name": "test_ki_157_major_needs_migration_section",
+      "ki": "KI-157",
+      "added": "5.0.0",
+      "expect": "release rule: a new major version's CHANGELOG section has a `### 從 <old>.x 升級` part with text (AR-008)"
+    },
+    {
+      "name": "test_ki_157_minor_without_migration_passes",
+      "ki": "KI-157",
+      "added": "5.0.0",
+      "expect": "a minor or patch release needs no upgrade part"
+    },
+    {
+      "name": "test_ki_157_major_with_upgrade_section_passes",
+      "ki": "KI-157",
+      "added": "5.0.0",
+      "expect": "a major release with the upgrade part passes, with text after the heading words or the English heading"
+    },
+    {
+      "name": "test_ki_157_first_release_and_label_bump_pass",
+      "ki": "KI-157",
+      "added": "5.0.0",
+      "expect": "a first release and a label bump within one major need no upgrade part"
+    },
+    {
+      "name": "test_ki_158_done_without_red_green_fails",
+      "ki": "KI-158",
+      "added": "5.0.0",
+      "expect": "release rule: each done row names red:<commit> (the test fails before the fix) and green:<commit> (it passes after)"
+    },
+    {
+      "name": "test_ki_158_red_green_present_passes",
+      "ki": "KI-158",
+      "added": "5.0.0",
+      "expect": "a done row with red and green commits found in the layer's repo passes, in the tool and in release.py"
+    },
+    {
+      "name": "test_ki_158_open_rows_not_checked",
+      "ki": "KI-158",
+      "added": "5.0.0",
+      "expect": "open and reset rows get only KI_NOT_CLEAR; without --require-clear red/green is not required"
+    },
+    {
+      "name": "test_ki_158_na_with_reason_passes",
+      "ki": "KI-158",
+      "added": "5.0.0",
+      "expect": "red:N/A or green:N/A with a reason in brackets passes (a done row that fixed no code)"
+    },
+    {
+      "name": "test_ki_158_red_commit_not_off_target",
+      "ki": "KI-158",
+      "added": "5.0.0",
+      "expect": "the red commit (before the fix) is not evidence and is not compared with the row's related files"
+    },
+    {
+      "name": "test_ki_003_registered_test_removed_fails",
+      "ki": "KI-003",
+      "added": "5.0.0",
+      "expect": "the regression rule in docs/07: a registered test that is removed, renamed, not run or skipped fails the run"
+    },
+    {
+      "name": "test_ki_003_skip_counts_as_fail",
+      "ki": "KI-003",
+      "added": "5.0.0",
+      "expect": "the regression rule in docs/07: a registered test that is removed, renamed, not run or skipped fails the run"
+    },
+    {
+      "name": "test_ki_004_new_test_repeat3",
+      "ki": "KI-004",
+      "added": "5.0.0",
+      "expect": "the flaky-test rule in docs/07: a new test counts only after 3 passing runs in a row; repeat_groups.py verdicts"
+    },
+    {
+      "name": "test_ki_009_short_path_tmpdir",
+      "ki": "KI-009",
+      "added": "5.0.0",
+      "expect": "the 4.0.1 runner fix: Git Bash without TMPDIR uses TEMP as a Windows path (cygpath -m); 8.3 short and long names of one folder are the same folder"
+    },
+    {
+      "name": "test_ki_011_pid_create_time",
+      "ki": "KI-011",
+      "added": "5.0.0",
+      "expect": "the 4.0.0 fix of a process ended by a reused PID: a process that started after the process table was read is never ended"
+    },
+    {
+      "name": "test_ki_012_cld_guard_check_no_manual",
+      "ki": "KI-012",
+      "added": "5.0.0",
+      "expect": "the cld fix: guard_check passes the test options to hooks.py check, so it needs no local claude CLI and no manual step",
+      "layer": "cld",
+      "suite": "adapters/claude/selftest_claude.py"
+    },
+    {
+      "name": "test_prior_art_gate_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 40, 87, 91, 120 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_lang_check_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 41, 83, 89 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_handoff_lang_config_400b9b",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 41, 109 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_plain_check_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 42, 88, 96 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_domain_review_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 43, 87 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_trace_gaps_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 43, 55, 92 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_order_fields_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 44, 87, 120 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_frozen_list_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 45 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_round_carry_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 46, 86 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_known_traps_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 47 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_measure_guard_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 48 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_govern_release_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 49, 88 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_govern_docs_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 49, 50, 51, 52, 53, 55, 79, 91, 92, 119 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_govern_repeat_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 50 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_govern_version_lag_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 51 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_govern_reset_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 53 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_runtime_guards_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 53, 56, 57, 58, 59, 60, 61 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_govern_register_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 54, 79 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_runtime_known_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 56, 72, 73, 74, 75, 76, 77, 78 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_safety_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 62, 63, 64, 65, 83, 84, 85, 90, 106 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_round_guard_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 66 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_doctor_pre_tool_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 67, 78, 95 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_variant_mark_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 69, 121 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_version_mark_docs_400b8g",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 69 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_variant_sync_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 70 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_ci_receipt_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 71 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_guard_fixes_400b9a",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 84, 85, 90, 100, 101, 102, 103, 104, 112 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_must_read_slim_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 91, 94 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_coordinator_review_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 92, 120 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_plain_compound_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 93 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_chain_size_300",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 94 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_plan_carry_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 97 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_carry_lost_400b9b",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 97, 107 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_status_proc_400b8g",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 98 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_zombie_stop_400b8g",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 98 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_start_time_400b8g",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 98 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_dwlock_race_400b9b",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 105 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_git_fail_400b9e",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 106, 114, 115 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_bootstrap_posix_400b8g",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 108 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_bootstrap_add_paths_300",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 108, 112 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_privacy_lesson_code_400b9b",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 110 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_variant_readme_300",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 111 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_readme_check_300",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 111 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_worker_clone",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 113 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_container",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 113 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_version_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 119, 122 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_upstream_300",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 122 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_ki_156_rule_without_purpose_fails",
+      "ki": "KI-156",
+      "added": "5.0.0",
+      "expect": "docs/07 〈不誤擋〉 and the rule fields in tools/guard_rules.json / BLOCK_RULES tables; cases are hand-written rules copies, orders and calls",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_156_three_negatives_per_rule",
+      "ki": "KI-156",
+      "added": "5.0.0",
+      "expect": "docs/07 〈不誤擋〉 and the rule fields in tools/guard_rules.json / BLOCK_RULES tables; cases are hand-written rules copies, orders and calls",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_156_block_log_no_content",
+      "ki": "KI-156",
+      "added": "5.0.0",
+      "expect": "docs/07 〈不誤擋〉 and the rule fields in tools/guard_rules.json / BLOCK_RULES tables; cases are hand-written rules copies, orders and calls",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_156_public_url_named_token_not_blocked",
+      "ki": "KI-156",
+      "added": "5.0.0",
+      "expect": "docs/07 〈不誤擋〉 and the rule fields in tools/guard_rules.json / BLOCK_RULES tables; cases are hand-written rules copies, orders and calls",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_156_fb_missing_blocks_dispatch",
+      "ki": "KI-156",
+      "added": "5.0.0",
+      "expect": "docs/07 〈不誤擋〉 and the rule fields in tools/guard_rules.json / BLOCK_RULES tables; cases are hand-written rules copies, orders and calls",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_156_fb_na_with_reason_passes",
+      "ki": "KI-156",
+      "added": "5.0.0",
+      "expect": "docs/07 〈不誤擋〉 and the rule fields in tools/guard_rules.json / BLOCK_RULES tables; cases are hand-written rules copies, orders and calls",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_188_replay_normal_work_zero_blocks",
+      "ki": "KI-188",
+      "added": "5.0.0",
+      "expect": "docs/07 〈不誤擋〉 and the rule fields in tools/guard_rules.json / BLOCK_RULES tables; cases are hand-written rules copies, orders and calls",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_188_overridden_block_counted",
+      "ki": "KI-188",
+      "added": "5.0.0",
+      "expect": "docs/07 〈不誤擋〉 and the rule fields in tools/guard_rules.json / BLOCK_RULES tables; cases are hand-written rules copies, orders and calls",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_188_new_block_states_why_not_remind",
+      "ki": "KI-188",
+      "added": "5.0.0",
+      "expect": "docs/07 〈不誤擋〉 and the rule fields in tools/guard_rules.json / BLOCK_RULES tables; cases are hand-written rules copies, orders and calls",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_077_director_reviews_allowed",
+      "ki": "KI-077",
+      "added": "5.0.0",
+      "expect": "the base guard behaviour in tools/hook_guard.py and guard_rules.json (G00, G40, G50, G51, pause, director write); cases are hand-written shell calls",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_078_log_glob_stays_in_folder",
+      "ki": "KI-078",
+      "added": "5.0.0",
+      "expect": "the base guard behaviour in tools/hook_guard.py and guard_rules.json (G00, G40, G50, G51, pause, director write); cases are hand-written shell calls",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_079_git_log_search_and_cd_not_blocked",
+      "ki": "KI-079",
+      "added": "5.0.0",
+      "expect": "the base guard behaviour in tools/hook_guard.py and guard_rules.json (G00, G40, G50, G51, pause, director write); cases are hand-written shell calls",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_080_folder_and_glob_paths",
+      "ki": "KI-080",
+      "added": "5.0.0",
+      "expect": "the base guard behaviour in tools/hook_guard.py and guard_rules.json (G00, G40, G50, G51, pause, director write); cases are hand-written shell calls",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_081_output_options_abbreviated",
+      "ki": "KI-081",
+      "added": "5.0.0",
+      "expect": "the base guard behaviour in tools/hook_guard.py and guard_rules.json (G00, G40, G50, G51, pause, director write); cases are hand-written shell calls",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_082_wildcard_secret_paths",
+      "ki": "KI-082",
+      "added": "5.0.0",
+      "expect": "the base guard behaviour in tools/hook_guard.py and guard_rules.json (G00, G40, G50, G51, pause, director write); cases are hand-written shell calls",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_083_proxy_env_list_and_clear",
+      "ki": "KI-083",
+      "added": "5.0.0",
+      "expect": "the base guard behaviour in tools/hook_guard.py and guard_rules.json (G00, G40, G50, G51, pause, director write); cases are hand-written shell calls",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_084_none_reason_only_in_lock",
+      "ki": "KI-084",
+      "added": "5.0.0",
+      "expect": "tools/safety_gate.py docstring and docs/02 TESTS_LOCKED / VARIANT.json rules; cases are hand-written orders and fixture folders",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_085_lock_with_subfolder_repo",
+      "ki": "KI-085",
+      "added": "5.0.0",
+      "expect": "tools/safety_gate.py docstring and docs/02 TESTS_LOCKED / VARIANT.json rules; cases are hand-written orders and fixture folders",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_086_variant_backup_ignored",
+      "ki": "KI-086",
+      "added": "5.0.0",
+      "expect": "tools/safety_gate.py docstring and docs/02 TESTS_LOCKED / VARIANT.json rules; cases are hand-written orders and fixture folders",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_106_disclosure_list",
+      "ki": "KI-106",
+      "added": "5.0.0",
+      "expect": "tools/README.md 'hook 擋不到的寫檔' list and docs/15; each listed call replayed through hook_guard",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_107_hook_latency_reported",
+      "ki": "KI-107",
+      "added": "5.0.0",
+      "expect": "docs/07 'hook 延遲' table; rules_purpose_check.py latency LATENCY line format",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_054_base_indirect_exec_blocked",
+      "ki": "KI-054",
+      "added": "5.0.0",
+      "expect": "tools/README.md INDIRECT line and the cld re-review P1-1 / P2-1 / P2-2 cases; hook_guard.dynamic_exec",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_055_dollar_quote_expansions",
+      "ki": "KI-055",
+      "added": "5.0.0",
+      "expect": "tools/README.md INDIRECT line and the cld re-review P1-1 / P2-1 / P2-2 cases; hook_guard.dynamic_exec",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_060_paused_readonly_mcp_allowed",
+      "ki": "KI-060",
+      "added": "5.0.0",
+      "expect": "tools/README.md pause line; guard_rules.json pause section (allow_mcp_read_only); hook_guard.pause_verdict",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_061_pause_paths_same_verdict",
+      "ki": "KI-061",
+      "added": "5.0.0",
+      "expect": "tools/README.md pause line; guard_rules.json pause section (allow_mcp_read_only); hook_guard.pause_verdict",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_031_from_chat_writes_evidence",
+      "ki": "KI-031",
+      "added": "5.0.0",
+      "expect": "approve --from-chat finds the user's words in the transcript and writes the approval record; honest record without one; edited record caught",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_031_no_user_words_rejected",
+      "ki": "KI-031",
+      "added": "5.0.0",
+      "expect": "tool output, reminders, meta lines and side chains are not the user's words: NO_USER_WORDS, nothing written",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_031_agent_cannot_self_approve",
+      "ki": "KI-031",
+      "added": "5.0.0",
+      "expect": "words only in the agent's own message: SELF_APPROVAL, nothing written",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_032_pin_retry_no_user_step",
+      "ki": "KI-032",
+      "added": "5.0.0",
+      "expect": "pin failure is retried by the agent; nobody asks the PO to pin",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_033_review_flag_toggle",
+      "ki": "KI-033",
+      "added": "5.0.0",
+      "expect": "--no-guard-review takes an installed --review off",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_034_longpaths_auto",
+      "ki": "KI-034",
+      "added": "5.0.0",
+      "expect": "--apply sets core.longpaths=true in the repository's own git config",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_035_settings_auto_merge",
+      "ki": "KI-035",
+      "added": "5.0.0",
+      "expect": "--lang-hook-user --apply merges into user settings, keeps the rest and a backup",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_036_archive_no_po_click",
+      "ki": "KI-036",
+      "added": "5.0.0",
+      "expect": "docs/11 has no PO click step",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_037_ask_mode_wording",
+      "ki": "KI-037",
+      "added": "5.0.0",
+      "expect": "ask mode is the user's own mode choice",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_038_decision_wording",
+      "ki": "KI-038",
+      "added": "5.0.0",
+      "expect": "safe.directory and final acceptance are decisions",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_039_po_message_decide",
+      "ki": "KI-039",
+      "added": "5.0.0",
+      "expect": "PO_MESSAGE asks for decisions; --plain warns PLAIN_MANUAL",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_040_manual_scan_fails_on_step",
+      "ki": "KI-040",
+      "added": "5.0.0",
+      "expect": "manual_step_scan fails on each kind, silent on counter examples and on the pack",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_042_deny_audited_with_rule_id",
+      "ki": "KI-042",
+      "added": "5.0.0",
+      "expect": "a deny is on the action log with rule id and reason; the deny message ends with the allowed way",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_042_result_len_hash",
+      "ki": "KI-042",
+      "added": "5.0.0",
+      "expect": "decision lines carry sha256 and length of the message the agent saw (deny, remind, ask)",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_042_args_digest_redacted",
+      "ki": "KI-042",
+      "added": "5.0.0",
+      "expect": "arguments only masked; input_sha256 of the whole masked input",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_043_no_disable_hook_advice",
+      "ki": "KI-043",
+      "added": "5.0.0",
+      "expect": "advice to turn the hook off or hand-edit the rules table fails manual_step_scan (GUARD_OFF)",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_163_doc_has_no_hardcoded_usage_pct",
+      "ki": "KI-163",
+      "added": "5.0.0",
+      "expect": "docs/04 names runtime.usage warn_pct / stop_pct, no fixed 98/99/83 % lines",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_163_doctor_shows_current_usage_lines",
+      "ki": "KI-163",
+      "added": "5.0.0",
+      "expect": "doctor prints the configured warn_pct / stop_pct",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_164_local_tag_delete_asks",
+      "ki": "KI-164",
+      "added": "5.0.0",
+      "expect": "git tag -d / --delete / -f / --force asks (G53) for worker and director",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_164_tag_list_not_blocked",
+      "ki": "KI-164",
+      "added": "5.0.0",
+      "expect": "tag -l, tag -a -F, plain tag, git show are not blocked",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_165_delete_without_guard_run_blocked",
+      "ki": "KI-165",
+      "added": "5.0.0",
+      "expect": "director delete without a fresh delete_guard pass record, or with a wildcard, is a G10 deny naming delete_guard",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_165_keep_reclaim_overlap_fails",
+      "ki": "KI-165",
+      "added": "5.0.0",
+      "expect": "keep / reclaim overlap, IN_KEEP and NOT_IN_RECLAIM fail with no record; 3 counter examples pass",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_165_referenced_build_blocked",
+      "ki": "KI-165",
+      "added": "5.0.0",
+      "expect": "a path named in PLAN / RESUME_STATE gets no record and its delete stays denied",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_165_clean_delete_passes",
+      "ki": "KI-165",
+      "added": "5.0.0",
+      "expect": "after CLEAN --record the director delete asks as before; worker stays deny; stale or other-path record does not count",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_165_scratch_delete_not_blocked",
+      "ki": "KI-165",
+      "added": "5.0.0",
+      "expect": "deletes naming scratchpad / cache folders pass for both profiles; look-alike folder still denied",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_166_session_delete_denied",
+      "ki": "KI-166",
+      "added": "5.0.0",
+      "expect": "session MCP delete and transcript / subagents deletes are denied (director: G54 pointing to archive)",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_166_archive_allowed",
+      "ki": "KI-166",
+      "added": "5.0.0",
+      "expect": "archive_session, list_sessions and moving a transcript are not blocked",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_167_purpose_edit_asks",
+      "ki": "KI-167",
+      "added": "5.0.0",
+      "expect": "Write / Edit / shell write of PURPOSE.md asks (G55); look-alike names and Read pass",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_167_memory_delete_moves_to_archive_and_asks",
+      "ki": "KI-167",
+      "added": "5.0.0",
+      "expect": "memory file delete asks (G56) after a copy to memory/_archive; the note itself untouched",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_167_wrong_memory_cleanup_not_blocked",
+      "ki": "KI-167",
+      "added": "5.0.0",
+      "expect": "moving a memory into _archive, editing the index, reading pass",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_168_inject_scan_default_on",
+      "ki": "KI-168",
+      "added": "5.0.0",
+      "expect": "setup installs inject_scan by default (--no-inject-scan leaves it out); a finding is an INJECT:* decision line without the planted text",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_169_env_value_print_asks",
+      "ki": "KI-169",
+      "added": "5.0.0",
+      "expect": "printing env values (python / node / echo $env:) asks (G57); audit output keeps only hash and length",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_169_env_name_list_passes",
+      "ki": "KI-169",
+      "added": "5.0.0",
+      "expect": "listing names, testing a name and setting a value are not blocked",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_172_blind_text_with_score_fails",
+      "ki": "KI-172",
+      "added": "5.0.0",
+      "expect": "a score, verdict word or conclusion in pack text or a manifest string fails pack_check; the words are not printed",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_172_pack_over_50mb_fails",
+      "ki": "KI-172",
+      "added": "5.0.0",
+      "expect": "a review file over 50 MB (or --max-file-mb) fails pack_check",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_172_verdict_without_audit_invalid",
+      "ki": "KI-172",
+      "added": "5.0.0",
+      "expect": "a verdict naming REVIEW_PACK without PACK_CHECK / BLIND_AUDIT PASS is REVIEW_INVALID; transcript_audit blind fails Bash and reads outside the pack",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_172_clean_pack_passes",
+      "ki": "KI-172",
+      "added": "5.0.0",
+      "expect": "a clean pack, an in-pack reviewer and a verdict with both PASS lines pass; plain questions are not findings",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_172_report_review_fields",
+      "ki": "KI-172",
+      "added": "5.0.0",
+      "expect": "a report naming REVIEW_PACK needs 10 common-sense answers, KNOWN_DEFECTS before RESULT, PO_FOUND_MISSES, REVIEW_SYSTEM_FAILURES; review requests are hinted only",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_173_self_art_pass_warns",
+      "ki": "KI-173",
+      "added": "5.0.0",
+      "expect": "ART_PASS / 已驗收 without PO_ACCEPTANCE warns SELF_ACCEPTANCE; a negated mention does not",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_173_po_acceptance_passes",
+      "ki": "KI-173",
+      "added": "5.0.0",
+      "expect": "ART_PASS with a PO_ACCEPTANCE line does not warn",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_174_missing_downstream_sync_warns",
+      "ki": "KI-174",
+      "added": "5.0.0",
+      "expect": "DOWNSTREAMS listed and a P0/P1 report without DOWNSTREAM_SYNC warns; with the line or DOWNSTREAMS NONE it does not",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_175_relaxed_rule_lists_copies",
+      "ki": "KI-175",
+      "added": "5.0.0",
+      "expect": "rule_copies.py lists every copy and fails until the old register row says SUPERSEDED_BY the new ID",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_045_todo_unknown_blocks_once",
+      "ki": "KI-045",
+      "added": "5.0.0",
+      "expect": "stop_gate's closing check as written in docs/06b and docs/14 (an unreadable todo list is not all done; legal stops: BLOCKED_ON_PO, usage stop line, all done); fixtures are hand-written RESUME_STATE files"
+    },
+    {
+      "name": "test_ki_045_template_has_todo",
+      "ki": "KI-045",
+      "added": "5.0.0",
+      "expect": "templates/RESUME_STATE.md `## TODO` section and stop_gate.todo_items"
+    },
+    {
+      "name": "test_ki_045_setup_check_flags_missing_todo",
+      "ki": "KI-045",
+      "added": "5.0.0",
+      "expect": "setup_check / doctor notes described in tools/README.md; hand-written state folders"
+    },
+    {
+      "name": "test_ki_045_wait_for_user_not_valid_stop",
+      "ki": "KI-045",
+      "added": "5.0.0",
+      "expect": "stop_gate's closing check as written in docs/06b and docs/14 (an unreadable todo list is not all done; legal stops: BLOCKED_ON_PO, usage stop line, all done); fixtures are hand-written RESUME_STATE files"
+    },
+    {
+      "name": "test_ki_046_no_5h_window_not_blocked",
+      "ki": "KI-046",
+      "added": "5.0.0",
+      "expect": "the platform usage record shape (rate_limits.five_hour / seven_day, statusline docs); hand-written usage files"
+    },
+    {
+      "name": "test_ki_047_cron_session_note",
+      "ki": "KI-047",
+      "added": "5.0.0",
+      "expect": "docs/06b wake section text (platform session timers live only while the session lives)"
+    },
+    {
+      "name": "test_ki_050_lesson_id_unique",
+      "ki": "KI-050",
+      "added": "5.0.0",
+      "expect": "docs/10 G numbering section (owned `（G-NN）` tags, `空號：` and `收件對照：` lines); hand-written mini lists and intake records"
+    },
+    {
+      "name": "test_ki_050_inbox_id_matches_docs10",
+      "ki": "KI-050",
+      "added": "5.0.0",
+      "expect": "the intake mapping in docs/10 (lessons 18 / 20 are G-19 / G-21, 21..25 are G-22..G-26); hand-written intake records"
+    },
+    {
+      "name": "test_ki_051_gap_ids_declared",
+      "ki": "KI-051",
+      "added": "5.0.0",
+      "expect": "docs/10 G numbering section (owned `（G-NN）` tags, `空號：` and `收件對照：` lines); hand-written mini lists and intake records"
+    },
+    {
+      "name": "test_ki_048_g22_present",
+      "ki": "KI-048",
+      "added": "5.0.0",
+      "expect": "the G-22 rule text (three legal stops) as in docs/06b's closing check"
+    },
+    {
+      "name": "test_ki_049_g23_present",
+      "ki": "KI-049",
+      "added": "5.0.0",
+      "expect": "the G-23 / G-24 rule text and the tool names it cites (stop_gate TODO_UNKNOWN, setup_check TODO_MISSING, delete_guard --trash)"
+    },
+    {
+      "name": "test_ki_044_partial_install_loud",
+      "ki": "KI-044",
+      "added": "5.0.0",
+      "expect": "doctor names a hook script that does not exist (NOT_ENFORCED hook script) and an installed file that is missing (NOT_ENFORCED install); a full install prints neither"
+    },
+    {
+      "name": "test_ki_093_handoff_status_base_sync_p2_8",
+      "ki": "KI-093",
+      "added": "5.0.0",
+      "expect": "handoff drafts keep two files of one ID apart; 沒有任何 / 目前沒有 answer NONE but 無法確定 does not; base_sync_check on an unreadable file is cannot run; status_gen refuses a <WS> disk and takes ."
+    },
+    {
+      "name": "test_ki_094_worktree_default_root",
+      "ki": "KI-094",
+      "added": "5.0.0",
+      "expect": "worktrees default to <parent>/<repo>-wt; two projects in one folder both open WO-001; a relative --root is read from the project; an old <parent>/wt holding this repo's worktree stays the default"
+    },
+    {
+      "name": "test_ki_095_bootstrap_anchored_self_ignore",
+      "ki": "KI-095",
+      "added": "5.0.0",
+      "expect": "bootstrap writes /DIRECTOR/ (a deeper DIRECTOR/ stays visible) and DIRECTOR/.gitignore with *; --check lists it; an existing DIRECTOR/.gitignore is left alone"
+    },
+    {
+      "name": "test_ki_096_handoff_detached_trunk",
+      "ki": "KI-096",
+      "added": "5.0.0",
+      "expect": "a detached main checkout counts candidates from the trunk; with no trunk it says NOT_CHECKED candidates"
+    },
+    {
+      "name": "test_ki_097_install_first_preexisting",
+      "ki": "KI-097",
+      "added": "5.0.0",
+      "expect": "a first install over files no record lists names them PREEXISTING and --execute needs --adopt or --clean-stale; base_sync_check compares docs/ and templates/ too"
+    },
+    {
+      "name": "test_ki_098_base_sync_pinned_commit",
+      "ki": "KI-098",
+      "added": "5.0.0",
+      "expect": "--base-commit (or the registry's base_commit) reads the base from that commit; a stray base file is not compared; BASE_WORKTREE_DIFFERS / BASE_UNPINNED_DIRTY are WARN lines; a bad rev cannot run"
+    },
+    {
+      "name": "test_ki_099_one_worktree_line",
+      "ki": "KI-099",
+      "added": "5.0.0",
+      "expect": "scope_check and worktree.py print the same WORKTREE line from the one _common.worktree_line"
+    },
+    {
+      "name": "test_ki_087_verdict_highest_round",
+      "ki": "KI-087",
+      "added": "5.0.0",
+      "expect": "two verdicts: the highest round wins, never the file time; no single top round is AMBIGUOUS_VERDICT"
+    },
+    {
+      "name": "test_ki_088_e2e_failed_count_only_on_summary",
+      "ki": "KI-088",
+      "added": "5.0.0",
+      "expect": "a failed count only on a test runner summary line, not in prose or key=value"
+    },
+    {
+      "name": "test_ki_089_director_of_order",
+      "ki": "KI-089",
+      "added": "5.0.0",
+      "expect": "an order's DIRECTOR folder by find_brief's rules, not two folders up"
+    },
+    {
+      "name": "test_ki_090_local_word_list_never_released",
+      "ki": "KI-090",
+      "added": "5.0.0",
+      "expect": "privacy_banned.local.txt committed or tracked is a HIT; unignored is a WARN; a private path for release"
+    },
+    {
+      "name": "test_ki_091_first_release",
+      "ki": "KI-091",
+      "added": "5.0.0",
+      "expect": "release --first-release scans HEAD against the empty tree; an empty remote names the option"
+    },
+    {
+      "name": "test_ki_092_old_version_mark_stops",
+      "ki": "KI-092",
+      "added": "5.0.0",
+      "expect": "a new -<label>.<n> version stops with the + version to use"
+    },
+    {
+      "name": "test_ki_100_parse_iso_any_fraction",
+      "ki": "KI-100",
+      "added": "5.0.0",
+      "expect": "parse_iso reads 1-9 fraction digits on Python 3.9"
+    },
+    {
+      "name": "test_ki_101_tools_compile_without_warnings",
+      "ki": "KI-101",
+      "added": "5.0.0",
+      "expect": "every tools/*.py compiles with warnings as errors"
+    },
+    {
+      "name": "test_ki_102_103_run_worker_leftovers",
+      "ki": "KI-102",
+      "added": "5.0.0",
+      "expect": "run_worker removes its container on exit and sweeps leftovers of gone runs only"
+    },
+    {
+      "name": "test_ki_104_no_kill_by_bare_pid",
+      "ki": "KI-104",
+      "added": "5.0.0",
+      "expect": "no kill by a bare PID outside kill_tree / rg_cleanup_400 / # pid-safe"
+    },
+    {
+      "name": "test_ki_105_other_python_and_bom",
+      "ki": "KI-105",
+      "added": "5.0.0",
+      "expect": "another existing Python is not MISSING; JSON readers take a BOM"
+    },
+    {
+      "name": "test_ki_108_effort_test_in_a_variant",
+      "ki": "KI-108",
+      "added": "5.0.0",
+      "expect": "test_dispatch_effort_250 passes in a variant with its own effort table"
+    },
+    {
+      "name": "test_ki_110_classic_pause_compound",
+      "ki": "KI-110",
+      "added": "5.0.0",
+      "expect": "the classic hook_guard pause blocks a compound line with one allowed part"
+    },
+    {
+      "name": "test_ki_111_b9e_in_base",
+      "ki": "KI-111",
+      "added": "5.0.0",
+      "expect": "B9e's fixes are in this base"
+    },
+    {
+      "name": "test_ki_112_report_real_output_roots",
+      "ki": "KI-112",
+      "added": "5.0.0",
+      "expect": "gate_check --report counts the current folder only inside the workspace"
+    },
+    {
+      "name": "test_ki_113_release_commit_note",
+      "ki": "KI-113",
+      "added": "5.0.0",
+      "expect": "CHANGELOG 4.0.0 explains a046408 vs 80942a9 (same tree)"
+    },
+    {
+      "name": "test_ki_062_git_config_sealed",
+      "ki": "KI-062",
+      "added": "5.0.0",
+      "expect": "host GIT_CONFIG_GLOBAL/SYSTEM/NOSYSTEM dropped at selftest start; git never reads the host's file"
+    },
+    {
+      "name": "test_ki_063_audit_lock_slow_machine",
+      "ki": "KI-063",
+      "added": "5.0.0",
+      "expect": "audit append waits out a 7 s lock (LOCK_WAIT_S > STALE_LOCK_S); stale lock broken"
+    },
+    {
+      "name": "test_ki_064_worker_clone_import_isolated",
+      "ki": "KI-064",
+      "added": "5.0.0",
+      "expect": "two parallel worker_clone imports sharing TMPDIR keep their commits, 3 rounds"
+    },
+    {
+      "name": "test_ki_065_ci_timeout_present",
+      "ki": "KI-065",
+      "added": "5.0.0",
+      "expect": "every workflow job, Windows selftest included, has timeout-minutes"
+    },
+    {
+      "name": "test_ki_014_b8g_mutation_detected",
+      "ki": "KI-014",
+      "added": "5.0.0",
+      "expect": "B8g no-fallback mutation is caught; runner case rebuilt (plain start finds python next to Python)"
+    },
+    {
+      "name": "test_ki_014_short_path_local_repro",
+      "ki": "KI-014",
+      "added": "5.0.0",
+      "expect": "worker_clone import with TEMP as an 8.3 short path works and leaves nothing"
+    },
+    {
+      "name": "test_ki_070_ci_receipt_required_for_release",
+      "ki": "KI-070",
+      "added": "5.0.0",
+      "expect": "CI receipt required by default when the delivered commit has a workflow"
+    },
+    {
+      "name": "test_ki_068_report_ci_green_has_run_ids",
+      "ki": "KI-068",
+      "added": "5.0.0",
+      "expect": "receipt run without a run id is CI_RECEIPT_INVALID; PASS note lists run ids"
+    },
+    {
+      "name": "test_ki_072_install_cmds_marked_verified",
+      "ki": "KI-072",
+      "added": "5.0.0",
+      "expect": "docs/06b install cells marked [本機實測]/[官方核對], no 待驗證"
+    },
+    {
+      "name": "test_ki_073_gitleaks_in_ci",
+      "ki": "KI-073",
+      "added": "5.0.0",
+      "expect": "selftest.yml gitleaks job: SHA-pinned action, fetch-depth 0, token, timeout"
+    },
+    {
+      "name": "test_ki_074_copier_tracking_line_present",
+      "ki": "KI-074",
+      "added": "5.0.0",
+      "expect": "docs/15 copier evaluation + tracking line; docs/06b row points to it"
+    }
+  ]
+}

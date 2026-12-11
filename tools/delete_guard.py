@@ -29,18 +29,32 @@ non-UTF-8 --list file, a --repo that is not a git repository, no git program, a 
 file it cannot read). 3.0.0 (G2): with nothing to search (no --repo, no --refs) the last line is
 `DELETE_GUARD: NOT_RUN`, exit 2, never CLEAN.
 
+5.0.0 (KI-165): --keep FILE and --reclaim FILE compare three lists (candidates, keep, reclaim; one path per line):
+a path in both lists, or inside a folder of the other list, is `KEEP_RECLAIM_OVERLAP <path>`; a candidate on the
+keep list is `IN_KEEP`; with --reclaim a candidate missing from it is `NOT_IN_RECLAIM`. Any of these: exit 1 and no
+record. --record (with every candidate CLEAN and the lists in order) appends {at, at_epoch, result, paths} to
+DIR/.dw_delete_guard.jsonl (DIR: --root); hook_guard G10 lets a delete through to its usual question only for paths
+in a record of the last 12 hours (scratch, temp and cache folders need none).
+
 Safe deletion order (docs/06b): list first -> this guard -> quarantine or back up with a checksum -> delete -> reconcile.
 """
 import argparse
+import datetime
 import glob
+import json
 import importlib.util
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
 
 SHOW = 5
+
+
+BOUNDARY_BEFORE = re.compile(r"[\w.\-]")
+BOUNDARY_AFTER = re.compile(r"[\w\-]|\.\w")
 
 
 def candidates_from(args, list_file):
@@ -68,6 +82,77 @@ def same_file(a, b):
         return False
 
 
+def named_in(line, terms):
+    """5.0.0 (KI-156): a term counts only as a whole name: notes.md is not named by release_notes.md or notes.md.bak
+    (a letter, digit, _ - or . right before it, or a letter, digit, _ - or .word right after it, makes another name)."""
+    for term in terms:
+        start = line.find(term)
+        while start >= 0:
+            end = start + len(term)
+            before, after = line[start - 1:start], line[end:end + 2]
+            if not (before and BOUNDARY_BEFORE.match(before)) and not (after and BOUNDARY_AFTER.match(after)):
+                return True
+            start = line.find(term, start + 1)
+    return False
+
+
+BLOCK_RULES = [
+    {"id": "REFERENCED", "purpose": "a file that other files still name is not deleted",
+     "why_not_remind": "a deleted file that something still reads breaks that work later, out of sight",
+     "negatives": [["notes.md", "see release_notes.md"], ["notes.md", "backup notes.md.bak kept"],
+                   ["build/out.log", "build/out.log2 and out.logs"], ["a.txt", "data.txt is the input"]]},
+    {"id": "KEEP_RECLAIM_OVERLAP", "purpose": "nothing on the keep list is reclaimed (5.0.0 KI-165)",
+     "why_not_remind": "a kept file that is also on the reclaim list is deleted by the next cleanup step",
+     "negatives": [[["build"], ["build2"]], [["out/a.txt"], ["out/a.txt.bak"]], [["docs/x.md"], ["tmp/x.md"]]]},
+]
+RECORD = ".dw_delete_guard.jsonl"
+
+
+def norm_path(text):
+    return os.path.normcase(os.path.abspath(text.strip())).replace("\\", "/").rstrip("/")
+
+
+def inside(a, b):
+    """True when path a is b or lies in folder b."""
+    return a == b or a.startswith(b + "/")
+
+
+def overlaps(keep, reclaim):
+    """5.0.0 (KI-165): the reclaim paths that are a kept path, inside one, or hold one."""
+    kept = [norm_path(k) for k in keep]
+    return [r for r in reclaim if any(inside(norm_path(r), k) or inside(k, norm_path(r)) for k in kept)]
+
+
+def list_problems(cands, keep, reclaim):
+    out = [f"KEEP_RECLAIM_OVERLAP {r}" for r in overlaps(keep or [], reclaim or [])]
+    out += [f"IN_KEEP {c}" for c in cands if keep and overlaps(keep, [c])]
+    if reclaim is not None:
+        listed = [norm_path(r) for r in reclaim]
+        out += [f"NOT_IN_RECLAIM {c}" for c in cands if not any(inside(norm_path(c), r) for r in listed)]
+    return out
+
+
+def write_record(root, cands):
+    now = datetime.datetime.now(datetime.timezone.utc)
+    entry = {"at": now.isoformat(timespec="seconds"), "at_epoch": round(now.timestamp(), 3), "result": "CLEAN",
+             "paths": [str(pathlib.Path(c).resolve()).replace("\\", "/") for c in cands]}
+    path = pathlib.Path(root) / RECORD
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    return path
+
+
+def false_block_probe(rule_id, negative):
+    """True when the check RULE_ID would stop NEGATIVE ([candidate, a line of another file])."""
+    if rule_id == "REFERENCED":
+        candidate, line = negative
+        return named_in(line.lower(), [t.lower() for t in terms_of(candidate)])
+    if rule_id == "KEEP_RECLAIM_OVERLAP":
+        keep, reclaim = negative
+        return bool(overlaps(keep, reclaim))
+    raise KeyError(rule_id)
+
+
 def repo_hits(git, repo, terms, candidate):
     args = [git, "-C", str(repo), "grep", "-n", "-F", "-i", "-I", "--no-color"]
     for t in terms:
@@ -78,7 +163,9 @@ def repo_hits(git, repo, terms, candidate):
     hits = []
     for line in done.stdout.splitlines():
         path, _, rest = line.partition(":")
-        number = rest.partition(":")[0]
+        number, _, content = rest.partition(":")
+        if not named_in(content.lower(), [t.lower() for t in terms]):
+            continue
         if not same_file(pathlib.Path(repo) / path, candidate):
             hits.append(f"{repo}/{path}:{number}")
     return hits
@@ -95,7 +182,7 @@ def ref_hits(files, terms, candidate):
         except OSError as error:  # 3.0.0 (G2): a file not read is not a file without references
             raise RuntimeError(f"--refs {f}: cannot read ({error})")
         for n, line in enumerate(text.splitlines(), 1):
-            if any(t in line.lower() for t in low):
+            if named_in(line.lower(), low):
                 hits.append(f"{f}:{n}")
     return hits
 
@@ -144,6 +231,9 @@ def main(argv=None):
     ap.add_argument("--trash-list", action="store_true", help="4.0.0: list the project trash")
     ap.add_argument("--root", default=".", help="folder that holds .dw_trash (default: the current folder)")
     ap.add_argument("--project-trash", action="store_true", help="always .dw_trash, never the system recycle bin")
+    ap.add_argument("--keep", metavar="FILE", help="5.0.0: keep list; nothing on it may be a candidate or reclaimed")
+    ap.add_argument("--reclaim", metavar="FILE", help="5.0.0: reclaim list; every candidate must be on it")
+    ap.add_argument("--record", action="store_true", help="5.0.0: on CLEAN, write the pass record hook_guard G10 reads")
     a = ap.parse_args(argv)
     if a.restore or a.trash_list:
         return trash_only(a)
@@ -155,6 +245,13 @@ def main(argv=None):
     if not cands:
         print("FAIL input: no candidate (give paths or --list FILE)")
         return 2
+    try:
+        keep = candidates_from([], a.keep) if a.keep else None
+        reclaim = candidates_from([], a.reclaim) if a.reclaim else None
+    except (OSError, UnicodeDecodeError) as error:
+        print(f"FAIL input: --keep/--reclaim: {type(error).__name__}: {error}")
+        return 2
+    lists = list_problems(cands, keep, reclaim)
     git = shutil.which("git") if a.repo else None
     if a.repo and not git:
         print("FAIL input: --repo needs git on PATH")
@@ -187,7 +284,18 @@ def main(argv=None):
                 print(f"  - {h}")
         else:
             print(f"CLEAN {cand}")
-    print(f"DELETE_GUARD: {'REFERENCED' if referenced else 'CLEAN'} candidates={len(cands)} referenced={referenced}")
+    for line in lists:
+        print(line)
+    print(f"DELETE_GUARD: {'REFERENCED' if referenced else 'LISTS' if lists else 'CLEAN'} candidates={len(cands)} "
+          f"referenced={referenced}" + (f" list_problems={len(lists)}" if lists else ""))
+    if lists:
+        if a.record:
+            print("RECORD: NOT_WRITTEN the keep / reclaim lists are not in order")
+        return 1
+    if a.record and not referenced:
+        print(f"RECORD: {write_record(a.root, cands)}")
+    elif a.record:
+        print("RECORD: NOT_WRITTEN a candidate is still referenced")
     gone = [c for c in cands if not os.path.lexists(c)] if a.trash else []
     if a.trash and referenced:
         print("TRASH: NOT_RUN a candidate is still referenced; nothing moved")

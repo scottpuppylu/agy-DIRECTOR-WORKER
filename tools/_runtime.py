@@ -23,6 +23,7 @@ import datetime
 import json
 import os
 import pathlib
+import re
 import sys
 
 DEFAULTS = {
@@ -55,7 +56,10 @@ DEFAULTS = {
               # project's name in it (None = the config folder's name)
               "registry": None, "project": None},
     "stop_gate": {"todo_file": "RESUME_STATE.md", "todo_heading": "TODO", "todo_json": None,
-                  "wake_file": "RESUME_STATE.md", "wake_windows": ["5h", "week"], "state_dir": ".dw_state",
+                  "wake_file": "RESUME_STATE.md", "state_dir": ".dw_state",
+                  # 5.0.0 (KI-046): "auto" = the windows the usage record reports (stop_gate.needed_windows); a list
+                  # such as ["5h", "week"] is used as written
+                  "wake_windows": "auto",
                   "max_blocks": 1, "dispatch_log": None, "legal_marker": "BLOCKED_ON_PO",
                   # 4.0.0 B7 (N13): a done claim with no real output blocks once (None = stop_gate.DONE_CLAIM)
                   "done_needs_output": True, "done_claim": None,
@@ -233,6 +237,10 @@ def parse_iso(text):
     value = text.strip()
     if value.endswith("Z"):
         value = value[:-1] + "+00:00"
+    # 5.0.0 (KI-100): Python before 3.11 reads only 3 or 6 fraction digits; logs write 1-9 (JS, .NET 7, Go 9):
+    # pad or cut to 6 (microseconds) so every supported Python reads the same time
+    value = re.sub(r"([T ]\d{2}:\d{2}:\d{2})[.,](\d+)", lambda m: f"{m.group(1)}.{(m.group(2) + '000000')[:6]}", value,
+                   count=1)
     try:
         stamp = datetime.datetime.fromisoformat(value)
     except ValueError:

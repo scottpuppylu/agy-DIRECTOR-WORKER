@@ -187,7 +187,7 @@ def connect(path, timeout=5.0):
 
 def load_json(path):
     try:
-        data = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+        data = json.loads(pathlib.Path(path).read_text(encoding="utf-8-sig"))  # 5.0.0 KI-105: BOM ok
     except (OSError, ValueError) as error:
         raise ValueError(f"cannot read {path}: {error}")
     if not isinstance(data, dict):

@@ -46,6 +46,17 @@
 - 遷移一行：下一次發版把 `VERSION` 和 CHANGELOG 最上面的版號改成 `+`，序號照舊加 1；已經發出去的舊 tag 不用改。
 - 讀版號的工具：`release.py`（排序、序號、repo 說明）、`base_sync_check.py`（`VERSION` 檢查和 `--sync`）、`readme_check.py`（系列表）、`doctor.py --version-lag`（落後幾版）都收兩種。
 
+### copier 評估（5.0.0；4.0.0 決定先不用、下一版再評估）
+
+- 結論：**基板和變體之間不採用 copier；使用者專案可以選用**（`docs/06b` 推薦工具表那一列）。
+- copier（MIT，https://copier.readthedocs.io/ ）做的事：從一個範本 repo 產生專案，`.copier-answers.yml` 記下用的範本版本和回答；`copier update` 依範本的 git tag（PEP 440 排序）重算舊版和新版的差，套到專案上，衝突留成衝突標記或 `.rej` 檔。
+- 不用在基板→變體的理由：
+  - 變體是完整的 repo，不是從範本產生的：基板沒有 `copier.yml` 和 Jinja 範本檔，要用就得把基板改寫成範本，所有工具和文件的路徑都會變。
+  - 變體跟上基板靠 `VARIANT_SYNC.md`＋`base_sync_check.py --sync`（落後幾版、覆寫表）和逐檔比對；copier 的 update 不知道「這個檔是變體刻意改過的」，覆寫表要另外維護，等於兩套。
+  - DW 的工具只用 Python 標準庫；copier 要另外安裝（pipx／uv），不能當必要條件。
+- 可以用的地方：使用者自己的專案如果是從某個範本產生、之後要跟著範本升級，用 copier 比手動合併好；DW 的版號從 4.0.0 起合 PEP 440（`+cld.N`），copier 排得出順序。
+- 追蹤：copier 再評估的時機 = 基板要改成「從範本產生變體」的那一版，或 `base_sync_check.py --sync` 的覆寫表超過 30 列時；到時重寫這一節，這一行不能刪（KI-074，AR-012）。
+
 ### 4.0.0 遷移（行為改變：N10、N13、DW6）
 
 這三項是 BREAKING：照舊的做法，新版的檢查會不過或被擋。
@@ -65,7 +76,7 @@
      - 只算會改東西的 git：config、update-ref、notes、gc、fetch、replace 等也算寫入；只讀的寫法照常通過（branch／tag 不帶參數或只帶列出選項、stash list／show、worktree list、config --get／--list、notes list／show、show-ref 等）。
      - mkdir、patch 也算寫入；`write_tools` 可以寫萬用字元（預設含常見的 MCP 寫檔工具，例如 `mcp__*__write*`），專案用到別的 MCP 寫檔工具要自己加。
      - subagent 不算總監：平台在 subagent 裡觸發 hook 時會帶 `agent_id`，有這個欄位就不當總監。來源是 Claude Code 官方 hooks 文件（https://code.claude.com/docs/en/hooks），`agent_type` 在主 session 用 `--agent` 時也會出現，所以只看 `agent_id`。
-     - 擋不到：用直譯器寫檔（`python -c`、`node -e`）、執行腳本檔、`curl -o`、`tar`／`unzip`、git alias。這些要靠平台的權限設定擋。
+     - 擋不到：用直譯器寫檔（`python -c`、`node -e`）、執行腳本檔、`curl -o`／`curl --output`／`wget -O`／`Invoke-WebRequest -OutFile`、`tar`／`unzip`／`Expand-Archive`、git alias。這些要靠平台的權限設定擋（5.0.0 KI-106：完整清單在 `tools/README.md`「hook 擋不到的寫檔」）。
    - B4 的輪數上限（跨工單第 4 輪要先有根因研究）是 ERROR：專案的 guard_check 要跑 `round_check.py --across 舊 新…`（RESUME_STATE 檔或資料夾，舊的在前），只看單一工單查不到跨工單的累計。
 
 ## 為什麼

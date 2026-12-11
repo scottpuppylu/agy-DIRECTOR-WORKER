@@ -19,6 +19,15 @@ install   a dry run by default: ADD / UPDATE / REMOVE / SAME per file, `~ EDITED
           A failure in 3 or 4 puts the old folder back. Nothing to change prints `INSTALL: OK` and makes no backup.
           --skip-optional (3.0.0 B11): leave the optional files out (a platform that does not use them); the record
           lists them under "skipped_optional", and one installed before is removed (REMOVE, the backup keeps it).
+          5.0.0 (KI-097, review phase 1 P2-14): a first install (no INSTALL_MANIFEST.json yet) into a folder that
+          already holds files the new list does not have prints them as `~ PREEXISTING <path>` (old tools that may be
+          stale, or the project's own); --execute then needs a choice and otherwise changes nothing (exit 1):
+            --adopt        keep them in the new folder as the project's own files (`~ LOCAL` from then on);
+            --clean-stale  leave them out of the new folder; the backup folder of step 3 still holds them, so
+                           nothing is deleted (copy one back by hand if it was the project's own).
+          The install list is tools/ only (KI-097, P2-15): docs/ and templates/ are not installed into a project, and
+          base_sync_check compares every file of the base checkout (docs/ and templates/ too), with tools/ read
+          from this same list.
 check     every file INSTALL_MANIFEST.json lists is there with its size and SHA-256 (MISSING / CHANGED); files the
           project added are notes. NOT_INSTALLED (exit 2) without an install record.
 
@@ -104,7 +113,7 @@ def manifest(rules):
 def read_record(to):
     path = pathlib.Path(to) / RECORD
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8-sig"))  # 5.0.0 KI-105: BOM ok
     except (OSError, ValueError):
         return None
     return data if isinstance(data, dict) and data.get("schema") == SCHEMA else None
@@ -156,8 +165,9 @@ def same_tree(folder, expected):
     return True
 
 
-def install(rules, to, execute=False, skip_optional=False):
-    """(exit, lines). skip_optional (3.0.0 B11): leave the OPTIONAL files out."""
+def install(rules, to, execute=False, skip_optional=False, adopt=False, clean_stale=False):
+    """(exit, lines). skip_optional (3.0.0 B11): leave the OPTIONAL files out. adopt / clean_stale (5.0.0 KI-097):
+    what a first install does with the files already in the folder."""
     new = manifest(rules)
     if skip_optional:
         new["skipped_optional"] = [f["path"] for f in new["files"] if f.get("optional")]
@@ -165,13 +175,25 @@ def install(rules, to, execute=False, skip_optional=False):
     to = pathlib.Path(to).resolve()
     rules = pathlib.Path(rules).resolve()
     rows, counts, notes, local, old = plan(new, to)
+    first = old is None and bool(local)  # 5.0.0 KI-097: files no install record explains
+    if first:
+        notes = [n for n in notes if not n.startswith("~ LOCAL ")] + [f"~ PREEXISTING {p}" for p in local]
     lines = [f"{tag} {path}" for tag, path in rows] + notes
     summary = " ".join(f"{k}={v}" for k, v in counts.items())
     changed = counts["add"] + counts["update"] + counts["remove"]
     if not changed and old is not None and old.get("version") == new["version"]:
         return 0, lines + [f"INSTALL: OK nothing to change version={new['version']} files={len(new['files'])}"]
+    choice = "--adopt or --clean-stale"
+    if first and not execute and not (adopt or clean_stale):
+        lines.append(f"~ FIRST_INSTALL {len(local)} file(s) already in {to} and no install record: --execute needs "
+                     f"{choice}")
     if not execute:
         return 0, lines + [f"INSTALL: DRY_RUN {summary} version={new['version']} (add --execute to install)"]
+    if first and adopt == clean_stale:
+        return 1, lines + [f"INSTALL: FAIL first install into {to}, which already holds {len(local)} file(s) no "
+                           f"install record lists (~ PREEXISTING): give one of {choice}; nothing changed"]
+    if first and clean_stale:
+        local = []  # not carried into the new folder; the backup folder keeps them
     lock = to.parent / (to.name + ".install.lock")
     to.parent.mkdir(parents=True, exist_ok=True)
     if not take_lock(lock):
@@ -265,6 +287,9 @@ def main(argv=None):
     i.add_argument("--execute", action="store_true")
     i.add_argument("--skip-optional", action="store_true",
                    help="3.0.0 B11: leave out the files only one platform uses (manifest marks them optional)")
+    i.add_argument("--adopt", action="store_true", help="5.0.0: a first install keeps the files already in --to")
+    i.add_argument("--clean-stale", action="store_true",
+                   help="5.0.0: a first install leaves the files already in --to out (the backup keeps them)")
     c = sub.add_parser("check", help="the installed files match the install record")
     c.add_argument("--to", required=True)
     a = ap.parse_args(argv)
@@ -279,7 +304,7 @@ def main(argv=None):
                 optional = sum(1 for f in data["files"] if f.get("optional"))
                 print(f"MANIFEST: version={data['version']} files={len(data['files'])} optional={optional}")
             return 0
-        code, lines = install(a.rules, a.to, a.execute, a.skip_optional) if a.cmd == "install" else check(a.to)
+        code, lines = install(a.rules, a.to, a.execute, a.skip_optional, a.adopt, a.clean_stale) if a.cmd == "install" else check(a.to)
     except CannotRun as error:
         print(f"INSTALL: FAIL {error}")
         return 2
