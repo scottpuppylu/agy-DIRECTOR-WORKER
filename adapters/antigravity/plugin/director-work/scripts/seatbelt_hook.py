@@ -135,9 +135,49 @@ def _delegate_in_process(guard_py, rules_json, raw_stdin, mode, hard_only=False)
     return rc, buf.getvalue()
 
 
+# 5.0.0 KI-042 / C1A ruling 13: every deny and ask names the rule, the reason and the allowed way (`Allowed: ...`);
+# the same ways as guard_rules.json `allowed` and agy_guard AGY_ALLOWED, kept here for the standalone install
+_REPORT_PO = ("report the step and why to the Director; once the PO said yes in the conversation it is run then (the "
+              "hook stays on)")
+SEATBELT_ALLOWED = {
+    "G50": "example files such as .env.example and the variable's name; report which credential the task needs",
+    "AG53": "search the project for the file name (grep/rg/git grep/findstr text is not a path), list ~/.gemini; if "
+            "the task needs a credential, report which one and why to the Director",
+    "G43": "report the change you need to the Director; agy_setup.py writes the Antigravity hooks, plugins and "
+           ".agent/rules/",
+    "PROTECT": "write in your own worktree or report folder and report to the Director; the Director updates the "
+               "DIRECTOR files",
+    "G01": "git revert to undo a pushed commit, then a normal push once the PO said yes; a force push is the PO's own "
+           "step",
+    "G02": "commit locally and report the branch to the Director; once the PO said yes in the conversation it is "
+           "pushed (this hook asks the PO in ask mode)",
+    "D02": _REPORT_PO, "D03": _REPORT_PO,
+    "G11": "a deletable list (path, size, why) for the cleaner",
+    "G30": "the item, the price and the link in the report",
+    "": "say in the chat which error the hook gave and report it to the Director (agy_doctor.py --probe-hooks shows "
+        "the cause); the hook files are repaired by agy_setup.py",
+}
+
+
+def _with_allowed(res):
+    """Add `Allowed: <way>` to a deny / force_ask reason that has none (the rule id in `[...]` picks the way)."""
+    reason = str(res.get("reason") or "")
+    if res.get("decision") not in ("deny", "force_ask") or "Allowed:" in reason:
+        return res
+    m = re.search(r"\[([A-Z]+\d*)(?:/([A-Z]+\d*))?\]", reason)
+    rid = (m.group(2) or m.group(1)) if m else ""
+    way = SEATBELT_ALLOWED.get(rid) or SEATBELT_ALLOWED[""]
+    return dict(res, reason=f"{reason.rstrip()}. Allowed: {way}")
+
+
 def fallback_eval(raw_stdin, mode="remind", hard_only=False):
     """Fail-closed standalone seatbelt evaluator when full `agy_guard.py` is absent. HARD_ONLY (beginner): force
-    push, `reset --hard` and `git clean` are refused, the other reminders stay quiet (same as `agy_guard --hard-only`)."""
+    push, `reset --hard` and `git clean` are refused, the other reminders stay quiet (same as `agy_guard --hard-only`).
+    Every deny and ask ends with `Allowed: <way>` (KI-042)."""
+    return _with_allowed(_fallback_decide(raw_stdin, mode=mode, hard_only=hard_only))
+
+
+def _fallback_decide(raw_stdin, mode="remind", hard_only=False):
     if not raw_stdin or not raw_stdin.strip():
         return {"decision": "deny", "reason": "seatbelt_hook: empty input (fail-closed)"}
     try:
@@ -162,7 +202,7 @@ def fallback_eval(raw_stdin, mode="remind", hard_only=False):
         for p in path_candidates:
             p_norm = p.replace("\\", "/")
             if CRED_PATH_RE.search(p_norm):
-                return {"decision": "deny", "reason": f"BLOCKED by seatbelt [G50/AG53]: credential read/write `{p}` is forbidden; if the task needs a credential, report which one and why to the Director"}
+                return {"decision": "deny", "reason": f"BLOCKED by seatbelt [G50/AG53]: credential read/write `{p}` is forbidden"}
 
     if low in WRITE_TOOL_NAMES:
         for p in path_candidates:
@@ -189,7 +229,7 @@ def fallback_eval(raw_stdin, mode="remind", hard_only=False):
             ) or re.search(r"(?:^|[\s;|&(])0?<\s*", cmd)
             if has_reader:
                 rid = "AG53" if re.search(r"oauth_creds|\.gemini[/\\]", cmd_norm, re.I) else "G50"
-                return {"decision": "deny", "reason": f"BLOCKED by seatbelt [{rid}]: shell read of credential path is forbidden; if the task needs a credential, report which one and why to the Director"}
+                return {"decision": "deny", "reason": f"BLOCKED by seatbelt [{rid}]: shell read of credential path is forbidden"}
         m_git = DANGEROUS_GIT_RE.search(cmd)
         if m_git:
             verb = m_git.group(1).strip().lower()

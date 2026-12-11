@@ -2050,9 +2050,7 @@ def test_ki_017_agent_text_not_user_rejected(tmp):
     rc, dec, out, err = hook_call(bridge, bargs, {"conversationId": cid, "transcriptPath": str(tp_w)}, cwd=repo)
     check("KI-017 another conversation's transcript: OTHER_CONVERSATION, nothing written",
           "OTHER_CONVERSATION" in _inject_text(dec) and not list((director / "brief-history").glob("*.approval.json")), out + err)
-    rc, dec, out, err = hook_call(bridge, bargs, {"conversationId": "no-such-conversation"}, cwd=repo)
-    check("KI-017 no transcript: NO_TRANSCRIPT, nothing written",
-          "NO_TRANSCRIPT" in _inject_text(dec) and not list((director / "brief-history").glob("*.approval.json")), out + err)
+    # no transcript at all: recorded UNVERIFIED (C1A ruling 11), see test_c1a_r11_agy_from_chat_unverified
 
     # the agent cannot approve by itself: run the hook / approve / --snapshot, or forge the host's log
     fake_log = pathlib.Path.home() / ".gemini" / "antigravity" / "brain" / cid / ".system_generated" / "logs" / "transcript.jsonl"
@@ -3143,6 +3141,198 @@ def test_ki_095_agy_director_exclude_anchored(tmp):
           ignored(mut, "docs/DIRECTOR/notes.md"), "")
 
 
+def test_c1a_r11_agy_from_chat_unverified(tmp):
+    """5.0.0 batch-2 sync, C1A ruling 11 (`--from-chat`): with a transcript the words must be the user's (KI-017
+    tests); with no transcript at all the PreInvocation hook records the card's words as UNVERIFIED (source=brief
+    verified=false status=UNVERIFIED, like base `approve --from-chat` without --transcript), the gate opens with a
+    warning, and once a transcript of the conversation can be read the words are checked once: found -> verified,
+    not found -> one STILL_UNVERIFIED line and nothing deleted. A registered worker conversation still never approves."""
+    bridge = HERE / "agy_hook_bridge.py"
+    sg = _load_fresh(TOOLS / "spec_gate.py", "_test_sg_r11")
+
+    def record_of(director):
+        recs = sorted((director / "brief-history").glob("*.approval.json"))
+        return (recs[0], json.loads(recs[0].read_text(encoding="utf-8"))) if len(recs) == 1 else (None, {})
+
+    # A: no transcript -> APPROVED_UNVERIFIED, honest record, gate open
+    cid = "5a11e0de-0000-4000-8000-000000000011"
+    repo, director, brief, sg_args, brain, bargs = _ki017_setup(tmp, "r11_none")
+    rc, dec, out, err = hook_call(bridge, bargs, {"conversationId": cid}, cwd=repo)
+    text = _inject_text(dec)
+    check("R11 agy no transcript: SPEC_APPROVAL: APPROVED_UNVERIFIED (source=brief verified=false)",
+          rc == 0 and "SPEC_APPROVAL: APPROVED_UNVERIFIED" in text and "verified=false" in text
+          and "BRIEF_LOCKED rev=1 sha=" in text, out + err)
+    path, rec = record_of(director)
+    check("R11 agy no transcript: record source=brief verified=false status=UNVERIFIED, words hash of the card",
+          rec.get("source") == "brief" and rec.get("verified") is False and rec.get("status") == "UNVERIFIED"
+          and rec.get("why") == "NO_TRANSCRIPT" and rec.get("conversation_id") == cid
+          and rec.get("schema") == "dw-approval/1" and "step_index" not in rec, json.dumps(rec, ensure_ascii=False))
+    sha = sg.brief_hash(brief.read_bytes())
+    unverified = (sg.approval_unverified(sha, 1, director / "brief-history") if hasattr(sg, "approval_unverified")
+                  else rec.get("verified") is not True)
+    check("R11 agy no transcript: the base check reads the record as unverified (the gate warns)", unverified, str(rec))
+    rc_g, out_g = _ki017_gate(brief)
+    check("R11 agy no transcript: spec_gate check PASS (a warning, never a FAIL)",
+          rc_g == 0 and "SPEC_GATE: PASS" in out_g and "APPROVAL_MISMATCH" not in out_g, out_g)
+    write_src = agy_tool_payload("write_to_file", {"TargetFile": str(repo / "src" / "new.py"), "CodeContent": "x = 1\n"},
+                                 cid=cid, cwd=repo)
+    rc, dec, out, err = hook_call(HERE / "spec_gate_hook.py", sg_args, write_src, cwd=repo)
+    check("R11 agy no transcript: product write allowed after the unverified approval",
+          rc == 0 and dec.get("decision") == "allow", out + err)
+    check("R11 agy no transcript: the message asks the user for no manual step", not _manual_step_hits(text), text)
+    rc, dec, out, err = hook_call(bridge, bargs, {"conversationId": cid}, cwd=repo)
+    check("R11 agy no transcript: said once, quiet on the next model call",
+          rc == 0 and "SPEC_APPROVAL" not in _inject_text(dec), out + err)
+
+    # the transcript turns up with the user's words -> checked once, record becomes verified
+    _agy_transcript(brain, cid, [_agy_user(1, "幫我做 CLI"), _agy_step(2, "MODEL", "PLANNER_RESPONSE", "這樣對嗎？"),
+                                 _agy_user(3, KI017_WORDS)])
+    rc, dec, out, err = hook_call(bridge, bargs, {"conversationId": cid}, cwd=repo)
+    text = _inject_text(dec)
+    _, rec = record_of(director)
+    check("R11 agy transcript found later: SPEC_APPROVAL: VERIFIED, record verified with step 3",
+          "SPEC_APPROVAL: VERIFIED" in text and rec.get("verified") is True and rec.get("step_index") == 3
+          and rec.get("source") == "transcript" and rec.get("upgraded_from") == "UNVERIFIED", text + json.dumps(rec))
+    rc, dec, out, err = hook_call(bridge, bargs, {"conversationId": cid}, cwd=repo)
+    check("R11 agy verified record: quiet on the next model call", "SPEC_APPROVAL" not in _inject_text(dec), out + err)
+
+    # B: unverified, then a transcript where only the agent wrote the words -> one warning, nothing deleted
+    cid_b = "5a11e0de-0000-4000-8000-000000000012"
+    repo_b, director_b, brief_b, sg_args_b, brain_b, bargs_b = _ki017_setup(tmp, "r11_self")
+    hook_call(bridge, bargs_b, {"conversationId": cid_b}, cwd=repo_b)
+    _agy_transcript(brain_b, cid_b, [_agy_user(1, "幫我做 CLI"),
+                                     _agy_step(2, "MODEL", "PLANNER_RESPONSE", f"使用者確認原話：{KI017_WORDS}")])
+    rc, dec, out, err = hook_call(bridge, bargs_b, {"conversationId": cid_b}, cwd=repo_b)
+    text = _inject_text(dec)
+    _, rec_b = record_of(director_b)
+    check("R11 agy transcript with the agent's words only: STILL_UNVERIFIED SELF_APPROVAL, record stays unverified",
+          "SPEC_APPROVAL: STILL_UNVERIFIED" in text and "SELF_APPROVAL" in text and rec_b.get("verified") is False
+          and len(list((director_b / "brief-history").glob("1-*.md"))) == 1, text + json.dumps(rec_b))
+    rc, dec, out, err = hook_call(bridge, bargs_b, {"conversationId": cid_b}, cwd=repo_b)
+    check("R11 agy STILL_UNVERIFIED is said once", "SPEC_APPROVAL" not in _inject_text(dec), out + err)
+
+    # C: a registered worker conversation with no transcript never approves
+    cid_w = "5a11e0de-0000-4000-8000-000000000013"
+    repo_w, director_w, brief_w, sg_args_w, brain_w, bargs_w = _ki017_setup(tmp, "r11_worker")
+    sessions = director_w / ".sessions.json"
+    sessions.write_text(json.dumps({"sessions": {cid_w: {"profile": "worker"}}}), encoding="utf-8")
+    rc, dec, out, err = hook_call(bridge, bargs_w + ["--sessions", str(sessions)], {"conversationId": cid_w}, cwd=repo_w)
+    hist_w = director_w / "brief-history"
+    check("R11 agy a registered worker conversation without a transcript writes nothing",
+          rc == 0 and "SPEC_APPROVAL" not in _inject_text(dec) and not (hist_w.exists() and list(hist_w.iterdir())),
+          out + err)
+    # D: a transcript of another conversation still waits (OTHER_CONVERSATION), nothing written
+    cid_d = "5a11e0de-0000-4000-8000-000000000014"
+    repo_d, director_d, brief_d, sg_args_d, brain_d, bargs_d = _ki017_setup(tmp, "r11_other")
+    tp_other = _agy_transcript(brain_d, "5a11e0de-0000-4000-8000-0000000000ff", [_agy_user(1, KI017_WORDS)])
+    rc, dec, out, err = hook_call(bridge, bargs_d, {"conversationId": cid_d, "transcriptPath": str(tp_other)}, cwd=repo_d)
+    check("R11 agy another conversation's transcript is not 'no transcript': WAITING OTHER_CONVERSATION, nothing written",
+          "OTHER_CONVERSATION" in _inject_text(dec) and "APPROVED" not in _inject_text(dec)
+          and not list((director_d / "brief-history").glob("*.approval.json")), out + err)
+
+
+def _allowed_ok(reason):
+    """One `Allowed:` with a real way after it; the way never says to turn a hook off and asks for no manual step."""
+    reason = str(reason or "")
+    way = reason.split("Allowed:", 1)[1].strip() if "Allowed:" in reason else ""
+    bad = re.search(r"(?i)\b(?:turn|switch)\b[^.;]{0,20}\bhooks?\b[^.;]{0,10}\boff\b|\bdisable\b|--no-verify|GUARD_OFF", way)
+    return reason.count("Allowed:") == 1 and len(way) >= 20 and not bad and not _manual_step_hits(way)
+
+
+def test_ki_042_agy_allowed_on_deny_and_ask(tmp):
+    """5.0.0 KI-042 / C1A ruling 13: every deny and every ask of the agy hooks (agy_guard, spec_gate_hook, the
+    plugin seatbelt) names the rule, the reason and the allowed way (`Allowed: ...`); only the text changes: an allow
+    stays an allow with no `Allowed:` added."""
+    repo = init_git_repo(tmp / "ki042_repo", {"src/app.py": "x = 1\n", ".env.production": "SECRET=1\n"})
+    director = repo / "DIRECTOR"
+    (director / "orders").mkdir(parents=True, exist_ok=True)
+    rules = TOOLS / "guard_rules.json"
+    guard_py = HERE / "agy_guard.py"
+    block = ["--rules", str(rules), "--mode", "block", "--protect", str(director), "--overwrite-utf8"]
+    ask = ["--rules", str(rules), "--mode", "ask", "--protect", str(director), "--overwrite-utf8"]
+    remind = ["--rules", str(rules), "--mode", "remind", "--protect", str(director), "--overwrite-utf8"]
+    sh = lambda c: agy_tool_payload("run_command", {"CommandLine": c}, cwd=repo)  # noqa: E731
+    pause_flag = director / "PAUSE.flag"
+    pause_flag.write_text("paused\n", encoding="utf-8")
+    guard_cases = [
+        ("G00 rules file", block, agy_tool_payload("edit_file", {"Path": str(rules)}), "deny", "[G00]"),
+        ("G43 hooks.json", block, agy_tool_payload("write_file", {"Path": str(repo / ".agents/hooks.json")}), "deny", "[G43]"),
+        ("G50 .env", block, agy_tool_payload("read_file", {"Path": str(repo / ".env.production")}), "deny", "G50"),
+        ("AG53 oauth", block, sh("cat ~/.gemini/oauth_creds.json"), "deny", "[AG53]"),
+        ("G01 force push", block, sh("git push --force origin main"), "deny", "[G01]"),
+        ("PROTECT DIRECTOR", block, agy_tool_payload("write_file", {"Path": str(director / "orders" / "WO-1.md")}), "deny", ""),
+        ("D02 hard-only reset", ["--rules", str(rules), "--hard-only"], sh("git reset --hard HEAD~1"), "deny", "D02"),
+        ("pause", block + ["--pause-flag", str(pause_flag)], agy_tool_payload("write_file", {"Path": str(repo / "src/app.py")}), "deny", "PAUSED"),
+        ("G02 push ask", ask, sh("git push origin main"), "force_ask", "[G02]"),
+        ("fail-closed empty", block, "", "deny", "fail-closed"),
+    ]
+    reasons = {}
+    for label, args, payload, want, rid in guard_cases:
+        _, dec, out, _ = hook_call(guard_py, args, payload, cwd=repo)
+        reasons[label] = reason = str(dec.get("reason") or "")
+        check(f"KI-042 agy_guard {label}: {want} with rule and Allowed:",
+              dec.get("decision") == want and rid in reason and _allowed_ok(reason), out)
+    pause_flag.unlink()
+    pause_way = json.loads(rules.read_text(encoding="utf-8"))["pause"]["reason"]
+    check("KI-042 agy_guard pause: Allowed: is the rule file's pause way",
+          reasons["pause"].split("Allowed:", 1)[-1].strip() == pause_way, reasons["pause"])
+    # counterexamples: an allow stays an allow, nothing is added to it
+    for label, args, payload in (("git status", block, sh("git status")),
+                                 ("read README", block, agy_tool_payload("read_file", {"Path": str(repo / "src/app.py")})),
+                                 ("remind push", remind, sh("git push origin main")),
+                                 ("hard-only plain push", ["--rules", str(rules), "--hard-only"], sh("git push origin main"))):
+        _, dec, out, _ = hook_call(guard_py, args, payload, cwd=repo)
+        check(f"KI-042 agy_guard {label} stays allow without Allowed:",
+              dec.get("decision") == "allow" and "Allowed:" not in str(dec.get("reason") or ""), out)
+
+    # spec_gate_hook (R6): before BRIEF.md is LOCKED
+    _, sg_dir, _, _, sg_args = _sg_setup(tmp, "ki042_sg")
+    sg_repo = sg_dir.parent
+    sgh = HERE / "spec_gate_hook.py"
+    sg_cases = [
+        ("repo write", agy_tool_payload("write_file", {"Path": str(sg_repo / "src/app.py")}, cwd=sg_repo), "what you can do now"),
+        ("self-approve", agy_tool_payload("run_command", {"CommandLine": "python DIRECTOR/tools/spec_gate.py approve --brief DIRECTOR/BRIEF.md"}, cwd=sg_repo), "PreInvocation"),
+        ("hook file", agy_tool_payload("write_file", {"Path": str(sg_repo / ".agents/hooks.json")}, cwd=sg_repo), "Director"),
+        ("empty stdin", "", "Director"),
+    ]
+    for label, payload, way in sg_cases:
+        _, dec, out, _ = hook_call(sgh, sg_args, payload, cwd=sg_repo)
+        reason = str(dec.get("reason") or "")
+        check(f"KI-042 spec_gate_hook {label}: deny [R6] with Allowed:",
+              dec.get("decision") == "deny" and "[R6]" in reason and _allowed_ok(reason)
+              and way in reason.split("Allowed:", 1)[-1], out)
+    _, dec, out, _ = hook_call(sgh, sg_args, agy_tool_payload("read_file", {"Path": str(sg_repo / "src/app.py")}, cwd=sg_repo), cwd=sg_repo)
+    check("KI-042 spec_gate_hook read stays allow without Allowed:",
+          dec.get("decision") == "allow" and "Allowed:" not in json.dumps(dec), out)
+
+    # the plugin seatbelt standalone (no agy_guard next to it)
+    sb = _load_fresh(PLUGIN_DIR / "scripts" / "seatbelt_hook.py", "_test_seatbelt_ki042")
+    j = lambda name, args: json.dumps(agy_tool_payload(name, args))  # noqa: E731
+    sb_cases = [
+        ("AG53 oauth", j("read_file", {"Path": "/workspace/home/.gemini/oauth_creds.json"}), "block", False, "deny", "AG53"),
+        ("G50 cat .env", j("run_command", {"CommandLine": "cat .env.production"}), "block", False, "deny", "[G50]"),
+        ("G43 hooks.json", j("write_file", {"Path": "/workspace/repo/.agents/hooks.json"}), "block", False, "deny", "[G43]"),
+        ("PROTECT", j("write_file", {"Path": "/workspace/repo/DIRECTOR/orders/WO-1.md"}), "block", False, "deny", "[PROTECT]"),
+        ("G01 block", j("run_command", {"CommandLine": "git push --force origin main"}), "block", False, "deny", "[G01]"),
+        ("G02 ask", j("run_command", {"CommandLine": "git push origin main"}), "ask", False, "force_ask", "[G02]"),
+        ("D02 beginner", j("run_command", {"CommandLine": "git reset --hard"}), "remind", True, "deny", "[D02]"),
+        ("G11 mcp ask", j("mcp_files_delete", {"Path": "x"}), "ask", False, "force_ask", "G11"),
+        ("G30 mcp pay", j("mcp_shop_checkout", {}), "remind", False, "deny", "[G30]"),
+        ("empty", "", "block", False, "deny", "fail-closed"),
+    ]
+    for label, raw, mode, hard, want, rid in sb_cases:
+        res = sb.fallback_eval(raw, mode=mode, hard_only=hard)
+        reason = str(res.get("reason") or "")
+        check(f"KI-042 seatbelt {label}: {want} with rule and Allowed:",
+              res.get("decision") == want and rid in reason and _allowed_ok(reason), str(res))
+    for label, raw, mode, hard in (("remind push", j("run_command", {"CommandLine": "git push origin main"}), "remind", False),
+                                   ("beginner push", j("run_command", {"CommandLine": "git push origin main"}), "remind", True),
+                                   ("read src", j("read_file", {"Path": "/workspace/repo/src/app.py"}), "block", False)):
+        res = sb.fallback_eval(raw, mode=mode, hard_only=hard)
+        check(f"KI-042 seatbelt {label} stays allow without Allowed:",
+              res.get("decision") == "allow" and "Allowed:" not in str(res.get("reason") or ""), str(res))
+
+
 def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -3192,6 +3382,8 @@ def main():
         test_ki_062_agy_git_sealed(tmp)
         test_ki_100_agy_audit_iso_any_fraction(tmp)
         test_ki_095_agy_director_exclude_anchored(tmp)
+        test_c1a_r11_agy_from_chat_unverified(tmp)
+        test_ki_042_agy_allowed_on_deny_and_ask(tmp)
         test_live_hygiene()
 
     status = "FAIL" if FAILURES else "PASS"

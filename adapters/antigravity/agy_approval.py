@@ -21,7 +21,13 @@ Antigravity has no UserPromptSubmit hook. Its PreInvocation hook runs before eve
   4. then it writes the snapshot `<版次>-<sha256>.md` and `<版次>-<sha256>.approval.json` (base schema dw-approval/1,
      source transcript or ask_question, verified true, transcript path and sha256, message time, plus
      host / kind / conversation_id / step_index) with the base spec_gate functions, and returns the lines the bridge
-     injects for the model (`SPEC_APPROVAL: APPROVED ...` with the BRIEF_LOCKED line for DIRECTOR_LOG.md).
+     injects for the model (`SPEC_APPROVAL: APPROVED ...` with the BRIEF_LOCKED line for DIRECTOR_LOG.md);
+  5. no transcript at all (no transcriptPath and no brain folder of this conversation; 5.0.0 C1A ruling 11): the
+     card's words are recorded as `source=brief verified=false status=UNVERIFIED` like base `approve --from-chat`
+     without --transcript (`SPEC_APPROVAL: APPROVED_UNVERIFIED`; the gate warns, never fails); once a transcript of
+     the conversation can be read the words are checked once: found -> the record becomes verified
+     (`SPEC_APPROVAL: VERIFIED`), not found -> one `STILL_UNVERIFIED` line (nothing deleted). A transcript of another
+     conversation still never approves (OTHER_CONVERSATION).
 A waiting reason is injected once per brief and reason (state file in --state-dir), never on every model call.
 The agent cannot do this itself: spec_gate_hook.py always blocks running `agy_hook_bridge.py pre-invocation` and
 `spec_gate.py approve` and writing DIRECTOR/brief-history/** or the host's `brain/*/.system_generated/**` logs
@@ -146,7 +152,7 @@ PROBLEM_TEXT = {
     "STALE_CONFIRM": "初衷卡的確認原話對到的是上一次核准已經用過的舊訊息；需求改過要給使用者看、請使用者在對話裡再確認一次，"
                      "記下這次的原話",
     "NO_TRANSCRIPT": "這次呼叫沒有對話紀錄可讀（hook 沒收到 transcriptPath，brain 資料夾裡也找不到這個對話），"
-                     "核准不寫；跑 agy_doctor.py --probe-hooks 查 PreInvocation hook，並在對話裡回報",
+                     "原話沒辦法核對；一直這樣的話，代理跑 agy_doctor.py --probe-hooks 查 PreInvocation hook，並在對話裡回報",
     "OTHER_CONVERSATION": "hook 收到的對話紀錄屬於另一個對話（transcriptPath 的資料夾不是這個 conversationId），核准不寫",
 }
 
@@ -167,6 +173,17 @@ def _state_seen(state_dir, cid, key):
     except OSError:
         pass
     return False
+
+
+def _state_peek(state_dir, cid, key):
+    """_state_seen without remembering: True when `key` is the last thing remembered for this conversation."""
+    if not state_dir:
+        return False
+    path = pathlib.Path(state_dir) / f"approval_{re.sub(r'[^A-Za-z0-9_.-]', '_', str(cid or 'none'))[:96]}.json"
+    try:
+        return json.loads(path.read_text(encoding="utf-8")).get("last") == key
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 def transcript_for(payload, brain_roots=None):
@@ -221,8 +238,86 @@ def is_registered_non_director(sessions_path, cid):
     return str(prof).strip().lower() != "director"
 
 
+def _record(folder, sha, rev):
+    path = pathlib.Path(folder) / f"{rev}-{sha}.approval.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return path, None
+    return path, data if isinstance(data, dict) else None
+
+
+def _find(payload, brain_roots, text, sg, folder, cid):
+    """(found, why, transcript path, sources): the user's words in this conversation's host transcript."""
+    tpath, why = transcript_for(payload, brain_roots)
+    found, sources = None, []
+    if tpath is not None:
+        audit = _load(HERE / "agy_audit.py", "_agy_approval_audit")
+        steps, _, sources = audit.load_transcript_steps_with_sources(tpath)
+        found, why = find_evidence(sg.field(sg.strip_comments(text), "使用者確認原話"), steps, sg.squash)
+        if found and isinstance(found[1].get("step_index"), int) and found[1]["step_index"] <= _used_step(folder, cid):
+            found, why = None, "STALE_CONFIRM"
+    return found, why, tpath, sources
+
+
+def _write_record(sg, text, sha, rev, folder, evidence):
+    record = pathlib.Path(folder) / f"{rev}-{sha}.approval.json"
+    body = json.dumps(sg.approval_record(text, sha, rev, evidence), ensure_ascii=False, indent=2) + "\n"
+    sg.load_common().write_bytes_atomic(record, body.encode("utf-8"))
+    return record
+
+
+def _verified_evidence(found, tpath, sources, cid):
+    kind, step = found
+    return {"source": kind, "verified": True, "transcript": pathlib.Path(tpath).as_posix(),
+            "transcript_sha256": sources[0]["sha256"], "message_time": step.get("created_at"),
+            "host": "antigravity", "kind": KIND, "conversation_id": cid, "step_index": step.get("step_index")}
+
+
+def _reverify(payload, brain_roots, sg, text, sha, rev, folder, tag, cid, state_dir):
+    """An approval this hook recorded UNVERIFIED (no transcript then): once a transcript of the same conversation can
+    be read, check the words once. Found as the user's -> the record becomes verified (`SPEC_APPROVAL: VERIFIED`);
+    not found -> one warning line, the approval and its snapshot stay (the gate keeps warning; nothing is deleted)."""
+    path, rec = _record(folder, sha, rev)
+    if (not rec or rec.get("verified") is True or rec.get("kind") != KIND
+            or str(rec.get("conversation_id")) != str(cid)):
+        return []
+    if transcript_for(payload, brain_roots)[0] is None or _state_peek(state_dir, cid, f"{sha}:REVERIFY_DONE"):
+        return []  # still no transcript (the gate already warns), or this check was done: say nothing
+    found, why, tpath, sources = _find(payload, brain_roots, text, sg, folder, cid)
+    _state_seen(state_dir, cid, f"{sha}:REVERIFY_DONE")
+    if not found:
+        return [f"SPEC_APPROVAL: STILL_UNVERIFIED {tag} {why}: {PROBLEM_TEXT.get(why, why)}（這份初衷卡先前沒有對話紀錄可對、"
+                f"記成未驗證；現在讀得到對話紀錄，可是原話對不上，核准紀錄 {path.name} 維持未驗證，gate 會繼續提醒）"]
+    evidence = _verified_evidence(found, tpath, sources, cid)
+    evidence["upgraded_from"] = "UNVERIFIED"
+    record = _write_record(sg, text, sha, rev, folder, evidence)
+    return [f"SPEC_APPROVAL: VERIFIED {tag} source={found[0]} step={found[1].get('step_index')}（先前記成未驗證的核准，"
+            f"現在對過對話紀錄裡使用者的原話，核准紀錄 {record.name} 已改成已驗證）"]
+
+
+def _approve_unverified(sg, text, data, sha, rev, folder, tag, cid, state_dir):
+    """5.0.0 batch-2 sync (C1A ruling 11, `--from-chat`): no transcript to read (the hook got no transcriptPath and the
+    brain folder has no such conversation) -> the card's own words count, recorded as `source=brief verified=false
+    status=UNVERIFIED` (the same record base `spec_gate.py approve --from-chat` writes without --transcript) and said
+    in the chat as APPROVED_UNVERIFIED; the gate warns about it, never fails. Before, the card waited (NO_TRANSCRIPT)
+    and the user who had said yes could not go on until the hook was repaired. A transcript that is there is still
+    always checked (another conversation's, words only the agent wrote, words the user never typed, an old step: no
+    approval), and once one can be read the words are checked after all (_reverify)."""
+    evidence = {"source": "brief", "verified": False, "status": "UNVERIFIED", "why": "NO_TRANSCRIPT",
+                "host": "antigravity", "kind": KIND, "conversation_id": cid}
+    target, _ = sg.write_snapshot(data, folder, f"{rev}-{sha}.md")
+    record = _write_record(sg, text, sha, rev, folder, evidence)
+    _state_seen(state_dir, cid, f"{sha}:APPROVED")
+    return [f"SPEC_APPROVAL: APPROVED_UNVERIFIED {tag} source=brief verified=false（{PROBLEM_TEXT['NO_TRANSCRIPT']}。"
+            f"卡上的使用者確認原話照記，核准紀錄 {record.name} 標成未驗證（UNVERIFIED），gate 檢查時會提醒；hook 之後讀得到"
+            f"這個對話的紀錄時會自動補對原話。快照 {folder.name}/{target.name} 已寫好，可以照規格開工）",
+            f"BRIEF_LOCKED rev={rev} sha={sha} snapshot={folder.name}/{target.name}"]
+
+
 def approve_from_chat(payload, brief, tools, sessions=None, state_dir=None, brain_roots=None):
-    """Lines to inject (possibly none). Writes the snapshot and the approval record only on verified user words."""
+    """Lines to inject (possibly none). Writes the snapshot and the approval record on the user's words found in the
+    transcript, or - with no transcript to read at all - as UNVERIFIED (C1A ruling 11)."""
     cid = str(payload.get("conversationId") or "")
     brief = pathlib.Path(brief)
     if not brief.is_file() or is_registered_non_director(sessions, cid):
@@ -247,32 +342,22 @@ def approve_from_chat(payload, brief, tools, sessions=None, state_dir=None, brai
                 + "；".join(f"{code} {why}" for code, why in problems)]
     status, _ = sg.check(brief, folder)
     if status == "PASS":
-        return []
+        return _reverify(payload, brain_roots, sg, text, sha, rev, folder, tag, cid, state_dir)
     stale = sg.reapprove_problem(data, folder)
     if stale:
         stale = re.sub(r"再跑 approve(?: --from-chat)?", "請使用者在對話裡再確認一次並照抄那次的原話；hook 會自動核准", stale)
         return [] if _state_seen(state_dir, cid, f"{sha}:REAPPROVE") else [f"SPEC_APPROVAL: WAITING {tag} {stale}"]
-    tpath, why = transcript_for(payload, brain_roots)
-    found, sources = None, []
-    if tpath is not None:
-        audit = _load(HERE / "agy_audit.py", "_agy_approval_audit")
-        steps, _, sources = audit.load_transcript_steps_with_sources(tpath)
-        found, why = find_evidence(sg.field(sg.strip_comments(text), "使用者確認原話"), steps, sg.squash)
-        if found and isinstance(found[1].get("step_index"), int) and found[1]["step_index"] <= _used_step(folder, cid):
-            found, why = None, "STALE_CONFIRM"
+    found, why, tpath, sources = _find(payload, brain_roots, text, sg, folder, cid)
+    if tpath is None and why == "NO_TRANSCRIPT":
+        return _approve_unverified(sg, text, data, sha, rev, folder, tag, cid, state_dir)
     if not found:
         if _state_seen(state_dir, cid, f"{sha}:{why}"):
             return []
         return [f"SPEC_APPROVAL: WAITING {tag} {why}: {PROBLEM_TEXT.get(why, why)}"]
-    kind, step = found
-    evidence = {"source": kind, "verified": True, "transcript": pathlib.Path(tpath).as_posix(),
-                "transcript_sha256": sources[0]["sha256"], "message_time": step.get("created_at"),
-                "host": "antigravity", "kind": KIND, "conversation_id": cid, "step_index": step.get("step_index")}
     target, written = sg.write_snapshot(data, folder, f"{rev}-{sha}.md")
-    record = pathlib.Path(folder) / f"{rev}-{sha}.approval.json"
-    body = json.dumps(sg.approval_record(text, sha, rev, evidence), ensure_ascii=False, indent=2) + "\n"
-    sg.load_common().write_bytes_atomic(record, body.encode("utf-8"))
+    record = _write_record(sg, text, sha, rev, folder, _verified_evidence(found, tpath, sources, cid))
     _state_seen(state_dir, cid, f"{sha}:APPROVED")
+    kind, step = found
     return [f"SPEC_APPROVAL: APPROVED {tag} source={kind} step={step.get('step_index')}（使用者在對話裡的原話已核對；"
             f"快照 {folder.name}/{target.name} 和核准紀錄 {record.name} 已寫好，可以照規格開工）",
             f"BRIEF_LOCKED rev={rev} sha={sha} snapshot={folder.name}/{target.name}"]

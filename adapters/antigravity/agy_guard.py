@@ -109,6 +109,54 @@ BLOCK_RULES = [
                    'F=oauth_creds.json; grep -rn "$F" adapters/', "ln -s ../shared/config.json config.json",
                    "cat ${HOME}/notes.txt", "git log -S oauth_creds.json"]},
 ]
+# 5.0.0 KI-042 / C1A ruling 13: every deny and ask names the rule, the reason and the allowed way (`Allowed: ...`).
+# Base rules carry their own `allowed` text (guard_rules.json, hook_guard.allowed_of); these are the agy-only ids.
+AGY_ALLOWED = {
+    "AG53": BLOCK_RULES[0]["exit"],
+    "G00": "report the change you need to the hook files to the Director; agy_setup.py changes them outside the session",
+    "G43": "report the change you need to the Director; agy_setup.py writes the Antigravity hooks, plugins and "
+           ".agent/rules/",
+    "PROTECT": "write in your own worktree or report folder and report to the Director; the Director updates the "
+               "DIRECTOR files",
+    "D01": "report the step and why to the Director; once the PO said yes in the conversation it is run then (the "
+           "hook stays on)",
+}
+AGY_ALLOWED["D02"] = AGY_ALLOWED["D03"] = AGY_ALLOWED["D01"]
+# base B7 hooks relayed by agy_guard (pause_ctl / hook_guard DW6 / usage_line / loop_guard)
+AGY_ALLOWED.update({
+    "DW6": "dispatch the change to a worker (send_message or a work order) and review the result; the DIRECTOR files "
+           "listed in director_may_write stay writable",
+    "N3_USAGE_STOP": "finish what is running, save RESUME_STATE and record the next wake time; reading tools and the "
+                     "state file still run",
+    "N3_EXEMPT": "reading tools, the state file and runtime.usage.final_allow commands; save RESUME_STATE and stop",
+    "LOOP": "change the approach or the input, or wait on an event (a completion notification, a background task's "
+            "exit, a file watch); answer yes here when the repeat is meant",
+})
+ALLOWED_FAIL_CLOSED = ("say in the chat which error the hook gave and report it to the Director (agy_doctor.py "
+                       "--probe-hooks shows the cause); the hook files are repaired by agy_setup.py")
+
+
+def with_allowed(hg, rules_data, rid, msg):
+    """`msg. Allowed: <way>`: the base rule's `allowed` text (hook_guard.allowed_of; `builtin` gets its report way),
+    else the agy id's way, else the report-and-approve way; a message that already names its way (`Allowed:`) is
+    kept. Only the text changes, never the decision."""
+    text = str(msg or "")
+    if "Allowed:" in text:
+        return text
+    way = ""
+    allowed_of = getattr(hg, "allowed_of", None)
+    if callable(allowed_of):
+        try:
+            way = allowed_of(rules_data, rid, text) or ""
+        except Exception:  # noqa: BLE001 - a missing way never changes the decision
+            way = ""
+    head = str(rid or "").split()[0] if str(rid or "").strip() else ""
+    if head == "PAUSE":
+        way = way or str(((rules_data or {}).get("pause") or {}).get("reason") or "")
+    way = way or AGY_ALLOWED.get(head.split(":")[0], "") or str(getattr(hg, "BUILTIN_ALLOWED", "") or AGY_ALLOWED["D01"])
+    return f"{text.rstrip().rstrip('.')}. Allowed: {way}"
+
+
 # 5.0.0 KI-120 (P2-3): `${HOME}` is `$HOME`. The base word splitter cuts `${...}` at the braces, so before AG53 looks
 # at a command line the `${NAME}` form is written `$NAME` (same meaning when no letter follows the brace).
 BRACE_VAR_RE = re.compile(r"\$\{(\w+)\}(?!\w)")
@@ -1050,21 +1098,21 @@ def main(argv=None):
             loop_conf = loop.load_config(a.loop_config)
     except Exception as exc:
         print(f"agy_guard configuration error: {exc}", file=sys.stderr)
-        return _emit(a.format, "deny", f"agy_guard config error ({exc}); fail-closed") if a.format == "antigravity" else 1
+        return _emit(a.format, "deny", f"agy_guard config error ({exc}); fail-closed. Allowed: {ALLOWED_FAIL_CLOSED}") if a.format == "antigravity" else 1
 
     raw_text = sys.stdin.read() if sys.stdin is not None else ""
     if not raw_text.strip():
-        return _emit(a.format, "deny", "agy_guard: empty hook stdin (fail-closed)")
+        return _emit(a.format, "deny", f"agy_guard: empty hook stdin (fail-closed). Allowed: {ALLOWED_FAIL_CLOSED}")
     try:
         raw_payload = json.loads(raw_text)
     except ValueError as exc:
-        return _emit(a.format, "deny", f"agy_guard: malformed JSON stdin ({exc}); fail-closed")
+        return _emit(a.format, "deny", f"agy_guard: malformed JSON stdin ({exc}); fail-closed. Allowed: {ALLOWED_FAIL_CLOSED}")
     if not isinstance(raw_payload, dict):
-        return _emit(a.format, "deny", "agy_guard: hook stdin must be a JSON object (fail-closed)")
+        return _emit(a.format, "deny", f"agy_guard: hook stdin must be a JSON object (fail-closed). Allowed: {ALLOWED_FAIL_CLOSED}")
 
     call, norm_err = _normalize_call(raw_payload)
     if norm_err:
-        return _emit(a.format, "deny", f"agy_guard: {norm_err} (fail-closed)")
+        return _emit(a.format, "deny", f"agy_guard: {norm_err} (fail-closed). Allowed: {ALLOWED_FAIL_CLOSED}")
 
     profile = a.profile
     if sessions is not None:
@@ -1097,7 +1145,7 @@ def main(argv=None):
     if paused:
         allow_pause = agy_pause_verdict(call, hg, rules_data, profile)
         if not allow_pause:
-            msg = f"PAUSED by {paused[0]} at {paused[1]}: {paused[2]}; {rules_data['pause']['reason']}"
+            msg = f"PAUSED by {paused[0]} at {paused[1]}: {paused[2]}. Allowed: {rules_data['pause']['reason']}"
             log_decision("pause", "PAUSE")
             return _emit(a.format, "deny", msg)
 
@@ -1158,17 +1206,19 @@ def main(argv=None):
         hard_hits.sort(key=lambda h: (0 if h[1].startswith("G") else 1, h[1]))
         rid, rmsg = hard_hits[0][1], hard_hits[0][2]
         log_decision("deny", rid)
-        return _emit(a.format, "deny", f"BLOCKED by agy_guard [{rid}]: {rmsg}")
+        return _emit(a.format, "deny", f"BLOCKED by agy_guard [{rid}]: {with_allowed(hg, rules_data, rid, rmsg)}")
 
     if a.hard_only:
         try:
             d_hit = _hard_danger_hit(a, call, hg)
         except Exception as exc:  # fail-closed: the danger rules could not be evaluated
             log_decision("deny", "D00")
-            return _emit(a.format, "deny", f"BLOCKED by agy_guard [D00]: danger rules unreadable ({exc}); fail-closed")
+            return _emit(a.format, "deny", f"BLOCKED by agy_guard [D00]: danger rules unreadable ({exc}); fail-closed. "
+                                          f"Allowed: {ALLOWED_FAIL_CLOSED}")
         if d_hit:
             log_decision("deny", d_hit["id"])
-            return _emit(a.format, "deny", f"BLOCKED by agy_guard [{d_hit['id']}] {d_hit['what']}: {d_hit['reason']}")
+            return _emit(a.format, "deny", f"BLOCKED by agy_guard [{d_hit['id']}] {d_hit['what']}: "
+                                          f"{with_allowed(hg, rules_data, d_hit['id'], d_hit['reason'])}")
 
     b7_calls = _b7_subcalls(call) if (a.pause_hook or a.b7_pre_tool or a.director_no_edit or a.usage_line) else []
     is_dir_sess = bool((sessions is not None and profile == "director") or os.environ.get("DW_SESSION_ROLE", "").strip().lower() == "director")
@@ -1176,7 +1226,7 @@ def main(argv=None):
                                              pause_ok=lambda c: agy_pause_verdict(c, hg, rules_data, profile))
                           if b7_calls else (None, []))
     if b7_blk:
-        return _emit(a.format, "deny", b7_blk)
+        return _emit(a.format, "deny", with_allowed(hg, rules_data, _b7_rule_id(b7_blk, "B7"), b7_blk))
 
     if a.hard_only:
         overwrite = None
@@ -1198,7 +1248,7 @@ def main(argv=None):
         line = f"agy_guard [{rid}]: {rmsg}"
         if a.mode == "ask":
             log_decision("ask", rid)
-            return _emit(a.format, "ask", f"[{rid}] {rmsg}")
+            return _emit(a.format, "ask", f"[{rid}] {with_allowed(hg, rules_data, rid, rmsg)}")
         log_decision("remind", rid)
         extra_note = (" | " + " | ".join(b7_reminds)) if b7_reminds else ""
         _queue_bridge_alert(a.bridge_state, call.get("session_id"), line + extra_note)
@@ -1213,11 +1263,11 @@ def main(argv=None):
             paused_now = hg.auto_pause(a.pause_flag, conf, rid)
             if paused_now:
                 log_decision("pause", "AUTO")
-        return _emit(a.format, "deny", f"BLOCKED by agy_guard [{rid}]: {rmsg}")
+        return _emit(a.format, "deny", f"BLOCKED by agy_guard [{rid}]: {with_allowed(hg, rules_data, rid, rmsg)}")
 
     if ask:
         log_decision("ask", ask[1])
-        return _emit(a.format, "ask", f"[{ask[1]}] {ask[2]}")
+        return _emit(a.format, "ask", f"[{ask[1]}] {with_allowed(hg, rules_data, ask[1], ask[2])}")
 
     # Optional --loop-guard
     if loop is not None:
@@ -1226,7 +1276,7 @@ def main(argv=None):
             rid, rmsg = f"LOOP:{found[0]}", found[1]
             log_decision(a.loop_mode, rid)
             if a.loop_mode == "ask":
-                return _emit(a.format, "ask", rmsg)
+                return _emit(a.format, "ask", with_allowed(hg, rules_data, "LOOP", rmsg))
             _queue_bridge_alert(a.bridge_state, call.get("session_id"), rmsg)
             return _emit(a.format, "allow", reason=rmsg)
 

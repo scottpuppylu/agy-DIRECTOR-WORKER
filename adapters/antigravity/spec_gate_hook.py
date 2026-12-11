@@ -115,6 +115,8 @@ MUTATING_MCP_VERBS = {
 
 
 def _emit(fmt, allow, reason=""):
+    if not allow:
+        reason = with_allowed(reason)
     if fmt == "claude":
         if allow:
             return 0
@@ -1041,6 +1043,31 @@ NEXT_STEP_HINT = (
     "files, use plan mode / ask_question, and ask the user in chat to confirm the spec; once the user's words are on "
     "the LOCKED card the PreInvocation hook approves it and this call is allowed"
 )
+# 5.0.0 KI-042 / C1A ruling 13: every deny names its rule ([R6]), the reason and the allowed way (`Allowed: ...`)
+ALLOWED_PROTECTED = ("report the change you need to the Director (the hook, gate and DIRECTOR tool files are changed "
+                     "by agy_setup.py outside the session); DIRECTOR/BRIEF.md and the DIRECTOR state files stay writable")
+ALLOWED_HOST_LOG = ("nothing to unblock: the host writes its own logs; the agent's own brain files (task.md, scratch/) "
+                    "stay writable")
+ALLOWED_FAIL_CLOSED = ("say in the chat which error the hook gave and report it to the Director (agy_doctor.py "
+                       "--probe-hooks shows the cause); the hook files are repaired by agy_setup.py")
+
+
+def with_allowed(reason):
+    """A deny reason ending with `Allowed: <way>` (KI-042, C1A ruling 13): the next step already in the text becomes the
+    Allowed part; a protected path gets the report way, a host log its own note, a fail-closed error the report way."""
+    text = str(reason or "").rstrip()
+    if "Allowed:" in text:
+        return text
+    for marker in (f" -- {NEXT_STEP_HINT}", f": {CHAT_APPROVAL_PATH}", f"; {CHAT_APPROVAL_PATH}"):
+        if text.endswith(marker):
+            return f"{text[:-len(marker)]}. Allowed: {marker.lstrip(' -:;')}"
+    if ".system_generated" in text:
+        return f"{text}. Allowed: {ALLOWED_HOST_LOG}"
+    if "protected" in text:
+        return f"{text}. Allowed: {ALLOWED_PROTECTED}"
+    return f"{text}. Allowed: {ALLOWED_FAIL_CLOSED}"
+
+
 # Base spec_gate lines that name the base approve command; on Antigravity the PreInvocation hook approves instead.
 AGY_GATE_LINES = {
     "NOT_APPROVED": "NOT_APPROVED: the spec is not approved yet; ",
