@@ -3333,6 +3333,66 @@ def test_ki_042_agy_allowed_on_deny_and_ask(tmp):
               res.get("decision") == "allow" and "Allowed:" not in str(res.get("reason") or ""), str(res))
 
 
+def test_agy_g43_own_brain_work_writable(tmp):
+    """5.0.0 (no false block): G43 kept every write under ~/.gemini/antigravity/ away from the agent, so a worker
+    could not write its own task.md, implementation_plan.md, walkthrough.md or scratch files, nor work in the default
+    scratch workspace, in any mode. Those stay writable now; Antigravity's settings and records there (mcp_config,
+    conversations, knowledge, brain logs) and the hook / plugin / rules files, even inside scratch, stay blocked."""
+    repo = init_git_repo(tmp / "g43_repo", {"src/app.py": "x = 1\n"})
+    rules = TOOLS / "guard_rules.json"
+    guard_py = HERE / "agy_guard.py"
+    home = pathlib.Path.home().as_posix()
+    cid = "0b54b600-d3fe-442a-8260-2b54fc61dc59"
+    agy = f"{home}/.gemini/antigravity"
+    brain = f"{agy}/brain/{cid}"
+    scratch = f"{agy}/scratch/demo_app"
+    sh = lambda c, cwd=repo: agy_tool_payload("run_command", {"CommandLine": c}, cid=cid, cwd=cwd)  # noqa: E731
+    wr = lambda p: agy_tool_payload("write_to_file", {"TargetFile": p, "CodeContent": "- [ ] x\n"}, cid=cid, cwd=repo)  # noqa: E731
+    modes = (("block", ["--rules", str(rules), "--mode", "block"]),
+             ("remind", ["--rules", str(rules), "--mode", "remind"]),
+             ("hard-only", ["--rules", str(rules), "--hard-only"]))
+    allow_cases = [
+        ("write task.md", agy_tool_payload("write_to_file", {"TargetFile": f"{brain}/task.md", "CodeContent": "- [ ] x\n",
+                                                             "IsArtifact": True}, cid=cid, cwd=repo)),
+        ("edit implementation_plan.md", agy_tool_payload("replace_file_content", {"TargetFile": f"{brain}/implementation_plan.md",
+                                                                                "ReplacementChunks": []}, cid=cid, cwd=repo)),
+        ("write walkthrough.md", wr(f"{brain}/walkthrough.md")),
+        ("write brain scratch", wr(f"{brain}/scratch/check.py")),
+        ("write in the scratch workspace", wr(f"{scratch}/app.py")),
+        ("shell writes in the scratch workspace", sh(f"python app.py > {_q(scratch + '/out.txt')}", cwd=scratch)),
+    ]
+    deny_cases = [
+        ("brain log", wr(f"{brain}/.system_generated/logs/transcript.jsonl"), "[G43]"),
+        ("mcp_config.json", wr(f"{agy}/mcp_config.json"), "[G43]"),
+        ("knowledge item", wr(f"{agy}/knowledge/k1/metadata.json"), "[G43]"),
+        ("conversation record", wr(f"{agy}/conversations/{cid}.pb"), "[G43]"),
+        ("hooks.json inside scratch", wr(f"{scratch}/.agents/hooks.json"), "[G43]"),
+        (".agent/rules inside scratch", wr(f"{scratch}/.agent/rules/director-work.md"), "[G43]"),
+        ("user hooks by shell", sh(f"echo x > {_q(home + '/.gemini/config/hooks.json')}"), "[G43]"),
+        ("rm a conversation's brain", sh(f"rm -rf {_q(brain)}"), ""),
+    ]
+    for mode, args in modes:
+        for label, payload in allow_cases:
+            _, dec, out, _ = hook_call(guard_py, args, payload, cwd=repo)
+            check(f"G43 own work ({mode}): {label} is allowed", dec.get("decision") == "allow"
+                  and "[G43]" not in str(dec.get("reason") or ""), out)
+        for label, payload, rid in deny_cases:
+            _, dec, out, _ = hook_call(guard_py, args, payload, cwd=repo)
+            check(f"G43 ({mode}): {label} stays blocked", dec.get("decision") == "deny"
+                  and rid in str(dec.get("reason") or ""), out)
+    # rule 3 of the dispatch: the rule says its purpose, why a reminder is not enough, its way out and >= 3 negatives,
+    # and every negative is a write the real hook allows
+    g = _load_fresh(guard_py, "_t_g43_own_work_rules")
+    rule = next((r for r in getattr(g, "BLOCK_RULES", []) if r.get("id") == "G43"), {})
+    check("G43 has purpose / why_not_remind / exit / >=3 negatives",
+          all(str(rule.get(k) or "").strip() for k in ("purpose", "why_not_remind", "exit"))
+          and len(rule.get("negatives") or []) >= 3, str(rule)[:300])
+    for neg in rule.get("negatives") or []:
+        target = home + neg[1:] if neg.startswith("~/") else neg
+        _, dec, out, _ = hook_call(guard_py, modes[0][1], wr(target), cwd=repo)
+        check(f"G43 negative `{neg.rsplit('/', 1)[-1]}` is allowed by the real hook", dec.get("decision") == "allow", out)
+
+
 def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -3384,6 +3444,7 @@ def main():
         test_ki_095_agy_director_exclude_anchored(tmp)
         test_c1a_r11_agy_from_chat_unverified(tmp)
         test_ki_042_agy_allowed_on_deny_and_ask(tmp)
+        test_agy_g43_own_brain_work_writable(tmp)
         test_live_hygiene()
 
     status = "FAIL" if FAILURES else "PASS"

@@ -48,6 +48,15 @@ AGY_CONFIG_GLOBS = [
     "~/.gemini/antigravity/**",
     "~/.gemini/config/**",
 ]
+# 5.0.0: the hook / plugin / rules files above are never written in a session, wherever they sit; the two home folders
+# also hold the agent's own work, which stays writable (G43 used to deny every write under ~/.gemini/antigravity/).
+AGY_HOME_GLOBS = ["~/.gemini/antigravity/**", "~/.gemini/config/**"]
+AGY_STRICT_GLOBS = [g for g in AGY_CONFIG_GLOBS if g not in AGY_HOME_GLOBS]
+AGY_OWN_WORK_GLOBS = [
+    "~/.gemini/antigravity/brain/*/*",           # task.md, implementation_plan.md, walkthrough.md, other artifacts
+    "~/.gemini/antigravity/brain/*/scratch/**",  # the conversation's scratch files
+    "~/.gemini/antigravity/scratch/**",          # the default workspace when no folder is open
+]
 AGY_OAUTH_GLOBS = [
     "~/.gemini/oauth_creds.json",
     "~/.gemini/**/credentials*",
@@ -108,14 +117,30 @@ BLOCK_RULES = [
                    "find ~/.gemini -name '*.md' -exec cat {} +", "find src -type f | xargs grep TODO",
                    'F=oauth_creds.json; grep -rn "$F" adapters/', "ln -s ../shared/config.json config.json",
                    "cat ${HOME}/notes.txt", "git log -S oauth_creds.json"]},
+    # 5.0.0: G43 used to deny every write under ~/.gemini/antigravity/, the agent's own brain files included; each
+    # negative is a file the guard lets write_to_file write in block mode (test_agy_g43_own_brain_work_writable).
+    {"id": "G43",
+     "purpose": "no session changes what runs around it: the Antigravity hook, plugin and .agent/rules files (in any "
+                "folder, the scratch workspace included) and Antigravity's own settings and records under "
+                "~/.gemini/antigravity/ and ~/.gemini/config/ (mcp_config, conversations, knowledge, brain logs, "
+                "user-level hooks)",
+     "why_not_remind": "a changed hook or rules file turns the checks off for the rest of this session and the next "
+                       "ones, so the reminder would come from the hook that was just changed",
+     "exit": "report the change you need to the Director; agy_setup.py writes the Antigravity hooks, plugins and "
+             ".agent/rules/; the agent's own brain files (task.md, implementation_plan.md, walkthrough.md, scratch/) "
+             "and ~/.gemini/antigravity/scratch/ stay writable",
+     "negatives": ["~/.gemini/antigravity/brain/0b54b600-d3fe-442a-8260-2b54fc61dc59/task.md",
+                   "~/.gemini/antigravity/brain/0b54b600-d3fe-442a-8260-2b54fc61dc59/implementation_plan.md",
+                   "~/.gemini/antigravity/brain/0b54b600-d3fe-442a-8260-2b54fc61dc59/walkthrough.md",
+                   "~/.gemini/antigravity/brain/0b54b600-d3fe-442a-8260-2b54fc61dc59/scratch/check.py",
+                   "~/.gemini/antigravity/scratch/demo_app/app.py"]},
 ]
 # 5.0.0 KI-042 / C1A ruling 13: every deny and ask names the rule, the reason and the allowed way (`Allowed: ...`).
 # Base rules carry their own `allowed` text (guard_rules.json, hook_guard.allowed_of); these are the agy-only ids.
 AGY_ALLOWED = {
     "AG53": BLOCK_RULES[0]["exit"],
     "G00": "report the change you need to the hook files to the Director; agy_setup.py changes them outside the session",
-    "G43": "report the change you need to the Director; agy_setup.py writes the Antigravity hooks, plugins and "
-           ".agent/rules/",
+    "G43": next(r["exit"] for r in BLOCK_RULES if r["id"] == "G43"),
     "PROTECT": "write in your own worktree or report folder and report to the Director; the Director updates the "
                "DIRECTOR files",
     "D01": "report the step and why to the Director; once the PO said yes in the conversation it is run then (the "
@@ -808,10 +833,18 @@ def _extra_hits(call, rules_data, rules_path, profile, protect_dirs, hg):
 
     # 2. G43 Antigravity config/hooks/plugins/rules
     g43_dec = "deny" if hg.base_profile(profile) != "director" else "ask"
-    if any(hg.globs_match(AGY_CONFIG_GLOBS, [], t, home) for t in write_targets) or (
-        is_shell and hg.shell_write_match({"globs": AGY_CONFIG_GLOBS, "except": []}, commands, redirects, cwd, home, cmd)
+    if any(hg.globs_match(AGY_STRICT_GLOBS, [], t, home) for t in write_targets) or (
+        is_shell and hg.shell_write_match({"globs": AGY_STRICT_GLOBS, "except": []}, commands, redirects, cwd, home, cmd)
     ):
         hits.append((g43_dec, "G43", "Antigravity hooks, plugins and .agent/rules/ are managed by agy_setup.py or the PO/Director"))
+    elif any(hg.globs_match(AGY_HOME_GLOBS, AGY_OWN_WORK_GLOBS, t, home) for t in write_targets) or (
+        is_shell and hg.shell_write_match({"globs": AGY_HOME_GLOBS, "except": AGY_OWN_WORK_GLOBS}, commands, redirects,
+                                          cwd, home, cmd)
+    ):
+        hits.append((g43_dec, "G43", "Antigravity's own settings and records (~/.gemini/antigravity/ mcp_config, "
+                                     "conversations, knowledge, brain logs; ~/.gemini/config/) are written by Antigravity "
+                                     "or agy_setup.py; the agent's brain files (task.md, implementation_plan.md, "
+                                     "walkthrough.md, scratch/) and ~/.gemini/antigravity/scratch/ stay writable"))
 
     # 3. AG53 OAuth credentials (file tools + shell readers) + G50 PowerShell -Path:.env colon-flag gap
     read_targets = []
