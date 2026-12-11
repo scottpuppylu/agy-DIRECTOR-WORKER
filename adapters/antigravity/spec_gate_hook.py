@@ -402,7 +402,9 @@ BLOCK_RULES = [
                 "read-only git, the DIRECTOR/tools checks) stay read-only: an option that writes a file, starts another "
                 "program or changes state is stopped in full and in every abbreviation the program expands "
                 "(`sort --outp=F`, `git grep --open=sh`, `rg --hostname-bin=sh`, `gate_check.py --ou=src/x.md`, "
-                "`delete_guard.py --trash`; 5.0.0 KI-057 / KI-058)",
+                "`delete_guard.py --trash`; 5.0.0 KI-057 / KI-058), and the same for `tree -R` (writes 00Tree.html in "
+                "every folder) and a less start command that starts a shell, an editor or a log file (`less \"+|sh\"`, "
+                "`less +v`; 5.0.0 KI-120)",
      "why_not_remind": "the call is allowed because it only reads; once it runs, the file is written or the program "
                        "has run, before the user approved the spec, and a reminder comes after the fact",
      "exit": "leave the option out (the result is printed), write the option's file under DIRECTOR/ or outside the "
@@ -420,7 +422,11 @@ BLOCK_RULES = [
                    "python tools/spec_gate.py check --snapshot DIRECTOR/brief-history --brief DIRECTOR/BRIEF.md",
                    "python tools/gate_check.py --report-skeleton WO-7 --out DIRECTOR/TASK_REPORT_WO-7.md",
                    "python tools/doctor.py --rules-load",
-                   "python tools/pack_check.py check DIRECTOR/reviews/pack1"]},
+                   "python tools/pack_check.py check DIRECTOR/reviews/pack1",
+                   "tree -r -L 2",
+                   "less +G README.md",
+                   "less '+/a|b' README.md",
+                   "more +/TODO README.md"]},
 ]
 
 
@@ -891,6 +897,20 @@ PS_SCRIPTBLOCK_CMDS = {
 }
 
 
+# 5.0.0 KI-120 (3.0.0 re-review P2-7): `less +CMD` (and `++CMD`) types CMD when the file opens. `!` and `|` start a
+# shell, `v` an editor, `s` saves to a file, `-o` / `-O` set a log file. What follows `/`, `?` or `&` is search text
+# (`less "+/a|b" f` only searches), and `+G`, `+F`, `+100`, `+g` only move.
+LESS_START_DANGER_RE = re.compile(r"[!|vs]|-[oO]")
+
+
+def _less_start_command_problem(tok):
+    """True when a `+` start command of less / more runs a program or writes a file before the spec is LOCKED."""
+    if not tok.startswith("+"):
+        return False
+    head = re.match(r"[^/?&]*", tok.lstrip("+")).group(0)
+    return bool(LESS_START_DANGER_RE.search(head))
+
+
 def _readonly_cmd_flag_problem(name, rest):
     """Reject file-writing or command-executing flags on allowlisted read-only shell commands. Long options count
     in every abbreviation the program expands (KI-057, `_long_hit`)."""
@@ -923,13 +943,16 @@ def _readonly_cmd_flag_problem(name, rest):
     elif name == "tree":
         for tok in rest:
             low = tok.lower()
-            if low == "-o" or (tok.startswith("-") and not tok.startswith("--") and "o" in tok[1:].lower()):
+            # 5.0.0 KI-120 (3.0.0 re-review P2-4): `-R` runs tree again in every folder with `-o 00Tree.html`
+            # (`-r`, reverse order, only reads)
+            if low == "-o" or (tok.startswith("-") and not tok.startswith("--")
+                               and ("o" in tok[1:].lower() or "R" in tok[1:])):
                 return f"tree flag `{tok}` blocked before BRIEF.md passes spec_gate"
     elif name in ("less", "more"):
         for tok in rest:
             if (
                 tok in ("-o", "-O")
-                or tok.startswith("+!")
+                or _less_start_command_problem(tok)
                 or (tok.startswith("-") and not tok.startswith("--") and ("o" in tok[1:] or "O" in tok[1:]))
             ):
                 return f"{name} flag `{tok}` blocked before BRIEF.md passes spec_gate"

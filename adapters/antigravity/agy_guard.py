@@ -22,6 +22,7 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import subprocess
 import sys
 
@@ -54,6 +55,8 @@ AGY_OAUTH_GLOBS = [
     "**/.gemini/**/oauth_creds*",
     "**/.gemini/**/credentials*",
     "**/oauth_creds.json",
+    # 5.0.0 KI-120 (3.0.0 re-review P2-3): the MCP servers' OAuth tokens sit next to oauth_creds.json
+    "**/.gemini/**/mcp-oauth-tokens*",
 ]
 SHELL_OAUTH_READ_CMDS = {
     "cat", "tac", "nl", "more", "less", "bat", "head", "tail", "sed", "awk", "gawk",
@@ -69,6 +72,8 @@ SHELL_OAUTH_READ_CMDS = {
     "vi", "vim", "view", "nvim", "gvim", "nano", "emacs", "notepad", "notepad++", "code",
     "7z", "7za", "7zr", "rar", "compress-archive", "robocopy", "xcopy", "git",
     "get-item", "gi", "get-childitem", "gci", "invoke-item", "ii",
+    # 5.0.0 KI-120 (P2-3): prints the file in another encoding; a link gives the file a name AG53 does not know
+    "iconv", "ln", "mklink", "new-item", "ni",
 }
 # Commands that copy, pack or search a whole folder: naming the `.gemini` folder itself is a credential read.
 SHELL_DIR_DUMP_CMDS = {
@@ -85,7 +90,76 @@ DOTNET_READ_RE = re.compile(
     re.I,
 )
 GEMINI_TEXT_RE = re.compile(r"(?:oauth_creds|(?:^|[/\\~%$\s'\"(])\.gemini(?:[/\\'\"\s)]|$))", re.I)
-OAUTH_WILD_NAMES = ("oauth_creds.json", "credentials.json")
+OAUTH_WILD_NAMES = ("oauth_creds.json", "credentials.json", "mcp-oauth-tokens.json")
+AG53_REASON = ("OAuth and Gemini credentials are not read in a session (docs/08); searching the project for the file "
+               "name is fine; if the task needs a credential, report which one and why to the Director")
+# Rules this file blocks on its own (base rules are in tools/guard_rules.json). 5.0.0 KI-120 widened AG53; each
+# negative is a real command the guard allows in block mode (selftest test_ki_120_indirect_reads checks them).
+BLOCK_RULES = [
+    {"id": "AG53",
+     "purpose": "no session reads the Antigravity / Gemini sign-in files (~/.gemini/oauth_creds.json, credentials*, "
+                "mcp-oauth-tokens*): read tools, shell readers, copies, archives, links, find -exec / xargs and "
+                "`${HOME}` / `%USERPROFILE%` / same-line variable forms of the same path",
+     "why_not_remind": "once the token is printed it is in the chat record and the audit log; a reminder after the "
+                       "call cannot take it back, and the token gives full access to the user's Google account",
+     "exit": "search the project for the file name (grep/rg/git grep/findstr text is not a path), list ~/.gemini; if "
+             "the task needs a credential, report which one and why to the Director",
+     "negatives": ['grep -rn "oauth_creds.json" adapters/', "ls ~/.gemini", "find ~/.gemini -maxdepth 1 -type d",
+                   "find ~/.gemini -name '*.md' -exec cat {} +", "find src -type f | xargs grep TODO",
+                   'F=oauth_creds.json; grep -rn "$F" adapters/', "ln -s ../shared/config.json config.json",
+                   "cat ${HOME}/notes.txt", "git log -S oauth_creds.json"]},
+]
+# 5.0.0 KI-120 (P2-3): `${HOME}` is `$HOME`. The base word splitter cuts `${...}` at the braces, so before AG53 looks
+# at a command line the `${NAME}` form is written `$NAME` (same meaning when no letter follows the brace).
+BRACE_VAR_RE = re.compile(r"\$\{(\w+)\}(?!\w)")
+# 5.0.0 KI-120 (3.0.0 re-review P2-2): the search text of grep / rg / findstr / Select-String / git grep is not a
+# path. `grep -rn "oauth_creds.json" adapters/` looks for the words in the project and reads no credential; the
+# files it searches and a pattern file (`grep -f FILE`) stay paths. Per program: short options that take a value,
+# long options that take a value, which values are the search text, which are a name filter (`--include`, `-g`),
+# which name a file of patterns, and the options after which no word is the search text (`rg --files`).
+_GREP_SPEC = {
+    "short": "efmABCdD",
+    "long": ("regexp", "file", "max-count", "after-context", "before-context", "context", "directories", "devices",
+             "include", "exclude", "exclude-from", "exclude-dir", "label", "binary-files", "group-separator"),
+    "pattern": {"e", "regexp"}, "filter": {"include", "exclude", "exclude-dir", "label", "group-separator"},
+    "pattern_file": {"f", "file"}, "no_pattern": (),
+}
+_RG_SPEC = {
+    "short": "efgtTmABCEMjrd",
+    "long": ("regexp", "file", "glob", "iglob", "type", "type-not", "type-add", "type-clear", "max-count",
+             "after-context", "before-context", "context", "encoding", "max-columns", "threads", "replace",
+             "max-depth", "pre", "pre-glob", "sort", "sortr", "colors", "color", "path-separator",
+             "context-separator", "field-match-separator", "field-context-separator", "max-filesize", "ignore-file",
+             "dfa-size-limit", "regex-size-limit", "engine", "hostname-bin", "hyperlink-format", "generate"),
+    "pattern": {"e", "regexp"}, "filter": {"g", "glob", "iglob", "pre-glob", "t", "T", "type", "type-not", "type-add",
+                                           "r", "replace"},
+    "pattern_file": {"f", "file"}, "no_pattern": ("files", "type-list"),
+}
+_GIT_GREP_SPEC = {
+    "short": "efABCm", "long": ("max-depth", "threads", "after-context", "before-context", "context", "max-count"),
+    "pattern": {"e"}, "filter": set(), "pattern_file": {"f"}, "no_pattern": (),
+}
+SEARCH_SPECS = {"grep": _GREP_SPEC, "egrep": _GREP_SPEC, "fgrep": _GREP_SPEC, "rg": _RG_SPEC}
+SLS_PARAMS = {"pattern": True, "path": True, "literalpath": True, "lp": True, "pspath": True, "inputobject": True,
+              "encoding": True, "context": True, "include": True, "exclude": True, "culture": True,
+              "simplematch": False, "casesensitive": False, "quiet": False, "list": False, "notmatch": False,
+              "allmatches": False, "raw": False, "noemphasis": False}
+FINDSTR_OPTION_RE = re.compile(r"^[/-](?:[belrsixvnmop]+|off(?:line)?|[fcgda]:.*)$", re.I)
+GIT_GLOBAL_VALUE_OPTS = {"-c", "-C", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env"}
+GIT_LOG_FAMILY = {"log", "show", "whatchanged", "rev-list", "shortlog", "reflog"}
+GIT_LOG_TEXT_RE = re.compile(r"^(?:-[SG].|--(?:grep|author|committer|grep-reflog|format|pretty)=)")
+# 5.0.0 KI-120 (P2-3): `f=~/.gemini/oauth_creds.json; cat $f` reads the file through a variable set on the same line.
+# Only variables whose value names a Gemini credential path are put back in (bash `f=`, `export F=`, PowerShell `$f =`).
+SHELL_ASSIGN_RE = re.compile(
+    r"(?:^|(?<=[\s;&|(]))(?:(?:export|local|readonly|declare(?:\s+-\w+)?)\s+)?"
+    r"(?:\$([A-Za-z_]\w*)\s*=\s*|([A-Za-z_]\w*)=)(\"[^\"]*\"|'[^']*'|[^\s;&|)]+)")
+CRED_VALUE_RE = re.compile(r"(?:oauth_creds|mcp-oauth-tokens|(?:^|[/\\~%$])\.gemini(?:[/\\]|$))", re.I)
+# `find ~/.gemini -exec cat {} +` and `find ~/.gemini | xargs cat` hand each file found to a reader.
+FIND_EXEC_OPTS = ("-exec", "-execdir", "-ok", "-okdir")
+FIND_NAME_OPTS = ("-name", "-iname", "-path", "-ipath", "-wholename", "-iwholename")
+XARGS_PIPE_RE = re.compile(r"\|\s*xargs\b")
+XARGS_VALUE_OPTS = {"-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s", "--arg-file", "--delimiter", "--eof", "--replace",
+                    "--max-lines", "--max-args", "--max-procs", "--max-chars", "--process-slot-var"}
 SHELL_SCRIPT_INTERPRETERS = {"python", "python3", "py", "node", "perl", "ruby"}
 OAUTH_TEXT_RE = re.compile(r"(?:oauth_creds\.json|(?:^|[/\\~%$])\.gemini[/\\].*(?:oauth|credentials))", re.I)
 INPUT_REDIR_RE = re.compile(r"(?:^|[\s;|&(])0?<\s*(?:\"([^\"]+)\"|'([^']+)'|([^\s;&|<>]+))")
@@ -335,6 +409,130 @@ def _collect_write_paths(call, hg):
     return [hg.rule_path(p, cwd) for p in paths if p]
 
 
+def _getopt_text_positions(rest, spec, start=0):
+    """The positions in REST (from START) that hold search text or a name filter of a getopt-style search program
+    described by SPEC: the value of -e / --regexp / --include / -g ..., and, when no -e or -f gave the pattern, the
+    first word that is not an option."""
+    skip, positional, explicit, i = set(), [], False, start
+    long_all = spec["long"] + spec["no_pattern"]
+    while i < len(rest):
+        tok = rest[i]
+        if tok == "--":
+            positional.extend(range(i + 1, len(rest)))
+            break
+        if tok.startswith("--"):
+            name, eq, _ = tok[2:].partition("=")
+            cands = [n for n in long_all if n.startswith(name)] if name else []
+            full = name if name in long_all else (cands[0] if len(cands) == 1 else None)
+            if full in spec["no_pattern"] or full in spec["pattern"] or full in spec["pattern_file"]:
+                explicit = True
+            if full in spec["long"]:
+                if full in spec["pattern"] or full in spec["filter"]:
+                    skip.add(i if eq else i + 1)
+                if not eq:
+                    i += 1
+            i += 1
+            continue
+        if tok.startswith("-") and len(tok) > 1:
+            for j in range(1, len(tok)):
+                ch = tok[j]
+                if ch not in spec["short"]:
+                    continue
+                attached = j + 1 < len(tok)
+                if ch in spec["pattern"] or ch in spec["filter"]:
+                    skip.add(i if attached else i + 1)
+                if ch in spec["pattern"] or ch in spec["pattern_file"]:
+                    explicit = True
+                if not attached:
+                    i += 1
+                break
+            i += 1
+            continue
+        positional.append(i)
+        i += 1
+    if not explicit and positional:
+        skip.add(positional[0])
+    return skip
+
+
+def _sls_text_positions(rest):
+    """Select-String: the -Pattern value (named or the first positional word) is search text; -Path stays a path."""
+    skip, positional, named, i = set(), [], False, 0
+    while i < len(rest):
+        tok = rest[i]
+        if tok.startswith("-") and len(tok) > 1:
+            name, colon, _ = tok[1:].partition(":")
+            low = name.lower()
+            cands = [p for p in SLS_PARAMS if p.startswith(low)] if low else []
+            full = low if low in SLS_PARAMS else (cands[0] if len(cands) == 1 else None)
+            if full == "pattern":
+                named = True
+                skip.add(i if colon else i + 1)
+            if full and SLS_PARAMS[full] and not colon:
+                i += 1
+            i += 1
+            continue
+        positional.append(i)
+        i += 1
+    if not named and positional:
+        skip.add(positional[0])
+    return skip
+
+
+def _findstr_text_positions(rest):
+    """findstr: `/c:"text"` is search text; without /c: or /g: the first word that is not an option is."""
+    skip, positional, explicit = set(), [], False
+    for i, tok in enumerate(rest):
+        if FINDSTR_OPTION_RE.match(tok):
+            if tok[1:3].lower() in ("c:", "g:"):
+                explicit = True
+                if tok[1].lower() == "c":
+                    skip.add(i)
+            continue
+        positional.append(i)
+    if not explicit and positional:
+        skip.add(positional[0])
+    return skip
+
+
+def _git_text_positions(rest):
+    """git: the pattern of `git grep`, and the text of `git log -S/-G/--grep/--author` (and show, rev-list ...)."""
+    i = 0
+    while i < len(rest) and rest[i].startswith("-"):
+        i += 2 if rest[i] in GIT_GLOBAL_VALUE_OPTS else 1
+    if i >= len(rest):
+        return set()
+    sub = rest[i].lower()
+    if sub == "grep":
+        return _getopt_text_positions(rest, _GIT_GREP_SPEC, start=i + 1)
+    skip = set()
+    if sub in GIT_LOG_FAMILY:
+        j = i + 1
+        while j < len(rest) and rest[j] != "--":
+            tok = rest[j]
+            if tok in ("-S", "-G", "--grep", "--author", "--committer", "--grep-reflog"):
+                skip.add(j + 1)
+                j += 2
+                continue
+            if GIT_LOG_TEXT_RE.match(tok):
+                skip.add(j)
+            j += 1
+    return skip
+
+
+def _search_text_positions(cname, rest):
+    """5.0.0 KI-120 (P2-2): the positions in REST that hold search text, not a path to read."""
+    if cname in SEARCH_SPECS:
+        return _getopt_text_positions(rest, SEARCH_SPECS[cname])
+    if cname in ("select-string", "sls"):
+        return _sls_text_positions(rest)
+    if cname == "findstr":
+        return _findstr_text_positions(rest)
+    if cname == "git":
+        return _git_text_positions(rest)
+    return set()
+
+
 def _shell_oauth_targets(commands, cmd_str, cwd, hg):
     """Extract candidate OAuth/Gemini credential paths from shell command arguments & `<` redirections."""
     targets = []
@@ -347,7 +545,10 @@ def _shell_oauth_targets(commands, cmd_str, cwd, hg):
         cname = cmd_nm.lower()
         if cname not in SHELL_OAUTH_READ_CMDS:
             continue
-        for tok in rest:
+        text_pos = _search_text_positions(cname, rest)
+        for pos, tok in enumerate(rest):
+            if pos in text_pos:
+                continue
             if cname in SHELL_SCRIPT_INTERPRETERS and OAUTH_TEXT_RE.search(tok):
                 script_hit = True
             m_ps = PS_PATH_ARG_RE.match(tok) or PS_INFILE_ARG_RE.match(tok)
@@ -420,14 +621,88 @@ def _shell_gemini_dir_hit(commands, cwd, home, hg):
             continue
         recursive = cname == "rg" or any(SHELL_RECURSIVE_SEARCH_RE.match(tok) for tok in rest) or (
             cname in ("get-childitem", "gci") and any(tok.lower().startswith("-r") for tok in rest))
-        for tok in rest:
-            if tok.startswith("-") or (tok.startswith("/") and len(tok) == 2):
+        text_pos = _search_text_positions(cname, rest)  # `grep -r ".gemini" docs/` searches docs/ for the words
+        for pos, tok in enumerate(rest):
+            if pos in text_pos or tok.startswith("-") or (tok.startswith("/") and len(tok) == 2):
                 continue
             t = hg.arg_path(tok.strip("'\""), cwd)
             if _gemini_scope_hit(t, home, ancestors=False) or _wild_oauth_hit(t, home):
                 return True
             if recursive and cname in SHELL_RECURSIVE_SEARCH_CMDS and _gemini_scope_hit(t, home, ancestors=True):
                 return True
+    return False
+
+
+def _inline_cred_vars(cmd, flavor):
+    """5.0.0 KI-120 (P2-3): put a credential path set in a variable on this line back where the variable is used."""
+    for m in list(SHELL_ASSIGN_RE.finditer(cmd)):
+        name = m.group(1) or m.group(2)
+        value = m.group(3).strip("'\"")
+        if not CRED_VALUE_RE.search(value):
+            continue
+        use_re = re.compile(r"\$(?:env:)?" + re.escape(name) + r"(?!\w)", re.I if flavor == "powershell" else 0)
+        end = cmd.find(m.group(0)) + len(m.group(0))
+        cmd = cmd[:end] + use_re.sub(lambda _m: value, cmd[end:])
+    return cmd
+
+
+def _find_hands_cred_files(rest, cwd, home, hg):
+    """`find` whose start folder is `~/.gemini` (or above it, with a -name that can be an OAuth file)."""
+    roots = []
+    for tok in rest:
+        if tok.startswith("-") or tok in ("(", "!", "\\("):
+            break
+        roots.append(tok)
+    names = [rest[i + 1] for i, tok in enumerate(rest[:-1]) if tok.lower() in FIND_NAME_OPTS]
+    if names and not any(
+        fnmatch.fnmatchcase(cand, (nm.strip("'\"").replace("\\", "/").split("/")[-1] or "*").lower())
+        for nm in names for cand in OAUTH_WILD_NAMES
+    ):
+        return False  # `find ~/.gemini -name '*.md' -exec cat {} +` reads no credential
+    for r in roots or ["."]:
+        t = hg.arg_path(r.strip("'\""), cwd)
+        if _gemini_scope_hit(t, home, ancestors=False) or (names and _gemini_scope_hit(t, home, ancestors=True)):
+            return True
+    return False
+
+
+def _xargs_program(args):
+    """The program xargs runs (`xargs -0 -n1 cat` -> cat)."""
+    try:
+        toks = shlex.split(args, posix=True)
+    except ValueError:
+        toks = args.split()
+    i = 0
+    while i < len(toks) and toks[i].startswith("-") and toks[i] != "--":
+        i += 2 if toks[i] in XARGS_VALUE_OPTS else 1
+    if i < len(toks) and toks[i] == "--":
+        i += 1
+    return os.path.basename(toks[i]).lower() if i < len(toks) else ""
+
+
+def _shell_indirect_read_hit(commands, cmd_str, flavor, cwd, home, hg):
+    """5.0.0 KI-120 (P2-3): `find ~/.gemini -exec cat {} +`, `find ~/.gemini | xargs cat`, `ls ~/.gemini/* | xargs cat`."""
+    for cmd_nm, rest in commands:
+        if cmd_nm.lower() != "find":
+            continue
+        execs = [i for i, tok in enumerate(rest) if tok.lower() in FIND_EXEC_OPTS]
+        if any(i + 1 < len(rest) and rest[i + 1].lower() in SHELL_OAUTH_READ_CMDS for i in execs) and \
+                _find_hands_cred_files(rest, cwd, home, hg):
+            return True
+    for m in XARGS_PIPE_RE.finditer(cmd_str or ""):
+        consumer = re.split(r"[;&\n|]", cmd_str[m.end():], maxsplit=1)[0]
+        if _xargs_program(consumer) not in SHELL_OAUTH_READ_CMDS:
+            continue
+        producer = re.split(r"[;&\n]", cmd_str[:m.start()])[-1]
+        for c, rest in hg.simple_commands(producer, flavor):
+            if c.lower() == "find" and _find_hands_cred_files(rest, cwd, home, hg):
+                return True
+            for tok in rest:
+                if tok.startswith("-"):
+                    continue
+                t = hg.arg_path(tok.strip("'\""), cwd)
+                if hg.globs_match(AGY_OAUTH_GLOBS, [], t, home) or _wild_oauth_hit(t, home):
+                    return True
     return False
 
 
@@ -438,8 +713,8 @@ def _extra_hits(call, rules_data, rules_path, profile, protect_dirs, hg):
     home = hg.rule_path(str(pathlib.Path.home()), None)
     tool = call.get("tool_name") or ""
     ti = call.get("tool_input") or {}
-    cmd = ti.get("command") if isinstance(ti.get("command"), str) else ""
     flavor = "powershell" if tool == "PowerShell" else "bash"
+    cmd = _inline_cred_vars(BRACE_VAR_RE.sub(r"$\1", ti["command"]), flavor) if isinstance(ti.get("command"), str) else ""
     is_shell = tool in hg.SHELL_TOOLS and isinstance(ti.get("command"), str)
     commands = list(hg.simple_commands(hg.FD_DUP.sub(" ", cmd), flavor)) if is_shell else []
     redirects = hg.redirect_targets(cmd, flavor) if is_shell else []
@@ -472,15 +747,16 @@ def _extra_hits(call, rules_data, rules_path, profile, protect_dirs, hg):
         # grep_search / find_by_name whose root is, is inside, or holds `~/.gemini` (P2-1)
         root = ti.get("path") if isinstance(ti.get("path"), str) and ti["path"] else (cwd or os.getcwd())
         root_rp = hg.rule_path(root, cwd)
+        # 5.0.0 KI-120 (P2-2): a Grep pattern is text to find in the files, only a Glob pattern names files
         if _gemini_scope_hit(root_rp, home) or (
-            isinstance(ti.get("pattern"), str) and GEMINI_TEXT_RE.search(ti["pattern"])
+            tool == "Glob" and isinstance(ti.get("pattern"), str) and GEMINI_TEXT_RE.search(ti["pattern"])
         ):
             oauth_script_hit = True
     if tool in ("Read", "Grep", "Glob", "NotebookRead"):
         for f in ("file_path", "path", "notebook_path"):
             if isinstance(ti.get(f), str) and ti[f]:
                 read_targets.append(hg.rule_path(ti[f], cwd))
-        if isinstance(ti.get("pattern"), str) and ti["pattern"]:
+        if tool != "Grep" and isinstance(ti.get("pattern"), str) and ti["pattern"]:
             base = ti.get("path") or cwd or os.getcwd()
             read_targets.append(hg.rule_path(os.path.join(base, ti["pattern"]), cwd))
     if is_shell:
@@ -491,7 +767,7 @@ def _extra_hits(call, rules_data, rules_path, profile, protect_dirs, hg):
         read_targets.extend(sh_oauth_targets)
         if DOTNET_READ_RE.search(cmd) and GEMINI_TEXT_RE.search(cmd):
             oauth_script_hit = True  # [IO.File]::ReadAllText("$HOME/.gemini/oauth_creds.json") and friends
-        if _shell_gemini_dir_hit(commands, cwd, home, hg):
+        if _shell_gemini_dir_hit(commands, cwd, home, hg) or _shell_indirect_read_hit(commands, cmd, flavor, cwd, home, hg):
             oauth_script_hit = True
         # Match PowerShell colon-flag read targets ONLY when command verb matches a G50 shell reader
         g50 = next((r for r in rules_data.get("rules", []) if r.get("id") == "G50"), None)
@@ -505,7 +781,7 @@ def _extra_hits(call, rules_data, rules_path, profile, protect_dirs, hg):
                     hits.append(("deny", "G50", g50["reason"]))
                     break
     if oauth_script_hit or any(hg.globs_match(AGY_OAUTH_GLOBS, [], t, home) or _wild_oauth_hit(t, home) for t in read_targets):
-        hits.append(("deny", "AG53", "OAuth and Gemini credentials are not read in a session"))
+        hits.append(("deny", "AG53", AG53_REASON))
 
     # 4. Protected DIRECTOR paths for worker (covers Write/Edit AND mcp apply_edits / shell writes)
     prot_check_targets = list(write_targets)
@@ -766,6 +1042,10 @@ def main(argv=None):
     # Strip heredocs before inspection cleanly
     if call.get("tool_name") in ("Bash", "Monitor") and isinstance((call.get("tool_input") or {}).get("command"), str):
         call = dict(call, tool_input=dict(call["tool_input"], command=hg.strip_heredocs(call["tool_input"]["command"])))
+    # 5.0.0 KI-120 (P2-3): `${HOME}` is `$HOME`; the base word splitter cuts `${...}` at the braces, so the base rules
+    # (G50 `cat ${HOME}/.ssh/id_rsa`) see the same line as AG53 does
+    if call.get("tool_name") in hg.SHELL_TOOLS and isinstance((call.get("tool_input") or {}).get("command"), str):
+        call = dict(call, tool_input=dict(call["tool_input"], command=BRACE_VAR_RE.sub(r"$\1", call["tool_input"]["command"])))
 
     def log_decision(dec, rule_id):
         if not a.audit:

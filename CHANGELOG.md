@@ -96,6 +96,7 @@ PO：「不要讓使用者多做事情」。使用者層設定不再叫使用者
 - **P1-1（G53 shell oauth 讀取）**：`agy_guard.py` 與外掛 `seatbelt_hook.py` fallback 皆補充 shell 指令解析（涵蓋 `cat`/`type`/`Get-Content`/`Copy`/`curl -d @`/輸入重導 `<` 與 `run_checks` MCP）攔截 `.gemini` / `oauth_creds.json`，同時維持 `echo "oauth_creds.json"` 放行。
 - **P1-2（`--beginner` 保留硬性護欄）**：`agy_setup.py` 於 `--beginner` 模式保留 `agydw-guard --hard-only`（只放寬軟提醒與詢問，`G00`/`G50`–`G53`/`PROTECT`/worker `G43` 在全模式硬性拒絕），並同步 `agy_setup_check.py` 與 `agy_doctor.py` 探針。
 - **P1-3（R6 唯讀白名單旗標防護）**：`spec_gate_hook.py` 事前阻擋 `sort -o`/`--output`/`/o`/`--compress-program`、`tree -o`/`--output`、`git grep -O`/`--open-files-in-pager`、`git -c`/`--exec-path`/`--ext-diff`、`command rm`、`less -o`、`bat --pager`、`file -C`、`printf -v` 與 PowerShell ScriptBlock `{...}`，並在 `selftest_antigravity.py` 納入上述反例測試。
+- **更正（5.0.0 KI-119／KI-120，3.0.0 複審 P2-8）**：上面 P1-1、P1-3 寫得像全面攔截，實際不是。3.0.0 複審實測：P1-1 只擋寫出完整路徑的讀法，萬用字元、整個資料夾、搜尋工具的根目錄都沒擋（P1-C，已在 3.0.0 發版前補）；`${HOME}`、`iconv`、`find -exec`、`xargs`、變數、`ln -s`、`mcp-oauth-tokens.json` 到 5.0.0 才補。P1-3 只擋寫全名的旗標，縮寫（`sort --outp=`、`git grep --open=`）和 `tree -R`、`less "+|sh"` 沒擋（縮寫在 3.0.0 補，`tree -R`、`less +` 在 5.0.0 補）。兩者都是照字面比對，擋常見讀法，不保證全部；還擋不到的寫法列在 `adapters/antigravity/README.md`「三、R6 與已知邊界」。
 
 ### 換手盲測（DW → agy）
 

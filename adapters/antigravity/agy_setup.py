@@ -1508,6 +1508,12 @@ def main(argv=None):
             print("# 2) Antigravity CLI ~/.gemini/antigravity-cli/settings.json statusLine (for R-13 quota.reset_time):")
             print(json.dumps(cli_status, indent=2, ensure_ascii=False))
         mode_desc = "beginner(hard-only)" if getattr(eff, "beginner", False) else f"general({eff.guard_mode})"
+        if getattr(eff, "beginner", False) and _flag_passed(argv_list, "--guard-mode") and eff.guard_mode != "remind":
+            # 5.0.0 KI-120 (3.0.0 re-review P2-6): say it instead of dropping the asked mode without a word
+            print(f"NOTE --guard-mode {eff.guard_mode} has no effect with --beginner: the beginner guard keeps only the "
+                  "hard rules (--hard-only: secrets, credentials, protected files, destructive git) and those always "
+                  "block. To block the other rules too, run setup again with --general --guard-mode "
+                  f"{eff.guard_mode}.")
         print(f"AGY_SETUP: {'DONE' if a.apply else 'DRY_RUN'} director={director_dir.as_posix()} mode={mode_desc} steps={len(actions)}")
         if a.apply_user_snippet:
             return apply_user_snippet(

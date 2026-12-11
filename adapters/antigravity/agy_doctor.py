@@ -264,6 +264,33 @@ def check_plugin_dir(plugin_dir):
     return items
 
 
+def _setup_state_beginner(repo):
+    """(beginner, state file) as agy_setup.py recorded it in DIRECTOR/.agydw_setup_state.json; the DIRECTOR folder
+    is <repo>/DIRECTOR or the `--director` of the spec-gate hook in .agents/hooks.json. (False, None) when none."""
+    if not repo:
+        return False, None
+    rp = pathlib.Path(repo)
+    dirs = [rp / "DIRECTOR"]
+    hooks_path = rp / ".agents" / "hooks.json"
+    if hooks_path.is_file():
+        try:
+            m = re.search(r'--director\s+("[^"]+"|\S+)', hooks_path.read_text(encoding="utf-8-sig").replace('\\"', '"'))
+        except OSError:
+            m = None
+        if m:
+            dirs.append(pathlib.Path(m.group(1).strip('"')))
+    for d in dirs:
+        fp = d / ".agydw_setup_state.json"
+        if fp.is_file():
+            try:
+                state = json.loads(fp.read_text(encoding="utf-8-sig"))
+            except (OSError, ValueError):
+                continue
+            if isinstance(state, dict):
+                return bool(state.get("beginner", False)), fp
+    return False, None
+
+
 def check_hooks_and_probe(repo, probe_hooks, beginner=False):
     items = []
     ran_workspace_exec = False
@@ -373,7 +400,8 @@ def main(argv=None):
     ap.add_argument("--plugin")
     ap.add_argument("--config")
     ap.add_argument("--brain-root", action="append", default=[])
-    ap.add_argument("--beginner", action="store_true")
+    ap.add_argument("--beginner", action="store_true", default=None,
+                    help="check the beginner layout (left out: the mode agy_setup.py wrote to .agydw_setup_state.json)")
     ap.add_argument("--probe-hooks", action="store_true")
     ap.add_argument("--licenses")
     ap.add_argument("--license-days", type=int, default=3)
@@ -409,7 +437,13 @@ def main(argv=None):
     items.append(check_item("tools", "FAIL" if miss_base else "OK", f"missing base tools: {miss_base}" if miss_base else f"all {len(REQUIRED_BASE_TOOLS)} base tools in {base_tools.as_posix()}"))
     items.append(check_item("adapter", "FAIL" if miss_ad else "OK", f"missing adapter files: {miss_ad}" if miss_ad else f"all {len(REQUIRED_ADAPTER_FILES)} adapter files present"))
 
-    items += check_hooks_and_probe(a.repo, a.probe_hooks, beginner=a.beginner)
+    beginner = a.beginner
+    if beginner is None:  # 5.0.0 KI-120 (3.0.0 re-review P2-5): check what setup installed
+        beginner, state_fp = _setup_state_beginner(a.repo)
+        if state_fp is not None:
+            items.append(check_item("setup_mode", "INFO", f"{'beginner(hard-only)' if beginner else 'general'} "
+                                                          f"from {state_fp.as_posix()}"))
+    items += check_hooks_and_probe(a.repo, a.probe_hooks, beginner=beginner)
 
     pdir = pathlib.Path(a.plugin) if a.plugin else (HERE / "plugin" / "director-work")
     if pdir.is_dir():

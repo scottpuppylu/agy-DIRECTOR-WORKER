@@ -44,6 +44,32 @@ DANGEROUS_GIT_RE = re.compile(
     re.I,
 )
 SUB_CID_UNWRAP = re.compile(r'^"(.*)"$', re.S)
+FORCE_PUSH_RE = re.compile(r"\s(?:--force\S*|-[a-z]*f[a-z]*|--mirror|--delete|-d|\+\S+|:\S+)(?=\s|$)", re.I)
+SETUP_STATE_NAME = ".agydw_setup_state.json"
+
+
+def setup_state_beginner(raw_stdin=""):
+    """5.0.0 KI-120 (3.0.0 re-review P2-6): True when agy_setup.py installed the beginner layout (hard rules only).
+    The plugin's hooks.json is the same file for every project, so the mode comes from the state file setup wrote:
+    the DIRECTOR folder this plugin sits in, else <cwd>/DIRECTOR of the tool call."""
+    dirs = [ROOT_DIR]
+    try:
+        cwd = json.loads(raw_stdin).get("cwd") if raw_stdin else None
+    except (ValueError, AttributeError):
+        cwd = None
+    for base in (cwd, os.getcwd()):
+        if isinstance(base, str) and base:
+            dirs.append(pathlib.Path(base) / "DIRECTOR")
+    for d in dirs:
+        fp = d / SETUP_STATE_NAME
+        try:
+            if fp.is_file():
+                state = json.loads(fp.read_text(encoding="utf-8-sig"))
+                if isinstance(state, dict):
+                    return bool(state.get("beginner", False))
+        except (OSError, ValueError):
+            continue
+    return False
 
 
 def _is_inside_agents_dir(p):
@@ -91,12 +117,12 @@ def _extract_args(tc):
     return {}
 
 
-def _delegate_in_process(guard_py, rules_json, raw_stdin, mode):
+def _delegate_in_process(guard_py, rules_json, raw_stdin, mode, hard_only=False):
     import importlib.util
     spec = importlib.util.spec_from_file_location("_agydw_plug_guard", guard_py)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    argv = ["--rules", str(rules_json), "--mode", mode]
+    argv = ["--rules", str(rules_json), "--mode", mode] + (["--hard-only"] if hard_only else [])
     old_in, old_out = sys.stdin, sys.stdout
     buf = io.StringIO()
     try:
@@ -109,8 +135,9 @@ def _delegate_in_process(guard_py, rules_json, raw_stdin, mode):
     return rc, buf.getvalue()
 
 
-def fallback_eval(raw_stdin, mode="remind"):
-    """Fail-closed standalone seatbelt evaluator when full `agy_guard.py` is absent."""
+def fallback_eval(raw_stdin, mode="remind", hard_only=False):
+    """Fail-closed standalone seatbelt evaluator when full `agy_guard.py` is absent. HARD_ONLY (beginner): force
+    push, `reset --hard` and `git clean` are refused, the other reminders stay quiet (same as `agy_guard --hard-only`)."""
     if not raw_stdin or not raw_stdin.strip():
         return {"decision": "deny", "reason": "seatbelt_hook: empty input (fail-closed)"}
     try:
@@ -135,7 +162,7 @@ def fallback_eval(raw_stdin, mode="remind"):
         for p in path_candidates:
             p_norm = p.replace("\\", "/")
             if CRED_PATH_RE.search(p_norm):
-                return {"decision": "deny", "reason": f"BLOCKED by seatbelt [G50/AG53]: credential read/write `{p}` is forbidden"}
+                return {"decision": "deny", "reason": f"BLOCKED by seatbelt [G50/AG53]: credential read/write `{p}` is forbidden; if the task needs a credential, report which one and why to the Director"}
 
     if low in WRITE_TOOL_NAMES:
         for p in path_candidates:
@@ -162,10 +189,20 @@ def fallback_eval(raw_stdin, mode="remind"):
             ) or re.search(r"(?:^|[\s;|&(])0?<\s*", cmd)
             if has_reader:
                 rid = "AG53" if re.search(r"oauth_creds|\.gemini[/\\]", cmd_norm, re.I) else "G50"
-                return {"decision": "deny", "reason": f"BLOCKED by seatbelt [{rid}]: shell read of credential path is forbidden"}
+                return {"decision": "deny", "reason": f"BLOCKED by seatbelt [{rid}]: shell read of credential path is forbidden; if the task needs a credential, report which one and why to the Director"}
         m_git = DANGEROUS_GIT_RE.search(cmd)
         if m_git:
-            rid = "G01" if "--force" in cmd else "G02"
+            verb = m_git.group(1).strip().lower()
+            forced = verb.startswith("push") and bool(FORCE_PUSH_RE.search(" " + cmd[m_git.end(1):]))
+            rid = "G01" if "--force" in cmd or forced else "G02"
+            if hard_only:  # beginner: only what throws work away is refused, a plain push is the PO's call in chat
+                if verb.startswith("push") and not forced:
+                    return {"decision": "allow"}
+                hid, what = (("G01", "a force push rewrites the remote history") if forced else
+                             ("D02", "`reset --hard` throws away uncommitted work") if verb.startswith("reset") else
+                             ("D03", "`git clean` deletes untracked files"))
+                return {"decision": "deny", "reason": f"BLOCKED by seatbelt [{hid}]: {what}; put it in your report "
+                                                      "to the director, the director asks the PO in chat"}
             # 5.0.0 KI-017: the PO says yes in the chat or in the host's own approval prompt; nobody runs it by hand
             if mode == "block":
                 return {"decision": "deny", "reason": f"BLOCKED by seatbelt [{rid}]: `{m_git.group(1).strip()}` needs the PO's yes; "
@@ -176,7 +213,7 @@ def fallback_eval(raw_stdin, mode="remind"):
             return {"decision": "allow", "reason": f"seatbelt [{rid}]: `{m_git.group(1).strip()}` needs the PO's yes in chat first (docs/08)"}
 
     if low.startswith("mcp"):
-        if any(w in low for w in ("delete", "trash", "destroy", "purge", "wipe")):
+        if any(w in low for w in ("delete", "trash", "destroy", "purge", "wipe")) and not hard_only:
             return {"decision": "deny" if mode == "block" else ("force_ask" if mode == "ask" else "allow"), "reason": f"[{ 'G11' }]: destructive MCP action `{tool}`"}
         if any(w in low for w in ("buy", "purchase", "checkout", "payment", "pay")):
             return {"decision": "deny", "reason": f"BLOCKED by seatbelt [G30]: payment MCP `{tool}` requires PO"}
@@ -194,17 +231,18 @@ def main(argv=None):
         if idx + 1 < len(args_l) and args_l[idx + 1] in ("remind", "ask", "block"):
             mode = args_l[idx + 1]
     raw_stdin = sys.stdin.read() if sys.stdin is not None else ""
+    hard_only = "--hard-only" in (argv or sys.argv[1:]) or setup_state_beginner(raw_stdin)
     found = find_full_guard()
     if found is not None:
         guard_py, rules_json = found
         try:
-            rc, out = _delegate_in_process(guard_py, rules_json, raw_stdin, mode)
+            rc, out = _delegate_in_process(guard_py, rules_json, raw_stdin, mode, hard_only=hard_only)
             if rc == 0 and out.strip():
                 sys.stdout.write(out if out.endswith("\n") else out + "\n")
                 return 0
         except Exception:
             pass
-    res = fallback_eval(raw_stdin, mode=mode)
+    res = fallback_eval(raw_stdin, mode=mode, hard_only=hard_only)
     print(json.dumps(res, ensure_ascii=False))
     return 0
 

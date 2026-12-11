@@ -28,7 +28,7 @@
    ```powershell
    python -B -I -X utf8 <RULES>/adapters/antigravity/agy_setup.py --repo <REPO> --init-director --runtime-guard --register-director <CID> --apply
    ```
-   - **小白模式**加 `--beginner`：強制安裝 `agydw-spec-gate`、`.agent/rules/director-work.md` 與 `agydw-guard --hard-only`；即使搭配 `--runtime-guard`，也只啟用無害的 `--lang-hook`、`--stop-gate`、`--rules-load-log`，**維持 `--hard-only` 不開軟規則警告**（除非明確另加 `--director-no-edit` / `--danger-guard`）。`--hard-only` 仍擋不可逆的 git：`G01`／`D01` 強制推送、`D02` `git reset --hard`、`D03` `git clean`。DW6（總監不改專案檔）依基板設計在小白模式預設不開；要開時由總監自己用同一行安裝指令加 `--director-no-edit --apply` 重跑，不叫使用者操作。
+   - **小白模式**加 `--beginner`（再加 `--guard-mode block` 沒有作用，安裝時會印 `NOTE` 說明；要連軟規則都擋請用 `--general --guard-mode block`）：強制安裝 `agydw-spec-gate`、`.agent/rules/director-work.md` 與 `agydw-guard --hard-only`；即使搭配 `--runtime-guard`，也只啟用無害的 `--lang-hook`、`--stop-gate`、`--rules-load-log`，**維持 `--hard-only` 不開軟規則警告**（除非明確另加 `--director-no-edit` / `--danger-guard`）。`--hard-only` 仍擋不可逆的 git：`G01`／`D01` 強制推送、`D02` `git reset --hard`、`D03` `git clean`。DW6（總監不改專案檔）依基板設計在小白模式預設不開；要開時由總監自己用同一行安裝指令加 `--director-no-edit --apply` 重跑，不叫使用者操作。
    - 多平台（與 Claude / Codex / DeepSeek 共用 repo）可加 `--split-agents-md`：共用段落寫到 `<REPO>/AGENTS.md`，`.agent/rules/director-work.md` 改為 `@../../AGENTS.md` 引用。
    - 使用者層 `~/.gemini/`：`--user-snippet` 只印出片段。PO 在對話同意後（開始提示詞的同意句就算），由代理自己在同一行安裝指令加 `--apply-user-snippet` 寫入，不叫使用者手動貼：
      - 寫之前先把要改的檔逐位元組備份成 `<檔名>.agydw-<時間>.bak`，備份失敗就一個字都不寫；
@@ -42,7 +42,7 @@
    python -B -I -X utf8 DIRECTOR/adapters/antigravity/agy_setup_check.py --strict DIRECTOR --repo <REPO>
    python -B -I -X utf8 DIRECTOR/adapters/antigravity/agy_doctor.py --repo <REPO> --probe-hooks
    ```
-   `DOCTOR_AGY` 印 `fail=0` 即安裝完成。
+   `DOCTOR_AGY` 印 `fail=0` 即安裝完成。小白模式和一般模式用同一行：doctor 讀 `agy_setup.py` 寫的 `DIRECTOR/.agydw_setup_state.json` 判斷裝的是哪一種（`INFO setup_mode`），不用另加 `--beginner`。
 
 ## 三、R6 與已知邊界（不誇大能力）
 
@@ -54,8 +54,13 @@
   1. Antigravity `.agents/hooks.json` 沒有 Claude Code 的 `onFailure: "block"` 欄位；若 Python 直譯器未能啟動仍受宿主制約，應搭配 `request review`／worktree 隔離。
   2. Antigravity `PostToolUse` 雖新版支援 `overwriteResult`，但其設計為「整段取代輸出」而非讀到並原地修改工具原本 stdout（hook stdin 不附帶工具原始輸出），因此無法對已讀出的 `.env`/憑證做局部遮罩；維持 **`PreToolUse` `AG53`（憑證路徑）與基板祕密類規則阻擋讀取＋`audit_log` 寫入遮罩**為主控制。
   3. 透過腳本檔內容執行的副作用與 `send_message` 續用既有子代理仍須透過 `DIRECTOR/INDEX.md`、`RESUME_STATE.md` 與 `gate_check` 核對。
-  4. **`AG53` 憑證保護（5.0.0 前叫 G53；基板 5.0.0 把 G53 給了 tag 規則）擋常見讀法，不保證全部**：涵蓋讀檔工具、常見 shell 讀取／複製／打包／編輯器指令、`[IO.File]::` 等 .NET 讀法、萬用字元路徑、`git add -f`，以及根目錄是／在／包住 `~/.gemini` 的 `grep_search`、`find_by_name`、`grep -r`、`rg`；`list_dir` 只列檔名照舊放行。寫進腳本檔再執行、編碼或拼接出的路徑仍可能繞過，憑證本身要靠使用者層權限保護。
-  5. **反引號**：命令含反引號時，`spec_gate_hook.py` 與 `agy_guard.py` 同時用 bash 與 PowerShell 規則判斷並取較嚴結果（實際執行的 shell 不一定是作業系統預設那個）。
+  4. **`AG53` 憑證保護（5.0.0 前叫 G53；基板 5.0.0 把 G53 給了 tag 規則）擋常見讀法，不保證全部**：
+     - 擋：讀檔工具；常見 shell 讀取／複製／打包／編輯器指令（含 `iconv`、`git diff --no-index`、`git hash-object`）；`ln`／`mklink`／`New-Item` 建連結；`[IO.File]::` 等 .NET 讀法；萬用字元路徑；`$HOME`、`${HOME}`、`%USERPROFILE%` 寫法；同一行設的變數（`f=~/.gemini/oauth_creds.json; cat $f`）；`find ~/.gemini -exec cat`、`find ~/.gemini | xargs cat`、`ls ~/.gemini/* | xargs cat`；`git add -f`；根目錄是／在／包住 `~/.gemini` 的 `grep_search`、`find_by_name`、`grep -r`、`rg`。檔名：`oauth_creds.json`、`.gemini` 底下的 `credentials*`、`mcp-oauth-tokens*`。
+     - 放行：`list_dir`、`ls ~/.gemini` 只列檔名；在專案裡**搜尋這些字**不算讀憑證（5.0.0 KI-120）：`grep -rn "oauth_creds.json" adapters/`、`rg oauth_creds`、`git grep`、`git log -S`／`--grep=`、`Select-String -Pattern`、`findstr /c:`、`grep_search` 的 Query。`grep -f <檔>` 的 `-f` 值和被搜尋的路徑照樣當路徑比對。
+     - 擋不到（照字面比對的先天限制，3.0.0 複審 P2-3）：寫進腳本檔再執行、編碼或拼接出的路徑（`'oauth_' + 'creds.json'`）、從檔案清單讀檔名（`cat list.txt | xargs cat`）、上一個指令設的變數、`ls ~/.gemini | xargs cat` 這類只給檔名的管線（在別的資料夾讀不到檔）。`google_accounts.json` 只有帳號 email、沒有權杖，不擋。憑證本身要靠使用者層權限保護。
+  5. **LOCK 前唯讀白名單（`SG-PRELOCK-OPTION`）只認得寫進去的旗標**：`sort`、`tree`（`-o`、`-R`）、`less`／`more`（`-o`、`-O`、`--log-file` 縮寫，以及啟動時跑 shell、編輯器或存檔的 `+` 指令：`less "+|sh"`、`+!`、`+v`、`+s`；搜尋 `+/字串` 和 `+G`、`+F`、`+100` 照常放行）、`git` 子命令和 `rg --pre` 等。白名單外的新旗標或新版程式多出的寫檔選項，要等複審發現再補；初衷卡 LOCK 後這層就不管了，危險指令改由 `agy_guard` 判斷。
+  6. **外掛 `seatbelt_hook.py`**：有完整 `agy_guard.py` 時全交給它，小白模式（讀 `.agydw_setup_state.json`）一樣只擋硬規則。只有外掛單獨裝、找不到 `agy_guard.py` 時才用內建的簡化判斷：憑證路徑用一條正則比對，搜尋憑證檔名的字串（`grep -rn "oauth_creds.json" adapters/`）會被擋，`find ~/.gemini -exec cat`、`xargs` 這類間接讀法擋不到，請照第 3 步把完整套件裝進 `DIRECTOR/`。
+  7. **反引號**：命令含反引號時，`spec_gate_hook.py` 與 `agy_guard.py` 同時用 bash 與 PowerShell 規則判斷並取較嚴結果（實際執行的 shell 不一定是作業系統預設那個）。
 
 ## 四、同步與版本紀律
 

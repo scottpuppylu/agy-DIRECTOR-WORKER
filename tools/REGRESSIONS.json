@@ -1348,6 +1348,62 @@
       "expect": "a copy of the tree in a folder whose path has spaces and Chinese, with TEMP also in such a folder, passes the agy groups that build command lines and JSON text from real paths (spec gate hook, setup/doctor, user snippet, KI-016, KI-057, KI-059) with 0 failures; test paths with spaces are quoted the way a person types them and plain paths stay unquoted",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_119_300_no_leftover_rejudged",
+      "ki": "KI-119",
+      "added": "5.0.0",
+      "expect": "every item the Director listed as must-fix before 3.0.0 (P1-A, P1-B, P1-C, P2-1, P2-4, P2-5, P2-7, P2-8) has real-hook or real-tool cases: sort/git grep option abbreviations and tree -R / less \"+|sh\" wait for LOCK, git -C / git -P pass, wildcard / cd / grep -r / tar / grep_search / find_by_name reads of ~/.gemini are AG53-denied in beginner mode, doctor passes a beginner install without --beginner, and the 3.0.0 CHANGELOG entry and README say what is not stopped",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_120_search_text_not_path",
+      "ki": "KI-120",
+      "added": "5.0.0",
+      "expect": "the pattern of grep / rg / git grep / git log -S / --grep= / Select-String / findstr and the grep_search Query is text, so searching the project for oauth_creds.json is allowed (17 cases); the folders and files searched and a -f pattern file are paths, so searching inside ~/.gemini stays AG53-denied (14 cases); removing the text positions brings the old false block back",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_120_indirect_reads",
+      "ki": "KI-120",
+      "added": "5.0.0",
+      "expect": "${HOME}, %USERPROFILE%, iconv, git diff --no-index, hash-object, .NET reads, find -exec, pipes into xargs (with options), same-line variables, links and mcp-oauth-tokens.json reads of the Gemini credentials are AG53-denied (25 cases), the same tools on other files or file names only are allowed (14 cases), the base G50 rule sees ${HOME} as $HOME, each of the three new checks is shown needed by a mutation, and the AG53 rule entry (purpose, why not a reminder, exit, counterexamples) matches the guard and its deny message names the exit",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_120_r6_tree_less",
+      "ki": "KI-120",
+      "added": "5.0.0",
+      "expect": "before LOCK tree -R and less/more start commands that run a shell, an editor or save a file are stopped by R6 and its own false-block probe (13 cases) while other tree flags, less searches/jumps, git -C and git -P pass (13 cases); a mutation without the start-command check lets less \"+|sh\" through; after approve the same commands run",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_120_beginner_setup_doctor_seatbelt",
+      "ki": "KI-120",
+      "added": "5.0.0",
+      "expect": "agy_setup --beginner --guard-mode block prints a NOTE that block has no effect and how to get it (no NOTE for the other flag sets), doctor reads the recorded setup mode (beginner and general installs pass without flags, an explicit wrong --beginner still fails), and the plugin seatbelt, both delegating and standalone, follows the beginner state: G01/D02/D03/AG53 deny, plain push allowed silently; without the state the remind default stays",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_120_docs_match_behavior",
+      "ki": "KI-120",
+      "added": "5.0.0",
+      "expect": "each README section 三 example of what AG53, the read-only list and the standalone seatbelt stop or do not stop is present and matches the real decision of the hooks, both ways; README step 3 says doctor reads the setup state",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_121_counterexamples_in_suite",
+      "ki": "KI-121",
+      "added": "5.0.0",
+      "expect": "the 57 counterexamples of the 3.0.0 review (P1-1 credential reads in block and remind mode, MCP, read_file, standalone seatbelt; P1-2 --beginner hooks and hard-only decisions; P1-3 R6 pre-BRIEF options) plus the plain push of the beginner guard run in the suite with today's expectations ([AG53], 4.0.0 P2-7 D02/G01 deny), 58 cases",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
     }
   ]
 }
