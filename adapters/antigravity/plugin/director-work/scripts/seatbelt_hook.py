@@ -3,7 +3,7 @@
 
 Fail-closed self-contained seatbelt that delegates to `<ADAPTER>/agy_guard.py` +
 `<ROOT>/tools/guard_rules.json` when available outside `.agents/`, and falls back
-to standalone evaluation (secrets G50/G53, G43 config/rules, `--protect` DIRECTOR,
+to standalone evaluation (secrets G50/AG53, G43 config/rules, `--protect` DIRECTOR,
 G01/G02 shell guardrails) when installed standalone.
 """
 import io
@@ -135,7 +135,7 @@ def fallback_eval(raw_stdin, mode="remind"):
         for p in path_candidates:
             p_norm = p.replace("\\", "/")
             if CRED_PATH_RE.search(p_norm):
-                return {"decision": "deny", "reason": f"BLOCKED by seatbelt [G50/G53]: credential read/write `{p}` is forbidden"}
+                return {"decision": "deny", "reason": f"BLOCKED by seatbelt [G50/AG53]: credential read/write `{p}` is forbidden"}
 
     if low in WRITE_TOOL_NAMES:
         for p in path_candidates:
@@ -161,7 +161,7 @@ def fallback_eval(raw_stdin, mode="remind"):
                 re.I,
             ) or re.search(r"(?:^|[\s;|&(])0?<\s*", cmd)
             if has_reader:
-                rid = "G53" if re.search(r"oauth_creds|\.gemini[/\\]", cmd_norm, re.I) else "G50"
+                rid = "AG53" if re.search(r"oauth_creds|\.gemini[/\\]", cmd_norm, re.I) else "G50"
                 return {"decision": "deny", "reason": f"BLOCKED by seatbelt [{rid}]: shell read of credential path is forbidden"}
         m_git = DANGEROUS_GIT_RE.search(cmd)
         if m_git:

@@ -62,7 +62,7 @@
 
 ## 沿用上游
 
-其餘基板檔全部與基板 4.0.1（`6ed4b2d`）逐位元組相同（`tools/base_sync_check.py` 驗證）。覆寫 4 檔（記於 `BASE_SYNC.json` 與 `VARIANT_SYNC.md`）：`README.md`、`CHANGELOG.md`、`VERSION`（`4.0.1+agy.9`）、`tools/selftest.py`（僅改 README 兩處問句）。
+其餘基板檔全部與基板 4.0.1（`6ed4b2d`）逐位元組相同（`tools/base_sync_check.py` 驗證）。覆寫 5 檔（記於 `BASE_SYNC.json` 與 `VARIANT_SYNC.md`）：`README.md`、`CHANGELOG.md`、`VERSION`（`4.0.1+agy.9`）、`tools/selftest.py`（僅改 README 兩處問句）、`tools/REGRESSIONS.json`（基板登記表加上 agy 自己的回歸測試）。
 
 ## 拿掉（NOT_PORTED）
 
@@ -83,7 +83,7 @@ python -B -I -X utf8 adapters/antigravity/agy_setup_check.py --strict <REPO>/DIR
 python -B -I -X utf8 adapters/antigravity/agy_doctor.py --repo <REPO> --probe-hooks
 ```
 
-`DOCTOR_AGY` `fail=0` 即完成；小白模式加 `--beginner`（保有 `agydw-spec-gate` 與 `--hard-only`：仍擋強制推送、`reset --hard`、`git clean`；DW6 預設不開）。憑證 G53 擋常見讀法，不保證全部。
+`DOCTOR_AGY` `fail=0` 即完成；小白模式加 `--beginner`（保有 `agydw-spec-gate` 與 `--hard-only`：仍擋強制推送、`reset --hard`、`git clean`；DW6 預設不開）。憑證 AG53（5.0.0 前叫 G53）擋常見讀法，不保證全部。
 
 ## 換手提示詞
 

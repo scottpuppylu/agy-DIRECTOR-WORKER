@@ -5,7 +5,7 @@ Maps Antigravity native tool calls (`run_command`, `read_file`, `view_file`,
 `find_by_name`, `grep_search`, `write_file`, `write_to_file`, `edit_file`,
 `replace_file_content`, `multi_replace_file_content`, `send_message`,
 `call_mcp_tool`, `mcp_*`) onto frozen `tools/hook_guard.py` + `tools/guard_rules.json`,
-enforces Antigravity-specific G43 (config/rules/hooks/plugins) & G53 (OAuth creds)
+enforces Antigravity-specific G43 (config/rules/hooks/plugins) & AG53 (OAuth creds; named G53 before 5.0.0, when the base took G53 for tags)
 plus `--protect` governance locks over `DIRECTOR/` files, and optionally delegates
 4.0.0 B7 hooks (`--b7-pre-tool` for N7 D01-D06 + DW6, `--usage-line` for N3,
 `--pause-hook` for N1).
@@ -432,7 +432,7 @@ def _shell_gemini_dir_hit(commands, cwd, home, hg):
 
 
 def _extra_hits(call, rules_data, rules_path, profile, protect_dirs, hg):
-    """Evaluate Antigravity G43, G53, PowerShell colon-flag G50, `--protect`, and MCP batch writes/shells."""
+    """Evaluate Antigravity G43, AG53, PowerShell colon-flag G50, `--protect`, and MCP batch writes/shells."""
     hits = []
     cwd = call.get("cwd")
     home = hg.rule_path(str(pathlib.Path.home()), None)
@@ -465,7 +465,7 @@ def _extra_hits(call, rules_data, rules_path, profile, protect_dirs, hg):
     ):
         hits.append((g43_dec, "G43", "Antigravity hooks, plugins and .agent/rules/ are managed by agy_setup.py or the PO/Director"))
 
-    # 3. G53 OAuth credentials (file tools + shell readers) + G50 PowerShell -Path:.env colon-flag gap
+    # 3. AG53 OAuth credentials (file tools + shell readers) + G50 PowerShell -Path:.env colon-flag gap
     read_targets = []
     oauth_script_hit = False
     if tool in ("Grep", "Glob"):
@@ -505,7 +505,7 @@ def _extra_hits(call, rules_data, rules_path, profile, protect_dirs, hg):
                     hits.append(("deny", "G50", g50["reason"]))
                     break
     if oauth_script_hit or any(hg.globs_match(AGY_OAUTH_GLOBS, [], t, home) or _wild_oauth_hit(t, home) for t in read_targets):
-        hits.append(("deny", "G53", "OAuth and Gemini credentials are not read in a session"))
+        hits.append(("deny", "AG53", "OAuth and Gemini credentials are not read in a session"))
 
     # 4. Protected DIRECTOR paths for worker (covers Write/Edit AND mcp apply_edits / shell writes)
     prot_check_targets = list(write_targets)
@@ -718,7 +718,7 @@ def main(argv=None):
     ap.add_argument("--loop-config", help="loop_guard JSON config")
     ap.add_argument("--loop-mode", choices=("remind", "ask"), default="remind")
     ap.add_argument("--overwrite-utf8", action="store_true", help="inject -X utf8 on bare python run_command calls")
-    ap.add_argument("--hard-only", action="store_true", help="enforce hard rules only (G00/G01/G50-G53/PROTECT, D01-D03 irreversible git, G43 for workers); relax soft remind/ask")
+    ap.add_argument("--hard-only", action="store_true", help="enforce hard rules only (G00/G01/G50-G52/AG53/PROTECT, D01-D03 irreversible git, G43 for workers); relax soft remind/ask")
     ap.add_argument("--config", help="4.0.0: director_work.json passed to base B7 hooks")
     ap.add_argument("--b7-pre-tool", action="store_true", help="4.0.0 B7: delegate N7 (D01-D06) & DW6 to tools/hook_guard.py --hook pre-tool")
     ap.add_argument("--director-no-edit", action="store_true", help="4.0.0 DW6: enforce director write block via B7 hook_guard even under --hard-only")
@@ -831,8 +831,15 @@ def main(argv=None):
         if why_builtin is None and not why_prot:
             why_builtin = hg.reason(alt["tool_input"]["command"], alt_flavor)
 
+    # 5.0.0: AG53 is the narrower credential rule; like the base `overrides` field, its message replaces G50's
+    # (both deny: `cat ~/.gemini/*.json` is stopped either way, the agent sees the Gemini-specific reason)
+    if any(h[1] == "AG53" for h in hits):
+        hits = [h for h in hits if h[1] != "G50"]
     # G43 and G00 and secret/PROTECT are hard-denied for workers across ALL modes (incl. --hard-only / --beginner)
-    hard_ids = {"G00", "G50", "G51", "G52", "G53", "PROTECT"}
+    # 5.0.0: the base secret rules come from the rule file (category in the base HARD_DENY), so a new base secret
+    # rule is hard here too and a base rule that reuses an old agy number (G53 = tag) is not
+    secret_ids = {r.get("id") for r in rules_data.get("rules", []) if r.get("category") in getattr(hg, "HARD_DENY", ("secret",))}
+    hard_ids = {"G00", "AG53", "PROTECT"} | (secret_ids or {"G50", "G51", "G52"})
     if hg.base_profile(profile) != "director":
         hard_ids.add("G43")
     if a.hard_only:

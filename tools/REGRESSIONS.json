@@ -1204,6 +1204,78 @@
       "ki": "KI-074",
       "added": "5.0.0",
       "expect": "docs/15 copier evaluation + tracking line; docs/06b row points to it"
+    },
+    {
+      "name": "test_ki_015_no_manual_step_text",
+      "ki": "KI-015",
+      "added": "5.0.0",
+      "expect": "PO no-manual-step rule (DW 4.0.1): no text tells the user to open a terminal or turn Plan Mode off",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_015_unlisted_nonwrite_allowed_audited",
+      "ki": "KI-015",
+      "added": "5.0.0",
+      "expect": "WO-410-10 order (LOCK 前只擋寫檔、shell、派子代理、對外送訊息、會改東西的 MCP) and the live Antigravity tool names in fixtures/agy_ki015_payloads.json; unlisted non-writing tools are allowed and audited ALLOW_UNLISTED",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_015_brief_always_writable",
+      "ki": "KI-015",
+      "added": "5.0.0",
+      "expect": "WO-410-10 order (LOCK 前只擋寫檔、shell、派子代理、對外送訊息、會改東西的 MCP) and the live Antigravity tool names in fixtures/agy_ki015_payloads.json; BRIEF.md and DIRECTOR state files stay writable in every mode",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_015_write_shell_dispatch_still_blocked",
+      "ki": "KI-015",
+      "added": "5.0.0",
+      "expect": "WO-410-10 order (LOCK 前只擋寫檔、shell、派子代理、對外送訊息、會改東西的 MCP) and the live Antigravity tool names in fixtures/agy_ki015_payloads.json; the 5 dangerous classes stay blocked before LOCK",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_015_gate_crash_denies",
+      "ki": "KI-015",
+      "added": "5.0.0",
+      "expect": "fail-closed rule of docs/08: a hook that crashes denies",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_016_readonly_git_prelock",
+      "ki": "KI-016",
+      "added": "5.0.0",
+      "expect": "the base git_change read-only meaning (KI-016 ledger row): read-only git runs before LOCK, a git write does not",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_015_brief_saved_with_plan_mode_on",
+      "ki": "KI-015",
+      "added": "5.0.0",
+      "expect": "the KI-015 report (BRIEF.md could not be saved with Plan Mode on); live tool names",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_015_plan_mode_on_full_flow",
+      "ki": "KI-015",
+      "added": "5.0.0",
+      "expect": "the KI-015 report: the whole spec flow with Plan Mode on, enter/exit_plan_mode allowed",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_164_agy_rule_ids_no_collision",
+      "ki": "KI-164",
+      "added": "5.0.0",
+      "expect": "base 5.0.0 rule table (G53 = tag, ask; category secret = hard) and the agy OAuth rule renamed AG53; a test-only secret rule G98 proves the hard set follows the base category",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
     }
   ]
 }

@@ -18,6 +18,10 @@
     "tools/selftest.py": {
       "why": "Only adapts the 2 Claude-Desktop-only README needles in test_onboarding_v210 and PO_PAGE_WANTED to Antigravity's ask_question + PO_PENDING.md wording (no docs/11); re-applied on base v410-c1int 6d4730d, otherwise byte-synced",
       "base_sha256": "1f0f9b1f9372e97e3ab9d9498369f9b283251c4a6cbae27ab2df8bacb1e143e7"
+    },
+    "tools/REGRESSIONS.json": {
+      "why": "the base registry plus the agy known-issue tests (layer agy, suite adapters/antigravity/selftest_antigravity.py, added 5.0.0: WO-410-10 / WO-410-11 / WO-410-31 / WO-410-51 / the agy sync items); every base entry is kept as it is",
+      "base_sha256": "9b98af70f7cdce66a2ed5be5a4e20fa657a106d2ad3c1d4dde5a6e676cb0bcd7"
     }
   },
   "not_ported": {},
