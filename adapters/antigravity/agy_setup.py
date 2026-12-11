@@ -508,7 +508,7 @@ def build_hooks_config(args, adapter_dir, tools_dir, director_dir):
     audit_log = q(args.audit_log or (director_dir / "audit" / "{worktree}.jsonl" if director_dir else pathlib.Path(args.repo) / ".agents" / "audit_{worktree}.jsonl"))
     sess_arg = args.sessions or (director_dir / ".sessions.json" if director_dir else None)
 
-    spec_cmd = f"{py} -B -I -X utf8 {spec_hook} --brief {brief_path} --director {dir_q} --tools {tools_q}"
+    spec_cmd = f"{py} -B -I -X utf8 {spec_hook} --brief {brief_path} --director {dir_q} --tools {tools_q} --audit {audit_log}"
 
     cfg = {
         "agydw-spec-gate": {
@@ -624,6 +624,21 @@ def fill_placeholders(text, rules_root, repo, director_dir, lang=None):
     return out
 
 
+def _director_state_globs(cfg):
+    """DIRECTOR/BRIEF.md and the DIRECTOR state files (GATE_RULES.json director_allow) as runtime.roles
+    director_may_write globs, so a registered Director can always write its brief and state (KI-015 / DW6)."""
+    try:
+        gate = json.loads((pathlib.Path(__file__).resolve().parent / "GATE_RULES.json").read_text(encoding="utf-8-sig"))
+        pats = [x for x in gate.get("director_allow") or [] if isinstance(x, str)]
+    except (OSError, ValueError):
+        pats = []
+    if "BRIEF.md" not in pats:
+        pats = ["BRIEF.md"] + pats
+    base = cfg.get("protect_director") if isinstance(cfg.get("protect_director"), str) and cfg["protect_director"].strip() else None
+    root = pathlib.Path(base).as_posix().rstrip("/") if base else "**/DIRECTOR"
+    return [f"{root}/{x}" for x in pats]
+
+
 def _seed_runtime_400(cfg, eff=None, force_seed=False):
     """Non-destructively seed 4.0.0 runtime.roles & runtime.rules_load into director_work.json."""
     rt_blk = cfg.get("runtime")
@@ -640,7 +655,7 @@ def _seed_runtime_400(cfg, eff=None, force_seed=False):
                 "identity_env": "DW_SESSION_ROLE",
                 "director_value": "director",
                 "write_tools": ["Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch"],
-                "director_may_write": [],
+                "director_may_write": _director_state_globs(cfg),
             }
             rt_blk["roles"] = roles
             changed = True
@@ -652,11 +667,15 @@ def _seed_runtime_400(cfg, eff=None, force_seed=False):
                 ("identity_env", "DW_SESSION_ROLE"),
                 ("director_value", "director"),
                 ("write_tools", ["Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch"]),
-                ("director_may_write", []),
+                ("director_may_write", _director_state_globs(cfg)),
             ):
                 if rk not in roles:
                     roles[rk] = rv
                     changed = True
+            # The old seed was [] (Director could not write BRIEF.md, workers cannot start before LOCK: interlock).
+            if roles.get("director_may_write") == []:
+                roles["director_may_write"] = _director_state_globs(cfg)
+                changed = True
         ds_list = list(roles.get("director_sessions") or [])
         for cid in (getattr(eff, "register_director", None) or []):
             cid_s = cid.strip()

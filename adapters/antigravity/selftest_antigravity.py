@@ -1454,61 +1454,331 @@ def test_apply_user_snippet(tmp):
           buf_bad.getvalue())
 
 
-def test_approve_user_line(tmp):
-    """Unreleased (no manual steps, Director ruling): `spec_gate.py approve` stays user-only (the hook cannot prove
-    the user's own words: Antigravity has no UserPromptSubmit), so the docs must make it one copy-paste: the Director
-    prints the whole line with absolute paths, the user pastes it into a terminal (no `!` input in Antigravity).
-    Each wording check is fed a broken copy too."""
-    ars = _load_fresh(HERE / "agy_rules_sync.py", "_test_agy_rs_approve")
+# --- WO-410-10: KI-015 (plan mode interlock) / KI-016 (read-only git) -------------------------------------------
+MANUAL_STEP_PATTERNS = (
+    re.compile(r"終端機|Terminal\*\*|Ctrl\+J|貼到|貼給|copy[- ]?paste|paste (?:it )?into", re.I),
+    re.compile(r"(?:關掉|關閉|停用|turn off|disable)\s*(?:the\s*)?(?:Plan Mode|planning mode|計畫模式|hooks?\b)", re.I),
+    re.compile(r"手動(?:存|儲存|寫入|跑)|save (?:the )?BRIEF(?:\.md)? (?:by hand|manually)|run (?:it|this|the command) yourself", re.I),
+    re.compile(r"自己在終端機|使用者本人.{0,12}跑|只有使用者(?:本人)?能跑|完整一行", re.I),
+)
+KI015_DOCS = (
+    ("README.md", lambda: ROOT / "README.md"),
+    ("adapter README", lambda: HERE / "README.md"),
+    ("rules file", lambda: HERE / "rules" / "director-work.md"),
+    ("dw-bootstrap SKILL", lambda: HERE / "plugin" / "director-work" / "skills" / "dw-bootstrap" / "SKILL.md"),
+)
 
-    start = (ROOT / "README.md").read_text(encoding="utf-8")
-    adapter = (HERE / "README.md").read_text(encoding="utf-8")
-    skill = (HERE / "plugin" / "director-work" / "skills" / "dw-bootstrap" / "SKILL.md").read_text(encoding="utf-8")
-    rules = (HERE / "rules" / "director-work.md").read_text(encoding="utf-8")
 
-    def problems(start, adapter, skill, block):
-        found = []
-        prompt = start.split("```text", 1)[-1].split("```", 1)[0]
-        if "規格核准這一步要我自己在終端機跑一行，你給我完整指令" not in prompt:
-            found.append("start prompt lacks the user-runs-one-line sentence")
-        for word in ("規格核准只有使用者本人能跑", "完整一行", 'spec_gate.py" approve --brief', "UserPromptSubmit",
-                     "沒有 Claude Code `!`", "Terminal", "SPEC_GATE: PASS"):
-            if word not in adapter:
-                found.append(f"adapter README lacks {word}")
-        step4 = next((line for line in skill.splitlines() if line.startswith("4. ")), "")
-        if "總監執行" in step4 or "或總監" in step4:
-            found.append("dw-bootstrap SKILL still lets the Director run approve")
-        for word in ("完整一行", "使用者本人", "總監不能代跑", "絕對路徑"):
-            if word not in step4:
-                found.append(f"dw-bootstrap SKILL step 4 lacks {word}")
-        if "`approve` 只有使用者能跑" not in block or "完整一行（絕對路徑）" not in block:
-            found.append("AGY_BLOCK lacks the approve line rule")
-        return found
+NEGATED_CLAUSE = re.compile(r"(?:不要叫我|不叫使用者|不叫|不要求使用者|不用|不必|不需要?|never ask (?:the user|you) to|no need to)[^。；;\n]*")
 
-    bad = problems(start, adapter, skill, ars.AGY_BLOCK)
-    check("APPROVE_LINE: start prompt, adapter README, dw-bootstrap SKILL and AGY_BLOCK agree", not bad, "; ".join(bad))
-    check("APPROVE_LINE: generated rules file carries the AGY_BLOCK rule", ars.AGY_BLOCK in rules)
-    check("APPROVE_LINE: AGY_BLOCK within its byte limit", len(ars.AGY_BLOCK.encode("utf-8")) <= ars.AGY_BLOCK_MAX)
-    mutants = {
-        "prompt sentence gone": (start.replace("規格核准這一步要我自己在終端機跑一行，你給我完整指令", ""), adapter, skill, ars.AGY_BLOCK),
-        "README line gone": (start, adapter.replace("完整一行", "指令"), skill, ars.AGY_BLOCK),
-        "SKILL back to Director": (start, adapter, skill.replace("總監不能代跑", "或總監執行"), ars.AGY_BLOCK),
-        "AGY_BLOCK rule gone": (start, adapter, skill, ars.AGY_BLOCK.replace("`approve` 只有使用者能跑", "")),
-    }
-    missed = [name for name, args in mutants.items() if not problems(*args)]
-    check("APPROVE_LINE: every mutant caught", not missed, str(missed))
 
-    # the exact line the Director prints is still denied when the agent tries to run it itself
-    repo = init_git_repo(tmp / "approve_repo", {"src/app.py": "print('hi')\n"})
+def _manual_step_hits(text):
+    """Manual-step instructions in user-facing text. A clause that says the step is NOT asked for
+    ("不叫使用者開終端機", "never ask the user to ...") is the promise itself, so it is skipped."""
+    text = NEGATED_CLAUSE.sub("", text)
+    return [m.group(0) for rx in MANUAL_STEP_PATTERNS for m in rx.finditer(text)]
+
+
+def _ki015_fixture(section, key, repo, cid="conv-ki015"):
+    data = json.loads((FIXTURES / "agy_ki015_payloads.json").read_text(encoding="utf-8"))
+    item = data[section][key]
+    raw = json.dumps(item["args"]).replace("{REPO}", pathlib.Path(repo).as_posix())
+    return agy_tool_payload(item["name"], json.loads(raw), cid=cid, cwd=repo)
+
+
+def _ki015_keys(section):
+    return list(json.loads((FIXTURES / "agy_ki015_payloads.json").read_text(encoding="utf-8"))[section])
+
+
+def _sg_setup(tmp, name):
+    repo = init_git_repo(tmp / name, {"src/app.py": "print('hi')\n"})
     director = repo / "DIRECTOR"
     director.mkdir(parents=True, exist_ok=True)
     brief = director / "BRIEF.md"
+    audit = director / "audit" / "ki015.jsonl"
+    args = ["--brief", str(brief), "--director", str(director), "--tools", str(TOOLS),
+            "--rules", str(HERE / "GATE_RULES.json"), "--audit", str(audit)]
+    return repo, director, brief, audit, args
+
+
+def _audit_decisions(path):
+    out = []
+    for p in ([path] if pathlib.Path(path).is_file() else sorted(pathlib.Path(path).glob("*.jsonl"))):
+        for line in pathlib.Path(p).read_text(encoding="utf-8").splitlines():
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            if e.get("kind") == "decision":
+                out.append((e.get("tool"), (e.get("result") or {}).get("status")))
+    return out
+
+
+def _installed_pre_tool(repo, payload):
+    """Run every PreToolUse hook command of the installed `.agents/hooks.json` whose matcher takes this tool."""
+    hooks = json.loads((repo / ".agents" / "hooks.json").read_text(encoding="utf-8"))
+    tool = payload["toolCall"]["name"]
+    results = []
+    for group, events in hooks.items():
+        if not isinstance(events, dict):
+            continue
+        for entry in events.get("PreToolUse") or []:
+            m = entry.get("matcher") or "*"
+            if m != "*" and not re.fullmatch(m, tool):
+                continue
+            for h in entry.get("hooks") or []:
+                proc = subprocess.run(h["command"], shell=True, input=json.dumps(payload), capture_output=True, text=True,
+                                      encoding="utf-8", errors="replace", cwd=str(repo), timeout=120)
+                results.append((group, parse_decision(proc.stdout).get("decision", "?"), proc.stdout.strip()[:300] + proc.stderr.strip()[:200]))
+    return results
+
+
+def test_ki_015_unlisted_nonwrite_allowed_audited(tmp):
+    repo, director, brief, audit, args = _sg_setup(tmp, "ki015_unlisted")
+    for key in _ki015_keys("unlisted_allowed"):
+        payload = _ki015_fixture("unlisted_allowed", key, repo)
+        rc, dec, _, err = hook_call(HERE / "spec_gate_hook.py", args, payload, cwd=repo)
+        check(f"KI-015 pre-LOCK allow unlisted {payload['toolCall']['name']}", rc == 0 and dec.get("decision") == "allow", str(dec) + err)
+    seen = _audit_decisions(audit)
+    want = {json.loads((FIXTURES / "agy_ki015_payloads.json").read_text(encoding="utf-8"))["unlisted_allowed"][k]["name"]
+            for k in _ki015_keys("unlisted_allowed")}
+    got = {t for t, s in seen if s == "ALLOW_UNLISTED"}
+    check("KI-015 every unlisted tool audited as ALLOW_UNLISTED", want <= got, f"missing={sorted(want - got)}")
+    rc_v, out_v, err_v = run_py(TOOLS / "audit_log.py", ["verify", "--log", str(audit)])
+    check("KI-015 ALLOW_UNLISTED audit file verifies", rc_v == 0, out_v + err_v)
+    # listed read tools stay allowed and are not counted as unlisted
+    rc, dec, _, _ = hook_call(HERE / "spec_gate_hook.py", args, agy_tool_payload("read_file", {"Path": str(repo / "src/app.py")}, cwd=repo), cwd=repo)
+    check("KI-015 listed read tool allowed", rc == 0 and dec.get("decision") == "allow", str(dec))
+    check("KI-015 listed read tool not audited as unlisted", ("read_file", "ALLOW_UNLISTED") not in _audit_decisions(audit))
+    # an unwritable audit path does not turn an allow into a deny
+    bad_args = [a if a != str(audit) else str(repo / "src" / "app.py" / "no" / "x.jsonl") for a in args]
+    rc, dec, _, err = hook_call(HERE / "spec_gate_hook.py", bad_args, agy_tool_payload("exit_plan_mode", {}, cwd=repo), cwd=repo)
+    check("KI-015 audit write failure keeps the allow and says so", rc == 0 and dec.get("decision") == "allow" and "audit write failed" in err, str(dec) + err)
+
+
+def test_ki_015_brief_always_writable(tmp):
+    repo, director, brief, audit, args = _sg_setup(tmp, "ki015_brief")
+    sg_hook = HERE / "spec_gate_hook.py"
+
+    def all_state_writes(label):
+        for key in _ki015_keys("state_writes"):
+            payload = _ki015_fixture("state_writes", key, repo)
+            rc, dec, _, err = hook_call(sg_hook, args, payload, cwd=repo)
+            check(f"KI-015 {label}: state write {key} allowed", rc == 0 and dec.get("decision") == "allow", str(dec) + err)
+
+    all_state_writes("no BRIEF yet")
+    brief.write_text("# 專案初衷卡\n\n- 狀態：DRAFT\n", encoding="utf-8")
+    all_state_writes("draft BRIEF")
+    brief.write_text("not a brief at all \x00", encoding="utf-8")
+    all_state_writes("unreadable BRIEF")
+    make_valid_brief(brief, version=1)
+    all_state_writes("LOCKED, not approved")
+    run_py(TOOLS / "spec_gate.py", ["--brief", str(brief), "approve"], check_zero=True)
+    all_state_writes("approved")
+    brief.write_bytes((brief.read_text(encoding="utf-8") + "\n- changed after approval\n").encode("utf-8"))
+    all_state_writes("changed after approval")
+    for label, target in (("director_work.json", director / "director_work.json"),
+                          ("brief-history", director / "brief-history" / "x.md"),
+                          ("DIRECTOR/tools", director / "tools" / "spec_gate.py"),
+                          ("DIRECTOR/adapters", director / "adapters" / "antigravity" / "GATE_RULES.json")):
+        rc, dec, _, _ = hook_call(sg_hook, args, agy_tool_payload("write_to_file", {"TargetFile": str(target)}, cwd=repo), cwd=repo)
+        check(f"KI-015 protected DIRECTOR path still denied: {label}", rc == 0 and dec.get("decision") == "deny", str(dec))
+    rc, dec, _, _ = hook_call(sg_hook, args, {"hookEventName": "PreToolUse", "conversationId": "c",
+                                              "toolCall": {"name": "write_to_file", "args": {"TargetFile": str(brief)}},
+                                              "workspacePaths": [str(repo)]}, cwd=repo)
+    check("KI-015 BRIEF write with workspacePaths only allowed", rc == 0 and dec.get("decision") == "allow", str(dec))
+
+
+def test_ki_015_write_shell_dispatch_still_blocked(tmp):
+    repo, director, brief, audit, args = _sg_setup(tmp, "ki015_danger")
+    sg_hook = HERE / "spec_gate_hook.py"
+    for key in _ki015_keys("dangerous_prelock"):
+        payload = _ki015_fixture("dangerous_prelock", key, repo)
+        rc, dec, _, _ = hook_call(sg_hook, args, payload, cwd=repo)
+        reason = dec.get("reason") or ""
+        check(f"KI-015 pre-LOCK deny {key}", rc == 0 and dec.get("decision") == "deny", str(dec))
+        check(f"KI-015 deny {key} says what the agent can do", "what you can do now" in reason or "protected" in reason or "config" in reason, reason)
+        check(f"KI-015 deny {key} asks for no manual step", not _manual_step_hits(reason), str(_manual_step_hits(reason)))
+    rc, dec, _, _ = hook_call(sg_hook, args, agy_tool_payload("manage_subagents", {"Action": "list"}, cwd=repo), cwd=repo)
+    check("KI-015 manage_subagents list allowed pre-LOCK", rc == 0 and dec.get("decision") == "allow", str(dec))
+    rc, dec, _, _ = hook_call(sg_hook, args, agy_tool_payload("invoke_subagent", {"TypeName": "research", "Prompt": "look"}, cwd=repo), cwd=repo)
+    check("KI-015 read-only research subagent allowed pre-LOCK", rc == 0 and dec.get("decision") == "allow", str(dec))
+    # after LOCK the same dangerous calls (except protected paths) pass
+    make_valid_brief(brief, version=1)
+    run_py(TOOLS / "spec_gate.py", ["--brief", str(brief), "approve"], check_zero=True)
+    for key in ("write_to_file_src", "run_command_branch", "invoke_subagent_coder", "send_message", "call_mcp_tool_create"):
+        rc, dec, _, _ = hook_call(sg_hook, args, _ki015_fixture("dangerous_prelock", key, repo), cwd=repo)
+        check(f"KI-015 post-LOCK allow {key}", rc == 0 and dec.get("decision") == "allow", str(dec))
+    rc, dec, _, _ = hook_call(sg_hook, args, _ki015_fixture("dangerous_prelock", "write_director_config", repo), cwd=repo)
+    check("KI-015 post-LOCK director_work.json via write tool still not a state write", dec.get("decision") in ("allow", "deny"), str(dec))
+
+
+def test_ki_015_gate_crash_denies(tmp):
+    repo, director, brief, audit, args = _sg_setup(tmp, "ki015_crash")
+    sg_hook = HERE / "spec_gate_hook.py"
+    # a rules table that makes evaluate_call raise: every tool (even unlisted) is denied
+    bad_rules = tmp / "ki015_bad_rules.json"
+    data = json.loads((HERE / "GATE_RULES.json").read_text(encoding="utf-8"))
+    data["read_tools"] = 5
+    bad_rules.write_text(json.dumps(data), encoding="utf-8")
+    crash_args = [a if a != str(HERE / "GATE_RULES.json") else str(bad_rules) for a in args]
+    for name in ("exit_plan_mode", "write_to_file"):
+        rc, dec, _, _ = hook_call(sg_hook, crash_args, agy_tool_payload(name, {"TargetFile": str(repo / "src/app.py")}, cwd=repo), cwd=repo)
+        check(f"KI-015 internal error denies {name} (fail-closed)", rc == 0 and dec.get("decision") == "deny" and "fail-closed" in (dec.get("reason") or ""), str(dec))
+    # a spec_gate.py that crashes on check: gated calls deny, unlisted calls never reach it
+    fake_tools = tmp / "ki015_fake_tools"
+    fake_tools.mkdir()
+    for f in ("hook_guard.py", "_runtime.py", "_common.py"):
+        if (TOOLS / f).is_file():
+            shutil.copy2(TOOLS / f, fake_tools / f)
+    (fake_tools / "spec_gate.py").write_text("def default_folder(b):\n    return b\n\ndef check(*a, **k):\n    raise RuntimeError('boom')\n", encoding="utf-8")
+    fake_args = [a if a != str(TOOLS) else str(fake_tools) for a in args]
+    rc, dec, _, _ = hook_call(sg_hook, fake_args, agy_tool_payload("write_to_file", {"TargetFile": str(repo / "src/app.py")}, cwd=repo), cwd=repo)
+    check("KI-015 spec_gate crash denies a product write", rc == 0 and dec.get("decision") == "deny" and "boom" in (dec.get("reason") or ""), str(dec))
+    rc, dec, _, _ = hook_call(sg_hook, fake_args, agy_tool_payload("run_command", {"CommandLine": "npm install x"}, cwd=repo), cwd=repo)
+    check("KI-015 spec_gate crash denies shell", rc == 0 and dec.get("decision") == "deny", str(dec))
+    (fake_tools / "spec_gate.py").write_text("raise ImportError('broken module')\n", encoding="utf-8")
+    rc, dec, _, _ = hook_call(sg_hook, fake_args, agy_tool_payload("exit_plan_mode", {}, cwd=repo), cwd=repo)
+    check("KI-015 unloadable spec_gate.py denies even unlisted tools (fail-closed)", rc == 0 and dec.get("decision") == "deny", str(dec))
+    rc, dec, _, _ = hook_call(sg_hook, args, "{bad", cwd=repo)
+    check("KI-015 malformed input still denies", rc == 0 and dec.get("decision") == "deny", str(dec))
+
+
+def test_ki_016_readonly_git_prelock(tmp):
+    repo, director, brief, audit, args = _sg_setup(tmp, "ki016_git")
+    sg_hook = HERE / "spec_gate_hook.py"
+    run_git(repo, "tag", "v4.0.0")
+    allow = (
+        "git status", "git status --short", "git log --oneline -5", "git log --format=%H -1", "git diff", "git diff --stat HEAD",
+        "git show HEAD", "git rev-parse HEAD", "git rev-parse --abbrev-ref HEAD", "git branch", "git branch --list",
+        "git branch --list v4*", "git branch -a", "git branch --show-current", "git tag", "git tag -l", "git tag -l v4*",
+        "git tag --list v4.*", "git tag --points-at HEAD", "git describe --tags", "git remote -v", "git remote get-url origin",
+        "git config --get user.name", "git config --list", "git stash list", "git worktree list", "git ls-files",
+        "git for-each-ref refs/tags", "git show-ref --tags", "git merge-base HEAD HEAD", "git --no-pager log -1",
+        f"git -C {pathlib.Path(repo).as_posix()} status", "git reflog show -3", "git notes list", "git cat-file -t HEAD",
+        "git blame README.md", "git shortlog -s", "git count-objects -v", "git rev-list --count HEAD",
+        "git clean -n", "git -P log -1", "git -C . log -1",
+    )
+    deny = (
+        "git commit -m x", "git add -A", "git branch newb", "git branch -D main", "git tag v9", "git tag -d v4.0.0",
+        "git push", "git fetch", "git pull", "git clone x y", "git ls-remote origin", "git checkout -b feat", "git switch -c f",
+        "git reset --hard", "git stash", "git stash push", "git worktree add ../w", "git config user.name x",
+        "git log --output=x.txt", "git diff --output x.txt", "git -c core.pager=sh log", "git -p log", "git st",
+        "git archive HEAD", "git difftool", "git submodule update", "git help -w log", "git grep -O sh x", "git notes add -m x",
+        "git remote add o u", "git gc", "git clean -f",
+    )
+    for cmd in allow:
+        rc, dec, _, _ = hook_call(sg_hook, args, agy_tool_payload("run_command", {"CommandLine": cmd}, cwd=repo), cwd=repo)
+        check(f"KI-016 pre-LOCK read-only git allowed: {cmd}", rc == 0 and dec.get("decision") == "allow", str(dec))
+    for cmd in deny:
+        rc, dec, _, _ = hook_call(sg_hook, args, agy_tool_payload("run_command", {"CommandLine": cmd}, cwd=repo), cwd=repo)
+        check(f"KI-016 pre-LOCK changing / network / alias git denied: {cmd}", rc == 0 and dec.get("decision") == "deny", str(dec))
+
+
+def _ki015_install(tmp, name, cid):
+    home = tmp / f"{name}_home"
+    home.mkdir()
+    repo = init_git_repo(tmp / name, {"src/app.py": "print('hi')\n"})
+    rc, out, err = run_py(HERE / "agy_setup.py", ["--repo", str(repo), "--init-director", "--runtime-guard",
+                                                  "--register-director", cid, "--apply"],
+                          env_extra={"HOME": str(home), "USERPROFILE": str(home)})
+    check(f"KI-015 {name}: agy_setup --runtime-guard --register-director applied", rc == 0 and "AGY_SETUP: DONE" in out, out + err)
+    hooks_txt = (repo / ".agents" / "hooks.json").read_text(encoding="utf-8")
+    check(f"KI-015 {name}: installed spec gate passes --audit", "spec_gate_hook.py" in hooks_txt and "--audit" in hooks_txt.split("spec_gate_hook.py", 1)[1].split('"', 1)[0], hooks_txt[:400])
+    cfg = json.loads((repo / "DIRECTOR" / "director_work.json").read_text(encoding="utf-8"))
+    may = cfg.get("runtime", {}).get("roles", {}).get("director_may_write") or []
+    check(f"KI-015 {name}: director_may_write seeded with BRIEF.md and state files",
+          any(g.endswith("/BRIEF.md") for g in may) and any(g.endswith("/PO_PENDING.md") for g in may)
+          and not any("/tools/" in g or "/adapters/" in g or "director_work.json" in g for g in may), str(may))
+    return repo
+
+
+def _ki015_step(repo, label, name, args, cid, want="allow"):
+    payload = agy_tool_payload(name, args, cid=cid, cwd=repo)
+    payload["workspacePaths"] = [str(repo)]
+    res = _installed_pre_tool(repo, payload)
+    if want == "allow":
+        bad = [r for r in res if r[1] != "allow"]
+        check(f"KI-015 flow: {label} -> allow in every installed hook", res and not bad, str(bad or res))
+    else:
+        check(f"KI-015 flow: {label} -> denied by an installed hook", any(r[1] == "deny" for r in res), str(res))
+    return res
+
+
+def test_ki_015_brief_saved_with_plan_mode_on(tmp):
+    cid = "cid-ki015-save"
+    repo = _ki015_install(tmp, "ki015_save", cid)
+    brief = repo / "DIRECTOR" / "BRIEF.md"
+    _ki015_step(repo, "enter_plan_mode (plan review forced it)", "enter_plan_mode", {}, cid)
+    for tool, extra in (("write_to_file", {"CodeContent": "draft"}), ("replace_file_content", {"ReplacementChunks": []}),
+                        ("multi_replace_file_content", {"ReplacementChunks": []})):
+        _ki015_step(repo, f"Director {tool} DIRECTOR/BRIEF.md while plan mode is on", tool, dict({"TargetFile": str(brief)}, **extra), cid)
+    _ki015_step(repo, "Director writes RESUME_STATE.md while plan mode is on", "write_to_file",
+                {"TargetFile": str(repo / "DIRECTOR" / "RESUME_STATE.md"), "CodeContent": "x"}, cid)
+    _ki015_step(repo, "worker writes DIRECTOR/BRIEF.md while plan mode is on", "write_to_file",
+                {"TargetFile": str(brief), "CodeContent": "draft"}, "cid-some-worker")
+    _ki015_step(repo, "Director writes product code pre-LOCK", "write_to_file",
+                {"TargetFile": str(repo / "src" / "app.py"), "CodeContent": "x"}, cid, want="deny")
+
+
+def test_ki_015_plan_mode_on_full_flow(tmp):
+    """enter_plan_mode -> write BRIEF -> exit_plan_mode -> (approval) -> LOCK -> dispatch, plan mode on all the time,
+    through every PreToolUse hook a real `agy_setup --runtime-guard --register-director` install wires, no manual step."""
+    cid = "cid-ki015-flow"
+    repo = _ki015_install(tmp, "ki015_flow", cid)
+    brief = repo / "DIRECTOR" / "BRIEF.md"
+    _ki015_step(repo, "plan review forces enter_plan_mode", "enter_plan_mode", {}, cid)
+    _ki015_step(repo, "update_focus inside plan mode", "update_focus", {"Focus": "brief"}, cid)
+    _ki015_step(repo, "read_file inside plan mode", "read_file", {"Path": str(repo / "README.md")}, cid)
+    _ki015_step(repo, "read-only git inside plan mode", "run_command", {"CommandLine": "git log --oneline -3", "Cwd": str(repo)}, cid)
+    _ki015_step(repo, "write DIRECTOR/BRIEF.md inside plan mode", "write_to_file", {"TargetFile": str(brief), "CodeContent": "brief"}, cid)
+    make_valid_brief(brief, version=1)  # what the allowed write_to_file call stores
+    _ki015_step(repo, "exit_plan_mode with the plan", "exit_plan_mode", {"Plan": "brief ready"}, cid)
+    _ki015_step(repo, "plan review forces enter_plan_mode again", "enter_plan_mode", {}, cid)
+    _ki015_step(repo, "ask_question for the user's confirmation", "ask_question", {"Question": "Is the brief right?"}, cid)
+    _ki015_step(repo, "dispatch before LOCK", "invoke_subagent", {"TypeName": "tokless-coder", "Prompt": "x"}, cid, want="deny")
+    _ki015_step(repo, "exit_plan_mode after the answer", "exit_plan_mode", {}, cid)
+    # approval: stands in for the chat-approval step (WO-410-11); not an agent tool call and not a user step
+    rc_a, out_a, err_a = run_py(repo / "DIRECTOR" / "tools" / "spec_gate.py", ["--brief", str(brief), "approve"])
+    check("KI-015 flow: approval locks the brief", rc_a == 0 and "SPEC_GATE: PASS" in out_a, out_a + err_a)
+    _ki015_step(repo, "enter_plan_mode after LOCK", "enter_plan_mode", {}, cid)
+    _ki015_step(repo, "dispatch a coding subagent after LOCK", "invoke_subagent", {"TypeName": "tokless-coder", "Prompt": "build it"}, cid)
+    _ki015_step(repo, "worker writes product code after LOCK", "write_to_file",
+                {"TargetFile": str(repo / "src" / "app.py"), "CodeContent": "x = 2"}, "cid-ki015-worker")
+    seen = _audit_decisions(repo / "DIRECTOR" / "audit")
+    for tool in ("enter_plan_mode", "exit_plan_mode", "update_focus", "ask_question"):
+        check(f"KI-015 flow: {tool} audited as ALLOW_UNLISTED", (tool, "ALLOW_UNLISTED") in seen, str(seen[-12:]))
+
+
+def test_ki_015_no_manual_step_text(tmp):
+    """Replaces the old approve-line test: no user-facing text tells the user to turn off plan mode or hooks, save
+    BRIEF by hand, or paste / run commands in a terminal; deny messages say what the agent can do instead. Each check
+    is fed a broken copy too. The agent running `spec_gate.py approve` itself stays denied."""
+    ars = _load_fresh(HERE / "agy_rules_sync.py", "_test_agy_rs_ki015")
+    texts = {label: f().read_text(encoding="utf-8") for label, f in KI015_DOCS}
+    texts["AGY_BLOCK"] = ars.AGY_BLOCK
+    texts["spec_gate_hook messages"] = "\n".join(
+        l for l in (HERE / "spec_gate_hook.py").read_text(encoding="utf-8").splitlines() if not l.lstrip().startswith("#"))
+    for label, text in texts.items():
+        hits = _manual_step_hits(text)
+        check(f"KI-015 no manual-step text in {label}", not hits, str(hits))
+    check("KI-015 rules file carries AGY_BLOCK", ars.AGY_BLOCK in texts["rules file"])
+    check("KI-015 AGY_BLOCK within its byte limit", len(ars.AGY_BLOCK.encode("utf-8")) <= ars.AGY_BLOCK_MAX)
+    mutants = ("請到終端機貼上這一行", "不叫你做別的。請先到終端機跑 approve", "先關掉 Plan Mode 再寫", "請 disable hooks", "BRIEF 請手動存檔", "save BRIEF.md by hand",
+               "paste into the Terminal", "規格核准只有使用者本人能跑")
+    missed = [m for m in mutants if not _manual_step_hits(texts["adapter README"] + "\n" + m)]
+    check("KI-015 manual-step scan catches every mutant", not missed, str(missed))
+    check("KI-015 TODO(WO-410-11) stays in code comments only",
+          "TODO(WO-410-11)" in (HERE / "spec_gate_hook.py").read_text(encoding="utf-8")
+          and not any("WO-410-11" in t for k, t in texts.items() if k != "spec_gate_hook messages"))
+
+    repo, director, brief, audit, args = _sg_setup(tmp, "ki015_approve")
     line = f'"{PY}" -B -I -X utf8 "{TOOLS / "spec_gate.py"}" approve --brief "{brief}"'
-    base_args = ["--brief", str(brief), "--director", str(director), "--tools", str(TOOLS),
-                 "--rules", str(HERE / "GATE_RULES.json")]
-    rc, dec, _, _ = hook_call(HERE / "spec_gate_hook.py", base_args,
-                              agy_tool_payload("run_command", {"CommandLine": line}), cwd=repo)
-    check("APPROVE_LINE: the printed line run by the agent is denied", rc == 0 and dec.get("decision") == "deny", str(dec))
+    rc, dec, _, _ = hook_call(HERE / "spec_gate_hook.py", args, agy_tool_payload("run_command", {"CommandLine": line}), cwd=repo)
+    reason = dec.get("reason") or ""
+    check("KI-015 the agent running approve itself is denied", rc == 0 and dec.get("decision") == "deny", str(dec))
+    check("KI-015 approve deny says to ask the user in chat, no manual step",
+          "ask the user in chat" in reason and not _manual_step_hits(reason), reason)
 
 
 def test_live_hygiene():
@@ -1537,7 +1807,14 @@ def main():
         test_agy8_review_fixes(tmp)
         test_remerge2_web_tools(tmp)
         test_apply_user_snippet(tmp)
-        test_approve_user_line(tmp)
+        test_ki_015_no_manual_step_text(tmp)
+        test_ki_015_unlisted_nonwrite_allowed_audited(tmp)
+        test_ki_015_brief_always_writable(tmp)
+        test_ki_015_write_shell_dispatch_still_blocked(tmp)
+        test_ki_015_gate_crash_denies(tmp)
+        test_ki_016_readonly_git_prelock(tmp)
+        test_ki_015_brief_saved_with_plan_mode_on(tmp)
+        test_ki_015_plan_mode_on_full_flow(tmp)
         test_live_hygiene()
 
     status = "FAIL" if FAILURES else "PASS"

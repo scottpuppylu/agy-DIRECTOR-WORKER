@@ -1,6 +1,6 @@
 {
   "schema": "dw-spec-gate/1",
-  "about": "Rule table for adapters/antigravity/spec_gate_hook.py (R6 strict brief gate). Pure data; logic lives in spec_gate_hook.py.",
+  "about": "Rule table for adapters/antigravity/spec_gate_hook.py (R6 brief gate). Pure data; logic lives in spec_gate_hook.py. Before BRIEF.md is LOCKED only the dangerous classes below are gated: write_tools, shell_tools, dispatch_tools, send_tools and MCP calls whose action is not a read (mcp_read_prefixes). Any other tool is allowed and audited as ALLOW_UNLISTED (KI-015).",
   "read_tools": [
     "read_file",
     "view_file",
@@ -14,9 +14,6 @@
     "view_content_chunk",
     "read_resource",
     "list_resources",
-    "ask_question",
-    "update_steps",
-    "update_focus",
     "list_plugin_accounts",
     "search_marketplace",
     "mcp_agy-fast_fast_quick_outline",
@@ -26,8 +23,6 @@
     "NotebookRead",
     "WebFetch",
     "WebSearch",
-    "AskUserQuestion",
-    "TodoWrite",
     "TaskList",
     "TaskGet",
     "TaskOutput",
@@ -81,10 +76,38 @@
   ],
   "dispatch_tools": [
     "invoke_subagent",
+    "define_subagent",
+    "manage_subagents",
+    "run_workflow",
+    "swarm",
     "Agent",
     "Task"
   ],
+  "dispatch_list_tools": [
+    "manage_subagents"
+  ],
+  "send_tools": [
+    "send_message",
+    "post_message",
+    "SendMessage"
+  ],
+  "mutating_mcp": "call_mcp_tool, mcp_* and mcp__* calls are gated unless their action starts with a mcp_read_prefixes word and holds no MUTATING_MCP_VERBS word (spec_gate_hook.py)",
+  "unlisted_examples": [
+    "enter_plan_mode",
+    "exit_plan_mode",
+    "ask_question",
+    "update_focus",
+    "update_steps",
+    "manage_task",
+    "schedule",
+    "browser_check",
+    "read_board",
+    "swarm_wait",
+    "AskUserQuestion",
+    "TodoWrite"
+  ],
   "director_allow": [
+    "BRIEF.md",
     "RESUME_STATE*.md",
     "TASK_REPORT*.md",
     "DIRECTOR_*.md",

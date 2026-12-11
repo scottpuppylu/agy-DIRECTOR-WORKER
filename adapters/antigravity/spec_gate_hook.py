@@ -1,13 +1,22 @@
 #!/usr/bin/env python3
-"""Antigravity PreToolUse Spec Gate hook (4.0.1+agy.9, item R6). Fail-closed.
+"""Antigravity PreToolUse Spec Gate hook (4.0.1+agy.9, item R6; WO-410-10 KI-015/KI-016). Fail-closed.
 
-Blocks product-code edits, branches, worktrees, non-read-only commands, mutating MCP
-calls, and coding subagent dispatch until `DIRECTOR/BRIEF.md` passes `spec_gate.py`.
-Always blocks self-approval (`spec_gate.py approve`, `gate_check.py --snapshot`) and
-writes to hook/tool/adapter files even after the brief passes.
+Before `DIRECTOR/BRIEF.md` passes `spec_gate.py` (LOCKED) it gates only the KNOWN dangerous
+tool classes listed in GATE_RULES.json: file writes (`write_tools`), shell (`shell_tools`),
+dispatch / subagents (`dispatch_tools`), outbound messaging (`send_tools`) and MCP calls whose
+action changes something (`mcp_read_prefixes` / MUTATING_MCP_VERBS). Every other tool -- plan
+mode (`enter_plan_mode`, `exit_plan_mode`), `ask_question`, UI / mode / read tools and tools this
+file has never seen -- is allowed and written to the audit log as ALLOW_UNLISTED (`--audit`).
 
-Never writes or trusts a pass cache: checks `BRIEF.md` and `brief-history/` live on
-every non-read-only call using frozen `tools/spec_gate.py` and `tools/hook_guard.py`.
+Writing `DIRECTOR/BRIEF.md` and the DIRECTOR state files (`director_allow`) is the very first
+check and is allowed in every mode. Read-only git is judged by what the command does (base
+`hook_guard.git_change`), not by a list of command lines (AR-038).
+
+Always blocks self-approval (`spec_gate.py approve`, `gate_check.py --snapshot`) and writes to
+hook/tool/adapter files even after the brief passes. Any internal error denies (fail-closed).
+
+Never writes or trusts a pass cache: checks `BRIEF.md` and `brief-history/` live on every gated
+call using frozen `tools/spec_gate.py` and `tools/hook_guard.py`.
 """
 import argparse
 import json
@@ -41,11 +50,21 @@ READONLY_SHELL_CMDS = {
     "readlink", "realpath", "basename", "dirname",
 }
 SAFE_FIND_FLAGS = {"-name", "-iname", "-path", "-ipath", "-type", "-maxdepth", "-mindepth", "-print", "-print0"}
-SAFE_GIT_BRANCH_FLAGS = {
-    "-a", "--all", "-r", "--remotes", "-v", "-vv", "--verbose", "--list", "-l",
-    "--contains", "--no-contains", "--merged", "--no-merged", "--show-current",
+# Read-only git (KI-016 / AR-038): a subcommand passes when base hook_guard.git_change says it changes nothing.
+# KNOWN_GIT_READ only tells git built-ins apart from aliases / external `git-<name>` programs (an unknown word may
+# run anything); it is not the read-only decision. GIT_PRELOCK_BLOCK: talks to the network or starts other programs.
+KNOWN_GIT_READ = {
+    "status", "log", "diff", "show", "rev-parse", "describe", "cat-file", "ls-files", "ls-tree",
+    "check-ignore", "check-attr", "check-ref-format", "grep", "shortlog", "blame", "annotate", "name-rev",
+    "show-ref", "for-each-ref", "rev-list", "merge-base", "show-branch", "whatchanged", "range-diff",
+    "diff-tree", "diff-files", "diff-index", "count-objects", "verify-commit", "verify-tag", "var",
+    "version", "cherry", "get-tar-commit-id", "fsck", "verify-pack", "show-index",
 }
-GIT_BRANCH_VALUE_FLAGS = {"--contains", "--no-contains", "--merged", "--no-merged", "--sort", "--format"}
+GIT_PRELOCK_BLOCK = {
+    "fetch", "pull", "push", "clone", "ls-remote", "archive", "difftool", "mergetool", "instaweb",
+    "daemon", "send-email", "request-pull", "web--browse", "help", "credential", "submodule", "lfs",
+    "bundle", "remote-ext", "upload-pack", "receive-pack", "http-fetch", "imap-send", "p4", "svn", "cvsimport",
+}
 DANGEROUS_ENV_VARS = {
     "GIT_EXTERNAL_DIFF", "GIT_EXEC_PATH", "GIT_SSH", "GIT_SSH_COMMAND",
     "GIT_TEMPLATE_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
@@ -316,7 +335,9 @@ def _shell_always_blocked(cmd_str, flavor, rules, director_p, cwd, hg):
         low_args = [a.lower() for a in rest]
         joined = " ".join(low_args)
         if "spec_gate.py" in joined and "approve" in low_args:
-            return "spec_gate.py approve must be run by the user/Director CLI, not by tool hooks"
+            # TODO(WO-410-11): chat approval (transcript / ask_question) locks the brief; the agent never self-approves.
+            return ("an agent may not run spec_gate.py approve; ask the user in chat to confirm the spec in "
+                    "DIRECTOR/BRIEF.md (ask_question or a normal reply), the confirmation locks it")
         if "gate_check.py" in joined and "--snapshot" in low_args:
             return "gate_check.py --snapshot cannot be self-invoked by an agent tool"
 
@@ -368,68 +389,36 @@ def _iter_prebrief_commands(cmd_str, flavor, hg, depth=0):
             break
 
 
-def _is_git_readonly(rest):
+def _is_git_readonly(rest, hg):
+    """True when a git command only reads (KI-016). Meaning comes from base `hook_guard.git_change`."""
     i = 0
     while i < len(rest) and rest[i].startswith("-"):
         tok = rest[i]
         low = tok.lower()
         if (
-            low in ("--output", "-o", "-p", "--paginate", "-c", "--config-env", "--exec-path")
+            tok in ("-o", "-p", "-c")  # case matters: -C <dir> and -P (--no-pager) are safe
+            or low in ("--output", "--paginate", "--config-env", "--exec-path")
             or low.startswith(("--output=", "--config-env=", "--exec-path="))
             or tok.startswith("-c")
         ):
             return False
-        if tok in ("-C", "--git-dir", "--work-tree", "--namespace"):
-            i += 2
-            continue
+        if tok in ("-C", "--git-dir", "--work-tree", "--namespace") and i + 1 < len(rest):
+            i += 1  # the value may start with "-"
         i += 1
-    if i >= len(rest):
+    sub, args = hg.git_split(rest)
+    if not sub or sub in GIT_PRELOCK_BLOCK:
         return False
-    sub = rest[i].lower()
-    args = rest[i + 1:]
-    if any(a.lower() in ("--output", "--ext-diff") or a.lower().startswith("--output=") for a in args):
-        return False
-    if sub == "grep":
-        for a in args:
-            low_a = a.lower()
-            if a == "-O" or low_a == "--open-files-in-pager" or low_a.startswith("--open-files-in-pager="):
-                return False
-            if a.startswith("-") and not a.startswith("--") and "O" in a[1:]:
-                return False
-    if sub in ("status", "log", "diff", "show", "rev-parse", "describe", "cat-file",
-               "ls-files", "ls-tree", "check-ignore", "grep", "shortlog", "blame", "name-rev"):
-        return True
-    if sub == "branch":
-        k = 0
-        while k < len(args):
-            a = args[k]
-            if a in GIT_BRANCH_VALUE_FLAGS:
-                k += 2
-                continue
-            if any(a.startswith(f + "=") for f in GIT_BRANCH_VALUE_FLAGS):
-                k += 1
-                continue
-            if a in SAFE_GIT_BRANCH_FLAGS:
-                k += 1
-                continue
-            if a == "--list" or a.startswith("--list="):
-                k += 1
-                continue
-            # Positional glob allowed only immediately after --list
-            if k > 0 and args[k - 1] == "--list" and not a.startswith("-"):
-                k += 1
-                continue
+    if sub not in KNOWN_GIT_READ and sub not in hg.GIT_CHANGES:
+        return False  # alias or external git-<name>: may run anything
+    for a in args:
+        low_a = a.lower()
+        if low_a in ("--output", "--ext-diff", "--open-files-in-pager") or low_a.startswith(("--output=", "--open-files-in-pager=")):
             return False
-        return True
-    if sub == "tag":
-        return not args or all(a in ("-l", "--list", "-n") for a in args)
-    if sub == "remote":
-        return not args or args in (["-v"], ["show"]) or (len(args) == 2 and args[0] == "show")
-    if sub == "worktree":
-        return args[:1] == ["list"]
-    if sub == "stash":
-        return args[:1] in (["list"], ["show"])
-    return False
+        if sub == "grep" and (a == "-O" or (a.startswith("-") and not a.startswith("--") and "O" in a[1:])):
+            return False
+        if sub == "fsck" and low_a in ("--lost-found",):
+            return False
+    return not hg.git_change(sub, args)
 
 
 def _resolve_script_path(token, cwd):
@@ -573,8 +562,8 @@ def _prebrief_shell_problem(cmd_str, flavor, rules, director_p, tools_p, cwd, hg
                 return f"shell script/interactive `{name}` blocked before BRIEF.md passes spec_gate"
             continue
         if name == "git":
-            if not _is_git_readonly(rest):
-                return "non-read-only git command blocked before BRIEF.md passes spec_gate"
+            if not _is_git_readonly(rest, hg):
+                return "git command that changes the repository, uses the network or runs another program is blocked until BRIEF.md is LOCKED"
             continue
         if name == "find":
             for a in rest:
@@ -620,77 +609,175 @@ def _prebrief_write_problem(raw_path, target_rp, resolved_p, err, rules, brief_p
     return f"repo write `{resolved_p.as_posix()}` blocked until BRIEF.md passes spec_gate.py"
 
 
+NEXT_STEP_HINT = (
+    "what you can do now: read and search files, run read-only git, write DIRECTOR/BRIEF.md and DIRECTOR state "
+    "files, use plan mode / ask_question, and ask the user in chat to confirm the spec; once BRIEF.md is LOCKED "
+    "this call is allowed"
+)
+
+
+def _same_path(a, b):
+    try:
+        ka, kb = a.resolve().as_posix(), b.resolve().as_posix()
+    except (OSError, RuntimeError, ValueError):
+        ka, kb = a.as_posix(), b.as_posix()
+    return os.path.normcase(ka) == os.path.normcase(kb) if os.name == "nt" else ka == kb
+
+
+def _is_state_write(resolved_p, brief_p, director_p, rules):
+    """True for DIRECTOR/BRIEF.md or a DIRECTOR state file in `director_allow` (never config / protected paths)."""
+    if resolved_p is None:
+        return False
+    if _same_path(resolved_p, brief_p):
+        return True
+    rel_dir = _rel_under(resolved_p, director_p)
+    if not rel_dir:
+        return False
+    if _rel_match(rel_dir, rules.get("director_config_rel") or []):
+        return False
+    if _rel_match(rel_dir, rules.get("always_block_director_rel") or []):
+        return False
+    return _rel_match(rel_dir, rules.get("director_allow") or [])
+
+
+def _subagent_listing(tool, args, rules):
+    """manage_subagents-style calls that only list / show existing subagents."""
+    if tool not in (rules.get("dispatch_list_tools") or []):
+        return False
+    for k in ("Action", "action", "Operation", "operation", "Mode", "mode", "Command", "command"):
+        v = args.get(k)
+        if isinstance(v, str) and v.strip():
+            return v.strip().lower() in ("list", "status", "get", "show", "view", "read")
+    return False
+
+
+def _danger_class(tool, args, rules, is_write, is_shell):
+    """The KNOWN dangerous class of a call (write / shell / dispatch / send / mcp), or None when unlisted."""
+    if is_write:
+        return "write"
+    if is_shell:
+        return "shell"
+    if tool in (rules.get("dispatch_tools") or []):
+        return "dispatch"
+    if tool in (rules.get("send_tools") or []):
+        return "send"
+    if tool == "call_mcp_tool" or tool.startswith("mcp_") or tool.startswith("mcp__"):
+        _, act, _ = _extract_mcp_info(tool, args)
+        if _mcp_is_readonly(act, rules.get("mcp_read_prefixes", [])):
+            return None
+        return "mcp"
+    return None
+
+
 def evaluate_call(parsed, brief_p, director_p, tools_p, rules, hg, sg, rules_path=None):
+    """Return `(allow, reason, decision)`; decision is ALLOW, ALLOW_STATE, ALLOW_UNLISTED or DENY."""
     tool = parsed["tool"]
     args = parsed["args"]
     cwd = parsed["cwd"]
 
-    # 1. Always-block checks (never bypassed even when BRIEF.md is PASS)
     is_write, raw_targets = _extract_write_targets(tool, args, rules)
     resolved_targets = []
     if is_write:
         for rt in raw_targets:
             rp, res_p, err = _resolve_target_path(rt, cwd, hg)
             resolved_targets.append((rt, rp, res_p, err))
-            if err is None:
-                blk = _always_blocked_path(rp, res_p, rules, director_p, hg, rules_path=rules_path)
-                if blk:
-                    return False, f"[R6] {blk}"
+
+    # 1. Very first: BRIEF.md and DIRECTOR state files are always writable (plan mode or not, LOCKED or not).
+    if is_write and resolved_targets and all(
+        err is None and _is_state_write(res_p, brief_p, director_p, rules)
+        and not _always_blocked_path(rp, res_p, rules, director_p, hg, rules_path=rules_path)
+        for _, rp, res_p, err in resolved_targets
+    ):
+        return True, "", "ALLOW_STATE"
+
+    # 2. Always-block checks (never bypassed even when BRIEF.md is PASS)
+    for rt, rp, res_p, err in resolved_targets:
+        if err is None:
+            blk = _always_blocked_path(rp, res_p, rules, director_p, hg, rules_path=rules_path)
+            if blk:
+                return False, f"[R6] {blk}", "DENY"
 
     is_shell, shell_cmds = _extract_shell_commands(tool, args, rules)
     if is_shell:
         for cmd_str, flavor in shell_cmds:
             blk = _shell_always_blocked(cmd_str, flavor, rules, director_p, cwd, hg)
             if blk:
-                return False, f"[R6] {blk}"
+                return False, f"[R6] {blk}", "DENY"
 
-    # 2. Fast allow for pure read-only UI/search/file tools and read-only research subagents
+    # 3. Listed read tools: allowed.
     if tool in rules.get("read_tools", []):
-        return True, ""
+        return True, "", "ALLOW"
 
-    if tool in rules.get("dispatch_tools", []):
+    # 4. Only KNOWN dangerous classes are gated; everything else is allowed and audited (KI-015).
+    klass = _danger_class(tool, args, rules, is_write, is_shell)
+    if klass is None:
+        return True, "", "ALLOW_UNLISTED"
+
+    if klass == "dispatch":
         sub_t = str(args.get("TypeName") or args.get("subagent_type") or "").strip()
         iso = str(args.get("Workspace") or args.get("isolation") or "inherit").strip().lower()
         if sub_t in rules.get("read_subagents", []) and iso not in ("branch", "share", "worktree"):
-            return True, ""
+            return True, "", "ALLOW"
+        if _subagent_listing(tool, args, rules):
+            return True, "", "ALLOW"
 
-    if tool == "call_mcp_tool" or tool.startswith("mcp"):
-        srv, act, _ = _extract_mcp_info(tool, args)
-        if not is_write and not is_shell and _mcp_is_readonly(act, rules.get("mcp_read_prefixes", [])):
-            return True, ""
-
-    # 3. Live BRIEF.md gate (never cached)
+    # 5. Live BRIEF.md gate (never cached)
     try:
         folder = sg.default_folder(brief_p)
         status, lines = sg.check(brief_p, folder, approve=False)
     except Exception as exc:
-        return False, f"[R6] spec_gate check error ({type(exc).__name__}: {exc}); fix DIRECTOR/BRIEF.md first"
+        return False, (f"[R6] spec_gate check error ({type(exc).__name__}: {exc}); "
+                       f"rewrite DIRECTOR/BRIEF.md so spec_gate can read it -- {NEXT_STEP_HINT}"), "DENY"
 
     if status == "PASS":
-        return True, ""
+        return True, "", "ALLOW"
 
     why_hint = "; ".join(l.strip() for l in (lines or [])[:2]) or f"spec_gate status={status}"
     prefix = f"[R6] BRIEF.md 未通過 spec_gate（{status}：{why_hint}）— "
+    suffix = f" -- {NEXT_STEP_HINT}"
 
-    # 4. Pre-brief strict checks
-    if is_write:
+    # 6. Pre-LOCK checks of the dangerous classes
+    if klass == "write":
         for rt, rp, res_p, err in resolved_targets:
             prob = _prebrief_write_problem(rt, rp, res_p, err, rules, brief_p, director_p)
             if prob:
-                return False, prefix + prob
-        return True, ""
+                return False, prefix + prob + suffix, "DENY"
+        return True, "", "ALLOW"
 
-    if is_shell:
+    if klass == "shell":
         for cmd_str, flavor in shell_cmds:
             prob = _prebrief_shell_problem(cmd_str, flavor, rules, director_p, tools_p, cwd, hg)
             if prob:
-                return False, prefix + prob
-        return True, ""
+                return False, prefix + prob + suffix, "DENY"
+        return True, "", "ALLOW"
 
-    if tool in rules.get("dispatch_tools", []):
-        return False, prefix + "cannot spawn coding/isolated subagent before BRIEF.md passes spec_gate"
+    if klass == "dispatch":
+        return False, prefix + f"`{tool}` starts a coding / isolated subagent, which waits until BRIEF.md is LOCKED" + suffix, "DENY"
+    if klass == "send":
+        return False, prefix + f"`{tool}` sends a message out, which waits until BRIEF.md is LOCKED (talk to the user in this chat instead)" + suffix, "DENY"
+    return False, prefix + f"MCP call `{tool}` may change something and waits until BRIEF.md is LOCKED (read-only MCP actions are allowed)" + suffix, "DENY"
 
-    return False, prefix + f"tool `{tool}` blocked before BRIEF.md passes spec_gate"
+
+def _audit_unlisted(audit_tpl, parsed, decision):
+    """Append an ALLOW_UNLISTED line to the audit log. Never changes the decision."""
+    if not audit_tpl:
+        return
+    try:
+        audit_mod = _COMMON.load_base_tool("audit_log", here=HERE, prefix="_agy_sg_")
+        raw = parsed.get("raw") or {}
+        call = {
+            "session_id": raw.get("conversationId") if isinstance(raw.get("conversationId"), str) else raw.get("session_id"),
+            "tool_name": parsed["tool"],
+            "tool_input": parsed.get("args") or {},
+        }
+        try:
+            agy_aud = _COMMON.load_sibling(HERE, "agy_audit", prefix="_agy_sg_")
+            target = agy_aud.resolve_worktree_audit_path(audit_tpl, raw, audit_mod, tool_cwd=parsed.get("cwd"))
+        except Exception:
+            target = audit_mod.expand(audit_tpl, folder=parsed.get("cwd"))
+        audit_mod.append_entry(target, audit_mod.decision_entry(call, decision, "R6-KI015"))
+    except Exception as exc:  # audit trouble is reported, the allow stands
+        print(f"spec_gate_hook: audit write failed ({type(exc).__name__}: {exc})", file=sys.stderr)
 
 
 def main(argv=None):
@@ -702,6 +789,7 @@ def main(argv=None):
     ap.add_argument("--tools", help="path to installed base DIRECTOR/tools directory")
     ap.add_argument("--rules", default=str(HERE / "GATE_RULES.json"), help="path to GATE_RULES.json")
     ap.add_argument("--format", choices=("antigravity", "claude"), default="antigravity")
+    ap.add_argument("--audit", help="audit log (base audit_log.py format, {worktree} allowed); ALLOW_UNLISTED calls are recorded here")
     try:
         a = ap.parse_args(argv)
     except SystemExit as stop:
@@ -733,11 +821,13 @@ def main(argv=None):
 
     try:
         rules_p = pathlib.Path(a.rules).resolve()
-        allow, reason = evaluate_call(
+        allow, reason, decision = evaluate_call(
             parsed, brief_p.resolve(), director_p.resolve(), tools_p, rules, hg, sg, rules_path=rules_p
         )
     except Exception as exc:
         return _emit(a.format, False, f"[R6] unexpected spec_gate_hook error ({type(exc).__name__}: {exc}); fail-closed")
+    if allow and decision == "ALLOW_UNLISTED":
+        _audit_unlisted(a.audit, parsed, decision)
     return _emit(a.format, allow, reason)
 
 

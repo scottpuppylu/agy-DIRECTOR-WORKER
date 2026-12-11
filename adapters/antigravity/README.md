@@ -47,10 +47,8 @@
 
 - **`spec_gate_hook.py` 原則**：讀不到或解析失敗的 stdin JSON、`GATE_RULES.json`、`spec_gate.py`，或缺少 `cwd` 的相對寫入路徑，一律回傳 `{"decision": "deny"}`（Fail-Closed）；永遠即時呼叫 `spec_gate.check()`，不寫通過快取。
 - **就算初衷卡已 PASS 仍永遠攔截**：`spec_gate.py approve`、`gate_check.py --snapshot`，以及寫入 `DIRECTOR/tools/**`、`DIRECTOR/adapters/**`、`DIRECTOR/brief-history/**`、`.agents/hooks*.json`、`.agents/plugins.json`、`seatbelt_hook.py`。
-- **規格核准只有使用者本人能跑（無法避免）**：`spec_gate.py approve` 被上一條永遠攔截，因為 Antigravity 沒有 `UserPromptSubmit`，hook 讀不到使用者原話，證明不了是本人核准。為了讓使用者最省事：
-  - 使用者說卡對後，總監把 BRIEF 改成 `LOCKED`（記時間和原話），再把**完整一行**印給使用者複製，不叫他自己拼：用總監自己在跑的 Python 絕對路徑，加 `-B -I -X utf8 "<REPO>/DIRECTOR/tools/spec_gate.py" approve --brief "<REPO>/DIRECTOR/BRIEF.md"`（`<REPO>` 換成實際路徑）。
-  - 貼到哪裡：Antigravity 的對話框沒有 Claude Code `!` 那種「使用者自己直接跑一行」的方式（官方文件的輸入框只有 `/` 指令和 `@` 提及；2026-12-05 查 `antigravity.google/docs/cli/reference.md`、`features.md` 與本機內建 `antigravity_guide`）。所以要貼到終端機：App 2.0 在側邊面板按 **+** 選 **Terminal**（或 Ctrl+J）開內建終端機，不用離開 App；IDE 用內建終端機；CLI 另開一個終端機分頁。
-  - 使用者跑完，總監用 `spec_gate.py check` 確認 `SPEC_GATE: PASS` 再開工。
+- **LOCK 前只擋已知危險類（KI-015）**：初衷卡還沒 `LOCKED` 時，只擋 `GATE_RULES.json` 列出的五類：寫檔（`write_tools`）、shell（`shell_tools`）、派子代理（`dispatch_tools`）、對外送訊息（`send_tools`）、會改東西的 MCP（動作不是讀取字首）。其他工具一律放行並在稽核檔記 `ALLOW_UNLISTED`（`--audit`），包括 Plan Mode 的 `enter_plan_mode` / `exit_plan_mode`、`ask_question`、介面／模式工具和沒見過的工具；Plan Mode 開著也能照常寫 BRIEF、交計畫。寫 `DIRECTOR/BRIEF.md` 和 DIRECTOR 狀態檔（`director_allow`）是第一個判斷，任何模式都放行。唯讀 git（status、log、diff、show、rev-parse、`branch --list`、`tag -l` …）依指令實際做什麼判斷（基板 `git_change`），不靠指令清單。擋下時的訊息會寫明現在可以做什麼。
+- **規格核准在對話中完成**：使用者在對話裡說卡對後，總監把 BRIEF 改成 `LOCKED`（記時間和原話），核准由對話確認完成；代理自己跑 `spec_gate.py approve` 一律被擋（Antigravity 沒有 `UserPromptSubmit`，hook 不信代理自己的核准）。總監用 `spec_gate.py check` 看到 `SPEC_GATE: PASS` 再開工。全程不叫使用者開終端機、關 Plan Mode、關 hook 或手動存檔。
 - **宿主與工具已知限制**：
   1. Antigravity `.agents/hooks.json` 沒有 Claude Code 的 `onFailure: "block"` 欄位；若 Python 直譯器未能啟動仍受宿主制約，應搭配 `request review`／worktree 隔離。
   2. Antigravity `PostToolUse` 雖新版支援 `overwriteResult`，但其設計為「整段取代輸出」而非讀到並原地修改工具原本 stdout（hook stdin 不附帶工具原始輸出），因此無法對已讀出的 `.env`/憑證做局部遮罩；維持 **`PreToolUse` `G50`/`G53` 阻擋讀取＋`audit_log` 寫入遮罩**為主控制。

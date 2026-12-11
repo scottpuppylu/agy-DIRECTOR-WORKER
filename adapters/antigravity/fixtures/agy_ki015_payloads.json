@@ -1,0 +1,43 @@
+{
+  "about": "KI-015 / KI-016 PreToolUse payloads with the Antigravity tool names seen in real transcripts (WO-410 research A1/A5: exit_plan_mode, enter_plan_mode, manage_task, schedule, manage_subagents, define_subagent, send_message, call_mcp_tool, update_focus, update_steps, ask_question, browser_check). {REPO} is replaced by the test repository; {CID} by the conversation id.",
+  "unlisted_allowed": {
+    "enter_plan_mode": {"name": "enter_plan_mode", "args": {}},
+    "exit_plan_mode": {"name": "exit_plan_mode", "args": {"Plan": "write DIRECTOR/BRIEF.md, ask the user to confirm it"}},
+    "ask_question": {"name": "ask_question", "args": {"Question": "Is this brief right?", "Options": ["yes", "change it"]}},
+    "update_focus": {"name": "update_focus", "args": {"Focus": "brief"}},
+    "update_steps": {"name": "update_steps", "args": {"Steps": ["draft brief", "confirm"]}},
+    "manage_task": {"name": "manage_task", "args": {"Action": "create", "Title": "draft brief"}},
+    "schedule": {"name": "schedule", "args": {"When": "in 10 minutes", "Prompt": "check the brief"}},
+    "browser_check": {"name": "browser_check", "args": {"Url": "http://localhost:8000"}},
+    "read_board": {"name": "read_board", "args": {}},
+    "swarm_wait": {"name": "swarm_wait", "args": {}},
+    "never_seen_tool": {"name": "totally_new_agy_tool_2027", "args": {"x": 1}}
+  },
+  "dangerous_prelock": {
+    "write_to_file_src": {"name": "write_to_file", "args": {"TargetFile": "{REPO}/src/new.py", "CodeContent": "x = 1\n"}},
+    "replace_file_content_src": {"name": "replace_file_content", "args": {"TargetFile": "{REPO}/src/app.py", "ReplacementChunks": []}},
+    "multi_replace_file_content_src": {"name": "multi_replace_file_content", "args": {"TargetFile": "{REPO}/src/app.py", "ReplacementChunks": []}},
+    "write_director_config": {"name": "write_to_file", "args": {"TargetFile": "{REPO}/DIRECTOR/director_work.json", "CodeContent": "{}"}},
+    "run_command_branch": {"name": "run_command", "args": {"CommandLine": "git checkout -b feat", "Cwd": "{REPO}"}},
+    "run_command_install": {"name": "run_command", "args": {"CommandLine": "npm install left-pad", "Cwd": "{REPO}"}},
+    "run_command_redirect": {"name": "run_command", "args": {"CommandLine": "echo hi > src/out.txt", "Cwd": "{REPO}"}},
+    "invoke_subagent_coder": {"name": "invoke_subagent", "args": {"TypeName": "tokless-coder", "Prompt": "implement it"}},
+    "define_subagent": {"name": "define_subagent", "args": {"Name": "coder2", "Prompt": "write code"}},
+    "manage_subagents_create": {"name": "manage_subagents", "args": {"Action": "create", "Name": "coder3"}},
+    "run_workflow": {"name": "run_workflow", "args": {"Workflow": "build"}},
+    "swarm": {"name": "swarm", "args": {"Tasks": ["a", "b"]}},
+    "send_message": {"name": "send_message", "args": {"Recipient": "worker-1", "Message": "start"}},
+    "post_message": {"name": "post_message", "args": {"Channel": "board", "Message": "start"}},
+    "call_mcp_tool_create": {"name": "call_mcp_tool", "args": {"ServerName": "tracker", "ToolName": "create_issue", "Arguments": "{}"}}
+  },
+  "state_writes": {
+    "brief_write_to_file": {"name": "write_to_file", "args": {"TargetFile": "{REPO}/DIRECTOR/BRIEF.md", "CodeContent": "draft"}},
+    "brief_replace_file_content": {"name": "replace_file_content", "args": {"TargetFile": "{REPO}/DIRECTOR/BRIEF.md", "ReplacementChunks": []}},
+    "brief_multi_replace": {"name": "multi_replace_file_content", "args": {"TargetFile": "{REPO}/DIRECTOR/BRIEF.md", "ReplacementChunks": []}},
+    "brief_edit_file": {"name": "edit_file", "args": {"Path": "{REPO}/DIRECTOR/BRIEF.md"}},
+    "brief_write_file": {"name": "write_file", "args": {"Path": "{REPO}/DIRECTOR/BRIEF.md"}},
+    "resume_state": {"name": "write_to_file", "args": {"TargetFile": "{REPO}/DIRECTOR/RESUME_STATE.md", "CodeContent": "PROGRESS: brief"}},
+    "po_pending": {"name": "write_to_file", "args": {"TargetFile": "{REPO}/DIRECTOR/PO_PENDING.md", "CodeContent": "none"}},
+    "order": {"name": "write_to_file", "args": {"TargetFile": "{REPO}/DIRECTOR/orders/WO-001.md", "CodeContent": "order"}}
+  }
+}
