@@ -1332,6 +1332,14 @@
       "expect": "the abbreviation cases cover every prefix of every long option in the hook's tables, the P1-3 list carries abbreviated cases, and the old exact-only matching lets a case of every option through",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_066_agy_must_read_margin_crlf_2k",
+      "ki": "KI-066",
+      "added": "5.0.0",
+      "expect": "the agy beginner must-read chain (README, BOOTSTRAP, the README map's 每輪必讀 docs, docs/12a) plus the Antigravity rule file leaves at least 2,048 B free under the 24,576 B limit when every file is CRLF, in both the combined .agent/rules layout and the --split-agents-md layout that imports AGENTS.md",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
     }
   ]
 }

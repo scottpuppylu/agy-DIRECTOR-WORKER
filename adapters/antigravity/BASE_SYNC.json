@@ -4,7 +4,7 @@
   "base_commit": "6d4730dff76f26265d2b2df54d69b9531ef99092",
   "overrides": {
     "README.md": {
-      "why": "Antigravity variant landing page (4.0.1+agy.9, reviewed against base v410-c1int 6d4730d: the base only changed the series table, already current here; B8a/B8d must-read slimming + 24,576 B CRLF chain budget with adapters/antigravity/rules/director-work.md)",
+      "why": "Antigravity variant landing page (4.0.1+agy.9, reviewed against base v410-c1int 6d4730d: the base only changed the series table, already current here; B8a/B8d must-read slimming + 24,576 B CRLF chain budget with adapters/antigravity/rules/director-work.md; 5.0.0 KI-066: at least 2,048 B free in CRLF, details moved to adapters/antigravity/README.md section 6)",
       "base_sha256": "d657503df2e43f68e1386de57c0f9a1a6cfe8bb6b07321aaebc91efad593c666"
     },
     "CHANGELOG.md": {

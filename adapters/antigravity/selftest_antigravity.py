@@ -2325,6 +2325,47 @@ def test_ki_059_selftest_covers_abbrev(tmp):
           set(caught) == set(cases), str(sorted(set(cases) - set(caught))))
 
 
+def test_ki_066_agy_must_read_margin_crlf_2k(tmp):
+    """5.0.0 KI-066 (OMISSIONS C15, Director ruling 2026-12-12 for agy): the agy beginner must-read chain had 767 B
+    free when measured with CRLF line ends (a Windows checkout with core.autocrlf), below the 2 KB ruling that cld,
+    cdx and the base already meet. Expected values: the ruling (free >= 2,048 B under memory_size_check.py's default
+    24,576 B limit, every file converted to CRLF). The chain is the one start prompt point 1 names (README, BOOTSTRAP,
+    the README map's 每輪必讀 docs, docs/12a in beginner mode) plus the rule file Antigravity loads on every turn, in
+    both layouts agy_setup.py can install: one combined `.agent/rules/director-work.md`, or (`--split-agents-md`) a
+    slim rule file that imports the shared section from `<REPO>/AGENTS.md`."""
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    point1 = readme.split("1. 依序讀", 1)[-1].split("\n2.", 1)[0]
+    check("KI-066 agy: start prompt point 1 names README, BOOTSTRAP, the 每輪必讀 docs and 12a",
+          all(word in point1 for word in ("README.md", "BOOTSTRAP.md", "每輪必讀", "12a")), point1[:200])
+    resident = re.findall(r"^\| `(docs/[^`]+)` \|.*\*\*每輪必讀\*\*", readme, re.M)
+    chain = ["README.md", "BOOTSTRAP.md", *resident, "docs/12a_before_brief.md"]
+    check("KI-066 agy: the README map marks four 每輪必讀 docs", len(resident) == 4, str(resident))
+    sync = _load_fresh(HERE / "agy_rules_sync.py", "_test_agy_rules_sync_ki066")
+    base_agents = (ROOT / "templates" / "AGENTS.md").read_text(encoding="utf-8")
+    layouts = {
+        "combined": {".agent/rules/director-work.md": (HERE / "rules" / "director-work.md").read_text(encoding="utf-8")},
+        "split": {".agent/rules/director-work.md": sync.render_split_rules(),
+                  "AGENTS.md": sync.render_shared_agents_section(base_agents)},
+    }
+    crlf = lambda data: data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+    for label, rules in layouts.items():
+        work = tmp / f"ki066-agy-{label}"
+        for rel in chain:
+            (work / rel).parent.mkdir(parents=True, exist_ok=True)
+            (work / rel).write_bytes(crlf((ROOT / rel).read_bytes()))
+        for rel, text in rules.items():
+            (work / rel).parent.mkdir(parents=True, exist_ok=True)
+            (work / rel).write_bytes(crlf(text.encode("utf-8")))
+        rc, out, err = run_py(TOOLS / "memory_size_check.py",
+                              ["--chain", *chain, "--rules-file", ".agent/rules/director-work.md"], cwd=work)
+        found = re.search(r"CHAIN: (\w+) files=(\d+) bytes=(\d+) \(limit (\d+)\)", out)
+        free = int(found.group(4)) - int(found.group(3)) if found else -1
+        check(f"KI-066 agy {label}: the CRLF chain passes with the rule file{' and its AGENTS.md import' if len(rules) > 1 else ''}",
+              rc == 0 and found is not None and found.group(1) == "PASS"
+              and found.group(2) == str(len(chain) + len(rules)), out[-400:] + err)
+        check(f"KI-066 agy {label}: at least 2,048 B free in CRLF (Director ruling, 2 KB)", free >= 2048, f"free={free}")
+
+
 def test_live_hygiene():
     rc, out, err = run_py(TOOLS / "privacy_scan.py", ["--repo", str(ROOT)])
     check("privacy_scan repo CLEAN", rc == 0 and "PRIVACY_SCAN: CLEAN" in out, out + err)
@@ -2367,6 +2408,7 @@ def main():
         test_ki_057_abbrev_long_flags(tmp)
         test_ki_058_git_grep_open(tmp)
         test_ki_059_selftest_covers_abbrev(tmp)
+        test_ki_066_agy_must_read_margin_crlf_2k(tmp)
         test_live_hygiene()
 
     status = "FAIL" if FAILURES else "PASS"

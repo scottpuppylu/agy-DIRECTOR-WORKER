@@ -42,6 +42,7 @@
    python -B -I -X utf8 DIRECTOR/adapters/antigravity/agy_setup_check.py --strict DIRECTOR --repo <REPO>
    python -B -I -X utf8 DIRECTOR/adapters/antigravity/agy_doctor.py --repo <REPO> --probe-hooks
    ```
+   `DOCTOR_AGY` 印 `fail=0` 即安裝完成。
 
 ## 三、R6 與已知邊界（不誇大能力）
 
@@ -84,3 +85,32 @@
 
 1. Antigravity App 2.0 / IDE 實機介面視窗觸發 `.agents/hooks.json`（`SessionStart`、`PreInvocation`、`PostToolUse`、`Stop`）的端到端事件派送與 subagent 獨立規則載入：已透過 `fixtures/agy_hook_payloads.json`、`selftest_antigravity.py` 與 `agy_doctor.py --probe-hooks` 實跑所有 hook 腳本，live UI 事件觸發仍待實機對話審核（`NOT_VERIFIED`）。
 2. Antigravity CLI 真實執行的 `statusLine` JSON 輸出格式：依官方文件 `cli/statusline.md` 實作 `quota.<bucket>.reset_time` / `reset_in_seconds` / `remaining_fraction` 解析與驗證；真實 `agy` binary live `statusLine` 輸出待連線實機確認（`NOT_VERIFIED`）。
+
+## 六、從根 README 移來的細節（5.0.0 KI-066：必讀鏈留 2 KB）
+
+### 拿掉（NOT_PORTED）
+
+不刪基板檔；Antigravity 沒有的功能這樣替代（逐項見第五節）：
+- 無 `UserPromptSubmit`／`InstructionsLoaded`／`autoCompactWindow`：改 `PreInvocation` 提醒、SessionStart 記規則載入、`CHECKPOINT` 重注。
+- App 2.0／IDE 無官方額度檔：CLI 讀 `statusLine`，App 用 `--pacific-fallback` 標 `(推算)`。
+- `PostToolUse` 只能整段覆蓋：改 `PreToolUse` 擋讀＋`audit_log` 遮罩。
+
+### 檔案地圖各檔內容
+
+根 README 的檔案地圖只寫何時讀；各檔講什麼：
+
+| 檔案 | 內容 | 何時讀 |
+|---|---|---|
+| `README.md`、`PURPOSE.md`、`BOOTSTRAP.md` | 入口、初衷（改前必讀）與開局 | 第一次／談需求前 |
+| `docs/01_roles_authority.md` | 角色邊界與兩次失敗寫原因 | **每輪必讀** |
+| `docs/03_communication.md` | 白話回報、先收集待決再處理 | **每輪必讀** |
+| `docs/06_resume_lossless.md` | `RESUME_STATE`、`INDEX.md`、`handoff.py` | **每輪必讀** |
+| `docs/08_safety_rules.md` | PO 核准、git 與憑證禁區 | **每輪必讀** |
+| `docs/12a_before_brief.md`、`docs/12_chat_to_product.md` | 小白問答起手式與初衷卡 | 談需求 |
+| `docs/02_work_orders_gates.md`、`docs/07_quality_gates.md` | 工單、驗收與盲審、常識閘門、修正上限、第 5a 節領域審查 | 派工／審查 |
+| `docs/04_quota_efficiency.md`、`docs/05_models_effort.md` | 額度（R-13）與模型等級 | 設定／開線 |
+| `docs/06b_on_demand_procedures.md`、`docs/09_memory.md`、`docs/10_lessons_learned.md` | 恢復與待機重開、記憶上限、教訓 | 按需／每週 |
+| `docs/13_bootstrap_details.md`、`docs/14_user_guide.md` | 建置細節與使用說明 | 按需查閱 |
+| `docs/15_upgrading.md` | 變體同步與升級指引 | 升級時 |
+| `docs/11_claude_desktop.md` | Claude 版桌面參考 | 對照參考 |
+| `adapters/antigravity/`、`tools/`、`templates/` | 轉接層、基板工具與範本 | 安裝／查驗 |
