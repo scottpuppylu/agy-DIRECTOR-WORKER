@@ -3393,6 +3393,103 @@ def test_agy_g43_own_brain_work_writable(tmp):
         check(f"G43 negative `{neg.rsplit('/', 1)[-1]}` is allowed by the real hook", dec.get("decision") == "allow", out)
 
 
+def test_agy_blind_audit_antigravity_transcript(tmp):
+    """5.0.0 (KI-172 in agy): gate_check takes a visual verdict only with `BLIND_AUDIT: PASS`, and the base
+    `transcript_audit.py blind` reads Claude transcripts only, so on an Antigravity reviewer conversation it said
+    NOT_RUN and no agy review could ever pass. `agy_audit.py blind` reads the Antigravity transcript: only
+    read_file / view_file / list_dir / grep_search / find_by_name inside the pack (and send_message, the reviewer's
+    report back) keep a review blind; anything else, a path outside the pack, a relative path or a search with no
+    folder named is OUTSIDE."""
+    aud = HERE / "agy_audit.py"
+    pack = tmp / "blind_pack"
+    (pack / "images").mkdir(parents=True, exist_ok=True)
+    (pack / "images" / "a.png").write_bytes(b"png")
+    (pack / "manifest.json").write_text("{}\n", encoding="utf-8")
+    key = tmp / "answer_key.md"
+    key.write_text("the new version is B\n", encoding="utf-8")
+    brain = tmp / "blind_brain"
+    pk = pack.as_posix()
+
+    def tc(name, args, n):
+        return {"name": name, "id": f"call-{n}", "args": args}
+
+    def conv(cid, calls):
+        steps = [_agy_step(1, "USER_EXPLICIT", "USER_INPUT", "<USER_REQUEST>\nreview the pack\n</USER_REQUEST>")]
+        for n, call in enumerate(calls, start=2):
+            steps.append(_agy_step(n, "MODEL", "PLANNER_RESPONSE", "", tool_calls=[call]))
+        return _agy_transcript(brain, cid, steps)
+
+    good = [tc("read_file", {"Path": f"{pk}/manifest.json"}, 1),
+            tc("view_file", {"AbsolutePath": f"{pk}/images/a.png"}, 2),
+            tc("list_dir", {"DirectoryPath": pk}, 3),
+            tc("grep_search", {"SearchPath": pk, "Query": "camera"}, 4),
+            tc("find_by_name", {"SearchDirectory": f"{pk}/images", "Pattern": "*.png"}, 5),
+            tc("read_file", {"Path": f'"{pk}/images/a.png"'}, 6),
+            tc("send_message", {"Recipient": "parent", "Message": "image a: glove hidden at frame 3"}, 7)]
+    cid_ok = "7a1c0e55-0000-4000-8000-00000000b1d1"
+    tp_ok = conv(cid_ok, good)
+    rc, out, err = run_py(aud, ["blind", "--pack", pack, "--transcript", tp_ok])
+    check("KI-172 agy blind: a reviewer that read only the pack -> BLIND_AUDIT: PASS", rc == 0 and
+          "BLIND_AUDIT: PASS calls=7 outside=0" in out, out + err)
+    check("KI-172 agy blind: the PASS line names the Antigravity tools used",
+          "tools=find_by_name,grep_search,list_dir,read_file,send_message,view_file" in out, out)
+    rc_c, out_c, err_c = run_py(aud, ["blind", "--pack", pack, "--conversation", cid_ok, "--brain-root", brain])
+    check("KI-172 agy blind: --conversation finds the reviewer transcript in the brain folder", rc_c == 0 and
+          "BLIND_AUDIT: PASS calls=7" in out_c, out_c + err_c)
+    gate = _load_fresh(TOOLS / "gate_check.py", "_t_agy_blind_gate")
+    line = next((ln for ln in out.splitlines() if ln.startswith("BLIND_AUDIT:")), "")
+    verdict = f"REVIEW_PACK: {pk}\nPACK_CHECK: PASS images=1 findings=0 unique=1\n{line}\n## A\nWRONG\n"
+    check("KI-172 agy blind: base gate_check takes the verdict that carries the agy BLIND_AUDIT line",
+          gate.review_flow_problems("verdict", verdict, None, []) == [], verdict)
+
+    bad = {
+        "outside path": ([tc("read_file", {"Path": key.as_posix()}, 9)], "OUTSIDE read_file"),
+        "parent hop": ([tc("read_file", {"Path": f"{pk}/../answer_key.md"}, 9)], "OUTSIDE read_file"),
+        "relative path": ([tc("read_file", {"Path": "answer_key.md"}, 9)], "OUTSIDE read_file"),
+        "search with no folder": ([tc("grep_search", {"Query": "version"}, 9)], "OUTSIDE grep_search"),
+        "find outside": ([tc("find_by_name", {"SearchDirectory": tmp.as_posix(), "Pattern": "*.md"}, 9)],
+                         "OUTSIDE find_by_name"),
+        "shell": ([tc("run_command", {"CommandLine": f"type {key}"}, 9)], "OUTSIDE run_command"),
+        "sub-agent": ([tc("invoke_subagent", {"Prompt": "read the answer key"}, 9)], "OUTSIDE invoke_subagent"),
+        "write in pack": ([tc("write_file", {"Path": f"{pk}/notes.md", "Content": "x"}, 9)], "OUTSIDE write_file"),
+        "web": ([tc("read_url_content", {"Url": "https://example.com/key"}, 9)], "OUTSIDE read_url_content"),
+    }
+    for n, (name, (calls, want)) in enumerate(bad.items()):
+        tp = conv(f"7a1c0e55-0000-4000-8000-0000000{n:05d}", good[:2] + calls)
+        rc_b, out_b, err_b = run_py(aud, ["blind", "--pack", pack, "--transcript", tp])
+        check(f"KI-172 agy blind: {name} -> BLIND_AUDIT: FAIL ({want})", rc_b == 1 and want in out_b and
+              "BLIND_AUDIT: FAIL calls=3 outside=1" in out_b, out_b + err_b)
+    rc_d, out_d, _ = run_py(aud, ["blind", "--pack", pack, "--transcript", tp_ok, "--transcript", tp_ok])
+    check("KI-172 agy blind: the same transcript given twice counts each call once", rc_d == 0 and "calls=7" in out_d, out_d)
+    tp_none = conv("7a1c0e55-0000-4000-8000-00000000e0e0", [])
+    rc_n, out_n, _ = run_py(aud, ["blind", "--pack", pack, "--transcript", tp_none])
+    check("KI-172 agy blind: no tool call -> NOT_RUN (exit 2), never PASS", rc_n == 2 and
+          "BLIND_AUDIT: NOT_RUN" in out_n and "PASS" not in out_n, out_n)
+    rc_0, out_0, _ = run_py(aud, ["blind", "--pack", pack])
+    check("KI-172 agy blind: no transcript or conversation given -> NOT_RUN (exit 2)", rc_0 == 2 and
+          "BLIND_AUDIT: NOT_RUN" in out_0, out_0)
+    rc_m, out_m, _ = run_py(aud, ["blind", "--pack", pack, "--conversation", "ffffffff-0000", "--brain-root", brain])
+    check("KI-172 agy blind: a conversation that is not found -> NOT_RUN (exit 2)", rc_m == 2 and
+          "BLIND_AUDIT: NOT_RUN" in out_m, out_m)
+    rc_x, out_x, _ = run_py(aud, ["blind", "--pack", pack, "--transcript", tmp / "no_such_transcript.jsonl"])
+    check("KI-172 agy blind: a transcript file that does not exist -> NOT_RUN (exit 2)", rc_x == 2 and
+          "BLIND_AUDIT: NOT_RUN" in out_x, out_x)
+    sgh, _repo, _director, _brief, _sg_args, _outside, stops = _ki057_env(tmp, "agy_blind_prelock")
+    line_c = f"python {_q(aud.as_posix())} blind --pack {_q(pk)} --conversation {cid_ok}"
+    line_t = f"python {_q(aud.as_posix())} blind --pack {_q(pk)} --transcript {_q(tp_ok.as_posix())}"
+    check("KI-172 agy blind: before LOCK the spec gate lets agy_audit.py blind run (it only reads; a spec review's "
+          "blind audit happens before LOCK)", not stops(sgh, line_c) and not stops(sgh, line_t),
+          f"{stops(sgh, line_c)} / {stops(sgh, line_t)}")
+    check("KI-172 agy blind: before LOCK agy_audit.py build (writes a log) is still stopped",
+          bool(stops(sgh, f"python {_q(aud.as_posix())} build --out {_q(pk)}/x.jsonl")))
+    skill = (HERE / "plugin" / "director-work" / "skills" / "dw-review-gate" / "SKILL.md").read_text(encoding="utf-8")
+    reviewer = (HERE / "plugin" / "director-work" / "agents" / "dw-blind-reviewer.md").read_text(encoding="utf-8")
+    check("KI-172 agy blind: dw-review-gate names agy_audit.py blind for the reviewer conversation",
+          "agy_audit.py blind" in skill and "BLIND_AUDIT" in skill, skill[:200])
+    check("KI-172 agy blind: dw-blind-reviewer says its conversation is audited by agy_audit.py blind",
+          "agy_audit.py blind" in reviewer, reviewer[:200])
+
+
 def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -3445,6 +3542,7 @@ def main():
         test_c1a_r11_agy_from_chat_unverified(tmp)
         test_ki_042_agy_allowed_on_deny_and_ask(tmp)
         test_agy_g43_own_brain_work_writable(tmp)
+        test_agy_blind_audit_antigravity_transcript(tmp)
         test_live_hygiene()
 
     status = "FAIL" if FAILURES else "PASS"

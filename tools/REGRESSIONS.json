@@ -1486,6 +1486,14 @@
       "expect": "no false block on Antigravity: in block, remind and --hard-only, agy_guard lets the agent write its own brain files (task.md, implementation_plan.md, walkthrough.md, brain scratch/) and work in ~/.gemini/antigravity/scratch/ (file tools and shell); the brain logs, mcp_config.json, knowledge, conversation records, ~/.gemini/config hooks, a hooks.json or .agent/rules file inside scratch and rm of a conversation's brain stay denied [G43]; the G43 BLOCK_RULES entry has purpose / why_not_remind / exit / >=3 negatives and each negative passes the real hook",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_agy_blind_audit_antigravity_transcript",
+      "ki": "KI-172",
+      "added": "5.0.0",
+      "expect": "agy blind audit: agy_audit.py blind reads an Antigravity reviewer transcript (--transcript or --conversation) and prints the base BLIND_AUDIT line; read_file / view_file / list_dir / grep_search / find_by_name inside the pack plus send_message -> PASS that base gate_check takes; a path outside the pack, a .. hop, a relative path, a search with no folder, run_command, invoke_subagent, write_file or a web read -> FAIL; no tool call, no transcript, a missing file or conversation -> NOT_RUN (exit 2); dw-review-gate and dw-blind-reviewer name the command; before LOCK the spec gate lets agy_audit.py blind run (read-only subcommand in GATE_RULES.json) and still stops agy_audit.py build",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
     }
   ]
 }

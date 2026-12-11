@@ -184,7 +184,7 @@
     "agy_setup_check.py": [],
     "agy_doctor.py": [],
     "agy_usage.py": [],
-    "agy_audit.py": ["verify", "loops", "inject"],
+    "agy_audit.py": ["verify", "loops", "inject", "blind"],
     "agy_version.py": [],
     "base_sync_check.py": []
   }

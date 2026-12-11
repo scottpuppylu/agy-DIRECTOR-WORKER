@@ -920,6 +920,95 @@ def cmd_inject(args):
     return 1 if findings else 0
 
 
+# 5.0.0 (KI-172 in agy): Antigravity's read-only tools and the arguments that name the place each one reads
+BLIND_READ_TOOLS = {
+    "read_file": ("Path", "AbsolutePath", "file_path", "path"),
+    "view_file": ("AbsolutePath", "Path", "file_path", "path"),
+    "view_file_outline": ("AbsolutePath", "Path", "file_path", "path"),
+    "view_code_item": ("File", "AbsolutePath", "Path", "file_path", "path"),
+    "list_dir": ("DirectoryPath", "Path", "path"),
+    "grep_search": ("SearchPath", "path"),
+    "find_by_name": ("SearchDirectory", "path"),
+}
+BLIND_REPLY_TOOLS = {"send_message"}  # the reviewer's report back to its parent; it reads nothing
+BLIND_CALL_ID_KEYS = ("id", "call_id", "tool_call_id", "toolCallId", "tool_use_id")
+
+
+def _is_absolute(value):
+    return pathlib.PurePosixPath(value).is_absolute() or pathlib.PureWindowsPath(value).is_absolute()
+
+
+def blind_findings(pack, calls, inside_pack):
+    """OUTSIDE lines for (tool name, args) calls of a blind reviewer; inside_pack is the base tool's own check."""
+    outside = []
+    for name, given in calls:
+        low = name.lower()
+        if low in BLIND_REPLY_TOOLS:
+            continue
+        if low not in BLIND_READ_TOOLS:
+            outside.append(f"OUTSIDE {name} (only read_file, view_file, list_dir, grep_search and find_by_name keep "
+                           "a review blind)")
+            continue
+        value = next((given[k] for k in BLIND_READ_TOOLS[low] if isinstance(given.get(k), str) and given[k].strip()),
+                     None)
+        if value is None:
+            if low in ("list_dir", "grep_search", "find_by_name"):
+                outside.append(f"OUTSIDE {name} (no folder named, so it looked in the workspace, not the pack)")
+            continue
+        if not _is_absolute(value):
+            outside.append(f"OUTSIDE {name} {value} (a relative path: where it read cannot be proved)")
+        elif not inside_pack(value, str(pack), pack):
+            outside.append(f"OUTSIDE {name} {pathlib.Path(value).as_posix()}")
+    return outside
+
+
+def cmd_blind(args):
+    """5.0.0 (KI-172 in agy): the blind audit of an Antigravity reviewer conversation.
+
+    The base `transcript_audit.py blind` reads Claude transcripts only, so it says NOT_RUN on an Antigravity one and
+    gate_check could never take an agy visual verdict. This reads the Antigravity transcript and prints the same
+    `BLIND_AUDIT: PASS|FAIL|NOT_RUN` line, using the base tool's own inside-the-pack check."""
+    if not args.transcript and not args.conversation:
+        print("BLIND_AUDIT: NOT_RUN no reviewer transcript or conversation given (--transcript / --conversation)")
+        return 2
+    for tf in args.transcript:
+        if not pathlib.Path(tf).is_file():
+            print(f"BLIND_AUDIT: NOT_RUN transcript not found: {pathlib.Path(tf).as_posix()}")
+            return 2
+    sources = discover_transcripts(args.transcript, args.conversation, args.brain_root, False)
+    for cid in args.conversation:
+        if not any(found.startswith(cid) for found, _, _ in sources):
+            print(f"BLIND_AUDIT: NOT_RUN conversation {cid} not found in the brain folder")
+            return 2
+    base_audit = _COMMON.load_base_tool("transcript_audit", here=HERE, prefix="_agy_aud_")
+    pack = pathlib.Path(args.pack).resolve()
+    seen, calls, tools = set(), [], set()
+    for cid, tp, _ in sources:
+        steps, _ = load_transcript_steps(tp)
+        for st in steps:
+            if st.get("type") != "PLANNER_RESPONSE":
+                continue
+            for n, tc in enumerate(st.get("tool_calls") or []):
+                if not isinstance(tc, dict):
+                    continue
+                key = (cid, _extract_call_id(tc, BLIND_CALL_ID_KEYS) or f"{st.get('step_index')}:{n}")
+                if key in seen:
+                    continue
+                seen.add(key)
+                name = str(tc.get("name") or "?")
+                tools.add(name)
+                calls.append((name, parse_raw_args(tc)))
+    outside = blind_findings(pack, calls, base_audit.inside_pack)
+    for line in outside:
+        print(line)
+    if not calls:
+        print("BLIND_AUDIT: NOT_RUN no tool call in the transcript")
+        return 2
+    print(f"BLIND_AUDIT: {'FAIL' if outside else 'PASS'} calls={len(calls)} outside={len(outside)} "
+          f"tools={','.join(sorted(tools))}")
+    return 1 if outside else 0
+
+
 def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -969,6 +1058,12 @@ def main(argv=None):
     s_l.add_argument("--json", action="store_true")
     s_l.add_argument("--out")
 
+    s_bl = sub.add_parser("blind", help="5.0.0: check a blind reviewer conversation read only inside the pack")
+    s_bl.add_argument("--pack", required=True, help="the review pack folder (the blind layer)")
+    s_bl.add_argument("--transcript", action="append", default=[], help="the reviewer's transcript.jsonl")
+    s_bl.add_argument("--conversation", action="append", default=[], help="the reviewer's conversation id")
+    s_bl.add_argument("--brain-root", action="append", default=[])
+
     s_i = sub.add_parser("inject", help="scan Antigravity transcript tool outputs for prompt injection")
     s_i.add_argument("--transcript", action="append", default=[])
     s_i.add_argument("--conversation", action="append", default=[])
@@ -993,6 +1088,8 @@ def main(argv=None):
         return cmd_loops(a)
     if a.cmd == "inject":
         return cmd_inject(a)
+    if a.cmd == "blind":
+        return cmd_blind(a)
     return 2
 
 
