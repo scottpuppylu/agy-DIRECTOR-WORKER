@@ -206,6 +206,17 @@ def test_spec_gate_hook(tmp):
         ("P1-3 file -C", agy_tool_payload("run_command", {"CommandLine": "file -C"})),
         ("P1-3 printf -v", agy_tool_payload("run_command", {"CommandLine": "printf -v GIT_EXTERNAL_DIFF sh"})),
         ("P1-3 Where-Object scriptblock", agy_tool_payload("run_command", {"CommandLine": "Where-Object { Set-Content src/app.py pwn }"})),
+        # 5.0.0 KI-059: the same options abbreviated, as GNU getopt_long / git parse-options expand them (KI-057, KI-058)
+        ("P1-3 sort --outp= (abbrev)", agy_tool_payload("run_command", {"CommandLine": "sort --outp=src/app.py src/app.py"})),
+        ("P1-3 sort --compress= (abbrev)", agy_tool_payload("run_command", {"CommandLine": "sort --compress=sh src/app.py"})),
+        ("P1-3 tree --outp (abbrev)", agy_tool_payload("run_command", {"CommandLine": "tree --outp src/out.txt"})),
+        ("P1-3 git grep --open= (abbrev)", agy_tool_payload("run_command", {"CommandLine": "git grep --open=sh foo"})),
+        ("P1-3 git grep --op= (abbrev)", agy_tool_payload("run_command", {"CommandLine": "git grep --op=sh foo"})),
+        ("P1-3 git diff --outp= (abbrev)", agy_tool_payload("run_command", {"CommandLine": "git diff --outp=src/out.txt"})),
+        ("P1-3 less --log-f= (abbrev)", agy_tool_payload("run_command", {"CommandLine": "less --log-f=src/out.txt README.md"})),
+        ("P1-3 bat --page= (abbrev)", agy_tool_payload("run_command", {"CommandLine": "bat --page=sh README.md"})),
+        ("P1-3 file --comp (abbrev)", agy_tool_payload("run_command", {"CommandLine": "file --comp README.md"})),
+        ("P1-3 rg --pr (abbrev)", agy_tool_payload("run_command", {"CommandLine": "rg --pr sh foo src"})),
     ):
         rc, dec, _, _ = hook_call(sg_hook, base_args, payload, cwd=repo)
         check(f"R6 pre-brief deny {label}", rc == 0 and dec.get("decision") == "deny", str(dec))
@@ -2087,7 +2098,8 @@ def test_ki_017_block_rules_purpose(tmp):
     counterexamples; no counterexample is stopped, every positive is."""
     sgh = _load_fresh(HERE / "spec_gate_hook.py", "_test_sgh_ki017")
     ids = [r.get("id") for r in sgh.BLOCK_RULES]
-    check("KI-017 block rules listed", ids == ["SG-SELF-APPROVE", "SG-HOST-LOG"], str(ids))
+    check("KI-017 block rules listed (5.0.0 KI-057 adds SG-PRELOCK-OPTION)",
+          ids == ["SG-SELF-APPROVE", "SG-HOST-LOG", "SG-PRELOCK-OPTION"], str(ids))
     for rule in sgh.BLOCK_RULES:
         check(f"KI-017 {rule['id']} has purpose / why_not_remind / exit / >=3 negatives",
               all(str(rule.get(k) or "").strip() for k in ("purpose", "why_not_remind", "exit")) and len(rule.get("negatives") or []) >= 3)
@@ -2127,6 +2139,190 @@ def test_ki_017_block_rules_purpose(tmp):
             "write_to_file", {"TargetFile": target, "CodeContent": "x"}, cwd=repo), cwd=repo)
         check(f"KI-017 the real hook allows the agent's own brain file `{neg.rsplit('/', 1)[-1]}`",
               rc == 0 and dec.get("decision") == "allow", out + err)
+
+def _abbrev_forms(full, others=()):
+    """Every abbreviation of a long option that keeps at least one letter after `--` (`--o` ... `--output`), except a
+    prefix that is itself another option of the program (`doctor.py --rules-load` is not `--rules-load-record`)."""
+    return [full[:k] for k in range(3, len(full) + 1) if full[:k] == full or full[:k] not in others]
+
+
+def _ki057_script_opts(sgh, name):
+    script = TOOLS / name if (TOOLS / name).is_file() else HERE / name
+    return script, sgh._script_cli(script)[0]
+
+
+def _ki057_cases(sgh, repo, outside):
+    """{long option label: [command lines that must be stopped before LOCK]} built from the hook's own tables, so a
+    long option added to a table is covered in every abbreviation without editing this test (KI-059)."""
+    cases = {}
+    for prog, longs in sgh.READONLY_CMD_BLOCK_LONG.items():
+        for full in longs:
+            key = f"{prog} {full}"
+            for ab in _abbrev_forms(full):
+                cases.setdefault(key, []).extend([f"{prog} {ab}=src/out.txt notes.txt", f"{prog} {ab} src/out.txt notes.txt",
+                                                  f"{prog} {ab.upper()}=src/out.txt notes.txt"])
+    for full in sgh.GIT_TOP_BLOCK_LONG:
+        for ab in _abbrev_forms(full):
+            cases.setdefault(f"git {full}", []).extend([f"git {ab}=x log -1", f"git {ab} log -1"])
+    for full in sgh.GIT_ARG_BLOCK_LONG:
+        subs = ("grep",) if full == "--open-files-in-pager" else ("diff", "log", "show")
+        for ab in _abbrev_forms(full):
+            for sub in subs:
+                cases.setdefault(f"git {full}", []).extend([f"git {sub} {ab}=sh foo", f"git -C . {sub} -n {ab}=sh foo"])
+    rules = json.loads((HERE / "GATE_RULES.json").read_text(encoding="utf-8"))
+    watched = sgh.READONLY_SCRIPT_DENY_OPTIONS + sgh.READONLY_SCRIPT_OUTPUT_OPTIONS
+    for name, req in (rules.get("readonly_dw_scripts") or {}).items():
+        script, opts = _ki057_script_opts(sgh, name)
+        lead = f"{req[0]} " if req else ""
+        for full, arity in opts.items():
+            if full not in watched:
+                continue
+            for ab in _abbrev_forms(full, opts):
+                if full in sgh.READONLY_SCRIPT_DENY_OPTIONS:
+                    line = f"python {script.as_posix()} {lead}{ab}" + ("" if arity == 0 else f" {repo.as_posix()}/src/x.json")
+                else:
+                    line = f"python {script.as_posix()} {lead}{ab}={repo.as_posix()}/src/out.txt"
+                cases.setdefault(f"{name} {full}", []).append(line)
+    return cases
+
+
+def _ki057_env(tmp, name):
+    sgh = _load_fresh(HERE / "spec_gate_hook.py", f"_test_sgh_{name}")
+    hg = sgh._COMMON._load_module(TOOLS / "hook_guard.py", f"_test_hg_{name}")
+    rules = sgh._load_rules(HERE / "GATE_RULES.json")
+    repo, director, brief, audit, sg_args = _sg_setup(tmp, name)
+    outside = tmp / f"{name}_outside"
+    outside.mkdir(parents=True, exist_ok=True)
+
+    def stops(mod, line):
+        return mod._prebrief_shell_problem(line, "bash", rules, director, TOOLS, str(repo), hg)
+    return sgh, repo, director, brief, sg_args, outside, stops
+
+
+def test_ki_057_abbrev_long_flags(tmp):
+    """KI-057 (AR-037): before LOCK, every abbreviation of each long option that writes a file, starts a program or
+    changes state is stopped on the read-only commands and DIRECTOR/tools checks; the safe options next to them pass."""
+    sgh, repo, director, brief, sg_args, outside, stops = _ki057_env(tmp, "ki057")
+    cases = _ki057_cases(sgh, repo, outside)
+    missed = [line for lines in cases.values() for line in lines if not stops(sgh, line)]
+    total = sum(len(v) for v in cases.values())
+    check(f"KI-057 every abbreviation of every long option is stopped before LOCK ({total} lines, {len(cases)} options)",
+          not missed and total > 300, str(missed[:8]))
+    out_dir = outside.as_posix()
+    allowed = [
+        "sort -u -k2 notes.txt", "sort /r notes.txt", "tree -L 2", "less -N README.md", "bat --paging=never README.md",
+        "file --mime-type README.md", "rg --pre-glob '*.gz' -n TODO src", "rg -e --pre -n src", "rg -n -- --pre src",
+        "rg --hidden -n x src", "git log --oneline -3", "git log --output-indicator-new=+ -1 -p", "git diff --exit-code",
+        "git grep -e foo --or -e bar", "git grep -e --open-files-in-pager src", "git grep -n x -- src",
+        "git -P log -1", "git --no-pager log -1",
+        f"python {TOOLS.as_posix()}/delete_guard.py --trash-list",
+        f"python {TOOLS.as_posix()}/delete_guard.py {repo.as_posix()}/old.log --repo {repo.as_posix()}",
+        f"python {TOOLS.as_posix()}/spec_gate.py check --snapshot {director.as_posix()}/brief-history --brief {brief.as_posix()}",
+        f"python {TOOLS.as_posix()}/gate_check.py --report-skeleton WO-7 --out {director.as_posix()}/TASK_REPORT_WO-7.md",
+        f"python {TOOLS.as_posix()}/status_gen.py --config c.json --out {out_dir}/status.py",
+        f"python {TOOLS.as_posix()}/usage_report.py --json-ou={out_dir}/u.json",
+        f"python {TOOLS.as_posix()}/doctor.py --rules-load",
+        f"python {TOOLS.as_posix()}/hash_check.py stamp --sources src --out {out_dir}/stamp.json",
+        f"python {TOOLS.as_posix()}/pack_check.py readme {director.as_posix()}/reviews/pack1",
+        f"python {TOOLS.as_posix()}/pack_check.py readme {out_dir}/pack1",
+        f"python {TOOLS.as_posix()}/choice_reconcile.py ingest --db {director.as_posix()}/choice_inbox.sqlite3",
+        f"python {TOOLS.as_posix()}/audit_log.py verify --log {director.as_posix()}/audit/a.jsonl",
+        f"python {HERE.as_posix()}/agy_audit.py verify --log {director.as_posix()}/audit/a.jsonl",
+    ]
+    blocked = [(c, stops(sgh, c)) for c in allowed if stops(sgh, c)]
+    check("KI-057 the safe options and outputs next to them are allowed before LOCK", not blocked, str(blocked[:6]))
+    stopped = [
+        f"python {TOOLS.as_posix()}/pack_check.py readme {repo.as_posix()}/src/pack",
+        f"python {TOOLS.as_posix()}/choice_reconcile.py register --db {director.as_posix()}/c.sqlite3",
+        f"python {TOOLS.as_posix()}/audit_log.py verify append --log {director.as_posix()}/audit/a.jsonl",
+        f"python {HERE.as_posix()}/agy_audit.py --out {out_dir}/x.json build",
+        f"python {TOOLS.as_posix()}/gate_check.py --out {director.as_posix()}/director_work.json --report-skeleton WO-1",
+        f"python {TOOLS.as_posix()}/gate_check.py --out {director.as_posix()}/brief-history/1-x.json --report-skeleton WO-1",
+        "sort /ou src/out.txt notes.txt", "sort /OUTPUT src/out.txt notes.txt", "sort -uo src/out.txt notes.txt",
+    ]
+    missed2 = [c for c in stopped if not stops(sgh, c)]
+    check("KI-057 changing subcommands, implied outputs, DIRECTOR config / protected outputs and sort.exe /O.. stay stopped",
+          not missed2, str(missed2))
+    # the real hook (one abbreviation per option: the shortest one that names it)
+    sample = [lines[0] for lines in cases.values()]
+    denied = 0
+    for line in sample:
+        rc, dec, out, err = hook_call(HERE / "spec_gate_hook.py", sg_args, agy_tool_payload("run_command", {"CommandLine": line}, cwd=repo), cwd=repo)
+        denied += rc == 0 and dec.get("decision") == "deny"
+    check(f"KI-057 the real hook denies the shortest abbreviation of each option ({len(sample)})", denied == len(sample), f"{denied}/{len(sample)}")
+    for c in allowed[:4] + allowed[18:22]:
+        rc, dec, out, err = hook_call(HERE / "spec_gate_hook.py", sg_args, agy_tool_payload("run_command", {"CommandLine": c}, cwd=repo), cwd=repo)
+        check(f"KI-057 the real hook allows `{c[:60]}`", rc == 0 and dec.get("decision") == "allow", out + err)
+    # the rule's own probe (BLOCK_RULES SG-PRELOCK-OPTION) sees the option itself, not the rest of R6
+    probe_missed = [line for line in sample if not sgh.false_block_probe("SG-PRELOCK-OPTION", line)]
+    check("KI-057 SG-PRELOCK-OPTION's probe stops the shortest abbreviation of each option", not probe_missed, str(probe_missed[:4]))
+    probe_r6 = [c for c in ("cp notes/a.md notes/b.md", "mkdir -p build/out", "npm install") if sgh.false_block_probe("SG-PRELOCK-OPTION", c)]
+    check("KI-057 SG-PRELOCK-OPTION's probe leaves plain writes to R6 (no option involved)", not probe_r6, str(probe_r6))
+    # legal exit: once the user confirmed the spec (LOCKED + approved) the same options run
+    make_valid_brief(brief, version=1)
+    run_py(TOOLS / "spec_gate.py", ["--brief", str(brief), "approve"], check_zero=True)
+    for c in ("sort --outp=src/sorted.txt notes.txt", "git grep --op=echo needle",
+              f"python {TOOLS.as_posix()}/gate_check.py --ou={repo.as_posix()}/src/x.md --report-skeleton WO-1",
+              f"python {TOOLS.as_posix()}/delete_guard.py --tras {repo.as_posix()}/old.log"):
+        rc, dec, out, err = hook_call(HERE / "spec_gate_hook.py", sg_args, agy_tool_payload("run_command", {"CommandLine": c}, cwd=repo), cwd=repo)
+        check(f"KI-057 after the spec is approved the option runs: `{c[:60]}`", rc == 0 and dec.get("decision") == "allow", out + err)
+
+
+def test_ki_058_git_grep_open(tmp):
+    """KI-058 (AR-037, AR-038): `git grep --open=sh` and its abbreviations run a program, so they wait for LOCK;
+    `git grep` that only searches (a pattern that looks like the option, `-e`, `--`) passes."""
+    sgh, repo, director, brief, sg_args, outside, stops = _ki057_env(tmp, "ki058")
+    run_git_ok = shutil.which("git")
+    if run_git_ok:  # the threat is real: the installed git expands `--op` to `--open-files-in-pager` and runs it
+        (repo / "a.txt").write_text("needle\n", encoding="utf-8")
+        run_git(repo, "add", "a.txt")
+        r = subprocess.run(["git", "grep", "--op=echo", "needle", "--", "a.txt"], cwd=repo, capture_output=True, text=True)
+        check("KI-058 git really runs the program given by the abbreviation `--op=`",
+              r.returncode == 0 and r.stdout.strip().splitlines()[-1:] == ["a.txt"], r.stdout + r.stderr)
+    deny = ["git grep --open=sh x", "git grep --open-files-in-pager=sh x", "git grep --open-f=sh x", "git grep --op=sh x",
+            "git grep --open-files-in-pager x", "git grep -n --open sh x", "git -C . grep --op=sh x",
+            "git --no-pager grep --open-files=less x", "git grep -O x", "git grep -nO sh x", "git grep -e x --op=sh"]
+    allow = ["git grep -e --open-files-in-pager src", "git grep -e --open=sh src", "git grep -n open -- src",
+             "git grep -e foo --or -e bar", "git grep -n x -- --op=sh", "git grep -f patterns.txt src",
+             "git grep --count needle"]
+    for c in deny:
+        rc, dec, out, err = hook_call(HERE / "spec_gate_hook.py", sg_args, agy_tool_payload("run_command", {"CommandLine": c}, cwd=repo), cwd=repo)
+        check(f"KI-058 real hook denies `{c}` before LOCK", rc == 0 and dec.get("decision") == "deny", out + err)
+    for c in allow:
+        rc, dec, out, err = hook_call(HERE / "spec_gate_hook.py", sg_args, agy_tool_payload("run_command", {"CommandLine": c}, cwd=repo), cwd=repo)
+        check(f"KI-058 real hook allows `{c}` before LOCK", rc == 0 and dec.get("decision") == "allow", out + err)
+
+
+def test_ki_059_selftest_covers_abbrev(tmp):
+    """KI-059 (AR-005): the abbreviation tests really test abbreviations: they cover every prefix of every long
+    option in the hook's tables, the P1-3 list carries abbreviated cases, and the cases catch the old exact-only check."""
+    sgh, repo, director, brief, sg_args, outside, stops = _ki057_env(tmp, "ki059")
+    cases = _ki057_cases(sgh, repo, outside)
+    want = {f"{p} {f}" for p, longs in sgh.READONLY_CMD_BLOCK_LONG.items() for f in longs}
+    want |= {f"git {f}" for f in sgh.GIT_TOP_BLOCK_LONG + sgh.GIT_ARG_BLOCK_LONG}
+    check("KI-059 every long option of the hook's tables has abbreviation cases", want <= set(cases), str(sorted(want - set(cases))))
+    short = []
+    for key, lines in cases.items():
+        prog, full = key.split()[0], key.split()[-1]
+        expect = set(_abbrev_forms(full, _ki057_script_opts(sgh, prog)[1] if prog.endswith(".py") else ()))
+        forms = {ab for ab in expect if any(f" {ab}=" in ln or f" {ab} " in ln or ln.endswith(f" {ab}") for ln in lines)}
+        if forms != expect:
+            short.append((key, sorted(expect - forms)))
+    check("KI-059 every prefix --x .. --full of every option is a test case", not short, str(short[:4]))
+    scripts = {k.split()[0] for k in cases if k.split()[0].endswith(".py")}
+    check("KI-059 the DIRECTOR/tools options that write or change files are covered (gate_check, delete_guard, ...)",
+          {"gate_check.py", "delete_guard.py", "status_gen.py", "usage_report.py", "doctor.py", "pack_check.py",
+           "hash_check.py", "transcript_audit.py", "choice_reconcile.py", "agy_audit.py"} <= scripts, str(sorted(scripts)))
+    src = (HERE / "selftest_antigravity.py").read_text(encoding="utf-8")
+    p13 = re.findall(r'\("P1-3 [^"]*\(abbrev\)"', src)
+    check("KI-059 the P1-3 list in test_spec_gate_hook carries abbreviated cases", len(p13) >= 8, str(len(p13)))
+    # mutation: the pre-5.0.0 exact-only matching lets an abbreviation of every option through -> the cases notice
+    mut = _load_fresh(HERE / "spec_gate_hook.py", "_test_sgh_ki059_mut")
+    mut._long_hit = lambda tok, longs, exact=(): (lambda n: n if n in longs else None)(str(tok).split("=", 1)[0].lower())
+    mut._script_cli = lambda script_p: ({}, set())
+    caught = [key for key, lines in cases.items() if any(not stops(mut, ln) for ln in lines)]
+    check("KI-059 with the old exact-only check, every option has a case that gets through (the test would have failed)",
+          set(caught) == set(cases), str(sorted(set(cases) - set(caught))))
 
 
 def test_live_hygiene():
@@ -2168,6 +2364,9 @@ def main():
         test_ki_017_agent_text_not_user_rejected(tmp)
         test_ki_017_no_paste_instruction_in_docs(tmp)
         test_ki_017_block_rules_purpose(tmp)
+        test_ki_057_abbrev_long_flags(tmp)
+        test_ki_058_git_grep_open(tmp)
+        test_ki_059_selftest_covers_abbrev(tmp)
         test_live_hygiene()
 
     status = "FAIL" if FAILURES else "PASS"

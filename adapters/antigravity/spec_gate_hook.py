@@ -10,7 +10,10 @@ file has never seen -- is allowed and written to the audit log as ALLOW_UNLISTED
 
 Writing `DIRECTOR/BRIEF.md` and the DIRECTOR state files (`director_allow`) is the very first
 check and is allowed in every mode. Read-only git is judged by what the command does (base
-`hook_guard.git_change`), not by a list of command lines (AR-038).
+`hook_guard.git_change`), not by a list of command lines (AR-038). An option that makes an allowed read-only
+command write a file, start a program or change state (`sort --output`, `git grep --open-files-in-pager`,
+`gate_check.py --out src/...`, `delete_guard.py --trash`) is stopped in full and in every abbreviation the program
+expands (BLOCK_RULES SG-PRELOCK-OPTION, 5.0.0 KI-057 / KI-058).
 
 Always blocks self-approval (`spec_gate.py approve`, `gate_check.py --snapshot`, `agy_hook_bridge.py
 pre-invocation`; BLOCK_RULES SG-SELF-APPROVE) and writes to hook/tool/adapter files, brief-history and the
@@ -23,6 +26,7 @@ Never writes or trusts a pass cache: checks `BRIEF.md` and `brief-history/` live
 call using frozen `tools/spec_gate.py` and `tools/hook_guard.py`.
 """
 import argparse
+import ast
 import json
 import os
 import pathlib
@@ -76,6 +80,33 @@ DANGEROUS_ENV_VARS = {
     "PYTHONPATH", "PYTHONSTARTUP", "PERL5OPT", "NODE_OPTIONS", "IFS", "PATH",
 }
 READONLY_PYTHON_BASES = {"python", "python3", "py"}
+# 5.0.0 KI-057 / KI-058 (AR-037): long options that make an allow-listed read-only command write a file or start
+# another program. Each is matched in full and in every abbreviation the program would expand (_long_hit):
+# `sort --outp=F` is `sort --output=F`, `git grep --open=sh` is `git grep --open-files-in-pager=sh`.
+GIT_TOP_BLOCK_LONG = ("--output", "--paginate", "--config-env", "--exec-path")
+GIT_ARG_BLOCK_LONG = ("--output", "--ext-diff", "--open-files-in-pager")
+READONLY_CMD_BLOCK_LONG = {
+    "sort": ("--output", "--compress-program"),
+    "tree": ("--output",),
+    "less": ("--log-file",),  # less also spells it --LOG-FILE; _long_hit compares in lower case
+    "more": ("--log-file",),
+    "bat": ("--pager",),
+    "file": ("--compile",),
+    "rg": ("--pre", "--hostname-bin"),  # --hostname-bin=PROG runs PROG for hyperlinks (ripgrep 14)
+}
+# Windows sort.exe takes /O, /OU, /OUTP ... /OUTPUT (checked on Windows 11): any prefix of /OUTPUT names the output.
+SORT_SLASH_OUTPUT = "/output"
+# 5.0.0 (found with KI-057): options of the read-only DIRECTOR/tools checks (`readonly_dw_scripts`), read the way
+# argparse reads them (abbreviations included). DENY: the call changes state (writes the approval snapshot, moves
+# files to the trash). OUTPUT: the value is a file the script writes; before LOCK that may be a DIRECTOR file (not
+# its config or protected folders) or a file outside every git repository, not another repository file.
+READONLY_SCRIPT_DENY_OPTIONS = ("--snapshot", "--trash")
+READONLY_SCRIPT_OUTPUT_OPTIONS = ("--out", "--json-out", "--rules-load-record", "--restore")
+# Words that start a changing action of a DIRECTOR/tools script even when its source cannot be read.
+READONLY_SCRIPT_CHANGE_WORDS = {"approve", "hook-append", "build"}
+# Subcommands of allow-listed checks that write a file even without an output option:
+# (script, subcommand) -> (option that names the file, index of the positional folder, file name used without it).
+READONLY_SCRIPT_SUB_OUTPUT = {("pack_check.py", "readme"): ("--out", 1, "README.md")}
 MUTATING_MCP_VERBS = {
     "write", "edit", "create", "update", "delete", "trash", "destroy", "purge",
     "wipe", "erase", "remove", "apply", "run", "exec", "execute", "send", "post",
@@ -366,6 +397,30 @@ BLOCK_RULES = [
                    "~/.gemini/antigravity/brain/0b54b600-d3fe-442a-8260-2b54fc61dc59/scratch/check.py",
                    "~/.gemini/antigravity/brain/0b54b600-d3fe-442a-8260-2b54fc61dc59/implementation_plan.md",
                    "~/.gemini/antigravity/scratch/system_generated_notes.md"]},
+    {"id": "SG-PRELOCK-OPTION",
+     "purpose": "before BRIEF.md is LOCKED the commands let through as read-only (sort, tree, less, bat, file, rg, "
+                "read-only git, the DIRECTOR/tools checks) stay read-only: an option that writes a file, starts another "
+                "program or changes state is stopped in full and in every abbreviation the program expands "
+                "(`sort --outp=F`, `git grep --open=sh`, `rg --hostname-bin=sh`, `gate_check.py --ou=src/x.md`, "
+                "`delete_guard.py --trash`; 5.0.0 KI-057 / KI-058)",
+     "why_not_remind": "the call is allowed because it only reads; once it runs, the file is written or the program "
+                       "has run, before the user approved the spec, and a reminder comes after the fact",
+     "exit": "leave the option out (the result is printed), write the option's file under DIRECTOR/ or outside the "
+             "repository, or run it after the user confirms the spec in chat (LOCKED)",
+     "negatives": ["rg --pre-glob '*.gz' -n TODO src",
+                   "rg -e --pre -n src",
+                   "git grep -e foo --or -e bar",
+                   "git grep -e --open-files-in-pager src",
+                   "git log --oneline --output-indicator-new=+ -3",
+                   "bat --paging=never README.md",
+                   "file --mime-type README.md",
+                   "sort -u -k2 notes.txt",
+                   "python tools/delete_guard.py --trash-list",
+                   "python tools/spec_gate.py check --snapshot-dir DIRECTOR/brief-history --brief DIRECTOR/BRIEF.md",
+                   "python tools/spec_gate.py check --snapshot DIRECTOR/brief-history --brief DIRECTOR/BRIEF.md",
+                   "python tools/gate_check.py --report-skeleton WO-7 --out DIRECTOR/TASK_REPORT_WO-7.md",
+                   "python tools/doctor.py --rules-load",
+                   "python tools/pack_check.py check DIRECTOR/reviews/pack1"]},
 ]
 
 
@@ -453,7 +508,33 @@ def false_block_probe(rule_id, negative):
     if rule_id == "SG-HOST-LOG":
         rp, res_p, err = _resolve_target_path(negative, str(pathlib.Path.cwd()), hg)
         return err is not None or _always_blocked_path(rp, res_p, rules, director_p, hg) is not None
+    if rule_id == "SG-PRELOCK-OPTION":  # the option checks only, run from the folder that holds tools/
+        root = tools_p.resolve().parent
+        return _prelock_option_problem(negative, "bash", rules, root / "DIRECTOR", tools_p, str(root), hg) is not None
     raise KeyError(rule_id)
+
+
+def _prelock_option_problem(cmd_str, flavor, rules, director_p, tools_p, cwd, hg):
+    """Only the SG-PRELOCK-OPTION part of the pre-LOCK shell check: an option or action word that makes a command
+    of the read-only list write a file, start a program or change state. The rest of the pre-LOCK check (writes,
+    redirects, unknown programs) is R6 itself, not this rule."""
+    if not cmd_str or not cmd_str.strip():
+        return None
+    for name, rest, _env_prob in _iter_prebrief_commands(cmd_str, flavor, hg):
+        if name is None:
+            continue
+        if name == "git":
+            prob = _git_option_problem(rest, hg)
+        elif name in READONLY_PYTHON_BASES:
+            prob = _readonly_python_problem(rest, cwd, director_p, tools_p, rules, hg)
+            prob = None if prob == READONLY_PY_GENERIC else prob
+        elif name in READONLY_SHELL_CMDS:
+            prob = _readonly_cmd_flag_problem(name, rest)
+        else:
+            prob = None
+        if prob:
+            return prob
+    return None
 
 
 def _shell_always_blocked(cmd_str, flavor, rules, director_p, cwd, hg):
@@ -515,35 +596,64 @@ def _iter_prebrief_commands(cmd_str, flavor, hg, depth=0):
             break
 
 
-def _is_git_readonly(rest, hg):
-    """True when a git command only reads (KI-016). Meaning comes from base `hook_guard.git_change`."""
+def _long_hit(tok, longs, exact=()):
+    """The option of `longs` (lower case, each starting with --) that the word `tok` names, in full or by an
+    abbreviation, else None (5.0.0 KI-057, AR-037). GNU getopt_long, git parse-options, argparse and less take any
+    unambiguous prefix of a long option (`--outp=F` is `--output=F`); a prefix that is ambiguous or unknown to the
+    program only makes it stop with an error, so matching it as well never blocks a command that works. `exact`:
+    the program's own options that are themselves a prefix of one in `longs` (an exact name always wins)."""
+    name = str(tok).split("=", 1)[0].lower()
+    if len(name) < 3 or not name.startswith("--") or name in exact:
+        return None
+    return next((full for full in longs if full.startswith(name)), None)
+
+
+def _git_option_problem(rest, hg):
+    """Why an option makes a git call write a file, start a program or set config (`--output`, `-c`, `grep -O`,
+    `grep --open=sh`, every abbreviation included: KI-057 / KI-058), else None. BLOCK_RULES SG-PRELOCK-OPTION."""
     i = 0
     while i < len(rest) and rest[i].startswith("-"):
         tok = rest[i]
-        low = tok.lower()
         if (
             tok in ("-o", "-p", "-c")  # case matters: -C <dir> and -P (--no-pager) are safe
-            or low in ("--output", "--paginate", "--config-env", "--exec-path")
-            or low.startswith(("--output=", "--config-env=", "--exec-path="))
             or tok.startswith("-c")
+            or _long_hit(tok, GIT_TOP_BLOCK_LONG)  # git's own options take no abbreviation; matching them costs nothing
         ):
-            return False
+            return f"git option `{tok}` sets config, writes a file or starts another program; blocked before BRIEF.md passes spec_gate"
         if tok in ("-C", "--git-dir", "--work-tree", "--namespace") and i + 1 < len(rest):
             i += 1  # the value may start with "-"
         i += 1
+    sub, args = hg.git_split(rest)
+    k = 0
+    while k < len(args):
+        a = args[k]
+        if a == "--":
+            break  # paths from here on (parse-options stops at --)
+        if sub == "grep" and a in ("-e", "-f"):
+            k += 2  # the pattern / pattern file, which may start with "-" (`git grep -e --open`)
+            continue
+        full = _long_hit(a, GIT_ARG_BLOCK_LONG)  # KI-058: `git grep --open=sh` runs sh (checked with git 2.55)
+        if (
+            full
+            or (sub == "grep" and (a == "-O" or (a.startswith("-") and not a.startswith("--") and "O" in a[1:])))
+            or (sub == "fsck" and _long_hit(a, ("--lost-found",)))
+        ):
+            note = f" (= `{full}`)" if full and a.split("=", 1)[0].lower() != full else ""
+            return (f"git {sub} option `{a}`{note} writes a file or starts another program; blocked before BRIEF.md "
+                    f"passes spec_gate")
+        k += 1
+    return None
+
+
+def _is_git_readonly(rest, hg):
+    """True when a git command only reads (KI-016). Meaning comes from base `hook_guard.git_change`."""
+    if _git_option_problem(rest, hg):
+        return False
     sub, args = hg.git_split(rest)
     if not sub or sub in GIT_PRELOCK_BLOCK:
         return False
     if sub not in KNOWN_GIT_READ and sub not in hg.GIT_CHANGES:
         return False  # alias or external git-<name>: may run anything
-    for a in args:
-        low_a = a.lower()
-        if low_a in ("--output", "--ext-diff", "--open-files-in-pager") or low_a.startswith(("--output=", "--open-files-in-pager=")):
-            return False
-        if sub == "grep" and (a == "-O" or (a.startswith("-") and not a.startswith("--") and "O" in a[1:])):
-            return False
-        if sub == "fsck" and low_a in ("--lost-found",):
-            return False
     return not hg.git_change(sub, args)
 
 
@@ -557,18 +667,202 @@ def _resolve_script_path(token, cwd):
         return p
 
 
-def _is_readonly_python_call(rest, cwd, director_p, tools_p, rules):
+_SCRIPT_CLI_CACHE = {}
+
+
+def _script_cli(script_p):
+    """(options, subcommands) of a DIRECTOR/tools script, read from its source without running it (5.0.0 KI-057).
+    options: {"--name": words it takes (0, 1, "?" or "+")} over every argparse parser and subparser; subcommands:
+    the names of its subparsers (aliases included) and the choices of its positional arguments. ({}, set()) when
+    the source cannot be read."""
+    try:
+        st = script_p.stat()
+        key = (os.path.normcase(script_p.as_posix()), st.st_mtime_ns, st.st_size)
+    except OSError:
+        return {}, set()
+    if key in _SCRIPT_CLI_CACHE:
+        return _SCRIPT_CLI_CACHE[key]
+    opts, subs = {}, set()
+    try:
+        tree = ast.parse(script_p.read_text(encoding="utf-8"))
+    except (OSError, SyntaxError, ValueError, UnicodeDecodeError):
+        tree = None
+
+    def text(node):
+        return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+
+    def texts(node):
+        return [t for t in (text(e) for e in node.elts) if t] if isinstance(node, (ast.List, ast.Tuple)) else []
+
+    loop_names = {}  # `for name in ("register", ...): sub.add_parser(name)`
+    for node in ast.walk(tree) if tree is not None else ():
+        if isinstance(node, ast.For) and isinstance(node.target, ast.Name) and texts(node.iter):
+            loop_names.setdefault(node.target.id, []).extend(texts(node.iter))
+    for node in ast.walk(tree) if tree is not None else ():
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+            continue
+        kw = {k.arg: k.value for k in node.keywords if k.arg}
+        if node.func.attr == "add_parser":
+            first = node.args[0] if node.args else None
+            names = [text(first)] if first is not None else []
+            if isinstance(first, ast.Name):
+                names += loop_names.get(first.id, [])
+            names += texts(kw.get("aliases"))
+            subs.update(n.lower() for n in names if n)
+            continue
+        if node.func.attr != "add_argument":
+            continue
+        names = [text(a) for a in node.args]
+        longs = [n.lower() for n in names if n and n.startswith("--")]
+        shorts = [n for n in names if n and len(n) == 2 and n[0] == "-" and n[1] != "-"]
+        if not longs and not shorts:
+            if names and names[0] and not names[0].startswith("-"):
+                subs.update(c.lower() for c in texts(kw.get("choices")))
+            continue
+        action, nargs = kw.get("action"), kw.get("nargs")
+        act = text(action) if action is not None else None
+        if isinstance(action, ast.Attribute):
+            act = action.attr
+        nv = nargs.value if isinstance(nargs, ast.Constant) else None
+        if act in ("store_true", "store_false", "store_const", "append_const", "count", "help", "version") or nv == 0:
+            n = 0
+        elif act == "BooleanOptionalAction":
+            n = 0
+            longs += ["--no-" + x[2:] for x in longs]
+        elif nv == "?":
+            n = "?"
+        elif nargs is not None and nv != 1:
+            n = "+"  # "*", "+", a count above 1 or argparse.REMAINDER: every following non-option word
+        else:
+            n = 1
+        canon = longs[0] if longs else shorts[0]
+        for name in longs:
+            opts[name] = n if name not in opts or opts[name] == n else "*"  # "*": parsers disagree, read greedily
+        for name in shorts:  # "-o" -> its long name, so that `-o FILE` is read like `--out FILE`
+            opts[name] = (canon, n)
+    _SCRIPT_CLI_CACHE[key] = (opts, subs)
+    return opts, subs
+
+
+def _script_output_problem(label, raw, cwd, director_p, rules, hg):
+    """Why the file `raw` that a DIRECTOR/tools check writes (label: `script --out`) waits for LOCK, else None. A
+    DIRECTOR file (not its config or protected folders) and a file outside every git repository are fine."""
+    rp, res_p, err = _resolve_target_path(raw, cwd, hg)
+    if err:
+        return f"`{label} {raw}` writes a file that cannot be checked ({err})"
+    blk = _always_blocked_path(rp, res_p, rules, director_p, hg)
+    if blk:
+        return f"`{label}`: {blk}"
+    rel_dir = _rel_under(res_p, director_p)
+    if rel_dir is not None:
+        if _rel_match(rel_dir, rules.get("director_config_rel") or []):
+            return f"`{label}` would overwrite the DIRECTOR config `{rel_dir}`"
+        return None
+    repo = _find_repo_for_target(res_p)
+    if repo is None:
+        return None
+    rel_repo = _rel_under(res_p, repo.root)
+    if rel_repo is not None and _rel_match(rel_repo, rules.get("repo_root_allow") or []):
+        return None
+    return (f"`{label}` writes the repository file `{res_p.as_posix()}`, which waits until BRIEF.md is LOCKED "
+            f"(write it under DIRECTOR/ or outside the repository, or leave the option out to print it)")
+
+
+def _readonly_script_problem(script_p, script_args, req_subs, cwd, director_p, rules, hg):
+    """Why this call of an allow-listed DIRECTOR/tools check does more than read, else None. Options are read the
+    way argparse reads them (abbreviations included, KI-057); the action word is checked so that no reading of the
+    options can make a changing subcommand (`approve`, `append`, `build` ...) pass as an allowed one."""
+    opts, subs = _script_cli(script_p)
+    name_s = script_p.name
+    watched = READONLY_SCRIPT_DENY_OPTIONS + READONLY_SCRIPT_OUTPUT_OPTIONS
+    raw_pos, words, outs, j = [], [], {}, 0
+    while j < len(script_args):
+        tok = script_args[j]
+        if tok == "--":
+            raw_pos += script_args[j + 1:]
+            words += [w.lower() for w in script_args[j + 1:]]
+            break
+        full, n, value, eq = None, 0, "", False
+        if tok.startswith("--") and len(tok) > 2:
+            name, eq_s, value = tok.partition("=")
+            name, eq = name.lower(), bool(eq_s)
+            cands = [o for o in opts if o.startswith("--") and o.startswith(name)]
+            full = name if name in opts else cands[0] if len(cands) == 1 else name if name in watched else None
+            if full is None and _long_hit(name, watched):
+                return (f"`{name_s} {tok}` may stand for an option that changes files; write the option name in "
+                        f"full (an unknown or ambiguous abbreviation only makes the script stop)")
+            n = opts.get(full, 0) if full else 0
+        elif tok.startswith("-") and len(tok) > 1:
+            short = opts.get(tok[:2])
+            if isinstance(short, tuple):
+                full, n = short
+                value, eq = tok[2:], len(tok) > 2  # `-oFILE` names the file in the same word
+        else:
+            raw_pos.append(tok)
+            words.append(tok.lower())
+            j += 1
+            continue
+        if full in READONLY_SCRIPT_DENY_OPTIONS:
+            return f"`{name_s} {full}` changes files (it is not a read-only check) and waits until BRIEF.md is LOCKED"
+        taken = []
+        if not eq:
+            if n == 1 and j + 1 < len(script_args):
+                taken = [script_args[j + 1]]
+            elif n in ("?", "+", "*"):
+                while j + 1 + len(taken) < len(script_args) and not script_args[j + 1 + len(taken)].startswith("-"):
+                    taken.append(script_args[j + 1 + len(taken)])
+                    if n == "?":
+                        break
+        if n == "*":
+            words += [w.lower() for w in taken]  # the parsers disagree on this option: its words may be an action
+        if full in READONLY_SCRIPT_OUTPUT_OPTIONS:
+            for target in ([value] if eq else taken):
+                outs.setdefault(full, []).append(target)
+                prob = _script_output_problem(f"{name_s} {full}", target, cwd, director_p, rules, hg)
+                if prob:
+                    return prob
+        j += 1 + len(taken)
+    pos = [w.lower() for w in raw_pos]
+    implied = READONLY_SCRIPT_SUB_OUTPUT.get((name_s, pos[0])) if pos else None
+    if implied and not outs.get(implied[0]) and len(pos) > implied[1]:
+        target = str(pathlib.PurePath(raw_pos[implied[1]]) / implied[2])
+        prob = _script_output_problem(f"{name_s} {pos[0]}", target, cwd, director_p, rules, hg)
+        if prob:
+            return prob
+    if not req_subs:
+        return None
+    changing = sorted((subs | READONLY_SCRIPT_CHANGE_WORDS) - set(req_subs))
+    bad = [w for w in words if w in changing]
+    if bad:
+        return f"`{name_s} {bad[0]}` changes files; before BRIEF.md is LOCKED only {', '.join(req_subs)} may run"
+    if not pos or pos[0] not in req_subs:
+        return f"`{name_s}` runs only as {', '.join(req_subs)} before BRIEF.md passes spec_gate"
+    return None
+
+
+def _is_readonly_python_call(rest, cwd, director_p, tools_p, rules, hg=None):
+    """True when `python SCRIPT ...` only runs an allow-listed DIRECTOR/tools check (see _readonly_python_problem)."""
+    return _readonly_python_problem(rest, cwd, director_p, tools_p, rules, hg) is None
+
+
+READONLY_PY_GENERIC = "Python execution outside read-only DIRECTOR/tools checks blocked before BRIEF.md passes spec_gate"
+
+
+def _readonly_python_problem(rest, cwd, director_p, tools_p, rules, hg):
+    """Why `python ...` is more than an allow-listed DIRECTOR/tools check before LOCK, else None: READONLY_PY_GENERIC
+    when it is not such a check at all, the option / action word otherwise (_readonly_script_problem)."""
+    generic = READONLY_PY_GENERIC
     i = 0
     while i < len(rest) and rest[i].startswith("-"):
         tok = rest[i]
         if tok in ("-c", "-m") or tok.startswith("-c") or tok.startswith("-m"):
-            return False
+            return generic
         if tok == "-X":
             i += 2
             continue
         i += 1
     if i >= len(rest):
-        return False
+        return generic
     script_tok = rest[i]
     script_p = _resolve_script_path(script_tok, cwd)
     script_args = rest[i + 1:]
@@ -580,36 +874,14 @@ def _is_readonly_python_call(rest, cwd, director_p, tools_p, rules):
     ]
     in_allowed_root = any(_rel_under(script_p, root) is not None for root in allowed_roots)
     if not in_allowed_root or not script_p.is_file():
-        return False
+        return generic
     allowed_map = rules.get("readonly_dw_scripts") or {}
     if script_p.name not in allowed_map:
-        return False
-    if "--snapshot" in [a.lower() for a in script_args]:
-        return False
-    req_subs = allowed_map[script_p.name]
-    if not req_subs:
-        return True
-    value_flags = {
-        "--brief", "--snapshot-dir", "--director", "--repo", "--log",
-        "--transcript", "--conversation", "--brain-root", "--out", "--config",
-        "--audit", "--tools", "--rules", "--from", "--to", "--since",
-        "--until", "--cite", "--key", "--answers",
-    }
-    pos, j = [], 0
-    while j < len(script_args):
-        tok = script_args[j]
-        low_t = tok.lower()
-        if low_t in value_flags:
-            j += 2
-            continue
-        if low_t.startswith("-"):
-            j += 1
-            continue
-        pos.append(low_t)
-        j += 1
-    if any(x in ("approve", "hook-append", "build") for x in pos):
-        return False
-    return bool(pos) and pos[0] in req_subs
+        return generic
+    if hg is None:
+        hg = _COMMON._load_module(_COMMON.find_base_tools(HERE) / "hook_guard.py", "_agy_sg_ro_hg_")
+    return _readonly_script_problem(script_p, script_args, [s.lower() for s in allowed_map[script_p.name]], cwd,
+                                    director_p, rules, hg)
 
 
 PS_SCRIPTBLOCK_CMDS = {
@@ -620,46 +892,50 @@ PS_SCRIPTBLOCK_CMDS = {
 
 
 def _readonly_cmd_flag_problem(name, rest):
-    """Reject file-writing or command-executing flags on allowlisted read-only shell commands."""
+    """Reject file-writing or command-executing flags on allowlisted read-only shell commands. Long options count
+    in every abbreviation the program expands (KI-057, `_long_hit`)."""
     if name in PS_SCRIPTBLOCK_CMDS and any("{" in tok or "}" in tok for tok in rest):
         return f"`{name}` with PowerShell scriptblock `{{...}}` is blocked before BRIEF.md passes spec_gate"
+    longs = READONLY_CMD_BLOCK_LONG.get(name, ())
+    k = 0
+    while longs and k < len(rest):
+        tok = rest[k]
+        if tok == "--":
+            break  # file names from here on
+        if name == "rg" and tok in ("-e", "--regexp", "-f", "--file"):
+            k += 2  # the pattern (`rg -e --pre`) or the pattern file
+            continue
+        full = _long_hit(tok, longs)
+        if full:
+            note = "" if tok.split("=", 1)[0].lower() == full else f" (= `{full}`)"
+            return f"{name} option `{tok}`{note} writes a file or starts another program; blocked before BRIEF.md passes spec_gate"
+        k += 1
     if name == "sort":
         for tok in rest:
             low = tok.lower()
+            slash = low.split(":", 1)[0]
             if (
-                low in ("-o", "--output", "/o", "/output", "--compress-program")
-                or low.startswith(("--output=", "--compress-program=", "/o:", "/output:"))
+                low == "-o"
+                or (len(slash) >= 2 and slash.startswith("/") and SORT_SLASH_OUTPUT.startswith(slash))
                 or (tok.startswith("-") and not tok.startswith("--") and "o" in tok[1:])
             ):
                 return f"sort flag `{tok}` blocked before BRIEF.md passes spec_gate"
     elif name == "tree":
         for tok in rest:
             low = tok.lower()
-            if (
-                low in ("-o", "--output")
-                or low.startswith("--output=")
-                or (tok.startswith("-") and not tok.startswith("--") and "o" in tok[1:].lower())
-            ):
+            if low == "-o" or (tok.startswith("-") and not tok.startswith("--") and "o" in tok[1:].lower()):
                 return f"tree flag `{tok}` blocked before BRIEF.md passes spec_gate"
     elif name in ("less", "more"):
         for tok in rest:
-            low = tok.lower()
             if (
-                low in ("-o", "--log-file")
-                or low.startswith("--log-file=")
+                tok in ("-o", "-O")
                 or tok.startswith("+!")
                 or (tok.startswith("-") and not tok.startswith("--") and ("o" in tok[1:] or "O" in tok[1:]))
             ):
                 return f"{name} flag `{tok}` blocked before BRIEF.md passes spec_gate"
-    elif name == "bat":
-        for tok in rest:
-            low = tok.lower()
-            if low == "--pager" or low.startswith("--pager="):
-                return f"bat flag `{tok}` blocked before BRIEF.md passes spec_gate"
     elif name == "file":
         for tok in rest:
-            low = tok.lower()
-            if low == "--compile" or low.startswith("--compile=") or (tok.startswith("-") and not tok.startswith("--") and "C" in tok[1:]):
+            if tok.startswith("-") and not tok.startswith("--") and "C" in tok[1:]:
                 return f"file flag `{tok}` blocked before BRIEF.md passes spec_gate"
     elif name == "printf":
         for tok in rest:
@@ -688,6 +964,9 @@ def _prebrief_shell_problem(cmd_str, flavor, rules, director_p, tools_p, cwd, hg
                 return f"shell script/interactive `{name}` blocked before BRIEF.md passes spec_gate"
             continue
         if name == "git":
+            opt_prob = _git_option_problem(rest, hg)
+            if opt_prob:
+                return opt_prob
             if not _is_git_readonly(rest, hg):
                 return "git command that changes the repository, uses the network or runs another program is blocked until BRIEF.md is LOCKED"
             continue
@@ -697,11 +976,10 @@ def _prebrief_shell_problem(cmd_str, flavor, rules, director_p, tools_p, cwd, hg
                 if low_a.startswith("-") and low_a not in SAFE_FIND_FLAGS:
                     return f"find flag `{a}` blocked before BRIEF.md passes spec_gate"
             continue
-        if name == "rg" and any(a == "--pre" or a.startswith("--pre=") for a in rest):
-            return "rg --pre blocked before BRIEF.md passes spec_gate"
         if name in READONLY_PYTHON_BASES:
-            if not _is_readonly_python_call(rest, cwd, director_p, tools_p, rules):
-                return "Python execution outside read-only DIRECTOR/tools checks blocked before BRIEF.md passes spec_gate"
+            py_prob = _readonly_python_problem(rest, cwd, director_p, tools_p, rules, hg)
+            if py_prob:
+                return py_prob
             continue
         if name in READONLY_SHELL_CMDS:
             flag_prob = _readonly_cmd_flag_problem(name, rest)

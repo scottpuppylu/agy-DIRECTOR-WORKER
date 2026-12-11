@@ -1308,6 +1308,30 @@
       "expect": "DISPATCH_BATCH2 rule 3: SG-SELF-APPROVE / SG-HOST-LOG carry purpose, why_not_remind, exit and >= 3 counterexamples that the real hook allows",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_057_abbrev_long_flags",
+      "ki": "KI-057",
+      "added": "5.0.0",
+      "expect": "before LOCK every abbreviation of each long option that writes a file, starts a program or changes state (sort, tree, less, bat, file, rg --pre / --hostname-bin, read-only git, DIRECTOR/tools --out / --trash / --snapshot ...) is denied; the safe options and DIRECTOR / outside-repo outputs next to them pass",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_058_git_grep_open",
+      "ki": "KI-058",
+      "added": "5.0.0",
+      "expect": "git grep --open=sh / --op=sh / -O wait for LOCK in the real hook (git really runs the abbreviated --op= program); a pattern after -e, -f or -- that looks like the option passes",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_059_selftest_covers_abbrev",
+      "ki": "KI-059",
+      "added": "5.0.0",
+      "expect": "the abbreviation cases cover every prefix of every long option in the hook's tables, the P1-3 list carries abbreviated cases, and the old exact-only matching lets a case of every option through",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
     }
   ]
 }
