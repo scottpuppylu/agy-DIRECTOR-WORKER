@@ -1340,6 +1340,14 @@
       "expect": "the agy beginner must-read chain (README, BOOTSTRAP, the README map's 每輪必讀 docs, docs/12a) plus the Antigravity rule file leaves at least 2,048 B free under the 24,576 B limit when every file is CRLF, in both the combined .agent/rules layout and the --split-agents-md layout that imports AGENTS.md",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_122_cjk_space_paths",
+      "ki": "KI-122",
+      "added": "5.0.0",
+      "expect": "a copy of the tree in a folder whose path has spaces and Chinese, with TEMP also in such a folder, passes the agy groups that build command lines and JSON text from real paths (spec gate hook, setup/doctor, user snippet, KI-016, KI-057, KI-059) with 0 failures; test paths with spaces are quoted the way a person types them and plain paths stay unquoted",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
     }
   ]
 }

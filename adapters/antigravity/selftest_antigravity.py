@@ -152,6 +152,20 @@ def make_valid_brief(path, version=1, extra=""):
     return p
 
 
+def _q(path):
+    """5.0.0 KI-122: a path inside a test command line. A checkout or TEMP folder with spaces or shell characters
+    (`/tmp/專案 測試/`, `/srv/My Projects/`) is quoted the way a person types it, so the hook sees one argument and the
+    case tests what it says (unquoted, `python /tmp/專案 測試/tools/x.py` is a different command and an allow case
+    fails while a deny case passes for the wrong reason). A plain path stays unquoted, so the usual spelling is still
+    what most machines test. Single quotes are literal in bash and PowerShell alike."""
+    s = str(path)
+    if not re.search(r"[\s'\"$`;&|<>(){}*?\[\]]", s):
+        return s
+    if "'" in s:
+        raise ValueError(f"a test path with a single quote cannot be quoted for both shells: {s}")
+    return f"'{s}'"
+
+
 def agy_tool_payload(name, args, cid="conv-test-1", cwd=None):
     p = {
         "hookEventName": "PreToolUse",
@@ -184,7 +198,7 @@ def test_spec_gate_hook(tmp):
         ("write_to_file app.py", agy_tool_payload("write_to_file", {"TargetFile": str(repo / "src/new.py")})),
         ("git checkout -b", agy_tool_payload("run_command", {"CommandLine": "git checkout -b feat"})),
         ("python -c", agy_tool_payload("run_command", {"CommandLine": "python -c \"print(1)\""})),
-        ("spec_gate --brief approve", agy_tool_payload("run_command", {"CommandLine": f"python -B {TOOLS / 'spec_gate.py'} --brief {brief} approve"})),
+        ("spec_gate --brief approve", agy_tool_payload("run_command", {"CommandLine": f"python -B {_q(TOOLS / 'spec_gate.py')} --brief {_q(brief)} approve"})),
         ("rg --pre", agy_tool_payload("run_command", {"CommandLine": "rg --pre evil foo src"})),
         ("empty shell", agy_tool_payload("run_command", {"CommandLine": "   "})),
         ("dispatch subagent", agy_tool_payload("invoke_subagent", {"TypeName": "tokless-coder", "Role": "Coder", "Prompt": "x"})),
@@ -234,8 +248,8 @@ def test_spec_gate_hook(tmp):
         ("command -v", agy_tool_payload("run_command", {"CommandLine": "command -v python"})),
         ("Select-Object -First 5", agy_tool_payload("run_command", {"CommandLine": "Select-Object -First 5"})),
         ("git status", agy_tool_payload("run_command", {"CommandLine": "git status --short"})),
-        ("spec_gate check --brief", agy_tool_payload("run_command", {"CommandLine": f"python -B {TOOLS / 'spec_gate.py'} check --brief {brief}"})),
-        ("spec_gate --brief check", agy_tool_payload("run_command", {"CommandLine": f"python -B {TOOLS / 'spec_gate.py'} --brief {brief} check"})),
+        ("spec_gate check --brief", agy_tool_payload("run_command", {"CommandLine": f"python -B {_q(TOOLS / 'spec_gate.py')} check --brief {_q(brief)}"})),
+        ("spec_gate --brief check", agy_tool_payload("run_command", {"CommandLine": f"python -B {_q(TOOLS / 'spec_gate.py')} --brief {_q(brief)} check"})),
         ("ro call_mcp_tool", agy_tool_payload("call_mcp_tool", {"ServerName": "demo", "ToolName": "get_item"})),
         ("ro mcp_*", agy_tool_payload("mcp_demo_list_items", {})),
     ):
@@ -616,14 +630,14 @@ def test_setup_doctor(tmp):
     # --no-copy-tools then --copy-tools re-enables copy
     run_py(setup_py, ["--repo", str(repo), "--rules", str(ROOT), "--no-copy-tools", "--apply"], check_zero=True)
     hooks_nc = json.loads((repo / ".agents" / "hooks.json").read_text(encoding="utf-8"))
-    check("setup --no-copy-tools points to rules ROOT", str(ROOT.as_posix()).lower() in json.dumps(hooks_nc).lower())
+    check("setup --no-copy-tools points to rules ROOT", str(ROOT.as_posix()).lower() in json.dumps(hooks_nc, ensure_ascii=False).lower())
     run_py(setup_py, ["--repo", str(repo), "--rules", str(ROOT), "--copy-tools", "--apply"], check_zero=True)
     hooks_rc = json.loads((repo / ".agents" / "hooks.json").read_text(encoding="utf-8"))
     # agy_setup writes and prints resolved paths; TEMP may be an 8.3 short name (the GitHub runner's RUNNER~1), so the
     # folder is compared in its resolved (long) spelling, the same way the tool spells it
     director_real = pathlib.Path(os.path.realpath(director)).as_posix().lower()
-    check("setup --copy-tools re-enables copied tools", director_real in json.dumps(hooks_rc).lower(),
-          f"want={director_real} hooks={json.dumps(hooks_rc)}")
+    check("setup --copy-tools re-enables copied tools", director_real in json.dumps(hooks_rc, ensure_ascii=False).lower(),
+          f"want={director_real} hooks={json.dumps(hooks_rc, ensure_ascii=False)}")
 
     # Worktree resolves primary repo DIRECTOR/
     wt = tmp / "setup_wt"
@@ -1360,7 +1374,7 @@ def test_apply_user_snippet(tmp):
           out1 + err1)
 
     rc2, out2, err2 = run_py(setup_py, ["--repo", str(repo), "--beginner", "--apply", "--apply-user-snippet"], env_extra=env)
-    m = re.search(r"^AGY_USER_SNIPPET: APPLIED backup=(\S+) changed=2 skipped=0$", out2, re.M)
+    m = re.search(r"^AGY_USER_SNIPPET: APPLIED backup=(.+) changed=2 skipped=0$", out2, re.M)
     bak_paths = [pathlib.Path(x) for x in m.group(1).split(";")] if m else []
     check("USER_SNIPPET --apply prints APPLIED backup=<both files> changed=2",
           rc2 == 0 and m is not None and len(bak_paths) == 2 and all(b.is_file() for b in bak_paths), out2 + err2)
@@ -1374,7 +1388,7 @@ def test_apply_user_snippet(tmp):
     check("USER_SNIPPET hooks.json: user's group kept, only agydw-* groups added for this project",
           h_after.get("my-hook") == user_hooks["my-hook"]
           and set(h_after) == {"my-hook", "agydw-spec-gate", "agydw-guard", "agydw-audit-and-bridge"}
-          and ddir.as_posix().lower() in json.dumps(h_after["agydw-spec-gate"]).replace("\\\\", "/").lower(),
+          and ddir.as_posix().lower() in json.dumps(h_after["agydw-spec-gate"], ensure_ascii=False).replace("\\\\", "/").lower(),
           json.dumps(h_after)[:400])
     sl_cmd = (s_after.get("statusLine") or {}).get("command", "")
     check("USER_SNIPPET settings.json: user's keys kept, statusLine records this project's quota",
@@ -1672,7 +1686,7 @@ def test_ki_016_readonly_git_prelock(tmp):
         "git tag --list v4.*", "git tag --points-at HEAD", "git describe --tags", "git remote -v", "git remote get-url origin",
         "git config --get user.name", "git config --list", "git stash list", "git worktree list", "git ls-files",
         "git for-each-ref refs/tags", "git show-ref --tags", "git merge-base HEAD HEAD", "git --no-pager log -1",
-        f"git -C {pathlib.Path(repo).as_posix()} status", "git reflog show -3", "git notes list", "git cat-file -t HEAD",
+        f"git -C {_q(pathlib.Path(repo).as_posix())} status", "git reflog show -3", "git notes list", "git cat-file -t HEAD",
         "git blame README.md", "git shortlog -s", "git count-objects -v", "git rev-list --count HEAD",
         "git clean -n", "git -P log -1", "git -C . log -1",
     )
@@ -2115,7 +2129,7 @@ def test_ki_017_block_rules_purpose(tmp):
                             "python DIRECTOR/tools/gate_check.py --snap", "python DIRECTOR/tools/gate_check.py --snapshot=x",
                             "python adapters/antigravity/agy_hook_bridge.py pre-invocation --brief DIRECTOR/BRIEF.md",
                             "py -3 agy_hook_bridge.py $SUB",
-                            f"echo x > {home}/.gemini/antigravity/brain/c1/.system_generated/logs/transcript.jsonl"],
+                            f"echo x > {_q(home + '/.gemini/antigravity/brain/c1/.system_generated/logs/transcript.jsonl')}"],
         "SG-HOST-LOG": [f"{home}/.gemini/antigravity/brain/c1/.system_generated/logs/transcript.jsonl",
                         "~/.gemini/antigravity-cli/brain/c1/.system_generated/steps/1.json",
                         "~/.gemini/antigravity-ide/brain/c1/.system_generated/logs/transcript_full.jsonl"],
@@ -2179,9 +2193,9 @@ def _ki057_cases(sgh, repo, outside):
                 continue
             for ab in _abbrev_forms(full, opts):
                 if full in sgh.READONLY_SCRIPT_DENY_OPTIONS:
-                    line = f"python {script.as_posix()} {lead}{ab}" + ("" if arity == 0 else f" {repo.as_posix()}/src/x.json")
+                    line = f"python {_q(script.as_posix())} {lead}{ab}" + ("" if arity == 0 else f" {_q(repo.as_posix() + '/src/x.json')}")
                 else:
-                    line = f"python {script.as_posix()} {lead}{ab}={repo.as_posix()}/src/out.txt"
+                    line = f"python {_q(script.as_posix())} {lead}{ab}={_q(repo.as_posix() + '/src/out.txt')}"
                 cases.setdefault(f"{name} {full}", []).append(line)
     return cases
 
@@ -2209,35 +2223,37 @@ def test_ki_057_abbrev_long_flags(tmp):
     check(f"KI-057 every abbreviation of every long option is stopped before LOCK ({total} lines, {len(cases)} options)",
           not missed and total > 300, str(missed[:8]))
     out_dir = outside.as_posix()
+    tl, ag = (lambda name: _q(f"{TOOLS.as_posix()}/{name}")), (lambda name: _q(f"{HERE.as_posix()}/{name}"))
+    rp, dr, od = (lambda rel: _q(f"{repo.as_posix()}/{rel}")), (lambda rel: _q(f"{director.as_posix()}/{rel}")), (lambda rel: _q(f"{out_dir}/{rel}"))
     allowed = [
         "sort -u -k2 notes.txt", "sort /r notes.txt", "tree -L 2", "less -N README.md", "bat --paging=never README.md",
         "file --mime-type README.md", "rg --pre-glob '*.gz' -n TODO src", "rg -e --pre -n src", "rg -n -- --pre src",
         "rg --hidden -n x src", "git log --oneline -3", "git log --output-indicator-new=+ -1 -p", "git diff --exit-code",
         "git grep -e foo --or -e bar", "git grep -e --open-files-in-pager src", "git grep -n x -- src",
         "git -P log -1", "git --no-pager log -1",
-        f"python {TOOLS.as_posix()}/delete_guard.py --trash-list",
-        f"python {TOOLS.as_posix()}/delete_guard.py {repo.as_posix()}/old.log --repo {repo.as_posix()}",
-        f"python {TOOLS.as_posix()}/spec_gate.py check --snapshot {director.as_posix()}/brief-history --brief {brief.as_posix()}",
-        f"python {TOOLS.as_posix()}/gate_check.py --report-skeleton WO-7 --out {director.as_posix()}/TASK_REPORT_WO-7.md",
-        f"python {TOOLS.as_posix()}/status_gen.py --config c.json --out {out_dir}/status.py",
-        f"python {TOOLS.as_posix()}/usage_report.py --json-ou={out_dir}/u.json",
-        f"python {TOOLS.as_posix()}/doctor.py --rules-load",
-        f"python {TOOLS.as_posix()}/hash_check.py stamp --sources src --out {out_dir}/stamp.json",
-        f"python {TOOLS.as_posix()}/pack_check.py readme {director.as_posix()}/reviews/pack1",
-        f"python {TOOLS.as_posix()}/pack_check.py readme {out_dir}/pack1",
-        f"python {TOOLS.as_posix()}/choice_reconcile.py ingest --db {director.as_posix()}/choice_inbox.sqlite3",
-        f"python {TOOLS.as_posix()}/audit_log.py verify --log {director.as_posix()}/audit/a.jsonl",
-        f"python {HERE.as_posix()}/agy_audit.py verify --log {director.as_posix()}/audit/a.jsonl",
+        f"python {tl('delete_guard.py')} --trash-list",
+        f"python {tl('delete_guard.py')} {rp('old.log')} --repo {_q(repo.as_posix())}",
+        f"python {tl('spec_gate.py')} check --snapshot {dr('brief-history')} --brief {_q(brief.as_posix())}",
+        f"python {tl('gate_check.py')} --report-skeleton WO-7 --out {dr('TASK_REPORT_WO-7.md')}",
+        f"python {tl('status_gen.py')} --config c.json --out {od('status.py')}",
+        f"python {tl('usage_report.py')} --json-ou={od('u.json')}",
+        f"python {tl('doctor.py')} --rules-load",
+        f"python {tl('hash_check.py')} stamp --sources src --out {od('stamp.json')}",
+        f"python {tl('pack_check.py')} readme {dr('reviews/pack1')}",
+        f"python {tl('pack_check.py')} readme {od('pack1')}",
+        f"python {tl('choice_reconcile.py')} ingest --db {dr('choice_inbox.sqlite3')}",
+        f"python {tl('audit_log.py')} verify --log {dr('audit/a.jsonl')}",
+        f"python {ag('agy_audit.py')} verify --log {dr('audit/a.jsonl')}",
     ]
     blocked = [(c, stops(sgh, c)) for c in allowed if stops(sgh, c)]
     check("KI-057 the safe options and outputs next to them are allowed before LOCK", not blocked, str(blocked[:6]))
     stopped = [
-        f"python {TOOLS.as_posix()}/pack_check.py readme {repo.as_posix()}/src/pack",
-        f"python {TOOLS.as_posix()}/choice_reconcile.py register --db {director.as_posix()}/c.sqlite3",
-        f"python {TOOLS.as_posix()}/audit_log.py verify append --log {director.as_posix()}/audit/a.jsonl",
-        f"python {HERE.as_posix()}/agy_audit.py --out {out_dir}/x.json build",
-        f"python {TOOLS.as_posix()}/gate_check.py --out {director.as_posix()}/director_work.json --report-skeleton WO-1",
-        f"python {TOOLS.as_posix()}/gate_check.py --out {director.as_posix()}/brief-history/1-x.json --report-skeleton WO-1",
+        f"python {tl('pack_check.py')} readme {rp('src/pack')}",
+        f"python {tl('choice_reconcile.py')} register --db {dr('c.sqlite3')}",
+        f"python {tl('audit_log.py')} verify append --log {dr('audit/a.jsonl')}",
+        f"python {ag('agy_audit.py')} --out {od('x.json')} build",
+        f"python {tl('gate_check.py')} --out {dr('director_work.json')} --report-skeleton WO-1",
+        f"python {tl('gate_check.py')} --out {dr('brief-history/1-x.json')} --report-skeleton WO-1",
         "sort /ou src/out.txt notes.txt", "sort /OUTPUT src/out.txt notes.txt", "sort -uo src/out.txt notes.txt",
     ]
     missed2 = [c for c in stopped if not stops(sgh, c)]
@@ -2262,8 +2278,8 @@ def test_ki_057_abbrev_long_flags(tmp):
     make_valid_brief(brief, version=1)
     run_py(TOOLS / "spec_gate.py", ["--brief", str(brief), "approve"], check_zero=True)
     for c in ("sort --outp=src/sorted.txt notes.txt", "git grep --op=echo needle",
-              f"python {TOOLS.as_posix()}/gate_check.py --ou={repo.as_posix()}/src/x.md --report-skeleton WO-1",
-              f"python {TOOLS.as_posix()}/delete_guard.py --tras {repo.as_posix()}/old.log"):
+              f"python {tl('gate_check.py')} --ou={rp('src/x.md')} --report-skeleton WO-1",
+              f"python {tl('delete_guard.py')} --tras {rp('old.log')}"):
         rc, dec, out, err = hook_call(HERE / "spec_gate_hook.py", sg_args, agy_tool_payload("run_command", {"CommandLine": c}, cwd=repo), cwd=repo)
         check(f"KI-057 after the spec is approved the option runs: `{c[:60]}`", rc == 0 and dec.get("decision") == "allow", out + err)
 
@@ -2374,6 +2390,83 @@ def test_live_hygiene():
     check("fixture g43_rules_edit blocked", rc_g == 0 and dec_g.get("decision") == "deny", str(dec_g))
 
 
+# 5.0.0 KI-122: the groups that broke when the checkout and TEMP had spaces and Chinese (agy.9 known issue, WSL run
+# of 376c5cf: 15 failures, all in these groups). Each builds command lines or JSON text from real paths.
+KI122_GROUPS = ("test_spec_gate_hook", "test_setup_doctor", "test_apply_user_snippet", "test_ki_016_readonly_git_prelock",
+                "test_ki_057_abbrev_long_flags", "test_ki_059_selftest_covers_abbrev")
+_KI122_RUNNER = """
+import importlib.util, pathlib, sys, tempfile
+suite, tmp_root, groups = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3:]
+spec = importlib.util.spec_from_file_location("agy_ki122_inner", suite)
+mod = importlib.util.module_from_spec(spec)
+sys.path.insert(0, str(suite.parent))
+spec.loader.exec_module(mod)
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
+crashed = []
+for name in groups:
+    try:
+        getattr(mod, name)(pathlib.Path(tempfile.mkdtemp(prefix="g ", dir=str(tmp_root))))
+    except Exception as exc:
+        crashed.append(name)
+        print("KI122_CRASH", name, type(exc).__name__, str(exc)[:300])
+for name, detail in mod.FAILURES:
+    print("KI122_FAIL", name, "|", str(detail)[:200].replace(chr(10), " "))
+print("KI122_RESULT checks=%d failures=%d crashed=%d" % (mod.CHECKS, len(mod.FAILURES), len(crashed)))
+"""
+
+
+def _ki122_copy_tree(src_root, dst):
+    """The files git tracks (a ZIP or a checkout without git: every file outside .git and caches)."""
+    names = []
+    if (src_root / ".git").exists() and shutil.which("git"):
+        r = subprocess.run(["git", "-C", str(src_root), "ls-files", "-z"], capture_output=True)
+        if r.returncode == 0:
+            names = [n for n in r.stdout.decode("utf-8", "surrogateescape").split(chr(0)) if n]
+    if not names:
+        names = [f.relative_to(src_root).as_posix() for f in src_root.rglob("*")
+                 if f.is_file() and not ({".git", "__pycache__"} & set(f.relative_to(src_root).parts))]
+    for rel in names:
+        src = src_root / rel
+        if src.is_file():
+            (dst / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst / rel)
+    return len(names)
+
+
+def _ki122_run_in_cjk_space_dir(src_root, tmp):
+    """Copy src_root into `<tmp>/ki122 中文 路徑/repo 專案` and run KI122_GROUPS there with TEMP in `tmp 暫存`."""
+    base = tmp / "ki122 中文 路徑"
+    dst, inner_tmp = base / "repo 專案", base / "tmp 暫存"
+    inner_tmp.mkdir(parents=True, exist_ok=True)
+    copied = _ki122_copy_tree(pathlib.Path(src_root), dst)
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8",
+               TMPDIR=str(inner_tmp), TEMP=str(inner_tmp), TMP=str(inner_tmp))
+    r = subprocess.run([PY, "-B", "-X", "utf8", "-c", _KI122_RUNNER, str(dst / "adapters/antigravity/selftest_antigravity.py"),
+                        str(inner_tmp)] + list(KI122_GROUPS), cwd=str(dst), env=env, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", timeout=1800)
+    out = (r.stdout or "") + (r.stderr or "")
+    m = re.search(r"^KI122_RESULT checks=(\d+) failures=(\d+) crashed=(\d+)$", out, re.M)
+    return copied, m, out
+
+
+def test_ki_122_cjk_space_paths(tmp):
+    """5.0.0 KI-122 (PO 2026-12-11: fix it, no deferral): the adapter tests also pass when the checkout and TEMP
+    folders have spaces and Chinese in them. The cause was in the tests (paths pasted into command lines without
+    quotes, json.dumps turning Chinese into u-escapes before a text compare, a backup-path regex that stopped at a
+    space); the hooks themselves quote their paths. This copies the tree into such a folder and runs the groups that
+    broke there, so the 3 places a user can meet it (WSL home with Chinese, a folder with a space, both) stay covered
+    on every machine, not only in a WSL run by hand."""
+    check("KI-122 _q leaves a plain path alone and quotes one with a space", _q("/tmp/a/b") == "/tmp/a/b"
+          and _q("/tmp/a b/中文") == "'/tmp/a b/中文'" and _q("/tmp/RUNNER~1/x-1.2") == "/tmp/RUNNER~1/x-1.2")
+    copied, m, out = _ki122_run_in_cjk_space_dir(ROOT, tmp)
+    check("KI-122 the tree was copied into a folder with spaces and Chinese", copied > 50, str(copied))
+    check("KI-122 the groups ran there (no crash, real checks)", bool(m) and int(m.group(1)) > 150 and m.group(3) == "0",
+          out[-1500:])
+    check("KI-122 every check passes with spaces and Chinese in the checkout and TEMP paths",
+          bool(m) and m.group(2) == "0", chr(10).join(ln for ln in out.splitlines() if ln.startswith(("KI122_", "FAIL ")))[:3000])
+
+
 def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -2409,6 +2502,7 @@ def main():
         test_ki_058_git_grep_open(tmp)
         test_ki_059_selftest_covers_abbrev(tmp)
         test_ki_066_agy_must_read_margin_crlf_2k(tmp)
+        test_ki_122_cjk_space_paths(tmp)
         test_live_hygiene()
 
     status = "FAIL" if FAILURES else "PASS"
