@@ -6,7 +6,8 @@ Maps Antigravity native tool calls (`run_command`, `read_file`, `view_file`,
 `replace_file_content`, `multi_replace_file_content`, `send_message`,
 `call_mcp_tool`, `mcp_*`) onto frozen `tools/hook_guard.py` + `tools/guard_rules.json`,
 enforces Antigravity-specific G43 (config/rules/hooks/plugins) & AG53 (OAuth creds; named G53 before 5.0.0, when the base took G53 for tags)
-& AG40 (GEMINI.md and the Gemini / Antigravity CLI settings, the base G40 for Antigravity, 5.0.0 KI-207)
+& AG40 (GEMINI.md, AGENTS.md and the Gemini / Antigravity CLI settings, the base G40 for Antigravity, 5.0.0 KI-207,
+KI-217)
 plus `--protect` governance locks over `DIRECTOR/` files, and optionally delegates
 4.0.0 B7 hooks (`--b7-pre-tool` for N7 D01-D06 + DW6, `--usage-line` for N3,
 `--pause-hook` for N1).
@@ -62,10 +63,11 @@ AGY_OWN_WORK_GLOBS = [
 # the rules text every session loads and the settings that hold its hooks, tools, MCP servers and statusLine command.
 AGY_SELF_CONFIG_GLOBS = [
     "**/GEMINI.md",                              # every level: ~/.gemini/, the workspace, its sub-folders
+    "**/AGENTS.md",                              # KI-217: every level, templates/ too (the base G40 keeps **/CLAUDE.md)
     "**/.gemini/settings.json",                  # ~/.gemini/settings.json and a workspace .gemini/settings.json
     "**/.gemini/antigravity-cli/settings.json",  # the CLI settings (statusLine; agy_setup.py --apply-user-snippet)
 ]
-AG40_REASON = ("GEMINI.md and the Gemini / Antigravity CLI settings (~/.gemini/settings.json, "
+AG40_REASON = ("GEMINI.md, AGENTS.md and the Gemini / Antigravity CLI settings (~/.gemini/settings.json, "
                "~/.gemini/antigravity-cli/settings.json) steer every later session (rules, hooks, the statusLine "
                "command); the user changes them")
 AGY_OAUTH_GLOBS = [
@@ -149,8 +151,9 @@ BLOCK_RULES = [
     # guard_rules.json) under the user's guard mode; each negative is a [tool, text] call the guard allows in block
     # mode (test_ki_207_agy_settings_and_gemini_md).
     {"id": "AG40",
-     "purpose": "no session switches off its own guard rails: GEMINI.md (any level) is the rules text every "
-                "Antigravity session loads, and ~/.gemini/settings.json (or a workspace .gemini/settings.json) and "
+     "purpose": "no session switches off its own guard rails: GEMINI.md and AGENTS.md (any level, templates/ "
+                "too; KI-217: Codex loads AGENTS.md as its standing rules file and Antigravity reads it, like "
+                "CLAUDE.md under the base G40) are the rules text every session loads, and ~/.gemini/settings.json (or a workspace .gemini/settings.json) and "
                 "~/.gemini/antigravity-cli/settings.json hold the hooks, tools, MCP servers and the statusLine, a "
                 "command that runs on every turn; file-tool and shell writes and deletes count",
      "why_not_remind": "the change takes effect in the next session and nobody sees it there: the reminder is shown "
@@ -158,11 +161,13 @@ BLOCK_RULES = [
                        "every later one",
      "exit": "the user changes the file, or says yes at the permission prompt (ask mode, or the director in block "
              "mode); report the change you need to the Director; reading these files, listing ~/.gemini, searching "
-             "for GEMINI.md and writing the repo's other .md files stay open",
+             "for GEMINI.md or AGENTS.md and writing the repo's other .md files stay open",
      "negatives": [["view_file", "GEMINI.md"], ["run_command", "ls ~/.gemini"], ["write_to_file", "docs/notes.md"],
                    ["run_command", 'grep -rn "GEMINI.md" src/'], ["run_command", "cat ~/.gemini/settings.json"],
                    ["write_to_file", "docs/GEMINI-notes.md"],
-                   ["write_to_file", "~/.gemini/antigravity-cli/brain/0b54b600-d3fe-442a-8260-2b54fc61dc59/task.md"]]},
+                   ["write_to_file", "~/.gemini/antigravity-cli/brain/0b54b600-d3fe-442a-8260-2b54fc61dc59/task.md"],
+                   ["view_file", "AGENTS.md"], ["run_command", 'grep -rn "AGENTS.md" src/'],
+                   ["write_to_file", "docs/AGENTS-notes.md"], ["run_command", "cp templates/AGENTS.md docs/AGENTS-copy.md"]]},
 ]
 # 5.0.0 KI-042 / C1A ruling 13: every deny and ask names the rule, the reason and the allowed way (`Allowed: ...`).
 # Base rules carry their own `allowed` text (guard_rules.json, hook_guard.allowed_of); these are the agy-only ids.
@@ -885,7 +890,8 @@ def _extra_hits(call, rules_data, rules_path, profile, protect_dirs, hg):
                                      "or agy_setup.py; the agent's brain files (task.md, implementation_plan.md, "
                                      "walkthrough.md, scratch/) and ~/.gemini/antigravity/scratch/ stay writable"))
 
-    # 2b. AG40 (5.0.0 KI-207) GEMINI.md and the Gemini / Antigravity CLI settings, at the base G40's strength
+    # 2b. AG40 (5.0.0 KI-207, KI-217) GEMINI.md, AGENTS.md and the Gemini / Antigravity CLI settings, at the base G40's
+    # strength
     if any(hg.globs_match(AGY_SELF_CONFIG_GLOBS, [], t, home) for t in write_targets) or (
         is_shell and hg.shell_write_match({"globs": AGY_SELF_CONFIG_GLOBS, "except": []}, commands, redirects, cwd, home, cmd)
     ):

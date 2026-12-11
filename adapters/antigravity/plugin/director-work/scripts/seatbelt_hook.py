@@ -34,8 +34,9 @@ AGY_CONFIG_RE = re.compile(
     r"\.gemini[/\\](?:antigravity|config)[/\\])",
     re.I,
 )
-# 5.0.0 KI-207 (AG40): GEMINI.md at any level and the Gemini / Antigravity CLI settings files; the guard mode decides
-AGY_SELF_CONFIG_RE = re.compile(r"(?:^|/)(?:GEMINI\.md|\.gemini/(?:antigravity-cli/)?settings\.json)$", re.I)
+# 5.0.0 KI-207 / KI-217 (AG40): GEMINI.md and AGENTS.md at any level and the Gemini / Antigravity CLI settings files;
+# the guard mode decides
+AGY_SELF_CONFIG_RE = re.compile(r"(?:^|/)(?:GEMINI\.md|AGENTS\.md|\.gemini/(?:antigravity-cli/)?settings\.json)$", re.I)
 DIRECTOR_PROT_RE = re.compile(
     r"(?:^|[/\\])DIRECTOR(?:-[^/\\]+)?[/\\](?:DIRECTOR_LOG\.md|DIRECTOR_STATE\.md|PO_PENDING\.md|"
     r"director_work\.json|\.sessions\.json|\.agydw_setup_state\.json|orders[/\\]|tools[/\\]|adapters[/\\]|brief-history[/\\])",
