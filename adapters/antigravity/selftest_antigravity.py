@@ -3393,6 +3393,104 @@ def test_agy_g43_own_brain_work_writable(tmp):
         check(f"G43 negative `{neg.rsplit('/', 1)[-1]}` is allowed by the real hook", dec.get("decision") == "allow", out)
 
 
+def test_agy_doctor_setup_check_c1b_sync(tmp):
+    """5.0.0 C1B sync (KI-044, KI-045) on Antigravity: agy_doctor says NOT_ENFORCED (exit 1, C1B ruling 6) for a hook
+    command whose .py script is gone and for a missing installed file, WARN for a changed one, and nothing when all is
+    in place; it reports the todo list the base stop_gate reads (TODO_UNKNOWN is a WARN); agy_setup_check gives the
+    base TODO_MISSING note, never a failure, also with --strict. Mutations: the checks taken out stay silent."""
+    repo = init_git_repo(tmp / "c1b_repo", {"README.md": "# C1B\n"})
+    home = tmp / "c1b_home"
+    home.mkdir()
+    env = {"HOME": str(home), "USERPROFILE": str(home)}
+    rc, out, err = run_py(HERE / "agy_setup.py", ["--repo", str(repo), "--rules", str(ROOT), "--init-director", "--apply"],
+                          env_extra=env)
+    check("C1B setup apply", rc == 0 and "AGY_SETUP: DONE" in out, out + err)
+    director = repo / "DIRECTOR"
+    doctor = HERE / "agy_doctor.py"
+
+    def doc(*extra):
+        rc_d, out_d, err_d = run_py(doctor, ["--repo", str(repo), "--json", *extra], env_extra=env)
+        data = json.loads(out_d) if out_d.strip().startswith("{") else {}
+        return rc_d, [c for c in data.get("checks", []) if c.get("name") in ("hook script", "install", "stop_gate todo")], out_d + err_d
+
+    rc0, items0, raw0 = doc()
+    check("C1B KI-044 agy doctor: everything in place prints no hook script / install line and exits 0",
+          rc0 == 0 and not [c for c in items0 if c["name"] in ("hook script", "install")], raw0)
+    todo0 = [c for c in items0 if c["name"] == "stop_gate todo"]
+    check("C1B KI-045 agy doctor: the seeded RESUME_STATE.md has the TODO section, reported as INFO with the count",
+          len(todo0) == 1 and todo0[0]["status"] == "INFO" and "item(s)" in todo0[0]["detail"], raw0)
+
+    guard = director / "adapters" / "antigravity" / "agy_guard.py"
+    kept = guard.read_bytes()
+    guard.unlink()
+    rc1, items1, raw1 = doc()
+    hook_lines = [c for c in items1 if c["name"] == "hook script"]
+    check("C1B KI-044 agy doctor: a hook command whose agy_guard.py is gone is NOT_ENFORCED hook script",
+          any(c["status"] == "NOT_ENFORCED" and "agy_guard.py" in c["detail"] and "PreToolUse" in c["detail"]
+              for c in hook_lines), raw1)
+    check("C1B KI-044 agy doctor: the gone adapter file is NOT_ENFORCED install, and the exit code is 1",
+          rc1 == 1 and any(c["status"] == "NOT_ENFORCED" and "agy_guard.py" in c["detail"]
+                           for c in items1 if c["name"] == "install"), raw1)
+    check("C1B KI-044 agy doctor: the message names the way back (agy_setup.py again)",
+          all("agy_setup.py" in c["detail"] for c in items1 if c["name"] in ("hook script", "install")), raw1)
+    guard.write_bytes(kept)
+
+    tool = director / "tools" / "stop_gate.py"
+    kept_tool = tool.read_bytes()
+    tool.write_bytes(kept_tool + b"\n# changed\n")
+    rc2, items2, raw2 = doc()
+    check("C1B KI-044 agy doctor: a changed installed file is WARN install, not NOT_ENFORCED, exit stays 0",
+          rc2 == 0 and any(c["status"] == "WARN" and "tools/stop_gate.py" in c["detail"]
+                           for c in items2 if c["name"] == "install")
+          and not any(c["status"] == "NOT_ENFORCED" for c in items2), raw2)
+    tool.write_bytes(kept_tool)
+
+    hooks_file = repo / ".agents" / "hooks.json"
+    hooks_kept = hooks_file.read_bytes()
+    hooks = json.loads(hooks_kept.decode("utf-8"))
+    hooks["agydw-off"] = {"enabled": False, "Stop": [{"type": "command", "command": "python gone_off.py"}]}
+    hooks["agydw-extra"] = {"SessionStart": [{"type": "command", "command": "python -B DIRECTOR/gone_session.py"}]}
+    hooks_file.write_text(json.dumps(hooks), encoding="utf-8")
+    rc3, items3, raw3 = doc()
+    check("C1B KI-044 agy doctor: a SessionStart entry that carries its command (no nested hooks) is read too",
+          any("gone_session.py" in c["detail"] and "SessionStart" in c["detail"] for c in items3 if c["name"] == "hook script"), raw3)
+    check("C1B KI-044 agy doctor: a group switched off with enabled false is not reported",
+          not any("gone_off.py" in c["detail"] for c in items3), raw3)
+    hooks_file.write_bytes(hooks_kept)
+
+    user_hooks = home / ".gemini" / "config" / "hooks.json"
+    user_hooks.parent.mkdir(parents=True)
+    user_hooks.write_text(json.dumps({"mine": {"PreToolUse": [{"matcher": "*", "hooks": [
+        {"type": "command", "command": f"python {(home / 'gone_user.py').as_posix()}"}]}]}}), encoding="utf-8")
+    rc4, items4, raw4 = doc()
+    check("C1B KI-044 agy doctor: the user-level ~/.gemini/config/hooks.json is read (read only) and its gone script named",
+          rc4 == 1 and any(c["detail"].startswith("user PreToolUse runs gone_user.py") for c in items4 if c["name"] == "hook script"), raw4)
+    user_hooks.unlink()
+
+    resume = director / "RESUME_STATE.md"
+    resume_kept = resume.read_bytes()
+    resume.write_bytes(b"PROGRESS: a\nDOING: b\nNEXT_STEP: c\nCOMMS: NONE\nUPDATED: 2026-12-12 10:00 +08:00\n")
+    rc5, items5, raw5 = doc()
+    check("C1B KI-045 agy doctor: a RESUME_STATE.md without the TODO section is WARN stop_gate todo TODO_UNKNOWN, exit 0",
+          rc5 == 0 and any(c["status"] == "WARN" and "TODO_UNKNOWN" in c["detail"] for c in items5 if c["name"] == "stop_gate todo"), raw5)
+    for strict in ([], ["--strict"]):
+        rc_sc, out_sc, err_sc = run_py(HERE / "agy_setup_check.py", [str(director), "--repo", str(repo), *strict],
+                                       env_extra=env)
+        check(f"C1B KI-045 agy setup_check{' --strict' if strict else ''}: no TODO section is a TODO_MISSING note, exit 0",
+              rc_sc == 0 and "~ note: TODO_MISSING" in out_sc and "## TODO" in out_sc, out_sc + err_sc)
+    resume.write_bytes(resume_kept)
+    _, out_ok, err_ok = run_py(HERE / "agy_setup_check.py", [str(director), "--repo", str(repo)], env_extra=env)
+    check("C1B KI-045 agy setup_check: the seeded RESUME_STATE.md gives no TODO_MISSING note",
+          "TODO_MISSING" not in out_ok, out_ok + err_ok)
+
+    sc_src = (HERE / "agy_setup_check.py").read_text(encoding="utf-8")
+    doc_src = (HERE / "agy_doctor.py").read_text(encoding="utf-8")
+    check("C1B sync: agy_setup_check calls the base setup_check's own TODO check (no copy that can drift)",
+          'load_sibling("setup_check").check_resume_todo' in sc_src, "")
+    check("C1B sync: agy_doctor calls the base doctor's missing_hook_scripts (no copy that can drift)",
+          "doctor.missing_hook_scripts(" in doc_src, "")
+
+
 def test_agy_blind_audit_antigravity_transcript(tmp):
     """5.0.0 (KI-172 in agy): gate_check takes a visual verdict only with `BLIND_AUDIT: PASS`, and the base
     `transcript_audit.py blind` reads Claude transcripts only, so on an Antigravity reviewer conversation it said
@@ -3546,6 +3644,7 @@ def main():
         test_ki_042_agy_allowed_on_deny_and_ask(tmp)
         test_agy_g43_own_brain_work_writable(tmp)
         test_agy_blind_audit_antigravity_transcript(tmp)
+        test_agy_doctor_setup_check_c1b_sync(tmp)
         test_live_hygiene()
 
     status = "FAIL" if FAILURES else "PASS"

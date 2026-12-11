@@ -247,6 +247,10 @@ def check_director(dpath, repo_path=None, beginner=None):
                     shadows.append(f"RESUME_STATE.md {k} is empty or placeholder")
         if not re.search(r"^[ \t]*UPDATED[ \t]*:[ \t]*\d{4}-\d{2}-\d{2}", rtext, re.M):
             shadows.append("RESUME_STATE.md UPDATED missing YYYY-MM-DD date")
+    try:  # 5.0.0 KI-045 (C1B sync): the base setup_check's own TODO_MISSING note (a note, never a failure)
+        load_sibling("setup_check").check_resume_todo(d, notes)
+    except Exception as exc:  # noqa: BLE001
+        notes.append(f"TODO check not run ({type(exc).__name__})")
 
     cfg_file = d / "director_work.json"
     if cfg_file.is_file():

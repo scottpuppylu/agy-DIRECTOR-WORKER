@@ -392,6 +392,93 @@ def check_licenses(path_str, warn_days):
     return items, ok, exp_i, exp_d, bad
 
 
+def _hook_layers(repo, home=None):
+    """5.0.0 KI-044 (C1B sync): the Antigravity hook files in the base doctor's layer shape [(layer, {"hooks": {event:
+    [entry]}})]: the workspace `.agents/hooks.json` and, when there is one, the user-level ~/.gemini/config/hooks.json
+    (read only). Groups switched off with `"enabled": false` are left out; a SessionStart-style entry that carries the
+    command itself is wrapped as one hook."""
+    setup = _COMMON.load_sibling(HERE, "agy_setup", prefix="_agy_doc_")
+    user_hooks = setup._user_gemini_paths(home)[0]
+    layers = []
+    for name, path in (("workspace", pathlib.Path(repo) / ".agents" / "hooks.json"), ("user", user_hooks)):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            continue
+        events = {}
+        for group in (data.values() if isinstance(data, dict) else ()):
+            if not isinstance(group, dict) or group.get("enabled") is False:
+                continue
+            for event, entries in group.items():
+                for entry in entries if isinstance(entries, list) else ():
+                    if isinstance(entry, dict) and "hooks" not in entry and "command" in entry:
+                        entry = {"hooks": [entry]}
+                    events.setdefault(event, []).append(entry)
+        layers.append((name, {"hooks": events}))
+    return layers
+
+
+def enforcement_gaps(repo, home=None):
+    """5.0.0 KI-044 (C1B sync, same rule as base doctor.py): a partial install must not switch a protection off in
+    silence. A hook command whose .py script is not there, or a file of the DIRECTOR/tools install record or of the
+    adapter manifest that is missing, is NOT_ENFORCED (exit 1, C1B ruling 6: doctor is a diagnosis, not a gate); a
+    file changed since the install is WARN. Nothing is printed when everything is in place."""
+    rp = pathlib.Path(repo).resolve()
+    items = []
+    doctor = _COMMON.load_base_tool("doctor", here=HERE, prefix="_agy_doc_")
+    for layer, event, name, path in doctor.missing_hook_scripts(_hook_layers(rp, home), rp):
+        items.append(check_item("hook script", "NOT_ENFORCED", f"{layer} {event} runs {name}, but {path.as_posix()} "
+                                "does not exist: that protection is off (a partial install?); run agy_setup.py again "
+                                "with the same flags, then agy_doctor.py again"))
+    director = _COMMON.load_sibling(HERE, "agy_setup", prefix="_agy_doc_").default_director_dir(rp)
+    missing, changed = [], []
+    tools = director / "tools"
+    if (tools / "INSTALL_MANIFEST.json").is_file():
+        try:
+            _, lines = _COMMON.load_base_tool("install", here=HERE, prefix="_agy_doc_").check(tools)
+        except Exception as exc:  # noqa: BLE001 - never stops doctor
+            items.append(check_item("install", "WARN", f"{tools.as_posix()}: the install record cannot be checked ({exc})"))
+            lines = []
+        missing += ["tools/" + line.split(" ", 1)[1] for line in lines if line.startswith("MISSING ")]
+        changed += ["tools/" + line.split(" ", 1)[1] for line in lines if line.startswith("CHANGED ")]
+    manifest = director / "adapters" / "antigravity" / "AGYDW_ADAPTER_MANIFEST.json"
+    if manifest.is_file():
+        try:
+            files = json.loads(manifest.read_text(encoding="utf-8-sig")).get("files") or {}
+        except (OSError, ValueError, AttributeError) as exc:
+            items.append(check_item("install", "WARN", f"{manifest.as_posix()} cannot be read ({type(exc).__name__})"))
+            files = {}
+        for rel, want in sorted(files.items()):
+            fp = manifest.parent / rel
+            if not fp.is_file():
+                missing.append("adapters/antigravity/" + rel)
+            elif hashlib.sha256(fp.read_bytes()).hexdigest() != want:
+                changed.append("adapters/antigravity/" + rel)
+    for names, status, what in ((missing, "NOT_ENFORCED", "missing: the protections they give are off"),
+                                (changed, "WARN", "changed since the install")):
+        if names:
+            items.append(check_item("install", status, f"{len(names)} file(s) of {director.as_posix()} {what} "
+                                    f"({', '.join(names[:5])}{' ...' if len(names) > 5 else ''}); run agy_setup.py "
+                                    "again with the same flags, then agy_doctor.py again"))
+    return items
+
+
+def todo_status(config):
+    """5.0.0 KI-045 (C1B sync, same as base doctor.py): what the base stop_gate will read at the end of a turn."""
+    try:
+        rt = _COMMON.load_base_tool("_runtime", here=HERE, prefix="_agy_doc_")
+        gate = _COMMON.load_base_tool("stop_gate", here=HERE, prefix="_agy_doc_")
+        settings, base = rt.load_runtime(str(config))
+        todo, why = gate.todo_items(settings, base)
+    except Exception as exc:  # noqa: BLE001 - never stops doctor
+        return check_item("stop_gate todo", "WARN", f"cannot read the runtime settings ({type(exc).__name__}: {exc})")
+    if todo is None:
+        return check_item("stop_gate todo", "WARN", f"TODO_UNKNOWN {why}: the stop is blocked once until the list can "
+                          f"be read (add a `## {settings['stop_gate'].get('todo_heading') or 'TODO'}` section, "
+                          "templates/RESUME_STATE.md)")
+    return check_item("stop_gate todo", "INFO", f"{len(todo)} item(s), {sum(s == 'open' for _, s in todo)} open")
+
+
 def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -444,6 +531,16 @@ def main(argv=None):
             items.append(check_item("setup_mode", "INFO", f"{'beginner(hard-only)' if beginner else 'general'} "
                                                           f"from {state_fp.as_posix()}"))
     items += check_hooks_and_probe(a.repo, a.probe_hooks, beginner=beginner)
+    if a.repo:
+        try:
+            items += enforcement_gaps(a.repo)
+        except Exception as exc:  # noqa: BLE001 - never stops doctor
+            items.append(check_item("install", "WARN", f"hook scripts and the install record cannot be checked "
+                                    f"({type(exc).__name__}: {exc})"))
+        todo_cfg = pathlib.Path(a.config) if a.config else \
+            _COMMON.load_sibling(HERE, "agy_setup", prefix="_agy_doc_").default_director_dir(a.repo) / "director_work.json"
+        if todo_cfg.is_file():
+            items.append(todo_status(todo_cfg))
 
     pdir = pathlib.Path(a.plugin) if a.plugin else (HERE / "plugin" / "director-work")
     if pdir.is_dir():
@@ -486,7 +583,8 @@ def main(argv=None):
         ok_t = counts["OK"] + counts["HOOK_EXEC_OK"] + counts["CONFIGURED"]
         warn_t = counts["WARN"] + counts["NOT_ENFORCED"] + counts["MISSING"]
         print(f"DOCTOR_AGY: ok={ok_t} warn={warn_t} not_verified={counts['CONFIGURED_NOT_VERIFIED']} fail={counts['FAIL']}")
-    return 1 if counts["FAIL"] else 0
+    gaps = sum(1 for it in items if it["status"] == "NOT_ENFORCED" and it["name"] in ("hook script", "install"))
+    return 1 if counts["FAIL"] or gaps else 0
 
 
 if __name__ == "__main__":

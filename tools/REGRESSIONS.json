@@ -1494,6 +1494,14 @@
       "expect": "agy blind audit: agy_audit.py blind reads an Antigravity reviewer transcript (--transcript or --conversation) and prints the base BLIND_AUDIT line; read_file / view_file / list_dir / grep_search / find_by_name inside the pack plus send_message -> PASS that base gate_check takes; a path outside the pack, a .. hop, a relative path, a search with no folder, run_command, invoke_subagent, write_file or a web read -> FAIL; no tool call, no transcript, a missing file or conversation -> NOT_RUN (exit 2); dw-review-gate and dw-blind-reviewer name the command; before LOCK the spec gate lets agy_audit.py blind run (read-only subcommand in GATE_RULES.json) and still stops agy_audit.py build",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_agy_doctor_setup_check_c1b_sync",
+      "ki": "KI-044",
+      "added": "5.0.0",
+      "expect": "agy doctor/setup_check C1B sync: NOT_ENFORCED hook script / install with exit 1, WARN changed file, stop_gate todo status (KI-045), setup_check TODO_MISSING note",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
     }
   ]
 }
