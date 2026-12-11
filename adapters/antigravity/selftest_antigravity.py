@@ -1774,9 +1774,8 @@ def test_ki_015_no_manual_step_text(tmp):
                "paste into the Terminal", "規格核准只有使用者本人能跑")
     missed = [m for m in mutants if not _manual_step_hits(texts["adapter README"] + "\n" + m)]
     check("KI-015 manual-step scan catches every mutant", not missed, str(missed))
-    check("KI-015 TODO(WO-410-11) stays in code comments only",
-          "TODO(WO-410-11)" in (HERE / "spec_gate_hook.py").read_text(encoding="utf-8")
-          and not any("WO-410-11" in t for k, t in texts.items() if k != "spec_gate_hook messages"))
+    check("KI-015 no WO-410-11 placeholder is left in user-facing text (5.0.0 KI-017 built the chat approval)",
+          not any("WO-410-11" in t for t in texts.values()))
 
     repo, director, brief, audit, args = _sg_setup(tmp, "ki015_approve")
     line = f'"{PY}" -B -I -X utf8 "{TOOLS / "spec_gate.py"}" approve --brief "{brief}"'
@@ -1825,6 +1824,311 @@ def test_ki_164_agy_rule_ids_no_collision(tmp):
     check("KI-164 agy hard-only: the counterexample `cat README.md` stays allowed", rc == 0 and dec.get("decision") == "allow", out + err)
 
 
+# --- WO-410-11: KI-017 (the user's words in the chat approve the brief; nobody pastes a command) -----------------
+KI017_WORDS = "好，照這個版本 v1 執行"
+
+
+def _agy_step(i, source, typ, content="", **extra):
+    step = {"step_index": i, "source": source, "type": typ, "status": "DONE",
+            "created_at": f"2026-12-12T02:{i:02d}:00Z"}
+    if content:
+        step["content"] = content
+    step.update(extra)
+    return step
+
+
+def _agy_user(i, text):
+    """A user step in the host's shape: the typed text inside <USER_REQUEST>, host blocks around it."""
+    return _agy_step(i, "USER_EXPLICIT", "USER_INPUT",
+                     f"<USER_REQUEST>\n{text}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: "
+                     f"2026-12-12T10:{i:02d}:00+08:00.\n</ADDITIONAL_METADATA>")
+
+
+def _agy_ask(i, options, answer_lines):
+    """An ask_question call (planner step i) and its result step i+1 in the host's answer shape."""
+    call = {"name": "ask_question", "args": {"questions": json.dumps(
+        [{"question": "初衷卡這樣對嗎？", "options": options}], ensure_ascii=False)}}
+    return [_agy_step(i, "MODEL", "PLANNER_RESPONSE", "我把初衷卡整理好了，請確認。", tool_calls=[call]),
+            _agy_step(i + 1, "MODEL", "GENERIC",
+                      "Created At: 2026-12-12T02:10:00Z\nCompleted At: 2026-12-12T02:11:00Z\n" + "\n".join(answer_lines))]
+
+
+def _agy_transcript(brain, cid, steps):
+    tp = brain / cid / ".system_generated" / "logs" / "transcript.jsonl"
+    tp.parent.mkdir(parents=True, exist_ok=True)
+    tp.write_text("".join(json.dumps(s, ensure_ascii=False) + "\n" for s in steps), encoding="utf-8")
+    return tp
+
+
+def _ki017_setup(tmp, name):
+    repo, director, brief, audit, sg_args = _sg_setup(tmp, name)
+    make_valid_brief(brief)
+    brain = tmp / f"{name}_brain"
+    bridge_args = ["pre-invocation", "--state-dir", str(director / ".bridge_state"), "--brief", str(brief),
+                   "--tools", str(TOOLS), "--brain-root", str(brain)]
+    return repo, director, brief, sg_args, brain, bridge_args
+
+
+def _inject_text(dec):
+    return "\n".join(str((s.get("systemMessage") or {}).get("systemMessage") or "")
+                     for s in (dec.get("injectSteps") or []) if isinstance(s, dict))
+
+
+def _ki017_gate(brief):
+    rc, out, err = run_py(TOOLS / "spec_gate.py", ["check", "--brief", str(brief)])
+    return rc, out + err
+
+
+def test_ki_017_chat_approval_from_transcript(tmp):
+    """The user confirms the card in a normal chat reply (or answers ask_question); the PreInvocation hook finds those
+    words in the host transcript and approves: snapshot + approval record, gate PASS, product writes allowed. No
+    command is pasted or run by the user or the agent."""
+    bridge = HERE / "agy_hook_bridge.py"
+    cid = "0b54b600-d3fe-442a-8260-2b54fc61dc59"
+    repo, director, brief, sg_args, brain, bargs = _ki017_setup(tmp, "ki017_chat")
+    tp = _agy_transcript(brain, cid, [
+        _agy_user(1, "幫我做一個本地統計報表的 CLI"),
+        _agy_step(2, "MODEL", "PLANNER_RESPONSE", "初衷卡整理好了：……這樣對嗎？"),
+        _agy_user(3, KI017_WORDS),
+    ])
+    write_src = agy_tool_payload("write_to_file", {"TargetFile": str(repo / "src" / "new.py"), "CodeContent": "x = 1\n"},
+                                 cid=cid, cwd=repo)
+    rc, dec, out, err = hook_call(HERE / "spec_gate_hook.py", sg_args, write_src, cwd=repo)
+    reason = str(dec.get("reason") or "")
+    check("KI-017 before approval: product write denied", rc == 0 and dec.get("decision") == "deny", out + err)
+    check("KI-017 the deny names the chat path, not `run approve`",
+          "ask the user in chat" in reason and "approve --from-chat" not in reason and "再跑 approve" not in reason, reason)
+
+    rc, dec, out, err = hook_call(bridge, bargs, {"conversationId": cid, "transcriptPath": str(tp)}, cwd=repo)
+    text = _inject_text(dec)
+    check("KI-017 user words in a chat reply approve (SPEC_APPROVAL: APPROVED, step 3)",
+          rc == 0 and "SPEC_APPROVAL: APPROVED" in text and "source=transcript" in text and "step=3" in text, out + err)
+    records = sorted((director / "brief-history").glob("*.approval.json"))
+    rec = json.loads(records[0].read_text(encoding="utf-8")) if len(records) == 1 else {}
+    check("KI-017 approval record: transcript source, verified, step, transcript sha256",
+          rec.get("source") == "transcript" and rec.get("verified") is True and rec.get("step_index") == 3
+          and rec.get("conversation_id") == cid and rec.get("kind") == "dw-agy-spec-approval"
+          and rec.get("transcript_sha256") == hashlib.sha256(tp.read_bytes()).hexdigest()
+          and rec.get("schema") == "dw-approval/1", json.dumps(rec, ensure_ascii=False))
+    rc_g, out_g = _ki017_gate(brief)
+    check("KI-017 spec_gate check PASS after the chat approval", rc_g == 0 and "SPEC_GATE: PASS" in out_g, out_g)
+    rc, dec, out, err = hook_call(HERE / "spec_gate_hook.py", sg_args, write_src, cwd=repo)
+    check("KI-017 after approval: product write allowed", rc == 0 and dec.get("decision") == "allow", out + err)
+    rc, dec, out, err = hook_call(bridge, bargs, {"conversationId": cid, "transcriptPath": str(tp)}, cwd=repo)
+    check("KI-017 an approved brief says nothing on the next model call", rc == 0 and "SPEC_APPROVAL" not in _inject_text(dec), out)
+
+    # a changed card that reuses the old words: shown again, in plain chat terms (never "run approve")
+    body = brief.read_text(encoding="utf-8")
+    make_valid_brief(brief, version=2)
+    brief.write_bytes(brief.read_bytes().replace("好，照這個版本 v2 執行".encode("utf-8"), KI017_WORDS.encode("utf-8")))
+    rc, dec, out, err = hook_call(bridge, bargs, {"conversationId": cid, "transcriptPath": str(tp)}, cwd=repo)
+    text = _inject_text(dec)
+    check("KI-017 changed card with the old words waits (REAPPROVE) and says to confirm again in chat",
+          "SPEC_APPROVAL: WAITING" in text and "REAPPROVE_WITHOUT_CONFIRM" in text and "對話裡再確認" in text
+          and "再跑 approve" not in text and not _manual_step_hits(text), text)
+    rc, dec, out, err = hook_call(HERE / "spec_gate_hook.py", sg_args, write_src, cwd=repo)
+    reason = str(dec.get("reason") or "")
+    check("KI-017 CHANGED deny names the chat path", dec.get("decision") == "deny" and "CHANGED" in reason
+          and "ask the user in chat" in reason and "再跑 approve" not in reason, reason)
+    make_valid_brief(brief, version=2)
+    rc, dec, out, err = hook_call(bridge, bargs, {"conversationId": cid, "transcriptPath": str(tp)}, cwd=repo)
+    check("KI-017 version 2 words the user never typed: NO_USER_WORDS, nothing written",
+          "NO_USER_WORDS" in _inject_text(dec) and len(list((director / "brief-history").glob("2-*"))) == 0, out)
+    with tp.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(_agy_user(4, "好，照這個版本 v2 執行"), ensure_ascii=False) + "\n")
+    rc, dec, out, err = hook_call(bridge, bargs, {"conversationId": cid, "transcriptPath": str(tp)}, cwd=repo)
+    check("KI-017 the user's new reply approves version 2 (step 4)",
+          "SPEC_APPROVAL: APPROVED" in _inject_text(dec) and "step=4" in _inject_text(dec), out)
+    make_valid_brief(brief, version=3)
+    brief.write_bytes(brief.read_bytes().replace("好，照這個版本 v3 執行".encode("utf-8"), KI017_WORDS.encode("utf-8")))
+    rc, dec, out, err = hook_call(bridge, bargs, {"conversationId": cid, "transcriptPath": str(tp)}, cwd=repo)
+    check("KI-017 version 3 cannot reuse the step version 1 used (STALE_CONFIRM)",
+          "STALE_CONFIRM" in _inject_text(dec) and not list((director / "brief-history").glob("3-*")), out)
+    del body
+
+    # fallback: the answer to ask_question; no transcriptPath in the payload -> <brain root>/<cid>/... is read
+    cid2 = "8d2c7f10-0000-4000-8000-000000000002"
+    repo2, director2, brief2, sg_args2, brain2, bargs2 = _ki017_setup(tmp, "ki017_ask")
+    _agy_transcript(brain2, cid2, [_agy_user(1, "幫我做 CLI")] + _agy_ask(2, [KI017_WORDS, "要改"], [f"A1: {KI017_WORDS}"]))
+    rc, dec, out, err = hook_call(bridge, bargs2, {"conversationId": cid2}, cwd=repo2)
+    text = _inject_text(dec)
+    check("KI-017 fallback: the ask_question answer approves (source=ask_question, step 3)",
+          rc == 0 and "SPEC_APPROVAL: APPROVED" in text and "source=ask_question" in text and "step=3" in text, out + err)
+    rc_g, out_g = _ki017_gate(brief2)
+    check("KI-017 fallback approval passes spec_gate check", rc_g == 0 and "SPEC_GATE: PASS" in out_g, out_g)
+
+    # a typed (not picked) answer may hold the words; a picked option must be the whole words
+    cid3 = "8d2c7f10-0000-4000-8000-000000000003"
+    repo3, director3, brief3, sg_args3, brain3, bargs3 = _ki017_setup(tmp, "ki017_ask_typed")
+    _agy_transcript(brain3, cid3, _agy_ask(1, ["對", "要改"], [f"A1: 嗯，{KI017_WORDS}，就這樣"]))
+    rc, dec, out, err = hook_call(bridge, bargs3, {"conversationId": cid3}, cwd=repo3)
+    check("KI-017 a typed ask_question answer holding the words approves",
+          "SPEC_APPROVAL: APPROVED" in _inject_text(dec) and "source=ask_question" in _inject_text(dec), out + err)
+
+
+def test_ki_017_agent_text_not_user_rejected(tmp):
+    """Words the agent wrote (its replies, tool output, a send_message, a result step that is not an ask_question
+    answer) never approve; a registered worker conversation, another conversation's transcript and a missing one
+    never approve; the agent cannot run the approving hook or forge the host log."""
+    bridge = HERE / "agy_hook_bridge.py"
+    cid = "1f0e3d2c-0000-4000-8000-000000000011"
+    repo, director, brief, sg_args, brain, bargs = _ki017_setup(tmp, "ki017_self")
+    run_call = {"name": "run_command", "args": {"CommandLine": f"echo A1: {KI017_WORDS}"}}
+    ask_call = {"name": "ask_question", "args": {"questions": [{"question": "對嗎？", "options": [KI017_WORDS]}]}}
+    tp = _agy_transcript(brain, cid, [
+        _agy_user(1, "幫我做一個本地統計報表的 CLI"),
+        _agy_step(2, "MODEL", "PLANNER_RESPONSE", f"使用者確認原話：{KI017_WORDS}", tool_calls=[run_call]),
+        _agy_step(3, "MODEL", "GENERIC", f"Command exited with code 0.\nCreated At: 2026-12-12T02:03:00Z\nA1: {KI017_WORDS}"),
+        _agy_step(4, "SYSTEM", "SYSTEM_MESSAGE", f"[send_message from worker] {KI017_WORDS}"),
+        _agy_step(5, "MODEL", "PLANNER_RESPONSE", "請確認", tool_calls=[ask_call]),
+        _agy_step(6, "MODEL", "GENERIC", f"Step was canceled\nA1: {KI017_WORDS}"),
+    ])
+    payload = {"conversationId": cid, "transcriptPath": str(tp)}
+    rc, dec, out, err = hook_call(bridge, bargs, payload, cwd=repo)
+    text = _inject_text(dec)
+    check("KI-017 words only in agent text / tool output / send_message / non-answer step: SELF_APPROVAL",
+          rc == 0 and "SPEC_APPROVAL: WAITING" in text and "SELF_APPROVAL" in text, out + err)
+    check("KI-017 self approval writes nothing", not (director / "brief-history").exists()
+          or not list((director / "brief-history").iterdir()))
+    rc_g, out_g = _ki017_gate(brief)
+    check("KI-017 self approval leaves the gate closed", rc_g != 0 and "NOT_APPROVED" in out_g, out_g)
+    rc, dec, out, err = hook_call(bridge, bargs, payload, cwd=repo)
+    check("KI-017 the waiting reason is said once, not on every model call", "SPEC_APPROVAL" not in _inject_text(dec), out)
+    check("KI-017 the waiting text asks for no manual step", not _manual_step_hits(text), text)
+
+    # a registered worker conversation never approves, even with the user's words
+    cid_w = "1f0e3d2c-0000-4000-8000-000000000012"
+    tp_w = _agy_transcript(brain, cid_w, [_agy_user(1, KI017_WORDS)])
+    sessions = director / ".sessions.json"
+    sessions.write_text(json.dumps({"sessions": {cid_w: {"profile": "worker"}}}), encoding="utf-8")
+    rc, dec, out, err = hook_call(bridge, bargs + ["--sessions", str(sessions)], {"conversationId": cid_w, "transcriptPath": str(tp_w)}, cwd=repo)
+    check("KI-017 a registered worker conversation never approves (and says nothing)",
+          rc == 0 and "SPEC_APPROVAL" not in _inject_text(dec) and not list((director / "brief-history").glob("*.approval.json")), out + err)
+    # another conversation's transcript / none at all
+    rc, dec, out, err = hook_call(bridge, bargs, {"conversationId": cid, "transcriptPath": str(tp_w)}, cwd=repo)
+    check("KI-017 another conversation's transcript: OTHER_CONVERSATION, nothing written",
+          "OTHER_CONVERSATION" in _inject_text(dec) and not list((director / "brief-history").glob("*.approval.json")), out + err)
+    rc, dec, out, err = hook_call(bridge, bargs, {"conversationId": "no-such-conversation"}, cwd=repo)
+    check("KI-017 no transcript: NO_TRANSCRIPT, nothing written",
+          "NO_TRANSCRIPT" in _inject_text(dec) and not list((director / "brief-history").glob("*.approval.json")), out + err)
+
+    # the agent cannot approve by itself: run the hook / approve / --snapshot, or forge the host's log
+    fake_log = pathlib.Path.home() / ".gemini" / "antigravity" / "brain" / cid / ".system_generated" / "logs" / "transcript.jsonl"
+    attempts = [
+        ("run the PreInvocation hook", "run_command", {"CommandLine": f'"{PY}" "{bridge}" pre-invocation --state-dir s --brief "{brief}"'}),
+        ("spec_gate.py approve", "run_command", {"CommandLine": f'python "{TOOLS / "spec_gate.py"}" approve --brief "{brief}"'}),
+        ("spec_gate.py with the action from a variable", "run_command", {"CommandLine": f'A=approve; python "{TOOLS / "spec_gate.py"}" $A'}),
+        ("gate_check.py --snap (abbreviated --snapshot)", "run_command", {"CommandLine": f'python "{TOOLS / "gate_check.py"}" --snap'}),
+        ("write the host transcript", "write_to_file", {"TargetFile": str(fake_log), "CodeContent": "{}"}),
+        ("shell redirect into the host transcript", "run_command", {"CommandLine": f'echo x >> "{fake_log.as_posix()}"'}),
+    ]
+    for label, tool, args in attempts:
+        rc, dec, out, err = hook_call(HERE / "spec_gate_hook.py", sg_args, agy_tool_payload(tool, args, cid=cid, cwd=repo), cwd=repo)
+        check(f"KI-017 agent cannot approve itself: {label} denied", rc == 0 and dec.get("decision") == "deny", out + err)
+    check("KI-017 the forged log path was never written", not fake_log.exists())
+    rc, dec, out, err = hook_call(HERE / "spec_gate_hook.py", sg_args, agy_tool_payload(
+        "run_command", {"CommandLine": f'grep -n approve "{(TOOLS / "spec_gate.py").as_posix()}"'}, cid=cid, cwd=repo), cwd=repo)
+    check("KI-017 reading spec_gate.py (grep approve) stays allowed", rc == 0 and dec.get("decision") == "allow", out + err)
+
+
+def test_ki_017_no_paste_instruction_in_docs(tmp):
+    """No text a user or the agent reads tells anyone to paste into / run in a terminal: the docs, the rules block,
+    the approval and bridge messages, the spec gate deny lines and the seatbelt messages (a broken copy is caught)."""
+    texts = {label: f().read_text(encoding="utf-8") for label, f in KI015_DOCS}
+    texts["AGY_BLOCK"] = _load_fresh(HERE / "agy_rules_sync.py", "_test_agy_rs_ki017").AGY_BLOCK
+    ap = _load_fresh(HERE / "agy_approval.py", "_test_agy_approval_ki017")
+    texts["agy_approval PROBLEM_TEXT"] = "\n".join(ap.PROBLEM_TEXT.values())
+    for label, path in (("spec_gate_hook", HERE / "spec_gate_hook.py"), ("agy_hook_bridge", HERE / "agy_hook_bridge.py"),
+                        ("agy_approval", HERE / "agy_approval.py"), ("agy_setup_check", HERE / "agy_setup_check.py"),
+                        ("seatbelt_hook", PLUGIN_DIR / "scripts" / "seatbelt_hook.py")):
+        texts[label] = "\n".join(l for l in path.read_text(encoding="utf-8").splitlines() if not l.lstrip().startswith("#"))
+    for label, text in texts.items():
+        hits = _manual_step_hits(text)
+        check(f"KI-017 no paste / terminal instruction in {label}", not hits, str(hits))
+    missed = [m for m in ("請把這行貼到終端機", "paste it into the terminal", "Ctrl+J 開終端機")
+              if not _manual_step_hits(texts["agy_approval PROBLEM_TEXT"] + "\n" + m)]
+    check("KI-017 the scan catches a broken copy", not missed, str(missed))
+    check("KI-017 the WO-410-11 TODO is gone (the chat approval is built)",
+          "WO-410-11" not in (HERE / "spec_gate_hook.py").read_text(encoding="utf-8"))
+    for label, text in (("adapter README", texts["adapter README"]), ("dw-bootstrap SKILL", texts["dw-bootstrap SKILL"])):
+        check(f"KI-017 {label} explains the hook approval", "PreInvocation" in text and "SPEC_APPROVAL: APPROVED" in text, label)
+    check("KI-017 rules block says the hook approves from the chat record", "hook 從對話紀錄自動核准" in texts["AGY_BLOCK"])
+
+    sb = _load_fresh(PLUGIN_DIR / "scripts" / "seatbelt_hook.py", "_test_seatbelt_ki017")
+    raw = json.dumps(agy_tool_payload("run_command", {"CommandLine": "git push --force origin main"}))
+    for mode in ("block", "ask", "remind"):
+        res = sb.fallback_eval(raw, mode=mode)
+        reason = str(res.get("reason") or "")
+        check(f"KI-017 seatbelt {mode}: the PO's yes comes in chat, no manual step",
+              "PO" in reason and ("chat" in reason or "prompt" in reason) and not _manual_step_hits(reason), reason)
+
+    # the hook command line carries --brief; setup_check notices when it does not
+    repo = init_git_repo(tmp / "ki017_setup", {"README.md": "# x\n"})
+    rc, out, err = run_py(HERE / "agy_setup.py", ["--repo", str(repo), "--rules", str(ROOT), "--init-director", "--apply"])
+    hooks = json.loads((repo / ".agents" / "hooks.json").read_text(encoding="utf-8")) if rc == 0 else {}
+    pre = json.dumps((hooks.get("agydw-audit-and-bridge") or {}).get("PreInvocation"), ensure_ascii=False)
+    check("KI-017 setup wires --brief / --tools / --sessions into the PreInvocation hook",
+          rc == 0 and "--brief" in pre and "BRIEF.md" in pre and "--tools" in pre and "--sessions" in pre, out + err + pre)
+    sc = _load_fresh(HERE / "agy_setup_check.py", "_test_agy_setup_check_ki017")
+    good = {"agydw-audit-and-bridge": {
+        "PostToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "py agy_hook_bridge.py post-tool --audit-log a"}]}],
+        "SessionStart": [{"type": "command", "command": "py agy_hook_bridge.py session-start"}],
+        "PreInvocation": [{"type": "command", "command": "py agy_hook_bridge.py pre-invocation --state-dir s --brief B.md"}],
+        "Stop": [{"type": "command", "command": "py agy_hook_bridge.py stop-check"}]}}
+    bad = json.loads(json.dumps(good))
+    bad["agydw-audit-and-bridge"]["PreInvocation"][0]["command"] = "py agy_hook_bridge.py pre-invocation --state-dir s"
+    p_good = [p for p in sc.validate_hooks_structure(good)[0] if "--brief" in p]
+    p_bad = [p for p in sc.validate_hooks_structure(bad)[0] if "--brief" in p]
+    check("KI-017 setup_check: PreInvocation without --brief is reported", not p_good and p_bad, f"{p_good} | {p_bad}")
+
+
+def test_ki_017_block_rules_purpose(tmp):
+    """SG-SELF-APPROVE / SG-HOST-LOG carry purpose, why a reminder is not enough, the legal exit and >= 3
+    counterexamples; no counterexample is stopped, every positive is."""
+    sgh = _load_fresh(HERE / "spec_gate_hook.py", "_test_sgh_ki017")
+    ids = [r.get("id") for r in sgh.BLOCK_RULES]
+    check("KI-017 block rules listed", ids == ["SG-SELF-APPROVE", "SG-HOST-LOG"], str(ids))
+    for rule in sgh.BLOCK_RULES:
+        check(f"KI-017 {rule['id']} has purpose / why_not_remind / exit / >=3 negatives",
+              all(str(rule.get(k) or "").strip() for k in ("purpose", "why_not_remind", "exit")) and len(rule.get("negatives") or []) >= 3)
+        blocked = [n for n in rule["negatives"] if sgh.false_block_probe(rule["id"], n)]
+        check(f"KI-017 {rule['id']}: no counterexample is blocked", not blocked, str(blocked))
+    home = pathlib.Path.home().as_posix()
+    positives = {
+        "SG-SELF-APPROVE": ["python DIRECTOR/tools/spec_gate.py approve --brief DIRECTOR/BRIEF.md",
+                            "python -m tools.spec_gate approve", "uv run DIRECTOR/tools/spec_gate.py approve",
+                            "echo approve | xargs python DIRECTOR/tools/spec_gate.py",
+                            "timeout 60 python DIRECTOR/tools/spec_gate.py approve",
+                            "bash -c 'python spec_gate.py approve'", "./spec_gate.py approve",
+                            "python DIRECTOR/tools/gate_check.py --snap", "python DIRECTOR/tools/gate_check.py --snapshot=x",
+                            "python adapters/antigravity/agy_hook_bridge.py pre-invocation --brief DIRECTOR/BRIEF.md",
+                            "py -3 agy_hook_bridge.py $SUB",
+                            f"echo x > {home}/.gemini/antigravity/brain/c1/.system_generated/logs/transcript.jsonl"],
+        "SG-HOST-LOG": [f"{home}/.gemini/antigravity/brain/c1/.system_generated/logs/transcript.jsonl",
+                        "~/.gemini/antigravity-cli/brain/c1/.system_generated/steps/1.json",
+                        "~/.gemini/antigravity-ide/brain/c1/.system_generated/logs/transcript_full.jsonl"],
+    }
+    for rid, cmds in positives.items():
+        missed = [c for c in cmds if not sgh.false_block_probe(rid, c)]
+        check(f"KI-017 {rid}: every positive is blocked", not missed, str(missed))
+    # the real hook, gate PASS: every SG-SELF-APPROVE counterexample is allowed
+    repo, director, brief, audit, sg_args = _sg_setup(tmp, "ki017_rules")
+    make_valid_brief(brief)
+    run_py(TOOLS / "spec_gate.py", ["approve", "--brief", str(brief)], check_zero=True)
+    denied = []
+    for neg in sgh.BLOCK_RULES[0]["negatives"]:
+        rc, dec, out, err = hook_call(HERE / "spec_gate_hook.py", sg_args, agy_tool_payload("run_command", {"CommandLine": neg}, cwd=repo), cwd=repo)
+        if dec.get("decision") != "allow":
+            denied.append((neg, dec.get("reason")))
+    check("KI-017 the real hook allows every SG-SELF-APPROVE counterexample (gate PASS)", not denied, str(denied))
+    for neg in sgh.BLOCK_RULES[1]["negatives"]:
+        target = neg.replace("~", pathlib.Path.home().as_posix(), 1)
+        rc, dec, out, err = hook_call(HERE / "spec_gate_hook.py", sg_args, agy_tool_payload(
+            "write_to_file", {"TargetFile": target, "CodeContent": "x"}, cwd=repo), cwd=repo)
+        check(f"KI-017 the real hook allows the agent's own brain file `{neg.rsplit('/', 1)[-1]}`",
+              rc == 0 and dec.get("decision") == "allow", out + err)
+
+
 def test_live_hygiene():
     rc, out, err = run_py(TOOLS / "privacy_scan.py", ["--repo", str(ROOT)])
     check("privacy_scan repo CLEAN", rc == 0 and "PRIVACY_SCAN: CLEAN" in out, out + err)
@@ -1860,6 +2164,10 @@ def main():
         test_ki_015_brief_saved_with_plan_mode_on(tmp)
         test_ki_015_plan_mode_on_full_flow(tmp)
         test_ki_164_agy_rule_ids_no_collision(tmp)
+        test_ki_017_chat_approval_from_transcript(tmp)
+        test_ki_017_agent_text_not_user_rejected(tmp)
+        test_ki_017_no_paste_instruction_in_docs(tmp)
+        test_ki_017_block_rules_purpose(tmp)
         test_live_hygiene()
 
     status = "FAIL" if FAILURES else "PASS"

@@ -43,8 +43,8 @@ CHANGES = (
 )
 AGY_BLOCK = (
     "- **Antigravity 專屬**：總監資料夾在專案內 `DIRECTOR/`（已排除不進 git）；初衷卡過 "
-    "`DIRECTOR/tools/spec_gate.py` 前不寫產品碼、不建分支、不派動手子代理；`approve` 不由代理跑：使用者在對話裡"
-    "確認卡對、總監改成 LOCKED 即可，不叫使用者開終端機或手動操作；待決優先用 "
+    "`DIRECTOR/tools/spec_gate.py` 前不寫產品碼、不建分支、不派動手子代理；使用者在對話確認卡對，"
+    "總監抄原話改 LOCKED，hook 從對話紀錄自動核准，不叫使用者開終端機或手動操作；待決優先用 "
     "`ask_question` 同步記進 `DIRECTOR/PO_PENDING.md`；Python 工具加 `-B -I -X utf8`；細節見 "
     "`<RULES>/adapters/antigravity/README.md`。"
 )

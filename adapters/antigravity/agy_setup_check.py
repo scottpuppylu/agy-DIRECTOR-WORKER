@@ -167,6 +167,11 @@ def validate_hooks_structure(hdata, beginner=False):
             ev_cmds, _ = _extract_hook_entries(ev_list, need_matcher=False) if isinstance(ev_list, list) else ([], [])
             if not any("agy_hook_bridge.py" in c for c in ev_cmds):
                 problems.append(f".agents/hooks.json 'agydw-audit-and-bridge' missing active {ev} hook")
+            elif ev == "PreInvocation" and not any(
+                    "agy_hook_bridge.py" in c and re.search(r"(?:^|\s)--brief(?:\s|=)", c) for c in ev_cmds):
+                # 5.0.0 KI-017: without --brief the user's chat confirmation never approves BRIEF.md
+                problems.append(".agents/hooks.json PreInvocation hook has no --brief: the chat approval of "
+                                "BRIEF.md (agy_approval.py) cannot run; run agy_setup.py --apply again")
 
     return problems, pretool_cmd, spec_gate_cmd
 

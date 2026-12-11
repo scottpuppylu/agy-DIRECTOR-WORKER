@@ -166,11 +166,14 @@ def fallback_eval(raw_stdin, mode="remind"):
         m_git = DANGEROUS_GIT_RE.search(cmd)
         if m_git:
             rid = "G01" if "--force" in cmd else "G02"
+            # 5.0.0 KI-017: the PO says yes in the chat or in the host's own approval prompt; nobody runs it by hand
             if mode == "block":
-                return {"decision": "deny", "reason": f"BLOCKED by seatbelt [{rid}]: `{m_git.group(1).strip()}` requires PO approval"}
+                return {"decision": "deny", "reason": f"BLOCKED by seatbelt [{rid}]: `{m_git.group(1).strip()}` needs the PO's yes; "
+                                                      "this session does not run it: put it in your report to the director, "
+                                                      "the director asks the PO in chat and runs it after the yes"}
             if mode == "ask":
-                return {"decision": "force_ask", "reason": f"[{rid}] `{m_git.group(1).strip()}` requires PO approval"}
-            return {"decision": "allow", "reason": f"seatbelt [{rid}]: `{m_git.group(1).strip()}` requires PO approval (docs/08)"}
+                return {"decision": "force_ask", "reason": f"[{rid}] `{m_git.group(1).strip()}` needs the PO's yes (this prompt asks for it)"}
+            return {"decision": "allow", "reason": f"seatbelt [{rid}]: `{m_git.group(1).strip()}` needs the PO's yes in chat first (docs/08)"}
 
     if low.startswith("mcp"):
         if any(w in low for w in ("delete", "trash", "destroy", "purge", "wipe")):

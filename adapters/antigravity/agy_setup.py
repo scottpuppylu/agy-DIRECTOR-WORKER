@@ -577,7 +577,11 @@ def build_hooks_config(args, adapter_dir, tools_dir, director_dir):
     session_parts.append("--banner")
     session_cmd = " ".join(session_parts)
 
-    pre_inv_parts = [f"{py} -B -I -X utf8 {bridge} pre-invocation --state-dir {state_dir} --resume {resume_path} --config {cfg_q}"]
+    pre_inv_parts = [f"{py} -B -I -X utf8 {bridge} pre-invocation --state-dir {state_dir} --resume {resume_path} --config {cfg_q}",
+                     # 5.0.0 KI-017: the user's words in the chat record approve the LOCKED brief (agy_approval.py)
+                     f"--brief {brief_path} --tools {tools_q}"]
+    if sess_arg:
+        pre_inv_parts.append(f"--sessions {q(sess_arg)}")
     if getattr(args, "lang_hook", False):
         pre_inv_parts.append("--lang-hook")
     pre_inv_cmd = " ".join(pre_inv_parts)

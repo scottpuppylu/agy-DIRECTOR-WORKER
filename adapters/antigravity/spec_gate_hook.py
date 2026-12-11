@@ -12,8 +12,12 @@ Writing `DIRECTOR/BRIEF.md` and the DIRECTOR state files (`director_allow`) is t
 check and is allowed in every mode. Read-only git is judged by what the command does (base
 `hook_guard.git_change`), not by a list of command lines (AR-038).
 
-Always blocks self-approval (`spec_gate.py approve`, `gate_check.py --snapshot`) and writes to
-hook/tool/adapter files even after the brief passes. Any internal error denies (fail-closed).
+Always blocks self-approval (`spec_gate.py approve`, `gate_check.py --snapshot`, `agy_hook_bridge.py
+pre-invocation`; BLOCK_RULES SG-SELF-APPROVE) and writes to hook/tool/adapter files, brief-history and the
+host's own chat logs (SG-SELF-APPROVE / SG-HOST-LOG) even after the brief passes. The spec is approved from
+the user's own words in the chat by the PreInvocation hook (agy_approval.py, 5.0.0 KI-017); a reading
+command that only names one of these scripts (`grep approve tools/spec_gate.py`) is not blocked. Any
+internal error denies (fail-closed).
 
 Never writes or trusts a pass cache: checks `BRIEF.md` and `brief-history/` live on every gated
 call using frozen `tools/spec_gate.py` and `tools/hook_guard.py`.
@@ -325,21 +329,143 @@ def _always_blocked_path(target_rp, resolved_p, rules, director_p, hg, rules_pat
     return None
 
 
+CHAT_APPROVAL_PATH = (
+    "ask the user in chat to confirm the spec in DIRECTOR/BRIEF.md (a normal reply or ask_question), copy the user's "
+    "own words into 使用者確認原話 with the confirm time and set 狀態：LOCKED; before the next model call the "
+    "PreInvocation hook finds those words in the chat record and approves by itself (SPEC_APPROVAL: APPROVED)"
+)
+SPEC_GATE_VALUE_FLAGS = ("--brief", "--snapshot-dir", "--transcript")
+# agy_hook_bridge.py subcommands that never approve; `pre-invocation` (the approving hook) is the host's alone
+BRIDGE_AGENT_SUBCOMMANDS = (["session-start"], ["post-tool"], ["stop-check"])
+BLOCK_RULES = [
+    {"id": "SG-SELF-APPROVE",
+     "purpose": "the spec is approved only from the user's own words in the chat: no agent tool runs "
+                "`spec_gate.py approve`, `gate_check.py --snapshot` or the approving PreInvocation hook "
+                "(`agy_hook_bridge.py pre-invocation`), in every state of BRIEF.md (5.0.0 KI-017)",
+     "why_not_remind": "an agent that approves its own spec opens the gate for every product write; a reminder "
+                       "does not stop that call, and the user would not see it happen",
+     "exit": "the user confirms in chat; the PreInvocation hook approves (CHAT_APPROVAL_PATH)",
+     "negatives": ["grep -n approve tools/spec_gate.py",
+                   "python -B -I -X utf8 DIRECTOR/tools/spec_gate.py check --brief DIRECTOR/BRIEF.md",
+                   "git log --oneline -- tools/spec_gate.py",
+                   "cat DIRECTOR/brief-history/1-0123abcd.approval.json",
+                   "python adapters/antigravity/agy_hook_bridge.py --help",
+                   "python DIRECTOR/tools/gate_check.py --brief DIRECTOR/BRIEF.md --since HEAD~1",
+                   "rg -n pre-invocation adapters/antigravity/agy_hook_bridge.py",
+                   "Select-String -Pattern approve -Path DIRECTOR/tools/spec_gate.py",
+                   "diff tools/spec_gate.py DIRECTOR/tools/spec_gate.py",
+                   "python -m py_compile tools/spec_gate.py",
+                   "python DIRECTOR/tools/spec_gate.py check --brief notes/approve.md",
+                   "python adapters/antigravity/agy_hook_bridge.py stop-check --resume DIRECTOR/RESUME_STATE.md"]},
+    {"id": "SG-HOST-LOG",
+     "purpose": "no agent tool writes the host's own logs (`~/.gemini/antigravity*/brain/*/.system_generated/**`), "
+                "where the chat approval reads what the user typed (5.0.0 KI-017)",
+     "why_not_remind": "one forged user line in that record would approve the spec without the user",
+     "exit": "nothing to unblock: the host writes these logs; the agent's own brain files (task.md, scratch/) stay writable",
+     "negatives": ["~/.gemini/antigravity/brain/0b54b600-d3fe-442a-8260-2b54fc61dc59/task.md",
+                   "~/.gemini/antigravity/brain/0b54b600-d3fe-442a-8260-2b54fc61dc59/scratch/check.py",
+                   "~/.gemini/antigravity/brain/0b54b600-d3fe-442a-8260-2b54fc61dc59/implementation_plan.md",
+                   "~/.gemini/antigravity/scratch/system_generated_notes.md"]},
+]
+
+
+def _positionals(after, value_flags=()):
+    """The non-option words after a script (an option of value_flags, or an argparse abbreviation of one, skips its
+    value), lower case."""
+    out, i = [], 0
+    while i < len(after):
+        word = after[i]
+        if word.startswith("--") and "=" not in word and len(word) > 2 and any(f.startswith(word) for f in value_flags):
+            i += 2
+            continue
+        if word.startswith("-") and len(word) > 1:
+            i += 1
+            continue
+        out.append(word.lower())
+        i += 1
+    return out
+
+
+PY_LAUNCHER = re.compile(r"(?:python[\d.]*w?|py|pypy[\d.]*|uv|uvx|pipx|poetry|pdm|hatch|rye|pixi|conda|mamba|"
+                         r"micromamba|coverage|ipython\d*)")
+
+
+def _launched_script(words, hg):
+    """(script, words after it) when this command runs a Python script: the script itself (`./spec_gate.py`) or the
+    first `*.py` word / `-m module` after a Python launcher (python, py, uv run, ...); else None. `-c` code is not a
+    script (arbitrary code is the variant-wide gap, see README)."""
+    first = hg.command_name(words[0])
+    if first.endswith(".py"):
+        return first, words[1:]
+    if not PY_LAUNCHER.fullmatch(first):
+        return None
+    for k in range(1, len(words)):
+        if words[k] == "-c":
+            return None
+        if words[k - 1] == "-m":
+            return words[k].rsplit(".", 1)[-1].lower() + ".py", words[k + 1:]
+        if hg.command_name(words[k]).endswith(".py"):
+            return hg.command_name(words[k]), words[k + 1:]
+    return None
+
+
+def _approval_run(name, rest, hg):
+    """Why this simple command runs a spec approval step itself (BLOCK_RULES SG-SELF-APPROVE), else None. Commands
+    that only read, search, compare or list a file (cat, grep, rg, Select-String, git, diff ...) never run it."""
+    if name in READONLY_SHELL_CMDS or name == "git":
+        return None
+    words = [name] + list(rest)
+    approve = "an agent may not run spec_gate.py approve (only `spec_gate.py check`): " + CHAT_APPROVAL_PATH
+    bridge = ("agy_hook_bridge.py pre-invocation is the host's PreInvocation hook (it approves the spec); an agent runs "
+              "the bridge only as session-start / post-tool / stop-check: " + CHAT_APPROVAL_PATH)
+    run = _launched_script(words, hg)
+    if run:  # the script this command starts: only its known safe actions pass ($A, xargs-fed or missing ones do not)
+        script, after = run
+        helps = any(w.lower() in ("-h", "--help") for w in after)
+        if script == "spec_gate.py" and not helps and _positionals(after, SPEC_GATE_VALUE_FLAGS)[:1] != ["check"]:
+            return approve
+        if script == "agy_hook_bridge.py" and not helps and _positionals(after)[:1] not in BRIDGE_AGENT_SUBCOMMANDS:
+            return bridge
+    for k, word in enumerate(words):  # any other way of starting them (timeout 60 python ..., start ...)
+        script = hg.command_name(word)
+        if k > 0 and words[k - 1] == "-m":
+            script = word.rsplit(".", 1)[-1].lower() + ".py"
+        after = words[k + 1:]
+        if script == "spec_gate.py" and "approve" in _positionals(after, SPEC_GATE_VALUE_FLAGS):
+            return approve
+        if script == "gate_check.py" and any(
+                w.split("=", 1)[0].lower().startswith("--sn") and "--snapshot".startswith(w.split("=", 1)[0].lower())
+                for w in after):
+            return "gate_check.py --snapshot writes the approval snapshot and cannot be run by an agent tool; " + CHAT_APPROVAL_PATH
+        if script == "agy_hook_bridge.py" and "pre-invocation" in _positionals(after):
+            return bridge
+    return None
+
+
+def false_block_probe(rule_id, negative):
+    """True when the check RULE_ID would stop NEGATIVE (a shell line / a path to write). For the selftest."""
+    tools_p = _COMMON.find_base_tools(HERE)
+    hg = _COMMON._load_module(tools_p / "hook_guard.py", "_agy_sg_probe_hg_")
+    rules = _load_rules(HERE / "GATE_RULES.json")
+    director_p = pathlib.Path.cwd() / "DIRECTOR"
+    if rule_id == "SG-SELF-APPROVE":
+        return _shell_always_blocked(negative, "bash", rules, director_p, str(pathlib.Path.cwd()), hg) is not None
+    if rule_id == "SG-HOST-LOG":
+        rp, res_p, err = _resolve_target_path(negative, str(pathlib.Path.cwd()), hg)
+        return err is not None or _always_blocked_path(rp, res_p, rules, director_p, hg) is not None
+    raise KeyError(rule_id)
+
+
 def _shell_always_blocked(cmd_str, flavor, rules, director_p, cwd, hg):
-    """Block self-approval (`spec_gate.py approve`, `gate_check.py --snapshot`) and writes to protected hook/tool files."""
+    """Block self-approval (BLOCK_RULES SG-SELF-APPROVE) and writes to protected hook/tool/host-log files."""
     if not cmd_str or not cmd_str.strip():
         return "empty shell command"
     cmd_clean = hg.strip_heredocs(cmd_str) if flavor == "bash" else cmd_str
     simple = list(hg.simple_commands(hg.FD_DUP.sub(" ", cmd_clean), flavor))
     for name, rest in simple:
-        low_args = [a.lower() for a in rest]
-        joined = " ".join(low_args)
-        if "spec_gate.py" in joined and "approve" in low_args:
-            # TODO(WO-410-11): chat approval (transcript / ask_question) locks the brief; the agent never self-approves.
-            return ("an agent may not run spec_gate.py approve; ask the user in chat to confirm the spec in "
-                    "DIRECTOR/BRIEF.md (ask_question or a normal reply), the confirmation locks it")
-        if "gate_check.py" in joined and "--snapshot" in low_args:
-            return "gate_check.py --snapshot cannot be self-invoked by an agent tool"
+        why = _approval_run(name, rest, hg)
+        if why:
+            return why
 
     targets = hg.redirect_targets(cmd_clean, flavor)
     prot_names = {"spec_gate_hook.py", "gate_rules.json", "seatbelt_hook.py", "hooks.json", "plugins.json"}
@@ -611,9 +737,21 @@ def _prebrief_write_problem(raw_path, target_rp, resolved_p, err, rules, brief_p
 
 NEXT_STEP_HINT = (
     "what you can do now: read and search files, run read-only git, write DIRECTOR/BRIEF.md and DIRECTOR state "
-    "files, use plan mode / ask_question, and ask the user in chat to confirm the spec; once BRIEF.md is LOCKED "
-    "this call is allowed"
+    "files, use plan mode / ask_question, and ask the user in chat to confirm the spec; once the user's words are on "
+    "the LOCKED card the PreInvocation hook approves it and this call is allowed"
 )
+# Base spec_gate lines that name the base approve command; on Antigravity the PreInvocation hook approves instead.
+AGY_GATE_LINES = {
+    "NOT_APPROVED": "NOT_APPROVED: the spec is not approved yet; ",
+    "CHANGED": "CHANGED: BRIEF.md changed after it was approved; show the user the change, raise 版次 by 1, then ",
+    "APPROVAL_BROKEN": "APPROVAL_BROKEN: the approval record cannot be read; ",
+    "APPROVAL_MISMATCH": "APPROVAL_MISMATCH: the approval record does not hold the card's words; ",
+}
+
+
+def _agy_gate_line(line):
+    code = line.strip().lstrip("-").strip().split(":", 1)[0]
+    return AGY_GATE_LINES[code] + CHAT_APPROVAL_PATH if code in AGY_GATE_LINES else line.strip()
 
 
 def _same_path(a, b):
@@ -732,7 +870,7 @@ def evaluate_call(parsed, brief_p, director_p, tools_p, rules, hg, sg, rules_pat
     if status == "PASS":
         return True, "", "ALLOW"
 
-    why_hint = "; ".join(l.strip() for l in (lines or [])[:2]) or f"spec_gate status={status}"
+    why_hint = "; ".join(_agy_gate_line(l) for l in (lines or [])[:2]) or f"spec_gate status={status}"
     prefix = f"[R6] BRIEF.md 未通過 spec_gate（{status}：{why_hint}）— "
     suffix = f" -- {NEXT_STEP_HINT}"
 

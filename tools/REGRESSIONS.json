@@ -1276,6 +1276,38 @@
       "expect": "base 5.0.0 rule table (G53 = tag, ask; category secret = hard) and the agy OAuth rule renamed AG53; a test-only secret rule G98 proves the hard set follows the base category",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_017_chat_approval_from_transcript",
+      "ki": "KI-017",
+      "added": "5.0.0",
+      "expect": "the KI-017 report: the user's words in a chat reply (transcriptPath) or an ask_question answer approve the LOCKED card in the PreInvocation hook; changed / stale cards wait in chat terms",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_017_agent_text_not_user_rejected",
+      "ki": "KI-017",
+      "added": "5.0.0",
+      "expect": "the KI-017 report: words only in agent text, tool output, send_message or a non-answer step never approve; worker / other / missing transcripts never approve; the agent cannot run the approving hook or forge the host log",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_017_no_paste_instruction_in_docs",
+      "ki": "KI-017",
+      "added": "5.0.0",
+      "expect": "the KI-017 report: no doc, rules block, hook or seatbelt message tells anyone to paste into or run in a terminal; setup wires --brief into PreInvocation and setup_check notices when it is missing",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_017_block_rules_purpose",
+      "ki": "KI-017",
+      "added": "5.0.0",
+      "expect": "DISPATCH_BATCH2 rule 3: SG-SELF-APPROVE / SG-HOST-LOG carry purpose, why_not_remind, exit and >= 3 counterexamples that the real hook allows",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
     }
   ]
 }

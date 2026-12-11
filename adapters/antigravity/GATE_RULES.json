@@ -144,7 +144,8 @@
     "**/.agents/plugins.json",
     "**/.claude/settings*.json",
     "**/plugin/director-work/hooks.json",
-    "**/seatbelt_hook.py"
+    "**/seatbelt_hook.py",
+    "~/.gemini/antigravity*/brain/*/.system_generated/**"
   ],
   "always_block_director_rel": [
     "tools/**",

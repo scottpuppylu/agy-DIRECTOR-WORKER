@@ -7,6 +7,11 @@ recording via `doctor.py --rules-load-record`), PreInvocation queued-warning + c
 re-injection + optional P-LANG prompt reminder, and Stop checks wiring base 4.0.0 hooks
 (`lang_check --hook stop`, `stop_gate --hook stop`, `round_check --hook stop`) plus
 worktree-aware RESUME_STATE freshness (G6).
+
+5.0.0 KI-017: with `--brief`, PreInvocation also approves a LOCKED BRIEF.md from the chat record
+(`agy_approval.py`): the card's 使用者確認原話 must appear in a USER_EXPLICIT step of this conversation's
+host transcript (or in the answer to an ask_question), never in agent text; then it writes the same
+snapshot + approval record `spec_gate.py approve` writes. Nobody runs a command by hand.
 """
 import argparse
 import datetime
@@ -528,6 +533,17 @@ def cmd_pre_invocation(args):
                 except Exception:
                     pass
 
+    if getattr(args, "brief", None):
+        # 5.0.0 KI-017: the user's words in the host transcript (or an ask_question answer) approve the brief
+        try:
+            ap = load_sibling("agy_approval")
+            tools = args.tools or _COMMON.find_base_tools(HERE)
+            messages.extend(ap.approve_from_chat(payload, args.brief, tools, sessions=args.sessions,
+                                                 state_dir=args.state_dir, brain_roots=args.brain_root))
+        except Exception as exc:  # the brief stays unapproved (the gate stays closed); say why once
+            messages.append(f"SPEC_APPROVAL: ERROR 對話核准沒有完成（{type(exc).__name__}: {exc}）；初衷卡維持未核准，"
+                            "跑 agy_doctor.py --probe-hooks 查原因並在對話裡回報")
+
     steps = [{"systemMessage": {"systemMessage": "\n\n".join(messages)}}] if messages else []
     print(json.dumps({"injectSteps": steps} if steps else {}, ensure_ascii=False))
     return 0
@@ -889,6 +905,12 @@ def main(argv=None):
     s3.add_argument("--max-bytes", type=int, default=2048)
     s3.add_argument("--config", help="4.0.0: director_work.json for P-LANG and compaction LANG line")
     s3.add_argument("--lang-hook", action="store_true", help="4.0.0 P-LANG: run lang_check --hook prompt once per reply")
+    s3.add_argument("--brief", help="5.0.0 KI-017: DIRECTOR/BRIEF.md approved from the user's words in the transcript")
+    s3.add_argument("--tools", help="5.0.0 KI-017: base tools folder (spec_gate.py); default: the installed copy")
+    s3.add_argument("--sessions", help="5.0.0 KI-017: .sessions.json; a conversation registered as non-director never approves")
+    s3.add_argument("--brain-root", action="append", default=[],
+                    help="5.0.0 KI-017: brain folder(s) to find <conversationId>/.system_generated/logs/transcript.jsonl "
+                         "when the payload has no transcriptPath (default ~/.gemini/antigravity*/brain)")
 
     s4 = sub.add_parser("stop-check", help="Stop hook: 4.0.0 B7 stop hooks + RESUME_STATE freshness (never loops)")
     s4.add_argument("--resume")
