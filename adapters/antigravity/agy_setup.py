@@ -39,7 +39,10 @@ def _load_common():
 
 _COMMON = _load_common()
 
-BASE_LOCAL_EXCLUDES = ("AGENTS.local.md", ".agents/hooks.local.json", "_work/", ".claude/settings.local.json", "DIRECTOR/")
+# 5.0.0 (KI-095 sync, base bootstrap_repo): the DIRECTOR/ line is anchored (`/DIRECTOR/`), so a DIRECTOR/ folder deeper in
+# the project (docs/DIRECTOR/, or Director/ with core.ignorecase) is not hidden from git; an unanchored `DIRECTOR/` line
+# written by an older setup still counts as present (nothing is added twice).
+BASE_LOCAL_EXCLUDES = ("AGENTS.local.md", ".agents/hooks.local.json", "_work/", ".claude/settings.local.json", "/DIRECTOR/")
 AGENTS_LOCAL_EXCLUDES = (".agents/hooks.json", ".agents/plugins.json")
 ADAPTER_MANIFEST_NAME = "AGYDW_ADAPTER_MANIFEST.json"
 SETUP_STATE_NAME = ".agydw_setup_state.json"
@@ -1298,11 +1301,19 @@ def main(argv=None):
         if excl is not None:
             excl_existing = excl.read_text(encoding="utf-8", errors="replace") if excl.is_file() else ""
             have = {line.strip() for line in excl_existing.splitlines()}
-            excl_missing = [item for item in want_excludes if item not in have and item.rstrip("/") not in have]
+            excl_missing = [item for item in want_excludes
+                            if not {item, item.rstrip("/"), item.lstrip("/"), item.strip("/")} & have]
 
         scaffold_dirs, scaffold_writes = ([], [])
         if a.init_director:
             scaffold_dirs, scaffold_writes = plan_director_scaffold(director_dir, rules_root, repo, eff=eff)
+        elif (director_dir.is_dir() and not (director_dir / ".gitignore").exists()
+              and _norm_path_key(director_dir) == _norm_path_key(default_director_dir(repo))):
+            # 5.0.0 (KI-095 sync, base bootstrap_repo): .git/info/exclude stays on this computer only; a project DIRECTOR/
+            # made before (or copied back after a fresh clone) also gets DIRECTOR/.gitignore with `*`, so the folder is
+            # out of git before setup runs again. An existing DIRECTOR/.gitignore is left as it is.
+            own = director_dir / ".gitignore"
+            scaffold_writes = [(own, "*\n", f"WRITE {own.as_posix()} (`*`: the folder ignores itself after a fresh clone too)")]
         migration_plan = plan_director_config_migration(director_dir, repo, eff=eff) if dir_active else None
         state_mig_plan = plan_director_state_migration(director_dir, rules_root) if dir_active else None
         index_mig_plan = plan_director_index_migration(director_dir, rules_root) if dir_active else None

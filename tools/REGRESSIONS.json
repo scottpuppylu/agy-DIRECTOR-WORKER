@@ -1404,6 +1404,64 @@
       "expect": "the 57 counterexamples of the 3.0.0 review (P1-1 credential reads in block and remind mode, MCP, read_file, standalone seatbelt; P1-2 --beginner hooks and hard-only decisions; P1-3 R6 pre-BRIEF options) plus the plain push of the beginner guard run in the suite with today's expectations ([AG53], 4.0.0 P2-7 D02/G01 deny), 58 cases",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_sync_500_agy_ki080_081_083",
+      "ki": [
+        "KI-080",
+        "KI-081",
+        "KI-083"
+      ],
+      "added": "5.0.0",
+      "expect": "agy_guard (block and --hard-only) and R6 before LOCK give the base 5.0.0 answers in Antigravity tool names: tar / zip / glob of ~/.ssh ~/.aws denied [G50], of ~/.gemini [AG53], ls of them and cat *.md allowed; less --log-f= / sort --outp= / tree -o onto a protected file denied [G40]; git -C tools checkout -- guard_rules.json denied [G00]; tree -R, less \"+|sh\", git -c core.pager=sh denied by R6, git -C . status allowed; G51 allows name-only env listings, grep -c, Remove-Item Env:, $env:X = $null and denies value-printing ones; 33 guard + 6 R6 calls",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_sync_500_agy_pause_one_verdict",
+      "ki": [
+        "KI-060",
+        "KI-061"
+      ],
+      "added": "5.0.0",
+      "expect": "while DIRECTOR/PAUSE is on, --pause-flag and --pause-hook give the same answer on 23 calls: read-only MCP / view_file / list_dir / grep_search / read-only git / search_web / read_url_content / view_content_chunk / the fast-read tools / pause_ctl status pass, writes, runs, Get-Content and pause_ctl off stay PAUSED; mutation: the old --pause-flag verdict splits the 3 web reads",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_sync_500_agy_ki043_guard_text",
+      "ki": [
+        "KI-043",
+        "KI-040"
+      ],
+      "added": "5.0.0",
+      "expect": "manual_step_scan passes on adapters/antigravity, README.md and the agy JSON reasons; the message strings (not docstrings) of every agy .py tool have no manual step or guard-off advice; mutation: a deny text saying to turn the hook off is a GUARD_OFF hit; templates/TASK_REPORT.md has BLOCKED_BY_GUARD; antigravity-adapter.yml runs manual_step_scan on the agy pack",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_062_agy_git_sealed",
+      "ki": "KI-062",
+      "added": "5.0.0",
+      "expect": "once selftest_antigravity.py is loaded, the host's GIT_CONFIG_GLOBAL / SYSTEM / NOSYSTEM / COUNT list are gone, GIT_CONFIG_GLOBAL = os.devnull and git reads neither the host ~/.gitconfig alias nor the -c list; the control run without the selftest reads both",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_100_agy_audit_iso_any_fraction",
+      "ki": "KI-100",
+      "added": "5.0.0",
+      "expect": "agy_audit parse_iso / parse_day read 1, 6, 7 and 9 fraction digits with Z, +08:00 or no zone (= UTC) as the same instant on every supported Python, garbage is None; mutation (3.9 / 3.10 only): the old direct fromisoformat reader loses the 7- and 9-digit times",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_095_agy_director_exclude_anchored",
+      "ki": "KI-095",
+      "added": "5.0.0",
+      "expect": "agy_setup writes /DIRECTOR/ to .git/info/exclude (the project's DIRECTOR/ ignored, docs/DIRECTOR/ visible), an older unanchored DIRECTOR/ line counts as present, a DIRECTOR/ without .gitignore gets `*` on the next setup run and an existing one is kept; mutation: the unanchored line hides docs/DIRECTOR/",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
     }
   ]
 }

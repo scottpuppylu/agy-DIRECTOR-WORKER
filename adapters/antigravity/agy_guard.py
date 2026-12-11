@@ -186,6 +186,31 @@ SHELL_FLAVOR_TOOLS = {"Bash": "PowerShell", "PowerShell": "Bash"}
 AGY_WEB_TOOLS = {"search_web": "WebSearch", "read_url_content": "WebFetch", "view_content_chunk": "WebFetch"}
 
 
+def agy_pause_verdict(call, hg, rules_data, profile):
+    """5.0.0 (batch-2 sync "pause_verdict", base KI-060 / KI-061): the one pause verdict of agy's two pause paths,
+    --pause-flag (here) and --pause-hook (base pause_ctl). True when the call may run while paused: what the base
+    hook_guard.pause_verdict lets through (reading tools, read-only MCP tools, read-only shell lines, progress files),
+    agy's fast-read MCP tools (SAFE_AGY_FAST_READS), and what pause_ctl always lets through (its READ_TOOLS, among
+    them WebSearch / WebFetch = agy's search_web / read_url_content / view_content_chunk, and `pause_ctl status|procs|
+    stop`). Before, the two paths disagreed on 4 of 24 calls: the web reads passed only --pause-hook, quick_outline
+    only --pause-flag. Writes and runs stay paused on both."""
+    verdict = getattr(hg, "pause_verdict", None)
+    if (verdict(call, rules_data, profile) if verdict else hg.pause_allows(rules_data, profile, call)):
+        return True
+    if call.get("mcp_action_raw") in SAFE_AGY_FAST_READS:
+        return True
+    try:
+        pc = _COMMON.load_base_tool("pause_ctl", here=HERE, prefix="_agy_gd_")
+    except Exception:  # noqa: BLE001 - no pause_ctl beside the base tools: the stricter verdict above stands
+        return False
+    sub = {"tool_name": call.get("tool_name") or "",
+           "tool_input": call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}}
+    try:
+        return sub["tool_name"] in pc.READ_TOOLS or bool(pc.pause_allowed(sub))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _alt_flavor_calls(call):
     """P2-2: a shell command with a backtick is judged as bash AND as PowerShell; the stricter result wins.
 
@@ -924,11 +949,17 @@ def _b7_rule_id(reason, fallback):
     return fallback
 
 
-def _run_400_b7_checks(a, call, b7_calls, is_director_session, log_decision):
-    """Run opt-in 4.0.0 B7 pre-tool hooks (`pause_ctl`, `hook_guard`, `usage_line`)."""
+def _run_400_b7_checks(a, call, b7_calls, is_director_session, log_decision, pause_ok=None):
+    """Run opt-in 4.0.0 B7 pre-tool hooks (`pause_ctl`, `hook_guard`, `usage_line`).
+
+    5.0.0 (pause_verdict sync): pause_ok(call) is agy_pause_verdict; a sub-call it lets through is not sent to
+    pause_ctl, so --pause-hook and --pause-flag give one verdict (the first sub-call is judged as the full call, with
+    its agy MCP action name)."""
     reminds = []
     if a.pause_hook and not is_director_session:
-        for sub in b7_calls:
+        for idx, sub in enumerate(b7_calls):
+            if pause_ok is not None and pause_ok(call if idx == 0 else sub):
+                continue
             blk, _ = _run_b7_pre_tool_script(
                 "pause_ctl.py",
                 ["hook", "pre-tool", "--flag", str(a.pause_hook), "--hook-format", "json"],
@@ -1064,9 +1095,7 @@ def main(argv=None):
     # 1. Pause flag (bypassed only for Director role when .sessions.json distinguishes Director)
     paused = hg.pause_state(a.pause_flag) if (a.pause_flag and not (sessions is not None and profile == "director")) else None
     if paused:
-        allow_pause = hg.pause_allows(rules_data, profile, call)
-        if not allow_pause and (call.get("mcp_action_raw") in SAFE_AGY_FAST_READS):
-            allow_pause = True
+        allow_pause = agy_pause_verdict(call, hg, rules_data, profile)
         if not allow_pause:
             msg = f"PAUSED by {paused[0]} at {paused[1]}: {paused[2]}; {rules_data['pause']['reason']}"
             log_decision("pause", "PAUSE")
@@ -1143,7 +1172,9 @@ def main(argv=None):
 
     b7_calls = _b7_subcalls(call) if (a.pause_hook or a.b7_pre_tool or a.director_no_edit or a.usage_line) else []
     is_dir_sess = bool((sessions is not None and profile == "director") or os.environ.get("DW_SESSION_ROLE", "").strip().lower() == "director")
-    b7_blk, b7_reminds = _run_400_b7_checks(a, call, b7_calls, is_dir_sess, log_decision) if b7_calls else (None, [])
+    b7_blk, b7_reminds = (_run_400_b7_checks(a, call, b7_calls, is_dir_sess, log_decision,
+                                             pause_ok=lambda c: agy_pause_verdict(c, hg, rules_data, profile))
+                          if b7_calls else (None, []))
     if b7_blk:
         return _emit(a.format, "deny", b7_blk)
 

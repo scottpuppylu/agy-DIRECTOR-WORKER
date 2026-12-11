@@ -113,15 +113,22 @@ def normalize_tool_and_input(raw_name, raw_args):
 
 
 def parse_iso(text):
+    """An aware UTC datetime from ISO 8601 text (Z allowed; no zone = UTC), or None.
+
+    5.0.0 (KI-100, C1C sync item 6): read by the base tools/_runtime.py parse_iso, which takes a fraction of any length
+    on every supported Python (3.9 / 3.10 read only 3 or 6 digits by themselves, so a .NET 7-digit or Go 9-digit time
+    was None and the --since / --until window dropped that call)."""
     if not text or not isinstance(text, str):
         return None
     try:
-        dt = datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=datetime.timezone.utc)
-        return dt.astimezone(datetime.timezone.utc)
-    except ValueError:
-        return None
+        dt = _COMMON.load_base_tool("_runtime", here=HERE, prefix="_agy_aud_").parse_iso(text)
+    except (OSError, ImportError, AttributeError, SyntaxError):
+        try:
+            dt = datetime.datetime.fromisoformat(text.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        dt = dt if dt.tzinfo else dt.replace(tzinfo=datetime.timezone.utc)
+    return dt.astimezone(datetime.timezone.utc) if dt else None
 
 
 def _extract_shell_header(body):

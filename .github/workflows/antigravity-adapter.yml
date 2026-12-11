@@ -9,6 +9,9 @@ jobs:
   adapter-matrix:
     name: ${{ matrix.os }} / py${{ matrix.python-version }}
     runs-on: ${{ matrix.os }}
+    # 5.0.0 (KI-065, C1C ruling 4): the DW default of 90 minutes; not a measured number (a project sets its own
+    # ci.timeout_minutes); a hung Windows run stops here instead of at GitHub's 6 hours
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -23,6 +26,10 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Run Antigravity adapter self-test
         run: python -B -I -X utf8 adapters/antigravity/selftest_antigravity.py
+      - name: manual_step_scan (no manual step for the user, no advice to turn the guard off; 5.0.0 KI-040 / KI-043)
+        run: |
+          python -B -I -X utf8 tools/manual_step_scan.py
+          python -B -I -X utf8 tools/manual_step_scan.py adapters/antigravity README.md adapters/antigravity/GATE_RULES.json adapters/antigravity/hooks.antigravity.json adapters/antigravity/plugin/director-work/hooks.json
       - name: Check monotonic variant version
         run: python -B -I -X utf8 adapters/antigravity/agy_version.py
       - name: Check N10 single-source rules sync
@@ -45,6 +52,8 @@ jobs:
   python3-only-linux:
     name: ubuntu-24.04 python3-only fallback
     runs-on: ubuntu-24.04
+    # 5.0.0 (KI-065): the DW default of 90 minutes, not a measured number
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

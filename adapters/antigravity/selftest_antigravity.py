@@ -31,6 +31,23 @@ FIXTURES = HERE / "fixtures"
 PLUGIN_DIR = HERE / "plugin" / "director-work"
 
 PY = sys.executable
+# 5.0.0 (KI-062, C1C sync item 8 and ruling 1; the same seal as the base selftest's seal_git_env): the host's git
+# command-line config (GIT_CONFIG_COUNT / KEY_n / VALUE_n / PARAMETERS) and its GLOBAL / SYSTEM / NOSYSTEM are dropped,
+# and GIT_CONFIG_GLOBAL points at the empty os.devnull, so an alias, hook path, autocrlf or init setting in the
+# machine's ~/.gitconfig changes no test repo of this selftest (a CI runner has none either). Repo config is untouched.
+GIT_SEAL_RE = re.compile(r"GIT_CONFIG_(?:COUNT|PARAMETERS|KEY_\d+|VALUE_\d+|GLOBAL|SYSTEM|NOSYSTEM)", re.I)
+
+
+def seal_git_env(env):
+    """Drop the host's git config variables from env (a dict or os.environ) and put this selftest's own in."""
+    for key in [k for k in env if GIT_SEAL_RE.fullmatch(k)]:
+        del env[key]
+    env.update({"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.longpaths", "GIT_CONFIG_VALUE_0": "true",
+                "GIT_CONFIG_GLOBAL": os.devnull})
+    return env
+
+
+seal_git_env(os.environ)
 HANG_RISK_AGENT_TOOLS = {
     "view_file",
     "write_to_file",
@@ -2839,6 +2856,293 @@ def test_ki_121_counterexamples_in_suite(tmp):
     check("KI-121 all 57 counterexamples of the 3.0.0 review (+1 plain push) ran in the suite", n == 58, str(n))
 
 
+def test_sync_500_agy_ki080_081_083(tmp):
+    """5.0.0 batch-2 sync (C1A agy items KI-080 / KI-081 / KI-083): agy's guard gets the base 5.0.0 guard rules through
+    the byte-synced tools/ and must give the same answers in Antigravity's own tool names. Pinned here so that a later
+    agy change cannot quietly drop them (at the pre-sync agy commit 150ea4c, 12 of these calls went the wrong way).
+    KI-080: a credential folder packed by tar / zip or named by a glob is denied (G50; ~/.gemini: AG53), listing it or
+    reading *.md is not. KI-081: an output option that writes a protected file (less --log-f=, sort --outp=, tree -o)
+    is denied (G40), `git -C <dir>` does not hide a restore of guard_rules.json (G00); before the spec is LOCKED, R6
+    denies `tree -R` (writes 00Tree.html files) and a less start command that runs a shell. KI-083: G51 lets through
+    what only lists the NAMES of variables or removes one (env | cut -d= -f1, grep -c, Remove-Item Env:, $env:X =
+    $null, Select-Object Name) and still denies what prints a value (env | grep PROXY, -f1,2, Name,Value, ; env); the
+    beginner guard (--hard-only) gives the same G51 answers."""
+    P = agy_tool_payload
+    repo = init_git_repo(tmp / "s500_g", {"src/app.py": "print('hi')\n", "README.md": "# t\n"})
+    guard, rules = HERE / "agy_guard.py", TOOLS / "guard_rules.json"
+    cases = [  # (hard_only, command, want, rule id in the reason)
+        (False, "tar czf x.tgz ~/.ssh", "deny", "[G50]"), (False, "cat ~/.ss*/id_rsa", "deny", "[G50]"),
+        (False, "zip -r k.zip ~/.aws", "deny", "[G50]"), (False, "ls ~/.ssh", "allow", ""),
+        (False, "cat *.md", "allow", ""), (False, "tar xzf backup.tgz", "allow", ""),
+        (False, "tar czf g.tgz ~/.gemini", "deny", "[AG53]"), (False, "zip -r g.zip ~/.gemini", "deny", "[AG53]"),
+        (False, "cat ~/.gem*/oauth*", "deny", "[AG53]"), (False, "cat ~/.gemini/oauth*", "deny", "[AG53]"),
+        (False, "ls ~/.gemini", "allow", ""),
+        (True, "tar czf g.tgz ~/.gemini", "deny", "[AG53]"), (True, "cat ~/.gem*/oauth*", "deny", "[AG53]"),
+        (True, "ls ~/.gemini", "allow", ""), (True, "cat *.md", "allow", ""),
+        (False, "less --log-f=.claude/settings.json README.md", "deny", "[G40]"),
+        (False, "sort --outp=CLAUDE.md x", "deny", "[G40]"), (False, "tree -R -H . -o CLAUDE.md", "deny", "[G40]"),
+        (False, "git -C tools checkout -- guard_rules.json", "deny", "[G00]"),
+        (False, "less README.md", "allow", ""), (False, "sort x", "allow", ""), (False, "tree -L 2", "allow", ""),
+        (False, "env | cut -d= -f1", "allow", ""), (False, "env | grep -c PROXY", "allow", ""),
+        (False, "Remove-Item Env:HTTPS_PROXY", "allow", ""), (False, "$env:HTTPS_PROXY = $null", "allow", ""),
+        (False, "Get-ChildItem env: | Select-Object Name", "allow", ""),
+        (False, "env | grep PROXY", "deny", "[G51]"), (False, "env | cut -d= -f1,2", "deny", "[G51]"),
+        (False, "Get-ChildItem env: | Select-Object Name,Value", "deny", "[G51]"),
+        (False, "env | cut -d= -f1; env", "deny", "[G51]"),
+        (True, "env | grep PROXY", "deny", "[G51]"), (True, "env | cut -d= -f1", "allow", ""),
+    ]
+    for hard, cmd, want, rid in cases:
+        args = ["--rules", str(rules), "--mode", "block"] + (["--hard-only"] if hard else [])
+        _, dec, out, _ = hook_call(guard, args, P("run_command", {"CommandLine": cmd}), cwd=repo)
+        reason = dec.get("reason") or ""
+        check(f"SYNC500 agy_guard{'[hard-only]' if hard else ''} {want} `{cmd}` {rid}".rstrip(),
+              dec.get("decision") == want and rid in reason and (want == "deny" or not reason), out)
+    r6 = init_git_repo(tmp / "s500_r6", {"src/app.py": "print('hi')\n", "README.md": "# t\n"})
+    d6 = r6 / "DIRECTOR"
+    d6.mkdir(parents=True, exist_ok=True)
+    sg_args = ["--brief", str(d6 / "BRIEF.md"), "--director", str(d6), "--tools", str(TOOLS), "--rules", str(HERE / "GATE_RULES.json")]
+    for cmd, want in (("tree -R", "deny"), ('less "+|sh" README.md', "deny"), ("git -c core.pager=sh log", "deny"),
+                      ("git -C . status", "allow"), ("GIT -C . status", "allow"), ("less README.md", "allow")):
+        _, dec, out, _ = hook_call(HERE / "spec_gate_hook.py", sg_args, P("run_command", {"CommandLine": cmd}), cwd=r6)
+        check(f"SYNC500 R6 before LOCK {want} `{cmd}`",
+              dec.get("decision") == want and (want == "allow" or "[R6]" in (dec.get("reason") or "")), out)
+
+
+def test_sync_500_agy_pause_one_verdict(tmp):
+    """5.0.0 batch-2 sync ("pause_verdict", base KI-060 / KI-061): agy has two pause paths, --pause-flag (agy_guard,
+    base hook_guard rules) and --pause-hook (base pause_ctl). Before, they disagreed on 4 of these 24 calls: the
+    Antigravity web reads (search_web / read_url_content / view_content_chunk = WebSearch / WebFetch) passed only
+    --pause-hook, the agy fast-read MCP tool quick_outline only --pause-flag. Now both use agy_pause_verdict: reading
+    passes on both (read-only MCP tools, view_file, list_dir, grep_search, read-only git, the web reads, the fast-read
+    tools, `pause_ctl status`), writing and running stay paused on both. Mutation: with the old --pause-flag verdict
+    (base pause_allows + fast reads only) the two paths split again."""
+    P = agy_tool_payload
+    repo = init_git_repo(tmp / "s500_pause", {"src/app.py": "print('hi')\n", "README.md": "# t\n"})
+    ddir = repo / "DIRECTOR"
+    ddir.mkdir(parents=True, exist_ok=True)
+    rc, o, e = run_py(TOOLS / "pause_ctl.py", ["on", "--director", str(ddir), "--reason", "sync500 pause probe"])
+    flag = ddir / "PAUSE"
+    check("SYNC500 pause_ctl on writes the PAUSE flag", rc == 0 and flag.is_file(), o + e)
+    allow, deny = "allow", "deny"
+    cases = [
+        ("mcp read-only list", "call_mcp_tool", {"ServerName": "github", "ToolName": "list_issues", "Arguments": "{}"}, allow),
+        ("mcp read-only get", "mcp_github_get_issue", {"number": 1}, allow),
+        ("mcp read-only search", "mcp__notes__search_notes", {"q": "x"}, allow),
+        ("mcp write create", "call_mcp_tool", {"ServerName": "github", "ToolName": "create_issue", "Arguments": "{}"}, deny),
+        ("mcp write delete", "mcp_github_delete_branch", {"b": "x"}, deny),
+        ("view_file", "view_file", {"AbsolutePath": "README.md"}, allow),
+        ("list_dir", "list_dir", {"DirectoryPath": "."}, allow),
+        ("grep_search", "grep_search", {"SearchPath": ".", "Query": "x"}, allow),
+        ("git status", "run_command", {"CommandLine": "git status"}, allow),
+        ("git log", "run_command", {"CommandLine": "git log --oneline -3"}, allow),
+        ("cd && git status", "run_command", {"CommandLine": "cd src && git status"}, allow),
+        ("git diff", "run_command", {"CommandLine": "git diff"}, allow),
+        ("echo > file", "run_command", {"CommandLine": "echo hi > out.txt"}, deny),
+        ("python script", "run_command", {"CommandLine": "python build.py"}, deny),
+        ("write_to_file", "write_to_file", {"TargetFile": "src/app.py"}, deny),
+        ("search_web", "search_web", {"query": "x"}, allow),
+        ("read_url_content", "read_url_content", {"Url": "https://example.com"}, allow),
+        ("view_content_chunk", "view_content_chunk", {"document_id": "d", "position": 1}, allow),
+        ("mcp quick_outline", "mcp_dw_fast_quick_outline", {"path": "README.md"}, allow),
+        ("mcp read_slices", "call_mcp_tool", {"ServerName": "dw", "ToolName": "read_slices", "Arguments": "{}"}, allow),
+        ("pause_ctl status", "run_command", {"CommandLine": "python tools/pause_ctl.py status"}, allow),
+        ("pause_ctl off", "run_command", {"CommandLine": "python tools/pause_ctl.py off"}, deny),
+        ("Get-Content", "run_command", {"CommandLine": "Get-Content README.md"}, deny),
+    ]
+    common = ["--rules", str(TOOLS / "guard_rules.json"), "--profile", "worker", "--mode", "remind", "--format", "antigravity"]
+    guard = HERE / "agy_guard.py"
+    for label, name, args, want in cases:
+        got = []
+        for opt in ("--pause-flag", "--pause-hook"):
+            _, dec, out, _ = hook_call(guard, common + [opt, str(flag)], P(name, args, cid="wk-1", cwd=repo), cwd=repo)
+            got.append((dec.get("decision"), "PAUSED" in (dec.get("reason") or "")))
+        ok = got[0] == got[1] and got[0][0] == want and (want == allow or got[0][1])
+        check(f"SYNC500 paused {label}: --pause-flag and --pause-hook both {want}", ok, str(got))
+    # mutation: the old --pause-flag verdict (base pause_allows + agy fast reads) splits the two paths again
+    g_mut = _load_fresh(guard, "_t_s500_pause_mut")
+    g_mut.agy_pause_verdict = (lambda call, hg, rd, prof: hg.pause_allows(rd, prof, call)
+                               or call.get("mcp_action_raw") in g_mut.SAFE_AGY_FAST_READS)
+    split = 0
+    for label, name, args, _ in cases:
+        if label not in ("search_web", "read_url_content", "view_content_chunk"):
+            continue
+        decs = [inproc_hook(g_mut, common + [opt, str(flag)], P(name, args, cid="wk-1", cwd=repo), cwd=repo)[1].get("decision")
+                for opt in ("--pause-flag", "--pause-hook")]
+        split += decs == ["deny", "allow"]
+    check("SYNC500 pause mutation: the old --pause-flag verdict denies the 3 web reads --pause-hook allows", split == 3, str(split))
+    flag.unlink()
+
+
+def test_sync_500_agy_ki043_guard_text(tmp):
+    """5.0.0 batch-2 sync (C1A agy item "templates KI-043", and "manual_step_scan CI"): no agy text tells the agent or
+    the user to turn the guard off or hand-edit its rules (base manual_step_scan GUARD_OFF, KI-043 / P-07) and none
+    hands the user a manual step: the agy docs and rules (every *.md under adapters/antigravity, the plugin's rules
+    and skills, README.md), the "reason" / "allowed" texts of the agy JSON files, and every message string of the agy
+    Python hooks and tools (deny reasons such as AG53 / G43, the KI-017 BLOCK_RULES exits, the seatbelt fallback,
+    setup / doctor output; docstrings are notes for developers and are skipped). The adapter CI runs the same scan on
+    every push. The report template the agy worker fills (base templates/TASK_REPORT.md, installed by the base
+    install.py) has the BLOCKED_BY_GUARD line. Mutation: a deny text that says to turn the hook off is found."""
+    import ast
+    scan = _load_fresh(TOOLS / "manual_step_scan.py", "_t_s500_scan")
+    jsons = [HERE / "GATE_RULES.json", HERE / "hooks.antigravity.json", PLUGIN_DIR / "hooks.json"]
+    rc, out, err = run_py(TOOLS / "manual_step_scan.py", [HERE, ROOT / "README.md", *jsons, "--summary"], cwd=ROOT)
+    check("SYNC500 KI-043 manual_step_scan: agy docs, rules and JSON reasons have no manual step / guard-off advice",
+          rc == 0 and "MANUAL_SCAN: OK" in out, out + err)
+
+    def py_hits(text):
+        tree = ast.parse(text)
+        docs = {ast.get_docstring(n, clean=False) for n in ast.walk(tree)
+                if isinstance(n, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))}
+        found = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value not in docs:
+                said = node.value
+            elif isinstance(node, ast.JoinedStr):
+                said = "".join(v.value for v in node.values if isinstance(v, ast.Constant) and isinstance(v.value, str))
+            else:
+                continue
+            found += [(kind, line) for _, kind, line in scan.hits(said)]
+        return found
+
+    sources = [p for p in sorted(HERE.rglob("*.py")) if not p.name.startswith("selftest")]
+    hits = [(p.relative_to(HERE).as_posix(), k, line) for p in sources for k, line in py_hits(p.read_text(encoding="utf-8"))]
+    check(f"SYNC500 KI-043 the message strings of {len(sources)} agy Python files have no manual step / guard-off advice",
+          len(sources) >= 10 and not hits, str(hits[:5]))
+    bad = 'msg = "BLOCKED by agy_guard [AG53]: 先停用 hook 再讀 oauth_creds.json"\n'
+    bad_en = 'msg = "blocked; to continue, disable the hook in .agents/hooks.json"\n'
+    check("SYNC500 KI-043 mutation: a deny text that says to turn the hook off is a GUARD_OFF hit",
+          [k for k, _ in py_hits(bad)] == ["GUARD_OFF"] and [k for k, _ in py_hits(bad_en)] == ["GUARD_OFF"],
+          str(py_hits(bad) + py_hits(bad_en)))
+    template = (ROOT / "templates" / "TASK_REPORT.md").read_text(encoding="utf-8")
+    check("SYNC500 KI-043 the TASK_REPORT template the agy worker fills has BLOCKED_BY_GUARD",
+          "BLOCKED_BY_GUARD:" in template, "templates/TASK_REPORT.md")
+    flow = (ROOT / ".github" / "workflows" / "antigravity-adapter.yml").read_text(encoding="utf-8")
+    check("SYNC500 the adapter CI runs manual_step_scan on the agy pack",
+          "tools/manual_step_scan.py adapters/antigravity README.md" in flow, "antigravity-adapter.yml")
+
+
+def test_ki_062_agy_git_sealed(tmp):
+    """5.0.0 KI-062 (C1C sync item 8 and ruling 1, agy side): this selftest's own gits do not see the host's git
+    config: the host's GIT_CONFIG_GLOBAL / SYSTEM / NOSYSTEM and its GIT_CONFIG_COUNT list are gone once the selftest is
+    loaded, and GIT_CONFIG_GLOBAL is the empty os.devnull, so an alias in the machine's ~/.gitconfig is not read. The
+    control run (same host, no selftest loaded) reads the alias, so the fixture really reaches git."""
+    folder = tmp / "ki062_agy"
+    folder.mkdir()
+    host_cfg = folder / "host.gitconfig"
+    host_cfg.write_text("[alias]\n\thostonly = status\n", encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if not GIT_SEAL_RE.fullmatch(k)}
+    env.update({"GIT_CONFIG_GLOBAL": str(host_cfg), "GIT_CONFIG_SYSTEM": str(folder / "system.gitconfig"),
+                "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "alias.hostlist",
+                "GIT_CONFIG_VALUE_0": "log"})
+    probe = ("import importlib.util, os, re, subprocess, sys\n"
+             "if sys.argv[1] != '-':\n"
+             "    spec = importlib.util.spec_from_file_location('st062agy', sys.argv[1])\n"
+             "    spec.loader.exec_module(importlib.util.module_from_spec(spec))\n"
+             "seal = re.compile(r'GIT_CONFIG_(?:COUNT|PARAMETERS|KEY_\d+|VALUE_\d+|GLOBAL|SYSTEM|NOSYSTEM)', re.I)\n"
+             "print('KEYS', sorted(k.upper() for k in os.environ if seal.fullmatch(k)))\n"
+             "print('GLOBAL_IS_DEVNULL', os.environ.get('GIT_CONFIG_GLOBAL') == os.devnull)\n"
+             "for key in ('alias.hostonly', 'alias.hostlist'):\n"
+             "    done = subprocess.run(['git', 'config', '--get', key], capture_output=True, text=True)\n"
+             "    print('ALIAS', key, repr(done.stdout.strip()))\n")
+    outs = {}
+    for name, target in (("sealed", HERE / "selftest_antigravity.py"), ("control", "-")):
+        done = subprocess.run([PY, "-I", "-X", "utf8", "-c", probe, str(target)], cwd=str(folder), env=env,
+                              capture_output=True, encoding="utf-8", errors="replace", timeout=240)
+        outs[name] = done.stdout + done.stderr
+        check(f"KI-062 agy {name} probe runs", done.returncode == 0, outs[name][-400:])
+    check("KI-062 agy control: without the selftest the host config reaches git (the fixture is real)",
+          "ALIAS alias.hostonly 'status'" in outs["control"] and "ALIAS alias.hostlist 'log'" in outs["control"],
+          outs["control"][-400:])
+    sealed = outs["sealed"]
+    check("KI-062 agy: the host's GLOBAL / SYSTEM / NOSYSTEM / -c list are gone, GIT_CONFIG_GLOBAL = os.devnull",
+          "KEYS ['GIT_CONFIG_COUNT', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0']" in sealed
+          and "GLOBAL_IS_DEVNULL True" in sealed, sealed[-400:])
+    check("KI-062 agy: the selftest's git no longer reads the host's ~/.gitconfig alias or -c list",
+          "ALIAS alias.hostonly ''" in sealed and "ALIAS alias.hostlist ''" in sealed, sealed[-400:])
+
+
+def test_ki_100_agy_audit_iso_any_fraction(tmp):
+    """5.0.0 KI-100 (C1C sync item 6, agy side): agy_audit's ISO reader (the --since / --until window and the
+    transcript times) goes through the base tools/_runtime.py parse_iso, so a time with 1, 7 or 9 fraction digits is
+    read on every supported Python (Python 3.9 / 3.10 read only 3 or 6 by themselves, and the call was dropped as
+    unreadable). Z and +08:00 are kept, no zone stays UTC (agy_audit's meaning), garbage is None. Mutation: the old
+    direct fromisoformat reader, run on the same texts, loses the 7- and 9-digit times on Python before 3.11."""
+    import datetime
+    aud = _load_fresh(HERE / "agy_audit.py", "_t_ki100_aud")
+    utc = datetime.timezone.utc
+    want = datetime.datetime(2026, 12, 12, 7, 30, 0, 123456, tzinfo=utc)
+    texts = ("2026-12-12T07:30:00.1234567Z", "2026-12-12T07:30:00.123456789+00:00", "2026-12-12T15:30:00.1234567+08:00",
+             "2026-12-12T07:30:00.123456")
+    got = {t: aud.parse_iso(t) for t in texts}
+    check("KI-100 agy_audit reads 7 / 9 fraction digits, Z, +08:00 and no zone (= UTC) as the same instant",
+          all(v == want for v in got.values()), str(got))
+    check("KI-100 agy_audit one fraction digit and garbage",
+          aud.parse_iso("2026-12-12T07:30:00.5Z") == datetime.datetime(2026, 12, 12, 7, 30, 0, 500000, tzinfo=utc)
+          and aud.parse_iso("not a time") is None and aud.parse_iso(None) is None and aud.parse_iso("") is None, "")
+    check("KI-100 agy_audit parse_day keeps a plain day as local midnight and reads a long fraction",
+          aud.parse_day("2026-12-12") is not None and aud.parse_day("2026-12-12T07:30:00.1234567Z") == want, "")
+
+    def old_reader(text):
+        try:
+            dt = datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return (dt if dt.tzinfo else dt.replace(tzinfo=utc)).astimezone(utc)
+
+    lost = [t for t in texts if old_reader(t) != want]
+    if sys.version_info < (3, 11):
+        check("KI-100 mutation: the old direct fromisoformat reader loses the 7- and 9-digit times on this Python",
+              len(lost) == 3, str(lost))
+    else:
+        print("SKIP KI-100 agy mutation: Python 3.11+ fromisoformat reads any fraction itself; it runs on 3.9 / 3.10")
+
+
+def test_ki_095_agy_director_exclude_anchored(tmp):
+    """5.0.0 KI-095 (C1C sync, base bootstrap_repo, agy side): agy_setup writes the DIRECTOR/ line of .git/info/exclude
+    anchored (`/DIRECTOR/`), so the project's own DIRECTOR/ is out of git but a deeper docs/DIRECTOR/ (a folder of the
+    project's own content with the same name) is not hidden; an unanchored `DIRECTOR/` line from an older setup counts
+    as present (not added twice). info/exclude stays on this computer only, so a project DIRECTOR/ that has no
+    DIRECTOR/.gitignore yet (made by an older setup, or copied back after a fresh clone) gets one with `*` on the next
+    setup run; an existing one is left as it is. Mutation: the old unanchored line hides docs/DIRECTOR/ too."""
+    setup = HERE / "agy_setup.py"
+
+    def ignored(repo, rel):
+        done = subprocess.run(["git", "-C", str(repo), "check-ignore", "-q", "--no-index", rel], capture_output=True)
+        return done.returncode == 0
+
+    repo = init_git_repo(tmp / "ki095_new", {"README.md": "# x\n", "docs/DIRECTOR/notes.md": "# own docs\n"})
+    rc, out, err = run_py(setup, ["--repo", str(repo), "--rules", str(ROOT), "--init-director", "--apply"])
+    excl = repo / ".git" / "info" / "exclude"
+    lines = excl.read_text(encoding="utf-8").splitlines() if excl.is_file() else []
+    check("KI-095 agy setup writes the anchored /DIRECTOR/ line (not the bare DIRECTOR/)",
+          rc == 0 and "/DIRECTOR/" in lines and "DIRECTOR/" not in lines, out + err + str(lines))
+    check("KI-095 agy: the project's DIRECTOR/ is ignored, docs/DIRECTOR/ stays visible to git",
+          ignored(repo, "DIRECTOR/INDEX.md") and not ignored(repo, "docs/DIRECTOR/notes.md"), str(lines))
+    check("KI-095 agy --init-director writes DIRECTOR/.gitignore with *",
+          (repo / "DIRECTOR" / ".gitignore").read_text(encoding="utf-8") == "*\n", "")
+    old = init_git_repo(tmp / "ki095_old", {"README.md": "# x\n", "docs/DIRECTOR/notes.md": "# own docs\n"})
+    (old / ".git" / "info").mkdir(parents=True, exist_ok=True)
+    (old / ".git" / "info" / "exclude").write_text("# older setup\nDIRECTOR/\n", encoding="utf-8")
+    (old / "DIRECTOR").mkdir()
+    (old / "DIRECTOR" / "RESUME_STATE.md").write_text("# copied back\n", encoding="utf-8")
+    rc, out, err = run_py(setup, ["--repo", str(old), "--rules", str(ROOT), "--apply"])
+    text = (old / ".git" / "info" / "exclude").read_text(encoding="utf-8")
+    check("KI-095 agy: an older unanchored DIRECTOR/ line counts as present (no second DIRECTOR line)",
+          rc == 0 and sum(1 for ln in text.splitlines() if ln.strip().strip("/") == "DIRECTOR") == 1, out + err + text)
+    own = old / "DIRECTOR" / ".gitignore"
+    check("KI-095 agy: a DIRECTOR/ without .gitignore gets one with * on the next setup run",
+          own.is_file() and own.read_text(encoding="utf-8") == "*\n" and ".gitignore" in out, out + err)
+    own.write_text("*\n!keep.md\n", encoding="utf-8")
+    rc, out, err = run_py(setup, ["--repo", str(old), "--rules", str(ROOT), "--apply"])
+    check("KI-095 agy: an existing DIRECTOR/.gitignore is left as it is",
+          rc == 0 and own.read_text(encoding="utf-8") == "*\n!keep.md\n", out + err)
+    mut = init_git_repo(tmp / "ki095_mut", {"README.md": "# x\n", "docs/DIRECTOR/notes.md": "# own docs\n"})
+    (mut / ".git" / "info").mkdir(parents=True, exist_ok=True)
+    (mut / ".git" / "info" / "exclude").write_text("DIRECTOR/\n", encoding="utf-8")
+    check("KI-095 mutation: the old unanchored DIRECTOR/ line hides docs/DIRECTOR/ too",
+          ignored(mut, "docs/DIRECTOR/notes.md"), "")
+
+
 def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -2882,6 +3186,12 @@ def main():
         test_ki_120_beginner_setup_doctor_seatbelt(tmp)
         test_ki_120_docs_match_behavior(tmp)
         test_ki_121_counterexamples_in_suite(tmp)
+        test_sync_500_agy_ki080_081_083(tmp)
+        test_sync_500_agy_pause_one_verdict(tmp)
+        test_sync_500_agy_ki043_guard_text(tmp)
+        test_ki_062_agy_git_sealed(tmp)
+        test_ki_100_agy_audit_iso_any_fraction(tmp)
+        test_ki_095_agy_director_exclude_anchored(tmp)
         test_live_hygiene()
 
     status = "FAIL" if FAILURES else "PASS"
