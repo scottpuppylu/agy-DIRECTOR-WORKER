@@ -1,6 +1,6 @@
 ---
 name: dw-bootstrap
-description: Initialize or upgrade an Antigravity repository for agy-DIRECTOR-WORKER 4.0.1+agy.9 (DIRECTOR/ inside repo, .agent/rules/, B7 hooks).
+description: Initialize or upgrade an Antigravity repository for agy-DIRECTOR-WORKER 5.0.0+agy.10 (DIRECTOR/ inside repo, .agent/rules/, B7 hooks).
 ---
 # `/dw-bootstrap` — 初始化或升級專案治理環境
 

@@ -1,8 +1,10 @@
 # CHANGELOG
 
-版本號在 `VERSION`（`4.0.1+agy.9`，依 4.0.0 變體規格 `SPEC_VARIANTS_400`（建置文件，不隨本 repo 發佈）採用 PEP 440 `+agy.N` 格式接續 `3.0.0-agy.7`、`4.0.0+agy.8` 遞增，永不歸 `1`）。基板 `4.0.1` 原文完整保留於 `CHANGELOG-upstream.md`。
+版本號在 `VERSION`（`5.0.0+agy.10`，依 4.0.0 變體規格 `SPEC_VARIANTS_400`（建置文件，不隨本 repo 發佈）採用 PEP 440 `+agy.N` 格式接續 `3.0.0-agy.7`、`4.0.0+agy.8`、`4.0.1+agy.9` 遞增，永不歸 `1`）。基板 `5.0.0` 原文完整保留於 `CHANGELOG-upstream.md`。
 
-**5.0.0+agy.10（未發版，建置中；正式版號與標題在發版時才寫成 `## ` 標題，`agy_version.py` 要求最上面的 `## ` 標題等於 `VERSION`）**
+## 5.0.0+agy.10 — 2026-12-13
+
+跟上基板 DIRECTOR-WORK 5.0.0（標籤 `v5.0.0`）。基板的改動見 `CHANGELOG-upstream.md` 的 5.0.0 段；這裡只寫 agy 自己的部分。
 
 - 跟上基板 5.0.0 建置版（`v410-b3w` `4144630`）：77 個基板檔逐位元組帶進來，`tools/selftest.py` 當時仍是覆寫（README 兩處問句；AGY2 起改回基板原檔）。
 - 跟上基板 5.0.0 建置版第 4 批（`v410-b3w` `4376dd6`，C4B 的 B1～B9、T1～T4）：14 個基板檔逐位元組帶進來；覆寫只有 `CHANGELOG.md` 的基板雜湊換新（基板的 README、VERSION 沒改）。`base_sync_check.py --strict` PASS；`--shared` 從此比對到兩份 `dw-builtin-allowed`（基板 `hook_guard.py` 加了標記，KI-254）。
@@ -35,6 +37,25 @@
 - KI-138、KI-159、KI-160、KI-189（層別含變體）：外掛的 `dw-dispatch` 技能寫明工單要填 C0（先查現成）、「程式／AI」、「測試計畫」，派工 prompt 寫明交件只用最後一則回覆、不用 `send_message`、worktree 給絕對路徑；`dw-worker` 代理同樣寫明。只改文件。
 - KI-178（層別 base＋cld）：不另做。Antigravity 沒有 start_session 這類開新對話的工具，H-178S 不會觸發；跨對話訊息上限（H-178M）已由 A8 經 `send_message` 計數提醒。
 - 行為改變（A8 後續修正）：A8 起 Hook 會問 rule_hints，它把每輪狀態寫在 `<repo>/.dw_state/rule_hints_rounds.json`；`agy_hook_bridge` 收尾檢查原本把這個檔當成「RESUME_STATE 之後改過的工作檔」，工具一用完收尾就要求更新 RESUME。現在 `.dw_state/`（DW 自己的執行狀態）不算工作檔；真正的工作檔照舊會要求更新。
+
+### 從 4.x 升級
+
+- 先照基板 5.0.0 的「從 4.x 升級」做（`CHANGELOG-upstream.md` 的 5.0.0 段），再做下面變體自己的步驟。
+- 重跑一次 `agy_setup.py --apply`（同樣的參數）：裝上 `VARIANT.json` 列的 Hook 和 PostToolUse 稽核（`kind=rule_change`）。
+- 比對擋下訊息原文的腳本：規則代號改了，`G43` → `AG43`，`SG-SELF-APPROVE` → `AG_SG_SELF_APPROVE`，`SG-HOST-LOG` → `AG_SG_HOST_LOG`，`SG-PRELOCK-OPTION` → `AG_SG_PRELOCK_OPTION`；寫 `AGENTS.md` 被擋時由 `[G40]` 改印 `[AG40]`。判斷本身不變。
+
+### 延後
+
+- 沒有（已知問題總表沒有未結的列）。
+
+### 經決定延後或不做（總表已關閉）
+
+5.0.0 發版時，已知問題總表 278 列中 271 列已完成並附修前失敗、修後通過的證據；下面 7 列依決定表延後或不做，在總表裡已關閉：
+
+- KI-027（P0，延到下一版）：cdx 在真實 Codex Desktop 上的實測還沒做（hook 自動信任、真實對話、Stop hook 路徑、hook 逾時加長後要不要重新信任、workspace-write 沙箱會不會擋寫設定）。目前只用合成輸入驗過。
+- KI-149、KI-150、KI-151（P2，延到下一版）：一個使用中的專案同步 4.0.x 的剩餘工作：一份提案和 BRIEF 定稿、容器登入與小工單實測、一條被引用規則的出處補寫和它的回歸測試。
+- KI-278（P2，延到 5.0.x）：實跑發現三處說明不足：`stop_gate wake --write` 會直接建立作業系統排程，指令旁沒寫明；手動刪掉 `.dw_state/wake_os.json` 後要重跑才恢復狀態；cld 的 brief 沒經過 spec_gate 時顯示 UNVERIFIED，但沒寫下一步。三項都不影響安全。
+- KI-131、KI-144（P2，不做）：`trace_report --impact` 和 OTel gen_ai 欄位，評估後決定不做。
 
 ## 4.0.1+agy.9 — 2026-12-05
 

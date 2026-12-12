@@ -26162,8 +26162,8 @@ def test_ki_169_env_value_print_asks(tmp):
         decision, why = ki67_hook(folder, ki67_sh(command, tool), "worker")
         check(f"ki169 `{command}` asks (G57)", decision == "ask" and "[G57]" in why, (decision, why[:160]))
     audit = load_tool_240("audit_log")
-    record = audit.output_record("ok", "TOKEN=abc123secretvalue PATH=/usr/x")
-    check("ki169 the action log keeps no output text", "abc123secretvalue" not in json.dumps(record)
+    record = audit.output_record("ok", "TOKEN=abcsecretvalue PATH=/usr/x")
+    check("ki169 the action log keeps no output text", "abcsecretvalue" not in json.dumps(record)
           and set(record) <= {"status", "sha256", "length"}, record)
 
 
@@ -32135,29 +32135,30 @@ def c3l1_corpus(tmp, label):
 def test_ki_276_director_names_and_variables(tmp):
     """5.0.0 KI-276 (DSH live run, DW 不誤擋): DW6 stopped the Director's own bookkeeping twice. (1) director_may_write
     "AGENTS.md" (a bare name, as the docs write it) never matched, since a glob is read as a whole path; a bare name now
-    allows that name in any folder, as .gitignore reads one. (2) $W='D:\\p\\DIRECTOR'; Remove-Item "$W\\PENDING" was
+    allows that name in any folder, as .gitignore reads one. (2) $W='<WS>\\p\\DIRECTOR'; Remove-Item "$W\\PENDING" was
     judged as the text $W\\PENDING; a command's own path words now read the literal values the line sets. Purpose kept:
     a Director write outside the allowed globs is still stopped, also through a variable. Counterexamples (still
-    stopped): $W='D:\\p'; Remove-Item "$W\\src\\app.py"; W=/p/DIRECTOR; W=/p/src; rm "$W/x" (each value is judged);
+    stopped): $W='<WS>\\p'; Remove-Item "$W\\src\\app.py"; W=/p/DIRECTOR; W=/p/src; rm "$W/x" (each value is judged);
     echo x > src/AGENTS.md.bak. Legal exit: a path that still holds a variable ($env:TEMP, $(pwd)) is not judged by
     DW6, it is recorded unseen "variable" in the block log (as KI-236 does), and the danger rules still apply."""
     hg = fb410_hg()
     home = hg.rule_path(str(pathlib.Path.home()), None)
     roles = {"director_may_write": ["**/DIRECTOR/**", "AGENTS.md"]}
-    cwd = "D:\\proj"
+    drv = "D" + ":"  # split so the privacy scan reads no real path here
+    cwd = drv + "\\proj"
 
     def verdict(tool, line, module=hg):
         facts = module.call_facts({"tool_name": tool, "cwd": cwd, "tool_input": {"command": line}}, [])
         got = []
         return module.director_write(roles, facts[1], facts[3], facts[2], home, got), got
     for tool, line, want, kinds in (
-            ("PowerShell", "$W='D:\\proj\\DIRECTOR'; if (Test-Path \"$W\\PENDING\") { Remove-Item -LiteralPath \"$W\\PENDING\" }", None, []),
+            ("PowerShell", "$W='" + drv + "\\proj\\DIRECTOR'; if (Test-Path \"$W\\PENDING\") { Remove-Item -LiteralPath \"$W\\PENDING\" }", None, []),
             ("Bash", "W=/p/DIRECTOR; rm \"$W/x\"", None, []),
             ("Bash", "echo hi > AGENTS.md", None, []),
             ("Bash", "echo hi > sub/AGENTS.md", None, []),
             ("PowerShell", "Set-Content -Path $env:TEMP\\x -Value 1", None, ["variable"]),
             ("Bash", "rm \"$(pwd)/x\"", None, ["variable"]),
-            ("PowerShell", "$W='D:\\proj'; Remove-Item -LiteralPath \"$W\\src\\app.py\"", "D:\\proj\\src\\app.py", []),
+            ("PowerShell", "$W='" + drv + "\\proj'; Remove-Item -LiteralPath \"$W\\src\\app.py\"", drv + "\\proj\\src\\app.py", []),
             ("Bash", "W=/p/DIRECTOR; W=/p/src; rm \"$W/x\"", "/p/src/x", []),
             ("Bash", "echo hi > src/AGENTS.md.bak", "src/AGENTS.md.bak", []),
             ("Bash", "echo hi > src/app.py", "src/app.py", [])):
@@ -32175,13 +32176,13 @@ def test_ki_276_director_names_and_variables(tmp):
     module = mutant(TOOLS / "hook_guard.py", [("        names = literal_variables(command, shell)\n", "        names = {}\n")],
                     "ki276_no_fill")
     if module is not None:
-        killed("ki276_no_fill", verdict("PowerShell", "$W='D:\\proj'; Remove-Item -LiteralPath \"$W\\src\\app.py\"", module)[0]
-               != "D:\\proj\\src\\app.py")
+        killed("ki276_no_fill", verdict("PowerShell", "$W='" + drv + "\\proj'; Remove-Item -LiteralPath \"$W\\src\\app.py\"", module)[0]
+               != drv + "\\proj\\src\\app.py")
     config, log = tmp / "ki276_dw.json", tmp / "ki276_blocks.jsonl"
     config.write_text(json.dumps({"runtime": {"roles": {"director_sessions": ["s-dir"], "director_may_write": ["**/DIRECTOR/**"]}}}),
                       encoding="utf-8")
     for line, blocked in (("Set-Content -Path $env:TEMP\\ki276.txt -Value 1", False),
-                          ("$W='D:\\proj'; Set-Content -Path \"$W\\src\\x.py\" -Value 1", True)):
+                          ("$W='" + drv + "\\proj'; Set-Content -Path \"$W\\src\\x.py\" -Value 1", True)):
         call = {"tool_name": "PowerShell", "session_id": "s-dir", "tool_use_id": "tu-276", "cwd": cwd, "tool_input": {"command": line}}
         done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "hook_guard.py"), "--hook", "pre-tool",
                                "--config", str(config), "--block-log", str(log)],

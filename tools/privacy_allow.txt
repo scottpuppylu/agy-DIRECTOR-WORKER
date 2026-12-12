@@ -1,6 +1,9 @@
 # privacy_scan.py allow list: <rule>: <regex> | <reason>. Every entry needs a reason; keep this list short.
 # Only these kinds belong here (3.0.0 privacy ruling): the public repo URL, the test mail domains, and the DW series'
 # own public names. Anything else is fixed in the file (write <WS> for the workspace), not allowed here.
+# 5.0.0 DD-4117: two commit messages already in history (cited by the known-issues ledger) get one exact entry each.
 owner_handle: https://github\.com/scottpuppylu/[A-Za-z0-9._-]+ | 公開 repo 網址（README 的開場提示要貼這個網址）
 email: [A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)*example\.(?:invalid|com)(?![A-Za-z0-9-]) | 測試網域 example.invalid 和 example.com，不會是真信箱
 user_folder: /home/dw(?![A-Za-z0-9_.-]) | DW 容器映像自己的帳號 dw（DW 系列的公開代號），不是主機使用者的資料夾
+drive_path: (?<=used )D:/w/proj and D:/w/other(?= as fake) | 已在歷史裡的一則 commit 訊息寫的測試假路徑（不是真的資料夾）；那些 commit 被已知問題總表引用，不改寫歷史
+drive_path: \(D:/tool-cache/c4v_cld/rg\.py\) | 已在歷史裡的一則 commit 訊息寫的共用工具快取路徑（不含使用者名稱）；那些 commit 被已知問題總表引用，不改寫歷史

@@ -4194,7 +4194,7 @@ def tool_is_write(tool, write_tools):
 
 
 # 5.0.0 KI-276 (DSH live run, no false block): a path held in a variable that the same command sets to a literal
-# ($W='D:\p\DIRECTOR'; Remove-Item "$W\x"  /  W=/p/DIRECTOR; rm "$W/x") is judged as that path (a name set twice:
+# ($W='<WS>\p\DIRECTOR'; Remove-Item "$W\x"  /  W=/p/DIRECTOR; rm "$W/x") is judged as that path (a name set twice:
 # each value is judged). A path that still holds a variable after that ($env:X, $(...), %X%, a value from a command) is
 # not judged by DW6: it is
 # recorded unseen "variable", like a path an interpreter computes (KI-236); the danger rules still read it as written.

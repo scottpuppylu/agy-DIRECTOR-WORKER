@@ -1,7 +1,7 @@
 {
   "schema": "dw-base-sync/1",
   "adapter": "adapters/antigravity/",
-  "base_commit": "a9fb5990d308ed50aec083d8e2130aa6e221f49d",
+  "base_commit": "5de4c0bda2081b4e7e5757c67b386c483f67b929",
   "overrides": {
     "README.md": {
       "why": "Antigravity variant landing page (4.0.1+agy.9, reviewed against base v410-b3w a9fb599: the base README's must-read line dropped the strict reading order (C3L7 KI-194/255), ported to step 1 here; earlier (6d4730d) the base only slimmed its own must-read wording (KI-066); B8a/B8d must-read slimming + 24,576 B CRLF chain budget with adapters/antigravity/rules/director-work.md; 5.0.0 KI-066: at least 2,048 B free in CRLF, details moved to adapters/antigravity/README.md section 6)",

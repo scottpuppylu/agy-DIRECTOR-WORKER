@@ -1,6 +1,6 @@
 # 變體版本同步表（VARIANT_SYNC）
 
-本變體（`agy-DIRECTOR-WORKER` `4.0.1+agy.9`）跟隨基板 `4.0.1`；5.0.0 開發中同步到基板整合分支 `v410-b3w`（commit `a9fb599`，基板 VERSION 仍是 `4.0.1`）。上一個公開發版基準是 `6ed4b2d`（標籤 `v4.0.1`）。
+本變體（`agy-DIRECTOR-WORKER` `5.0.0+agy.10`）跟隨基板 `5.0.0`（公開發版標籤 `v5.0.0`，commit `5de4c0b`）。合入新的基板凍結版時，`BASE_COMMIT` 和〈覆寫〉表一起改。
 
 檢查（不寫檔、不花額度）：
 
@@ -11,8 +11,8 @@ python -B -I -X utf8 tools/base_sync_check.py --sync --latest <最新基板版�
 下面三行由工具讀，格式照抄，只改值：
 
 ```text
-BASE_VERSION = 4.0.1        # 跟的基板版本，要和 BASE_VERSION 檔一樣
-BASE_COMMIT = a9fb5990d308ed50aec083d8e2130aa6e221f49d   # 合併進來的基板 commit（7～40 位 hex）
+BASE_VERSION = 5.0.0        # 跟的基板版本，要和 BASE_VERSION 檔一樣
+BASE_COMMIT = 5de4c0bda2081b4e7e5757c67b386c483f67b929   # 合併進來的基板 commit（7～40 位 hex）
 MAX_BEHIND_MINOR = 1        # 最新基板多出幾個 MINOR 還算可以；超過就 WARN
 ```
 
@@ -26,9 +26,9 @@ MAX_BEHIND_MINOR = 1        # 最新基板多出幾個 MINOR 還算可以；超�
 
 | 基板檔 | 為什麼要改 |
 |---|---|
-| `README.md` | Antigravity 變體說明頁（`4.0.1+agy.9`、系列表、新增／沿用／拿掉／安裝，配合 24 KB 必讀鏈上限） |
+| `README.md` | Antigravity 變體說明頁（`5.0.0+agy.10`、系列表、新增／沿用／拿掉／安裝，配合 24 KB 必讀鏈上限） |
 | `CHANGELOG.md` | 變體自己的版本歷史（基板原檔完整保存於 `CHANGELOG-upstream.md`） |
-| `VERSION` | 變體版號 `4.0.1+agy.9`（PEP 440 接續 `3.0.0-agy.7`、`4.0.0+agy.8` 不歸 1；基板版號在 `BASE_VERSION`） |
+| `VERSION` | 變體版號 `5.0.0+agy.10`（PEP 440 接續 `3.0.0-agy.7`、`4.0.0+agy.8` 不歸 1；基板版號在 `BASE_VERSION`） |
 
 ## 從別的變體借的做法
 
