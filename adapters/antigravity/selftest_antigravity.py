@@ -3890,6 +3890,30 @@ def test_c4v_agy1_refines_order(tmp):
           and hg.first([h for h in hits if h[1] not in ("G40", "AG40")], "deny", hg.refines_of(g.BLOCK_RULES))[1] == "G50")
 
 
+
+def test_c4v_a1_block_rule_modules(tmp):
+    """5.0.0 C4V A1 (KI-251): VARIANT.json lists agy_guard.py and spec_gate_hook.py in `block_rule_modules`, so the
+    base rules_purpose_check checks their BLOCK_RULES (purpose, why_not_remind, an allowed way, a known `refines`,
+    3+ negatives that the module's own false_block_probe lets through); `rules_purpose_check.py check --tools-dir
+    tools` prints nothing and exits 0."""
+    data = json.loads((HERE / "VARIANT.json").read_text(encoding="utf-8"))
+    want = ["adapters/antigravity/agy_guard.py", "adapters/antigravity/spec_gate_hook.py"]
+    check("C4V A1: VARIANT.json block_rule_modules lists agy_guard.py and spec_gate_hook.py",
+          data.get("block_rule_modules") == want, str(data.get("block_rule_modules")))
+    rpc = _load_fresh(TOOLS / "rules_purpose_check.py", "_t_c4v_a1_rpc")
+    mods, probs = rpc.variant_modules(TOOLS)
+    mine = [rel for rel, _m in mods if rel.startswith("adapters/antigravity/")]
+    check("C4V A1: the base loads both agy modules", mine == want and not probs, f"{mine} {probs}")
+    rules = json.loads((TOOLS / "guard_rules.json").read_text(encoding="utf-8"))["rules"]
+    vp = [line for line in rpc.variant_problems(rules, TOOLS) if "antigravity" in line]
+    check("C4V A1: variant_problems finds nothing in the agy modules", not vp, str(vp))
+    r = subprocess.run([sys.executable, "-B", "-I", "-X", "utf8", str(TOOLS / "rules_purpose_check.py"), "check",
+                        "--tools-dir", str(TOOLS)], cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8",
+                       errors="replace", timeout=600)
+    check("C4V A1: rules_purpose_check.py check --tools-dir tools prints nothing, exit 0",
+          r.returncode == 0 and not r.stdout.strip(), f"rc={r.returncode} {r.stdout[-800:]} {r.stderr[-400:]}")
+
+
 def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -3948,6 +3972,7 @@ def main():
         test_ki_217_agy_agents_md(tmp)
         test_c4v_agy4_rule_ids(tmp)
         test_c4v_agy1_refines_order(tmp)
+        test_c4v_a1_block_rule_modules(tmp)
         test_live_hygiene()
 
     status = "FAIL" if FAILURES else "PASS"

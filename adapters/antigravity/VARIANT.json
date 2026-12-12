@@ -3,5 +3,7 @@
   "rules_section": "adapters/antigravity/rules/director-work.md",
   "_why": "SPEC_VARIANTS_300 agy: standard safety strength with R6 PreToolUse hook (base B15); the DW section Antigravity loads from .agent/rules/director-work.md on every turn counts in the 24 KB must-read chain (base B19)",
   "approval_how": "ask the user in chat to confirm the spec in DIRECTOR/BRIEF.md (a normal reply or ask_question), copy the user's own words into 使用者確認原話 with the confirm time and set 狀態：LOCKED; before the next model call the PreInvocation hook finds those words in the chat record and approves by itself (SPEC_APPROVAL: APPROVED)",
-  "_why_approval_how": "5.0.0 C2W (base KI-214): how this install approves a spec, for the base tools that print it (spec_gate, gate_check, dispatch_check); the same text as spec_gate_hook.CHAT_APPROVAL_PATH"
+  "_why_approval_how": "5.0.0 C2W (base KI-214): how this install approves a spec, for the base tools that print it (spec_gate, gate_check, dispatch_check); the same text as spec_gate_hook.CHAT_APPROVAL_PATH",
+  "block_rule_modules": ["adapters/antigravity/agy_guard.py", "adapters/antigravity/spec_gate_hook.py"],
+  "_why_block_rule_modules": "5.0.0 C4V A1 (base KI-251): the base rules_purpose_check also checks the BLOCK_RULES of these two agy modules (purpose, why_not_remind, a legal way out, 3+ negatives through their false_block_probe)"
 }
