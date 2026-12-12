@@ -4425,8 +4425,12 @@ def test_c4v_a8_dw_state_not_work(tmp):
     """5.0.0 C4V A8 follow-up: since A8 the hooks ask rule_hints, which keeps its round state in <repo>/.dw_state
     (rule_hints_rounds.json). That file is DW's own runtime state, not work: the bridge's RESUME freshness check must
     not ask for a RESUME_STATE update because of it (it did when the file was written more than 2 s after
-    RESUME_STATE.md, so every Stop after a tool call asked again). A real work file newer than RESUME still counts."""
+    RESUME_STATE.md, so every Stop after a tool call asked again). A real work file newer than RESUME still counts.
+    5.0.0 C4S: the base does it now (C4B B3: the base writer makes .dw_state ignore itself, `*` in its .gitignore), so
+    the bridge keeps no .dw_state filter of its own: a .dw_state folder made by hand with no .gitignore is work like
+    any other folder, and one base write makes it clean."""
     bridge = _load_fresh(HERE / "agy_hook_bridge.py", "_c4v_a8_dw_state_bridge")
+    rh = _load_fresh(TOOLS / "rule_hints.py", "_c4s_dw_state_rule_hints")
     repo = init_git_repo(tmp / "c4v_a8_dw_state", {"README.md": "# x\n",
                                                    "DIRECTOR/RESUME_STATE.md": "PROGRESS: x\nDOING: x\nNEXT_STEP: none\nCOMMS: none\n"})
     resume = repo / "DIRECTOR" / "RESUME_STATE.md"
@@ -4435,7 +4439,14 @@ def test_c4v_a8_dw_state_not_work(tmp):
     state = repo / ".dw_state" / "rule_hints_rounds.json"
     state.parent.mkdir(parents=True, exist_ok=True)
     state.write_text("{}\n", encoding="utf-8")
+    os.utime(state, (now + 100, now + 100))
+    stale, why, _ = bridge._check_resume_freshness(repo, resume, check_head=True)
+    check("C4S .dw_state made by hand (no .gitignore): the bridge has no filter of its own, it is work",
+          stale and ".dw_state" in str(why), str(why))
+    rh._write_json(state, {})  # the base writer (C4B B3): .dw_state/.gitignore gets `*`
     os.utime(state, (now + 100, now + 100))  # rule_hints wrote its round state well after RESUME
+    check("C4S the base writer made .dw_state ignore itself", (state.parent / ".gitignore").is_file()
+          and "*" in (state.parent / ".gitignore").read_text(encoding="utf-8").split())
     for check_head in (True, False):
         stale, why, _ = bridge._check_resume_freshness(repo, resume, check_head=check_head)
         if not check_head:
@@ -4447,8 +4458,6 @@ def test_c4v_a8_dw_state_not_work(tmp):
     os.utime(repo / "work.py", (now + 100, now + 100))
     stale, why, _ = bridge._check_resume_freshness(repo, resume, check_head=True)
     check("C4V A8 mutation: a real work file newer than RESUME is still stale", stale and "work.py" in str(why), str(why))
-
-
 
 def test_c4s_ki266_rule_files_from_variant(tmp):
     """5.0.0 C4S KI-266 (agy): which writes add a kind=rule_change line comes from VARIANT.json rule_files only, read
