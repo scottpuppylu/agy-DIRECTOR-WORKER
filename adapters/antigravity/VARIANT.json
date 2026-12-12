@@ -11,5 +11,7 @@
     "建置時就把待決頁做成我的 Claude 私人頁面並置頂": "用 Antigravity 的 ask_question 問我",
     "選擇題和成品截圖放在同一個待決頁": "待決的選擇題和成品截圖都記在 DIRECTOR/PO_PENDING.md"
   },
-  "_why_readme_words": "5.0.0 C4V AGY2 (base KI-255): README.md sentences agy says in its own words (no docs/11 Claude Desktop page; ask_question and DIRECTOR/PO_PENDING.md instead of a pinned Claude private page); the base README tests swap them in, so tools/selftest.py is the base file again"
+  "_why_readme_words": "5.0.0 C4V AGY2 (base KI-255): README.md sentences agy says in its own words (no docs/11 Claude Desktop page; ask_question and DIRECTOR/PO_PENDING.md instead of a pinned Claude private page); the base README tests swap them in, so tools/selftest.py is the base file again",
+  "history_writers": ["agy_hook_bridge pre-invocation (agy_approval)"],
+  "_why_history_writers": "5.0.0 C4V A5 (base KI-235, KI-247): the agy PreInvocation hook (agy_approval) writes brief-history snapshots and approval records with the base spec_gate steps (history_lock, approve_blocked, record_hashes); spec_gate check names it among the tools that may write there"
 }

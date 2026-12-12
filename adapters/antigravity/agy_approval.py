@@ -267,6 +267,37 @@ def _write_record(sg, text, sha, rev, folder, evidence):
     return record
 
 
+def _sealed(sg, folder, rev, sha, tag, cid, state_dir, write):
+    """5.0.0 C4V A5 (KI-219 / KI-232 / KI-235, the same steps base `spec_gate.py approve` takes): the look at
+    brief-history and the writes into it are one step under the history lock; a folder something else changed is not
+    written into (the base APPROVAL_BROKEN text, said once as WAITING); every file written is put into HASHES/ with
+    one audit line (spec_gate.record_hashes). Before, this hook wrote the snapshot and record with no hash: a folder
+    that already had a hash list then failed spec_gate check (APPROVAL_BROKEN, unlisted file). write() -> (lines,
+    names of the files written)."""
+    try:
+        with sg.history_lock(folder):
+            blocked = sg.approve_blocked(folder, rev, sha)
+            if blocked:
+                return [] if _state_seen(state_dir, cid, f"{sha}:BLOCKED") else [f"SPEC_APPROVAL: WAITING {tag} {blocked}"]
+            lines, names = write()
+            notes = []
+            if not sg.record_hashes(folder, names, notes):
+                notes.append(f"{sg.HASH_DIR}/ 讀不出來，這次寫的檔案沒有記進去；check 會判 APPROVAL_BROKEN")
+            return lines + [note.strip().lstrip("~ ").strip() for note in notes]
+    except TimeoutError as error:
+        return [f"SPEC_APPROVAL: WAITING {tag} HISTORY_BUSY: 另一個核准正在寫 {pathlib.Path(folder).name}（{error}）；下一輪再試"]
+
+
+def _keep(sg, folder, brief, text, rev, sha, evidence):
+    """5.0.0 C4V A6 (KI-185, R-4): a verified approval is also kept in <repo>/.dw_state/approvals.json through the base
+    spec_gate.keep_approval, which calls rule_hints.record_approval(..., items=[<brief>@rev<N>]): the approval names
+    what it settles. Extra: a failure there leaves the approval as it is."""
+    try:
+        sg.keep_approval(folder, brief, text, rev, sha, evidence, [])
+    except Exception:  # noqa: BLE001 - the approval record is what counts
+        pass
+
+
 def _verified_evidence(found, tpath, sources, cid):
     kind, step = found
     return {"source": kind, "verified": True, "transcript": pathlib.Path(tpath).as_posix(),
@@ -274,7 +305,7 @@ def _verified_evidence(found, tpath, sources, cid):
             "host": "antigravity", "kind": KIND, "conversation_id": cid, "step_index": step.get("step_index")}
 
 
-def _reverify(payload, brain_roots, sg, text, sha, rev, folder, tag, cid, state_dir):
+def _reverify(payload, brain_roots, sg, text, sha, rev, folder, tag, cid, state_dir, brief=None):
     """An approval this hook recorded UNVERIFIED (no transcript then): once a transcript of the same conversation can
     be read, check the words once. Found as the user's -> the record becomes verified (`SPEC_APPROVAL: VERIFIED`);
     not found -> one warning line, the approval and its snapshot stay (the gate keeps warning; nothing is deleted)."""
@@ -291,9 +322,13 @@ def _reverify(payload, brain_roots, sg, text, sha, rev, folder, tag, cid, state_
                 f"記成未驗證；現在讀得到對話紀錄，可是原話對不上，核准紀錄 {path.name} 維持未驗證，gate 會繼續提醒）"]
     evidence = _verified_evidence(found, tpath, sources, cid)
     evidence["upgraded_from"] = "UNVERIFIED"
-    record = _write_record(sg, text, sha, rev, folder, evidence)
-    return [f"SPEC_APPROVAL: VERIFIED {tag} source={found[0]} step={found[1].get('step_index')}（先前記成未驗證的核准，"
-            f"現在對過對話紀錄裡使用者的原話，核准紀錄 {record.name} 已改成已驗證）"]
+
+    def write():
+        record = _write_record(sg, text, sha, rev, folder, evidence)
+        _keep(sg, folder, brief or pathlib.Path(folder).parent / "BRIEF.md", text, rev, sha, evidence)
+        return [f"SPEC_APPROVAL: VERIFIED {tag} source={found[0]} step={found[1].get('step_index')}（先前記成未驗證的核准，"
+                f"現在對過對話紀錄裡使用者的原話，核准紀錄 {record.name} 已改成已驗證）"], [record.name]
+    return _sealed(sg, folder, rev, sha, tag, cid, state_dir, write)
 
 
 def _approve_unverified(sg, text, data, sha, rev, folder, tag, cid, state_dir):
@@ -306,13 +341,18 @@ def _approve_unverified(sg, text, data, sha, rev, folder, tag, cid, state_dir):
     approval), and once one can be read the words are checked after all (_reverify)."""
     evidence = {"source": "brief", "verified": False, "status": "UNVERIFIED", "why": "NO_TRANSCRIPT",
                 "host": "antigravity", "kind": KIND, "conversation_id": cid}
+    return _sealed(sg, folder, rev, sha, tag, cid, state_dir,
+                   lambda: _write_unverified(sg, text, data, sha, rev, folder, tag, cid, state_dir, evidence))
+
+
+def _write_unverified(sg, text, data, sha, rev, folder, tag, cid, state_dir, evidence):
     target, _ = sg.write_snapshot(data, folder, f"{rev}-{sha}.md")
     record = _write_record(sg, text, sha, rev, folder, evidence)
     _state_seen(state_dir, cid, f"{sha}:APPROVED")
     return [f"SPEC_APPROVAL: APPROVED_UNVERIFIED {tag} source=brief verified=false（{PROBLEM_TEXT['NO_TRANSCRIPT']}。"
             f"卡上的使用者確認原話照記，核准紀錄 {record.name} 標成未驗證（UNVERIFIED），gate 檢查時會提醒；hook 之後讀得到"
             f"這個對話的紀錄時會自動補對原話。快照 {folder.name}/{target.name} 已寫好，可以照規格開工）",
-            f"BRIEF_LOCKED rev={rev} sha={sha} snapshot={folder.name}/{target.name}"]
+            f"BRIEF_LOCKED rev={rev} sha={sha} snapshot={folder.name}/{target.name}"], [target.name, record.name]
 
 
 def approve_from_chat(payload, brief, tools, sessions=None, state_dir=None, brain_roots=None):
@@ -342,7 +382,7 @@ def approve_from_chat(payload, brief, tools, sessions=None, state_dir=None, brai
                 + "；".join(f"{code} {why}" for code, why in problems)]
     status, _ = sg.check(brief, folder)
     if status == "PASS":
-        return _reverify(payload, brain_roots, sg, text, sha, rev, folder, tag, cid, state_dir)
+        return _reverify(payload, brain_roots, sg, text, sha, rev, folder, tag, cid, state_dir, brief)
     stale = sg.reapprove_problem(data, folder)
     if stale:
         stale = re.sub(r"再跑 approve(?: --from-chat)?", "請使用者在對話裡再確認一次並照抄那次的原話；hook 會自動核准", stale)
@@ -354,10 +394,14 @@ def approve_from_chat(payload, brief, tools, sessions=None, state_dir=None, brai
         if _state_seen(state_dir, cid, f"{sha}:{why}"):
             return []
         return [f"SPEC_APPROVAL: WAITING {tag} {why}: {PROBLEM_TEXT.get(why, why)}"]
-    target, written = sg.write_snapshot(data, folder, f"{rev}-{sha}.md")
-    record = _write_record(sg, text, sha, rev, folder, _verified_evidence(found, tpath, sources, cid))
-    _state_seen(state_dir, cid, f"{sha}:APPROVED")
-    kind, step = found
-    return [f"SPEC_APPROVAL: APPROVED {tag} source={kind} step={step.get('step_index')}（使用者在對話裡的原話已核對；"
-            f"快照 {folder.name}/{target.name} 和核准紀錄 {record.name} 已寫好，可以照規格開工）",
-            f"BRIEF_LOCKED rev={rev} sha={sha} snapshot={folder.name}/{target.name}"]
+    def write():
+        evidence = _verified_evidence(found, tpath, sources, cid)
+        target, _ = sg.write_snapshot(data, folder, f"{rev}-{sha}.md")
+        record = _write_record(sg, text, sha, rev, folder, evidence)
+        _keep(sg, folder, brief, text, rev, sha, evidence)
+        _state_seen(state_dir, cid, f"{sha}:APPROVED")
+        kind, step = found
+        return [f"SPEC_APPROVAL: APPROVED {tag} source={kind} step={step.get('step_index')}（使用者在對話裡的原話已核對；"
+                f"快照 {folder.name}/{target.name} 和核准紀錄 {record.name} 已寫好，可以照規格開工）",
+                f"BRIEF_LOCKED rev={rev} sha={sha} snapshot={folder.name}/{target.name}"], [target.name, record.name]
+    return _sealed(sg, folder, rev, sha, tag, cid, state_dir, write)

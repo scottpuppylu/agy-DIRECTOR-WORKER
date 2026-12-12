@@ -3985,6 +3985,91 @@ def test_c4v_agy3_shared_text(tmp):
           "tools/base_sync_check.py --shared " + " ".join(SHARED_FILES) in ci)
 
 
+def test_c4v_a5_a6_approval_hashes_and_items(tmp):
+    """5.0.0 C4V A5 (KI-219 / KI-235 / KI-247) and A6 (KI-185, R-4): the PreInvocation hook's chat approval takes the
+    base approve's steps. The snapshot and record it writes go into brief-history/HASHES/ with one audit line
+    (spec_gate.record_hashes), so a folder the base already keeps a hash list for still passes spec_gate check
+    (before: APPROVAL_BROKEN, the new snapshot unlisted). A folder something else changed is not written into (the
+    base APPROVAL_BROKEN text, as WAITING). VARIANT.json names this hook in history_writers, so the base
+    APPROVAL_BROKEN line lists it. A verified approval is kept in <repo>/.dw_state/approvals.json with the item it
+    settles (rule_hints.record_approval items=[BRIEF.md@rev<N>])."""
+    bridge = HERE / "agy_hook_bridge.py"
+    sg = _load_fresh(TOOLS / "spec_gate.py", "_t_c4v_a5_sg")
+    vj = json.loads((HERE / "VARIANT.json").read_text(encoding="utf-8"))
+    writer = "agy_hook_bridge pre-invocation (agy_approval)"
+    check("C4V A5 VARIANT.json history_writers names the agy approval hook",
+          vj.get("history_writers") == [writer], str(vj.get("history_writers")))
+    check("C4V A5 spec_gate.history_writers() (base reader) lists it after the base two",
+          sg.history_writers(TOOLS)[:2] == list(sg.BASE_HISTORY_WRITERS) and writer in sg.history_writers(TOOLS),
+          str(sg.history_writers(TOOLS)))
+
+    # 1) version 1 approved by the base command (a hash list exists), version 2 by the hook from the chat
+    cid = "c4a50000-0000-4000-8000-000000000001"
+    repo, director, brief, sg_args, brain, bargs = _ki017_setup(tmp, "c4v_a5")
+    folder = director / "brief-history"
+    rc, out, err = run_py(TOOLS / "spec_gate.py", ["approve", "--brief", str(brief)])
+    check("C4V A5 setup: base approve of version 1 writes a hash list",
+          rc == 0 and (folder / "HASHES").is_dir() and list((folder / "HASHES").glob("1-*.md.sha256")), out + err)
+    make_valid_brief(brief, version=2)
+    tp = _agy_transcript(brain, cid, [_agy_user(1, "幫我做 CLI"), _agy_user(2, "好，照這個版本 v2 執行")])
+    rc, dec, out, err = hook_call(bridge, bargs, {"conversationId": cid, "transcriptPath": str(tp)}, cwd=repo)
+    text = _inject_text(dec)
+    check("C4V A5 the hook approves version 2 from the chat", rc == 0 and "SPEC_APPROVAL: APPROVED" in text, out + err)
+    snap = sorted(folder.glob("2-*.md"))
+    rec = sorted(folder.glob("2-*.approval.json"))
+    check("C4V A5 the snapshot and record the hook wrote are in HASHES/ with their sha256",
+          len(snap) == 1 and len(rec) == 1
+          and all((folder / sg.hash_name(p.name)).is_file()
+                  and (folder / sg.hash_name(p.name)).read_text(encoding="ascii").strip() == sg.file_sha(p)
+                  for p in snap + rec), str([p.name for p in folder.rglob("*")]))
+    rc_g, out_g = _ki017_gate(brief)
+    check("C4V A5 spec_gate check PASS after the hook's approval (before: APPROVAL_BROKEN, unlisted snapshot)",
+          rc_g == 0 and "SPEC_GATE: PASS" in out_g and "APPROVAL_BROKEN" not in out_g, out_g)
+    seq, listed = sg.audited_files(folder)
+    check("C4V A5 one audit line lists the hook's files with their sha256 (KI-235)",
+          seq is not None and snap and rec and listed.get(snap[0].name) == sg.file_sha(snap[0])
+          and listed.get(rec[0].name) == sg.file_sha(rec[0]), f"{seq} {sorted(listed)}")
+
+    # A6: the verified approval is kept with the item it settles
+    # base keep_approval: <git top of brief-history>/.dw_state, else the brief's folder
+    kept_at = [d / ".dw_state" / "approvals.json" for d in (repo, director) if (d / ".dw_state" / "approvals.json").is_file()]
+    kept = json.loads(kept_at[0].read_text(encoding="utf-8")) if kept_at else []
+    check("C4V A6 the verified approval is kept in .dw_state/approvals.json with items=[BRIEF.md@rev2]",
+          any(e.get("items") == ["BRIEF.md@rev2"] and "好，照這個版本 v2 執行" in e.get("words", "") for e in kept),
+          json.dumps(kept, ensure_ascii=False)[:400])
+
+    # 2) something else put a file into brief-history: the hook writes nothing and says APPROVAL_BROKEN
+    (folder / ("1-" + "a" * 64 + ".md")).write_text("not from a writer\n", encoding="utf-8")
+    make_valid_brief(brief, version=3)
+    with tp.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(_agy_user(3, "好，照這個版本 v3 執行"), ensure_ascii=False) + "\n")
+    rc, dec, out, err = hook_call(bridge, bargs, {"conversationId": cid, "transcriptPath": str(tp)}, cwd=repo)
+    text = _inject_text(dec)
+    check("C4V A5 a folder changed by something else: WAITING APPROVAL_BROKEN naming the writers, nothing written",
+          "SPEC_APPROVAL: WAITING" in text and "APPROVAL_BROKEN" in text and writer in text
+          and not list(folder.glob("3-*")), text[:400])
+    rc, dec, out, err = hook_call(bridge, bargs, {"conversationId": cid, "transcriptPath": str(tp)}, cwd=repo)
+    check("C4V A5 the same block is said once", "APPROVAL_BROKEN" not in _inject_text(dec), _inject_text(dec)[:200])
+
+    # 3) no transcript: the UNVERIFIED record is hashed too, and not kept as an approval (base: verified only)
+    cid2 = "c4a50000-0000-4000-8000-000000000002"
+    repo2, director2, brief2, sg_args2, brain2, bargs2 = _ki017_setup(tmp, "c4v_a5_unverified")
+    rc, dec, out, err = hook_call(bridge, bargs2, {"conversationId": cid2}, cwd=repo2)
+    folder2 = director2 / "brief-history"
+    names2 = sorted(p.name for p in folder2.glob("1-*"))
+    check("C4V A5 APPROVED_UNVERIFIED: snapshot and record hashed",
+          "APPROVED_UNVERIFIED" in _inject_text(dec) and len(names2) == 2
+          and all((folder2 / sg.hash_name(n)).is_file() for n in names2), out + err + str(names2))
+    check("C4V A6 an UNVERIFIED approval is not kept in approvals.json (base keeps verified ones only)",
+          not any((d / ".dw_state" / "approvals.json").is_file() for d in (repo2, director2)))
+
+    # mutation: without the record_hashes call the version-2 case fails the gate
+    src = (HERE / "agy_approval.py").read_text(encoding="utf-8")
+    check("C4V A5 mutation guard: the hook calls record_hashes and approve_blocked under history_lock",
+          "sg.record_hashes(folder, names, notes)" in src and "sg.approve_blocked(folder, rev, sha)" in src
+          and "with sg.history_lock(folder):" in src and "sg.keep_approval(" in src)
+
+
 def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -4046,6 +4131,7 @@ def main():
         test_c4v_a1_block_rule_modules(tmp)
         test_c4v_agy2_readme_words(tmp)
         test_c4v_agy3_shared_text(tmp)
+        test_c4v_a5_a6_approval_hashes_and_items(tmp)
         test_live_hygiene()
 
     status = "FAIL" if FAILURES else "PASS"
