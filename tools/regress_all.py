@@ -53,6 +53,8 @@ name whose number is not one of its ki entries is `~ WARN REG_KI_NAME`.
        So CI keeps running the new tests 3 times on the release commit too, where plain VERSION would find none.
 --ledger: a known-issues ledger (known_issues_check.py's format). Every done row of a held layer needs a registered
        test (FAIL REG_DONE_KI_NO_TEST); a registered ki the ledger does not have is `~ WARN REG_KI_UNKNOWN`.
+       A done row whose evidence says `red:N/A（reason）` and `green:N/A（reason）` (5.0.0 C4, no code change: a
+       document inventory, a CI report) has no test to register and is not reported; N/A without a reason is.
 
 The last line is `REGRESS: PASS|FAIL tests=n run=n failed=n skipped=n other_layer=n` (`mode=check` with --check).
 Exit 0 pass, 1 fail, 2 cannot run (no registry, unreadable JSON, no suite to load). Standard library only.
@@ -192,6 +194,14 @@ def runs_in_main(module, name):
     return re.search(r"(?<![\w])" + re.escape(name) + r"(?![\w])", source) is not None
 
 
+def no_code_change(ki, evidence):
+    """5.0.0 C4: red and green are both `N/A（reason）` - the row changed no code, so no test can go red then green."""
+    sides = {}
+    for side, sha, reason in ki.RED_GREEN.findall(evidence):
+        sides.setdefault(side.lower(), []).append(not sha and bool(reason.strip()))
+    return {"red", "green"} <= set(sides) and all(all(v) for v in sides.values())
+
+
 def ledger_problems(path, entries, layers):
     """(problems, warnings) comparing the registry with a known-issues ledger."""
     spec = importlib.util.spec_from_file_location("known_issues_check", HERE / "known_issues_check.py")
@@ -203,7 +213,8 @@ def ledger_problems(path, entries, layers):
     tested = {k for e in entries for k in kis(e)}
     problems, warnings, known = [], [], {r["id"] for r in rows}
     for row in rows:
-        if row["kind"] == "done" and ki.row_layers(row["layer"]) & set(layers) and row["id"] not in tested:
+        if row["kind"] == "done" and ki.row_layers(row["layer"]) & set(layers) and row["id"] not in tested \
+                and not no_code_change(ki, row["evidence"]):
             problems.append(f"REG_DONE_KI_NO_TEST {row['id']}: done in the ledger, no registered regression test")
     for k in sorted(tested - known):
         warnings.append(f"WARN REG_KI_UNKNOWN {k}: registered, not in the ledger")

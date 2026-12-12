@@ -24509,7 +24509,11 @@ def test_ki_003_registered_test_removed_fails(tmp):
     schema = rg410_repo(d, "schema", [], raw='{"schema": "something-else", "tests": []}')
     ledger = ki410_ledger(d, "ledger", [ki410_row("KI-900", status="done", evidence="test_ki_900_good"),
                                         ki410_row("KI-950", status="done", evidence="run1.log"),
-                                        ki410_row("KI-951", status="done", evidence="run1.log", layer="cld")])
+                                        ki410_row("KI-951", status="done", evidence="run1.log", layer="cld"),
+                                        # 5.0.0 C4: no code change, said with reasons: nothing to register
+                                        ki410_row("KI-952", status="done",
+                                                  evidence="red:N/A（doc inventory） green:N/A（same）"),
+                                        ki410_row("KI-953", status="done", evidence="red:N/A green:N/A")])
     cases = [
         ("a registered test that passes", ["--repo", good], 0,
          ["OK   test_ki_900_good (KI-900, checks=1)", "REGRESS: PASS tests=1 run=1 failed=0 skipped=0 other_layer=0"], []),
@@ -24536,7 +24540,8 @@ def test_ki_003_registered_test_removed_fails(tmp):
          ["REG_SUITE_MISSING test_ki_912_variant: adapters/x/selftest_x.py is not in this checkout (layer cld)"], []),
         ("not a registry: exit 2", ["--repo", schema], 2, ["REG_SCHEMA REGRESSIONS.json: not a dw-regressions/1"], []),
         ("a done ledger row without a registered test fails", ["--repo", good, "--check", "--ledger", ledger], 1,
-         ["REG_DONE_KI_NO_TEST KI-950: done in the ledger, no registered regression test"], ["KI-951", "KI-900:"]),
+         ["REG_DONE_KI_NO_TEST KI-950: done in the ledger, no registered regression test",
+          "REG_DONE_KI_NO_TEST KI-953"], ["KI-951", "KI-900:", "KI-952"]),
     ]
     rg410_cases("regress 5.0.0 removed", cases)
     rg410_mutants("regress 5.0.0 removed", cases, (
@@ -24544,6 +24549,7 @@ def test_ki_003_registered_test_removed_fails(tmp):
         ("not in main", [("            got = [] if runs_in_main(module, name) else", "            got = [] if True else")]),
         ("no checks", [("    if not problems and made <= 0:", "    if False:")]),  # KI-208: counter always there
         ("duplicate", [("        if name in seen:\n", "        if False:\n")]),
+        ("no-code N/A", [("                and not no_code_change(ki, row[\"evidence\"]):", "                and True:")]),
     ))
     expect("regress 5.0.0: the real registry matches the real suite (--check)", "regress_all.py", 0, "--check",
            says=["OK   test_ki_003_registered_test_removed_fails (KI-003)", "REGRESS: PASS tests="],
@@ -30062,7 +30068,8 @@ def ki224_digit_repo(folder):
     def git(*argv, **kw):
         return subprocess.run(["git", *argv], cwd=folder, check=True, capture_output=True, **kw).stdout.decode().strip()
     git("init", "-q")
-    blob = git("hash-object", "-w", "--stdin", input=b"def parse_count(rows):\n    return len(rows)\n")
+    blob = git("hash-object", "-w", "--stdin", input=b"def parse_count(rows):\n    return len(rows)\n\n\n"
+                                                     b"def test_parse_count_one():\n    assert parse_count([1]) == 1\n")
     git("update-index", "--add", "--cacheinfo", f"100644,{blob},tools/parse_rows.py")
     tree = git("write-tree")
     when = "2026-12-01T00:00:00+0000"
@@ -30122,6 +30129,13 @@ def test_ki_224_brace_files_and_digit_commits(tmp):
         ("a function the commit does not change is off target", [ledger("digits_name_off", f"{short}",
                                                                         "read_count 漏算一列"), "--repo", repo], 1,
          [f"KI_EVIDENCE_OFF_TARGET KI-001: commit {short}"]),
+        ("the row's own test the commit adds is on target (C4)", [ledger("digits_test", f"{short}；test_parse_count_one",
+                                                                         "`tools/other.py` 讀錯"), "--repo", repo], 0,
+         ["KNOWN_ISSUES: PASS rows=1 open=0 done=1"]),
+        ("a test the commit does not add is still off target (C4)", [ledger("digits_test_off",
+                                                                            f"{short}；test_parse_count_two",
+                                                                            "`tools/other.py` 讀錯"), "--repo", repo],
+         1, [f"KI_EVIDENCE_OFF_TARGET KI-001: commit {short}"]),
         ("a number that is no commit is skipped", [ledger("number", "`note.log`；4921492 呼叫、20261212"), "--repo", repo],
          0, ["KNOWN_ISSUES: PASS rows=1 open=0 done=1"]),
         ("a number alone is still no evidence", [ledger("number_only", "4921492 呼叫"), "--repo", repo], 1,
@@ -30137,6 +30151,8 @@ def test_ki_224_brace_files_and_digit_commits(tmp):
                                        "            if number:\n")]),
         ("a function name never matches a changed line", [
             ("not commit_names(repo, sha, [r for r in set(related) if CODE_NAME.fullmatch(r)])", "True")]),
+        ("the row's own test never matches a changed line (C4)", [
+            ("not commit_names(repo, sha, sorted(set(TEST_TOKEN.findall(ev))))", "True")]),
         ("a number that is no commit fails the row", [("                if number:  # a date, a count",
                                                        "                if False:  # a date, a count")]),
     ))

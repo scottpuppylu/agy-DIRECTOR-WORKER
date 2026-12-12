@@ -38,7 +38,8 @@ is a note: `open（waiting for a decision）` is open.
             evidence cell) or, with --plan, in the owner order's files column (可能動到的檔 / files). A path matches the
             same file, the same file name, or a prefix (`docs/02` matches docs/02_x.md); a code name in the row
             (`chat_evidence`, `test_ki_104`) also matches when a line the commit adds or removes holds it (5.0.0,
-            KI-224: the row names a function, not its file). No overlap: FAIL
+            KI-224: the row names a function, not its file), and so does a regression test the evidence cell names
+            (5.0.0 C4: the row names the document it came from, the commit adds the row's own test). No overlap: FAIL
             KI_EVIDENCE_OFF_TARGET. No related path known: `~ WARN KI_EVIDENCE_TARGET_UNKNOWN`. A merge commit is
             compared with its first parent.
 
@@ -439,7 +440,8 @@ def check_ledger(path, repos=None, roots=(), plan=None, registry=None, owner_pat
                                 "(or the owner order's files with --plan); commit "
                                 f"{sha} not compared")
             elif not any(touches(c, related) for c in changed) and \
-                    not commit_names(repo, sha, [r for r in set(related) if CODE_NAME.fullmatch(r)]):
+                    not commit_names(repo, sha, [r for r in set(related) if CODE_NAME.fullmatch(r)]) and \
+                    not commit_names(repo, sha, sorted(set(TEST_TOKEN.findall(ev)))):
                 problems.append(f"KI_EVIDENCE_OFF_TARGET {ident}: commit {sha} changes none of the row's related "
                                 f"files ({', '.join(sorted(set(related))[:6])}); it changed {', '.join(changed[:6])}")
         tests = TEST_TOKEN.findall(ev)

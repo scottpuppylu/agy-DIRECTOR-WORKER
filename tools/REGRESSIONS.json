@@ -967,7 +967,7 @@
     },
     {
       "name": "test_ki_050_lesson_id_unique",
-      "ki": "KI-050",
+      "ki": ["KI-050", "KI-052"],
       "added": "5.0.0",
       "expect": "docs/10 G numbering section (owned `（G-NN）` tags, `空號：` and `收件對照：` lines); hand-written mini lists and intake records"
     },
@@ -991,7 +991,7 @@
     },
     {
       "name": "test_ki_049_g23_present",
-      "ki": "KI-049",
+      "ki": ["KI-049", "KI-153", "KI-154"],
       "added": "5.0.0",
       "expect": "the G-23 / G-24 rule text and the tool names it cites (stop_gate TODO_UNKNOWN, setup_check TODO_MISSING, delete_guard --trash)"
     },
@@ -1081,7 +1081,7 @@
     },
     {
       "name": "test_ki_100_parse_iso_any_fraction",
-      "ki": "KI-100",
+      "ki": ["KI-100", "KI-243"],
       "added": "5.0.0",
       "expect": "parse_iso reads 1-9 fraction digits on Python 3.9"
     },
@@ -1186,7 +1186,7 @@
     },
     {
       "name": "test_ki_068_report_ci_green_has_run_ids",
-      "ki": "KI-068",
+      "ki": ["KI-068", "KI-071"],
       "added": "5.0.0",
       "expect": "receipt run without a run id is CI_RECEIPT_INVALID; PASS note lists run ids"
     },
@@ -1360,7 +1360,7 @@
     },
     {
       "name": "test_ki_197_variant_changelog_layout",
-      "ki": "KI-197",
+      "ki": ["KI-197", "KI-244"],
       "added": "5.0.0",
       "expect": "test_ki_113 and test_purpose run in a variant layout (BASE_VERSION + CHANGELOG-upstream.md, no CHANGELOG.md)"
     },
@@ -1420,7 +1420,7 @@
     },
     {
       "name": "test_ki_212_g50_parse_root_cause",
-      "ki": "KI-212",
+      "ki": ["KI-212", "KI-191"],
       "added": "5.0.0",
       "expect": "REPORT_C2B 2026-12-12: G50 (reading a credential file) was bypassed through the way a line was cut into commands and words, not through a missing pattern: ${HOME} split at its brace, xargs options and the files a pipe or find -exec hands on, a name set earlier on the same line, shell keywords (then / do / !) at the head; and the pattern of grep -e / --include / Select-String -Pattern was taken as a file. One parser fix, every form blocked, search text and the KI-191 *.json forms pass"
     },
@@ -1718,7 +1718,7 @@
     },
     {
       "name": "test_ki_190_quota_report",
-      "ki": "KI-190",
+      "ki": ["KI-190", "KI-143"],
       "added": "5.0.0",
       "layer": "base",
       "expect": "DISPATCH_BATCH3 S12 step 5 and the L0 verdict on KI-143/144 (local --since/--until, no OTel gen_ai names); the fixture totals are counted by hand (input tokens = units, weight 1)"
@@ -2082,7 +2082,7 @@
     },
     {
       "name": "test_ki_129_grace_end_blocks",
-      "ki": "KI-129",
+      "ki": ["KI-129", "KI-137"],
       "added": "5.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
@@ -2610,7 +2610,7 @@
     },
     {
       "name": "test_ki_265_ki219_follows_variant_approval",
-      "ki": "KI-265",
+      "ki": ["KI-265", "KI-271"],
       "added": "5.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
