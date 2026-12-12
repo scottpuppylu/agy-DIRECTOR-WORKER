@@ -19,6 +19,7 @@
 - KI-190（層別全部）：新增 `adapters/antigravity/agy_reader.py`，基板 `quota_report.py --reader <它> --transcript <brain/對話資料夾>` 從此讀得到 Antigravity 的 transcript（每個 PLANNER_RESPONSE 一次呼叫，`cache_read_tokens` 對到基板的讀快取欄，`run_command` 照基板規則算成跑測試；不是數字的值算 0 並標 PARTIAL）。子代理分不出來（Antigravity 的子代理是另一個對話資料夾），都算主對話。
 - KI-138、KI-159、KI-160、KI-189（層別含變體）：外掛的 `dw-dispatch` 技能寫明工單要填 C0（先查現成）、「程式／AI」、「測試計畫」，派工 prompt 寫明交件只用最後一則回覆、不用 `send_message`、worktree 給絕對路徑；`dw-worker` 代理同樣寫明。只改文件。
 - KI-178（層別 base＋cld）：不另做。Antigravity 沒有 start_session 這類開新對話的工具，H-178S 不會觸發；跨對話訊息上限（H-178M）已由 A8 經 `send_message` 計數提醒。
+- 行為改變（A8 後續修正）：A8 起 Hook 會問 rule_hints，它把每輪狀態寫在 `<repo>/.dw_state/rule_hints_rounds.json`；`agy_hook_bridge` 收尾檢查原本把這個檔當成「RESUME_STATE 之後改過的工作檔」，工具一用完收尾就要求更新 RESUME。現在 `.dw_state/`（DW 自己的執行狀態）不算工作檔；真正的工作檔照舊會要求更新。
 
 ## 4.0.1+agy.9 — 2026-12-05
 

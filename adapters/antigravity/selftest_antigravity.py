@@ -4335,12 +4335,12 @@ def test_c4v_ki161_agy_rule_change(tmp):
          "created_at": "2026-12-12T01:00:00Z", "content": "edit the rules"},
         {"step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE",
          "created_at": "2026-12-12T01:00:01Z", "model": "gemini-3-pro",
-         "tool_calls": [{"name": "replace_file_content", "args": {"TargetFile": "C:/p/AGENTS.md", "ReplacementContent": "w"}}]},
+         "tool_calls": [{"name": "replace_file_content", "args": {"TargetFile": "/work/p/AGENTS.md", "ReplacementContent": "w"}}]},
         {"step_index": 2, "source": "SYSTEM", "type": "GENERIC", "status": "DONE",
          "created_at": "2026-12-12T01:00:02Z", "content": "Edited AGENTS.md"},
         {"step_index": 3, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE",
          "created_at": "2026-12-12T01:00:03Z", "model": "gemini-3-pro",
-         "tool_calls": [{"name": "write_to_file", "args": {"TargetFile": "C:/p/docs/a.md", "CodeContent": "v"}}]},
+         "tool_calls": [{"name": "write_to_file", "args": {"TargetFile": "/work/p/docs/a.md", "CodeContent": "v"}}]},
         {"step_index": 4, "source": "SYSTEM", "type": "GENERIC", "status": "DONE",
          "created_at": "2026-12-12T01:00:04Z", "content": "Created a.md"},
     ]
@@ -4390,6 +4390,34 @@ def test_c4v_ki190_agy_reader(tmp):
     msgs = mod.read_messages(sample)
     check("ki190 agy: read_messages gives the user's words as user / text",
           bool(msgs) and msgs[0]["role"] == "user" and mod.is_user(msgs[0]), msgs[:1])
+
+
+def test_c4v_a8_dw_state_not_work(tmp):
+    """5.0.0 C4V A8 follow-up: since A8 the hooks ask rule_hints, which keeps its round state in <repo>/.dw_state
+    (rule_hints_rounds.json). That file is DW's own runtime state, not work: the bridge's RESUME freshness check must
+    not ask for a RESUME_STATE update because of it (it did when the file was written more than 2 s after
+    RESUME_STATE.md, so every Stop after a tool call asked again). A real work file newer than RESUME still counts."""
+    bridge = _load_fresh(HERE / "agy_hook_bridge.py", "_c4v_a8_dw_state_bridge")
+    repo = init_git_repo(tmp / "c4v_a8_dw_state", {"README.md": "# x\n",
+                                                   "DIRECTOR/RESUME_STATE.md": "PROGRESS: x\nDOING: x\nNEXT_STEP: none\nCOMMS: none\n"})
+    resume = repo / "DIRECTOR" / "RESUME_STATE.md"
+    now = __import__("time").time() + 5
+    os.utime(resume, (now, now))  # RESUME saved after the commit (same content, so git sees no change)
+    state = repo / ".dw_state" / "rule_hints_rounds.json"
+    state.parent.mkdir(parents=True, exist_ok=True)
+    state.write_text("{}\n", encoding="utf-8")
+    os.utime(state, (now + 100, now + 100))  # rule_hints wrote its round state well after RESUME
+    for check_head in (True, False):
+        stale, why, _ = bridge._check_resume_freshness(repo, resume, check_head=check_head)
+        if not check_head:
+            # check_head=False reports any dirty worktree file; .dw_state must not be one of them either
+            check("C4V A8 .dw_state is not an uncommitted work file (worktree check)", not stale, str(why))
+        else:
+            check("C4V A8 .dw_state/rule_hints_rounds.json newer than RESUME is not stale work", not stale, str(why))
+    (repo / "work.py").write_text("x = 1\n", encoding="utf-8")
+    os.utime(repo / "work.py", (now + 100, now + 100))
+    stale, why, _ = bridge._check_resume_freshness(repo, resume, check_head=True)
+    check("C4V A8 mutation: a real work file newer than RESUME is still stale", stale and "work.py" in str(why), str(why))
 
 
 def main():
@@ -4462,6 +4490,7 @@ def main():
         test_c4v_ki159_160_189_order_fields(tmp)
         test_c4v_ki161_agy_rule_change(tmp)
         test_c4v_ki190_agy_reader(tmp)
+        test_c4v_a8_dw_state_not_work(tmp)
         test_live_hygiene()
 
     status = "FAIL" if FAILURES else "PASS"

@@ -664,8 +664,15 @@ def _collect_git_dirty_entries(repo):
     return dirty_entries
 
 
+def _dw_runtime_state(rel):
+    """5.0.0 C4V A8 follow-up: `<repo>/.dw_state/` is DW's own runtime state (rule_hints rounds, approvals; base
+    _runtime state_dir), written by the hooks themselves since A8. It is not work, so it never makes RESUME stale."""
+    rel = rel.replace("\\", "/")
+    return rel == ".dw_state" or rel.startswith(".dw_state/")
+
+
 def _check_resume_freshness(repo, resume_path, check_head=True):
-    dirty_entries = _collect_git_dirty_entries(repo)
+    dirty_entries = [e for e in _collect_git_dirty_entries(repo) if not _dw_runtime_state(e[1])]
     if not resume_path.is_file():
         if check_head:
             return True, "RESUME_STATE.md does not exist yet", "missing"
