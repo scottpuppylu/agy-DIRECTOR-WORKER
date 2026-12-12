@@ -122,3 +122,11 @@
 | `docs/15_upgrading.md` | 變體同步與升級指引 | 升級時 |
 | `docs/11_claude_desktop.md` | Claude 版桌面參考 | 對照參考 |
 | `adapters/antigravity/`、`tools/`、`templates/` | 轉接層、基板工具與範本 | 安裝／查驗 |
+
+## 七、5.0.0 跟上基板的項目（C4V）
+
+- **規則檔改動自動記錄（KI-161）**：`agy_audit.py hook-append`／`build` 在寫檔工具改了 `GEMINI.md`、`AGENTS.md` 或 `.agent/rules/*.md`、`.agents/rules/*.md` 後，多記一行 `kind=rule_change`（檔案和輸入雜湊，不記內容）。只記錄，不擋。
+- **額度去向報告（KI-190）**：`python -B -I -X utf8 DIRECTOR/tools/quota_report.py --reader DIRECTOR/adapters/antigravity/agy_reader.py --transcript <~/.gemini/antigravity/brain/<對話 id>>`。限制：Antigravity 的子代理是另一個對話資料夾，報告分不出主對話和子代理；各對話各自傳 `--transcript`。原本的 `agy_usage.py` 照舊可用。
+- **派工（KI-138、159、160、189）**：外掛 `dw-dispatch` 技能和 `dw-worker` 寫明交件只用最後一則回覆、worktree 用絕對路徑；工單要有 C0、「程式／AI」、「測試計畫」（基板 `templates/WORK_ORDER.md`、`gate_check.py`）。
+- **規則提醒（A8、KI-178）**：Hook 會把基板 rule_hints 的提醒（HINT 行）交給代理，只提醒、不擋。H-178S（只在 PO 說話那一輪開新對話）在 Antigravity 不適用：沒有開新對話的工具。
+- **醒來不自動開回對話（A3）**：agy 不設 `wake_os.open`。Antigravity IDE 沒有能從作業系統安全接回對話的指令，自動開回等於替 PO 開新的一輪（KI-178 要防的事）；基板只記 fired，由使用者自己回到對話。

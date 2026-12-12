@@ -4251,6 +4251,147 @@ def test_c4v_a8_rule_hints(tmp):
               rc == 0 and dec.get("decision") != "continue" and len(got) == 1, f"{queued(cid)} {out} {err}")
 
 
+def test_c4v_ki138_dispatch_reply_only(tmp):
+    """5.0.0 C4V KI-138 (agy): the dispatch skill and the worker agent say: deliver with the last reply only (never
+    send_message to any conversation), and work in a worktree with the absolute paths the prompt gives."""
+    skill = (HERE / "plugin" / "director-work" / "skills" / "dw-dispatch" / "SKILL.md").read_text(encoding="utf-8")
+    worker = (HERE / "plugin" / "director-work" / "agents" / "dw-worker.md").read_text(encoding="utf-8")
+    check("ki138 agy: dw-dispatch says the delivery is the subagent's last reply, no send_message",
+          "最後一則回覆" in skill and "不用 `send_message`" in skill, skill[-600:])
+    check("ki138 agy: dw-dispatch gives a worktree subagent absolute paths and has it print them",
+          "絕對路徑" in skill and "印出解析後的路徑" in skill, skill[-600:])
+    check("ki138 agy: dw-worker delivers by its last reply and never send_message",
+          "your last reply" in worker and "never `send_message`" in worker, worker)
+    check("ki138 agy: dw-worker uses the absolute paths and prints them first",
+          "absolute paths" in worker and "print the resolved paths" in worker, worker)
+
+
+def test_c4v_ki159_160_189_order_fields(tmp):
+    """5.0.0 C4V KI-159 / KI-160 / KI-189 (agy): the dispatch skill names what the base work order asks for: C0 reuse
+    first (prior_art_check.py), the 程式／AI split and the test plan; the base template and tool are shipped."""
+    skill = (HERE / "plugin" / "director-work" / "skills" / "dw-dispatch" / "SKILL.md").read_text(encoding="utf-8")
+    order = (ROOT / "templates" / "WORK_ORDER.md").read_text(encoding="utf-8")
+    check("ki159 agy: dw-dispatch asks for C0 (reuse what exists first) and names prior_art_check.py",
+          "C0 先查現成" in skill and "prior_art_check.py" in skill and "KI-159" in skill, skill)
+    check("ki189 agy: dw-dispatch asks for the 程式／AI split", "「程式／AI」" in skill and "KI-189" in skill, skill)
+    check("ki160 agy: dw-dispatch asks for the test plan (single tests while working, the full suite once at the end, "
+          "the project's own test rules win)", "「測試計畫」" in skill and "全套等改動全部做完再跑一次" in skill
+          and "專案有自己的測試原則就照專案" in skill and "KI-160" in skill, skill)
+    check("ki159/160/189 agy: the base template the skill points at has the three fields",
+          "## C0" in order and "程式／AI" in order and "測試計畫" in order, "")
+    check("ki159 agy: tools/prior_art_check.py is shipped with the rules", (ROOT / "tools" / "prior_art_check.py").is_file())
+
+
+def test_c4v_ki161_agy_rule_change(tmp):
+    """5.0.0 C4V KI-161 ④ (agy): an Antigravity write of GEMINI.md / AGENTS.md / .agent(s)/rules/*.md adds a
+    kind=rule_change line after the call's own line (hook-append and build); other files, reads and failed writes add
+    none; the line keeps the file and a digest, not the new text; the chain verifies."""
+    audit_py = HERE / "agy_audit.py"
+    work = tmp / "ki161_agy"
+    work.mkdir(parents=True, exist_ok=True)
+    log = work / "audit.jsonl"
+
+    def append(name, args, error=None):
+        payload = {"toolCall": {"name": name, "args": args}, "conversationId": "cid-ki161", "toolResult": "ok"}
+        if error:
+            payload["error"] = error
+        rc, out, err = run_py(audit_py, ["hook-append", "--log", str(log)], stdin_text=json.dumps(payload))
+        lines = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()] if log.is_file() else []
+        return rc, lines, err
+
+    rc, lines, err = append("write_to_file", {"TargetFile": str(work / "GEMINI.md"), "CodeContent": "hunter2 rule"})
+    check("ki161 agy: write_to_file GEMINI.md: the call's line and an added rule_change line",
+          rc == 0 and [x.get("kind") for x in lines] == ["result", "rule_change"]
+          and lines[-1]["result"].get("status") == "added" and lines[-1]["result"].get("file", "").endswith("/GEMINI.md")
+          and lines[-1].get("session_id") == "cid-ki161", (lines, err))
+    check("ki161 agy: the rule_change line keeps no new text", "hunter2" not in json.dumps(lines[-1:], ensure_ascii=False),
+          lines[-1:])
+    rc, lines, err = append("replace_file_content", {"TargetFile": str(work / ".agent" / "rules" / "style.md"),
+                                                    "ReplacementContent": "x"})
+    check("ki161 agy: replace_file_content .agent/rules/style.md: a changed rule_change line",
+          [x.get("kind") for x in lines[-2:]] == ["result", "rule_change"]
+          and lines[-1]["result"].get("status") == "changed" and "Edit style.md" in lines[-1].get("reason", ""), lines[-2:])
+    rc, lines, err = append("write_to_file", {"TargetFile": str(work / ".agents" / "rules" / "sub" / "new.md"),
+                                             "CodeContent": "y", "Overwrite": True})
+    check("ki161 agy: write_to_file .agents/rules/sub/new.md with Overwrite: changed",
+          lines[-1].get("kind") == "rule_change" and lines[-1]["result"].get("status") == "changed", lines[-1:])
+    for name, args, error in (("write_to_file", {"TargetFile": str(work / "docs" / "notes.md"), "CodeContent": "z"}, None),
+                              ("write_to_file", {"TargetFile": str(work / "docs" / "GEMINI-notes.md"), "CodeContent": "z"}, None),
+                              ("view_file", {"AbsolutePath": str(work / "AGENTS.md")}, None),
+                              ("replace_file_content", {"TargetFile": str(work / "AGENTS.md"), "ReplacementContent": "z"},
+                               "target content not found")):
+        before = len(lines)
+        rc, lines, err = append(name, args, error)
+        check(f"ki161 agy: {name} {pathlib.PurePath(args.get('TargetFile') or args.get('AbsolutePath')).name}"
+              f"{' (failed)' if error else ''}: no rule_change line",
+              len(lines) == before + 1 and lines[-1].get("kind") != "rule_change", lines[-1:])
+    rc, out, _ = run_py(audit_py, ["verify", "--log", str(log)])
+    check("ki161 agy: the hook log chain verifies", rc == 0 and "chain=OK" in out, out)
+
+    transcript = work / "brain" / "cid-build" / "transcript.jsonl"
+    transcript.parent.mkdir(parents=True, exist_ok=True)
+    steps = [
+        {"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "status": "DONE",
+         "created_at": "2026-12-12T01:00:00Z", "content": "edit the rules"},
+        {"step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE",
+         "created_at": "2026-12-12T01:00:01Z", "model": "gemini-3-pro",
+         "tool_calls": [{"name": "replace_file_content", "args": {"TargetFile": "C:/p/AGENTS.md", "ReplacementContent": "w"}}]},
+        {"step_index": 2, "source": "SYSTEM", "type": "GENERIC", "status": "DONE",
+         "created_at": "2026-12-12T01:00:02Z", "content": "Edited AGENTS.md"},
+        {"step_index": 3, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE",
+         "created_at": "2026-12-12T01:00:03Z", "model": "gemini-3-pro",
+         "tool_calls": [{"name": "write_to_file", "args": {"TargetFile": "C:/p/docs/a.md", "CodeContent": "v"}}]},
+        {"step_index": 4, "source": "SYSTEM", "type": "GENERIC", "status": "DONE",
+         "created_at": "2026-12-12T01:00:04Z", "content": "Created a.md"},
+    ]
+    transcript.write_bytes("".join(json.dumps(s) + "\n" for s in steps).encode("utf-8"))
+    built = work / "built.jsonl"
+    rc, out, err = run_py(audit_py, ["build", "--transcript", str(transcript), "--out", str(built)])
+    kinds = [json.loads(x).get("kind") for x in built.read_text(encoding="utf-8").splitlines()] if built.is_file() else []
+    check("ki161 agy: build adds the rule_change line after AGENTS.md only",
+          rc == 0 and kinds.count("rule_change") == 1 and kinds[kinds.index("rule_change") - 1] in ("result", "failure")
+          and len(kinds) == 4, (kinds, out, err))
+    rc, out, _ = run_py(audit_py, ["verify", "--log", str(built)])
+    check("ki161 agy: the rebuilt chain verifies", rc == 0 and "chain=OK" in out, out)
+
+
+def test_c4v_ki190_agy_reader(tmp):
+    """5.0.0 C4V KI-190 (agy): the base quota_report reads Antigravity transcripts with --reader agy_reader.py: one
+    call per PLANNER_RESPONSE step, Antigravity token fields in the base names, run_command tests counted; a step
+    written twice counts once; a non-number is PARTIAL, never a made-up value."""
+    reader = HERE / "agy_reader.py"
+    quota = ROOT / "tools" / "quota_report.py"
+    sample = FIXTURES / "agy_transcript_sample.jsonl"
+    rc, out, err = run_py(quota, ["--reader", reader, "--transcript", sample, "--since", "2026-11-01",
+                                  "--until", "2026-11-30", "--json-out", tmp / "ki190_q.json"])
+    data = json.loads((tmp / "ki190_q.json").read_text(encoding="utf-8")) if (tmp / "ki190_q.json").is_file() else {}
+    check("ki190 agy: quota_report with agy_reader.py reads the sample: exit 0, 4 calls",
+          rc == 0 and "RESULT: OK files=1 calls=4" in out, out + err)
+    check("ki190 agy: run_command test runs are counted as tests", "跑測試 0.0%" not in out and "（1 次呼叫）" in out, out)
+    check("ki190 agy: the model is read", "gemini-3-flash-high" in out, out)
+    mod = _load_fresh(reader, "agy_reader_ki190")
+    calls = mod.usage_calls(sample)
+    first = calls[0] if calls else {}
+    check("ki190 agy: usage in the base names (input, cache read, output; no cache write)",
+          first.get("usage") == {"cache_creation_input_tokens": 0, "input_tokens": 1200, "cache_read_input_tokens": 800,
+                                 "output_tokens": 150}, first)
+    check("ki190 agy: run_command input carries the base command field",
+          first.get("tools", [{}])[0].get("input", {}).get("command") == "python -B -I -X utf8 tools/check.py", first)
+    text = sample.read_text(encoding="utf-8")
+    twice = mod.usage_calls(text + text.splitlines()[1] + "\n")
+    check("ki190 agy: a step written twice counts once", len(twice) == len(calls) == 4, len(twice))
+    work = tmp / "ki190_bad" / "cid-x"
+    work.mkdir(parents=True, exist_ok=True)
+    bad = work / "transcript.jsonl"
+    bad.write_bytes((json.dumps({"step_index": 1, "type": "PLANNER_RESPONSE", "created_at": "2026-11-24T01:00:01Z",
+                                 "model": "m", "input_tokens": "lots", "output_tokens": 5}) + "\n").encode("utf-8"))
+    rc, out, err = run_py(quota, ["--reader", reader, "--transcript", bad, "--since", "2026-11-01", "--until", "2026-11-30"])
+    check("ki190 agy: a usage value that is not a number: PARTIAL, not a guess", rc == 0 and "PARTIAL" in out, out + err)
+    msgs = mod.read_messages(sample)
+    check("ki190 agy: read_messages gives the user's words as user / text",
+          bool(msgs) and msgs[0]["role"] == "user" and mod.is_user(msgs[0]), msgs[:1])
+
+
 def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -4317,6 +4458,10 @@ def main():
         test_c4v_a2_variant_hooks(tmp)
         test_c4v_a7_rule_files(tmp)
         test_c4v_a8_rule_hints(tmp)
+        test_c4v_ki138_dispatch_reply_only(tmp)
+        test_c4v_ki159_160_189_order_fields(tmp)
+        test_c4v_ki161_agy_rule_change(tmp)
+        test_c4v_ki190_agy_reader(tmp)
         test_live_hygiene()
 
     status = "FAIL" if FAILURES else "PASS"

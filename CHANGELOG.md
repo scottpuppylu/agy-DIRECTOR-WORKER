@@ -15,6 +15,10 @@
 - 行為改變（A2，基板 S5／KI-240）：`VARIANT.json` 新增 `hooks`，列出 agy 裝的 6 個 Hook（agy_guard、spec_gate_hook 的 PreToolUse；agy_hook_bridge 的 SessionStart／PostToolUse／PreInvocation／Stop），各有 `installed_as`（`{director}/adapters/antigravity/…`）和重建指令（重跑 `agy_setup.py --apply`）。基板 doctor 會逐一檢查，少了就報 NOT_ENFORCED 並印出重建指令。
 - A7（基板 S5 rule_files）：`VARIANT.json` 新增 `rule_files`：`AGENTS.md`、`GEMINI.md`、`.agent/rules/*.md`、`.agents/rules/*.md`，和 agy_hook_bridge 找工作區規則檔的範圍相同。
 - 行為改變（A8，C3W 掛勾 #1）：agy 的 Hook 會給基板 rule_hints 的提醒（HINT 行），只提醒、不改放行或擋下。PreToolUse：沒有走基板 hook_guard（沒開 `--b7-pre-tool`／`--director-no-edit`）時由 agy_guard 自己問 rule_hints；走 hook_guard 時，它的 HINT 行現在一律轉出（以前 `--director-no-edit`、`--hard-only` 會丟掉）。PostToolUse：agy_hook_bridge post-tool 把工具呼叫換成基板格式（含 write_to_file 的 CodeContent、replace_file_content 的 ReplacementContent）後問 rule_hints。Stop：沒開 `--stop-gate` 時 bridge 自己問一次；開了由 stop_gate 給，bridge 現在會轉出它的 HINT 行（以前只留 REMIND／INVALID）。提醒排進 `.bridge_state`，下一次 PreInvocation 顯示；狀態寫在 `<專案>/.dw_state/`。
+- 行為改變（KI-161 ④，層別全部）：agy 的 PostToolUse 稽核（`agy_audit.py hook-append`，以及從 transcript 重建的 `build`）在 Antigravity 寫檔工具改了專案規則檔後，多記一行 `kind=rule_change`（只記檔案和輸入的 sha256，不記新內容）：基板認得的 `GEMINI.md`、`AGENTS.md` 等名稱，加上基板名稱表抓不到的 `.agent/rules/*.md`、`.agents/rules/*.md`。讀檔、改其他檔、寫失敗都不記；雜湊鏈照常可驗。
+- KI-190（層別全部）：新增 `adapters/antigravity/agy_reader.py`，基板 `quota_report.py --reader <它> --transcript <brain/對話資料夾>` 從此讀得到 Antigravity 的 transcript（每個 PLANNER_RESPONSE 一次呼叫，`cache_read_tokens` 對到基板的讀快取欄，`run_command` 照基板規則算成跑測試；不是數字的值算 0 並標 PARTIAL）。子代理分不出來（Antigravity 的子代理是另一個對話資料夾），都算主對話。
+- KI-138、KI-159、KI-160、KI-189（層別含變體）：外掛的 `dw-dispatch` 技能寫明工單要填 C0（先查現成）、「程式／AI」、「測試計畫」，派工 prompt 寫明交件只用最後一則回覆、不用 `send_message`、worktree 給絕對路徑；`dw-worker` 代理同樣寫明。只改文件。
+- KI-178（層別 base＋cld）：不另做。Antigravity 沒有 start_session 這類開新對話的工具，H-178S 不會觸發；跨對話訊息上限（H-178M）已由 A8 經 `send_message` 計數提醒。
 
 ## 4.0.1+agy.9 — 2026-12-05
 

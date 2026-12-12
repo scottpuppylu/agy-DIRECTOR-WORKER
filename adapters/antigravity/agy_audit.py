@@ -586,6 +586,38 @@ def resolve_worktree_audit_path(log_template, payload, audit_mod, tool_cwd=None)
     return audit_mod.expand(tpl, folder=folder_fallback)
 
 
+# 5.0.0 C4V KI-161 ④ (agy): Antigravity loads GEMINI.md / AGENTS.md (the base knows these names) and every
+# .agent/rules/*.md / .agents/rules/*.md (VARIANT.json rule_files), which the base name list does not catch
+AGY_RULE_FILES = re.compile(r"(^|/)\.agents?/rules/(.+/)?[^/]+\.md$", re.I)
+WRITE_NAMES = ("write_file", "write_to_file", "edit_file", "replace_file_content", "multi_replace_file_content")
+
+
+def rule_edit_fields(raw_name, norm_input, conv_id=None):
+    """5.0.0 C4V KI-161 ④ (agy): the kind=rule_change event fields (rule, reason, result, session_id) when an
+    Antigravity write tool changed one of the project's rule files, else None. Only the file and a sha256 of the
+    masked input are kept, never the new text; any failure gives None (the call's own line is already written)."""
+    if (raw_name or "").lower() not in WRITE_NAMES or not isinstance(norm_input, dict):
+        return None
+    path = norm_input.get("file_path")
+    if not isinstance(path, str) or not path.strip():
+        return None
+    posix = path.replace("\\", "/")
+    try:
+        known = _COMMON.load_base_tool("rule_change", here=HERE, prefix="_agy_aud_").is_project_rule_file(posix)
+        digest = load_sibling("audit_log").input_digest(norm_input)
+    except Exception:  # noqa: BLE001 - a broken helper never costs the audit line
+        return None
+    if not (known or AGY_RULE_FILES.search(posix)):
+        return None
+    write = (raw_name or "").lower() in ("write_file", "write_to_file")
+    overwrite = norm_input.get("Overwrite")
+    new = write and not (overwrite is True or str(overwrite).strip().lower() == "true")
+    tool = "Write" if write else "Edit"
+    return {"rule": "-", "reason": f"{tool} {pathlib.PurePath(posix).name} input_sha256={digest[:16]}",
+            "result": {"status": "added" if new else "changed", "file": posix, "anchor": "-"},
+            "session_id": conv_id if isinstance(conv_id, str) else None}
+
+
 def append_payload_entry(log_template, payload, step_info=None):
     audit = load_sibling("audit_log")
     if not isinstance(payload, dict):
@@ -639,6 +671,13 @@ def append_payload_entry(log_template, payload, step_info=None):
     tool_cwd = unwrap_arg_value(raw_args.get("Cwd") or raw_args.get("cwd") or raw_args.get("workspace")) if isinstance(raw_args, dict) else None
     target = resolve_worktree_audit_path(log_template, payload, audit, tool_cwd=tool_cwd)
     audit.append_entry(target, fields)
+    change = None if kind == "failure" else rule_edit_fields(raw_name, norm_input, conv_id)
+    if change:  # C4V KI-161 ④ (agy): a kind=rule_change line after the call's own line
+        try:
+            audit.append_entry(target, audit.event_entry("rule_change", change["rule"], change["reason"],
+                                                         change["result"], change["session_id"]))
+        except Exception as exc:  # noqa: BLE001
+            print(f"agy_audit: rule_change line not written: {type(exc).__name__}: {exc}", file=sys.stderr)
     return 0
 
 
@@ -707,7 +746,9 @@ def cmd_build(args):
     rebuild_line["hash"] = audit.digest(rebuild_line)
     entries = [rebuild_line]
     prev_hash = rebuild_line["hash"]
-    for seq, c in enumerate(all_calls, 2):
+    seq = 1
+    for c in all_calls:
+        seq += 1
         input_str = audit.summary(c["input_obj"], limit=args.input_limit)
         input_cut = args.input_limit is not None and len(audit.summary(c["input_obj"], limit=None)) > args.input_limit
         entry = {
@@ -723,6 +764,14 @@ def cmd_build(args):
         entry["hash"] = audit.digest(entry)
         prev_hash = entry["hash"]
         entries.append(entry)
+        change = None if c["kind"] == "failure" else rule_edit_fields(c["tool_raw"], c["input_obj"], c["conv_id"])
+        if change:  # C4V KI-161 ④ (agy): the rebuilt log has the rule_change line too
+            seq += 1
+            event = dict(audit.event_entry("rule_change", change["rule"], change["reason"], change["result"],
+                                           change["session_id"]), seq=seq, ts=entry["ts"], prev=prev_hash)
+            event["hash"] = audit.digest(event)
+            prev_hash = event["hash"]
+            entries.append(event)
 
     _COMMON.write_text_atomic(out_path, "".join(audit.canonical(e) + "\n" for e in entries))
     head_sha = entries[-1]["hash"]
