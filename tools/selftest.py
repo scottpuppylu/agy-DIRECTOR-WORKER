@@ -24450,6 +24450,40 @@ RG410_SUITE = re.sub(r"(?m)^    ", "", '''    import pathlib
 ''')
 
 
+# 5.0.0 C4: a suite whose main() runs the list a helper returns (cld selftest_claude.py all_groups()); 905 is in no list
+RG410_GROUPED = re.sub(r"(?m)^    ", "", '''    failures, total = [], 0
+
+
+    def check(name, ok, detail=""):
+        global total
+        total += 1
+        if not ok:
+            failures.append(f"{name}: {detail}")
+
+
+    def test_ki_900_good(tmp):
+        check("good", True)
+
+
+    def test_ki_905_unlisted(tmp):
+        check("unlisted", True)
+
+
+    def test_ki_909_grouped(tmp):
+        check("grouped", True)
+
+
+    def all_groups():
+        return (test_ki_900_good, test_ki_909_grouped)
+
+
+    def main():
+        for test in all_groups():
+            test(None)
+        return 1 if failures else 0
+''')
+
+
 def rg410_entry(name, ki=None, added="1.1.0", **more):
     number = re.match(r"test_ki_(\d+)_", name)
     entry = {"name": name, "ki": ki or (f"KI-{number.group(1)}" if number else "KI-1"), "added": added,
@@ -24500,6 +24534,11 @@ def test_ki_003_registered_test_removed_fails(tmp):
     good = rg410_repo(d, "good", [rg410_entry("test_ki_900_good")])
     gone = rg410_repo(d, "gone", [rg410_entry("test_ki_900_good"), rg410_entry("test_ki_907_gone")])
     unlisted = rg410_repo(d, "unlisted", [rg410_entry("test_ki_905_unlisted")])
+    # 5.0.0 C4: the suite keeps its list in a helper main() calls; a test no list names is still not in the suite
+    grouped = rg410_repo(d, "grouped", [rg410_entry("test_ki_900_good"), rg410_entry("test_ki_909_grouped")],
+                         suite=RG410_GROUPED)
+    ungrouped = rg410_repo(d, "ungrouped", [rg410_entry("test_ki_909_grouped"), rg410_entry("test_ki_905_unlisted")],
+                           suite=RG410_GROUPED)
     bad = rg410_repo(d, "bad", [rg410_entry("test_ki_902_fails"), rg410_entry("test_ki_904_crash"),
                                 rg410_entry("test_ki_903_quiet")])
     fields = rg410_repo(d, "fields", [rg410_entry("test_ki_900_good"), rg410_entry("test_ki_900_good"),
@@ -24524,6 +24563,11 @@ def test_ki_003_registered_test_removed_fails(tmp):
          ["REG_MISSING test_ki_907_gone", "REGRESS: FAIL tests=2 mode=check"], ["checks="]),
         ("a test main() does not run fails", ["--repo", unlisted], 1,
          ["REG_NOT_IN_SUITE test_ki_905_unlisted: selftest.py main() does not run it"], []),
+        ("a test listed in a helper main() calls runs (C4)", ["--repo", grouped], 0,
+         ["OK   test_ki_909_grouped (KI-909, checks=1)", "REGRESS: PASS tests=2 run=2 failed=0"], ["REG_NOT_IN_SUITE"]),
+        ("a test no helper lists is still not in the suite (C4)", ["--repo", ungrouped, "--check"], 1,
+         ["REG_NOT_IN_SUITE test_ki_905_unlisted: selftest.py main() does not run it"],
+         ["REG_NOT_IN_SUITE test_ki_909_grouped"]),
         ("failing, crashing and checkless tests fail", ["--repo", bad], 1,
          ["REG_FAILED test_ki_902_fails: 1 check(s) failed: bad: wrong answer",
           "REG_CRASH test_ki_904_crash: RuntimeError: boom", "REG_NO_CHECKS test_ki_903_quiet: ran but made no check",
@@ -24547,6 +24591,7 @@ def test_ki_003_registered_test_removed_fails(tmp):
     rg410_mutants("regress 5.0.0 removed", cases, (
         ("missing", [("            if not callable(fn):\n", "            if False:\n")]),
         ("not in main", [("            got = [] if runs_in_main(module, name) else", "            got = [] if True else")]),
+        ("helper list", [("    if named.search(source):\n        return True\n", "    if named.search(source):\n        return True\n    return False\n")]),
         ("no checks", [("    if not problems and made <= 0:", "    if False:")]),  # KI-208: counter always there
         ("duplicate", [("        if name in seen:\n", "        if False:\n")]),
         ("no-code N/A", [("                and not no_code_change(ki, row[\"evidence\"]):", "                and True:")]),

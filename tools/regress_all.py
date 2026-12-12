@@ -184,14 +184,28 @@ def run_one(module, fn, tmp):
 
 
 def runs_in_main(module, name):
+    """main() names the test, or a function of the same suite that main() calls names it (5.0.0 C4: a suite may keep
+    its list in a helper such as `all_groups()`); one level deep, so a test no list names is still REG_NOT_IN_SUITE."""
     main = getattr(module, "main", None)
     if not callable(main):
         return False
+    named = re.compile(r"(?<![\w])" + re.escape(name) + r"(?![\w])")
     try:
         source = inspect.getsource(main)
     except (OSError, TypeError):
         return False
-    return re.search(r"(?<![\w])" + re.escape(name) + r"(?![\w])", source) is not None
+    if named.search(source):
+        return True
+    for called in sorted(set(re.findall(r"(?<![\w.])([A-Za-z_]\w*)\s*\(", source))):
+        helper = getattr(module, called, None)
+        if helper is main or not inspect.isfunction(helper) or helper.__module__ != module.__name__:
+            continue
+        try:
+            if named.search(inspect.getsource(helper)):
+                return True
+        except (OSError, TypeError):
+            continue
+    return False
 
 
 def no_code_change(ki, evidence):
