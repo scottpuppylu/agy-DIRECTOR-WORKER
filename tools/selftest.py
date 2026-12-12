@@ -24707,27 +24707,27 @@ def test_ki_195_release_heading_date_is_release_day(tmp):
     old = "\n".join(["# CHANGELOG", "", "## 1.1.0（2026-11-14）", "", "- notes", "", "## 1.0.0", "", "- first", ""])
     rel_write(work / "CHANGELOG.md", old)
     rel_git(work, "commit", "-q", "-am", "dated heading")
-    expect("ki 195: a heading dated another day stops", r, 1, "--repo", work, *cfg, "--today", "2026-12-12",
+    expect("ki 195: a heading dated another day stops", r, 1, "--repo", work, *cfg, "--release-day", "2026-12-12",
            says=["STEP FAIL: the CHANGELOG heading of 1.1.0 is dated 2026-11-14, not the release day 2026-12-12",
                  "NEXT: change the date in the `## 1.1.0` heading of CHANGELOG.md to 2026-12-12"])
-    expect("ki 195: the same heading on its own day passes", r, 0, "--repo", work, *cfg, "--today", "2026-11-14",
+    expect("ki 195: the same heading on its own day passes", r, 0, "--repo", work, *cfg, "--release-day", "2026-11-14",
            says="STEP version: OK 1.1.0 = CHANGELOG top")
     rel_write(work / "CHANGELOG.md", old.replace("## 1.1.0（2026-11-14）", "## 1.1.0 — 2026-12-12"))
     rel_git(work, "commit", "-q", "-am", "dash form")
-    expect("ki 195: the dash form on the release day passes", r, 0, "--repo", work, *cfg, "--today", "2026-12-12",
+    expect("ki 195: the dash form on the release day passes", r, 0, "--repo", work, *cfg, "--release-day", "2026-12-12",
            says="STEP version: OK 1.1.0 = CHANGELOG top")
-    expect("ki 195: the dash form a day later stops", r, 1, "--repo", work, *cfg, "--today", "2026-12-13",
+    expect("ki 195: the dash form a day later stops", r, 1, "--repo", work, *cfg, "--release-day", "2026-12-13",
            says="is dated 2026-12-12, not the release day 2026-12-13")
     rel_write(work / "CHANGELOG.md", old.replace("## 1.1.0（2026-11-14）", "## 1.1.0"))
     rel_git(work, "commit", "-q", "-am", "no date")
-    expect("ki 195: a heading without a date is not stopped", r, 0, "--repo", work, *cfg, "--today", "2026-12-12",
+    expect("ki 195: a heading without a date is not stopped", r, 0, "--repo", work, *cfg, "--release-day", "2026-12-12",
            says="STEP version: OK 1.1.0 = CHANGELOG top")
     rel_write(work / "CHANGELOG.md", old)
     rel_git(work, "commit", "-q", "-am", "dated again")
     module = mutant(TOOLS / r, [("        if dated and dated != today and not self.tag_done:", "        if False:")],
                     "release_ki195_date")
     if module is not None:
-        out = ki004_mutant_out(module, ["--repo", work, *cfg, "--today", "2026-12-12"])
+        out = ki004_mutant_out(module, ["--repo", work, *cfg, "--release-day", "2026-12-12"])
         killed("ki 195: without the check an old date goes out", "is dated 2026-11-14" not in out)
 
 
@@ -31571,7 +31571,7 @@ def test_pb2_must_read_param(tmp):
     check("pb2 must-read chain: the shipped measure gets every case right", not shipped, str(shipped))
     for name, what, swaps in [
         ("pb2mr_beginner", "--beginner adds nothing", [("([BEGINNER_DOC] if beginner else [])", "[]")]),
-        ("pb2mr_rows", "every map row counts", [("\*\*每輪必讀\*\*\", re.M)", "\", re.M)")]),
+        ("pb2mr_rows", "every map row counts", [("\\*\\*每輪必讀\\*\\*\", re.M)", "\", re.M)")]),
         ("pb2mr_extra", "the --chain files are dropped", [(" + (a.chain or [])\n", "\n")]),
         ("pb2mr_nomap", "a README without the map passes", [
             ("if resident else [\"README.md\", \"docs/(every-round must-read map)\"]", "if resident else [\"README.md\"]")]),

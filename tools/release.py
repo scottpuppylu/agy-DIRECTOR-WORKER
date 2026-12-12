@@ -373,7 +373,7 @@ class Release:
         self.planned = []
         self.director = pathlib.Path(director) if director else repo / config["director"]
         self.target = self.verified_remote = None  # 3.0.0 B3: set by pin() right after the state step
-        self.today = None  # 5.0.0 C2W (KI-195): the release day for the heading date (tests: --today), else today
+        self.today = None  # 5.0.0 C2W (KI-195): the release day for the heading date (tests: --release-day), else today
 
     def pin(self):
         """3.0.0 B3: the commit every later check runs on, and the remote branch they were checked against."""
@@ -945,7 +945,8 @@ def main(argv=None):
                                      "<director>/KNOWN_ISSUES.md); no ledger: the ledger step is SKIP")
     ap.add_argument("--reason", help="4.0.0 R-07: why this release cannot wait for the milestone; needed once "
                                      "release_cadence.per_day_warn (default 2) version tags were made today")
-    ap.add_argument("--today", help=argparse.SUPPRESS)  # tests: the release day (tags counted, heading date)
+    ap.add_argument("--today", help=argparse.SUPPRESS)  # tests: the day whose release tags are counted (4.0.0 R-07)
+    ap.add_argument("--release-day", help=argparse.SUPPRESS)  # tests: the release day of the heading date (KI-195)
     sys.stdout.reconfigure(encoding="utf-8")  # before parse_args: --help has non-ASCII text (test_help_any_console_230)
     a = ap.parse_args(argv)
     repo = pathlib.Path(a.repo).resolve()
@@ -958,7 +959,7 @@ def main(argv=None):
         print(f"RELEASE: NOT_RUN {repo} is not a git repository")
         return 2
     job = Release(repo, config, a.execute, a.merge, a.version, a.director, a.first_release)
-    job.today = a.today
+    job.today = a.release_day
     mode = "EXECUTE" if a.execute else "DRY_RUN"
     print(f"RELEASE {mode} repo={repo} remote={job.remote} branch={job.branch}")
     try:

@@ -1,14 +1,14 @@
 {
   "schema": "dw-base-sync/1",
   "adapter": "adapters/antigravity/",
-  "base_commit": "499f596fdd5e063b479ae91252a75883e80be7cb",
+  "base_commit": "196a5f4bdef59cb2bcc0d220be62fee5cc8b91fe",
   "overrides": {
     "README.md": {
-      "why": "Antigravity variant landing page (4.0.1+agy.9, reviewed against base v410-c1int 499f596: from 6d4730d the base README only slimmed its own must-read wording (KI-066), nothing this landing page carries; B8a/B8d must-read slimming + 24,576 B CRLF chain budget with adapters/antigravity/rules/director-work.md; 5.0.0 KI-066: at least 2,048 B free in CRLF, details moved to adapters/antigravity/README.md section 6)",
+      "why": "Antigravity variant landing page (4.0.1+agy.9, reviewed against base v410-c1int 196a5f4: from 6d4730d the base README only slimmed its own must-read wording (KI-066), nothing this landing page carries; B8a/B8d must-read slimming + 24,576 B CRLF chain budget with adapters/antigravity/rules/director-work.md; 5.0.0 KI-066: at least 2,048 B free in CRLF, details moved to adapters/antigravity/README.md section 6)",
       "base_sha256": "2a7df61ad9a3e0f7231c87b121e884399201d8d5840662ab3cbfcad0d4e9cc07"
     },
     "CHANGELOG.md": {
-      "why": "Variant release history (4.0.1+agy.9; the 5.0.0 section is written by the Director at merge time), upstream handling tables, SPEC_VARIANTS_400 mapping, NOT_PORTED/NOT_VERIFIED, and preserved 3.0.0-agy.7 & 2.6.0-agy.* history; base CHANGELOG.md (v410-c1int 499f596) kept byte-for-byte in CHANGELOG-upstream.md",
+      "why": "Variant release history (4.0.1+agy.9; the 5.0.0 section is written by the Director at merge time), upstream handling tables, SPEC_VARIANTS_400 mapping, NOT_PORTED/NOT_VERIFIED, and preserved 3.0.0-agy.7 & 2.6.0-agy.* history; base CHANGELOG.md (v410-c1int 196a5f4) kept byte-for-byte in CHANGELOG-upstream.md",
       "base_sha256": "6e7aa1543079e8f5e11fe18519479b1ed22559bbe923e53c066e234cd5dbd673"
     },
     "VERSION": {
@@ -16,8 +16,8 @@
       "base_sha256": "cd6321af37482f49efc326524a9fcd7fc86902a48da8d4bbd3dc718d290c3fea"
     },
     "tools/selftest.py": {
-      "why": "Only adapts the 2 Claude-Desktop-only README needles in test_onboarding_v210 and PO_PAGE_WANTED to Antigravity's ask_question + PO_PENDING.md wording (no docs/11); re-applied on base v410-c1int 499f596, otherwise byte-synced",
-      "base_sha256": "3cc0ed373453dbad16db6ccba3788688501f5fbb21e8294adc3abb93dc9bff37"
+      "why": "Only adapts the 2 Claude-Desktop-only README needles in test_onboarding_v210 and PO_PAGE_WANTED to Antigravity's ask_question + PO_PENDING.md wording (no docs/11); re-applied on base v410-c1int 196a5f4, otherwise byte-synced",
+      "base_sha256": "fa70a1378f6b9b52a903c0479d7d7659bf0ba05c11f3ec0f19029dd73f525ebb"
     }
   },
   "not_ported": {},
