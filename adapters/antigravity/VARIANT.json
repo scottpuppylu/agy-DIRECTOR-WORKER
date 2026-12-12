@@ -15,6 +15,8 @@
   "_why_hooks": "5.0.0 C4V A2 (base S5, KI-240): the base doctor (variant_hook_gaps) checks every hook agy installs (hooks.antigravity.json) is where it must be; a missing one is NOT_ENFORCED with this repair line, which the agent runs (<DW 規則包> is the agy rules package the project was set up from; the copy in DIRECTOR/ has no templates to set up again)",
   "rule_files": ["AGENTS.md", "GEMINI.md", ".agent/rules/*.md", ".agents/rules/*.md"],
   "_why_rule_files": "5.0.0 C4V A7 (base S5, KI-161): the rule files Antigravity loads on every turn, relative to the project root; the same set agy_hook_bridge._discover_workspace_rules finds",
+  "agent_tools": [{"tool": "invoke_subagent", "prompt_field": "Prompt"}],
+  "_why_agent_tools": "5.0.0 C4S (base C4B B2, KI-260): Antigravity starts a subagent with invoke_subagent; its task text is the Prompt argument. The base rule_hints H-182 (a subagent prompt without the project language) reads it like Agent / Task prompt, a reminder only",
   "block_rule_modules": ["adapters/antigravity/agy_guard.py", "adapters/antigravity/spec_gate_hook.py"],
   "_why_block_rule_modules": "5.0.0 C4V A1 (base KI-251): the base rules_purpose_check also checks the BLOCK_RULES of these two agy modules (purpose, why_not_remind, a legal way out, 3+ negatives through their false_block_probe)",
   "readme_words": {

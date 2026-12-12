@@ -4506,6 +4506,29 @@ def test_c4s_ki266_rule_files_from_variant(tmp):
           info)
 
 
+def test_c4s_agent_tools_h182(tmp):
+    """5.0.0 C4S (base C4B B2, KI-260): VARIANT.json agent_tools names Antigravity's subagent tool invoke_subagent and
+    its Prompt argument, so the base rule_hints H-182 (a subagent prompt that does not name the project language: a
+    subagent does not inherit the chat language) also reads agy subagent calls; agy forwards nothing of its own (the
+    base reads the field). Reminder only: the call goes ahead. A prompt with a LANG line gives no H-182."""
+    rh = _load_fresh(TOOLS / "rule_hints.py", "_t_c4s_agent_tools_rh")
+    problems = []
+    tools = rh.agent_tools(problems)
+    check("C4S agent_tools: the base reads invoke_subagent (Prompt) from VARIANT.json, no problem",
+          tools.get("invoke_subagent") == ("Prompt",) and "Agent" in tools and not problems, f"{tools} {problems}")
+    repo = init_git_repo(tmp / "c4s_agent_tools", {"README.md": "# x\n"})
+    (repo / "director_work.json").write_text(json.dumps({"language": {"user": "zh-TW"}}), encoding="utf-8")
+    bs = repo / "DIRECTOR" / ".bridge_state"
+    args = ["--rules", str(TOOLS / "guard_rules.json"), "--mode", "remind", "--bridge-state", str(bs)]
+    for cid, prompt, want in (("c4s-h182", "read logs/app.log and list the errors", 1),
+                              ("c4s-h182-lang", "LANG = zh-TW\nread logs/app.log and list the errors", 0)):
+        rc, dec, out, err = hook_call(HERE / "agy_guard.py", args, agy_tool_payload(
+            "invoke_subagent", {"TypeName": "research", "Prompt": prompt}, cid=cid, cwd=repo), cwd=repo)
+        reason = str(dec.get("reason") or "")
+        check(f"C4S agent_tools: invoke_subagent {'without' if want else 'with'} a language line: H-182 x{want}, allowed",
+              rc == 0 and dec.get("decision") == "allow" and reason.count("HINT H-182") == want, out + err)
+
+
 def _group(test, *args):
     """5.0.0 C4S KI-264: run one test group of main(), or nothing when --only names other groups."""
     if ONLY is not None and test.__name__ not in ONLY:
@@ -4655,6 +4678,7 @@ def main(argv=None):
         _group(test_c4s_only_probe)  # 5.0.0 C4S KI-264
         _group(test_c4s_ki264_agy_only, tmp)  # 5.0.0 C4S KI-264
         _group(test_c4s_ki266_rule_files_from_variant, tmp)  # 5.0.0 C4S KI-266
+        _group(test_c4s_agent_tools_h182, tmp)  # 5.0.0 C4S agent_tools (KI-260)
         _group(test_live_hygiene)
 
     status = "FAIL" if FAILURES else "PASS"
