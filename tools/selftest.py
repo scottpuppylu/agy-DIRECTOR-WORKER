@@ -37400,6 +37400,36 @@ def test_ki_272_registry_unittest_method_names(tmp):
           f"names={sorted(names)}")
 
 
+def test_ki_273_variant_config_keys(tmp):
+    """KI-273 (C4S cld): setup_check's "keys no tool reads" note leaves out the director_work.json keys a variant
+    declares in adapters/<x>/VARIANT.json `config_keys` (its own tools read them, e.g. cld danger_guard). A key nobody
+    declares is still a possible typo; a config_keys value that is not a list of names declares nothing and says so."""
+    dw = c3l5_dir(tmp, "ki273")
+    shutil.copytree(TOOLS, dw / "tools", ignore=shutil.ignore_patterns("__pycache__"))
+    (dw / "adapters" / "x").mkdir(parents=True)
+    variant = dw / "adapters" / "x" / "VARIANT.json"
+    config = json.dumps({"schema_version": 1, "danger_guard": True, "dangr_guard": True})
+
+    def notes_for():
+        notes = []
+        c3l5_mod("setup_check", dw / "tools").check_config(config, notes)
+        return [n for n in notes if "no tool reads" in n or "config_keys" in n]
+
+    variant.write_text(json.dumps({"config_keys": ["danger_guard"]}), encoding="utf-8")
+    got = notes_for()
+    check("ki273 a declared variant key is not a typo; an undeclared one still is",
+          len(got) == 1 and "dangr_guard" in got[0] and "danger_guard" not in got[0], f"notes={got}")
+    variant.write_text(json.dumps({"config_keys": "danger_guard"}), encoding="utf-8")
+    got = notes_for()
+    check("ki273 a config_keys that is not a list declares nothing and is named",
+          any("config_keys" in n for n in got) and any("danger_guard" in n and "no tool reads" in n for n in got),
+          f"notes={got}")
+    variant.unlink()
+    got = notes_for()
+    check("ki273 without a variant both keys are still named", len(got) == 1 and "danger_guard" in got[0]
+          and "dangr_guard" in got[0], f"notes={got}")
+
+
 def test_ki_262_pretool_json_delivered_once(tmp):
     """C4B B4 (cld ask 2): hook_guard --hook pre-tool --hook-format pretool-json answers in the PreToolUse JSON a
     platform that drops a PreToolUse hook's plain stdout reads (Claude Code): a reminder (rule_hints HINT lines) is
@@ -38048,6 +38078,7 @@ def main(argv=None):
         guarded(test_ki_263_variant_settings_replaced, tmp)  # 5.0.0 C4B B5
         guarded(test_ki_270_settings_left_real_report, tmp)  # 5.0.0 C4S (KI-270)
         guarded(test_ki_272_registry_unittest_method_names, tmp)  # 5.0.0 C4S (KI-272)
+        guarded(test_ki_273_variant_config_keys, tmp)  # 5.0.0 C4S (KI-273)
         guarded(test_ki_254_builtin_allowed_shared_block, tmp)  # 5.0.0 C4B B7
         guarded(test_ki_265_ki219_follows_variant_approval, tmp)  # 5.0.0 C4B B8
         guarded(test_ki_269_unittest_method_names, tmp)  # 5.0.0 C4B T3 (KI-269)

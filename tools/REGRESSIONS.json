@@ -2569,6 +2569,14 @@
       "expect": "5.0.0 C4S: rules_registry counts unittest class methods (indented, async) as self-test names"
     },
     {
+      "name": "test_ki_273_variant_config_keys",
+      "ki": "KI-273",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 C4S: setup_check does not call director_work.json keys a variant declares in VARIANT.json config_keys typos; undeclared keys still are"
+    },
+    {
       "name": "test_ki_264_selftest_only",
       "ki": "KI-264",
       "added": "5.0.0",

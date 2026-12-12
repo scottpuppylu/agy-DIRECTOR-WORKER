@@ -136,6 +136,26 @@ def neighbour(name):
     return module
 
 
+def variant_config_keys(notes):
+    """5.0.0 KI-273: director_work.json keys a variant's own tools read, from adapters/<x>/VARIANT.json `config_keys`
+    (a list of key names), so they are not reported as keys no tool reads. A value that is not a list of non-empty
+    names declares nothing and is noted; a key no file declares is still reported."""
+    try:
+        values, problems = neighbour("variant_info").variant_values("config_keys", HERE)
+    except (OSError, ImportError, AttributeError, SyntaxError) as error:
+        notes.append(f"VARIANT.json config_keys cannot be read ({type(error).__name__})")
+        return set()
+    notes.extend(problems)
+    keys = set()
+    for name, value in values.items():
+        if isinstance(value, list) and value and all(isinstance(k, str) and k.strip() for k in value):
+            keys |= {k.strip() for k in value}
+        else:
+            notes.append(f"{name} config_keys is not a list of key names, it declares nothing: "
+                         f"{json.dumps(value, ensure_ascii=False)}")
+    return keys
+
+
 def real_answer(value):
     return value.strip() not in ("", "...", "…", "NONE") and not PLACEHOLDER.search(CODE.sub("", value))
 
@@ -334,7 +354,8 @@ def check_config(text, notes):
     if "language" in data:  # 4.0.0 (P-LANG): lang_check.py holds the rule
         for message in neighbour("lang_check").settings_from(data)[1]:
             say(message)
-    unknown = sorted(k for k in data if k not in CONFIG_KEYS and not k.startswith("_"))
+    own = variant_config_keys(notes)
+    unknown = sorted(k for k in data if k not in CONFIG_KEYS and k not in own and not k.startswith("_"))
     if unknown:
         notes.append(f"director_work.json: keys no tool reads: {', '.join(unknown)} (a typo?)")
     return problems
