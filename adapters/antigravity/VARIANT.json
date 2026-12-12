@@ -4,6 +4,17 @@
   "_why": "SPEC_VARIANTS_300 agy: standard safety strength with R6 PreToolUse hook (base B15); the DW section Antigravity loads from .agent/rules/director-work.md on every turn counts in the 24 KB must-read chain (base B19)",
   "approval_how": "ask the user in chat to confirm the spec in DIRECTOR/BRIEF.md (a normal reply or ask_question), copy the user's own words into 使用者確認原話 with the confirm time and set 狀態：LOCKED; before the next model call the PreInvocation hook finds those words in the chat record and approves by itself (SPEC_APPROVAL: APPROVED)",
   "_why_approval_how": "5.0.0 C2W (base KI-214): how this install approves a spec, for the base tools that print it (spec_gate, gate_check, dispatch_check); the same text as spec_gate_hook.CHAT_APPROVAL_PATH",
+  "hooks": [
+    {"name": "agy_guard", "event": "PreToolUse", "path": "adapters/antigravity/agy_guard.py", "installed_as": "{director}/adapters/antigravity/agy_guard.py", "repair": "python -B -I -X utf8 <DW 規則包>/adapters/antigravity/agy_setup.py --repo {repo} --director {director} --apply"},
+    {"name": "spec_gate_hook", "event": "PreToolUse", "path": "adapters/antigravity/spec_gate_hook.py", "installed_as": "{director}/adapters/antigravity/spec_gate_hook.py", "repair": "python -B -I -X utf8 <DW 規則包>/adapters/antigravity/agy_setup.py --repo {repo} --director {director} --apply"},
+    {"name": "agy_hook_bridge", "event": "SessionStart", "path": "adapters/antigravity/agy_hook_bridge.py", "installed_as": "{director}/adapters/antigravity/agy_hook_bridge.py", "repair": "python -B -I -X utf8 <DW 規則包>/adapters/antigravity/agy_setup.py --repo {repo} --director {director} --apply"},
+    {"name": "agy_hook_bridge", "event": "PostToolUse", "path": "adapters/antigravity/agy_hook_bridge.py", "installed_as": "{director}/adapters/antigravity/agy_hook_bridge.py", "repair": "python -B -I -X utf8 <DW 規則包>/adapters/antigravity/agy_setup.py --repo {repo} --director {director} --apply"},
+    {"name": "agy_hook_bridge", "event": "PreInvocation", "path": "adapters/antigravity/agy_hook_bridge.py", "installed_as": "{director}/adapters/antigravity/agy_hook_bridge.py", "repair": "python -B -I -X utf8 <DW 規則包>/adapters/antigravity/agy_setup.py --repo {repo} --director {director} --apply"},
+    {"name": "agy_hook_bridge", "event": "Stop", "path": "adapters/antigravity/agy_hook_bridge.py", "installed_as": "{director}/adapters/antigravity/agy_hook_bridge.py", "repair": "python -B -I -X utf8 <DW 規則包>/adapters/antigravity/agy_setup.py --repo {repo} --director {director} --apply"}
+  ],
+  "_why_hooks": "5.0.0 C4V A2 (base S5, KI-240): the base doctor (variant_hook_gaps) checks every hook agy installs (hooks.antigravity.json) is where it must be; a missing one is NOT_ENFORCED with this repair line, which the agent runs (<DW 規則包> is the agy rules package the project was set up from; the copy in DIRECTOR/ has no templates to set up again)",
+  "rule_files": ["AGENTS.md", "GEMINI.md", ".agent/rules/*.md", ".agents/rules/*.md"],
+  "_why_rule_files": "5.0.0 C4V A7 (base S5, KI-161): the rule files Antigravity loads on every turn, relative to the project root; the same set agy_hook_bridge._discover_workspace_rules finds",
   "block_rule_modules": ["adapters/antigravity/agy_guard.py", "adapters/antigravity/spec_gate_hook.py"],
   "_why_block_rule_modules": "5.0.0 C4V A1 (base KI-251): the base rules_purpose_check also checks the BLOCK_RULES of these two agy modules (purpose, why_not_remind, a legal way out, 3+ negatives through their false_block_probe)",
   "readme_words": {

@@ -4114,6 +4114,74 @@ def test_c4v_a4_gitignore_one_writer(tmp):
           "/.dw_state/" in excl and ".dw_state" not in done.stdout, f"{excl} {done.stdout}")
 
 
+def test_c4v_a2_variant_hooks(tmp):
+    """5.0.0 C4V A2 (base S5, KI-240): VARIANT.json "hooks" lists every hook agy installs (hooks.antigravity.json:
+    agy_guard and spec_gate_hook on PreToolUse, agy_hook_bridge on SessionStart / PostToolUse / PreInvocation / Stop),
+    each with its path in this repo, where it is installed ({director}/adapters/antigravity/...) and a repair command
+    that re-runs agy_setup.py --apply. The base doctor (variant_hook_gaps) reads it: all installed, no gap; a hook file
+    missing, NOT_ENFORCED for each of its events with the repair command filled in for this project."""
+    doc = _load_fresh(TOOLS / "doctor.py", "_t_c4v_a2_doctor")
+    hooks = json.loads((HERE / "VARIANT.json").read_text(encoding="utf-8")).get("hooks")
+    cfg = json.loads((HERE / "hooks.antigravity.json").read_text(encoding="utf-8"))
+    want = set()
+    for group in cfg.values():
+        for event, items in group.items():
+            for item in items:
+                for hook in item.get("hooks", [item]):
+                    found = re.search(r"DIRECTOR/adapters/antigravity/(\w+\.py)", hook.get("command", ""))
+                    if found:
+                        want.add((event, found.group(1)))
+    got = ({(h.get("event"), pathlib.PurePosixPath(str(h.get("path", ""))).name) for h in hooks if isinstance(h, dict)}
+           if isinstance(hooks, list) else set())
+    check("C4V A2 VARIANT.json hooks lists every (event, hook) hooks.antigravity.json installs",
+          len(want) == 6 and got == want and len(hooks) == 6, f"{sorted(want)} {sorted(got)}")
+    fields = isinstance(hooks, list) and all(
+        isinstance(h, dict) and (ROOT / str(h.get("path"))).is_file()
+        and h.get("installed_as") == "{director}/" + str(h.get("path"))
+        and "adapters/antigravity/agy_setup.py" in str(h.get("repair")) and "--repo {repo}" in str(h.get("repair"))
+        and "--director {director}" in str(h.get("repair")) and "--apply" in str(h.get("repair")) for h in hooks)
+    check("C4V A2 each entry: path in this repo, installed_as {director}/<path>, repair re-runs agy_setup.py --apply",
+          fields, json.dumps(hooks, ensure_ascii=False)[:500])
+    repo = tmp / "c4v_a2"
+    adir = repo / "DIRECTOR" / "adapters" / "antigravity"
+    adir.mkdir(parents=True)
+    for name in sorted({name for _, name in want}):
+        (adir / name).write_text("# installed\n", encoding="utf-8")
+    gaps = doc.variant_hook_gaps(repo, variant=TOOLS)
+    check("C4V A2 base doctor: every agy hook installed -> no gap", gaps == [], str(gaps))
+    (adir / "agy_hook_bridge.py").unlink()
+    gaps = doc.variant_hook_gaps(repo, variant=TOOLS)
+    events = sorted(detail.split(" hook ")[0] for status, detail, _ in gaps if status == "NOT_ENFORCED")
+    check("C4V A2 base doctor: agy_hook_bridge missing -> NOT_ENFORCED for its 4 events, repair names this project",
+          events == ["PostToolUse", "PreInvocation", "SessionStart", "Stop"] and len(gaps) == 4
+          and all(fix and repo.as_posix() in fix and "{" not in fix for _, _, fix in gaps), str(gaps))
+
+
+def test_c4v_a7_rule_files(tmp):
+    """5.0.0 C4V A7 (base S5 rule_files, KI-161): VARIANT.json "rule_files" names the rule files Antigravity loads
+    on every turn, as globs relative to the project root: AGENTS.md, GEMINI.md, .agent/rules/*.md and
+    .agents/rules/*.md, the same set agy_hook_bridge._discover_workspace_rules finds. The base reader
+    (variant_info.variant_values) reads it without a problem, and every file the bridge finds in a project is
+    matched by one of the globs, the agy rules file setup deploys (.agent/rules/director-work.md) included."""
+    import fnmatch
+    vi = _load_fresh(TOOLS / "variant_info.py", "_t_c4v_a7_vi")
+    values, problems = vi.variant_values("rule_files", TOOLS)
+    globs = values.get("adapters/antigravity/VARIANT.json")
+    check("C4V A7 VARIANT.json rule_files: the four rule files Antigravity loads",
+          globs == ["AGENTS.md", "GEMINI.md", ".agent/rules/*.md", ".agents/rules/*.md"] and not problems,
+          f"{globs} {problems}")
+    bridge = _load_fresh(HERE / "agy_hook_bridge.py", "_t_c4v_a7_bridge")
+    repo = tmp / "c4v_a7"
+    rule = "---\ntrigger: always_on\n---\n# rules\n"
+    for rel in ("AGENTS.md", "GEMINI.md", ".agent/rules/director-work.md", ".agents/rules/team.md"):
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text(rule, encoding="utf-8")
+    found = bridge._discover_workspace_rules(repo)
+    unmatched = [rel for rel in found if not any(fnmatch.fnmatchcase(rel, g) for g in (globs or []))]
+    check("C4V A7 every rule file Antigravity loads in a project is matched by rule_files",
+          len(found) == 4 and not unmatched, f"{found} {unmatched}")
+
+
 def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -4177,6 +4245,8 @@ def main():
         test_c4v_agy3_shared_text(tmp)
         test_c4v_a5_a6_approval_hashes_and_items(tmp)
         test_c4v_a4_gitignore_one_writer(tmp)
+        test_c4v_a2_variant_hooks(tmp)
+        test_c4v_a7_rule_files(tmp)
         test_live_hygiene()
 
     status = "FAIL" if FAILURES else "PASS"
