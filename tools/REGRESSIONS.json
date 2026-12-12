@@ -2561,6 +2561,14 @@
       "expect": "5.0.0 C4S: guard_check settings_left skips the real setup report's repo= header and SKIP lines; real problem lines still count"
     },
     {
+      "name": "test_ki_272_registry_unittest_method_names",
+      "ki": "KI-272",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 C4S: rules_registry counts unittest class methods (indented, async) as self-test names"
+    },
+    {
       "name": "test_ki_264_selftest_only",
       "ki": "KI-264",
       "added": "5.0.0",

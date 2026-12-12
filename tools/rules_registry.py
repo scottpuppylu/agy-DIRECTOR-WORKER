@@ -201,7 +201,8 @@ def suite_tests(repo):
     names = set()
     for path in [repo / "tools" / "selftest.py"] + sorted((repo / "adapters").glob("*/selftest*.py")):
         if path.is_file():
-            names |= set(re.findall(r"^def (test_[A-Za-z0-9_]+)\s*\(", path.read_text(encoding="utf-8", errors="replace"), re.M))
+            # KI-272: unittest class methods (indented, maybe async) count too, as in known_issues_check (KI-269)
+            names |= set(re.findall(r"^[ \t]*(?:async[ \t]+)?def (test_[A-Za-z0-9_]+)\s*\(", path.read_text(encoding="utf-8", errors="replace"), re.M))
     return names
 
 

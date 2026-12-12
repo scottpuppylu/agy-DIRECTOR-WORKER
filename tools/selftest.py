@@ -37267,8 +37267,9 @@ def test_ki_265_ki219_follows_variant_approval(tmp):
     (dw / "adapters" / "testvariant").mkdir(parents=True)
     (dw / "adapters" / "testvariant" / "VARIANT.json").write_text(json.dumps({"approval_how": way}), encoding="utf-8")
     check("c4b b8 the copy reads the variant way", c3l5_mod("spec_gate", dw / "tools").approval_how("approve") == way)
+    # KI-271: the base default itself, not this checkout's approval_how (a variant checkout such as agy declares its own)
     check("c4b b8 the base way is still approve --from-chat",
-          "approve --from-chat" in c3l5_mod("spec_gate").approval_how("approve"))
+          "approve --from-chat" in c3l5_mod("spec_gate").BASE_APPROVAL_HOW["approve"])
     try:
         done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(dw / "tools" / "selftest.py"), "--only",
                                "test_ki_219_brief_history_hashes"], capture_output=True, encoding="utf-8",
@@ -37379,6 +37380,24 @@ def test_ki_270_settings_left_real_report(tmp):
                                                "RESULT 1 worktree(s) need attention"]), replaced)
     check("ki270 an item nobody replaced is still MISSING", len(bad) == 1 and "hooks.Stop" in bad[0]
           and "hooks.PostToolUse," not in bad[0], f"bad={bad}")
+
+
+def test_ki_272_registry_unittest_method_names(tmp):
+    """KI-272 (C4S cdx): rules_registry.suite_tests also reads test methods inside a unittest class (an adapter
+    selftest*.py such as cdx's), as known_issues_check does since KI-269; before, only top-level def test_ counted, so a
+    block row had to name `file:function` instead of its test."""
+    repo = c3l5_dir(tmp, "ki272")
+    (repo / "tools").mkdir(exist_ok=True)
+    (repo / "tools" / "selftest.py").write_text("def test_top_level(tmp):\n    pass\n", encoding="utf-8")
+    (repo / "adapters" / "x").mkdir(parents=True, exist_ok=True)
+    (repo / "adapters" / "x" / "selftest_x.py").write_text(
+        "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_in_class(self):\n        pass\n\n"
+        "    async def test_async_in_class(self):\n        pass\n\n\ndef helper_test_not(x):\n    pass\n",
+        encoding="utf-8")
+    names = c3l5_mod("rules_registry").suite_tests(repo)
+    check("ki272 top-level and class-method tests both count",
+          {"test_top_level", "test_in_class", "test_async_in_class"} <= names and "helper_test_not" not in names,
+          f"names={sorted(names)}")
 
 
 def test_ki_262_pretool_json_delivered_once(tmp):
@@ -38028,6 +38047,7 @@ def main(argv=None):
         guarded(test_ki_262_pretool_json_delivered_once, tmp)  # 5.0.0 C4B B4
         guarded(test_ki_263_variant_settings_replaced, tmp)  # 5.0.0 C4B B5
         guarded(test_ki_270_settings_left_real_report, tmp)  # 5.0.0 C4S (KI-270)
+        guarded(test_ki_272_registry_unittest_method_names, tmp)  # 5.0.0 C4S (KI-272)
         guarded(test_ki_254_builtin_allowed_shared_block, tmp)  # 5.0.0 C4B B7
         guarded(test_ki_265_ki219_follows_variant_approval, tmp)  # 5.0.0 C4B B8
         guarded(test_ki_269_unittest_method_names, tmp)  # 5.0.0 C4B T3 (KI-269)
