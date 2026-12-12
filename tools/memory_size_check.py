@@ -23,10 +23,13 @@ is not UTF-8 text (`INVALID NOT_UTF8`) is never PASS, in both modes. Exit 1 when
 session reads before it starts): one `CHAIN` line per file (bytes as on disk, LF bytes when the file has CRLF line
 ends, ~tokens), then every passage of 3 or more lines that two files share (`DUP a:L1-L2 = b:M1-M2 (n lines)`; blank
 lines are skipped, a line of punctuation only does not start a passage; nothing is cut), then
-`CHAIN: PASS|FAIL|INVALID|MISSING files=n bytes=N (limit M) lf_bytes=N ~tokens=N dups=n [invalid=n] [missing=n]`.
+`CHAIN: PASS|FAIL|INVALID|MISSING files=n bytes=N (limit M) lf_bytes=N crlf_bytes=N margin=N ~tokens=N dups=n
+[invalid=n] [missing=n]`. 5.0.0 KI-066 (AR-010, AR-056): crlf_bytes is the size as a CRLF checkout (LF bytes plus
+one per line end) and margin is the limit minus it; under 2048 a `  ~ margin ...` warning line follows, and
+--min-margin BYTES makes a margin under BYTES FAIL.
 The limit is 24576 bytes (24 KB, the must-read cap of the 3.0.0 plan) unless --max-bytes is given. FAIL when the sum
 is over it; an empty, non-UTF-8 or unreadable file is INVALID (G2); a duplicate is listed, never a FAIL. Exit 1 unless
-PASS. --chain takes no other option but --max-bytes and --rules-file.
+PASS. --chain takes no other option but --max-bytes, --rules-file and --min-margin.
 --rules-file FILE (3.0.0 B19, with --chain, may be given more than once) adds the DW section of a platform rule file
 the platform loads on every turn (AGENTS.md, CLAUDE.md, .agent/rules/*.md) to the chain: from the first heading that
 names 總監制, Director mode or DIRECTOR-WORK to the line before the next heading of the same or a higher level (or the
@@ -38,6 +41,11 @@ whole file when it has none) are loaded with it, so they count too, read the sam
 followed up to IMPORT_DEPTH hops, each file once: `CHAIN <path> [imported by <file>] [DW section lines a-b]: ...`.
 An import inside a ``` / ~~~ fence or a `code span` does not count; a path must end in a file extension. An import that
 is not there is NOT_FOUND (MISSING). The summary line then ends with imports=n.
+--must-read ROOT (5.0.0 C2W, KI-066 pulled into the base) is --chain with the files start prompt point 1 names, read
+from ROOT: README.md, BOOTSTRAP.md and the docs the README map marks **每輪必讀**, plus docs/12a_before_brief.md with
+--beginner; --chain FILE... adds more files and --rules-file the variant's own rule file (relative to the current
+folder, like every path), so a variant measures its own chain with one line, e.g. `--must-read . --beginner
+--rules-file .agent/rules/director-work.md --min-margin 2048`. A README without the map is NOT_FOUND (MISSING).
 Without --file, --glob or --workstreams it looks at ~/.claude/projects/<current-folder-as-project-dir>/memory/MEMORY.md.
 Only reads; tidy by hand: the memory index per docs/09_memory.md, a RESUME_STATE per docs/06_resume_lossless.md (move
 closed sections to RESUME_HISTORY_<YYYYMMDD>.md beside it, never delete them).
@@ -52,6 +60,9 @@ import sys
 
 LIMITS = {"memory": (6144, None), "resume": (20480, 4096)}
 CHAIN_LIMIT = 24576  # 3.0.0 plan 6.9 item 2: the must-read chain is 24 KB at most
+CHAIN_MARGIN = 2048  # 5.0.0 KI-066 (AR-010): a chain keeps 2 KB free, measured as a CRLF checkout (AR-056)
+MUST_READ_ROW = re.compile(r"^\| `(docs/[^`]+)` \|.*\*\*每輪必讀\*\*", re.M)  # the README map's resident docs
+BEGINNER_DOC = "docs/12a_before_brief.md"
 RESUME_PATH = re.compile(r"[^\s`|()<>\"']*RESUME_STATE[^\s`|()<>\"'/\\]*\.md", re.I)
 
 
@@ -286,10 +297,24 @@ def dw_section(raw):
     return None if start is None else (start + 1, len(lines), b"".join(lines[start:]))
 
 
-def chain(paths, max_bytes, rules=()):
+def must_read_files(root, beginner=False):
+    """5.0.0 C2W (KI-066): the must-read chain start prompt point 1 names, as paths under root: README.md, BOOTSTRAP.md,
+    the docs the README map marks 每輪必讀, and docs/12a in beginner mode. No map (or no README): README.md alone, so
+    the chain is short and the missing docs show as NOT_FOUND / a wrong files= count, never as a pass by default."""
+    root = pathlib.Path(root)
+    try:
+        resident = MUST_READ_ROW.findall((root / "README.md").read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError):
+        resident = []
+    names = ["README.md", "BOOTSTRAP.md", *resident] if resident else ["README.md", "docs/(every-round must-read map)"]
+    return [root / name for name in names + ([BEGINNER_DOC] if beginner else [])]
+
+
+def chain(paths, max_bytes, rules=(), min_margin=None):
     """The --chain report (3.0.0, D4): CHAIN lines, DUP lines, the summary; returns the exit code. rules (3.0.0 B19):
-    platform rule files whose DW section is part of the chain."""
-    files, missing, invalid, total, lf_total = [], [], [], 0, 0
+    platform rule files whose DW section is part of the chain. 5.0.0 KI-066: margin = limit - CRLF bytes; under
+    CHAIN_MARGIN a warning line, under min_margin (when given) FAIL."""
+    files, missing, invalid, total, lf_total, crlf_total = [], [], [], 0, 0, 0
     queue = [(p, False, None, 0) for p in paths] + [(p, True, None, 0) for p in rules]
     seen, imported = set(), 0
     while queue:
@@ -330,23 +355,29 @@ def chain(paths, max_bytes, rules=()):
                 for target in imports_of(raw):
                     target = pathlib.Path(os.path.expanduser(target))
                     queue.append((target if target.is_absolute() else path.parent / target, True, path, depth + 1))
-        lf = len(raw.replace(b"\r\n", b"\n"))
-        total, lf_total = total + len(raw), lf_total + lf
+        lf_raw = raw.replace(b"\r\n", b"\n")
+        lf = len(lf_raw)
+        total, lf_total, crlf_total = total + len(raw), lf_total + lf, crlf_total + lf + lf_raw.count(b"\n")
         files.append((path, kept))
         print(f"CHAIN {path}{label}: {len(raw)} bytes" + (f" (LF {lf})" if lf != len(raw) else "")
               + f", ~{len(raw) // 2} tokens")
     dups = shared_passages(files)
     for a, b, (a1, a2), (b1, b2), lines in dups:
         print(f"DUP {files[a][0]}:{a1}-{a2} = {files[b][0]}:{b1}-{b2} ({lines} lines)")
-    over = total > max_bytes
-    status = "FAIL" if over else "INVALID" if invalid else "MISSING" if missing else "PASS"
+    over, margin = total > max_bytes, max_bytes - crlf_total
+    short = min_margin is not None and margin < min_margin
+    status = "FAIL" if over or short else "INVALID" if invalid else "MISSING" if missing else "PASS"
     print(f"CHAIN: {status} files={len(files)} bytes={total} (limit {max_bytes}) lf_bytes={lf_total} "
-          f"~tokens={total // 2} dups={len(dups)}" + (f" invalid={len(invalid)}" if invalid else "")
+          f"crlf_bytes={crlf_total} margin={margin} ~tokens={total // 2} dups={len(dups)}" + (f" invalid={len(invalid)}" if invalid else "")
           + (f" missing={len(missing)}" if missing else "") + (f" rules={len(rules)}" if rules else "")
           + (f" imports={imported}" if imported else ""))
     if over:
         print("  ~ the chain is over the limit: merge or move rules out (one rule in, one rule out), tidy the memory "
               "index per docs/09_memory.md and RESUME_STATE per docs/06_resume_lossless.md")
+    if margin < (CHAIN_MARGIN if min_margin is None else max(CHAIN_MARGIN, min_margin)):
+        print(f"  ~ margin {margin} bytes as a CRLF checkout, under "
+              f"{CHAIN_MARGIN if min_margin is None or not short else min_margin}: trim the chain before adding a "
+              "rule (AR-010 keeps 2 KB free; AR-056 measures CRLF)" + (" - FAIL (--min-margin)" if short else ""))
     return 0 if status == "PASS" else 1
 
 
@@ -364,11 +395,20 @@ def main(argv=None):
     ap.add_argument("--top", type=int, default=5, help="single memory index: how many longest lines to show (default 5)")
     ap.add_argument("--chain", nargs="+", metavar="FILE", help="3.0.0: the files of one must-read chain: their sum "
                     f"against --max-bytes (default {CHAIN_LIMIT}) and the passages of 3+ lines two of them share")
+    ap.add_argument("--must-read", metavar="ROOT", help="5.0.0: --chain with README.md, BOOTSTRAP.md and the README "
+                    "map's 每輪必讀 docs under ROOT (more files: --chain; the variant's rule file: --rules-file)")
+    ap.add_argument("--beginner", action="store_true", help="5.0.0, with --must-read: add docs/12a_before_brief.md")
     ap.add_argument("--rules-file", action="append", default=[], metavar="FILE", help="3.0.0 B19, with --chain: a "
                     "platform rule file (AGENTS.md, CLAUDE.md, .agent/rules/*.md); its DW section counts in the chain")
+    ap.add_argument("--min-margin", type=int, metavar="BYTES", help="5.0.0 KI-066, with --chain: FAIL when the limit "
+                    "minus the CRLF size is under BYTES (a warning line is printed under 2048 either way)")
     sys.stdout.reconfigure(encoding="utf-8")  # before parse_args: --help has non-ASCII text (test_help_any_console_230)
     a = ap.parse_args(argv)
     kind, notes = a.kind or "memory", []
+    if a.beginner and not a.must_read:
+        ap.error("--beginner works with --must-read")
+    if a.must_read:  # 5.0.0 C2W (KI-066): the chain start prompt point 1 names, plus any --chain files
+        a.chain = [str(p) for p in must_read_files(a.must_read, a.beginner)] + (a.chain or [])
     if a.config and kind != "resume":
         ap.error("--config works with --kind resume")
     for name in ("max_bytes", "max_line_bytes"):
@@ -376,10 +416,12 @@ def main(argv=None):
             ap.error(f"--{name.replace('_', '-')} takes a whole number above 0")
     if a.rules_file and not a.chain:
         ap.error("--rules-file works with --chain")
+    if a.min_margin is not None and (not a.chain or a.min_margin < 0):
+        ap.error("--min-margin works with --chain and takes a whole number, 0 or more")
     if a.chain:
         if a.file or a.glob or a.workstreams or a.kind or a.config or a.max_line_bytes is not None:
-            ap.error("--chain takes only --max-bytes and --rules-file")
-        return chain(a.chain, a.max_bytes if a.max_bytes is not None else CHAIN_LIMIT, a.rules_file)
+            ap.error("--chain takes only --max-bytes, --rules-file and --min-margin")
+        return chain(a.chain, a.max_bytes if a.max_bytes is not None else CHAIN_LIMIT, a.rules_file, a.min_margin)
     settings = resume_settings(read_config(a.config, notes) if a.config else {}, notes)
     max_bytes, max_line_bytes = (settings["max_bytes"], settings["max_line_bytes"]) if kind == "resume" else LIMITS[kind]
     max_bytes = a.max_bytes if a.max_bytes is not None else max_bytes

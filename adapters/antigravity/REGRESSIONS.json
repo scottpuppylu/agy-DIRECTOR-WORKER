@@ -1,0 +1,320 @@
+{
+  "schema": "dw-regressions/1",
+  "about": "This variant's own registered regression tests (5.0.0 C2W: moved here from tools/REGRESSIONS.json, which is now the base file byte for byte). tools/regress_all.py reads tools/REGRESSIONS.json plus this file; a name in both is REG_DUPLICATE. Fields: tools/README.md.",
+  "tests": [
+    {
+      "name": "test_ki_015_no_manual_step_text",
+      "ki": "KI-015",
+      "added": "5.0.0",
+      "expect": "PO no-manual-step rule (DW 4.0.1): no text tells the user to open a terminal or turn Plan Mode off",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_015_unlisted_nonwrite_allowed_audited",
+      "ki": "KI-015",
+      "added": "5.0.0",
+      "expect": "WO-410-10 order (LOCK 前只擋寫檔、shell、派子代理、對外送訊息、會改東西的 MCP) and the live Antigravity tool names in fixtures/agy_ki015_payloads.json; unlisted non-writing tools are allowed and audited ALLOW_UNLISTED",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_015_brief_always_writable",
+      "ki": "KI-015",
+      "added": "5.0.0",
+      "expect": "WO-410-10 order (LOCK 前只擋寫檔、shell、派子代理、對外送訊息、會改東西的 MCP) and the live Antigravity tool names in fixtures/agy_ki015_payloads.json; BRIEF.md and DIRECTOR state files stay writable in every mode",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_015_write_shell_dispatch_still_blocked",
+      "ki": "KI-015",
+      "added": "5.0.0",
+      "expect": "WO-410-10 order (LOCK 前只擋寫檔、shell、派子代理、對外送訊息、會改東西的 MCP) and the live Antigravity tool names in fixtures/agy_ki015_payloads.json; the 5 dangerous classes stay blocked before LOCK",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_015_gate_crash_denies",
+      "ki": "KI-015",
+      "added": "5.0.0",
+      "expect": "fail-closed rule of docs/08: a hook that crashes denies",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_016_readonly_git_prelock",
+      "ki": "KI-016",
+      "added": "5.0.0",
+      "expect": "the base git_change read-only meaning (KI-016 ledger row): read-only git runs before LOCK, a git write does not",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_015_brief_saved_with_plan_mode_on",
+      "ki": "KI-015",
+      "added": "5.0.0",
+      "expect": "the KI-015 report (BRIEF.md could not be saved with Plan Mode on); live tool names",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_015_plan_mode_on_full_flow",
+      "ki": "KI-015",
+      "added": "5.0.0",
+      "expect": "the KI-015 report: the whole spec flow with Plan Mode on, enter/exit_plan_mode allowed",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_164_agy_rule_ids_no_collision",
+      "ki": "KI-164",
+      "added": "5.0.0",
+      "expect": "base 5.0.0 rule table (G53 = tag, ask; category secret = hard) and the agy OAuth rule renamed AG53; a test-only secret rule G98 proves the hard set follows the base category",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_017_chat_approval_from_transcript",
+      "ki": "KI-017",
+      "added": "5.0.0",
+      "expect": "the KI-017 report: the user's words in a chat reply (transcriptPath) or an ask_question answer approve the LOCKED card in the PreInvocation hook; changed / stale cards wait in chat terms",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_017_agent_text_not_user_rejected",
+      "ki": "KI-017",
+      "added": "5.0.0",
+      "expect": "the KI-017 report: words only in agent text, tool output, send_message or a non-answer step never approve; worker / other / missing transcripts never approve; the agent cannot run the approving hook or forge the host log",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_017_no_paste_instruction_in_docs",
+      "ki": "KI-017",
+      "added": "5.0.0",
+      "expect": "the KI-017 report: no doc, rules block, hook or seatbelt message tells anyone to paste into or run in a terminal; setup wires --brief into PreInvocation and setup_check notices when it is missing",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_017_block_rules_purpose",
+      "ki": "KI-017",
+      "added": "5.0.0",
+      "expect": "DISPATCH_BATCH2 rule 3: SG-SELF-APPROVE / SG-HOST-LOG carry purpose, why_not_remind, exit and >= 3 counterexamples that the real hook allows",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_057_abbrev_long_flags",
+      "ki": "KI-057",
+      "added": "5.0.0",
+      "expect": "before LOCK every abbreviation of each long option that writes a file, starts a program or changes state (sort, tree, less, bat, file, rg --pre / --hostname-bin, read-only git, DIRECTOR/tools --out / --trash / --snapshot ...) is denied; the safe options and DIRECTOR / outside-repo outputs next to them pass",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_058_git_grep_open",
+      "ki": "KI-058",
+      "added": "5.0.0",
+      "expect": "git grep --open=sh / --op=sh / -O wait for LOCK in the real hook (git really runs the abbreviated --op= program); a pattern after -e, -f or -- that looks like the option passes",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_059_selftest_covers_abbrev",
+      "ki": "KI-059",
+      "added": "5.0.0",
+      "expect": "the abbreviation cases cover every prefix of every long option in the hook's tables, the P1-3 list carries abbreviated cases, and the old exact-only matching lets a case of every option through",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_066_agy_must_read_margin_crlf_2k",
+      "ki": "KI-066",
+      "added": "5.0.0",
+      "expect": "the agy beginner must-read chain (README, BOOTSTRAP, the README map's 每輪必讀 docs, docs/12a) plus the Antigravity rule file leaves at least 2,048 B free under the 24,576 B limit when every file is CRLF, in both the combined .agent/rules layout and the --split-agents-md layout that imports AGENTS.md",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_122_cjk_space_paths",
+      "ki": "KI-122",
+      "added": "5.0.0",
+      "expect": "a copy of the tree in a folder whose path has spaces and Chinese, with TEMP also in such a folder, passes the agy groups that build command lines and JSON text from real paths (spec gate hook, setup/doctor, user snippet, KI-016, KI-057, KI-059) with 0 failures; test paths with spaces are quoted the way a person types them and plain paths stay unquoted",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_119_300_no_leftover_rejudged",
+      "ki": "KI-119",
+      "added": "5.0.0",
+      "expect": "every item the Director listed as must-fix before 3.0.0 (P1-A, P1-B, P1-C, P2-1, P2-4, P2-5, P2-7, P2-8) has real-hook or real-tool cases: sort/git grep option abbreviations and tree -R / less \"+|sh\" wait for LOCK, git -C / git -P pass, wildcard / cd / grep -r / tar / grep_search / find_by_name reads of ~/.gemini are AG53-denied in beginner mode, doctor passes a beginner install without --beginner, and the 3.0.0 CHANGELOG entry and README say what is not stopped",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_120_search_text_not_path",
+      "ki": "KI-120",
+      "added": "5.0.0",
+      "expect": "the pattern of grep / rg / git grep / git log -S / --grep= / Select-String / findstr and the grep_search Query is text, so searching the project for oauth_creds.json is allowed (17 cases); the folders and files searched and a -f pattern file are paths, so searching inside ~/.gemini stays AG53-denied (14 cases); removing the text positions brings the old false block back",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_120_indirect_reads",
+      "ki": "KI-120",
+      "added": "5.0.0",
+      "expect": "${HOME}, %USERPROFILE%, iconv, git diff --no-index, hash-object, .NET reads, find -exec, pipes into xargs (with options), same-line variables, links and mcp-oauth-tokens.json reads of the Gemini credentials are AG53-denied (25 cases), the same tools on other files or file names only are allowed (14 cases), the base G50 rule sees ${HOME} as $HOME, each of the three new checks is shown needed by a mutation, and the AG53 rule entry (purpose, why not a reminder, exit, counterexamples) matches the guard and its deny message names the exit",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_120_r6_tree_less",
+      "ki": "KI-120",
+      "added": "5.0.0",
+      "expect": "before LOCK tree -R and less/more start commands that run a shell, an editor or save a file are stopped by R6 and its own false-block probe (13 cases) while other tree flags, less searches/jumps, git -C and git -P pass (13 cases); a mutation without the start-command check lets less \"+|sh\" through; after approve the same commands run",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_120_beginner_setup_doctor_seatbelt",
+      "ki": "KI-120",
+      "added": "5.0.0",
+      "expect": "agy_setup --beginner --guard-mode block prints a NOTE that block has no effect and how to get it (no NOTE for the other flag sets), doctor reads the recorded setup mode (beginner and general installs pass without flags, an explicit wrong --beginner still fails), and the plugin seatbelt, both delegating and standalone, follows the beginner state: G01/D02/D03/AG53 deny, plain push allowed silently; without the state the remind default stays",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_120_docs_match_behavior",
+      "ki": "KI-120",
+      "added": "5.0.0",
+      "expect": "each README section 三 example of what AG53, the read-only list and the standalone seatbelt stop or do not stop is present and matches the real decision of the hooks, both ways; README step 3 says doctor reads the setup state",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_121_counterexamples_in_suite",
+      "ki": "KI-121",
+      "added": "5.0.0",
+      "expect": "the 57 counterexamples of the 3.0.0 review (P1-1 credential reads in block and remind mode, MCP, read_file, standalone seatbelt; P1-2 --beginner hooks and hard-only decisions; P1-3 R6 pre-BRIEF options) plus the plain push of the beginner guard run in the suite with today's expectations ([AG53], 4.0.0 P2-7 D02/G01 deny), 58 cases",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_sync_500_agy_ki080_081_083",
+      "ki": [
+        "KI-080",
+        "KI-081",
+        "KI-083"
+      ],
+      "added": "5.0.0",
+      "expect": "agy_guard (block and --hard-only) and R6 before LOCK give the base 5.0.0 answers in Antigravity tool names: tar / zip / glob of ~/.ssh ~/.aws denied [G50], of ~/.gemini [AG53], ls of them and cat *.md allowed; less --log-f= / sort --outp= / tree -o onto a protected file denied [G40]; git -C tools checkout -- guard_rules.json denied [G00]; tree -R, less \"+|sh\", git -c core.pager=sh denied by R6, git -C . status allowed; G51 allows name-only env listings, grep -c, Remove-Item Env:, $env:X = $null and denies value-printing ones; 33 guard + 6 R6 calls",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_sync_500_agy_pause_one_verdict",
+      "ki": [
+        "KI-060",
+        "KI-061"
+      ],
+      "added": "5.0.0",
+      "expect": "while DIRECTOR/PAUSE is on, --pause-flag and --pause-hook give the same answer on 23 calls: read-only MCP / view_file / list_dir / grep_search / read-only git / search_web / read_url_content / view_content_chunk / the fast-read tools / pause_ctl status pass, writes, runs, Get-Content and pause_ctl off stay PAUSED; mutation: the old --pause-flag verdict splits the 3 web reads",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_sync_500_agy_ki043_guard_text",
+      "ki": [
+        "KI-043",
+        "KI-040"
+      ],
+      "added": "5.0.0",
+      "expect": "manual_step_scan passes on adapters/antigravity, README.md and the agy JSON reasons; the message strings (not docstrings) of every agy .py tool have no manual step or guard-off advice; mutation: a deny text saying to turn the hook off is a GUARD_OFF hit; templates/TASK_REPORT.md has BLOCKED_BY_GUARD; antigravity-adapter.yml runs manual_step_scan on the agy pack",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_062_agy_git_sealed",
+      "ki": "KI-062",
+      "added": "5.0.0",
+      "expect": "once selftest_antigravity.py is loaded, the host's GIT_CONFIG_GLOBAL / SYSTEM / NOSYSTEM / COUNT list are gone, GIT_CONFIG_GLOBAL = os.devnull and git reads neither the host ~/.gitconfig alias nor the -c list; the control run without the selftest reads both",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_100_agy_audit_iso_any_fraction",
+      "ki": "KI-100",
+      "added": "5.0.0",
+      "expect": "agy_audit parse_iso / parse_day read 1, 6, 7 and 9 fraction digits with Z, +08:00 or no zone (= UTC) as the same instant on every supported Python, garbage is None; mutation (3.9 / 3.10 only): the old direct fromisoformat reader loses the 7- and 9-digit times",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_095_agy_director_exclude_anchored",
+      "ki": "KI-095",
+      "added": "5.0.0",
+      "expect": "agy_setup writes /DIRECTOR/ to .git/info/exclude (the project's DIRECTOR/ ignored, docs/DIRECTOR/ visible), an older unanchored DIRECTOR/ line counts as present, a DIRECTOR/ without .gitignore gets `*` on the next setup run and an existing one is kept; mutation: the unanchored line hides docs/DIRECTOR/",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_c1a_r11_agy_from_chat_unverified",
+      "ki": "KI-031",
+      "added": "5.0.0",
+      "expect": "C1A ruling 11 on Antigravity: with no chat record at all (no transcriptPath, nothing in brain/) the LOCKED card is approved UNVERIFIED (record source=brief verified=false status=UNVERIFIED why=NO_TRANSCRIPT, snapshot and BRIEF_LOCKED line written, gate PASS with a reminder, product writes allowed, no manual-step text, said once); a later call that can read the record re-checks it once: the user's words -> VERIFIED (upgraded_from UNVERIFIED), the agent's own words -> STILL_UNVERIFIED and nothing deleted; a registered worker and another conversation's record write nothing",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_042_agy_allowed_on_deny_and_ask",
+      "ki": "KI-042",
+      "added": "5.0.0",
+      "expect": "C1A ruling 13 on Antigravity: every deny and ask of agy_guard (G00, G43, G50, AG53, G01, PROTECT, hard-only D02, pause, fail-closed, G02 ask), spec_gate_hook (pre-LOCK repo write, self-approve, hook file, fail-closed) and the standalone plugin seatbelt (AG53, G50, G43, PROTECT, G01, G02 ask, beginner D02, G11, G30, fail-closed) names the rule and ends with one `Allowed: <way>` (no hook-off, no manual step; pause uses the rule file's pause way); allow decisions stay allow with no Allowed: added",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_agy_g43_own_brain_work_writable",
+      "ki": "KI-156",
+      "added": "5.0.0",
+      "expect": "no false block on Antigravity: in block, remind and --hard-only, agy_guard lets the agent write its own brain files (task.md, implementation_plan.md, walkthrough.md, brain scratch/) and work in ~/.gemini/antigravity/scratch/ (file tools and shell); the brain logs, mcp_config.json, knowledge, conversation records, ~/.gemini/config hooks, a hooks.json or .agent/rules file inside scratch and rm of a conversation's brain stay denied [G43]; the G43 BLOCK_RULES entry has purpose / why_not_remind / exit / >=3 negatives and each negative passes the real hook",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_agy_blind_audit_antigravity_transcript",
+      "ki": "KI-172",
+      "added": "5.0.0",
+      "expect": "agy blind audit: agy_audit.py blind reads an Antigravity reviewer transcript (--transcript or --conversation) and prints the base BLIND_AUDIT line; read_file / view_file / list_dir / grep_search / find_by_name inside the pack plus send_message -> PASS that base gate_check takes; a path outside the pack, a .. hop, a relative path, a search with no folder, run_command, invoke_subagent, write_file or a web read -> FAIL; no tool call, no transcript, a missing file or conversation -> NOT_RUN (exit 2); dw-review-gate and dw-blind-reviewer name the command; before LOCK the spec gate lets agy_audit.py blind run (read-only subcommand in GATE_RULES.json) and still stops agy_audit.py build",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_agy_doctor_setup_check_c1b_sync",
+      "ki": "KI-044",
+      "added": "5.0.0",
+      "expect": "agy doctor/setup_check C1B sync: NOT_ENFORCED hook script / install with exit 1, WARN changed file, stop_gate todo status (KI-045), setup_check TODO_MISSING note",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_207_agy_settings_and_gemini_md",
+      "ki": "KI-207",
+      "added": "5.0.0",
+      "expect": "agy AG40 (the base G40 for Antigravity): writes and deletes of GEMINI.md at any level, ~/.gemini/settings.json (and a workspace .gemini/settings.json) and ~/.gemini/antigravity-cli/settings.json by file tools or the shell are denied for a worker in block mode, asked in ask mode and for the director, reminded in remind mode, with the same decisions as G40 on CLAUDE.md in every mode; reading them, ls ~/.gemini, grep GEMINI.md and other .md writes stay allowed; the plugin seatbelt fallback does the same for the file tools",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_217_agy_agents_md",
+      "ki": "KI-217",
+      "added": "5.0.0",
+      "expect": "agy AG40 covers AGENTS.md at any level (the repo root, templates/, plugin rules/, ~/.gemini/) at the GEMINI.md strength: writes and deletes by file tools or the shell are denied for a worker in block mode, asked in ask mode and for the director, reminded in remind mode, the same decisions as G40 on CLAUDE.md and templates/CLAUDE.md; reading AGENTS.md, grep AGENTS.md, copying it out and writing docs/AGENTS-notes.md stay allowed; the plugin seatbelt fallback does the same",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    }
+  ]
+}

@@ -15,14 +15,21 @@ The registry is tools/REGRESSIONS.json (schema `dw-regressions/1`):
   layer   base (default) or a variant layer (cld, agy, ...).
   suite   the self-test file that defines and runs it (default tools/selftest.py; a variant: adapters/<x>/selftest_*.py).
 
+Without --registry the registry is tools/REGRESSIONS.json plus every adapters/<x>/REGRESSIONS.json of the checkout
+(5.0.0 C2W: a variant lists its own tests in its adapter folder, so the base file stays the base's); a name listed in
+two of them is REG_DUPLICATE.
+
 Every test of a layer this checkout holds (--layer, default base) is checked, then run in this process through the
-suite's own runner (`guarded` when the suite has it), with a fresh temp folder:
+suite's own runner (`guarded` when the suite has it), each in a temp folder of its own (5.0.0 C2W: two tests that
+make the same file name no longer meet):
   FAIL REG_MISSING        the name is not defined in the suite any more (removed or renamed)
   FAIL REG_NOT_IN_SUITE   defined, but the suite's main() does not run it (the full self-test would never run it)
   FAIL REG_SKIPPED        it was skipped (a SKIP counts as a failure here: a skipped test guards nothing)
   FAIL REG_FAILED         one of its checks failed (the first FAIL lines follow)
   FAIL REG_CRASH          it raised an exception
   FAIL REG_NO_CHECKS      it ran but made no check
+  FAIL REG_NO_COUNTER     the suite has no check counter (total / checks / TOTAL / CHECKS) or no failure list
+                          (failures / FAILURES): a run that cannot be counted is not a pass (5.0.0 KI-208)
   FAIL REG_SUITE_MISSING  the suite file of a held layer is not there
 Registry problems: REG_SCHEMA (not dw-regressions/1, no tests list), REG_FIELD (a required field missing or malformed),
 REG_DUPLICATE (a name listed twice), REG_UNKNOWN_ONLY (--only names a test the registry does not have). A test of a
@@ -116,21 +123,38 @@ def load_suite(path):
     return module
 
 
-def counter(module):
-    """How many checks the suite has made so far (selftest: total; adapter suites: checks)."""
-    for name in ("total", "checks"):
+# 5.0.0 KI-208: the names a suite counts in (selftest: total / failures / skipped; adapter suites: checks; the agy
+# suite: CHECKS / FAILURES). The first one the suite has is used.
+COUNTER_NAMES = ("total", "checks", "TOTAL", "CHECKS")
+FAILURE_NAMES = ("failures", "FAILURES")
+SKIP_NAMES = ("skipped", "SKIPPED")
+
+
+def suite_value(module, names, kind):
+    for name in names:
         value = getattr(module, name, None)
-        if isinstance(value, int):
+        if isinstance(value, kind) and not isinstance(value, bool):
             return value
     return None
 
 
+def counter(module):
+    """How many checks the suite has made so far, or None when it has no counter of a known name."""
+    return suite_value(module, COUNTER_NAMES, int)
+
+
 def run_one(module, fn, tmp):
     """(problems, checks made) for one test group run through the suite's runner."""
-    failures = getattr(module, "failures", None)
-    skipped = getattr(module, "skipped", None)
-    before = (counter(module), len(failures) if isinstance(failures, list) else 0,
-              len(skipped) if isinstance(skipped, list) else 0)
+    missing = [what for what, names, kind in (("check counter", COUNTER_NAMES, int), ("failure list", FAILURE_NAMES, list))
+               if suite_value(module, names, kind) is None]
+    if missing:  # KI-208: without them a failed or empty run looks like a pass (PASS checks=0)
+        return [f"REG_NO_COUNTER {fn.__name__}: the suite has no {' and no '.join(missing)} ("
+                + "; ".join(" / ".join(n) for w, n in (("check counter", COUNTER_NAMES), ("failure list", FAILURE_NAMES))
+                            if w in missing)
+                + "), so a failed or empty run cannot be told from a pass; give the suite one"], None
+    failures = suite_value(module, FAILURE_NAMES, list)
+    skipped = suite_value(module, SKIP_NAMES, list)
+    before = (counter(module), len(failures), len(skipped) if isinstance(skipped, list) else 0)
     args = (tmp,) if inspect.signature(fn).parameters else ()
     try:
         runner = getattr(module, "guarded", None)
@@ -140,11 +164,12 @@ def run_one(module, fn, tmp):
     problems = []
     made = (counter(module) or 0) - (before[0] or 0)
     if isinstance(skipped, list) and len(skipped) > before[2]:
-        problems.append(f"REG_SKIPPED {fn.__name__}: {'; '.join(skipped[before[2]:])[:300]}")
-    if isinstance(failures, list) and len(failures) > before[1]:
-        new = failures[before[1]:]
-        problems.append(f"REG_FAILED {fn.__name__}: {len(new)} check(s) failed: " + " | ".join(f[:200] for f in new[:3]))
-    if not problems and counter(module) is not None and made <= 0:
+        problems.append(f"REG_SKIPPED {fn.__name__}: {'; '.join(map(str, skipped[before[2]:]))[:300]}")
+    if len(failures) > before[1]:
+        new = failures[before[1]:]  # strings, or (name, detail) pairs in the agy suite
+        problems.append(f"REG_FAILED {fn.__name__}: {len(new)} check(s) failed: "
+                        + " | ".join((": ".join(map(str, f)) if isinstance(f, tuple) else str(f))[:200] for f in new[:3]))
+    if not problems and made <= 0:
         problems.append(f"REG_NO_CHECKS {fn.__name__}: ran but made no check")
     return problems, made
 
@@ -194,7 +219,7 @@ def run_new(a, repo, registry, entries):
         print(f"REGRESS: PASS new=0 runs=0 (nothing added after {released})")
         return 0
     command = [sys.executable, "-I", "-X", "utf8", str(pathlib.Path(__file__).resolve()), "--repo", str(repo),
-               "--registry", str(registry), *[f"--layer={x}" for x in a.layer], "--only", *new]
+               *(["--registry", str(registry)] if a.registry else []), *[f"--layer={x}" for x in a.layer], "--only", *new]
     done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(HERE / "repeat_groups.py"), "--count", str(a.count),
                            "--timeout", str(a.timeout), "--", *command], capture_output=True, encoding="utf-8",
                           errors="replace", stdin=subprocess.DEVNULL)
@@ -215,7 +240,8 @@ def main(argv=None):
         sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--repo", default=str(HERE.parent), help="the checkout whose suites run (default: this one)")
-    ap.add_argument("--registry", help="the registry (default <repo>/tools/REGRESSIONS.json)")
+    ap.add_argument("--registry", help="the registry (default <repo>/tools/REGRESSIONS.json and every "
+                    "<repo>/adapters/<x>/REGRESSIONS.json)")
     ap.add_argument("--layer", action="append", default=[], help="a layer this checkout holds (default base)")
     ap.add_argument("--only", nargs="+", default=[], metavar="NAME", help="only these registered tests")
     ap.add_argument("--check", action="store_true", help="static checks only; nothing runs")
@@ -227,13 +253,24 @@ def main(argv=None):
     a.layer = sorted({"base" if x.lower() in BASE_LAYERS else x.lower() for x in a.layer} or {"base"})
     repo = pathlib.Path(a.repo).resolve()
     registry = pathlib.Path(a.registry) if a.registry else repo / "tools" / "REGRESSIONS.json"
-    try:
-        entries, problems = load_registry(registry)
-    except (OSError, UnicodeDecodeError, ValueError) as error:
-        reason = error if isinstance(error, ValueError) else f"cannot be read ({type(error).__name__})"
-        print(f"FAIL {registry.name}: {reason}")
-        print("REGRESS: FAIL tests=0 run=0 failed=0 skipped=0 other_layer=0")
-        return 2
+    # 5.0.0 C2W: a variant's own tests live in adapters/<x>/REGRESSIONS.json (read with the base file)
+    paths = [registry] + ([] if a.registry else sorted((repo / "adapters").glob("*/REGRESSIONS.json")))
+    entries, problems, where = [], [], {}
+    for path in paths:
+        try:
+            more, found = load_registry(path)
+        except (OSError, UnicodeDecodeError, ValueError) as error:
+            reason = error if isinstance(error, ValueError) else f"cannot be read ({type(error).__name__})"
+            print(f"FAIL {path.name if path == registry else path.relative_to(repo).as_posix()}: {reason}")
+            print("REGRESS: FAIL tests=0 run=0 failed=0 skipped=0 other_layer=0")
+            return 2
+        label = path.name if path == registry else path.relative_to(repo).as_posix()
+        for entry in more:
+            name = entry.get("name")
+            if name in where and where[name] != label:
+                found.append(f"REG_DUPLICATE {name}: listed in {where[name]} and in {label}")
+            where.setdefault(name, label)
+        entries, problems = entries + more, problems + found
     if a.new:
         if a.count < 2:
             print("REGRESS: NOT_RUN --count must be at least 2 (one run cannot show a flaky test)")
@@ -248,7 +285,7 @@ def main(argv=None):
     names = {e.get("name") for e in entries}
     for name in a.only:
         if name not in names:
-            problems.append(f"REG_UNKNOWN_ONLY {name}: not in {registry.name}")
+            problems.append(f"REG_UNKNOWN_ONLY {name}: not in {' / '.join(sorted(set(where.values())) or [registry.name])}")
     chosen = [e for e in entries if e.get("name") and (not a.only or e["name"] in a.only)]
     if a.ledger:
         try:
@@ -263,7 +300,7 @@ def main(argv=None):
     tmp = None if a.check else pathlib.Path(tempfile.mkdtemp(prefix="dw_regress_")).resolve()
     lines, path_before = [], list(sys.path)
     try:
-        for entry in chosen:
+        for index, entry in enumerate(chosen):
             name, layer = entry["name"], layer_of(entry)
             number = re.match(r"^test_ki_(\d+)_", name)
             if number and not any(k.endswith("-" + number.group(1)) or k == f"KI-{int(number.group(1)):03d}"
@@ -298,7 +335,9 @@ def main(argv=None):
                                                           "run it"]
             made = None
             if not a.check:
-                more, made = run_one(module, fn, tmp)
+                own = tmp / f"{index:04d}_{name}"[:60]  # 5.0.0 C2W: each test in a temp folder of its own
+                own.mkdir()
+                more, made = run_one(module, fn, own)
                 got += more
                 ran += 1
                 skipped_n += any(p.startswith("REG_SKIPPED") for p in more)

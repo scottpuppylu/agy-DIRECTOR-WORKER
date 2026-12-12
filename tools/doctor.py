@@ -109,7 +109,10 @@ CREDENTIAL_NAME = re.compile(r"(?i)(token|secret|passw(or)?d|passphrase|credenti
 PROXY_NAME = re.compile(r"(?i)^(https?|all|ftp|no)_proxy$")
 
 
-HOOK_SCRIPT = re.compile(r'"([^"]+?[.]py)"|\'([^\']+?[.]py)\'|(?<![^\s=])([^\s"\']+?[.]py)(?=\s|$)')
+# 5.0.0 (KI-206): a 'single' quoted path may hold '\'' for an apostrophe (the cld variant writes one so, KI-205)
+HOOK_SCRIPT = re.compile(r'"([^"]+?[.]py)"'
+                         r"""|(?<![^\s=])((?:'[^']*'|\\')*'[^']*?[.]py')|"""
+                         r'(?<![^\s=])([^\s"\']+?[.]py)(?=\s|$)')
 PROJECT_DIR = ("${CLAUDE_PROJECT_DIR}", "$CLAUDE_PROJECT_DIR", "%CLAUDE_PROJECT_DIR%")
 
 
@@ -123,7 +126,8 @@ def missing_hook_scripts(layers, repo):
                 for hook in (entry.get("hooks") or []) if isinstance(entry, dict) else []:
                     command = str(hook.get("command", "")) if isinstance(hook, dict) else ""
                     for m in HOOK_SCRIPT.finditer(command):
-                        text = next(g for g in m.groups() if g)
+                        text = m.group(1) or m.group(3) or re.sub(r"'([^']*)'|\\'", lambda q: "'" if q.group(1) is None
+                                                                         else q.group(1), m.group(2))
                         for var in PROJECT_DIR:
                             text = text.replace(var, str(repo))
                         if any(c in text for c in "$%<>~"):
@@ -670,7 +674,8 @@ def main():
     posts = {event: [setup.hook_command({"hooks": [h]}) or h.get("command", "") for e in hooks[event]
                      for h in e.get("hooks") or [] if isinstance(h, dict) and "audit_log.py" in str(h.get("command", ""))]
              for event in setup.POST_EVENTS}
-    logs = {m.group(1) for cmds in posts.values() for c in cmds for m in [re.search(r'--log "([^"]*)"', c)] if m}
+    # 5.0.0 (KI-206): read --log as the hook shell does ("double", 'single', '\'' alike; the cld variant, KI-205)
+    logs = {p for cmds in posts.values() for c in cmds for p in [setup.hook_option(c, "--log")] if p is not None}
     if disabled:
         item("NOT_ENFORCED", "audit_log", f"disableAllHooks is true in the {', '.join(disabled)} settings")
     elif not all(posts.values()):

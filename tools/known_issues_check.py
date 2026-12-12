@@ -17,21 +17,27 @@ is a note: `open（waiting for a decision）` is open.
             not closures by themselves: they need a decision ID in the evidence cell (default `DD-<n>`,
             --decision-pattern), else FAIL KI_CLOSED_NO_DECISION. Anything else: FAIL KI_BAD_STATUS.
   evidence  of a done row, at least one item that can be found:
-              a commit (7-40 hex digits with a digit in it; all digits only after the word "commit"): it must exist in
+              a commit (7-40 hex digits with a digit in it): it must exist in
                 the repo of the row's layer (--repo DIR for the base layer, --repo LAYER=DIR for others; layer base,
                 基板, 全部 or all is the base repo). No repo for the layer: counted, `~ WARN KI_COMMIT_UNVERIFIED`.
               a test name `test_...`: it must be in --registry (REGRESSIONS.json) or defined in a repo's
                 tools/selftest.py or adapters/*/selftest*.py; with neither given it is counted with
                 `~ WARN KI_TEST_UNVERIFIED`.
+                All digits (5354888) is tried as a commit too (5.0.0, KI-224): found in a repo of the layer it counts
+                and is compared like any commit; a number that is no commit there (a date, a count) is skipped, and
+                with no repo it is skipped unless the word "commit" is in front of it.
               a file (a name ending in .md .txt .log .json .jsonl .py .sh .yml .yaml .csv .toml .ps1): it must exist,
-                relative to the ledger's folder or a --root.
+                relative to the ledger's folder or a --root. A brace list is expanded first, the way a shell does
+                (5.0.0, KI-224): `run_{red,green}.log` names run_red.log and run_green.log, and each must exist.
               a run ID (8 or more digits in a cell that says "run"): counted, `~ WARN KI_RUN_ID_UNVERIFIED`.
             A named item that cannot be found: FAIL KI_EVIDENCE_NOT_FOUND. Nothing found at all: FAIL
             KI_DONE_NO_EVIDENCE, the row must be reset to reset-to-open. A done row without a test name:
             `~ WARN KI_DONE_NO_TEST` (FAIL with --strict): a fixed problem keeps a regression test.
   target    a commit found in a repo must change a file related to the row: a path named in the row (outside the
             evidence cell) or, with --plan, in the owner order's files column (可能動到的檔 / files). A path matches the
-            same file, the same file name, or a prefix (`docs/02` matches docs/02_x.md). No overlap: FAIL
+            same file, the same file name, or a prefix (`docs/02` matches docs/02_x.md); a code name in the row
+            (`chat_evidence`, `test_ki_104`) also matches when a line the commit adds or removes holds it (5.0.0,
+            KI-224: the row names a function, not its file). No overlap: FAIL
             KI_EVIDENCE_OFF_TARGET. No related path known: `~ WARN KI_EVIDENCE_TARGET_UNKNOWN`. A merge commit is
             compared with its first parent.
 
@@ -90,6 +96,44 @@ RED_GREEN = re.compile(r"(?<![A-Za-z])(red|green)\s*[:：]\s*`?\s*(?:([0-9a-fA-F
                        r"\s*(?:[（(]([^）)]*)[）)])?)", re.I)
 RED_COMMIT = re.compile(r"(?<![A-Za-z])red\s*[:：]\s*`?\s*[0-9a-fA-F]{7,40}(?![\w-])", re.I)
 SPLIT = re.compile(r"[、,;，；]")
+# 5.0.0 (KI-224): a path word with a brace list (`KI-1_{red,green}.log`, `run_{a,b}_{1,2}.log`), expanded before files
+# are looked for; path characters only, so the CJK note after it stays outside
+BRACE_PATH = re.compile(r"(?<![\w.\-/\\:{},])[A-Za-z0-9_.\-/\\:{},]*\{[A-Za-z0-9_.\-/\\:{},]*\}"
+                        r"[A-Za-z0-9_.\-/\\:{},]*")
+
+
+def brace_expand(word, limit=64):
+    """A shell's brace expansion of comma lists, left to right (5.0.0, KI-224): 'x_{red,green}.log' -> ['x_red.log',
+    'x_green.log']. A group without a comma stays as written; at most <limit> words."""
+    depth, start = 0, None
+    for i, ch in enumerate(word):
+        if ch == "{":
+            start = i if depth == 0 else start
+            depth += 1
+        elif ch == "}" and depth:
+            depth -= 1
+            if depth:
+                continue
+            parts, level, part = [], 0, ""
+            for c in word[start + 1:i]:
+                if c == "," and level == 0:
+                    parts.append(part)
+                    part = ""
+                    continue
+                level += (c == "{") - (c == "}")
+                part += c
+            parts.append(part)
+            if len(parts) > 1:
+                out = []
+                for p in parts:
+                    out += brace_expand(word[:start] + p + word[i + 1:], limit)
+                return out[:limit]
+    return [word]
+
+
+def expand_brace_paths(text):
+    """<text> with each brace-list path word replaced by its expansions, space separated (5.0.0, KI-224)."""
+    return BRACE_PATH.sub(lambda m: " ".join(brace_expand(m.group(0))), text)
 
 
 def cells(line):
@@ -187,8 +231,12 @@ def path_tokens(text):
     return found
 
 
+CODE_NAME = re.compile(r"[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+")
+
+
 def names_in(text):
-    """Code names with an underscore in a cell (`guard_check`): they match a file of that name (guard_check.py)."""
+    """Code names with an underscore in a cell (`guard_check`): they match a file of that name (guard_check.py), or
+    (5.0.0, KI-224) a commit whose changed lines hold the name."""
     return re.findall(r"(?<![\w-])([A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+)(?![\w-])", text)
 
 
@@ -224,6 +272,19 @@ def commit_files(repo, sha):
     out = git(repo, "diff", "--name-only", parents[0], sha) if parents else \
         git(repo, "diff-tree", "-r", "--root", "--no-commit-id", "--name-only", sha)
     return [l.strip() for l in (out or "").splitlines() if l.strip()]
+
+
+def commit_names(repo, sha, names):
+    """5.0.0 (KI-224): the code names of <names> that a line the commit adds or removes holds (a merge: against its
+    first parent). A row often names the function or the test it is about (chat_evidence, test_ki_104), not its file;
+    a commit that changes that code is on target. A longer name that starts with it counts (test_ki_104_x)."""
+    if not names:
+        return []
+    parents = (git(repo, "rev-list", "--parents", "-n", "1", sha) or "").split()[1:]
+    out = git(repo, "diff", "-U0", parents[0], sha) if parents else \
+        git(repo, "diff-tree", "-p", "-U0", "--root", "--no-commit-id", sha)
+    text = "\n".join(l[1:] for l in (out or "").splitlines() if l[:1] in "+-" and not l.startswith(("+++", "---")))
+    return [n for n in names if re.search(r"(?<![A-Za-z0-9_])" + re.escape(n) + r"(?![A-Za-z0-9])", text)]
 
 
 def plan_files(text):
@@ -330,7 +391,10 @@ def check_ledger(path, repos=None, roots=(), plan=None, registry=None, owner_pat
             related += files_of.get(owner, [])
         for prefix, sha in COMMIT_TOKEN.findall(RED_COMMIT.sub(" ", ev)):  # 5.0.0 (KI-158): red is before the fix
             sha = sha.lower()
-            if not re.search(r"[0-9]", sha) or (sha.isdigit() and not prefix):
+            if not re.search(r"[0-9]", sha):
+                continue
+            number = sha.isdigit() and not prefix  # 5.0.0 (KI-224): all digits is tried as a commit, else skipped
+            if number and not layer_repos:
                 continue
             if not layer_repos:
                 found += 1
@@ -343,6 +407,8 @@ def check_ledger(path, repos=None, roots=(), plan=None, registry=None, owner_pat
                 if changed is not None:
                     break
             if changed is None:
+                if number:  # a date, a count: no commit, not evidence either way
+                    continue
                 problems.append(f"KI_EVIDENCE_NOT_FOUND {ident}: commit {sha} is in no repo of layer {row['layer']}")
                 continue
             found += 1
@@ -350,7 +416,8 @@ def check_ledger(path, repos=None, roots=(), plan=None, registry=None, owner_pat
                 warnings.append(f"WARN KI_EVIDENCE_TARGET_UNKNOWN {ident}: no related file named in the row "
                                 "(or the owner order's files with --plan); commit "
                                 f"{sha} not compared")
-            elif not any(touches(c, related) for c in changed):
+            elif not any(touches(c, related) for c in changed) and \
+                    not commit_names(repo, sha, [r for r in set(related) if CODE_NAME.fullmatch(r)]):
                 problems.append(f"KI_EVIDENCE_OFF_TARGET {ident}: commit {sha} changes none of the row's related "
                                 f"files ({', '.join(sorted(set(related))[:6])}); it changed {', '.join(changed[:6])}")
         tests = TEST_TOKEN.findall(ev)
@@ -362,7 +429,7 @@ def check_ledger(path, repos=None, roots=(), plan=None, registry=None, owner_pat
                 found += 1
             else:
                 problems.append(f"KI_EVIDENCE_NOT_FOUND {ident}: test {name} is in no registry or self-test")
-        for name in FILE_TOKEN.findall(ev):
+        for name in FILE_TOKEN.findall(expand_brace_paths(ev)):  # 5.0.0 (KI-224): {red,green} names two files
             name = name.replace("\\", "/")
             if any((b / name).exists() for b in bases) or pathlib.Path(name).is_absolute() and pathlib.Path(name).exists():
                 found += 1

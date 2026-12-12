@@ -34,7 +34,9 @@ a path in both lists, or inside a folder of the other list, is `KEEP_RECLAIM_OVE
 keep list is `IN_KEEP`; with --reclaim a candidate missing from it is `NOT_IN_RECLAIM`. Any of these: exit 1 and no
 record. --record (with every candidate CLEAN and the lists in order) appends {at, at_epoch, result, paths} to
 DIR/.dw_delete_guard.jsonl (DIR: --root); hook_guard G10 lets a delete through to its usual question only for paths
-in a record of the last 12 hours (scratch, temp and cache folders need none).
+in a record of the last 12 hours (scratch, temp and cache folders need none). 5.0.0 C2A (C1A ruling 19): a
+candidate `mcp__<server>__<tool>:<ids>` (the name hook_guard G11 prints for an MCP delete) is recorded as written,
+not as a path, and is looked for by the whole name and by each id.
 
 Safe deletion order (docs/06b): list first -> this guard -> quarantine or back up with a checksum -> delete -> reconcile.
 """
@@ -66,7 +68,13 @@ def candidates_from(args, list_file):
     return list(dict.fromkeys(out))
 
 
+MCP_TARGET = re.compile(r"mcp__[\w-]+:(.*)", re.S)  # 5.0.0 C2A (C1A ruling 19): <MCP tool>:<ids> from hook_guard G11
+
+
 def terms_of(candidate, basename=True):
+    mcp = MCP_TARGET.fullmatch(candidate)
+    if mcp:  # an MCP delete target: look for the whole name and each id, not for a file name
+        return sorted({candidate, *(v for v in mcp.group(1).split(",") if len(v) >= 3)})
     text = candidate.rstrip("/\\")
     terms = {text, text.replace("\\", "/"), text.replace("/", "\\")}
     name = os.path.basename(text.replace("\\", "/"))
@@ -135,7 +143,7 @@ def list_problems(cands, keep, reclaim):
 def write_record(root, cands):
     now = datetime.datetime.now(datetime.timezone.utc)
     entry = {"at": now.isoformat(timespec="seconds"), "at_epoch": round(now.timestamp(), 3), "result": "CLEAN",
-             "paths": [str(pathlib.Path(c).resolve()).replace("\\", "/") for c in cands]}
+             "paths": [c if MCP_TARGET.fullmatch(c) else str(pathlib.Path(c).resolve()).replace("\\", "/") for c in cands]}
     path = pathlib.Path(root) / RECORD
     with path.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(entry, ensure_ascii=False) + "\n")

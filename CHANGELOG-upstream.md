@@ -18,21 +18,35 @@ MAJOR：部分舊設定和舊工單會變成不通過，見「從 4.x 升級」�
 - `base_sync_check.py --base-commit`（登記檔也可寫 `base_commit`），另有 BASE_WORKTREE_DIFFERS、BASE_UNPINNED_DIRTY 兩種警告（只警告，不影響結果）。
 - doctor：hook 腳本不存在或安裝缺檔報 NOT_ENFORCED，安裝檔被改過報 WARN；另報本週用量門檻實際值與待辦狀態。
 - inject_scan 預設安裝（`--no-inject-scan` 可關），發現可疑內容時寫進 audit 紀錄。
+- `ci_timeout.py`：CI 每個 job 的時限由專案自己設（`director_work.json` 的 `ci.timeout_minutes`，可分 windows／linux／個別 job），`setup_project_settings.py` 會一起寫進 workflow；沒設時只替沒有時限的 job 補 90 分鐘，`setup_check` 印一行「可依實測調整」，不擋。DW 自己的 Windows job 改為 45 分鐘。
+- `.github/workflows/repeat.yml`：在 CI 上把指定的 selftest 分組連跑 N 次（只能手動開，預設是 KI-064 的兩組、20 次），收集偶發失敗的證據。
+- `memory_size_check.py --chain` 摘要多 `crlf_bytes`（用 CRLF 取出時的大小）和 `margin`（上限減它）；餘裕不到 2,048 多印一行提醒，`--min-margin BYTES` 讓餘裕不足算 FAIL（KI-066）。
+- `setup_check.py`：專案有 `CLAUDE.md`／`AGENTS.md` 時，用 CRLF 量總監每輪讀的鏈（規則包必讀檔＋專案規則檔的 DW 段落），餘裕不到 2,048 印 `CHAIN_MARGIN` 提示，不算失敗（KI-066）。
 
 ### 行為改變
 
 - 新的詢問：本機 `git tag -d／-f`（G53）、印出環境變數值（G57；PATH、TEMP、USERPROFILE 等一般設定照樣放行）。
 - 刪除 session 對話紀錄一律拒絕（G54），訊息會指向「改用封存」。
+- G50 的萬用字元判斷收窄（KI-082b）：`cat *.json`、`cp *.json out/`、`grep -n x *.json` 這類只寫副檔名的指令，在沒有機密檔的資料夾不再被擋；`cred*.json`、`.en*`、`*.pem`、`~/.claude/*.json`，以及實際展開到 `credentials.json` 的 `*.json` 照樣擋。
 - director 沒有紀錄時，原本的詢問改成拒絕；訊息附合法做法（`delete_guard --record` 或明確列出檔案）。
 - stop_gate 讀不到待辦時擋一次（TODO_UNKNOWN），合法收尾只警告；「等使用者開 session 或操作」不算合法收尾。
 - wake_windows 預設改為 `"auto"`，照用量紀錄的窗口；讀不到時任一個 WAKE_AT 就算數並警告。
 - worktree 預設位置改為 `<上層>/<repo 名>-wt`；舊的 `wt` 照常可用，並印一行可直接執行的搬移指令（`git worktree move`），舊位置永久相容。
 - bootstrap 改寫 `/DIRECTOR/`；DIRECTOR/ 沒有自己的 .gitignore 時寫一個內容為 `*` 的。
 - base_sync_check 讀不到檔時報 cannot run，不再丟出 traceback。
+- selftest 也隔開使用者自己的 `~/.gitconfig`（和 XDG 的 git/config）：測試裡的 git 一律用空的全域設定（`GIT_CONFIG_GLOBAL` 指向 `os.devnull`），本機的 alias、hook 路徑、autocrlf 不再影響測試結果，和 CI 一致（KI-062，C1C 裁定 1）。
+- PO 簽核欄位（C1A 裁定 5、28）：報告或裁決寫 ART_PASS／已驗收時，`PO_ACCEPTANCE:` 要寫日期和 PO 原話出處（例如 `PO_ACCEPTANCE: 2026-12-11 DIRECTOR_LOG.md#L120 「可以，收」`），或 PO_ACCEPTANCE.json 的路徑；只寫日期或 PENDING_PO 不算。一般模式仍是 WARN SELF_ACCEPTANCE；`gate_check.py --report／--verdict --strict` 時 SELF_ACCEPTANCE 和 DOWNSTREAM_SYNC（KI-174）改成失敗，訊息附合法寫法。
+- 指令名稱是變數時（C1A 裁定 6）：`$NAME` 在同一行有設定或是已知直譯器變數（`$PYTHON`、`$env:GIT`）就代換後照常檢查，不再擋 `& $py`；同一行沒設定的改成詢問，不是拒絕。`eval "$cmd"`、`curl ... | bash`、`cat s.sh | sh`、`powershell -EncodedCommand` 改成拒絕（原本完全沒檢查），訊息附合法做法：寫成腳本檔再執行。
+- 用真實對話紀錄重播時找到的漏洞：`G="rm -rf build"; $G`、`G='git push origin main'; $G` 原本整行放行，因為代換後被當成一個叫 `rm -rf build` 的指令。現在照 bash 的規則把值拆成字，刪除和 push 規則照常擋；`"$G"` 加引號時 bash 只當一個字，維持原樣。值裡用到同一行前面設定的名稱（`D=tools; G="python $D/x.py"; $G`）也會代換後檢查，用到沒設定的名稱就詢問。
+- 刪除檢查（C1A 裁定 19～21）：沒有 delete_guard 紀錄時，拒絕訊息直接寫出要跑的那一行（路徑已填好）；萬用字元、變數、`xargs rm` 拒絕時寫「展開成明確清單」，能展開就列出檔名；暫存、scratchpad、快取照樣放行。G11（MCP 刪除）也要先有紀錄，director 沒紀錄時從詢問改成拒絕，目標名稱寫成 `<工具名>:<id>`。`xargs` 的選項（`-0`、`-I {}` 等）不再被當成指令名稱，後面的指令照常檢查。
+- rule_copies 比對副本內容（C1A 裁定 29）：去掉格式後 8 字以上的副本行算雜湊，說法不只一種時印 `WARN COPIES_DIFFER versions=n` 和每份一行 `VERSION 雜湊 檔:行`；只是警告，exit code 不變。
+- 真實對話紀錄當重播語料（C1A 裁定 4）：`rules_purpose_check.py corpus` 可吃整個資料夾，指令裡的 here-doc 內文、密鑰、email 也遮掉；`--out` 在 git 工作樹裡就拒絕，紀錄只放本機。
+- 必讀鏈瘦身（KI-066、KI-067）：README、BOOTSTRAP、docs/01、03、06、12a 和 `templates/AGENTS.md` 改得更短，規則不變；小白鏈用 CRLF 量的餘裕從 1,053 B 增到 2,000 B 以上，一般鏈約 3,600 B；`AGENTS.md` 的 DW 段落從 2,643 B 減到 2,400 B 以下。
+- docs/12a 第 4 點補回「代理可以記錄 PO 的核准（要有原話出處），但不能自己核准」（C1A 裁定 16）。
 
 ### 從 4.x 升級
 
-- **install 第一次裝到已有檔案的資料夾**：症狀是 FAIL，並列出 PREEXISTING 檔案。修法：加 `--adopt`（收編既有檔）或 `--clean-stale`（舊檔不放進新資料夾，備份保留，不刪）。
+- **install 第一次裝到已有檔案的資料夾**：第 2 批起不用加旗標。資料夾是空的或只有 DW 自己的檔，就直接裝；有專案自己的檔時，`--execute` 先把整個資料夾備份，再把那些檔收編成專案自己的（之後 `install check` 顯示 `~ LOCAL`），最後一行印出備份資料夾的位置。不想收編就加 `--clean-stale`：舊檔不放進新資料夾，備份照樣保留，不會刪。`--adopt` 和 `--clean-stale` 同時給才會 FAIL，而且什麼都不改。
 - **director 沒有紀錄的刪除**：症狀是由詢問變成拒絕。修法：先 `delete_guard --record`，或改成明確列出要刪的檔案。
 - **docs/10 第 156～160 條的教訓編號**：改為 G-22～G-26。舊報告裡的編號保留原樣，新引用請用新編號。
 

@@ -1068,20 +1068,6 @@ def with_allowed(reason):
     return f"{text}. Allowed: {ALLOWED_FAIL_CLOSED}"
 
 
-# Base spec_gate lines that name the base approve command; on Antigravity the PreInvocation hook approves instead.
-AGY_GATE_LINES = {
-    "NOT_APPROVED": "NOT_APPROVED: the spec is not approved yet; ",
-    "CHANGED": "CHANGED: BRIEF.md changed after it was approved; show the user the change, raise 版次 by 1, then ",
-    "APPROVAL_BROKEN": "APPROVAL_BROKEN: the approval record cannot be read; ",
-    "APPROVAL_MISMATCH": "APPROVAL_MISMATCH: the approval record does not hold the card's words; ",
-}
-
-
-def _agy_gate_line(line):
-    code = line.strip().lstrip("-").strip().split(":", 1)[0]
-    return AGY_GATE_LINES[code] + CHAT_APPROVAL_PATH if code in AGY_GATE_LINES else line.strip()
-
-
 def _same_path(a, b):
     try:
         ka, kb = a.resolve().as_posix(), b.resolve().as_posix()
@@ -1198,7 +1184,8 @@ def evaluate_call(parsed, brief_p, director_p, tools_p, rules, hg, sg, rules_pat
     if status == "PASS":
         return True, "", "ALLOW"
 
-    why_hint = "; ".join(_agy_gate_line(l) for l in (lines or [])[:2]) or f"spec_gate status={status}"
+    # 5.0.0 C2W: spec_gate names agy's approval way itself (APPROVAL_HOW, set at load), no rewrite of its lines
+    why_hint = "; ".join(l.strip().lstrip("-").strip() for l in (lines or [])[:2]) or f"spec_gate status={status}"
     prefix = f"[R6] BRIEF.md 未通過 spec_gate（{status}：{why_hint}）— "
     suffix = f" -- {NEXT_STEP_HINT}"
 
@@ -1275,6 +1262,7 @@ def main(argv=None):
         tools_p = pathlib.Path(a.tools).resolve() if a.tools else _COMMON.find_base_tools(HERE).resolve()
         hg = _COMMON._load_module(tools_p / "hook_guard.py", "_agy_sg_hg_")
         sg = _COMMON._load_module(tools_p / "spec_gate.py", "_agy_sg_sg_")
+        sg.APPROVAL_HOW = {"approve": CHAT_APPROVAL_PATH}  # 5.0.0 C2W (base KI-214): the PreInvocation hook approves
     except Exception as exc:
         return _emit(a.format, False, f"[R6] cannot load spec_gate/hook_guard ({exc}); fail-closed")
 

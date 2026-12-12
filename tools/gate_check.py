@@ -88,6 +88,10 @@ evidence and the product is still the Director's job (docs/02, docs/07).
              job: evidence_record.py run per CHECKS line, scope_check.py --candidate, --match. --out writes the
              skeleton to a new file (an existing one is refused) and prints only the commands. An unfilled
              skeleton fails --report (placeholder left).
+             5.0.0 KI-216: it also writes PO_ACCEPTANCE, RESEARCH (N/A for a ROUTINE order, the C0 section or the
+             PRIOR_ART file when the order has one), REFERENCES_TRIED, BLOCKED_BY_GUARD and REVIEW_PACK; one of these
+             still holding the skeleton's own placeholder fails --report (NONE or N/A answers it). The template
+             fields written only when they apply are named in a note before the commands.
   --hash FILE  print the SHA-256 that ORDER_SHA256 compares (line endings counted as LF) and the DISPATCH line to log.
              3.0.0 (R6, hard line): for a work order the DISPATCH line comes only when tools/spec_gate.py passes for
              its brief (--brief, else BRIEF.md in the order's folder, its DIRECTOR/, or above an orders/ folder); else
@@ -114,7 +118,8 @@ evidence and the product is still the Director's job (docs/02, docs/07).
   --snapshot DIR
              with --brief (狀態 LOCKED, 版次 a number): write DIR/<版次>-<sha>.md atomically (temp file in DIR, fsync,
              rename; an identical file is kept) and print the BRIEF_LOCKED line to log. With --hash ORDER: keep the order
-             as DIR/<WO-ID>-rev<n>-<sha>.md for --order-history.
+             as DIR/<WO-ID>-rev<n>-<sha>.md for --order-history. 5.0.0 KI-219: the brief's snapshot also goes into
+             DIR/HASHES.json, and nothing is written while spec_gate check would say APPROVAL_BROKEN for DIR.
   --order-history DIR
              with --match: evidence carried over by EVIDENCE_EQUIVALENT is compared with the fingerprints the old order
              (found in DIR by its hash) pinned; a changed condition is `~ BRIEF_STALE`, no old order `~ BRIEF_UNCONFIRMED`.
@@ -871,6 +876,9 @@ def spec_gate_failed(order_path, brief=None):
     if code:
         print("  FAIL SPEC_GATE: no DISPATCH line until the spec passes (tools/spec_gate.py)")
         print("\n".join("  " + line for line in lines))
+    for line in lines:  # 5.0.0 C1A ruling 11: an approval without a transcript is a warning, not a failure
+        if not code and line.strip().startswith("~ UNVERIFIED"):
+            print(f"  WARN SPEC_GATE {line.strip()[2:]}")
     return bool(code)
 
 
@@ -893,6 +901,8 @@ def print_brief(path, folder=None):
     if folder:
         target, written = write_snapshot(data, folder, f"{revision}-{sha}.md")
         print(f"  SNAPSHOT {target} ({'written' if written else 'already there, kept'})")
+        if not load_spec_gate().record_hashes(folder, [target.name]):  # 5.0.0 KI-219: brief-history/HASHES.json
+            print("  ~ HASHES.json 讀不出來，這次寫的快照沒有記進去；spec_gate check 會判 APPROVAL_BROKEN")
         print(f"  BRIEF_LOCKED rev={revision} sha={sha} snapshot={pathlib.Path(folder).name}/{target.name}")
     return False
 
@@ -1432,6 +1442,7 @@ def check_report(text, notes, folder=None):
             problems.append(f"{key}: missing")
         else:
             filled(key, fields[key], problems)
+    problems += skeleton_left(fields)
     result = fields.get("RESULT", "").strip()
     if result and result not in REPORT_RESULTS:
         problems.append(f"RESULT: must be exactly one of {', '.join(REPORT_RESULTS)}, got: {result}")
@@ -2470,6 +2481,34 @@ BLOCK_RULES = [
          "KNOWN_DEFECTS: NONE\nREVIEW_PACK: pack_a\nRESULT: PARTIAL\nCOMMON_SENSE_GATE:\n"
          + "".join(f"| {n} | q | OK |\n" for n in range(1, 11)) + "PO_FOUND_MISSES: NONE\nREVIEW_SYSTEM_FAILURES: NONE\n",
          "不用盲審：只改說明文字。\nRESULT: PASS\n"]},
+    # 5.0.0 C2A (C1A rulings 5 and 28): these two only warn; under --strict they fail.
+    {"id": "SELF_ACCEPTANCE", "purpose": "a report or verdict that says ART_PASS / 已驗收 names the PO's acceptance: a "
+     "`PO_ACCEPTANCE:` line with the date and where the PO's own words are (or a PO_ACCEPTANCE.json record)",
+     "why_not_remind": "a warning is the default; --strict (asked for by the run) makes it fail, because a self-declared "
+     "acceptance shown to the PO reads as the PO's own decision",
+     "negatives": [
+         "RESULT: PASS\nART_PASS 不由 worker 宣告；成品尚未驗收。\n",
+         "RESULT: PASS\nPO_ACCEPTANCE: 2026-12-11 DIRECTOR_LOG.md#L120 「可以，這版收」\nART_PASS（PO）\n",
+         "RESULT: PASS\nPO_ACCEPTANCE: evidence/po_acceptance.json\n已驗收\n",
+         "RESULT: PARTIAL\n建議 PO 驗收；ART_PASS 保留給 PO。\n"]},
+    {"id": "DOWNSTREAM_SYNC", "purpose": "a report on a P0 / P1 fix in a project with DOWNSTREAMS says whether the "
+     "downstream copies got the fix", "why_not_remind": "a warning is the default; --strict makes it fail, because a P0 "
+     "fixed upstream and not in the copies came back as the same crash downstream",
+     "negatives": [
+         "RESULT: PASS\nDONE: P1 fix\nDOWNSTREAM_SYNC: repo-game pending\n",
+         "RESULT: PASS\nDONE: docs only\n",
+         "RESULT: PASS\nDONE: P1 fix\nDOWNSTREAM_SYNC: n/a\n"]},
+    # 5.0.0 C2A2 (KI-216): only the skeleton's own placeholder text counts, so no other answer can be stopped
+    {"id": "SKELETON_PLACEHOLDER", "purpose": "a report made from --report-skeleton answers the 5.0.0 fields the "
+     "skeleton writes (PO_ACCEPTANCE, RESEARCH, REFERENCES_TRIED, BLOCKED_BY_GUARD, REVIEW_PACK); NONE or N/A is an "
+     "answer", "why_not_remind": "--report is the one step that catches an unfilled skeleton; a placeholder left in "
+     "BLOCKED_BY_GUARD or PO_ACCEPTANCE is filed as the record and reads as a question nobody answered",
+     "negatives": [
+         "RESULT: PASS\nTESTS: 3/3\n",
+         "PO_ACCEPTANCE: NONE\nRESEARCH: N/A（ROUTINE）\nREFERENCES_TRIED: NONE\nBLOCKED_BY_GUARD: NONE\n"
+         "REVIEW_PACK: NONE\n",
+         "REFERENCES_TRIED: 試過 <canvas> 截圖和 `<video>` 標籤，都不行\n",
+         "BLOCKED_BY_GUARD: G50 擋了 cat <檔>；Allowed 的寫法試過，要總監決定\n"]},
 ]
 
 
@@ -2515,10 +2554,27 @@ def downstreams_named(folder):
     return False
 
 
-def review_flow_problems(kind, text, folder, notes):
+PO_DATE = re.compile(r"\b20\d\d[-/.](?:0?[1-9]|1[0-2])[-/.](?:0?[1-9]|[12]\d|3[01])\b")
+
+
+def po_acceptance_named(value):
+    """Whether a `PO_ACCEPTANCE:` value names the PO's acceptance (C1A ruling 5): a PO_ACCEPTANCE.json record, or a
+    date and where the PO's own words are (a file, a message id or the quoted words). PENDING / 待 PO, and the
+    template's own `<...>` placeholder, are no record."""
+    if unset(value) or re.match(r"(?i)\s*(?:pending|待|尚未|未)", value) or re.search(r"<[^<>\n]*>", value):
+        return False
+    if re.search(r"\S+\.json\b", value):
+        return True
+    rest = re.sub(r"(?i)\bPO\b|[,，;；:：()（）]", " ", PO_DATE.sub(" ", value))
+    return bool(PO_DATE.search(value)) and len("".join(rest.split())) >= 3
+
+
+def review_flow_problems(kind, text, folder, notes, strict=False):
     """5.0.0: REVIEW_INVALID for a visual verdict without PACK_CHECK / BLIND_AUDIT PASS (KI-172), the four report
-    fields of a visual delivery (KI-172), WARN SELF_ACCEPTANCE (KI-173) and WARN DOWNSTREAM_SYNC (KI-174)."""
+    fields of a visual delivery (KI-172), WARN SELF_ACCEPTANCE (KI-173) and WARN DOWNSTREAM_SYNC (KI-174); with
+    STRICT (C1A ruling 28) the last two fail."""
     problems = []
+    out, tag = (problems, "") if strict else (notes, "WARN ")
     visual = review_pack_named(text)
     if not visual and any(not_negated(text, m) for m in VISUAL_WORDS.finditer(text)):
         notes.append("WARN REVIEW_PACK the text names a blind review but has no REVIEW_PACK: line, so the review "
@@ -2542,19 +2598,28 @@ def review_flow_problems(kind, text, folder, notes):
         if failed and unset(field_value(text, "REVIEW_SYSTEM_FAILURES")):
             problems.append("REVIEW_SYSTEM_FAILURES: the report shows a failed review check but says NONE; say what "
                             "failed (KI-172)")
-    if unset(field_value(text, "PO_ACCEPTANCE")) and any(not_negated(text, m) for m in SELF_ACCEPT.finditer(text)):
-        notes.append("WARN SELF_ACCEPTANCE ART_PASS / 已驗收 written without a `PO_ACCEPTANCE:` line naming the PO's "
-                     "record; final acceptance is the PO's (KI-173)")
+    accept = field_value(text, "PO_ACCEPTANCE")
+    if not po_acceptance_named(accept) and any(not_negated(text, m) for m in SELF_ACCEPT.finditer(text)):
+        said = "with no `PO_ACCEPTANCE:` line" if unset(accept) else \
+            f"but `PO_ACCEPTANCE: {accept[:60]}` gives no date and source of the PO's words"
+        out.append(f"{tag}SELF_ACCEPTANCE ART_PASS / 已驗收 written {said}; final acceptance is the PO's (KI-173)."
+                   " Allowed: `PO_ACCEPTANCE: <date> <where the PO's words are>` (e.g. "
+                   "`PO_ACCEPTANCE: 2026-12-11 DIRECTOR_LOG.md#L120 「可以，收」`) or the PO_ACCEPTANCE.json path; "
+                   "before the PO answers write 建議 PO 驗收")
     if kind == "report" and folder is not None and field_value(text, "DOWNSTREAM_SYNC") is None and \
             re.search(r"\bP[01]\b", text) and downstreams_named(folder):
-        notes.append("WARN DOWNSTREAM_SYNC DIRECTOR_STATE.md lists DOWNSTREAMS and this report touches a P0 / P1 but "
-                     "has no `DOWNSTREAM_SYNC: <repo> pending | done | n/a` line (KI-174)")
+        out.append(f"{tag}DOWNSTREAM_SYNC DIRECTOR_STATE.md lists DOWNSTREAMS and this report touches a P0 / P1 but "
+                   "has no line for it (KI-174). Allowed: `DOWNSTREAM_SYNC: <repo> pending | done | n/a`")
     return problems
 
 
 def false_block_probe(rule_id, negative):
     """True when the check RULE_ID would stop NEGATIVE (a verdict or report text)."""
-    kind = {"REVIEW_INVALID": "verdict", "REVIEW_REPORT_FIELDS": "report"}[rule_id]
+    if rule_id == "SKELETON_PLACEHOLDER":
+        return bool(skeleton_left(report_fields(negative)))
+    kind = {"REVIEW_INVALID": "verdict"}.get(rule_id, "report")
+    if rule_id in ("SELF_ACCEPTANCE", "DOWNSTREAM_SYNC"):
+        return any(p.startswith(rule_id) for p in review_flow_problems(kind, negative, None, [], strict=True))
     return bool(review_flow_problems(kind, negative, None, []))
 
 
@@ -2896,13 +2961,64 @@ def skeleton_worktree_line(root):
     return line or f"WORKTREE: <跑 worktree.py status <checkout> 貼上：{root}>"
 
 
+# 5.0.0 C2A2 (KI-216): the templates/TASK_REPORT.md fields the skeleton writes beyond REPORT_FIELDS, each with the
+# placeholder it gets (NONE or N/A answers one that does not apply), and the template fields it leaves out, each
+# written only in a case the order does not fix. selftest checks that every template field is in one or the other.
+SKELETON_FIELDS = {
+    "PO_ACCEPTANCE": "<NONE 或 日期 + PO 原話出處（檔名#行、訊息編號或原話），或 PO_ACCEPTANCE.json 路徑>",
+    "RESEARCH": "<C0 檔路徑或「工單 C0 節」；ROUTINE 寫 N/A>",
+    "REFERENCES_TRIED": "<NONE 或試過的外部做法和結果（回報做不到、GAP 時必填）>",
+    "BLOCKED_BY_GUARD": "<NONE 或被擋的規則 ID、那一步、Allowed 的寫法試了沒有、要總監決定什麼>",
+    "REVIEW_PACK": "<NONE 或盲審包資料夾；有寫就照 templates/TASK_REPORT.md 補 PACK_CHECK、BLIND_AUDIT、KNOWN_DEFECTS、"
+                   "COMMON_SENSE_GATE、PO_FOUND_MISSES、REVIEW_SYSTEM_FAILURES>",
+}
+SKELETON_LEAVES_OUT = {
+    "KNOWN_DEFECTS": "成品類交件（寫 REVIEW_PACK 時）",
+    "CANDIDATE_ID": "同一個 commit 有兩份以上成品",
+    "PROTECTED_CHANGED": "有保護的測試檔（scope_check.py 印這一行）",
+    "AUDIT_RANGE": "有裝動作紀錄（選用）",
+    "SESSION_ID": "有裝動作紀錄（選用）",
+    "COMMON_SENSE_GATE": "寫 REVIEW_PACK 時",
+    "PACK_CHECK": "寫 REVIEW_PACK 時",
+    "BLIND_AUDIT": "寫 REVIEW_PACK 時",
+    "PO_FOUND_MISSES": "寫 REVIEW_PACK 時",
+    "REVIEW_SYSTEM_FAILURES": "寫 REVIEW_PACK 時",
+    "DOWNSTREAM_SYNC": "有 DOWNSTREAMS 清單又修了 P0／P1",
+    "RESEARCH_COST": "有外部研究",
+    "CONCLUSION_CLASS": "有研究結論",
+}
+
+
+def skeleton_line(key, value=None):
+    return f"{key}: {value or SKELETON_FIELDS[key]}"
+
+
+def skeleton_left(fields):
+    """KI-216: `KEY: placeholder left` for each SKELETON_FIELDS field still holding the skeleton's own placeholder
+    (other <...> text is the worker's answer)."""
+    return [f"{key}: placeholder left: {mark}; Allowed: `{key}: NONE` (N/A for RESEARCH) or the answer"
+            for key, mark in SKELETON_FIELDS.items() if mark in fields.get(key, "")]
+
+
+def skeleton_research(text):
+    """The RESEARCH value the order fixes (KI-216): N/A for a ROUTINE order, its PRIOR_ART file, its C0 section."""
+    if header_value(text, "RESEARCH_CLASS") == "ROUTINE":
+        return "N/A（ROUTINE）"
+    prior = header_value(text, "PRIOR_ART")
+    if prior and not blank(prior) and not PLACEHOLDER.search(CODE.sub("", prior)):
+        return prior.strip("`")
+    return "工單 C0 節" if c0_section(text) is not None else None
+
+
 def report_skeleton(order_path, repo=None, evidence_dir=None):
     """(skeleton, commands) for `--report-skeleton` (3.0.0 B8, from dshdw 2.2.2-ds.3): a TASK REPORT with everything the
     order already fixes filled in (TASK_ID, worker, MODEL (EFFORT), BASE, ORDER line, ORDER_SHA256, the WORKTREE line,
-    one TESTS line and one ACCEPTANCE row per AC with the statuses its type allows) and `<...>` where the worker writes;
+    one TESTS line and one ACCEPTANCE row per AC with the statuses its type allows, RESEARCH when the order says
+    ROUTINE or has its C0) and `<...>` where the worker writes, the 5.0.0 fields of SKELETON_FIELDS included (KI-216);
     and the commands that finish the job (evidence_record.py run per CHECKS line, scope_check.py --candidate,
-    gate_check.py --match). A worker no longer reads this tool's source to learn the format. Left unfilled, it fails
-    --report (placeholder left). Nothing is written but the --out file."""
+    gate_check.py --match), after a note naming the template fields written only when they apply. A worker no longer
+    reads this tool's source to learn the format. Left unfilled, it fails --report (placeholder left). Nothing is
+    written but the --out file."""
     path = pathlib.Path(order_path)
     data = path.read_bytes()
     text = data.decode("utf-8-sig", errors="replace")
@@ -2937,6 +3053,7 @@ def report_skeleton(order_path, repo=None, evidence_dir=None):
         skeleton_worktree_line(checkout),
         f"ORDER: {path.name} REVISION {revision if revision is not None else '<n>'}",
         f"ORDER_SHA256: {digest}",
+        skeleton_line("PO_ACCEPTANCE"),
         "RESULT: <PASS | PARTIAL | BLOCKED | FAIL>",
         "  ENGINEERING: <改了什麼、commit、檔數>",
         "  PRODUCT（成品）: <行為對上規格／驗收的哪幾條>",
@@ -2967,7 +3084,11 @@ def report_skeleton(order_path, repo=None, evidence_dir=None):
         "UNVERIFIED: <NONE 或沒驗到的項目>",
         "KNOWN_ISSUES: <NONE 或已知問題>",
         "FAILED_ATTEMPTS: <NONE 或試過失敗的方法>",
+        skeleton_line("RESEARCH", skeleton_research(text)),
+        skeleton_line("REFERENCES_TRIED"),
+        skeleton_line("BLOCKED_BY_GUARD"),
         "PACKS: NONE",
+        skeleton_line("REVIEW_PACK"),
         "DECISIONS_NEEDED: <NONE 或要總監決定的事>",
         "NEXT: <下一步>",
         "```",
@@ -2981,7 +3102,9 @@ def report_skeleton(order_path, repo=None, evidence_dir=None):
     order = shell_quote(path.resolve().as_posix())
     out_dir = shell_quote(evidence.as_posix())
     commands = [f"# {wo}: run these after the last commit (tick every task before that commit, so the evidence "
-                "is recorded at the HEAD the report names)"]
+                "is recorded at the HEAD the report names)",
+                "# add when it applies (templates/TASK_REPORT.md): "
+                + "; ".join(f"{key} ({why})" for key, why in SKELETON_LEAVES_OUT.items())]
     if not found and not evidence_dir:
         commands.append(f"# NOTE: no DIRECTOR folder found for this order (not in orders/ or DIRECTOR/, no DIRECTOR_LOG.md "
                         f"beside it); the paths below use the order's own folder {director.as_posix()}: pass "
@@ -3512,7 +3635,8 @@ def main():
                     "or marked reference)")
     ap.add_argument("--strict", action="store_true", help="2.2.2: with --resume, RESUME_SIZE fails instead of a shadow note; "
                     "with --after-verdict, the default since 2.2.5 (kept for old commands); 4.0.0 with --order, "
-                    "NO_PRIOR_ART / PRIOR_ART_TOO_THIN fail also for an order without DW_RULES = 4.0.0")
+                    "NO_PRIOR_ART / PRIOR_ART_TOO_THIN fail also for an order without DW_RULES = 4.0.0; 5.0.0 with "
+                    "--report / --verdict, SELF_ACCEPTANCE and DOWNSTREAM_SYNC fail instead of WARN")
     ap.add_argument("--config", metavar="director_work.json", help="2.2.2: with --resume, read resume.max_bytes / "
                     "resume.max_line_bytes (default: director_work.json beside the RESUME_STATE, else 20480 / 4096); "
                     "with --order, read base_ref.check / fetch / strict; with --verdict (2.3.0), read verdict_self_check "
@@ -3548,6 +3672,10 @@ def main():
         stale = load_spec_gate().reapprove_problem(pathlib.Path(a.brief).read_bytes(), a.snapshot)  # review P1-1
         if stale:
             ap.error("--brief with --snapshot: " + stale)
+        blocked = load_spec_gate().approve_blocked(a.snapshot, brief_revision(brief_text),  # 5.0.0 KI-219
+                                                   order_hash(pathlib.Path(a.brief).read_bytes()))
+        if blocked:
+            ap.error("--brief with --snapshot: " + blocked)
     if a.order_history and not a.match:
         ap.error("--order-history works with --match")
     if a.order_history and not pathlib.Path(a.order_history).is_dir():
@@ -3665,8 +3793,8 @@ def main():
                  "--match / --preflight / --hash / --brief / --after-verdict / --sequence / --final / --feasibility")
     if a.repo and not (a.preflight or a.order or a.match or a.after_verdict or a.sequence):
         ap.error("--repo works with --preflight, --order, --match, --after-verdict or --sequence")
-    if a.strict and not (a.resume or a.after_verdict or a.order):
-        ap.error("--strict works with --resume, --order or --after-verdict")
+    if a.strict and not (a.resume or a.after_verdict or a.order or a.report or a.verdict):
+        ap.error("--strict works with --resume, --order, --report, --verdict or --after-verdict")
     if a.config and not (a.resume or a.order or a.match or a.verdict or a.final):
         ap.error("--config works with --resume, --order, --match, --verdict or --final")
     if a.strict_base and not a.order:
@@ -3759,7 +3887,7 @@ def main():
             if kind == "verdict" and (a.match or candidate):
                 problems += verdict_binding(text, matched, candidate, notes, pairs)
             if kind in ("report", "verdict"):  # 5.0.0 (KI-172..174)
-                problems += review_flow_problems(kind, text, files[0].resolve().parent, notes)
+                problems += review_flow_problems(kind, text, files[0].resolve().parent, notes, a.strict)
             if kind == "resume":  # 2.2.2: size, shadow unless --strict
                 size = resume_size(files[0].read_bytes(), *resume_limits_for(files[0], a.config, notes))
                 if size and a.strict:

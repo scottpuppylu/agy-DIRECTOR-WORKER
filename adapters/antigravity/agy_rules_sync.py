@@ -38,8 +38,9 @@ SHARED_NOTE = (
     "（原內容一字不刪）。把 <...> 換掉後刪除本行。 -->"
 )
 CHANGES = (
-    ("規則包：https://github.com/scottpuppylu/DIRECTOR-WORK（",
-     "規則包：https://github.com/scottpuppylu/agy-DIRECTOR-WORKER（"),
+    # 5.0.0 C2W: the base KI-066 slimming (06f874b) moved the URL into brackets after `<RULES>`
+    ("（https://github.com/scottpuppylu/DIRECTOR-WORK）",
+     "（https://github.com/scottpuppylu/agy-DIRECTOR-WORKER）"),
 )
 AGY_BLOCK = (
     "- **Antigravity 專屬**：總監資料夾在專案內 `DIRECTOR/`（已排除不進 git）；初衷卡過 "

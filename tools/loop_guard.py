@@ -386,12 +386,20 @@ def describe(hit):
     return f"LOOP {hit['category']} tool={tools} args={args} count={hit['count']}{extra} seq={seq} session={session}"
 
 
-def reminder(hit, window):
+LOOP_ASK_ALLOWED = ("Allowed: say yes when this is a planned wait or a repeat on purpose; otherwise change the approach, "
+                    "or stop and report what blocks you")
+
+
+def reminder(hit, window, mode="remind"):
+    """The text for one loop: a reminder (the call runs), or with mode ask (hook_guard --loop-mode ask, 5.0.0 KI-213)
+    the question, which names its Allowed: way (C1A ruling 13)."""
     what = {"repeat": "the same call {n} times (same input hash {a}) in the last {w} calls",
             "retry_same_error": "the same call failed {n} times with the same error (input hash {a})",
             "poll_no_progress": "the same poll {n} times with an unchanged result (input hash {a})",
             "ping_pong": "two calls in turn for {n} calls ({t})"}[hit["category"]]
     text = what.format(n=hit["count"], a=hit["args"][0], w=window, t=",".join(hit["tools"]))
+    if mode == "ask":
+        return f"loop_guard [{hit['category']}]: {hit['tools'][0]}: {text}; the call waits for an answer. {LOOP_ASK_ALLOWED}."
     return (f"loop_guard reminder [{hit['category']}]: {hit['tools'][0]}: {text}. If it is not making progress, change "
             "the approach, or stop and report what blocks you; if this is a planned wait, carry on (reminder only, "
             "not blocked: the call runs).")
@@ -511,15 +519,16 @@ def pending_event(call):
                      "tool": word("tool_name"), "input": audit.summary(call.get("tool_input"))})
 
 
-def hook_reminder(call, log, conf):
-    """For hook_guard: (category, reminder text) for this PreToolUse call, or None. Never raises."""
+def hook_reminder(call, log, conf, mode="remind"):
+    """For hook_guard: (category, reminder text; with mode ask the question text) for this PreToolUse call, or None.
+    Never raises."""
     if os.environ.get(ENV_FLAG):
         return None
     try:
         pending = pending_event(call)
         history = events_from_entries(tail_entries(load_sibling("audit_log").expand(log)))
         hit = hook_check(history, pending, conf)
-        return (hit["category"], reminder(hit, conf["window"])) if hit else None
+        return (hit["category"], reminder(hit, conf["window"], mode)) if hit else None
     except Exception:  # noqa: BLE001 - a reminder is help, never a reason for the hook to fail
         return None
 
@@ -689,11 +698,11 @@ def hook_run(a):
     load_sibling("_common").write_json_atomic(state, {"ring": ring})
     if verdict == "poll":
         return rt.hook_block(f"LOOP_BLOCK poll: the same poll again within {conf['poll_window_s'] // 60} min and "
-                             "nothing changed; wait on an event instead (a completion notification, a background "
-                             "task's exit, a file watch), not a timed re-check", a.hook_format)
-    if verdict == "block":
+                             "nothing changed. Allowed: wait on an event instead (a completion notification, a "
+                             "background task's exit, a file watch), not a timed re-check", a.hook_format)
+    if verdict == "block":  # 5.0.0 KI-213: both LOOP_BLOCK texts name their way out as Allowed: (C1A ruling 13)
         return rt.hook_block(f"LOOP_BLOCK repeat: the same call {count} times with no change in between (block at "
-                             f"{conf['block']}); change the approach or the input, or ask", a.hook_format)
+                             f"{conf['block']}). Allowed: change the approach or the input, or ask", a.hook_format)
     if verdict == "warn":
         return rt.hook_remind(f"LOOP_WARN repeat: the same call {count} times with no change in between (warn at "
                               f"{conf['warn']}, block at {conf['block']})")

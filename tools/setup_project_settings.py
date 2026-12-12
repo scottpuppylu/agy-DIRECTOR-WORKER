@@ -2,6 +2,9 @@
 
 Writes only <worktree>/.claude/settings.local.json of the chosen repo's worktrees. Never touches user-level
 settings (~/.claude/...). Without --apply it only reports.
+5.0.0 (C1C ruling 4): it also runs ci_timeout.py on the --repo worktree: the project's "ci": {"timeout_minutes"} goes
+into every job of .github/workflows (CI_TIMEOUT lines; no workflows = no lines; not set = DW default 90 for a job
+that has none, and a NOTE that the number can be tuned).
 
 Per worktree it prints one of:
   OK           already set
@@ -49,6 +52,14 @@ several sessions share, because a session reads settings only from the folder it
 hook_guard's loader (templates/guard_sessions.json). The permission lists then take, per rule, the mildest decision
 of every profile FILE can give, so no session is denied by a permission rule that its own profile only asks or allows.
 Another FILE than the installed one shows MISSING (hooks.PreToolUse matcher).
+5.0.0 (C2W): --guard-only IDS (config guard_only) gives the hook --only IDS: it checks those rules alone, without the
+built-in command checks, and its test calls are git status and git push (both allowed) and the first example_block of
+those rules (flagged). The beginner install is --guard-only G54 --guard-mode block (docs/13 step 7).
+Quoting (5.0.0 C2W, KI-205 pulled in from cld): a word of a hook command holding $, ` or a backslash is written in
+single quotes (an apostrophe as '\\''), every other word in double quotes as before (shell_command): the hook shell
+(sh; Git Bash on Windows) expands $ and ` inside double quotes, so a project under a folder named `a$b` ran its hooks
+with the wrong path. Both forms read alike (hook_words); a hook of ours still in the old double quotes around such a
+word is MISSING (hook quoting (KI-205)) and --apply rewrites it.
 With the worker profile the hook also gets --pause-flag FILE (pause_ctl.py on|off): --pause-flag or config pause_flag,
 else DIR/PAUSE when --protect-director DIR is known. The Director's worktree never gets it: the Director stops the
 process trees while the workers are paused. Without --guard-profile an installed entry keeps its --pause-flag.
@@ -88,7 +99,8 @@ project settings of each worktree, both running lang_check.py --config <that dir
 Missing ones show MISSING (hooks.Stop lang_check.py / hooks.UserPromptSubmit lang_check.py); both are test-run on a
 sample input and must exit 0. --lang-hook-user (5.0.0 KI-035) merges the two entries into the user settings file
 (~/.claude/settings.json) with --apply: the hooks already there are kept, an older lang_check entry is replaced, a copy
-of the old file is kept beside it (settings.json.bak-dw-<time>); without --apply it prints what it would merge.
+of the old file is kept beside it (settings.json.bak-dw-<time>); without --apply it prints what it would merge and
+the one line to run (C1A ruling 9: the agent prints it, the user runs --apply).
 --no-guard-review (5.0.0 KI-033) takes an installed --review off (config guard_review: false); without either flag
 an installed one is kept. --apply also sets core.longpaths=true in each repository's own git config when it is not
 set yet (5.0.0 KI-034: paths over 260 characters on Windows), one LONGPATHS line; the global git config is not touched.
@@ -128,11 +140,12 @@ STRICTNESS = {"none": 0, "ask": 1, "deny": 2}
 
 
 def hook_entry(protect, profile=None, pause=None, audit=None, review=False, sessions=None, mode="remind", loop=False,
-               loop_config=None):
+               loop_config=None, only=None):
     """The PreToolUse entry wanted: the plain HOOK, one that also covers Write / Edit for a protected DIRECTOR,
     or, with a guard profile, one that checks every tool call against the rules file and blocks when it fails.
     With audit, hook_guard also logs its decisions there. A mode other than remind adds --mode. With loop (2.4.0,
-    needs audit) it also reminds of loops (--loop-guard) and sees every tool (matcher *)."""
+    needs audit) it also reminds of loops (--loop-guard) and sees every tool (matcher *). 5.0.0 (C2W): only (rule ids,
+    comma list) adds --only: the hook checks those rules alone (the beginner install: G54)."""
     log = f' --audit "{audit.as_posix()}"' if audit else ""
     if loop and audit:
         log += " --loop-guard" + (f' --loop-config "{loop_config.as_posix()}"' if loop_config else "")
@@ -145,7 +158,8 @@ def hook_entry(protect, profile=None, pause=None, audit=None, review=False, sess
     if not profile:
         return {"matcher": "*" if "--loop-guard" in log else "Bash|PowerShell|Write|Edit",
                 "hooks": [{"type": "command", "command": command + log}]}
-    command += f' --rules "{RULES.as_posix()}" --profile {profile}' + (f' --pause-flag "{pause.as_posix()}"' if pause else "")
+    command += f' --rules "{RULES.as_posix()}" --profile {profile}' + (f" --only {only}" if only else "")
+    command += f' --pause-flag "{pause.as_posix()}"' if pause else ""
     command += f' --sessions "{sessions.as_posix()}"' if sessions else ""
     command += " --review" if review else ""
     return {"matcher": "*", "hooks": [{"type": "command", "command": command + log, "onFailure": "block"}]}
@@ -310,9 +324,17 @@ def install_permissions(data, perms, ours=None):
         have[name] = current + [p for p in items if p not in current]
 
 
-def merge_user_lang_hook(cfg_path, apply):
+def user_lang_hook_command(repo, cfg_path):
+    """5.0.0 C1A ruling 9: the one line the user runs to merge it (the agent prints it, the user runs --apply)."""
+    q = lambda p: '"' + str(p).replace("\\", "/") + '"'
+    return (f"{q(sys.executable)} -I -X utf8 {q(pathlib.Path(__file__).resolve())} --repo {q(repo)} "
+            f"--config {q(pathlib.Path(cfg_path).resolve())} --lang-hook-user --apply")
+
+
+def merge_user_lang_hook(cfg_path, apply, repo="."):
     """5.0.0 KI-035: merge the two lang_check entries into the user settings file. Hooks already there stay; an
-    older lang_check.py entry of the same event is replaced. Exit 0 merged / already there / report, 1 bad file."""
+    older lang_check.py entry of the same event is replaced. Exit 0 merged / already there / report, 1 bad file.
+    C1A ruling 9: without --apply it prints the ready-to-run command; the user runs --apply."""
     user_file = pathlib.Path.home() / ".claude" / "settings.json"
     try:
         raw = user_file.read_bytes() if user_file.exists() else None
@@ -322,7 +344,7 @@ def merge_user_lang_hook(cfg_path, apply):
     except (OSError, ValueError) as error:
         print(f"LANG_HOOK_USER: BAD_JSON {user_file.as_posix()} ({error}) left untouched")
         return 1
-    merged, changed = json.loads(json.dumps(data)), []
+    merged, changed = plain_settings(data), []  # 5.0.0 C2W (KI-205): plain_settings copies; old quoting alike
     hooks = merged.setdefault("hooks", {})
     for event, kind in LANG_EVENTS:
         want = lang_entry(kind, cfg_path)
@@ -336,15 +358,18 @@ def merge_user_lang_hook(cfg_path, apply):
         print(f"LANG_HOOK_USER: OK {user_file.as_posix()} (already there)")
         return 0
     if not apply:
-        print(f"LANG_HOOK_USER: REPORT would merge {', '.join(changed)} into {user_file.as_posix()}; --apply writes "
-              "it (the hooks already there are kept, the old file is copied beside it)")
+        print(f"LANG_HOOK_USER: REPORT would merge {', '.join(changed)} into {user_file.as_posix()}; the user runs this "
+              "line to write it (the hooks already there are kept, the old file is copied beside it):")
+        print(f"  {user_lang_hook_command(repo, cfg_path)}")
         return 0
     common = load_tool("_common")
     if raw is not None:
         stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
         common.write_bytes_atomic(user_file.with_name(f"settings.json.bak-dw-{stamp}"), raw)
     user_file.parent.mkdir(parents=True, exist_ok=True)
-    common.write_bytes_atomic(user_file, (json.dumps(merged, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+    # 5.0.0 C2W (KI-205): the quoting the hook shell reads
+    common.write_bytes_atomic(user_file, (json.dumps(shell_settings(merged), indent=2, ensure_ascii=False)
+                                          + "\n").encode("utf-8"))
     print(f"LANG_HOOK_USER: MERGED {', '.join(changed)} into {user_file.as_posix()}")
     return 0
 
@@ -389,48 +414,77 @@ def has_hook(data):
     return bool(guard_entries(data))
 
 
+def hook_words(command):
+    """5.0.0 (KI-206): the words of a hook command as the hook shell reads them (sh; Git Bash on Windows too):
+    "double", 'single' and '\\'' quoting alike. The cld variant writes a path holding $, ` or a backslash in single
+    quotes (KI-205), which the old double-quote patterns did not read. None when it is no text or does not parse."""
+    if not isinstance(command, str):
+        return None
+    try:
+        return shlex.split(command)
+    except ValueError:
+        return None
+
+
+def hook_option(command, option, old=None):
+    """5.0.0 (KI-206): the word after the first `option` of a hook command (hook_words); None without one. A
+    command that does not parse is read with the old pattern (default: option "value")."""
+    words = hook_words(command)
+    if words is None:  # KI-206: what shlex cannot read keeps the old reading
+        found = re.search(old or re.escape(option) + r' "([^"]*)"', str(command))
+        return found.group(1) if found else None
+    return next((words[at + 1] for at, word in enumerate(words[:-1]) if word == option), None)
+
+
+def hook_flag(command, option):
+    """5.0.0 (KI-206): whether a hook command has the bare word `option` (hook_words; the old pattern when the
+    command does not parse)."""
+    words = hook_words(command)
+    if words is None:
+        return bool(re.search(r"(?:^| )" + re.escape(option) + r"(?= |$)", str(command)))
+    return option in words
+
+
 def protect_arg(command):
-    found = re.search(r'--protect "([^"]*)"', command)
-    return found.group(1) if found else None
+    return hook_option(command, "--protect")
 
 
 def pause_arg(command):
-    found = re.search(r'--pause-flag "([^"]*)"', command)
-    return found.group(1) if found else None
+    return hook_option(command, "--pause-flag")
 
 
 def audit_arg(command):
-    found = re.search(r'--audit "([^"]*)"', command)
-    return found.group(1) if found else None
+    return hook_option(command, "--audit")
 
 
 def review_arg(command):
-    return bool(re.search(r"(?:^| )--review(?= |$)", command))
+    return hook_flag(command, "--review")
 
 
 def profile_arg(command):
-    found = re.search(r"--profile (\w+)", command)
-    return found.group(1) if found else None
+    return hook_option(command, "--profile", r"--profile (\w+)")
 
 
 def mode_arg(command):
     """The --mode of a hook_guard command; remind when it has none (the hook's default)."""
-    found = re.search(r"--mode (\w+)", command)
-    return found.group(1) if found else "remind"
+    return hook_option(command, "--mode", r"--mode (\w+)") or "remind"
 
 
 def sessions_arg(command):
-    found = re.search(r'--sessions "([^"]*)"', command)
-    return found.group(1) if found else None
+    return hook_option(command, "--sessions")
 
 
 def loop_arg(command):
-    return bool(re.search(r"(?:^| )--loop-guard(?= |$)", command))
+    return hook_flag(command, "--loop-guard")
 
 
 def loop_config_arg(command):
-    found = re.search(r'--loop-config "([^"]*)"', command)
-    return found.group(1) if found else None
+    return hook_option(command, "--loop-config")
+
+
+def only_arg(command):
+    """5.0.0 (C2W): the --only rule ids of a hook_guard command; None without it."""
+    return hook_option(command, "--only", r"--only ([\w,]+)")
 
 
 def guard_hook(entry):
@@ -446,19 +500,111 @@ def hook_command(entry):
     return guard[0] if len(guard) == 1 else None
 
 
+Q_WORD = re.compile(r"""("[^"]*")|((?:'[^']*'|\\')+)|([^\s"'\\]+)""")
+Q_SPECIAL = re.compile(r"[$`\\]")  # what a POSIX shell (Git Bash on Windows too) still reads inside double quotes
+
+
+def quoted_words(command):
+    """5.0.0 (KI-205, pulled into the base in C2W): [(start, end, kind, value)] of a hook command written the way
+    this file (and the cld hooks.py) write them: words split by spaces, each "double quoted" (kind d), 'single quoted' with '\\'' for an apostrophe (s) or
+    bare (b); None for any other form (a user's own command is then left exactly as it is)."""
+    text, out, pos = str(command), [], 0
+    while pos < len(text):
+        if text[pos] == " ":
+            pos += 1
+            continue
+        m = Q_WORD.match(text, pos)
+        if not m or (m.end() < len(text) and text[m.end()] != " "):
+            return None
+        if m.group(1) is not None:
+            kind, value = "d", m.group(1)[1:-1]
+        elif m.group(2) is not None:
+            kind, value = "s", re.sub(r"'([^']*)'|\\'", lambda x: "'" if x.group(1) is None else x.group(1), m.group(2))
+        else:
+            kind, value = "b", m.group(3)
+        out.append((m.start(), m.end(), kind, value))
+        pos = m.end()
+    return out
+
+
+def requote(command, pick):
+    """command with each word replaced by pick(kind, value, text); only a command of ours (`<python> -I -X utf8 ...`
+    in the form quoted_words reads), anything else comes back as it is."""
+    words = quoted_words(command) if isinstance(command, str) else None
+    if not words or len(words) < 4 or [w[3] for w in words[1:4]] != ["-I", "-X", "utf8"] \
+            or any(w[2] != "b" for w in words[1:4]):
+        return command
+    out, last = [], 0
+    for start, end, kind, value in words:
+        out += [command[last:start], pick(kind, value, command[start:end])]
+        last = end
+    return "".join(out) + command[last:]
+
+
+def shell_command(command):
+    """5.0.0 (KI-205): the command as it is written into a settings file. A double-quoted word holding $, ` or a
+    backslash gets single quotes (an apostrophe in it becomes '\\''), because the shell Claude Code runs hooks with
+    (sh; Git Bash on Windows) expands $ and ` inside double quotes and reads \\" as a quote: a project under a folder
+    named `a$b` ran the hook with the wrong path. Every other word keeps its double quotes (the form the base tools
+    and their tests read, so a plain path is written exactly as before)."""
+    return requote(command, lambda kind, value, text: "'" + value.replace("'", "'\\''") + "'"
+                   if kind == "d" and Q_SPECIAL.search(value) else text)
+
+
+def plain_command(command):
+    """5.0.0 (KI-205): the inverse of shell_command, the form this file and hooks.py compare and parse (every quoted
+    word in double quotes); a single-quoted word holding a double quote stays as it is."""
+    return requote(command, lambda kind, value, text: f'"{value}"' if kind == "s" and '"' not in value else text)
+
+
+def map_commands(data, fn):
+    """A copy of a settings object with fn applied to every hook command and the statusLine command."""
+    out = json.loads(json.dumps(data))
+    hooks = out.get("hooks") if isinstance(out, dict) else None
+    for entries in (hooks.values() if isinstance(hooks, dict) else []):
+        for e in entries if isinstance(entries, list) else []:
+            for h in (e.get("hooks") if isinstance(e, dict) and isinstance(e.get("hooks"), list) else []):
+                if isinstance(h, dict) and isinstance(h.get("command"), str):
+                    h["command"] = fn(h["command"])
+    status = out.get("statusLine") if isinstance(out, dict) else None
+    if isinstance(status, dict) and isinstance(status.get("command"), str):
+        status["command"] = fn(status["command"])
+    return out
+
+
+def plain_settings(data):
+    """KI-205: a settings object as read, in the form the checks of this file compare (old and new quoting alike)."""
+    return map_commands(data, plain_command)
+
+
+def shell_settings(data):
+    """KI-205: a settings object in the form written to disk (see shell_command)."""
+    return map_commands(data, shell_command)
+
+
 PY_HEAD = re.compile(r'^"([^"]+)"( -I -X utf8 "[^"]+".*)$', re.S)
 
 
 def same_command(installed, wanted):
     """5.0.0 (KI-105): the same hook command, except the Python that runs it. A check run by another Python (py -3.9,
     a venv) read every installed hook as MISSING; the rest (script path, arguments) must still match word for word,
-    and the installed Python must still be a python file (a Python that is gone stays MISSING)."""
+    and the installed Python must still be a python file (a Python that is gone stays MISSING). 5.0.0 (KI-206): when
+    the double-quote form does not match, the words are compared as the hook shell reads them (hook_words), so a word
+    in 'single' quotes (the cld variant, KI-205) is the same word. 5.0.0 C2W (KI-205 pulled into the base): this file
+    now writes such words in single quotes itself (shell_command); hook_words stays the one reader of both forms, so
+    the settings are compared as read (plain_command is only the inverse, for the user-file merge)."""
     if installed == wanted:
         return True
     have, want = PY_HEAD.match(str(installed or "")), PY_HEAD.match(str(wanted or ""))
-    if not (have and want and have.group(2) == want.group(2)):
-        return False
-    path = pathlib.Path(have.group(1))
+    if have and want and have.group(2) == want.group(2):
+        python = have.group(1)
+    else:
+        words = hook_words(installed), hook_words(wanted)  # KI-206
+        if not (all(words) and len(words[0]) > 4 and words[0][1:4] == ["-I", "-X", "utf8"]
+                and words[0][1:] == words[1][1:]):
+            return False
+        python = words[0][0]
+    path = pathlib.Path(python)
     return path.is_file() and re.match(r"(?i)^py(thon)?[\d.]*w?(\.exe)?$", path.name) is not None
 
 
@@ -484,7 +630,7 @@ def hook_entry_matches(entry, want, exact=True):
             and protect_arg(command) == protect_arg(wanted) and profile_arg(command) == profile_arg(wanted)
             and pause_arg(command) == pause_arg(wanted) and audit_arg(command) == audit_arg(wanted)
             and review_arg(command) == review_arg(wanted) and sessions_arg(command) == sessions_arg(wanted)
-            and mode_arg(command) == mode_arg(wanted)
+            and mode_arg(command) == mode_arg(wanted) and only_arg(command) == only_arg(wanted)
             and loop_arg(command) == loop_arg(wanted) and loop_config_arg(command) == loop_config_arg(wanted)
             and hook.get("onFailure") == want["hooks"][0].get("onFailure") and (not exact or same_command(command, wanted)))
 
@@ -531,7 +677,13 @@ def hook_works(command, protect):
              ("block", {"tool_name": "Bash", "tool_input": {"command": "git push"}}, flag)]
     if protect:
         calls.append(("block-write", {"tool_name": "Write", "tool_input": {"file_path": str(pathlib.Path(protect) / "orders" / "hook-test.md")}}, flag))
-    if profile_arg(command):
+    if profile_arg(command) and only_arg(command):  # 5.0.0 C2W: --only checks its rules alone; git push is allowed
+        ids, rules = only_arg(command).split(","), load_guard().load_rules(hook_option(command, "--rules") or RULES)
+        sample = next((c for r in rules["rules"] if r.get("id") in ids for c in r.get("example_block", [])), None)
+        calls[1] = ("allow-other", calls[1][1], 0)
+        if sample:
+            calls.append(("block-rule", sample, flag))
+    elif profile_arg(command):
         calls.append(("block-rule", {"tool_name": "mcp__hook_test__buy_item", "tool_input": {}}, flag))
     results, ok = [], True
     for name, call, code in calls:
@@ -655,6 +807,9 @@ def main():
                     "director profile with --guard-profile (config: director_worktree)")
     ap.add_argument("--guard-profile", choices=PROFILES, help="check every tool call against guard_rules.json with this "
                     "profile and write its permission rules (implies --hooks; config: guard_profile)")
+    ap.add_argument("--guard-only", help="5.0.0 (C2W): comma list of rule ids the hook checks alone (hook_guard --only); "
+                    "the beginner install is --guard-only G54 --guard-mode block (implies --guard-profile worker; config: "
+                    "guard_only, a list or a comma list)")
     ap.add_argument("--session-map", help="sessions file for hook_guard --sessions (templates/guard_sessions.json): one "
                     "settings file serves several sessions, each with its own profile (implies --guard-profile worker "
                     "as the fallback; config: session_map)")
@@ -728,15 +883,25 @@ def main():
     profile = a.guard_profile or cfg.get("guard_profile") or ("worker" if runtime else None)
     if profile is not None and profile not in PROFILES:
         sys.exit(f"guard_profile {profile!r} is not one of {', '.join(PROFILES)}")
+    only = a.guard_only or cfg.get("guard_only")  # 5.0.0 C2W: the beginner install (G54 alone)
+    only = ",".join(w.strip() for w in (only if isinstance(only, list) else str(only or "").split(",")) if w.strip()) or None
+    if only and not profile:
+        profile = "worker"
     smap = a.session_map or cfg.get("session_map")
     smap = pathlib.Path(smap).resolve() if smap else None
     if smap and not profile:
         profile = "worker"
     map_profiles = session_profiles(smap, profile) if smap else []
     rules = load_guard_rules() if profile else None
+    perm_rules = rules
+    if only:
+        unknown = [i for i in only.split(",") if i not in {r["id"] for r in rules["rules"]}]
+        if unknown:
+            sys.exit(f"guard_only: no rule {', '.join(unknown)} in {RULES}")
+        perm_rules = dict(rules, rules=[r for r in rules["rules"] if r["id"] in only.split(",")])
     pause = a.pause_flag or cfg.get("pause_flag")
     pause = pathlib.Path(pause).resolve() if pause else None
-    audit = a.audit_log or cfg.get("audit_log") or ((common / "director-audit" / "{worktree}-{container}.jsonl").as_posix() if runtime else None)
+    audit = a.audit_log or cfg.get("audit_log") or (load_audit_log().default_log_path(common) if runtime else None)  # 5.0.0 C2W
     if audit:
         try:
             load_audit_log().expand(audit, only=())  # only checks: no placeholder other than {worktree} / {container}
@@ -779,7 +944,7 @@ def main():
             sys.exit(f"{cfg_path}: " + ("; ".join(lang_problems) or "no language block; add one "
                                         "(director_work.example.json shows it)"))
     if a.lang_hook_user:  # 5.0.0 KI-035: the tool merges, nobody pastes by hand
-        return merge_user_lang_hook(cfg_path, a.apply)
+        return merge_user_lang_hook(cfg_path, a.apply, repo)
     hooks =a.hooks or cfg.get("hooks") is True or protect is not None or profile is not None or bool(audit) or loop
 
     if a.backup_dir or cfg.get("backup_dir"):
@@ -789,7 +954,7 @@ def main():
 
     print(f"repo={repo} window={window} plugins_off={plugins_off or 'none'} config={cfg_path or 'none'} "
           f"hooks={'on' if hooks else 'off'}{f' protect={protect.as_posix()}' if protect else ''}"
-          f"{f' guard_profile={profile}' if profile else ''}"
+          f"{f' guard_profile={profile}' if profile else ''}{f' guard_only={only}' if only else ''}"
           f"{f' session_map={smap.as_posix()} ({chr(44).join(map_profiles)})' if smap else ''}{f' pause_flag={pause.as_posix()}' if pause else ''}"
           f"{f' audit_log={audit}' if audit else ''}{f' guard_mode={mode}' if mode else ''}{' guard_review=on' if review else ''}{' runtime_guard=on' if runtime else ''}"
           f"{' loop_guard=on' if loop else ''}{f' resume_inject={resume}' if resume else ''}{' inject_scan=on' if scan else ''}{' lang_hook=on' if lang else ''} "
@@ -859,7 +1024,7 @@ def main():
                 wt_protect = pathlib.Path(protect_arg(installed))
             wt_pause = pause or (wt_protect / "PAUSE" if wt_protect else None) if wt_profile == "worker" else None
             want = hook_entry(wt_protect, wt_profile, wt_pause, wt_audit_arg, review or (keep_review and bool(installed and review_arg(installed))),
-                              smap, wt_mode, wt_loop, wt_loop_config)
+                              smap, wt_mode, wt_loop, wt_loop_config, only)
         if hooks and want is None:  # without --protect-director / --guard-profile the installed entry keeps both
             kept = protect_arg(installed) if installed else None
             kept_profile = profile_arg(installed) if installed else None
@@ -867,11 +1032,13 @@ def main():
             want = hook_entry(pathlib.Path(kept) if kept else None, kept_profile if kept_profile in PROFILES else None,
                               pathlib.Path(kept_pause) if kept_pause else None, wt_audit_arg,
                               review or (keep_review and bool(installed and review_arg(installed))), mode=wt_mode, loop=wt_loop,
-                              loop_config=wt_loop_config)
-        perms = (wanted_permissions(rules, sorted(set(map_profiles) | {wt_profile}) if smap else wt_profile, wt_mode)
+                              loop_config=wt_loop_config, only=only_arg(installed) if installed and kept_profile else None)
+        perms = (wanted_permissions(perm_rules, sorted(set(map_profiles) | {wt_profile}) if smap else wt_profile, wt_mode)
                  if wt_profile else None)
         ours = rule_permissions(rules) if rules else None
         miss = wanted_missing(data, window, plugins_off, hooks, want, perms, wt_audit, runtime, ours, extra)
+        if shell_settings(data) != data:  # 5.0.0 C2W (KI-205): a $ path in the old double quotes runs the wrong path
+            miss.append("hook quoting (KI-205)")
         if not miss:
             problems += tested(wt, "OK", want if hooks else None, extra)
             continue
@@ -900,7 +1067,8 @@ def main():
         if perms and any(m.startswith("permissions.") for m in miss):
             install_permissions(data, perms, ours)
         path.parent.mkdir(exist_ok=True)
-        load_tool("_common").write_json_atomic(path, data)  # 3.0.0 G1: fsync, unique temp name, temp removed on failure
+        # 3.0.0 G1: fsync, unique temp name, temp removed on failure; 5.0.0 C2W (KI-205): the quoting the hook shell reads
+        load_tool("_common").write_json_atomic(path, shell_settings(data))
         again = wanted_missing(json.loads(path.read_text(encoding="utf-8")), window, plugins_off, hooks, want, perms, wt_audit,
                                runtime, ours, extra)
         if again:
@@ -908,6 +1076,8 @@ def main():
             problems += 1
         else:
             problems += tested(wt, "SET", want if hooks else None, extra)
+    # 5.0.0 (C1C ruling 4): the project's ci.timeout_minutes into this worktree's workflows (tracked files: --repo only)
+    problems += load_tool("ci_timeout").run(repo, cfg_path, a.apply)
     print("RESULT", "OK" if not problems else f"{problems} worktree(s) need attention")
     return 1 if problems else 0
 

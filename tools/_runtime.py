@@ -230,12 +230,16 @@ def now_utc(override=None):
     return datetime.datetime.now(datetime.timezone.utc)
 
 
-def parse_iso(text):
-    """An aware datetime from ISO 8601 text (Z allowed; no zone = UTC), or None."""
+def parse_iso(text, local=False):
+    """An aware datetime from ISO 8601 text (Z or z allowed; no zone = UTC), or None.
+
+    5.0.0 C2W (總監 ruling B, pulled in from dsh_session.parse_iso_local / dsh_wake.parse_time): local=True reads a
+    time without a zone as the machine's local time (what a person types for a wake time), so an adapter keeps its own
+    meaning and still uses this one reader."""
     if not isinstance(text, str) or not text.strip():
         return None
     value = text.strip()
-    if value.endswith("Z"):
+    if value.endswith(("Z", "z")):
         value = value[:-1] + "+00:00"
     # 5.0.0 (KI-100): Python before 3.11 reads only 3 or 6 fraction digits; logs write 1-9 (JS, .NET 7, Go 9):
     # pad or cut to 6 (microseconds) so every supported Python reads the same time
@@ -245,11 +249,110 @@ def parse_iso(text):
         stamp = datetime.datetime.fromisoformat(value)
     except ValueError:
         return None
-    return stamp if stamp.tzinfo else stamp.replace(tzinfo=datetime.timezone.utc)
+    if stamp.tzinfo:
+        return stamp
+    return stamp.astimezone() if local else stamp.replace(tzinfo=datetime.timezone.utc)
 
 
 def iso(stamp):
     return stamp.astimezone(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+# 5.0.0 C2W (總監 ruling B; was a copy in tools/selftest.py and in 3 variant selftests): the git seal every selftest puts
+# on its own environment. The host's git command-line config (GIT_CONFIG_COUNT / KEY_n / VALUE_n / PARAMETERS, what
+# `git -c` hands down) and GIT_CONFIG_GLOBAL / SYSTEM / NOSYSTEM are dropped; GIT_CONFIG_GLOBAL then points at the
+# empty os.devnull (no ~/.gitconfig alias, hook path, autocrlf or init setting reaches a test repo, as on a CI runner)
+# and core.longpaths=true (a long TMP on Windows). Repository-level config is untouched.
+GIT_SEAL_RE = re.compile(r"GIT_CONFIG_(?:COUNT|PARAMETERS|KEY_\d+|VALUE_\d+|GLOBAL|SYSTEM|NOSYSTEM)", re.I)
+
+
+def seal_git_env(env):
+    """Drop the host's git config variables from env (a dict or os.environ), put the selftests' own in; returns env."""
+    for key in [k for k in env if GIT_SEAL_RE.fullmatch(k)]:
+        del env[key]
+    env.update({"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.longpaths", "GIT_CONFIG_VALUE_0": "true",
+                "GIT_CONFIG_GLOBAL": os.devnull})
+    return env
+
+
+TOML_BASIC = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
+TOML_MISSING = object()
+
+
+def _toml_scalar(text, at):
+    """(value, end) of the one-line string, true / false or integer at AT; (TOML_MISSING, AT) for anything else."""
+    char = text[at:at + 1]
+    if char == "'":
+        end = text.find("'", at + 1)
+        if end < 0 or "\n" in text[at + 1:end]:
+            return TOML_MISSING, at
+        return text[at + 1:end], end + 1
+    if char == '"':
+        found = TOML_BASIC.match(text, at)
+        if not found:
+            return TOML_MISSING, at
+        try:
+            return json.loads(found.group(0)), found.end()
+        except ValueError:
+            return TOML_MISSING, at
+    word = re.match(r"(true|false|[+-]?\d+)(?=[ \t]*(?:#|\r?\n|$|,|\]))", text[at:])
+    if word:
+        value = word.group(1)
+        return (value == "true") if value in ("true", "false") else int(value), at + len(value)
+    return TOML_MISSING, at
+
+
+def _toml_fallback(text, key):
+    """KEY's top-level value without a TOML library (Python 3.9 / 3.10): a one-line basic or literal string, true /
+    false, an integer, or an array of those (comments and line breaks allowed); TOML_MISSING when the key is absent,
+    sits in a table or holds anything else."""
+    name = re.escape(key)
+    head = re.compile(r"(?m)^[ \t]*(\[|(?:\"" + name + r"\"|'" + name + r"'|" + name + r")[ \t]*=[ \t]*)")
+    match = head.search(text)
+    if match is None or match.group(1) == "[":
+        return TOML_MISSING  # absent, or a table starts first: the key is not at the top level
+    i = match.end()
+    if text[i:i + 1] != "[":
+        value, end = _toml_scalar(text, i)
+        rest = text[end:].split("\n", 1)[0].strip()
+        return value if value is not TOML_MISSING and (not rest or rest.startswith("#")) else TOML_MISSING
+    items, i = [], i + 1
+    while i < len(text):
+        char = text[i]
+        if char in " \t\r\n,":
+            i += 1
+        elif char == "#":
+            end = text.find("\n", i)
+            i = len(text) if end < 0 else end
+        elif char == "]":
+            return items
+        else:
+            value, end = _toml_scalar(text, i)
+            if value is TOML_MISSING:
+                return TOML_MISSING
+            items.append(value)
+            i = end
+    return TOML_MISSING
+
+
+def toml_key(text, key, default=None):
+    """5.0.0 C2W (base pullback of cdx KI-218): KEY's value at the top level of a TOML text (a config.toml), or DEFAULT
+    when the key is absent or the text cannot be read. Python 3.11+ reads the whole text with tomllib; 3.9 / 3.10 (no
+    tomllib, and DW takes no new dependency) read only a top-level one-line string, true / false, integer or array of
+    those (_toml_fallback), which is what the variants read (Codex project_doc_fallback_filenames). A BOM is dropped."""
+    if not isinstance(text, str):
+        return default
+    text = text.lstrip("﻿")
+    try:
+        import tomllib
+    except ImportError:
+        value = _toml_fallback(text, key)
+        return default if value is TOML_MISSING else value
+    try:
+        data = tomllib.loads(text)
+    except (tomllib.TOMLDecodeError, ValueError, TypeError):
+        return default
+    return data.get(key, default)
 
 
 def suggest_wake(reset, margin_min=2):

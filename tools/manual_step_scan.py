@@ -6,7 +6,7 @@
 
 PATH: files or folders (folders: every *.md under them, and the docstrings / printed text of *.py files are NOT
 scanned - only Markdown); default: README.md, docs/ and templates/ beside the tools folder, tools/README.md and
-tools/guard_rules.json. A .json file is read for its "reason" and "allowed" texts only (what a deny tells the agent),
+tools/guard_rules.json. A .json file is read for its "reason", "allowed", "purpose" and "why_not_remind" texts only,
 reported as `<file>:<rule id>`.
 Fenced code blocks, inline `code` and HTML comments are not read (they are commands for agents and tools, or notes).
 
@@ -24,7 +24,9 @@ A line is a hit (MANUAL_STEP) when it has one of:
              blocked step and asks the Director; the guard stays on and its rules change only by a work order.
 A match is skipped when a negation stands in it or in the 8 characters before it (不、別、免、無須、沒有、no need,
 never, not).
-Decisions are not steps: a line with 要你決定、請選、請決定、請回覆、請確認 or 點頭 is never a hit. A line that has to name
+Decisions are not steps: a line with 要你決定、請選、請決定、請回覆 or 請確認 is never a manual-step hit, nor one with
+點頭 that says the nod is given in the chat (對話、聊天、訊息、原話、chat、conversation, transcript: C1A ruling 12,
+the nod is the user's own message); GUARD_OFF is checked on every line all the same. A line that has to name
 such a step (for example the rule text of this scanner) carries `<!-- manual-step: ok <why> -->`; an ok marker without
 a reason does not count.
 
@@ -63,7 +65,11 @@ GUARD_OFF = re.compile(
     r"|(?:手改|改掉|編輯|修改|改)\s*(?:一下\s*)?(?:guard_rules(?:\.json)?|門禁規則表?|規則表)"
     r"|(?:guard_rules(?:\.json)?|門禁規則表?)[^。；;.!?！？]{0,20}(?:改成|改為|設成|設為|拿掉|刪掉)"
     r"|\b(?:edit|change|modify)\s+(?:the\s+)?(?:guard_rules(?:\.json)?|rules table)")
-DECISION = re.compile(r"要你決定|請選|請決定|請回覆|請確認|點頭")
+DECISION = re.compile(r"要你決定|請選|請決定|請回覆|請確認")
+# 5.0.0 C1A ruling 12: a nod (點頭) is a decision only as the user's own message in the chat (the transcript's
+# user role), so the line has to say where the nod is given; a nod plus a click or a command is still a step.
+NOD = re.compile(r"點頭")
+CHAT = re.compile(r"(?i)對話|聊天|訊息|原話|transcript|\bchat\b|conversation")
 OK_MARK = re.compile(r"<!--\s*manual-step:\s*ok\s+\S.*?-->")
 FENCE = re.compile(r"^\s*(```|~~~)")
 INLINE_CODE = re.compile(r"`[^`\n]*`")
@@ -103,9 +109,10 @@ def hits(text):
         if fence or OK_MARK.search(line):
             continue
         prose = COMMENT.sub(" ", INLINE_CODE.sub(" ", line))
-        if DECISION.search(prose):
-            continue
-        kind = next((kind for kind, rule in RULES for m in rule.finditer(prose) if not negated(prose, m)), None)
+        decision = DECISION.search(prose) or (NOD.search(prose) and CHAT.search(prose))
+        kind = None if decision else next((kind for kind, rule in RULES for m in rule.finditer(prose)
+                                           if not negated(prose, m)), None)
+        # GUARD_OFF is never a decision: a decision word on the line does not let turn-it-off advice through
         plain = COMMENT.sub(" ", line).replace("`", "")
         kind = kind or next(("GUARD_OFF" for m in GUARD_OFF.finditer(plain) if not negated(plain, m)), None)
         if kind:
@@ -113,15 +120,19 @@ def hits(text):
     return found
 
 
+JSON_PROSE = ("reason", "allowed", "purpose", "why_not_remind")
+
+
 def json_texts(text):
-    """[(rule id or key path, text)] of the "reason" and "allowed" strings of a rules file (5.0.0 KI-043)."""
+    """[(rule id or key path, text)] of the prose strings of a rules file: "reason" and "allowed" (5.0.0 KI-043),
+    "purpose" and "why_not_remind" (C1A ruling 15: the whole rules table is read, not only what a deny shows)."""
     out = []
 
     def walk(node, where):
         if isinstance(node, dict):
             here = node.get("id") if isinstance(node.get("id"), str) else where
             for key, value in node.items():
-                if key in ("reason", "allowed") and isinstance(value, str):
+                if key in JSON_PROSE and isinstance(value, str):
                     out.append((here or key, value))
                 else:
                     walk(value, here or (key if isinstance(value, dict) else where))

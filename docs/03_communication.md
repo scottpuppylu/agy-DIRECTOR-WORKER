@@ -20,7 +20,7 @@ PO 訊息有三個來源，總監都讀，且優先於 worker 訊息：
 
 ### PO 待決頁
 
-- 要 PO 回覆、確認或動手的事，一律先放上待決頁（含選擇頁，`docs/12`），格式照 `templates/PO_PENDING.md`；聊天裡只說新增了哪一項，不重貼內容。
+- 要 PO 回覆、確認或動手的事，一律先放上待決頁（含選擇頁，`docs/12`），格式照 `templates/PO_PENDING.md`；聊天裡只說新增哪一項，不重貼。
 - Worker 要 PO 的任何東西，先報總監（標題 `PO_REPLY_NEEDED`，附件見 `docs/06b`），不在自己的對話問 PO。
 
 ### 回報給 PO

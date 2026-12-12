@@ -21,8 +21,11 @@ install   a dry run by default: ADD / UPDATE / REMOVE / SAME per file, `~ EDITED
           lists them under "skipped_optional", and one installed before is removed (REMOVE, the backup keeps it).
           5.0.0 (KI-097, review phase 1 P2-14): a first install (no INSTALL_MANIFEST.json yet) into a folder that
           already holds files the new list does not have prints them as `~ PREEXISTING <path>` (old tools that may be
-          stale, or the project's own); --execute then needs a choice and otherwise changes nothing (exit 1):
-            --adopt        keep them in the new folder as the project's own files (`~ LOCAL` from then on);
+          stale, or the project's own). 5.0.0 batch 2: no flag is needed. An empty folder, or one that holds only
+          files of DW's list, is installed as it is; with other files --execute backs the whole old folder up (step
+          3), keeps them in the new folder as the project's own (`~ LOCAL` from then on) and prints the backup folder.
+          To choose yourself:
+            --adopt        the same as the default: keep them;
             --clean-stale  leave them out of the new folder; the backup folder of step 3 still holds them, so
                            nothing is deleted (copy one back by hand if it was the project's own).
           The install list is tools/ only (KI-097, P2-15): docs/ and templates/ are not installed into a project, and
@@ -183,15 +186,16 @@ def install(rules, to, execute=False, skip_optional=False, adopt=False, clean_st
     changed = counts["add"] + counts["update"] + counts["remove"]
     if not changed and old is not None and old.get("version") == new["version"]:
         return 0, lines + [f"INSTALL: OK nothing to change version={new['version']} files={len(new['files'])}"]
-    choice = "--adopt or --clean-stale"
-    if first and not execute and not (adopt or clean_stale):
-        lines.append(f"~ FIRST_INSTALL {len(local)} file(s) already in {to} and no install record: --execute needs "
-                     f"{choice}")
+    if first and not execute:
+        what = "leaves them out" if clean_stale else "keeps them as the project's own (--clean-stale leaves them out)"
+        lines.append(f"~ FIRST_INSTALL {len(local)} file(s) already in {to} that DW's list does not have: --execute "
+                     f"backs the whole folder up first and {what}")
     if not execute:
         return 0, lines + [f"INSTALL: DRY_RUN {summary} version={new['version']} (add --execute to install)"]
-    if first and adopt == clean_stale:
-        return 1, lines + [f"INSTALL: FAIL first install into {to}, which already holds {len(local)} file(s) no "
-                           f"install record lists (~ PREEXISTING): give one of {choice}; nothing changed"]
+    if first and adopt and clean_stale:
+        return 1, lines + ["INSTALL: FAIL --adopt and --clean-stale both given: give one of them, or neither (keep "
+                           "the files); nothing changed"]
+    found = len(local) if first else 0
     if first and clean_stale:
         local = []  # not carried into the new folder; the backup folder keeps them
     lock = to.parent / (to.name + ".install.lock")
@@ -200,7 +204,14 @@ def install(rules, to, execute=False, skip_optional=False, adopt=False, clean_st
         return 1, lines + [f"INSTALL: BUSY {lock} exists: another install is running; run again after it ends "
                            "(remove the folder only when no install is running)"]
     try:
-        return _install_locked(new, rules, to, lines, local)
+        code, out = _install_locked(new, rules, to, lines, local)
+        if code == 0 and found:  # 5.0.0 batch 2: say where the files that were already there are
+            backup = next((line[len("BACKUP: "):].rsplit(" files=", 1)[0] for line in out if line.startswith("BACKUP: ")),
+                          "?")
+            kept = "left out of the new folder" if clean_stale else "kept as the project's own (~ LOCAL from now on)"
+            out.insert(-1, f"~ FIRST_INSTALL {found} file(s) that were already there {kept}; the old folder is backed "
+                           f"up whole at {backup}")
+        return code, out
     finally:
         try:
             os.rmdir(lock)
@@ -287,7 +298,8 @@ def main(argv=None):
     i.add_argument("--execute", action="store_true")
     i.add_argument("--skip-optional", action="store_true",
                    help="3.0.0 B11: leave out the files only one platform uses (manifest marks them optional)")
-    i.add_argument("--adopt", action="store_true", help="5.0.0: a first install keeps the files already in --to")
+    i.add_argument("--adopt", action="store_true",
+                   help="5.0.0: a first install keeps the files already in --to (the default since batch 2)")
     i.add_argument("--clean-stale", action="store_true",
                    help="5.0.0: a first install leaves the files already in --to out (the backup keeps them)")
     c = sub.add_parser("check", help="the installed files match the install record")

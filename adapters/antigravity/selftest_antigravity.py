@@ -31,22 +31,16 @@ FIXTURES = HERE / "fixtures"
 PLUGIN_DIR = HERE / "plugin" / "director-work"
 
 PY = sys.executable
-# 5.0.0 (KI-062, C1C sync item 8 and ruling 1; the same seal as the base selftest's seal_git_env): the host's git
-# command-line config (GIT_CONFIG_COUNT / KEY_n / VALUE_n / PARAMETERS) and its GLOBAL / SYSTEM / NOSYSTEM are dropped,
-# and GIT_CONFIG_GLOBAL points at the empty os.devnull, so an alias, hook path, autocrlf or init setting in the
-# machine's ~/.gitconfig changes no test repo of this selftest (a CI runner has none either). Repo config is untouched.
-GIT_SEAL_RE = re.compile(r"GIT_CONFIG_(?:COUNT|PARAMETERS|KEY_\d+|VALUE_\d+|GLOBAL|SYSTEM|NOSYSTEM)", re.I)
-
-
-def seal_git_env(env):
-    """Drop the host's git config variables from env (a dict or os.environ) and put this selftest's own in."""
-    for key in [k for k in env if GIT_SEAL_RE.fullmatch(k)]:
-        del env[key]
-    env.update({"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.longpaths", "GIT_CONFIG_VALUE_0": "true",
-                "GIT_CONFIG_GLOBAL": os.devnull})
-    return env
-
-
+# 5.0.0 (KI-062, C1C sync item 8 and ruling 1): the host's git command-line config (GIT_CONFIG_COUNT / KEY_n /
+# VALUE_n / PARAMETERS) and its GLOBAL / SYSTEM / NOSYSTEM are dropped, and GIT_CONFIG_GLOBAL points at the empty
+# os.devnull, so an alias, hook path, autocrlf or init setting in the machine's ~/.gitconfig changes no test repo of this
+# selftest (a CI runner has none either). Repo config is untouched. 5.0.0 C2W: the base tools/_runtime.py seal_git_env
+# does it (one copy for the base and every variant selftest).
+_RT_SPEC = importlib.util.spec_from_file_location("_agy_st_runtime", TOOLS / "_runtime.py")
+_RT = importlib.util.module_from_spec(_RT_SPEC)
+_RT_SPEC.loader.exec_module(_RT)
+GIT_SEAL_RE = _RT.GIT_SEAL_RE
+seal_git_env = _RT.seal_git_env
 seal_git_env(os.environ)
 HANG_RISK_AGENT_TOOLS = {
     "view_file",
@@ -1965,8 +1959,13 @@ def test_ki_017_chat_approval_from_transcript(tmp):
     brief.write_bytes(brief.read_bytes().replace("好，照這個版本 v2 執行".encode("utf-8"), KI017_WORDS.encode("utf-8")))
     rc, dec, out, err = hook_call(bridge, bargs, {"conversationId": cid, "transcriptPath": str(tp)}, cwd=repo)
     text = _inject_text(dec)
+    # 5.0.0 C2W: the base REAPPROVE text names the platform's way (KI-214, agy sets spec_gate.APPROVAL_HOW)
+    sgh_mod = _load_fresh(HERE / "spec_gate_hook.py", "_t_ki214_agy_how")
+    vj = json.loads((HERE / "VARIANT.json").read_text(encoding="utf-8"))
+    check("KI-214 agy VARIANT.json approval_how is the hook's CHAT_APPROVAL_PATH (one text, both ways of loading)",
+          vj.get("approval_how") == sgh_mod.CHAT_APPROVAL_PATH, str(vj.get("approval_how"))[:120])
     check("KI-017 changed card with the old words waits (REAPPROVE) and says to confirm again in chat",
-          "SPEC_APPROVAL: WAITING" in text and "REAPPROVE_WITHOUT_CONFIRM" in text and "對話裡再確認" in text
+          "SPEC_APPROVAL: WAITING" in text and "REAPPROVE_WITHOUT_CONFIRM" in text and "ask the user in chat" in text
           and "再跑 approve" not in text and not _manual_step_hits(text), text)
     rc, dec, out, err = hook_call(HERE / "spec_gate_hook.py", sg_args, write_src, cwd=repo)
     reason = str(dec.get("reason") or "")
@@ -2632,11 +2631,16 @@ def test_ki_120_indirect_reads(tmp):
                                   agy_tool_payload("run_command", {"CommandLine": deny[10]}), cwd=repo)
     check("KI-120 P2-3 the real beginner (hard-only) hook denies `find ~/.gemini ... | xargs -0 cat`", _is_ag53(dec), out + err)
     for attr, value, case in (("_shell_indirect_read_hit", lambda *a, **k: None, deny[7]),
-                              ("_inline_cred_vars", lambda cmd, flavor: cmd, deny[16]),
-                              ("BRACE_VAR_RE", re.compile(r"(?!x)(x)"), deny[0])):
+                              ("_inline_cred_vars", lambda cmd, flavor: cmd, deny[16])):
         mut = _load_fresh(guard_py, f"_t_ki120_p23_mut_{attr}")
         setattr(mut, attr, value)
         check(f"KI-120 P2-3 mutation {attr} removed -> `{_label(case)[:50]}` gets through", decide(case, mod=mut).get("decision") == "allow")
+    # 5.0.0 C2W: the base words (KI-212) read `${HOME}` as `$HOME` too, so agy's BRACE_VAR_RE is a second layer now:
+    # without it the read is still denied (it was the only layer up to batch 1)
+    mut = _load_fresh(guard_py, "_t_ki120_p23_mut_BRACE_VAR_RE")
+    mut.BRACE_VAR_RE = re.compile(r"(?!x)(x)")
+    check(f"KI-120 P2-3 BRACE_VAR_RE removed -> `{_label(deny[0])[:50]}` is still denied (base KI-212 words)",
+          _is_ag53(decide(deny[0], mod=mut)), str(decide(deny[0], mod=mut)))
 
 
 def test_ki_120_r6_tree_less(tmp):
@@ -3491,38 +3495,6 @@ def test_agy_doctor_setup_check_c1b_sync(tmp):
           "doctor.missing_hook_scripts(" in doc_src, "")
 
 
-def test_ki_104_agy_no_kill_by_bare_pid(tmp):
-    """5.0.0 KI-104 (C1C sync item 5): the base test scans tools/*.py only; the adapter's own code (agy_*.py, the hooks,
-    the plugin scripts) gets the same rule: no os.kill (signal not 0), os.killpg, TerminateProcess or taskkill /PID by
-    a bare PID that may have been reused, unless the line carries `# pid-safe: <why>`. A Popen's own .kill() is fine."""
-    def kills(source, name):
-        lines, found = source.splitlines(), []
-        for node in ast.walk(ast.parse(source)):
-            if not isinstance(node, ast.Call):
-                continue
-            f, args = node.func, node.args
-            hit = (isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id == "os"
-                   and (f.attr == "killpg" or f.attr == "kill" and not (len(args) > 1 and isinstance(args[1], ast.Constant)
-                                                                         and args[1].value == 0)))
-            hit = hit or isinstance(f, ast.Attribute) and f.attr == "TerminateProcess"
-            words = [a.value for a in (args[0].elts if args and isinstance(args[0], (ast.List, ast.Tuple)) else [])
-                     if isinstance(a, ast.Constant)]
-            hit = hit or "taskkill" in words and "/PID" in words
-            if hit and "# pid-safe:" not in lines[node.lineno - 1]:
-                found.append(f"{name}:{node.lineno}")
-        return found
-
-    files = sorted(f for f in HERE.rglob("*.py") if "__pycache__" not in f.parts)
-    bad = [hit for f in files for hit in kills(f.read_text(encoding="utf-8-sig"), f.relative_to(HERE).as_posix())]
-    check("KI-104 agy: no kill by a bare PID in the adapter or plugin code", len(files) >= 10 and not bad,
-          f"files={len(files)} {', '.join(bad[:8])}")
-    sample = "import os, subprocess\ndef stop(pid):\n    os.kill(pid, 9)\n    subprocess.run(['taskkill', '/PID', str(pid)])\n"
-    check("KI-104 agy mutation: the scan finds os.kill and taskkill /PID by a bare PID", kills(sample, "x.py") == ["x.py:3", "x.py:4"],
-          str(kills(sample, "x.py")))
-    check("KI-104 agy: a liveness probe os.kill(pid, 0), a marked line and Popen.kill() are left alone",
-          not kills("import os\nos.kill(1, 0)\nos.kill(1, 9)  # pid-safe: test\nproc.kill()\n", "x.py"))
-
-
 def test_ki_207_agy_settings_and_gemini_md(tmp):
     """5.0.0 KI-207 (AG40, the base G40 for Antigravity): no session writes or deletes GEMINI.md at any level,
     ~/.gemini/settings.json (or a workspace .gemini/settings.json) or ~/.gemini/antigravity-cli/settings.json, by a
@@ -3626,7 +3598,9 @@ def test_ki_217_agy_agents_md(tmp):
     block mode is stopped (and reports to the Director), the director and ask mode get the prompt (yes is the way
     out), remind mode reminds and --hard-only lets it through, the same decisions as G40 on CLAUDE.md, also for the
     templates/ copy. Reading AGENTS.md, searching for it, copying it out and writing other .md files stay open; the
-    plugin seatbelt does the same. A fake HOME: the real ~/.gemini is never used."""
+    plugin seatbelt does the same. A fake HOME: the real ~/.gemini is never used. 5.0.0 C2W (BASE_PULLBACK_B2 item 1):
+    the base G40 now lists `**/AGENTS.md` itself, so with the shipped rules the base rule answers ([G40], the same
+    decision); AG40 stays the backup for a rules file whose G40 does not name AGENTS.md, checked here too."""
     repo = init_git_repo(tmp / "ki217_repo", {"src/app.py": "x = 1\n", "AGENTS.md": "# rules\n", "CLAUDE.md": "# r\n",
                                               "templates/AGENTS.md": "# t\n", "templates/CLAUDE.md": "# t\n",
                                               "docs/notes.md": "# notes\n"})
@@ -3653,19 +3627,32 @@ def test_ki_217_agy_agents_md(tmp):
     for label, payload in cases:
         _, dec, out, _ = run(block, payload)
         reason = str(dec.get("reason") or "")
-        check(f"KI-217 AG40 block worker: {label} is denied with Allowed:",
-              dec.get("decision") == "deny" and "[AG40]" in reason and _allowed_ok(reason), out)
+        check(f"KI-217 G40 block worker: {label} is denied with Allowed:",
+              dec.get("decision") == "deny" and "[G40]" in reason and _allowed_ok(reason), out)
     some = [cases[0], cases[1], cases[4]]
     for mode_label, args in (("ask worker", ask), ("block director", director)):
         for label, payload in some:
             _, dec, out, _ = run(args, payload)
             reason = str(dec.get("reason") or "")
-            check(f"KI-217 AG40 {mode_label}: {label} asks (yes is the way out)", dec.get("decision") == "force_ask"
-                  and "[AG40]" in reason and _allowed_ok(reason), out)
+            check(f"KI-217 G40 {mode_label}: {label} asks (yes is the way out)", dec.get("decision") == "force_ask"
+                  and "[G40]" in reason and _allowed_ok(reason), out)
     for label, payload in some:
         _, dec, out, _ = run(remind, payload)
-        check(f"KI-217 AG40 remind: {label} runs with a reminder", dec.get("decision") == "allow"
-              and "AG40" in str(dec.get("reason") or ""), out)
+        check(f"KI-217 G40 remind: {label} runs with a reminder", dec.get("decision") == "allow"
+              and "[G40]" in str(dec.get("reason") or ""), out)
+    # AG40 as the backup: a rules file whose G40 does not name AGENTS.md (an older install) still gets the G40 strength
+    old_rules = json.loads(rules.read_text(encoding="utf-8"))
+    for r in old_rules["rules"]:
+        if r.get("id") == "G40":
+            r["match"]["globs"] = [g for g in r["match"]["globs"] if "AGENTS" not in g]
+    old_rules_p = tmp / "ki217_old_rules.json"
+    old_rules_p.write_text(json.dumps(old_rules, ensure_ascii=False), encoding="utf-8")
+    for mode_label, args, want in (("block worker", block, "deny"), ("block director", director, "force_ask")):
+        for label, payload in some:
+            _, dec, out, _ = hook_call(guard_py, ["--rules", str(old_rules_p)] + args, payload, cwd=repo, env_extra=env)
+            reason = str(dec.get("reason") or "")
+            check(f"KI-217 AG40 backup ({mode_label}, G40 without AGENTS.md): {label} -> {want}",
+                  dec.get("decision") == want and "[AG40]" in reason and _allowed_ok(reason), out)
     # the same strength as the base G40 on CLAUDE.md, the templates/ copy included
     for rel in ("AGENTS.md", "templates/AGENTS.md"):
         twin = rel.replace("AGENTS.md", "CLAUDE.md")
@@ -3674,7 +3661,7 @@ def test_ki_217_agy_agents_md(tmp):
             _, dag, oag, _ = run(args, pl("edit_file", {"Path": str(repo / rel)}))
             check(f"KI-217 {rel} has the {twin} (G40) decision ({mode_label}): {d40.get('decision')}",
                   d40.get("decision") == dag.get("decision")
-                  and (mode_label == "hard-only" or "AG40" in str(dag.get("reason") or "")), o40 + " | " + oag)
+                  and (mode_label == "hard-only" or "[G40]" in str(dag.get("reason") or "")), o40 + " | " + oag)
     # the registry names AGENTS.md and keeps the three negatives the Director asked for; the real hook allows them
     g = _load_fresh(guard_py, "_t_ki217_rules")
     rule = next((r for r in getattr(g, "BLOCK_RULES", []) if r.get("id") == "AG40"), {})
@@ -3865,7 +3852,6 @@ def main():
         test_agy_g43_own_brain_work_writable(tmp)
         test_agy_blind_audit_antigravity_transcript(tmp)
         test_agy_doctor_setup_check_c1b_sync(tmp)
-        test_ki_104_agy_no_kill_by_bare_pid(tmp)
         test_ki_207_agy_settings_and_gemini_md(tmp)
         test_ki_217_agy_agents_md(tmp)
         test_live_hygiene()

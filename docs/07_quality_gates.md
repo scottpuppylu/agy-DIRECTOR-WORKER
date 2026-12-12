@@ -136,6 +136,7 @@
 ### 6. 最終驗收屬於 PO
 
 - 總監和 worker **絕不自稱最終通過**（例如 ART_PASS、OWNER_PASS、RELEASE_READY）。總監最高只寫「建議 PO 驗收」。
+- 報告或裁決裡出現 ART_PASS、已驗收這類字時，要有一行 `PO_ACCEPTANCE: <日期> <PO 原話出處>`（檔名#行、訊息編號或原話），或寫 PO_ACCEPTANCE.json 的路徑（5.0.0）。代理可以記錄 PO 的核准，但不能自己核准。`gate_check.py --report／--verdict` 平常只提醒（WARN SELF_ACCEPTANCE）；加 `--strict` 才擋，有 DOWNSTREAMS 卻沒寫 `DOWNSTREAM_SYNC:` 的 P0／P1 報告也一樣。
 - 審查系統本身沒驗證、審查失敗、或沒跑，都要照實寫，不可以說檢查通過。
 - PO 的回覆要綁到 PO 看的那個成品：候選 ID、commit、入口檔、manifest SHA-256 和訊息編號，寫成 `PO_PRODUCT_REVIEW` 或 `PO_ACCEPTANCE.json`（`docs/02`）。綁不到的回覆不能拿來說「PO 看過這一版」。初衷卡改過之後，舊版的「看過」不算看過新條件。
 - 「綁到成品」是指成品檔現在還在、內容和紀錄的雜湊相同（2.2）。只寫了雜湊、沒有檔可以核對的回覆是「成品待核對」，不是已驗收。
@@ -187,7 +188,7 @@
 
 ## 發布前看 CI（1.3.2，L-046）
 
-- 合併、打 tag、建 Release 之前先看遠端 CI（`gh pr checks <PR>`）：全綠才發布。本機三版 selftest 通過不能取代 CI：runner 的 Python 小版本和本機不同。
+- 合併、打 tag、建 Release 之前先看遠端 CI（`gh pr checks <PR>`）：全綠才發布。發版順序（5.0.0 C1C 裁定 2）：先推分支 → 等 CI 綠 → `delivery.py ci` 取收據 → 打 tag；不先關 `ci_receipt` 再發。本機三版 selftest 通過不能取代 CI：runner 的 Python 小版本和本機不同。
 - tag 打錯不移動、不刪；修好後發下一個 PATCH。
 - CI 收據（4.0.0，C5，預設關閉）：要把「交付的這個 commit 在 CI 上的結果」留成紀錄，就在交付紀錄寫好之後跑 `python -I -X utf8 tools/delivery.py ci --director DIRECTOR`。它讀 `gh run list --commit <交付的 commit> --json ...` 和 `gh workflow list --json ...`，把每個 workflow 最新一次的 run id、attempt、結論，和 workflow 檔在那個 commit 的 sha256 寫進 `DELIVERY.json` 的 `ci` 區。印 `DELIVERY_CI: PASS`（全過）／`FAIL`（有沒過的）／`PENDING`（還在跑）／`NO_RUN`（有 workflow 但這個 commit 沒跑）／`NOT_AVAILABLE`（專案沒有 CI，不算失敗）；`gh` 不能用、沒登入、輸出讀不懂，印 `INVALID`、什麼都不寫。要強制每次交付都有收據，在 `director_work.json` 寫 `"delivery": {"ci_receipt": true}`；有收據或開了這個選項，`delivery.py check` 和 `gate_check.py --final` 才核對：收據不是交付的 commit（`CI_OTHER_COMMIT`）、workflow 檔後來改了（`CI_WORKFLOW_CHANGED`）、結論不是全過（`CI_NOT_PASSED`）、開了選項卻沒收據（`CI_RECEIPT_MISSING`）都判 FAIL。測試或離線時用 `--runs-json`、`--workflows-json` 讀存好的 gh 輸出檔；`DW_GH` 指定別的 gh 程式，`DW_GH=off` 當成 gh 不能用。
 - CI 時間預算（4.0.0，R-08）：整個 CI job 跑完不超過它 `timeout-minutes` 的 80%；單一測試不超過總時間的 10%。超過就先拆或加速，不先調高逾時。pytest 專案用 `--durations=20` 找最慢的測試；pytest-timeout 給單一測試上限（Windows 用 `timeout_method=thread`）；workflow 每個 job 都寫 `timeout-minutes`。
@@ -198,7 +199,7 @@
 
 - 每條會擋下動作的規則（`guard_rules.json` 的 deny／ask 規則，和 hook_guard、stop_gate、dispatch_check、safety_gate、delete_guard 各自的 `BLOCK_RULES` 表）都寫三件事：`purpose`（要防什麼）、`why_not_remind`（為什麼提醒不夠）、至少 3 個貼近邊界、一定要放行的反例（`example_allow`／`negatives`）。只提醒、不擋的規則不用寫。
 - `python -I -X utf8 tools/rules_purpose_check.py check`：缺欄位、反例不到 3 個、或反例被任何一道檢查（不只它自己那條）擋下，就印 `FAIL ...`、exit 1；全部正常時什麼都不印。
-- `rules_purpose_check.py replay --calls tools/samples/normal_work_calls.jsonl`：一份手寫的正常工作紀錄，所有檢查一起跑；沒標 `"expect": "block"` 的被擋是 `FALSE_BLOCK`，標了卻放行是 `MISSED`。`corpus --transcript` 可從本機對話紀錄做一份只留工具名、指令、路徑的紀錄（不留內容，不要提交）。
+- `rules_purpose_check.py replay --calls tools/samples/normal_work_calls.jsonl`：一份手寫的正常工作紀錄，所有檢查一起跑；沒標 `"expect": "block"` 的被擋是 `FALSE_BLOCK`，標了卻放行是 `MISSED`。`corpus --transcript <檔或資料夾> --out <repo 外的檔>` 可從本機對話紀錄做一份只留工具名、指令、路徑的紀錄，再拿去 `replay`：對話、工具結果、檔案內容、編輯字串都不留，指令裡的 here-doc 內文、密鑰、email、家目錄也遮掉；`--out` 落在 git 工作樹裡會拒絕（exit 2），這份紀錄只放本機（C1A 裁定 4）。真實紀錄沒有 `expect` 標記，裡面本來就該擋的動作也會列成 `FALSE_BLOCK`，要逐條看是不是真的誤擋。
 - 誤擋統計：`hook_guard.py --block-log FILE` 每次擋下記一行（時間、規則、類型、決定、工具、tool_use_id，不記指令內容）；`rules_purpose_check.py overrides --log <動作紀錄>` 算每條規則擋了幾次、之後照原樣執行了幾次；`doctor.py --block-overrides <動作紀錄>` 對「至少 2 次、過半照原樣執行」的規則印 WARN，代表疑似誤擋，回頭看它的目的和反例。
 - 改這些檔案的工單要有「C1. 不誤擋」段（`templates/WORK_ORDER.md`），否則 `dispatch_check.py --order` 是 `FAIL FB_MISSING`；不動判斷的寫 `誤擋: N/A <理由>`。
 - `rules_purpose_check.py latency` 量一次 hook 執行的時間（中位數、p95、最大），大部分是 Python 啟動。

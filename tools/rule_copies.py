@@ -16,8 +16,15 @@ With --register: the register row whose first cell is the rule ID must carry `SU
 ID) -> otherwise `MISSING SUPERSEDED_BY <rule> in <register>`. Copies outside the register are listed, not judged:
 whether each one still says the old rule is for the person making the change to read.
 
+5.0.0 C2A (C1A ruling 29): the copies are also compared by content. Each hit line is normalised (lower case; the
+rule ID, the --term phrases, list / table / markdown marks and punctuation taken out; blanks squeezed) and hashed;
+lines with fewer than 8 letters left only mention the rule and are not compared. When the compared copies give more
+than one hash: `WARN COPIES_DIFFER versions=n` and one `  VERSION <hash> <file>:<line>` per copy, so the person
+sees which copies say something else. A warning only: the exit code does not change.
+
 Last line `RULE_COPIES: OK|FAIL rule=<ID> copies=n files=n`; exit 0 OK, 1 the register row is not closed, 2 input.
 """
+import hashlib
 import argparse
 import os
 import pathlib
@@ -62,8 +69,28 @@ def find_copies(roots, words):
                 lines = path.read_text(encoding="utf-8-sig").splitlines()
             except (OSError, UnicodeError):
                 continue
-            hits += [(path, n) for n, line in enumerate(lines, 1) if pattern.search(line)]
+            hits += [(path, n, line) for n, line in enumerate(lines, 1) if pattern.search(line)]
     return hits
+
+
+def normalised(line, words):
+    """The text of a copy with the rule's own names, markup and punctuation taken out (5.0.0 C1A ruling 29)."""
+    text = line.lower()
+    for word in sorted(words, key=len, reverse=True):
+        text = text.replace(word.lower(), " ")
+    text = re.sub(r"^\s*(?:[-*+>]|\d+[.)])\s+", " ", text)
+    text = re.sub(r"[^\w\s]|_", " ", text)
+    return " ".join(text.split())
+
+
+def versions(hits, words):
+    """{hash: [(path, line number)]} of the copies that say something (8+ letters once normalised)."""
+    found = {}
+    for path, n, line in hits:
+        text = normalised(line, words)
+        if len(text.replace(" ", "")) >= 8:
+            found.setdefault(hashlib.sha256(text.encode("utf-8")).hexdigest()[:10], []).append((path, n))
+    return found
 
 
 def register_closed(register, rule, new):
@@ -98,13 +125,20 @@ def main(argv=None):
         print(f"RULE_COPIES: NOT_RUN not found: {', '.join(missing) or a.register}")
         return 2
     hits = find_copies(roots, [a.rule] + a.term)
-    for path, n in hits:
+    for path, n, _ in hits:
         print(f"COPY {path.as_posix()}:{n}")
+    kinds = versions(hits, [a.rule] + a.term)
+    if len(kinds) > 1:
+        print(f"WARN COPIES_DIFFER versions={len(kinds)} (C1A ruling 29): the copies below do not say the same thing; "
+              "read each and change the ones that still state the old rule")
+        for digest, places in sorted(kinds.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+            for path, n in places:
+                print(f"  VERSION {digest} {path.as_posix()}:{n}")
     reason = register_closed(pathlib.Path(a.register), a.rule, a.new) if a.register else None
     if reason:
         print(f"MISSING {reason}")
     print(f"RULE_COPIES: {'FAIL' if reason else 'OK'} rule={a.rule} copies={len(hits)} "
-          f"files={len(set(p for p, _ in hits))}")
+          f"files={len(set(p for p, _, _ in hits))}")
     return 1 if reason else 0
 
 

@@ -99,6 +99,26 @@ def default_root(project):
     return project.parent / f"{project.name}-wt"
 
 
+def move_lines(project):
+    """5.0.0 C1B 1: when the old <REPO>/../wt is still the default, one ready-to-run `git worktree move` line per
+    worktree of this repo there. The new <repo name>-wt folder is made (empty) so each line runs as it stands; once
+    the old folder holds none of this repo's worktrees the new folder is the default. Nothing is moved here."""
+    old, new = project.parent / "wt", project.parent / f"{project.name}-wt"
+    if default_root(project) != old:
+        return []
+    mine = common.find_repo(project)
+    lines = []
+    for child in sorted(old.iterdir()):
+        theirs = common.find_repo(child) if child.is_dir() else None
+        if theirs is not None and theirs.linked and _key(theirs.common_dir) == _key(mine.common_dir):
+            lines.append(f'MOVE: git -C "{project.as_posix()}" worktree move "{child.as_posix()}" "{new.as_posix()}"')
+    if lines:
+        new.mkdir(exist_ok=True)
+        lines.insert(0, f"WORKTREE_ROOT: old {old.as_posix()} is still the default; to use {new.as_posix()} "
+                        "run these lines (optional, the old folder keeps working):")
+    return lines
+
+
 def spec_gate_lines(brief):
     """(passed, lines) of tools/spec_gate.py check for brief (R6: no worktree before the spec passes)."""
     spec = importlib.util.spec_from_file_location("dw_spec_gate", pathlib.Path(__file__).with_name("spec_gate.py"))
@@ -133,6 +153,8 @@ def open_worktree(repo_path, order_id, branch=None, base="HEAD", root=None, brie
         return 1, f"WORKER_WORKTREE: FAIL git worktree add: {out}"
     line = worktree_line(target) or f"WORKTREE: NOT_A_CHECKOUT {target}"
     text = f"{gate[-1]}\nWORKER_WORKTREE: {target} branch={branch} base={base}\n{line}"
+    if not root:
+        text = "\n".join([text] + move_lines(project))
     return (0 if "隔離 worktree" in line else 1), text
 
 

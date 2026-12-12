@@ -44,7 +44,8 @@
 | 6 | 待決頁網頁第一輪已發布並置頂；題目同時記進 `PO_PENDING.md`、在聊天問 | 網頁用不了照第 6 步第 4 點備援 |
 | 7.1～7.4、11 | 不做 | 開第一位 worker 前，只設定那位 worker 的資料夾（第 7 步），並寫進 `GUARDS.md` |
 | 7.5～7.6、8 | 不做 | 開線後用 `get_usage` 看；完整探測與基準等首個預覽之後 |
-| 7.7、9 | 小白模式本來就不做 | — |
+| 7.7 | 只裝 G54（擋刪對話紀錄） | 開第一位 worker 前，和壓縮門檻同一行加 `--guard-only G54 --guard-mode block`（5.0.0） |
+| 9 | 小白模式本來就不做 | — |
 | 12、13 | 不做 | 12 在草擬首批工單時，貼卡前只備好首批工單草稿，`gate_check --order` 和追溯核對留到鎖卡後、開第一位 worker 前；13 的三句白話併進第 14 步那一則 |
 | 14 | 同一輪開始 | 鎖卡仍在派工前 |
 
@@ -155,7 +156,7 @@ DIRECTOR/
 5. 驗證生效（不花額度）：`python -I -X utf8 <WS>/DIRECTOR/tools/context_probe.py --cwd <REPO> --json-out <WS>/DIRECTOR/research/probe-<日期>.json`（約 20 秒，會啟動一次完整的 claude CLI）。預期 `maxTokens: 250000`、`autoCompactThreshold: 217000`（25 萬減去預留緩衝，CLI 改版可能略有不同）；`autocompactSource` 說明是哪個鍵生效。
    設定只對之後開的 session 生效，建置中的這個 session 看不到。總監換到下一個 session 時再確認自己的上下文視窗：Desktop 上用 `get_usage` 看 `contextWindow` 是不是 250000（`docs/11`）；找不到能看的工具才寫 NOT_VERIFIED，列進風險。
 6. 「已設好」只在第 4、5 步都看到結果後才能寫。只寫了檔案不算。
-7. `tools/hook_guard.py`（擋 push、`reset --hard` 等）是選用的；要不要裝放上待決頁。
+7. `tools/hook_guard.py`（擋 push、`reset --hard` 等）是選用的；要不要裝放上待決頁。小白模式不問，第 2、4 步那一行直接加 `--guard-only G54 --guard-mode block`：只擋刪對話紀錄（G54；`CLAUDE_CONFIG_DIR` 搬走的設定資料夾也算），其他動作照常（5.0.0）。
 
 ## 8. 量基準（不花額度）
 

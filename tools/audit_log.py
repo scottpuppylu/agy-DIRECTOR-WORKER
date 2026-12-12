@@ -121,6 +121,16 @@ def container_id(mountinfo=None, dockerenv=None):
     return "host"
 
 
+DEFAULT_LOG = ("director-audit", "{worktree}-{container}.jsonl")  # 5.0.0 C2W: the runtime guard's default action log
+
+
+def default_log_path(common_dir):
+    """5.0.0 C2W (pulled in from cdx, REPORT_C2D): the action log a runtime guard writes when none is given,
+    <git common dir>/director-audit/{worktree}-{container}.jsonl, placeholders kept (expand fills them in). One formula
+    for setup_project_settings --runtime-guard and the adapters that log into the same file (cdx_hook, KI-198)."""
+    return pathlib.Path(common_dir).joinpath(*DEFAULT_LOG).as_posix()
+
+
 def expand(path, folder=None, only=None, mountinfo=None, dockerenv=None):
     """PATH with {worktree} and {container} filled in (only those in ONLY when given); other {word} -> ValueError."""
     path = str(path)

@@ -21,6 +21,15 @@
             "command": "\"<PYTHON>\" -I -X utf8 \"<DW>/tools/audit_log.py\" append --log \"<AUDIT_LOG>\""
           }
         ]
+      },
+      {
+        "matcher": "Read|WebFetch|WebSearch|Bash|PowerShell|Grep|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"<PYTHON>\" -I -X utf8 \"<DW>/tools/inject_scan.py\" hook --audit \"<AUDIT_LOG>\""
+          }
+        ]
       }
     ],
     "PostToolUseFailure": [

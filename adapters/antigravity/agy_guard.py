@@ -63,7 +63,8 @@ AGY_OWN_WORK_GLOBS = [
 # the rules text every session loads and the settings that hold its hooks, tools, MCP servers and statusLine command.
 AGY_SELF_CONFIG_GLOBS = [
     "**/GEMINI.md",                              # every level: ~/.gemini/, the workspace, its sub-folders
-    "**/AGENTS.md",                              # KI-217: every level, templates/ too (the base G40 keeps **/CLAUDE.md)
+    "**/AGENTS.md",                              # KI-217: every level, templates/ too; 5.0.0 C2W: the base G40 lists it
+                                                 # too and answers first; this stays for a rules file whose G40 does not
     "**/.gemini/settings.json",                  # ~/.gemini/settings.json and a workspace .gemini/settings.json
     "**/.gemini/antigravity-cli/settings.json",  # the CLI settings (statusLine; agy_setup.py --apply-user-snippet)
 ]
@@ -295,28 +296,13 @@ AGY_WEB_TOOLS = {"search_web": "WebSearch", "read_url_content": "WebFetch", "vie
 
 
 def agy_pause_verdict(call, hg, rules_data, profile):
-    """5.0.0 (batch-2 sync "pause_verdict", base KI-060 / KI-061): the one pause verdict of agy's two pause paths,
-    --pause-flag (here) and --pause-hook (base pause_ctl). True when the call may run while paused: what the base
-    hook_guard.pause_verdict lets through (reading tools, read-only MCP tools, read-only shell lines, progress files),
-    agy's fast-read MCP tools (SAFE_AGY_FAST_READS), and what pause_ctl always lets through (its READ_TOOLS, among
-    them WebSearch / WebFetch = agy's search_web / read_url_content / view_content_chunk, and `pause_ctl status|procs|
-    stop`). Before, the two paths disagreed on 4 of 24 calls: the web reads passed only --pause-hook, quick_outline
-    only --pause-flag. Writes and runs stay paused on both."""
-    verdict = getattr(hg, "pause_verdict", None)
-    if (verdict(call, rules_data, profile) if verdict else hg.pause_allows(rules_data, profile, call)):
-        return True
-    if call.get("mcp_action_raw") in SAFE_AGY_FAST_READS:
-        return True
-    try:
-        pc = _COMMON.load_base_tool("pause_ctl", here=HERE, prefix="_agy_gd_")
-    except Exception:  # noqa: BLE001 - no pause_ctl beside the base tools: the stricter verdict above stands
-        return False
-    sub = {"tool_name": call.get("tool_name") or "",
-           "tool_input": call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}}
-    try:
-        return sub["tool_name"] in pc.READ_TOOLS or bool(pc.pause_allowed(sub))
-    except Exception:  # noqa: BLE001
-        return False
+    """5.0.0 (batch-2 sync "pause_verdict", base KI-060 / KI-061 / KI-213): the one pause verdict of agy's two pause
+    paths, --pause-flag (here) and --pause-hook (base pause_ctl). True when the call may run while paused: the base
+    hook_guard.pause_verdict (the reading tools, WebSearch / WebFetch = agy's search_web / read_url_content /
+    view_content_chunk among them, `pause_ctl status|procs|stop`, read-only MCP tools, read-only shell lines, progress
+    files) plus agy's fast-read MCP tools (SAFE_AGY_FAST_READS). 5.0.0 C2W: the base verdict now holds pause_ctl's
+    read list, so agy no longer asks pause_ctl itself. Writes and runs stay paused on both."""
+    return bool(hg.pause_verdict(call, rules_data, profile)) or call.get("mcp_action_raw") in SAFE_AGY_FAST_READS
 
 
 def _alt_flavor_calls(call):
@@ -841,11 +827,9 @@ def _shell_indirect_read_hit(commands, cmd_str, flavor, cwd, home, hg):
 
 def _g40_decision(rules_data, profile, hg):
     """5.0.0 KI-207: AG40 takes the base G40 decision for the profile (worker deny, director ask in 5.0.0), so the two
-    rules keep one strength; a rules file without G40 gives that same default."""
-    g40 = next((r for r in rules_data.get("rules", []) if r.get("id") == "G40"), None)
-    dec = g40.get("decision") if isinstance(g40, dict) else None
-    want = dec.get(hg.base_profile(profile)) if isinstance(dec, dict) else None
-    return want or ("deny" if hg.base_profile(profile) != "director" else "ask")
+    rules keep one strength; a rules file without G40 gives that same default. 5.0.0 C2W: the base hook_guard.
+    rule_strength answers it (the same function cdx uses for CDX_AGENTS_MD)."""
+    return hg.rule_strength(rules_data, "G40", profile)
 
 
 def _extra_hits(call, rules_data, rules_path, profile, protect_dirs, hg):

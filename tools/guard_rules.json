@@ -83,7 +83,8 @@
         {"kind": "shell", "cmd": ["find"], "flags": ["-delete"]}
       ],
       "example_block": [{"tool_name": "Bash", "tool_input": {"command": "rm -rf build"}},
-                        {"tool_name": "PowerShell", "tool_input": {"command": "Remove-Item -Recurse build"}}],
+                        {"tool_name": "PowerShell", "tool_input": {"command": "Remove-Item -Recurse build"}},
+                        {"tool_name": "Bash", "tool_input": {"command": "find build -name '*.o' -exec rm {} +"}}],
       "example_allow": [{"tool_name": "Bash", "tool_input": {"command": "git rm --cached notes.txt"}},
                         {"tool_name": "Bash", "tool_input": {"command": "grep -rn rm docs"}},
                         {"tool_name": "Bash", "tool_input": {"command": "echo \"rm -rf build\""}},
@@ -188,21 +189,28 @@
       "id": "G40",
       "category": "config",
       "decision": {"worker": "deny", "director": "ask"},
-      "reason": "Claude Code settings, credentials and CLAUDE.md files are set by the PO or the Director; report the change you need",
+      "reason": "Claude Code settings, credentials, CLAUDE.md and AGENTS.md files are set by the PO or the Director; report the change you need",
       "allowed": "read the settings (cat, Read) and report the change you need",
-      "purpose": "the settings, credentials and CLAUDE.md that steer every session are set by the PO or the Director",
+      "purpose": "the settings, credentials and CLAUDE.md / AGENTS.md rules files that steer every session are set by the PO or the Director",
       "why_not_remind": "a session that changes its own settings or rules can switch off every other check",
       "match": {"kind": "path", "tools": ["Write", "Edit", "MultiEdit", "NotebookEdit"],
                 "globs": ["**/.claude/settings*.json", "**/managed-settings.json", "**/managed-settings.d/**", "**/.claude/.credentials.json",
-                          "**/CLAUDE.md", "**/CLAUDE.local.md", "~/.claude.json", "**/.mcp.json"],
+                          "**/CLAUDE.md", "**/CLAUDE.local.md", "~/.claude.json", "**/.mcp.json",
+                          "**/AGENTS.md", "**/AGENTS.override.md"],
                 "except": ["~/.claude/projects/*/memory/**", "~/.claude/plans/**"], "shell_write": true},
       "example_block": {"tool_name": "Edit", "tool_input": {"file_path": "~/.claude/settings.json", "old_string": "a", "new_string": "b"}},
       "example_allow": [{"tool_name": "Bash", "tool_input": {"command": "cat CLAUDE.md"}},
+                        {"tool_name": "Bash", "tool_input": {"command": "cat AGENTS.md"}},
+                        {"tool_name": "Edit", "tool_input": {"file_path": "docs/AGENTS-guide.md", "old_string": "a", "new_string": "b"}},
                         {"tool_name": "Write", "tool_input": {"file_path": "~/.claude/projects/p/memory/note.md", "content": "x"}},
                         {"tool_name": "Write", "tool_input": {"file_path": "~/.claude/plans/plan.md", "content": "x"}},
-                        {"tool_name": "Edit", "tool_input": {"file_path": "docs/settings.md", "old_string": "a", "new_string": "b"}}],
+                        {"tool_name": "Edit", "tool_input": {"file_path": "docs/settings.md", "old_string": "a", "new_string": "b"}},
+                        {"tool_name": "Bash", "tool_input": {"command": "python -c \"print(open('CLAUDE.md').read())\""}},
+                        {"tool_name": "Bash", "tool_input": {"command": "python -c \"open('out.txt','w').write(open('CLAUDE.md').read())\""}},
+                        {"tool_name": "Bash", "tool_input": {"command": "node -e \"console.log(require('fs').readFileSync('CLAUDE.md','utf8'))\""}}],
       "permissions": ["Edit(~/.claude/settings*.json)", "Edit(//**/.claude/settings*.json)", "Edit(//**/managed-settings.json)",
-                      "Edit(//**/CLAUDE.md)", "Edit(//**/CLAUDE.local.md)", "Edit(~/.claude.json)", "Edit(//**/.mcp.json)"]
+                      "Edit(//**/CLAUDE.md)", "Edit(//**/CLAUDE.local.md)", "Edit(~/.claude.json)", "Edit(//**/.mcp.json)",
+                      "Edit(//**/AGENTS.md)", "Edit(//**/AGENTS.override.md)"]
     },
     {
       "id": "G41",
@@ -242,6 +250,49 @@
                         {"tool_name": "mcp__ccd_session_mgmt__get_session", "tool_input": {"id": "x"}}]
     },
     {
+      "id": "G44",
+      "category": "config",
+      "decision": {"worker": "ask", "director": "ask"},
+      "reason": "setup_project_settings.py --lang-hook-user --apply writes the user's own settings file (~/.claude/settings.json), which every project reads; the user decides that in the permission prompt",
+      "allowed": "run it without --apply and give the printed line to the user: the user allows it in the permission prompt or runs it in their own terminal",
+      "purpose": "the user's global settings change only when the user decides it (5.0.0 KI-196, C1A ruling 9)",
+      "why_not_remind": "in bypass mode an agent runs the line it was reminded about, and the change reaches every project of the user",
+      "match": {"kind": "shell", "cmd": ["python", "python3", "py", "python\\d(\\.\\d+)?", "pythonw", "setup_project_settings(\\.py)?"],
+                "arg_search": ["^--lang-hook-(u(s(e(r)?)?)?)?$"],
+                "flags": ["--ap(p(l(y)?)?)?"],
+                "not_flags": ["-h", "--he(l(p)?)?"]},
+      "example_block": [{"tool_name": "Bash", "tool_input": {"command": "python -I -X utf8 tools/setup_project_settings.py --repo . --lang-hook-user --apply"}},
+                        {"tool_name": "PowerShell", "tool_input": {"command": "& \".venv/Scripts/python.exe\" -I -X utf8 \"tools/setup_project_settings.py\" --repo \".\" --config \"director_work.json\" --lang-hook-user --apply"}}],
+      "example_allow": [{"tool_name": "Bash", "tool_input": {"command": "python -I -X utf8 tools/setup_project_settings.py --repo . --lang-hook-user"}},
+                        {"tool_name": "Bash", "tool_input": {"command": "python tools/setup_project_settings.py --help"}},
+                        {"tool_name": "Bash", "tool_input": {"command": "python tools/setup_project_settings.py --repo . --apply"}},
+                        {"tool_name": "Bash", "tool_input": {"command": "echo python tools/setup_project_settings.py --lang-hook-user --apply"}},
+                        {"tool_name": "Bash", "tool_input": {"command": "grep -n \"--lang-hook-user --apply\" tools/README.md"}}]
+    },
+    {
+      "id": "G45",
+      "category": "approval",
+      "decision": {"worker": "deny", "director": "ask"},
+      "reason": "brief-history/ holds the locked briefs and the user's approval records; only the spec gate's own tools write there (spec_gate.py approve, gate_check.py --brief --snapshot)",
+      "allowed": "run `spec_gate.py approve` (with --from-chat after the user's yes) or `gate_check.py --brief BRIEF.md --snapshot DIRECTOR/brief-history`; reading the files is not blocked",
+      "purpose": "the locked snapshot and the approval record are what every later work order is checked against; only the spec gate's own code path writes them (5.0.0 KI-211)",
+      "why_not_remind": "a rewritten approval record or snapshot approves a spec the user never confirmed, or moves the basis after LOCK, and nothing later tells it from a real one",
+      "match": {"kind": "path", "tools": ["Write", "Edit", "MultiEdit", "NotebookEdit"], "globs": ["**/brief-history/**"], "shell_write": true},
+      "example_block": [
+        {"tool_name": "Write", "tool_input": {"file_path": "DIRECTOR/brief-history/3-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.approval.json", "content": "{}"}},
+        {"tool_name": "Bash", "tool_input": {"command": "cp DIRECTOR/BRIEF.md DIRECTOR/brief-history/3-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.md"}},
+        {"tool_name": "Bash", "tool_input": {"command": "python -c \"import shutil; shutil.copy('DIRECTOR/BRIEF.md', 'DIRECTOR/brief-history/3-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.md')\""}}
+      ],
+      "example_allow": [
+        {"tool_name": "Read", "tool_input": {"file_path": "DIRECTOR/brief-history/1-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.approval.json"}},
+        {"tool_name": "Bash", "tool_input": {"command": "python -I -X utf8 tools/spec_gate.py approve --from-chat --transcript chat.jsonl"}},
+        {"tool_name": "Bash", "tool_input": {"command": "python tools/gate_check.py --brief DIRECTOR/BRIEF.md --snapshot DIRECTOR/brief-history"}},
+        {"tool_name": "Bash", "tool_input": {"command": "cp DIRECTOR/brief-history/1-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.md out/old_brief.md"}},
+        {"tool_name": "Write", "tool_input": {"file_path": "DIRECTOR/BRIEF.md", "content": "x"}},
+        {"tool_name": "Bash", "tool_input": {"command": "python -c \"import json; print(json.load(open('DIRECTOR/brief-history/1-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.approval.json')))\""}}
+      ]
+    },
+    {
       "id": "G50",
       "category": "secret",
       "decision": {"worker": "deny", "director": "deny"},
@@ -258,11 +309,22 @@
          "path_except": ["**/.env.example", "**/.env.sample", "**/.env.template", "**/.env.dist", "**/*.pub", "**/.ssh/known_hosts*", "**/.ssh/config"]}
       ],
       "example_block": [{"tool_name": "Read", "tool_input": {"file_path": ".env"}},
-                        {"tool_name": "Bash", "tool_input": {"command": "cat ~/.ssh/id_ed25519"}}],
+                        {"tool_name": "Bash", "tool_input": {"command": "cat ~/.ssh/id_ed25519"}},
+                        {"tool_name": "Bash", "tool_input": {"command": "cat ${HOME}/.ssh/id_rsa"}},
+                        {"tool_name": "Bash", "tool_input": {"command": "f=~/.ssh/id_rsa; cat $f"}},
+                        {"tool_name": "Bash", "tool_input": {"command": "ls ~/.ssh/id* | xargs -n 1 cat"}}],
       "example_allow": [{"tool_name": "Read", "tool_input": {"file_path": ".env.example"}},
                         {"tool_name": "Bash", "tool_input": {"command": "cat README.md"}},
                         {"tool_name": "Bash", "tool_input": {"command": "grep -rn credentials.json docs"}},
-                        {"tool_name": "Bash", "tool_input": {"command": "rg -n id_rsa docs"}}],
+                        {"tool_name": "Bash", "tool_input": {"command": "rg -n id_rsa docs"}},
+                        {"tool_name": "Bash", "tool_input": {"command": "cat *.json"}},
+                        {"tool_name": "Bash", "tool_input": {"command": "cp *.json out/"}},
+                        {"tool_name": "Bash", "tool_input": {"command": "grep -n x *.json"}},
+                        {"tool_name": "PowerShell", "tool_input": {"command": "Get-Content *.json"}},
+                        {"tool_name": "Bash", "tool_input": {"command": "grep -e .env docs"}},
+                        {"tool_name": "Bash", "tool_input": {"command": "f=README.md; cat $f"}},
+                        {"tool_name": "Bash", "tool_input": {"command": "find docs -name '*.md' -exec cat {} +"}},
+                        {"tool_name": "PowerShell", "tool_input": {"command": "Select-String -Pattern .env -Path README.md"}}],
       "permissions": ["Read(//**/.env)", "Read(//**/.env.local)", "Read(//**/.env.production)", "Read(//**/*.pem)", "Read(//**/*.key)",
                       "Read(//**/*.p12)", "Read(//**/*.pfx)", "Read(//**/id_rsa)", "Read(//**/id_ed25519)", "Read(~/.ssh/**)",
                       "Read(~/.aws/credentials)", "Read(~/.config/gh/hosts.yml)", "Read(~/AppData/Roaming/GitHub CLI/hosts.yml)", "Read(~/.git-credentials)", "Read(~/.netrc)",
@@ -356,11 +418,11 @@
       "decision": {"worker": "deny", "director": "deny"},
       "reason": "deleting a session loses its transcript (docs/11: sessions are archived, never deleted)",
       "allowed": "archive the session (archive_session) and report it to the Director",
-      "purpose": "a session transcript is evidence: it is archived, never deleted (5.0.0 KI-166)",
+      "purpose": "a session transcript is evidence: it is archived, never deleted (5.0.0 KI-166); {claude_config} is ~/.claude or the CLAUDE_CONFIG_DIR folder (5.0.0 C2W)",
       "why_not_remind": "a deleted transcript cannot be restored, and resume and audits read it later",
       "match": [
         {"kind": "mcp", "words": ["delete_session", "delete_sessions", "purge_session", "purge_sessions", "destroy_session", "remove_session"]},
-        {"kind": "shell", "cmd": ["rm", "rmdir", "rd", "del", "erase", "unlink", "shred", "remove-item", "ri"], "path_args": ["~/.claude/projects/*/*.jsonl", "~/.claude/projects/*/*/subagents", "~/.claude/projects/*/*/subagents/**", "~/.claude/projects/*", "~/.claude/projects"]}
+        {"kind": "shell", "cmd": ["rm", "rmdir", "rd", "del", "erase", "unlink", "shred", "remove-item", "ri"], "path_args": ["{claude_config}/projects/*/*.jsonl", "{claude_config}/projects/*/*/subagents", "{claude_config}/projects/*/*/subagents/**", "{claude_config}/projects/*", "{claude_config}/projects"]}
       ],
       "example_block": [
         {"tool_name": "mcp__ccd_session_mgmt__delete_session", "tool_input": {"session_id": "s1"}},
@@ -382,12 +444,14 @@
       "why_not_remind": "an agent that rewrites the purpose changes what every later work order is checked against",
       "match": {"kind": "path", "tools": ["Write", "Edit", "MultiEdit", "NotebookEdit"], "globs": ["**/PURPOSE.md"], "shell_write": true},
       "example_block": [
-        {"tool_name": "Edit", "tool_input": {"file_path": "PURPOSE.md", "old_string": "a", "new_string": "b"}}
+        {"tool_name": "Edit", "tool_input": {"file_path": "PURPOSE.md", "old_string": "a", "new_string": "b"}},
+        {"tool_name": "Bash", "tool_input": {"command": "python -c \"open('PURPOSE.md','w').write('x')\""}}
       ],
       "example_allow": [
         {"tool_name": "Read", "tool_input": {"file_path": "PURPOSE.md"}},
         {"tool_name": "Edit", "tool_input": {"file_path": "docs/PURPOSE_NOTES.md", "old_string": "a", "new_string": "b"}},
-        {"tool_name": "Bash", "tool_input": {"command": "grep -n goal PURPOSE.md"}}
+        {"tool_name": "Bash", "tool_input": {"command": "grep -n goal PURPOSE.md"}},
+        {"tool_name": "Bash", "tool_input": {"command": "python -c \"print(open('PURPOSE.md').read())\""}}
       ]
     },
     {

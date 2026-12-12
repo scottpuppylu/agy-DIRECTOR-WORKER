@@ -1,27 +1,23 @@
 {
   "schema": "dw-base-sync/1",
   "adapter": "adapters/antigravity/",
-  "base_commit": "6d4730dff76f26265d2b2df54d69b9531ef99092",
+  "base_commit": "f581f2e2fa586e79b4863dff09354c0a54af5c8b",
   "overrides": {
     "README.md": {
-      "why": "Antigravity variant landing page (4.0.1+agy.9, reviewed against base v410-c1int 6d4730d: the base only changed the series table, already current here; B8a/B8d must-read slimming + 24,576 B CRLF chain budget with adapters/antigravity/rules/director-work.md; 5.0.0 KI-066: at least 2,048 B free in CRLF, details moved to adapters/antigravity/README.md section 6)",
-      "base_sha256": "d657503df2e43f68e1386de57c0f9a1a6cfe8bb6b07321aaebc91efad593c666"
+      "why": "Antigravity variant landing page (4.0.1+agy.9, reviewed against base v410-c1int f581f2e: from 6d4730d the base README only slimmed its own must-read wording (KI-066), nothing this landing page carries; B8a/B8d must-read slimming + 24,576 B CRLF chain budget with adapters/antigravity/rules/director-work.md; 5.0.0 KI-066: at least 2,048 B free in CRLF, details moved to adapters/antigravity/README.md section 6)",
+      "base_sha256": "2a7df61ad9a3e0f7231c87b121e884399201d8d5840662ab3cbfcad0d4e9cc07"
     },
     "CHANGELOG.md": {
-      "why": "Variant release history (4.0.1+agy.9; the 5.0.0 section is written by the Director at merge time), upstream handling tables, SPEC_VARIANTS_400 mapping, NOT_PORTED/NOT_VERIFIED, and preserved 3.0.0-agy.7 & 2.6.0-agy.* history; base CHANGELOG.md (v410-c1int 6d4730d) kept byte-for-byte in CHANGELOG-upstream.md",
-      "base_sha256": "7dd764db0ae4a6032d4b59ff475ec2f629fec64bf8ac9b1e388d234e282afa07"
+      "why": "Variant release history (4.0.1+agy.9; the 5.0.0 section is written by the Director at merge time), upstream handling tables, SPEC_VARIANTS_400 mapping, NOT_PORTED/NOT_VERIFIED, and preserved 3.0.0-agy.7 & 2.6.0-agy.* history; base CHANGELOG.md (v410-c1int f581f2e) kept byte-for-byte in CHANGELOG-upstream.md",
+      "base_sha256": "be14f445200f2c9ce25e4e03249df58d6c3d272c1776d3a82482808ee51d2b0d"
     },
     "VERSION": {
       "why": "Antigravity variant version identifier in PEP 440 +agy.N continuing monotonic serial from 3.0.0-agy.7 (4.0.1+agy.9)",
       "base_sha256": "cd6321af37482f49efc326524a9fcd7fc86902a48da8d4bbd3dc718d290c3fea"
     },
     "tools/selftest.py": {
-      "why": "Only adapts the 2 Claude-Desktop-only README needles in test_onboarding_v210 and PO_PAGE_WANTED to Antigravity's ask_question + PO_PENDING.md wording (no docs/11); re-applied on base v410-c1int 6d4730d, otherwise byte-synced",
-      "base_sha256": "1f0f9b1f9372e97e3ab9d9498369f9b283251c4a6cbae27ab2df8bacb1e143e7"
-    },
-    "tools/REGRESSIONS.json": {
-      "why": "the base registry plus the agy known-issue tests (layer agy, suite adapters/antigravity/selftest_antigravity.py, added 5.0.0: WO-410-10 / WO-410-11 / WO-410-31 / WO-410-51 / the agy sync items); every base entry is kept as it is",
-      "base_sha256": "9b98af70f7cdce66a2ed5be5a4e20fa657a106d2ad3c1d4dde5a6e676cb0bcd7"
+      "why": "Only adapts the 2 Claude-Desktop-only README needles in test_onboarding_v210 and PO_PAGE_WANTED to Antigravity's ask_question + PO_PENDING.md wording (no docs/11); re-applied on base v410-c1int f581f2e, otherwise byte-synced",
+      "base_sha256": "943b3731afa7a311071e2cc30a049c5d12906124d12a6adf4ae973f2bbc0614f"
     }
   },
   "not_ported": {},

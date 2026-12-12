@@ -40,6 +40,10 @@ bash -c runs) and passes only when every one of them is `[python [-I -u -B -E -s
 status|procs|stop ...`; words after # stay in their command, so a comment cannot carry the allowed words. A line with
 a > redirect, a line that cannot be split into commands, and a non-shell call that only mentions the words are
 blocked. WebFetch and WebSearch read, so they pass like Read.
+5.0.0 KI-213: the verdict and the message are hook_guard.py's pause_verdict and pause_message, the same functions
+hook_guard --pause-flag uses, so both pause paths let through the same calls and print the same PAUSED line, which ends
+with "Allowed: ..." (the read list is hook_guard.PAUSE_READ_TOOLS; READ_TOOLS and pause_allowed here still answer
+for code that used them).
 """
 import argparse
 import datetime
@@ -189,44 +193,26 @@ def cmd_procs(a):
 
 # ---- 4.0.0 N1: whole-tree stop, safe restart, pre-tool hook ----
 
-READ_TOOLS = ("Read", "Glob", "Grep", "LS", "NotebookRead", "TodoRead", "read_file", "list_dir", "grep_search",
-              "file_search", "view", "search", "WebFetch", "WebSearch")
-PAUSE_ACTIONS = ("status", "procs", "stop")
-PYTHON_NAME = re.compile(r"py|python[0-9.]*")
-PYTHON_FLAG = re.compile(r"-[IuBEsSOq]+")
-
-
-def pause_command(name, rest):
-    """True when one simple command runs pause_ctl.py status, procs or stop (directly or through python)."""
-    words = list(rest)
-    if PYTHON_NAME.fullmatch(name):
-        while words and (PYTHON_FLAG.fullmatch(words[0]) or words[0] == "-X"):
-            words = words[2:] if words[0] == "-X" else words[1:]
-        if not words or re.split(r"[\\/]", words[0])[-1].lower() != "pause_ctl.py":
-            return False
-        words = words[1:]
-    elif name != "pause_ctl.py":
-        return False
-    return bool(words) and words[0].lower() in PAUSE_ACTIONS
-
-
-def pause_allowed(call):
-    """4.0.0 B9a (cld P1-3): a shell call passes the pause only when every simple command of its line is pause_ctl.py
-    status / procs / stop. Split with hook_guard's parser (loaded by path); a redirect, a background run, a line
-    with no command or a call with no command field is blocked."""
-    data = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
-    command = next((data[k] for k in ("command", "cmd", "script") if isinstance(data.get(k), str)), None)
-    if not command or not command.strip() or data.get("run_in_background"):
-        return False
+def hook_guard():
+    """hook_guard.py beside this file, loaded by path: it holds the one pause verdict of both pause paths (5.0.0 KI-213)."""
     import importlib.util  # noqa: PLC0415
     spec = importlib.util.spec_from_file_location("dw_hook_guard", pathlib.Path(__file__).with_name("hook_guard.py"))
     guard = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(guard)
-    shell = "powershell" if call.get("tool_name") == "PowerShell" else "bash"
-    if guard.has_redirect(command, shell):
-        return False
-    commands = list(guard.simple_commands(guard.FD_DUP.sub(" ", command), shell))
-    return bool(commands) and all(pause_command(n, r) for n, r in commands)
+    return guard
+
+
+def __getattr__(name):
+    """5.0.0 KI-213: the read list moved to hook_guard.PAUSE_READ_TOOLS; READ_TOOLS still reads it (variant code)."""
+    if name == "READ_TOOLS":
+        return hook_guard().PAUSE_READ_TOOLS
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def pause_allowed(call):
+    """4.0.0 B9a (cld P1-3): True when every simple command of the call's shell line is pause_ctl.py status / procs /
+    stop - hook_guard.pause_ctl_line, the pause_ctl part of the one pause verdict (5.0.0 KI-213)."""
+    return hook_guard().pause_ctl_line(call)
 
 
 def runtime():
@@ -468,24 +454,26 @@ def cmd_restart(a):
     return 0
 
 
-def shared_pause_verdict(call):
-    """5.0.0 (KI-060, KI-061): hook_guard.pause_verdict with the shipped guard_rules.json, so this path lets through
-    what hook_guard --pause-flag lets through (read-only MCP tools included). A rules file that cannot be read: False
-    (the stricter list above still applies)."""
-    import importlib.util  # noqa: PLC0415
-    spec = importlib.util.spec_from_file_location("dw_hook_guard", pathlib.Path(__file__).with_name("hook_guard.py"))
-    guard = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(guard)
+def shared_rules(guard):
+    """The guard_rules.json beside this file; {} when it cannot be read (the always-allowed part still applies)."""
     try:
-        return guard.pause_verdict(call)
+        return guard.load_rules(str(pathlib.Path(__file__).with_name("guard_rules.json")))
     except guard.RulesError:
-        return False
+        return {}
+
+
+def shared_pause_verdict(call):
+    """5.0.0 (KI-060, KI-061, KI-213): hook_guard.pause_verdict with the shipped guard_rules.json - the function
+    hook_guard --pause-flag uses, so both paths let through the same calls."""
+    guard = hook_guard()
+    return guard.pause_verdict(call, shared_rules(guard))
 
 
 def cmd_hook(a):
-    """--hook pre-tool: while the PAUSE flag exists every write and every execution is blocked; reading tools and
-    pause_ctl status / procs / stop pass, and (5.0.0 KI-060 / KI-061) whatever hook_guard --pause-flag lets through
-    (hook_guard.pause_verdict: read-only MCP tools, read-only shell lines, progress files)."""
+    """--hook pre-tool: while the PAUSE flag exists every write and every execution is blocked; what passes is decided
+    by hook_guard.pause_verdict (5.0.0 KI-213: reading tools, pause_ctl status / procs / stop, then the pause section of
+    guard_rules.json: read-only MCP tools, read-only shell lines, progress files) and --allow-tool; the block message is
+    hook_guard.pause_message, the same as hook_guard --pause-flag prints, ending with Allowed:."""
     rt = runtime()
     call = rt.read_hook_input()
     flag = pathlib.Path(a.flag) if a.flag else pathlib.Path(a.director) / "PAUSE" if a.director else None
@@ -494,13 +482,13 @@ def cmd_hook(a):
     if not flag.exists():
         return 0
     name = call.get("tool_name") if isinstance(call.get("tool_name"), str) else ""
-    if name in READ_TOOLS or name in a.allow_tool:
+    if name in a.allow_tool:
         return 0
-    if pause_allowed(call) or shared_pause_verdict(call):
+    guard = hook_guard()
+    data = shared_rules(guard)
+    if guard.pause_verdict(call, data):
         return 0
-    by, at, why = read_flag(flag)
-    return rt.hook_block(f"PAUSED by {by} at {at}: {why}. Every write and execution is blocked until the pause is "
-                         "lifted; reading and `pause_ctl.py status|procs|stop` still work.", a.hook_format)
+    return rt.hook_block(guard.pause_message(read_flag(flag), data), a.hook_format)
 
 
 def main():

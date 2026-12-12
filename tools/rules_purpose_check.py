@@ -13,10 +13,13 @@
       "expect": "block" for a call that must be stopped) through every check above. A stop of an unmarked call prints
       `FALSE_BLOCK line N <check> <tool>`, a marked call that passes `MISSED line N <tool>`; either is exit 1. Prints
       nothing when all is well (--summary adds one count line).
-  rules_purpose_check.py corpus --transcript FILE.jsonl [...] --out FILE.jsonl
-      The tool calls of Claude Code transcripts as hook inputs with no content: only the tool name and its command,
-      path, pattern or url (file contents, edit strings, prompts and the home folder are not kept). For a replay record
-      that stays on this machine; tools/samples/normal_work_calls.jsonl is written by hand.
+  rules_purpose_check.py corpus --transcript FILE.jsonl|FOLDER [...] --out FILE.jsonl
+      The tool calls of Claude Code transcripts (a folder: every *.jsonl under it) as hook inputs with no content: only
+      the tool name and its command, path, pattern or url. File contents, edit strings, prompts, tool results and
+      chat text are not kept; inside what is kept the home folder becomes ~, a here-document body becomes
+      <content not kept>, and tokens, passwords and e-mail addresses are masked (secret_mask.py). The corpus stays on
+      this machine (C1A ruling 4): an --out inside a git work tree is refused (exit 2). Then `replay --calls` it.
+      tools/samples/normal_work_calls.jsonl is written by hand.
   rules_purpose_check.py overrides --log AUDIT.jsonl | --block-log BLOCKS.jsonl
       --log (audit_log.py / hook_guard --audit): per rule, the stops and how many ran anyway as they were: an ask or a
       remind followed by a result with the same tool_use_id, or a deny followed later by a result of the same tool
@@ -73,7 +76,14 @@ class Hook:
         self.home = self.hg.rule_path(str(pathlib.Path.home()), None)
 
     def stops(self, call, profile="worker"):
-        """The ids of every check that would stop CALL (deny or ask), in a stable order."""
+        """The ids of every check that would stop CALL (deny or ask), in a stable order. 5.0.0 KI-228: an error inside
+        the checks stops the call in the hook (HOOK_ERROR), so it counts as a stop here too."""
+        try:
+            return self._stops(call, profile)
+        except Exception:  # noqa: BLE001 - the hook denies or asks on it (hook_guard.hook_error)
+            return ["HOOK_ERROR"]
+
+    def _stops(self, call, profile):
         hg, out = self.hg, []
         out += [rid for decision, rid, _ in hg.decide(self.data, profile, call, self.rules_path) if decision in ("deny", "ask")]
         tool_input = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
@@ -88,7 +98,7 @@ class Hook:
         return out
 
     def paused_stop(self, call, profile="worker"):
-        return not self.hg.pause_allows(self.data, profile, call)
+        return not self.hg.pause_verdict(call, self.data, profile)  # 5.0.0 KI-213: the verdict both pause paths use
 
     def director_stop(self, call):
         lines, written, cwd, gits = self.hg.call_facts(call, self.roles.get("write_tools") or [])
@@ -186,19 +196,51 @@ def replay(calls, rules_path, profile, summary):
     return 1 if problems else 0
 
 
+HEREDOC = re.compile(r"(<<-?[ \t]*(['\"]?)([A-Za-z_][\w-]*)\2[^\n]*\n)(.*?)(^[ \t]*\3[ \t]*$)", re.S | re.M)
+EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
+
+
 def scrub(value, home):
+    """A kept field with no content: the home folder as ~, here-document bodies, secrets and e-mail addresses gone."""
     text = str(value)
     for form in {home, home.replace("/", "\\")}:
         if form:
             text = re.sub(re.escape(form), "~", text, flags=re.I)
-    return text
+    text = HEREDOC.sub(lambda m: m.group(1) + "<content not kept>\n" + m.group(5), text)
+    text = load("secret_mask").mask(text)[0]
+    return EMAIL.sub("<email>", text)
+
+
+def work_tree(path):
+    """The git work tree a path would land in (None when it is outside any repo)."""
+    for folder in [path.parent, *path.parent.parents]:
+        if (folder / ".git").exists():
+            return folder
+    return None
+
+
+def transcript_files(items):
+    for item in items:
+        path = pathlib.Path(item)
+        yield from sorted(path.rglob("*.jsonl")) if path.is_dir() else [path]
 
 
 def corpus(transcripts, out):
     home = pathlib.Path.home().as_posix()
-    rows = []
-    for path in transcripts:
-        for _, entry in read_jsonl(path):
+    repo = work_tree(pathlib.Path(out).resolve())
+    if repo:
+        print(f"FAIL corpus: --out is inside the git work tree {repo.as_posix()}; the corpus stays on this machine "
+              "outside any repo (C1A ruling 4). Write it to a scratch or cache folder instead.")
+        return 2
+    rows, files, bad = [], 0, 0
+    for path in transcript_files(transcripts):
+        files += 1
+        try:
+            entries = list(read_jsonl(path))
+        except ValueError:  # a transcript cut off mid-line while it was written: count it and go on
+            bad += 1
+            continue
+        for _, entry in entries:
             message = entry.get("message") if isinstance(entry, dict) else None
             content = message.get("content") if isinstance(message, dict) else None
             for block in content if isinstance(content, list) else []:
@@ -206,7 +248,7 @@ def corpus(transcripts, out):
                     kept = {k: scrub(v, home) for k, v in block["input"].items() if k in KEEP_FIELDS and isinstance(v, str)}
                     rows.append({"tool_name": block.get("name"), "tool_input": kept})
     pathlib.Path(out).write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
-    print(f"CORPUS: calls={len(rows)} out={pathlib.Path(out).as_posix()}")
+    print(f"CORPUS: transcripts={files} unreadable={bad} calls={len(rows)} out={pathlib.Path(out).as_posix()}")
     return 0
 
 

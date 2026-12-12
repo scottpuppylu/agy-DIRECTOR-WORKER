@@ -37,6 +37,9 @@ step 6, director_work.json at step 7):
 5.0.0 (KI-045): the todo list stop_gate.py reads (the `TODO` section of RESUME_STATE.md, or runtime.stop_gate's
 todo_file / todo_json) is read too; one that cannot be read is a `~ TODO_MISSING ...` note (never a failure, also with
 --strict: stop_gate itself blocks the stop once with TODO_UNKNOWN).
+5.0.0 (KI-066): when the project folder (DIRECTOR's parent) has a CLAUDE.md or AGENTS.md, the chain the director reads
+every turn (this pack's README, BOOTSTRAP, must-read docs, + docs/12a in beginner mode, + the DW section of those rule
+files) is measured as a CRLF checkout; under 2,048 bytes free a `~ CHAIN_MARGIN ...` note (never a failure).
 These start in shadow mode: what they find is printed as `  ~ shadow: ...` and the exit code stays what the PO page
 check gives. --strict turns them into `  - problem` lines that fail.
 
@@ -74,6 +77,7 @@ BASE_REF_KEYS = ("check", "fetch", "strict")  # 2.2.2: gate_check --order BASE_R
 RELEASE_KEYS = ("remote", "branch", "title", "tag_message", "selftest", "gh_repo")  # 2.2.2: release.py
 CONFIG_KEYS = CONFIG_KEYS + ("release_cadence", "version_lag")  # 4.0.0 R-07 release.py cadence, R-09 doctor --version-lag
 CONFIG_KEYS = CONFIG_KEYS + ("delivery",)  # 4.0.0 B8b (C5): delivery.ci_receipt, read by delivery.py / gate_check --final
+CONFIG_KEYS = CONFIG_KEYS + ("ci",)  # 5.0.0 (C1C ruling 4): ci.timeout_minutes, read by ci_timeout.py
 
 
 def filled(name, value, problems):
@@ -324,6 +328,9 @@ def check_config(text, notes):
     if "strength" in data or "safety" in data:  # 3.0.0 (D1): the check gate_check --order / --match runs
         for message in neighbour("safety_gate").from_data(data)[1]:
             say(message)
+    if "ci" in data:  # 5.0.0 (C1C ruling 4): ci_timeout.py holds the rule
+        for message in neighbour("ci_timeout").settings_from(data)[1]:
+            say(message)
     if "language" in data:  # 4.0.0 (P-LANG): lang_check.py holds the rule
         for message in neighbour("lang_check").settings_from(data)[1]:
             say(message)
@@ -356,7 +363,56 @@ def check_neighbours(folder, notes):
     if missing:
         notes.append(f"not checked, not there yet: {', '.join(missing)}")
     check_resume_todo(folder, notes)  # 5.0.0 (KI-045): a note, never a failure
+    check_ci_timeout(folder, notes)  # 5.0.0 (C1C ruling 4): a note, never a failure
+    check_chain_margin(folder, notes)  # 5.0.0 (KI-066): a note, never a failure
     return problems
+
+
+def check_ci_timeout(folder, notes):
+    """5.0.0 (C1C ruling 4): the project (DIRECTOR's parent) has CI workflows but director_work.json sets no
+    ci.timeout_minutes: one hint line. The default (90) is fine to run with, so this never fails."""
+    tool = neighbour("ci_timeout")
+    if not tool.workflows(folder.parent):
+        return
+    try:
+        data = json.loads((folder / "director_work.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        data = {}
+    spec, problems = tool.settings_from(data)
+    if spec is None and not problems:  # a wrong setting is already a problem line of check_config
+        notes.append(tool.NOTE_UNSET)
+
+
+def check_chain_margin(folder, notes):
+    """5.0.0 (KI-066, AR-010, AR-056): the chain the director reads every turn - this rules pack's README, BOOTSTRAP
+    and 每輪必讀 docs (+ docs/12a when director_work.json says mode beginner) and the DW section of the project's
+    CLAUDE.md / AGENTS.md (DIRECTOR's parent, with their @imports) - measured by memory_size_check --chain as a CRLF
+    checkout. Under 2,048 bytes free: one `CHAIN_MARGIN` note, never a failure. Only when the project has a rule file."""
+    import contextlib
+    import io
+    rules_files = [folder.parent / name for name in ("CLAUDE.md", "AGENTS.md") if (folder.parent / name).is_file()]
+    readme = HERE.parent / "README.md"
+    if not rules_files or not readme.is_file():
+        return
+    try:
+        resident = re.findall(r"^\| `(docs/[^`]+)` \|.*\*\*每輪必讀\*\*", readme.read_text(encoding="utf-8"), re.M)
+    except (OSError, UnicodeDecodeError):
+        return
+    try:
+        data = json.loads((folder / "director_work.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        data = {}
+    chain = [readme, HERE.parent / "BOOTSTRAP.md", *(HERE.parent / name for name in resident)]
+    if isinstance(data, dict) and data.get("mode") == "beginner":
+        chain.append(HERE.parent / "docs" / "12a_before_brief.md")
+    tool, out = neighbour("memory_size_check"), io.StringIO()
+    with contextlib.redirect_stdout(out):
+        tool.chain([str(p) for p in chain], tool.CHAIN_LIMIT, [str(p) for p in rules_files])
+    found = re.search(r"^CHAIN: \w+ .*? margin=(-?\d+) ", out.getvalue(), re.M)
+    if found and int(found.group(1)) < tool.CHAIN_MARGIN:
+        notes.append(f"CHAIN_MARGIN margin={found.group(1)} bytes as a CRLF checkout, under {tool.CHAIN_MARGIN}: "
+                     "trim the project's rule file before adding a rule (memory_size_check.py --chain ... "
+                     "--rules-file CLAUDE.md; AR-010 keeps 2 KB free)")
 
 
 def state_file(path):
