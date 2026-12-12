@@ -22492,7 +22492,7 @@ def test_guard_fixes_400b9a(tmp):
         code, out = sf_hook_400("hook_guard.py", dw, call, calm, env=clean)
         check(f"b9a P2-3: {call['tool_name']} by {call['session_id']} passes (worker mkdir, director MCP read)",
               code == 0 and "BLOCKED" not in out, out)
-    module = mutant(TOOLS / "hook_guard.py", [("        written += [w for n, r in commands if n in MAKE_DIRS or n == \"patch\" for w in made_words(n, r)]",
+    module = mutant(TOOLS / "hook_guard.py", [("        written += fill([w for n, r in commands if n in MAKE_DIRS or n == \"patch\" for w in made_words(n, r)])",
                                                "        written += []")], "b9a_dw6_no_mkdir")
     if module is not None:
         killed("b9a P2-3: mkdir would not count as a write", not module.call_facts(bash("mkdir newdir"), write_tools)[1])
@@ -26699,7 +26699,9 @@ def test_ki_044_partial_install_loud(tmp):
                               {"type": "command", "command": "python $HOME/elsewhere/x.py"},
                               {"type": "command", "command": 'python -c "print(1)"'}]}]}}
     (repo / ".claude" / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
-    args = ("--repo", repo, "--home", home, "--managed", d / "managed.json")
+    # the install record and hook scripts only: a variant checkout's own VARIANT.json hooks (KI-240, checked by its
+    # own tests) are kept out by a tools folder with no adapters/ beside it
+    args = ("--repo", repo, "--home", home, "--managed", d / "managed.json", "--variant-tools", d / "base" / "tools")
     code, out = run("doctor.py", *args)
     check("ki044: a missing hook script is NOT_ENFORCED hook script", any(
         line.startswith("NOT_ENFORCED ") and "hook script: project Stop runs stop_gate.py" in line
@@ -31629,12 +31631,16 @@ def test_pb2_hook_quote_shell(tmp):
         skip("pb2 hook quoting, run through the hook shell", "no bash (Git Bash on Windows)")
     shipped = pb2_quote_wrong(mutant(path, [], "pb2q_real"), tmp, "real")
     check("pb2 hook quoting: the shipped setup gets every case right", not shipped, str(shipped))
+    # the cld variant compares with the settings as read (it adds its own entries first): the same check, its own name
+    source = path.read_text(encoding="utf-8")
+    old_check = next((a for a in ("        if shell_settings(data) != data:", "        if shell_settings(data) != as_read:")
+                      if a in source), "        if shell_settings(data) != data:")
     for name, what, swaps in [
         ("pb2q_write", "the settings are written in the old double quotes",
          [('load_tool("_common").write_json_atomic(path, shell_settings(data))',
            'load_tool("_common").write_json_atomic(path, data)')]),
         ("pb2q_old", "the old quoting reads as in place",
-         [("        if shell_settings(data) != data:", "        if False:")]),
+         [(old_check, "        if False:")]),
         ("pb2q_quote", "a $ word keeps its double quotes",
          [("if kind == \"d\" and Q_SPECIAL.search(value) else text)", "if False else text)")]),
     ]:
@@ -32124,6 +32130,68 @@ def c3l1_corpus(tmp, label):
     for profile in ("worker", "director"):
         code, out = run("rules_purpose_check.py", "replay", "--calls", str(corpus), "--profile", profile, "--summary")
         check(f"{label}: the parse corpus replays clean ({profile})", code == 0 and "problems=0" in out, out[-400:])
+
+
+def test_ki_276_director_names_and_variables(tmp):
+    """5.0.0 KI-276 (DSH live run, DW 不誤擋): DW6 stopped the Director's own bookkeeping twice. (1) director_may_write
+    "AGENTS.md" (a bare name, as the docs write it) never matched, since a glob is read as a whole path; a bare name now
+    allows that name in any folder, as .gitignore reads one. (2) $W='D:\\p\\DIRECTOR'; Remove-Item "$W\\PENDING" was
+    judged as the text $W\\PENDING; a command's own path words now read the literal values the line sets. Purpose kept:
+    a Director write outside the allowed globs is still stopped, also through a variable. Counterexamples (still
+    stopped): $W='D:\\p'; Remove-Item "$W\\src\\app.py"; W=/p/DIRECTOR; W=/p/src; rm "$W/x" (each value is judged);
+    echo x > src/AGENTS.md.bak. Legal exit: a path that still holds a variable ($env:TEMP, $(pwd)) is not judged by
+    DW6, it is recorded unseen "variable" in the block log (as KI-236 does), and the danger rules still apply."""
+    hg = fb410_hg()
+    home = hg.rule_path(str(pathlib.Path.home()), None)
+    roles = {"director_may_write": ["**/DIRECTOR/**", "AGENTS.md"]}
+    cwd = "D:\\proj"
+
+    def verdict(tool, line, module=hg):
+        facts = module.call_facts({"tool_name": tool, "cwd": cwd, "tool_input": {"command": line}}, [])
+        got = []
+        return module.director_write(roles, facts[1], facts[3], facts[2], home, got), got
+    for tool, line, want, kinds in (
+            ("PowerShell", "$W='D:\\proj\\DIRECTOR'; if (Test-Path \"$W\\PENDING\") { Remove-Item -LiteralPath \"$W\\PENDING\" }", None, []),
+            ("Bash", "W=/p/DIRECTOR; rm \"$W/x\"", None, []),
+            ("Bash", "echo hi > AGENTS.md", None, []),
+            ("Bash", "echo hi > sub/AGENTS.md", None, []),
+            ("PowerShell", "Set-Content -Path $env:TEMP\\x -Value 1", None, ["variable"]),
+            ("Bash", "rm \"$(pwd)/x\"", None, ["variable"]),
+            ("PowerShell", "$W='D:\\proj'; Remove-Item -LiteralPath \"$W\\src\\app.py\"", "D:\\proj\\src\\app.py", []),
+            ("Bash", "W=/p/DIRECTOR; W=/p/src; rm \"$W/x\"", "/p/src/x", []),
+            ("Bash", "echo hi > src/AGENTS.md.bak", "src/AGENTS.md.bak", []),
+            ("Bash", "echo hi > src/app.py", "src/app.py", [])):
+        got = verdict(tool, line)
+        check(f"ki276: DW6 of {line[:50]!r} is {want} {kinds}", got == (want, kinds), got)
+    for tool, line in (("Bash", "F=CLAUDE.md; cat $F; F=out.txt; echo x > $F"),
+                       ("PowerShell", "$f = 'CLAUDE.md'; 'x' > $f")):
+        facts = hg.call_facts({"tool_name": tool, "tool_input": {"command": line}}, [])[1]
+        check(f"ki276: the > targets keep KI-227/KI-229 ({line[:40]!r})",
+              ("CLAUDE.md" in facts) == (tool == "PowerShell"), facts)
+    module = mutant(TOOLS / "hook_guard.py", [('    allowed = [g if "/" in g.replace("\\\\", "/") or g.startswith(("~", "{")) else "**/" + g',
+                                               '    allowed = [g if True else "**/" + g')], "ki276_bare_name")
+    if module is not None:
+        killed("ki276_bare_name", verdict("Bash", "echo hi > AGENTS.md", module)[0] is not None)
+    module = mutant(TOOLS / "hook_guard.py", [("        names = literal_variables(command, shell)\n", "        names = {}\n")],
+                    "ki276_no_fill")
+    if module is not None:
+        killed("ki276_no_fill", verdict("PowerShell", "$W='D:\\proj'; Remove-Item -LiteralPath \"$W\\src\\app.py\"", module)[0]
+               != "D:\\proj\\src\\app.py")
+    config, log = tmp / "ki276_dw.json", tmp / "ki276_blocks.jsonl"
+    config.write_text(json.dumps({"runtime": {"roles": {"director_sessions": ["s-dir"], "director_may_write": ["**/DIRECTOR/**"]}}}),
+                      encoding="utf-8")
+    for line, blocked in (("Set-Content -Path $env:TEMP\\ki276.txt -Value 1", False),
+                          ("$W='D:\\proj'; Set-Content -Path \"$W\\src\\x.py\" -Value 1", True)):
+        call = {"tool_name": "PowerShell", "session_id": "s-dir", "tool_use_id": "tu-276", "cwd": cwd, "tool_input": {"command": line}}
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "hook_guard.py"), "--hook", "pre-tool",
+                               "--config", str(config), "--block-log", str(log)],
+                              capture_output=True, encoding="utf-8", input=json.dumps(call))
+        out = done.stdout + done.stderr
+        check(f"ki276: the hook {'stops' if blocked else 'lets through'} {line[:40]!r}",
+              (done.returncode == 2 and "[DW6]" in out) if blocked else (done.returncode == 0 and "BLOCKED" not in out), out)
+    lines = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()] if log.is_file() else []
+    check("ki276: the unjudged variable path is one unseen line (kind variable), the variable write one deny",
+          [(x.get("decision"), x.get("unseen")) for x in lines] == [("unseen", {"variable": 1}), ("deny", None)], lines)
 
 
 def test_ki_229_names_in_order(tmp):
@@ -38073,6 +38141,7 @@ def main(argv=None):
         guarded(test_ki_231_open_heredoc_names, tmp)  # 5.0.0 C3L1
         guarded(test_ki_230_written_once, tmp)  # 5.0.0 C3L1
         guarded(test_ki_236_unseen_recorded, tmp)  # 5.0.0 C3L1
+        guarded(test_ki_276_director_names_and_variables, tmp)  # 5.0.0 KI-276 (DSH live run)
         guarded(test_ki_252_git_option_starts, tmp)  # 5.0.0 C3L1
         guarded(test_ki_249_variant_message_first, tmp)  # 5.0.0 C3L1
         guarded(test_ki_251_variant_block_rules, tmp)  # 5.0.0 C3L1

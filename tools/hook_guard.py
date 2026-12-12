@@ -4193,6 +4193,45 @@ def tool_is_write(tool, write_tools):
     return False
 
 
+# 5.0.0 KI-276 (DSH live run, no false block): a path held in a variable that the same command sets to a literal
+# ($W='D:\p\DIRECTOR'; Remove-Item "$W\x"  /  W=/p/DIRECTOR; rm "$W/x") is judged as that path (a name set twice:
+# each value is judged). A path that still holds a variable after that ($env:X, $(...), %X%, a value from a command) is
+# not judged by DW6: it is
+# recorded unseen "variable", like a path an interpreter computes (KI-236); the danger rules still read it as written.
+KI276_PS_SET = re.compile(r"(?<![\w$`])\$([A-Za-z_]\w*)\s*=\s*(?:'([^']*)'|\"([^\"`]*)\")")
+KI276_SH_SET = re.compile(r"(?:^|(?<=[;&|\n(]))\s*([A-Za-z_]\w*)=(?:'([^']*)'|\"([^\"`]*)\"|([^\s;&|'\"`$()<>]+))")
+KI276_VAR_REF = re.compile(r"\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*)(?![\w:]))")
+KI276_HOLDS_VAR = re.compile(r"\$(?:\{?[A-Za-z_]|\()|%[A-Za-z_]\w*%")
+
+
+def fill_variables(word, names, shell):
+    """Each text word reads as: every $name / ${name} that names holds replaced by one of its values (a name set to
+    two values gives both texts, so DW6 and the danger rules judge each); PowerShell names ignore case."""
+    key = (lambda name: name.lower()) if shell == "powershell" else (lambda name: name)
+    out = [word]
+    for _ in range(4):  # a value may name another variable; a few rounds, never a loop
+        grown = []
+        for text in out:
+            m = next((m for m in KI276_VAR_REF.finditer(text) if key(m.group(1) or m.group(2)) in names), None)
+            grown += [text[:m.start()] + v + text[m.end():] for v in names[key(m.group(1) or m.group(2))]] if m else [text]
+        if grown == out:
+            break
+        out = grown[:16]
+    return out
+
+
+def literal_variables(command, shell):
+    """{name: [values]} of the variables the command sets to a literal (KI-276), in the order set; a value that still
+    holds a variable is left out."""
+    names = {}
+    key = (lambda name: name.lower()) if shell == "powershell" else (lambda name: name)
+    for m in (KI276_PS_SET if shell == "powershell" else KI276_SH_SET).finditer(command):
+        value = next((g for g in m.groups()[1:] if g is not None), "")
+        if not KI276_HOLDS_VAR.search(value) and value not in names.setdefault(key(m.group(1)), []):
+            names[key(m.group(1))].append(value)
+    return {name: values for name, values in names.items() if values}
+
+
 def call_facts(call, write_tools, unseen=None):
     """(command lines the danger rules read, written words, cwd, changing git commands) of one hook input. Each written
     word is listed once (5.0.0 KI-230). unseen: a list that gets what inline_writes could not see (KI-236)."""
@@ -4208,8 +4247,12 @@ def call_facts(call, write_tools, unseen=None):
         lines = [danger_line(n, r) for n, r in commands]
         written = [t for t in put_in_targets(redirect_targets(text, shell), commands) if t and t.lower() not in NULL_SINKS]
         written += [t for t in put_in_targets(script_redirects(commands), commands) if t and t.lower() not in NULL_SINKS]
-        written += [w for n, r in commands if writes_file(n, r) for w in written_words(n, r, cwd)]
-        written += [w for n, r in commands if n in MAKE_DIRS or n == "patch" for w in made_words(n, r)]
+        # 5.0.0 KI-276: a command's own path words read the literal values the line sets ($W='..'; Remove-Item "$W\x");
+        # the > targets already read the value at their place (put_in_targets, KI-229)
+        names = literal_variables(command, shell)
+        fill = (lambda words: [t for w in words for t in fill_variables(w, names, shell)]) if names else list
+        written += fill([w for n, r in commands if writes_file(n, r) for w in written_words(n, r, cwd)])
+        written += fill([w for n, r in commands if n in MAKE_DIRS or n == "patch" for w in made_words(n, r)])
         written += [w for w in inline_writes(command, shell, commands, cwd)[0] if w and w.lower() not in NULL_SINKS]
         if unseen is not None and any(interpreter(n, r)[0] for n, r in commands):  # 5.0.0 KI-236: what it cannot see
             inline_writes(command, shell, commands, cwd, unseen)
@@ -4245,10 +4288,18 @@ def is_director(call, roles):
     return bool(env) and os.environ.get(str(env), "").strip().lower() == want
 
 
-def director_write(roles, written, gits, cwd, home):
-    """What a director session would change (a path, a tool or a git subcommand), or None."""
-    allowed = [g for g in roles.get("director_may_write") or [] if isinstance(g, str)]
+def director_write(roles, written, gits, cwd, home, unseen=None):
+    """What a director session would change (a path, a tool or a git subcommand), or None. 5.0.0 KI-276: an entry of
+    director_may_write that is a bare file name (AGENTS.md, no folder in it) allows that name in any folder, as
+    .gitignore reads a bare name; a written word that still holds a variable is not judged: unseen gets "variable"
+    (recorded in the block log, not stopped)."""
+    allowed = [g if "/" in g.replace("\\", "/") or g.startswith(("~", "{")) else "**/" + g
+               for g in roles.get("director_may_write") or [] if isinstance(g, str)]
     for word in written:
+        if KI276_HOLDS_VAR.search(word):
+            if unseen is not None:
+                unseen.append("variable")
+            continue
         if not (allowed and globs_match(allowed, [], arg_path(word, cwd), home)):
             return word
     return next((f"git {g}" for g in gits), None)
@@ -4273,7 +4324,7 @@ def pre_tool_hook(config, fmt, block_path=None, seen=None):
     lines, written, cwd, gits = call_facts(call, roles.get("write_tools") or [], unseen)
     home = rule_path(str(pathlib.Path.home()), None)
     if seen["director"]:
-        what = director_write(roles, written, gits, cwd, home)
+        what = director_write(roles, written, gits, cwd, home, unseen)
         if what:
             block_log(block_path, call, "deny", "DW6")
             return rt.hook_block(f"DIRECTOR_WRITE_BLOCKED [DW6] {what}: this session is marked director in the config "
