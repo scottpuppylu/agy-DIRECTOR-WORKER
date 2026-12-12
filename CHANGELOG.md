@@ -57,6 +57,10 @@
 - KI-278（P2，延到 5.0.x）：實跑發現三處說明不足：`stop_gate wake --write` 會直接建立作業系統排程，指令旁沒寫明；手動刪掉 `.dw_state/wake_os.json` 後要重跑才恢復狀態；cld 的 brief 沒經過 spec_gate 時顯示 UNVERIFIED，但沒寫下一步。三項都不影響安全。
 - KI-131、KI-144（P2，不做）：`trace_report --impact` 和 OTel gen_ai 欄位，評估後決定不做。
 
+跟隨基板 5.0.0 改到的規則檔：docs/02、docs/04、docs/06b、docs/07、docs/10、docs/11、docs/12、docs/12a、docs/14、docs/15、`templates/AGENTS.md`、`guard_rules.json`，以及本變體的 `adapters/antigravity/rules/director-work.md`、`adapters/antigravity/plugin/director-work/skills/dw-bootstrap/SKILL.md`。改了什麼見 `CHANGELOG-upstream.md` 的 5.0.0 段；變體自己的改動在上面各段。
+
+對齊初衷：初衷 5（成品要真的對：每條防護都有修前失敗、修後通過的證據）；不誤擋（每條擋下都有合法出口）；變體跟著基板同步，規則 ID 加變體前綴，升級步驟寫清楚。
+
 ## 4.0.1+agy.9 — 2026-12-05
 
 這一版接著 4.0.0+agy.8，合三件事：跟上基板 4.0.1（PATCH，公開發版 commit `6ed4b2d`，標籤 `v4.0.1`）；GitHub 自動測試的修正（4.0.0+agy.8 的兩個自動測試流程在 GitHub 的 Windows 測試機上失敗，本機全過）；工單 WO_AGY_DSH_NO_MANUAL_STEPS（PO：「不要讓使用者多做事情」）：使用者層設定不再叫使用者手動貼，改由代理在 PO 對話同意後自己寫。
