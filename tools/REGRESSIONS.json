@@ -2585,6 +2585,14 @@
       "expect": "5.0.0 C4S: setup_check CONFIG_KEYS and director_work.schema.json name the same keys; the example config (trunk) gets no typo note and is schema-valid"
     },
     {
+      "name": "test_ki_275_config_keys_tools_read",
+      "ki": "KI-275",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 C4S: every top-level key setup_project_settings / safety_gate / plan_rows_check read is in CONFIG_KEYS and the schema; release.py ledger keys not refused; order_limits / protected_tests checked without strength"
+    },
+    {
       "name": "test_ki_264_selftest_only",
       "ki": "KI-264",
       "added": "5.0.0",

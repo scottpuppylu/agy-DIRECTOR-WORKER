@@ -1,15 +1,15 @@
 {
   "schema": "dw-base-sync/1",
   "adapter": "adapters/antigravity/",
-  "base_commit": "e791ab0c8df73e21419e3b1016d3639875d5acca",
+  "base_commit": "71bd323b781f56a0d5718d5f6661b943f4b4a662",
   "overrides": {
     "README.md": {
-      "why": "Antigravity variant landing page (4.0.1+agy.9, reviewed against base v410-b3w e791ab0: the base README's must-read line dropped the strict reading order (C3L7 KI-194/255), ported to step 1 here; earlier (6d4730d) the base only slimmed its own must-read wording (KI-066); B8a/B8d must-read slimming + 24,576 B CRLF chain budget with adapters/antigravity/rules/director-work.md; 5.0.0 KI-066: at least 2,048 B free in CRLF, details moved to adapters/antigravity/README.md section 6)",
+      "why": "Antigravity variant landing page (4.0.1+agy.9, reviewed against base v410-b3w 71bd323: the base README's must-read line dropped the strict reading order (C3L7 KI-194/255), ported to step 1 here; earlier (6d4730d) the base only slimmed its own must-read wording (KI-066); B8a/B8d must-read slimming + 24,576 B CRLF chain budget with adapters/antigravity/rules/director-work.md; 5.0.0 KI-066: at least 2,048 B free in CRLF, details moved to adapters/antigravity/README.md section 6)",
       "base_sha256": "218896d22a2cfc95cc72a45edae836686f457480a1a4a1f1a93b6c5dfc25cd70"
     },
     "CHANGELOG.md": {
-      "why": "Variant release history (4.0.1+agy.9; the 5.0.0 section is written by the Director at merge time), upstream handling tables, SPEC_VARIANTS_400 mapping, NOT_PORTED/NOT_VERIFIED, and preserved 3.0.0-agy.7 & 2.6.0-agy.* history; base CHANGELOG.md (v410-b3w e791ab0) kept byte-for-byte in CHANGELOG-upstream.md",
-      "base_sha256": "4f9cf61b4c6a9260b972879d2688ea60e1b940d92733312e578c684b5bab3ce5"
+      "why": "Variant release history (4.0.1+agy.9; the 5.0.0 section is written by the Director at merge time), upstream handling tables, SPEC_VARIANTS_400 mapping, NOT_PORTED/NOT_VERIFIED, and preserved 3.0.0-agy.7 & 2.6.0-agy.* history; base CHANGELOG.md (v410-b3w 71bd323) kept byte-for-byte in CHANGELOG-upstream.md",
+      "base_sha256": "f9c310845f6773cf2ae322f07c3e07c3d90dbe981145668b3f08eea1b62f504c"
     },
     "VERSION": {
       "why": "Antigravity variant version identifier in PEP 440 +agy.N continuing monotonic serial from 3.0.0-agy.7 (4.0.1+agy.9)",
@@ -19,8 +19,8 @@
   "not_ported": {},
   "variant_files": {
     "BASE_VERSION": "Frozen base release version checked by tools/base_sync_check.py",
-    "VARIANT_SYNC.md": "Variant version sync ledger (BASE_VERSION=4.0.1, BASE_COMMIT=e791ab0 v410-b3w, MAX_BEHIND_MINOR=1) checked by base_sync_check.py --sync",
-    "CHANGELOG-upstream.md": "Verbatim byte copy of base CHANGELOG.md (v410-b3w e791ab0) inspected by base tools/selftest.py",
+    "VARIANT_SYNC.md": "Variant version sync ledger (BASE_VERSION=4.0.1, BASE_COMMIT=71bd323 v410-b3w, MAX_BEHIND_MINOR=1) checked by base_sync_check.py --sync",
+    "CHANGELOG-upstream.md": "Verbatim byte copy of base CHANGELOG.md (v410-b3w 71bd323) inspected by base tools/selftest.py",
     ".github/workflows/antigravity-adapter.yml": "CI workflow testing adapters/antigravity, N10 rules sync, B8a VARIANT_SYNC, B19 rules-included 24 KB chain, readme_check, privacy_scan, and python3-only PATH"
   },
   "variant_rules": {

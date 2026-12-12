@@ -64,9 +64,12 @@ PO_ITEM = re.compile(r"(?:OD|ACT|CH)-\w+")  # metrics_report.py counts `ID: OD-.
 PO_LINE = re.compile(r"^[ \t]*([A-Z][A-Z_]*)[ \t]*:[ \t]?(.*)$")
 HEADING = re.compile(r"^[ \t]*#{1,6}[ \t]+(.*)$")
 CONFIG_MODES = ("general", "beginner")
-CONFIG_STRINGS = ("backup_dir", "protect_director", "director_worktree", "session_map", "pause_flag", "audit_log")
+CONFIG_STRINGS = ("backup_dir", "protect_director", "director_worktree", "session_map", "pause_flag", "audit_log",
+                  "loop_config", "resume_inject")  # 5.0.0 KI-275: loop_config / resume_inject (setup_project_settings)
 CONFIG_LISTS = ("skip_worktrees", "po_pending_files")
-CONFIG_BOOLS = ("hooks", "runtime_guard", "guard_review", "lang_hook")  # 4.0.0: lang_hook (setup_project_settings)
+CONFIG_BOOLS = ("hooks", "runtime_guard", "guard_review", "lang_hook",  # 4.0.0: lang_hook (setup_project_settings)
+                "inject_scan", "loop_guard")  # 5.0.0 KI-275: setup_project_settings reads both (top-level loop_guard is
+                # the install switch; runtime.loop_guard is the hook's thresholds, a different key)
 CONFIG_PATTERNS = ("trace_id_pattern", "po_item_pattern", "po_open_pattern")
 CONFIG_KEYS = (("schema_version", "mode", "window", "plugins_off", "guard_profile", "guard_mode", "resume", "base_ref",
                 "release", "verdict_self_check", "strength", "safety", "language") + CONFIG_STRINGS
@@ -75,10 +78,15 @@ CONFIG_KEYS = CONFIG_KEYS + ("runtime",)  # 4.0.0 B6: runtime guards (tools/_run
 RESUME_KEYS = ("max_bytes", "max_line_bytes", "keep_recent", "protect_headings")
 BASE_REF_KEYS = ("check", "fetch", "strict")  # 2.2.2: gate_check --order BASE_REF freshness
 RELEASE_KEYS = ("remote", "branch", "title", "tag_message", "selftest", "gh_repo")  # 2.2.2: release.py
+RELEASE_KEYS = RELEASE_KEYS + ("director", "ledger", "decisions", "ledger_repos", "ledger_registry")  # 5.0.0 KI-275:
+# release.py DEFAULTS reads these too; decisions is a list of paths, ledger_repos an object name -> path
 CONFIG_KEYS = CONFIG_KEYS + ("release_cadence", "version_lag")  # 4.0.0 R-07 release.py cadence, R-09 doctor --version-lag
 CONFIG_KEYS = CONFIG_KEYS + ("delivery",)  # 4.0.0 B8b (C5): delivery.ci_receipt, read by delivery.py / gate_check --final
 CONFIG_KEYS = CONFIG_KEYS + ("ci",)  # 5.0.0 (C1C ruling 4): ci.timeout_minutes, read by ci_timeout.py
-CONFIG_KEYS = CONFIG_KEYS + ("trunk",)  # 5.0.0 KI-274: the trunk branch, read by worktree.py / gate_check.py / handoff.py
+CONFIG_KEYS = CONFIG_KEYS + ("trunk",)  # 5.0.0 KI-274: the trunk branch, read by worktree.py (gate_check.py through it)
+CONFIG_KEYS = CONFIG_KEYS + ("guard_only", "resume_max_bytes", "order_limits", "protected_tests", "plan_table")  # 5.0.0
+# KI-275: guard_only / resume_max_bytes (setup_project_settings), order_limits / protected_tests (safety_gate, read by
+# gate_check / scope_check), plan_table (plan_rows_check, stop_gate); selftest reads the tools to keep this complete
 
 
 def filled(name, value, problems):
@@ -276,6 +284,7 @@ def check_config(text, notes):
     def say(message):
         problems.append(f"director_work.json: {message}")
 
+    own = variant_config_keys(notes)  # 5.0.0 KI-275: a key a variant declares is typed by the variant's own check
     version = data.get("schema_version", settings.CONFIG_VERSION)
     if version != settings.CONFIG_VERSION or isinstance(version, bool):
         say(f"schema_version {version!r} is not {settings.CONFIG_VERSION}; the tools refuse it (see CHANGELOG.md)")
@@ -297,15 +306,24 @@ def check_config(text, notes):
         if data.get(key) is not None and data[key] not in allowed:
             say(f"{key}: one of {' / '.join(allowed)} or null, got {data[key]!r}")
     for key in CONFIG_STRINGS:
-        if data.get(key) is not None and not isinstance(data[key], str):
+        if key not in own and data.get(key) is not None and not isinstance(data[key], str):
             say(f"{key}: a path string or null, got {type(data[key]).__name__}")
     if data.get("trunk") is not None and not (isinstance(data["trunk"], str) and data["trunk"].strip()):
         say(f"trunk: a branch name or null, got {data['trunk']!r}")  # 5.0.0 KI-274
     for key in CONFIG_LISTS:
-        if key in data and not (isinstance(data[key], list) and all(isinstance(x, str) for x in data[key])):
+        if key in data and key not in own and not (isinstance(data[key], list) and all(isinstance(x, str) for x in data[key])):
             say(f"{key}: a list of strings")
+    only = None if "guard_only" in own else data.get("guard_only")  # 5.0.0 KI-275: setup_project_settings takes a list or a comma list of rule ids
+    if only is not None and not (isinstance(only, str) or (isinstance(only, list) and all(isinstance(x, str) for x in only))):
+        say(f"guard_only: a list of rule ids or a comma list, got {only!r}")
+    cap = None if "resume_max_bytes" in own else data.get("resume_max_bytes")  # 5.0.0 KI-275: the same range setup_project_settings exits on
+    if cap is not None and not (isinstance(cap, int) and not isinstance(cap, bool) and 256 <= cap <= 10000):
+        say(f"resume_max_bytes: a whole number 256-10000 or null, got {cap!r}")
+    table = None if "plan_table" in own else data.get("plan_table")  # 5.0.0 KI-275: plan_rows_check takes one path or a list of paths
+    if table is not None and not (isinstance(table, str) or (isinstance(table, list) and all(isinstance(x, str) for x in table))):
+        say(f"plan_table: a path or a list of paths, got {table!r}")
     for key in CONFIG_BOOLS:
-        if key in data and not isinstance(data[key], bool):
+        if key in data and key not in own and not isinstance(data[key], bool):
             say(f"{key}: true or false, got {data[key]!r}")
     for key in CONFIG_PATTERNS:
         if data.get(key) is not None and pattern_problem(key, data[key]):
@@ -343,12 +361,20 @@ def check_config(text, notes):
                 if key not in RELEASE_KEYS:
                     say(f"release.{key}: release.py does not read it and refuses the config "
                         f"(keys: {', '.join(RELEASE_KEYS)})")
+                elif key == "decisions":  # 5.0.0 KI-275
+                    if value is not None and not (isinstance(value, list) and all(isinstance(x, str) for x in value)):
+                        say(f"release.decisions: a list of paths or null, got {value!r}")
+                elif key == "ledger_repos":  # 5.0.0 KI-275
+                    if value is not None and not (isinstance(value, dict)
+                                                  and all(isinstance(x, str) for x in value.values())):
+                        say(f"release.ledger_repos: an object name -> path or null, got {value!r}")
                 elif key == "gh_repo":
                     if value is not None and not (isinstance(value, str) and re.fullmatch(r"[\w.-]+/[\w.-]+", value)):
                         say(f"release.gh_repo: owner/name or null, got {value!r}")
                 elif value is not None and not (isinstance(value, str) and value.strip()):
                     say(f"release.{key}: a non-empty string, got {value!r}")
-    if "strength" in data or "safety" in data:  # 3.0.0 (D1): the check gate_check --order / --match runs
+    if any(k in data for k in ("strength", "safety", "order_limits", "protected_tests")):  # 3.0.0 (D1); 5.0.0 KI-275:
+        # order_limits / protected_tests are checked on their own too (scope_check reads them at every strength)
         for message in neighbour("safety_gate").from_data(data)[1]:
             say(message)
     if "ci" in data:  # 5.0.0 (C1C ruling 4): ci_timeout.py holds the rule
@@ -357,7 +383,6 @@ def check_config(text, notes):
     if "language" in data:  # 4.0.0 (P-LANG): lang_check.py holds the rule
         for message in neighbour("lang_check").settings_from(data)[1]:
             say(message)
-    own = variant_config_keys(notes)
     unknown = sorted(k for k in data if k not in CONFIG_KEYS and k not in own and not k.startswith("_"))
     if unknown:
         notes.append(f"director_work.json: keys no tool reads: {', '.join(unknown)} (a typo?)")
