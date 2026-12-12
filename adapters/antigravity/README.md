@@ -2,6 +2,13 @@
 
 本目錄是 `DIRECTOR-WORK 4.0.1`（公開發版 commit `6ed4b2d`）的 Antigravity（App 2.0 / IDE / CLI）變體轉接層（版本 `4.0.1+agy.9`），與上游純規則／治理基底分工：**基底 `tools/` 原樣保留，平台適配、Hook 與外掛全部集中於 `adapters/antigravity/`**。
 
+## 無頭 CLI（`agy -p`）實跑注意（5.0.0 實跑發現）
+
+- 規則包放在專案外時，要加 `--add-dir <規則包資料夾>`，否則代理讀不到 README、BOOTSTRAP 和轉接層檔案。
+- 無頭模式不能跳出權限詢問：需要 `command` 等權限的工具會被自動拒絕（stderr 寫 `auto-denied`，回覆是空的）。啟動前在 `settings.json` 的 `permissions.allow` 放行要用的工具，或加 `--dangerously-skip-permissions`；本套件的 Hook 照樣執行，總監寫檔和危險指令照樣擋。
+- `--mode plan` 會先交計畫等核准，下一輪的使用者訊息要寫核准（例如「核准，照計畫執行」）。
+- 初衷卡核准由 `PreInvocation` 在每一輪開始時判斷。代理在同一輪裡才把卡補齊、改成 `LOCKED` 時，要等使用者下一則訊息（一般回話即可）才會核准，這是正常流程，不算手動步驟。
+
 ## 一、與基底 `tools/` 的分工（新增／沿用上游／被取代）
 
 | 類別 | 檔案 | 說明 |
