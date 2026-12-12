@@ -36,6 +36,8 @@ jobs:
         run: python -B -I -X utf8 adapters/antigravity/agy_rules_sync.py --check
       - name: Check variant version sync table
         run: python -B -I -X utf8 tools/base_sync_check.py --sync VARIANT_SYNC.md --latest 4.0.1 --strict
+      - name: Check DW-SHARED text kept the same (5.0.0 KI-254, R-10)
+        run: python -B -I -X utf8 tools/base_sync_check.py --shared adapters/antigravity/agy_guard.py adapters/antigravity/spec_gate_hook.py adapters/antigravity/plugin/director-work/scripts/seatbelt_hook.py tools/hook_guard.py
       - name: Check memory budget chain (<= 24,576 B incl. .agent/rules)
         run: |
           python -B -I -X utf8 tools/memory_size_check.py --chain README.md BOOTSTRAP.md docs/01_roles_authority.md docs/03_communication.md docs/06_resume_lossless.md docs/08_safety_rules.md --rules-file adapters/antigravity/rules/director-work.md

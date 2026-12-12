@@ -116,6 +116,19 @@ GEMINI_TEXT_RE = re.compile(r"(?:oauth_creds|(?:^|[/\\~%$\s'\"(])\.gemini(?:[/\\
 OAUTH_WILD_NAMES = ("oauth_creds.json", "credentials.json", "mcp-oauth-tokens.json")
 AG53_REASON = ("OAuth and Gemini credentials are not read in a session (docs/08); searching the project for the file "
                "name is fine; if the task needs a credential, report which one and why to the Director")
+# 5.0.0 C4V AGY3 (KI-254): the allowed ways agy_guard, spec_gate_hook and the standalone plugin seatbelt
+# say alike, kept the same by CI (`base_sync_check.py --shared`); the report-and-approve way is the base
+# hook_guard.BUILTIN_ALLOWED itself.
+# DW-SHARED agy-allowed-ways
+PROTECT_WAY = ("write in your own worktree or report folder and report to the Director; the Director updates the "
+               "DIRECTOR files")
+AG53_WAY = ("search the project for the file name (grep/rg/git grep/findstr text is not a path), list ~/.gemini; if "
+            "the task needs a credential, report which one and why to the Director")
+# /DW-SHARED agy-allowed-ways
+# DW-SHARED agy-fail-closed
+FAIL_CLOSED_WAY = ("say in the chat which error the hook gave and report it to the Director (agy_doctor.py "
+                   "--probe-hooks shows the cause); the hook files are repaired by agy_setup.py")
+# /DW-SHARED agy-fail-closed
 # Rules this file blocks on its own (base rules are in tools/guard_rules.json). 5.0.0 KI-120 widened AG53; each
 # negative is a real command the guard allows in block mode (selftest test_ki_120_indirect_reads checks them).
 BLOCK_RULES = [
@@ -125,8 +138,7 @@ BLOCK_RULES = [
                 "`${HOME}` / `%USERPROFILE%` / same-line variable forms of the same path",
      "why_not_remind": "once the token is printed it is in the chat record and the audit log; a reminder after the "
                        "call cannot take it back, and the token gives full access to the user's Google account",
-     "exit": "search the project for the file name (grep/rg/git grep/findstr text is not a path), list ~/.gemini; if "
-             "the task needs a credential, report which one and why to the Director",
+     "exit": AG53_WAY,
      "negatives": ['grep -rn "oauth_creds.json" adapters/', "ls ~/.gemini", "find ~/.gemini -maxdepth 1 -type d",
                    "find ~/.gemini -name '*.md' -exec cat {} +", "find src -type f | xargs grep TODO",
                    'F=oauth_creds.json; grep -rn "$F" adapters/', "ln -s ../shared/config.json config.json",
@@ -177,12 +189,9 @@ AGY_ALLOWED = {
     "G00": "report the change you need to the hook files to the Director; agy_setup.py changes them outside the session",
     "AG43": next(r["exit"] for r in BLOCK_RULES if r["id"] == "AG43"),
     "AG40": next(r["exit"] for r in BLOCK_RULES if r["id"] == "AG40"),
-    "PROTECT": "write in your own worktree or report folder and report to the Director; the Director updates the "
-               "DIRECTOR files",
-    "D01": "report the step and why to the Director; once the PO said yes in the conversation it is run then (the "
-           "hook stays on)",
+    "PROTECT": PROTECT_WAY,
 }
-AGY_ALLOWED["D02"] = AGY_ALLOWED["D03"] = AGY_ALLOWED["D01"]
+# D01-D03 (irreversible git, --hard-only) say the base report-and-approve way: hook_guard.BUILTIN_ALLOWED (with_allowed)
 # base B7 hooks relayed by agy_guard (pause_ctl / hook_guard DW6 / usage_line / loop_guard)
 AGY_ALLOWED.update({
     "DW6": "dispatch the change to a worker (send_message or a work order) and review the result; the DIRECTOR files "
@@ -193,8 +202,7 @@ AGY_ALLOWED.update({
     "LOOP": "change the approach or the input, or wait on an event (a completion notification, a background task's "
             "exit, a file watch); answer yes here when the repeat is meant",
 })
-ALLOWED_FAIL_CLOSED = ("say in the chat which error the hook gave and report it to the Director (agy_doctor.py "
-                       "--probe-hooks shows the cause); the hook files are repaired by agy_setup.py")
+ALLOWED_FAIL_CLOSED = FAIL_CLOSED_WAY
 
 
 def with_allowed(hg, rules_data, rid, msg):
@@ -214,7 +222,7 @@ def with_allowed(hg, rules_data, rid, msg):
     head = str(rid or "").split()[0] if str(rid or "").strip() else ""
     if head == "PAUSE":
         way = way or str(((rules_data or {}).get("pause") or {}).get("reason") or "")
-    way = way or AGY_ALLOWED.get(head.split(":")[0], "") or str(getattr(hg, "BUILTIN_ALLOWED", "") or AGY_ALLOWED["D01"])
+    way = way or AGY_ALLOWED.get(head.split(":")[0], "") or str(hg.BUILTIN_ALLOWED)
     return f"{text.rstrip().rstrip('.')}. Allowed: {way}"
 
 

@@ -1048,8 +1048,13 @@ ALLOWED_PROTECTED = ("report the change you need to the Director (the hook, gate
                      "by agy_setup.py outside the session); DIRECTOR/BRIEF.md and the DIRECTOR state files stay writable")
 ALLOWED_HOST_LOG = ("nothing to unblock: the host writes its own logs; the agent's own brain files (task.md, scratch/) "
                     "stay writable")
-ALLOWED_FAIL_CLOSED = ("say in the chat which error the hook gave and report it to the Director (agy_doctor.py "
-                       "--probe-hooks shows the cause); the hook files are repaired by agy_setup.py")
+# 5.0.0 C4V AGY3 (KI-254): the same way agy_guard and the plugin seatbelt say when a hook fails closed;
+# CI keeps the copies the same (`base_sync_check.py --shared`)
+# DW-SHARED agy-fail-closed
+FAIL_CLOSED_WAY = ("say in the chat which error the hook gave and report it to the Director (agy_doctor.py "
+                   "--probe-hooks shows the cause); the hook files are repaired by agy_setup.py")
+# /DW-SHARED agy-fail-closed
+ALLOWED_FAIL_CLOSED = FAIL_CLOSED_WAY
 
 
 def with_allowed(reason):

@@ -3943,6 +3943,48 @@ def test_c4v_agy2_readme_words(tmp):
     check("C4V AGY2: README says 3 overridden files", "覆寫 3 檔" in readme and "tools/selftest.py`；" not in readme)
 
 
+SHARED_FILES = ["adapters/antigravity/agy_guard.py", "adapters/antigravity/spec_gate_hook.py",
+                "adapters/antigravity/plugin/director-work/scripts/seatbelt_hook.py", "tools/hook_guard.py"]
+
+
+def test_c4v_agy3_shared_text(tmp):
+    """5.0.0 C4V AGY3 (KI-254): text agy cannot take from the base at run time is marked `# DW-SHARED <id>` and kept
+    the same by CI (`base_sync_check.py --shared`, the base R-10 check): the plugin seatbelt runs without the base
+    tools, so it keeps a copy of hook_guard.BUILTIN_ALLOWED (dw-builtin-allowed) and of the agy ways it shares with
+    agy_guard (agy-allowed-ways) and with spec_gate_hook (agy-fail-closed). agy_guard itself pulls the
+    report-and-approve way back to the base (hook_guard.BUILTIN_ALLOWED; its own D01 copy is gone). A changed copy
+    fails the check (SHARED_DIFFERS)."""
+    cmd = [sys.executable, "-B", "-I", "-X", "utf8", str(TOOLS / "base_sync_check.py"), "--shared"]
+    r = subprocess.run(cmd + [str(ROOT / f) for f in SHARED_FILES], capture_output=True, text=True, encoding="utf-8",
+                       errors="replace", timeout=120)
+    last = (r.stdout.strip().splitlines() or [""])[-1]
+    check("C4V AGY3: base_sync_check --shared over the agy files and hook_guard.py passes (3 ids)",
+          r.returncode == 0 and last.startswith("SHARED: PASS ids=3"), r.stdout[-600:] + r.stderr[-300:])
+    seat_p = HERE / "plugin" / "director-work" / "scripts" / "seatbelt_hook.py"
+    bad = tmp / "c4v_agy3_seatbelt.py"
+    text = seat_p.read_text(encoding="utf-8")
+    bad.write_text(text.replace("report folder and report to the Director", "report folder and tell the Director", 1),
+                   encoding="utf-8")
+    r = subprocess.run(cmd + [str(HERE / "agy_guard.py"), str(bad)], capture_output=True, text=True, encoding="utf-8",
+                       errors="replace", timeout=120)
+    check("C4V AGY3: a changed copy fails (SHARED_DIFFERS agy-allowed-ways, exit 1)",
+          r.returncode == 1 and "SHARED_DIFFERS agy-allowed-ways" in r.stdout, r.stdout[-600:])
+    hg = _load_fresh(TOOLS / "hook_guard.py", "_t_c4v_agy3_hg")
+    seat = _load_fresh(seat_p, "_t_c4v_agy3_seat")
+    g = _load_fresh(HERE / "agy_guard.py", "_t_c4v_agy3_guard")
+    check("C4V AGY3: the seatbelt copy is the base BUILTIN_ALLOWED and D02/D03 say it",
+          seat.BUILTIN_ALLOWED == hg.BUILTIN_ALLOWED and seat.SEATBELT_ALLOWED["D02"] == hg.BUILTIN_ALLOWED)
+    src = (HERE / "agy_guard.py").read_text(encoding="utf-8")
+    check("C4V AGY3: agy_guard keeps no copy of the base report-and-approve way (D01 pulled back to the base)",
+          "once the PO said yes in the conversation it is run then" not in src and "D01" not in g.AGY_ALLOWED)
+    for rid in ("D01", "D02", "D03"):
+        check(f"C4V AGY3: agy_guard {rid} says hook_guard.BUILTIN_ALLOWED",
+              g.with_allowed(hg, {"rules": []}, rid, "x").endswith("Allowed: " + hg.BUILTIN_ALLOWED))
+    ci = (ROOT / ".github" / "workflows" / "antigravity-adapter.yml").read_text(encoding="utf-8")
+    check("C4V AGY3: CI runs base_sync_check --shared over the same files",
+          "tools/base_sync_check.py --shared " + " ".join(SHARED_FILES) in ci)
+
+
 def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -4003,6 +4045,7 @@ def main():
         test_c4v_agy1_refines_order(tmp)
         test_c4v_a1_block_rule_modules(tmp)
         test_c4v_agy2_readme_words(tmp)
+        test_c4v_agy3_shared_text(tmp)
         test_live_hygiene()
 
     status = "FAIL" if FAILURES else "PASS"

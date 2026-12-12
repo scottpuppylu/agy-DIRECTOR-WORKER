@@ -9,6 +9,7 @@
 - 行為改變（AGY1，KI-249）：`agy_guard` 一次命中多條規則時，擋下訊息改由基板 `hook_guard.first(hits, decision, refines_of(BLOCK_RULES))` 決定先說哪一條（基板 G 編號照號碼排前面；帶 `refines` 的變體規則頂替它細化的基板規則）。`AG40` 加 `"refines": "G40"`：在 block／ask／director 模式寫 `AGENTS.md`，訊息從 `[G40]` 改成 `[AG40]`（決定不變，仍是擋），先講 agy 自己的理由和出口。新增 `agy_guard.false_block_probe(rule_id, negative)`，給基板 `rules_purpose_check` 試反例用。
 - A1（基板 KI-251）：`VARIANT.json` 加 `block_rule_modules`（`agy_guard.py`、`spec_gate_hook.py`），基板 `rules_purpose_check` 從此也檢查 agy 兩個模組的擋下規則（目的、為何不只提醒、合法出口、3 個以上反例經 `false_block_probe` 放行）。
 - AGY2（基板 KI-255）：agy 用自己說法的 3 句 README 句子登記在 `VARIANT.json` 的 `readme_words`（基板句 → agy 句），基板的 README 測試照它換句檢查；`tools/selftest.py` 改回基板原檔（不再覆寫），`BASE_SYNC.json`、`VARIANT_SYNC.md` 拿掉這一列，README 改成「覆寫 3 檔」。
+- AGY3（基板 KI-254，R-10）：拉不回基板的共用文字包上 `# DW-SHARED <id>` 標記，CI 新增一步 `base_sync_check.py --shared` 檢查各份相同：`agy-allowed-ways`（PROTECT、AG53 的出口；agy_guard 與外掛 seatbelt）、`agy-fail-closed`（hook 失效時的出口；agy_guard、spec_gate_hook、seatbelt）、`dw-builtin-allowed`（seatbelt 留的基板 `hook_guard.BUILTIN_ALLOWED` 副本）。`agy_guard` 自己的 D01 出口副本拿掉，D01～D03 直接用基板 `hook_guard.BUILTIN_ALLOWED`（文字相同，決定不變）。基板 `tools/hook_guard.py` 那一份的標記要基板加（已寫進 `v410/C4V_BASE_ASKS.md`），加之前 `dw-builtin-allowed` 只有一份，檢查只出 `SHARED_SINGLE` 提醒。
 
 ## 4.0.1+agy.9 — 2026-12-05
 

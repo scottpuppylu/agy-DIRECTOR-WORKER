@@ -140,18 +140,32 @@ def _delegate_in_process(guard_py, rules_json, raw_stdin, mode, hard_only=False)
 
 # 5.0.0 KI-042 / C1A ruling 13: every deny and ask names the rule, the reason and the allowed way (`Allowed: ...`);
 # the same ways as guard_rules.json `allowed` and agy_guard AGY_ALLOWED, kept here for the standalone install
-_REPORT_PO = ("report the step and why to the Director; once the PO said yes in the conversation it is run then (the "
-              "hook stays on)")
+# 5.0.0 C4V AGY3 (KI-254): this file runs without the base tools, so it keeps copies; CI checks them with
+# `base_sync_check.py --shared` against tools/hook_guard.py (dw-builtin-allowed), agy_guard.py
+# (agy-allowed-ways, agy-fail-closed) and spec_gate_hook.py (agy-fail-closed)
+# DW-SHARED dw-builtin-allowed
+BUILTIN_ALLOWED = ("report the step and why to the Director; once the PO said yes in the conversation it is run then "
+                   "(the hook stays on)")
+# /DW-SHARED dw-builtin-allowed
+# DW-SHARED agy-allowed-ways
+PROTECT_WAY = ("write in your own worktree or report folder and report to the Director; the Director updates the "
+               "DIRECTOR files")
+AG53_WAY = ("search the project for the file name (grep/rg/git grep/findstr text is not a path), list ~/.gemini; if "
+            "the task needs a credential, report which one and why to the Director")
+# /DW-SHARED agy-allowed-ways
+# DW-SHARED agy-fail-closed
+FAIL_CLOSED_WAY = ("say in the chat which error the hook gave and report it to the Director (agy_doctor.py "
+                   "--probe-hooks shows the cause); the hook files are repaired by agy_setup.py")
+# /DW-SHARED agy-fail-closed
+_REPORT_PO = BUILTIN_ALLOWED
 SEATBELT_ALLOWED = {
     "G50": "example files such as .env.example and the variable's name; report which credential the task needs",
-    "AG53": "search the project for the file name (grep/rg/git grep/findstr text is not a path), list ~/.gemini; if "
-            "the task needs a credential, report which one and why to the Director",
+    "AG53": AG53_WAY,
     "AG43": "report the change you need to the Director; agy_setup.py writes the Antigravity hooks, plugins and "
            ".agent/rules/",
     "AG40": "the user changes the file, or says yes at the permission prompt; report the change you need to the "
             "Director; reading these files and writing the repo's other .md files stay open",
-    "PROTECT": "write in your own worktree or report folder and report to the Director; the Director updates the "
-               "DIRECTOR files",
+    "PROTECT": PROTECT_WAY,
     "G01": "git revert to undo a pushed commit, then a normal push once the PO said yes; a force push is the PO's own "
            "step",
     "G02": "commit locally and report the branch to the Director; once the PO said yes in the conversation it is "
@@ -159,8 +173,7 @@ SEATBELT_ALLOWED = {
     "D02": _REPORT_PO, "D03": _REPORT_PO,
     "G11": "a deletable list (path, size, why) for the cleaner",
     "G30": "the item, the price and the link in the report",
-    "": "say in the chat which error the hook gave and report it to the Director (agy_doctor.py --probe-hooks shows "
-        "the cause); the hook files are repaired by agy_setup.py",
+    "": FAIL_CLOSED_WAY,
 }
 
 
