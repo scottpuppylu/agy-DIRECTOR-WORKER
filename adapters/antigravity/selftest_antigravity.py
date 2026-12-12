@@ -10,6 +10,11 @@ plugin schema & `seatbelt_hook.py`, `agy_hook_bridge.py`, `agy_audit.py` + `agy_
 4.0.0 P-LANG/DW6/B7/N1/N3/N7/N11/N13/N16/N17/R-05 hooks), `workflows/gate_verify_workflow.py`,
 base B1/B2/B4/B15/B19 + `VARIANT.json` + `--rules-file` 24 KB chain, `agy_version.py` (`+agy.N`),
 and `base_sync_check.py` (incl. `VARIANT_SYNC.md --sync --latest --strict`).
+
+5.0.0 C4S (KI-264, agy): --only NAME[,NAME] (may be given more than once) runs only those test groups of main(), each
+once, as the base tools/selftest.py --only does; the summary then ends `; only=<n> group(s)`. A name main() does not
+run (a typo, a helper, a group of the base suite) or an empty list is an error, exit 2: it never runs 0 groups and
+passes.
 """
 import ast
 import asyncio
@@ -57,6 +62,7 @@ FAILURES = []
 # `failures` (strings); without these names a failing agy test registered in REGRESSIONS.json passed there.
 checks = 0
 failures = []
+ONLY = None  # 5.0.0 C4S KI-264: the set of group names --only asked for (None: every group)
 
 
 def check(name, cond, detail=""):
@@ -4420,81 +4426,160 @@ def test_c4v_a8_dw_state_not_work(tmp):
     check("C4V A8 mutation: a real work file newer than RESUME is still stale", stale and "work.py" in str(why), str(why))
 
 
-def main():
+
+def _group(test, *args):
+    """5.0.0 C4S KI-264: run one test group of main(), or nothing when --only names other groups."""
+    if ONLY is not None and test.__name__ not in ONLY:
+        return None
+    return test(*args)
+
+
+def only_groups(argv):
+    """5.0.0 C4S KI-264 (agy, as the base tools/selftest.py only_groups): the group names of --only (None: no --only).
+    argparse ends the run with exit 2 on a name main() does not run or an empty list, so a typo never becomes a pass
+    of 0 groups."""
+    import argparse
+    import inspect
+    ap = argparse.ArgumentParser(prog="selftest_antigravity.py", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--only", action="append", metavar="NAME[,NAME]", help="only these test groups of main()")
+    a = ap.parse_args(argv)
+    if a.only is None:
+        return None
+    wanted = {name.strip() for item in a.only for name in item.split(",") if name.strip()}
+    if not wanted:
+        ap.error("--only names no test group")
+    known = set(re.findall(r"^\s*_group\((test_\w+)", inspect.getsource(main), re.M))
+    unknown = sorted(wanted - known)
+    if unknown:
+        ap.error("no such test group: " + ", ".join(unknown) + " (main() does not run it)")
+    return wanted
+
+
+def test_c4s_only_probe(tmp=None):
+    """5.0.0 C4S KI-264: one cheap check, the target of the --only test below."""
+    check("C4S KI-264 probe", True)
+
+
+def test_c4s_ki264_agy_only(tmp):
+    """5.0.0 C4S KI-264 (agy): selftest_antigravity.py --only NAME[,NAME] runs only those groups of main(), each once
+    (this replaces C4V's outside runner that loaded single test functions); a name main() does not run (a typo, a
+    helper, a base suite group) or an empty list is exit 2, never a quiet pass of 0 groups. The base tools/selftest.py
+    --only runs the base groups in this checkout too (KI-265 runs test_ki_219_brief_history_hashes that way)."""
+    me = pathlib.Path(__file__).resolve()
+
+    def run(*args):
+        try:
+            done = subprocess.run([PY, "-B", "-I", "-X", "utf8", str(me), *args], capture_output=True, encoding="utf-8",
+                                  errors="replace", timeout=300, stdin=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired:
+            return None, "no end within 300s (the whole suite ran?)"
+        return done.returncode, done.stdout + done.stderr
+
+    code, out = run("--only", "test_c4s_only_probe")
+    check("C4S KI-264 one group runs alone", code == 0 and out.strip().splitlines()[-1:] == [
+        "SELFTEST_ANTIGRAVITY: PASS checks=1 failures=0; only=1 group(s)"], f"{code}: {out[-300:]}")
+    code, out = run("--only", "test_c4s_only_probe,test_c4s_only_probe", "--only", "test_c4s_only_probe")
+    check("C4S KI-264 a comma list and a repeated --only; a name twice runs once",
+          code == 0 and "SELFTEST_ANTIGRAVITY: PASS checks=1 failures=0; only=1 group(s)" in out, f"{code}: {out[-300:]}")
+    for label, args, says in (("a typo", ("--only", "test_c4s_only_prob"), "no such test group: test_c4s_only_prob"),
+                              ("a helper main() does not run", ("--only", "agy_tool_payload"), "no such test group"),
+                              ("a base suite group", ("--only", "test_ki_219_brief_history_hashes"), "no such test group"),
+                              ("an empty list", ("--only", ","), "names no test group")):
+        code, out = run(*args)
+        check(f"C4S KI-264 {label} is exit 2, not 0 groups", code == 2 and says in out and "SELFTEST_ANTIGRAVITY" not in out,
+              f"{code}: {out[-300:]}")
+    rc, out = None, ""
+    try:
+        done = subprocess.run([PY, "-B", "-I", "-X", "utf8", str(TOOLS / "selftest.py"), "--only", "test_ki_264_only_probe"],
+                              capture_output=True, encoding="utf-8", errors="replace", timeout=300, stdin=subprocess.DEVNULL)
+        rc, out = done.returncode, done.stdout + done.stderr
+    except subprocess.TimeoutExpired:
+        out = "no end within 300s"
+    check("C4S KI-264 the base tools/selftest.py --only runs one base group in this checkout",
+          rc == 0 and "selftest: 1/1 passed; skipped=0; only=1 group(s)" in out, f"{rc}: {out[-300:]}")
+
+
+def main(argv=None):
+    global ONLY
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
+    ONLY = only_groups(sys.argv[1:] if argv is None else argv)
     with tempfile.TemporaryDirectory(prefix="agy_selftest_") as td:
         tmp = pathlib.Path(td)
-        test_spec_gate_hook(tmp)
-        test_agy_guard(tmp)
-        test_plugin_and_seatbelt(tmp)
-        test_hook_bridge(tmp)
-        test_audit_and_usage(tmp)
-        test_setup_doctor(tmp)
-        test_gate_verify_workflow(tmp)
-        test_base_b1_b2_b4_and_variant(tmp)
-        test_version_and_base_sync(tmp)
-        test_400_adapter_wiring(tmp)
-        test_agy8_review_fixes(tmp)
-        test_remerge2_web_tools(tmp)
-        test_apply_user_snippet(tmp)
-        test_ki_015_no_manual_step_text(tmp)
-        test_ki_015_unlisted_nonwrite_allowed_audited(tmp)
-        test_ki_015_brief_always_writable(tmp)
-        test_ki_015_write_shell_dispatch_still_blocked(tmp)
-        test_ki_015_gate_crash_denies(tmp)
-        test_ki_016_readonly_git_prelock(tmp)
-        test_ki_015_brief_saved_with_plan_mode_on(tmp)
-        test_ki_015_plan_mode_on_full_flow(tmp)
-        test_ki_164_agy_rule_ids_no_collision(tmp)
-        test_ki_017_chat_approval_from_transcript(tmp)
-        test_ki_017_agent_text_not_user_rejected(tmp)
-        test_ki_017_no_paste_instruction_in_docs(tmp)
-        test_ki_017_block_rules_purpose(tmp)
-        test_ki_057_abbrev_long_flags(tmp)
-        test_ki_058_git_grep_open(tmp)
-        test_ki_059_selftest_covers_abbrev(tmp)
-        test_ki_066_agy_must_read_margin_crlf_2k(tmp)
-        test_ki_122_cjk_space_paths(tmp)
-        test_ki_119_300_no_leftover_rejudged(tmp)
-        test_ki_120_search_text_not_path(tmp)
-        test_ki_120_indirect_reads(tmp)
-        test_ki_120_r6_tree_less(tmp)
-        test_ki_120_beginner_setup_doctor_seatbelt(tmp)
-        test_ki_120_docs_match_behavior(tmp)
-        test_ki_121_counterexamples_in_suite(tmp)
-        test_sync_500_agy_ki080_081_083(tmp)
-        test_sync_500_agy_pause_one_verdict(tmp)
-        test_sync_500_agy_ki043_guard_text(tmp)
-        test_ki_062_agy_git_sealed(tmp)
-        test_ki_100_agy_audit_iso_any_fraction(tmp)
-        test_ki_095_agy_director_exclude_anchored(tmp)
-        test_c1a_r11_agy_from_chat_unverified(tmp)
-        test_ki_042_agy_allowed_on_deny_and_ask(tmp)
-        test_agy_g43_own_brain_work_writable(tmp)
-        test_agy_blind_audit_antigravity_transcript(tmp)
-        test_agy_doctor_setup_check_c1b_sync(tmp)
-        test_ki_207_agy_settings_and_gemini_md(tmp)
-        test_ki_217_agy_agents_md(tmp)
-        test_c4v_agy4_rule_ids(tmp)
-        test_c4v_agy1_refines_order(tmp)
-        test_c4v_a1_block_rule_modules(tmp)
-        test_c4v_agy2_readme_words(tmp)
-        test_c4v_agy3_shared_text(tmp)
-        test_c4v_a5_a6_approval_hashes_and_items(tmp)
-        test_c4v_a4_gitignore_one_writer(tmp)
-        test_c4v_a2_variant_hooks(tmp)
-        test_c4v_a7_rule_files(tmp)
-        test_c4v_a8_rule_hints(tmp)
-        test_c4v_ki138_dispatch_reply_only(tmp)
-        test_c4v_ki159_160_189_order_fields(tmp)
-        test_c4v_ki161_agy_rule_change(tmp)
-        test_c4v_ki190_agy_reader(tmp)
-        test_c4v_a8_dw_state_not_work(tmp)
-        test_live_hygiene()
+        _group(test_spec_gate_hook, tmp)
+        _group(test_agy_guard, tmp)
+        _group(test_plugin_and_seatbelt, tmp)
+        _group(test_hook_bridge, tmp)
+        _group(test_audit_and_usage, tmp)
+        _group(test_setup_doctor, tmp)
+        _group(test_gate_verify_workflow, tmp)
+        _group(test_base_b1_b2_b4_and_variant, tmp)
+        _group(test_version_and_base_sync, tmp)
+        _group(test_400_adapter_wiring, tmp)
+        _group(test_agy8_review_fixes, tmp)
+        _group(test_remerge2_web_tools, tmp)
+        _group(test_apply_user_snippet, tmp)
+        _group(test_ki_015_no_manual_step_text, tmp)
+        _group(test_ki_015_unlisted_nonwrite_allowed_audited, tmp)
+        _group(test_ki_015_brief_always_writable, tmp)
+        _group(test_ki_015_write_shell_dispatch_still_blocked, tmp)
+        _group(test_ki_015_gate_crash_denies, tmp)
+        _group(test_ki_016_readonly_git_prelock, tmp)
+        _group(test_ki_015_brief_saved_with_plan_mode_on, tmp)
+        _group(test_ki_015_plan_mode_on_full_flow, tmp)
+        _group(test_ki_164_agy_rule_ids_no_collision, tmp)
+        _group(test_ki_017_chat_approval_from_transcript, tmp)
+        _group(test_ki_017_agent_text_not_user_rejected, tmp)
+        _group(test_ki_017_no_paste_instruction_in_docs, tmp)
+        _group(test_ki_017_block_rules_purpose, tmp)
+        _group(test_ki_057_abbrev_long_flags, tmp)
+        _group(test_ki_058_git_grep_open, tmp)
+        _group(test_ki_059_selftest_covers_abbrev, tmp)
+        _group(test_ki_066_agy_must_read_margin_crlf_2k, tmp)
+        _group(test_ki_122_cjk_space_paths, tmp)
+        _group(test_ki_119_300_no_leftover_rejudged, tmp)
+        _group(test_ki_120_search_text_not_path, tmp)
+        _group(test_ki_120_indirect_reads, tmp)
+        _group(test_ki_120_r6_tree_less, tmp)
+        _group(test_ki_120_beginner_setup_doctor_seatbelt, tmp)
+        _group(test_ki_120_docs_match_behavior, tmp)
+        _group(test_ki_121_counterexamples_in_suite, tmp)
+        _group(test_sync_500_agy_ki080_081_083, tmp)
+        _group(test_sync_500_agy_pause_one_verdict, tmp)
+        _group(test_sync_500_agy_ki043_guard_text, tmp)
+        _group(test_ki_062_agy_git_sealed, tmp)
+        _group(test_ki_100_agy_audit_iso_any_fraction, tmp)
+        _group(test_ki_095_agy_director_exclude_anchored, tmp)
+        _group(test_c1a_r11_agy_from_chat_unverified, tmp)
+        _group(test_ki_042_agy_allowed_on_deny_and_ask, tmp)
+        _group(test_agy_g43_own_brain_work_writable, tmp)
+        _group(test_agy_blind_audit_antigravity_transcript, tmp)
+        _group(test_agy_doctor_setup_check_c1b_sync, tmp)
+        _group(test_ki_207_agy_settings_and_gemini_md, tmp)
+        _group(test_ki_217_agy_agents_md, tmp)
+        _group(test_c4v_agy4_rule_ids, tmp)
+        _group(test_c4v_agy1_refines_order, tmp)
+        _group(test_c4v_a1_block_rule_modules, tmp)
+        _group(test_c4v_agy2_readme_words, tmp)
+        _group(test_c4v_agy3_shared_text, tmp)
+        _group(test_c4v_a5_a6_approval_hashes_and_items, tmp)
+        _group(test_c4v_a4_gitignore_one_writer, tmp)
+        _group(test_c4v_a2_variant_hooks, tmp)
+        _group(test_c4v_a7_rule_files, tmp)
+        _group(test_c4v_a8_rule_hints, tmp)
+        _group(test_c4v_ki138_dispatch_reply_only, tmp)
+        _group(test_c4v_ki159_160_189_order_fields, tmp)
+        _group(test_c4v_ki161_agy_rule_change, tmp)
+        _group(test_c4v_ki190_agy_reader, tmp)
+        _group(test_c4v_a8_dw_state_not_work, tmp)
+        _group(test_c4s_only_probe)  # 5.0.0 C4S KI-264
+        _group(test_c4s_ki264_agy_only, tmp)  # 5.0.0 C4S KI-264
+        _group(test_live_hygiene)
 
     status = "FAIL" if FAILURES else "PASS"
-    print(f"SELFTEST_ANTIGRAVITY: {status} checks={CHECKS} failures={len(FAILURES)}")
+    note = f"; only={len(ONLY)} group(s)" if ONLY is not None else ""  # 5.0.0 C4S KI-264
+    print(f"SELFTEST_ANTIGRAVITY: {status} checks={CHECKS} failures={len(FAILURES)}{note}")
     return 1 if FAILURES else 0
 
 

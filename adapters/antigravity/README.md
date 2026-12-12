@@ -71,6 +71,7 @@
 - `adapters/antigravity/agy_rules_sync.py --check` 確認 `rules/director-work.md` 與 `templates/AGENTS.md` 同步且 `.agent/rules/director-work.md` + `README.md` + `BOOTSTRAP.md` + 四份必讀（+ 小白 `12a`）維持 `<= 24,576 B`。
 - `agy_version.py` 強制 PEP 440 `+agy.N` 接續歷史 `-agy.K` 遞增序號（`3.0.0-agy.7` → `4.0.0+agy.8` → **`4.0.1+agy.9`**，不歸 `1`，不退回 `-agy.`）。
 - 完整轉接層測試：`python -B -I -X utf8 adapters/antigravity/selftest_antigravity.py`。
+- 只跑其中幾組（5.0.0 C4S，KI-264）：`python -B -I -X utf8 adapters/antigravity/selftest_antigravity.py --only 組名[,組名]`，跟基板 `tools/selftest.py --only` 一樣；打錯組名或空清單直接 exit 2，不會「跑 0 組也算過」。
 
 ## 五、4.0.0 轉接層對照（SPEC_VARIANTS_400 §1 第 3 點逐項）
 
