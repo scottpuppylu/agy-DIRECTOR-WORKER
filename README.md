@@ -65,7 +65,7 @@
 
 ## 沿用上游（和基板逐位元組相同）
 
-覆寫 4 檔（理由見 `adapters/antigravity/BASE_SYNC.json`）：`README.md`、`CHANGELOG.md`、`VERSION`、`tools/selftest.py`；agy 的回歸測試登記在 `adapters/antigravity/REGRESSIONS.json`；其餘逐位元組沿用（`tools/base_sync_check.py` 核對）。
+覆寫 3 檔（理由見 `adapters/antigravity/BASE_SYNC.json`）：`README.md`、`CHANGELOG.md`、`VERSION`；agy 自己說法的 README 句子登記在 `adapters/antigravity/VARIANT.json` 的 `readme_words`，基板測試照它換句檢查；agy 的回歸測試登記在 `adapters/antigravity/REGRESSIONS.json`；其餘逐位元組沿用（`tools/base_sync_check.py` 核對）。
 
 ## 拿掉（NOT_PORTED）
 

@@ -29,7 +29,6 @@ MAX_BEHIND_MINOR = 1        # 最新基板多出幾個 MINOR 還算可以；超�
 | `README.md` | Antigravity 變體說明頁（`4.0.1+agy.9`、系列表、新增／沿用／拿掉／安裝，配合 24 KB 必讀鏈上限） |
 | `CHANGELOG.md` | 變體自己的版本歷史（基板原檔完整保存於 `CHANGELOG-upstream.md`） |
 | `VERSION` | 變體版號 `4.0.1+agy.9`（PEP 440 接續 `3.0.0-agy.7`、`4.0.0+agy.8` 不歸 1；基板版號在 `BASE_VERSION`） |
-| `tools/selftest.py` | 僅調整 `test_onboarding_v210` 與 `PO_PAGE_WANTED` 兩處非 Claude Desktop 的 README 檢查句（`PO_PAGE_WANTED` 檢查 ask_question 與 `DIRECTOR/PO_PENDING.md` 待決頁兩句） |
 
 ## 從別的變體借的做法
 

@@ -3914,6 +3914,35 @@ def test_c4v_a1_block_rule_modules(tmp):
           r.returncode == 0 and not r.stdout.strip(), f"rc={r.returncode} {r.stdout[-800:]} {r.stderr[-400:]}")
 
 
+def test_c4v_agy2_readme_words(tmp):
+    """5.0.0 C4V AGY2 (KI-255): the README sentences agy says in its own words are listed in VARIANT.json
+    `readme_words` (base sentence -> agy sentence), the base selftest swaps them in (readme_swap), so tools/selftest.py
+    is the base file again: no override in BASE_SYNC.json / VARIANT_SYNC.md, no agy edit in it."""
+    data = json.loads((HERE / "VARIANT.json").read_text(encoding="utf-8"))
+    words = data.get("readme_words") or {}
+    pairs = {
+        "其他文件照地圖的「何時讀」需要時才讀（PURPOSE.md 在談需求前；小白模式另讀 12a；在 Claude Desktop 上另讀 11）":
+            "其他文件照地圖的「何時讀」需要時才讀（PURPOSE.md 在談需求前；小白模式另讀 12a）",
+        "建置時就把待決頁做成我的 Claude 私人頁面並置頂": "用 Antigravity 的 ask_question 問我",
+        "選擇題和成品截圖放在同一個待決頁": "待決的選擇題和成品截圖都記在 DIRECTOR/PO_PENDING.md",
+    }
+    got = {k: (v if isinstance(v, list) else [v]) for k, v in words.items()}
+    check("C4V AGY2: VARIANT.json readme_words has the 3 agy README sentences",
+          got == {k: [v] for k, v in pairs.items()}, str(words))
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    missing = [v for v in pairs.values() if v not in readme]
+    check("C4V AGY2: README.md says each agy sentence", not missing, str(missing))
+    st = (TOOLS / "selftest.py").read_text(encoding="utf-8")
+    check("C4V AGY2: tools/selftest.py has the base README needles and no agy edit",
+          all(k in st for k in pairs) and "4.0.0+agy.8" not in st and not any(v in st for v in pairs.values()))
+    sync = json.loads((HERE / "BASE_SYNC.json").read_text(encoding="utf-8"))
+    check("C4V AGY2: BASE_SYNC.json overrides no longer list tools/selftest.py",
+          "tools/selftest.py" not in (sync.get("overrides") or {}), str(list(sync.get("overrides") or {})))
+    vs = (ROOT / "VARIANT_SYNC.md").read_text(encoding="utf-8")
+    check("C4V AGY2: VARIANT_SYNC.md has no tools/selftest.py override row", "| `tools/selftest.py` |" not in vs)
+    check("C4V AGY2: README says 3 overridden files", "覆寫 3 檔" in readme and "tools/selftest.py`；" not in readme)
+
+
 def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -3973,6 +4002,7 @@ def main():
         test_c4v_agy4_rule_ids(tmp)
         test_c4v_agy1_refines_order(tmp)
         test_c4v_a1_block_rule_modules(tmp)
+        test_c4v_agy2_readme_words(tmp)
         test_live_hygiene()
 
     status = "FAIL" if FAILURES else "PASS"

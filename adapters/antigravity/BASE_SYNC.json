@@ -14,10 +14,6 @@
     "VERSION": {
       "why": "Antigravity variant version identifier in PEP 440 +agy.N continuing monotonic serial from 3.0.0-agy.7 (4.0.1+agy.9)",
       "base_sha256": "cd6321af37482f49efc326524a9fcd7fc86902a48da8d4bbd3dc718d290c3fea"
-    },
-    "tools/selftest.py": {
-      "why": "Only adapts the 2 Claude-Desktop-only README needles in test_onboarding_v210 and PO_PAGE_WANTED to Antigravity's ask_question + PO_PENDING.md wording (no docs/11); re-applied on base v410-b3w 4144630, otherwise byte-synced",
-      "base_sha256": "e0c81bfd4b4b0ebbc297cb78e0587beaec3ee72082ae72dc6d39b06a1ff17bfd"
     }
   },
   "not_ported": {},
