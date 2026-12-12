@@ -4577,6 +4577,38 @@ def test_c4s_ag_protect_registered(tmp):
     check("C4S RULES_REGISTRY.json names every agy BLOCK_RULES id", ids == table_ids, f"{sorted(ids)} {sorted(table_ids)}")
 
 
+def test_c4s_config_keys_agydw(tmp):
+    """5.0.0 C4S (base KI-273): agy_setup keeps its install choices in the director_work.json block `agydw`, a key the
+    base tools do not read. VARIANT.json config_keys declares it, so the base setup_check (in the rules package and in
+    an installed DIRECTOR, where the adapter sits beside tools/) no longer says "keys no tool reads: agydw"; a key
+    nobody declares is still reported (mutation: without config_keys the note comes back)."""
+    cfg = json.dumps({"schema_version": 1, "mode": "general", "agydw": {"version": "x"}, "agydw_typo": 1})
+
+    def notes_of(tools_dir, label):
+        sc = _load_fresh(tools_dir / "setup_check.py", f"_t_c4s_cfgkeys_{label}")
+        notes = []
+        sc.check_config(cfg, notes)
+        return [n for n in notes if "keys no tool reads" in n]
+
+    got = notes_of(TOOLS, "repo")
+    check("C4S config_keys: setup_check does not report agydw, still reports the undeclared key",
+          len(got) == 1 and "agydw_typo" in got[0] and "agydw," not in got[0] and not got[0].rstrip().endswith("agydw (a typo?)"),
+          str(got))
+    director = tmp / "c4s_config_keys" / "DIRECTOR"
+    shutil.copytree(TOOLS, director / "tools", ignore=shutil.ignore_patterns("__pycache__"))
+    (director / "adapters" / "antigravity").mkdir(parents=True)
+    variant = json.loads((HERE / "VARIANT.json").read_text(encoding="utf-8"))
+    (director / "adapters" / "antigravity" / "VARIANT.json").write_text(json.dumps(variant), encoding="utf-8")
+    got = notes_of(director / "tools", "installed")
+    check("C4S config_keys: the same in an installed DIRECTOR (VARIANT.json beside tools/)",
+          len(got) == 1 and "agydw_typo" in got[0] and "agydw," not in got[0], str(got))
+    variant.pop("config_keys")
+    (director / "adapters" / "antigravity" / "VARIANT.json").write_text(json.dumps(variant), encoding="utf-8")
+    got = notes_of(director / "tools", "mutated")
+    check("C4S config_keys mutation: without config_keys setup_check reports agydw again",
+          len(got) == 1 and "agydw," in got[0], str(got))
+
+
 def _group(test, *args):
     """5.0.0 C4S KI-264: run one test group of main(), or nothing when --only names other groups."""
     if ONLY is not None and test.__name__ not in ONLY:
@@ -4728,6 +4760,7 @@ def main(argv=None):
         _group(test_c4s_ki266_rule_files_from_variant, tmp)  # 5.0.0 C4S KI-266
         _group(test_c4s_agent_tools_h182, tmp)  # 5.0.0 C4S agent_tools (KI-260)
         _group(test_c4s_ag_protect_registered, tmp)  # 5.0.0 C4S AG_PROTECT + RULES_REGISTRY.json
+        _group(test_c4s_config_keys_agydw, tmp)  # 5.0.0 C4S config_keys (base KI-273)
         _group(test_live_hygiene)
 
     status = "FAIL" if FAILURES else "PASS"

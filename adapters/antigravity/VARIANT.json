@@ -17,6 +17,8 @@
   "_why_rule_files": "5.0.0 C4V A7 (base S5, KI-161): the rule files Antigravity loads on every turn, relative to the project root; the same set agy_hook_bridge._discover_workspace_rules finds",
   "agent_tools": [{"tool": "invoke_subagent", "prompt_field": "Prompt"}],
   "_why_agent_tools": "5.0.0 C4S (base C4B B2, KI-260): Antigravity starts a subagent with invoke_subagent; its task text is the Prompt argument. The base rule_hints H-182 (a subagent prompt without the project language) reads it like Agent / Task prompt, a reminder only",
+  "config_keys": ["agydw"],
+  "_why_config_keys": "5.0.0 C4S (base KI-273): the director_work.json key agy's own tools read: agy_setup writes and reads the agydw block (the install choices it repeats on --apply); base setup_check then does not call it a key no tool reads",
   "block_rule_modules": ["adapters/antigravity/agy_guard.py", "adapters/antigravity/spec_gate_hook.py"],
   "_why_block_rule_modules": "5.0.0 C4V A1 (base KI-251): the base rules_purpose_check also checks the BLOCK_RULES of these two agy modules (purpose, why_not_remind, a legal way out, 3+ negatives through their false_block_probe)",
   "readme_words": {
