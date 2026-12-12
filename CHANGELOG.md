@@ -6,6 +6,7 @@
 
 - 跟上基板 5.0.0 建置版（`v410-b3w` `4144630`）：77 個基板檔逐位元組帶進來，`tools/selftest.py` 當時仍是覆寫（README 兩處問句；AGY2 起改回基板原檔）。
 - 跟上基板 5.0.0 建置版第 4 批（`v410-b3w` `4376dd6`，C4B 的 B1～B9、T1～T4）：14 個基板檔逐位元組帶進來；覆寫只有 `CHANGELOG.md` 的基板雜湊換新（基板的 README、VERSION 沒改）。`base_sync_check.py --strict` PASS；`--shared` 從此比對到兩份 `dw-builtin-allowed`（基板 `hook_guard.py` 加了標記，KI-254）。
+- 再跟上基板 `v410-b3w` `3adf6ab`（KI-270：`guard_check` 的 settings 項略過 setup 報告的 `repo=` 表頭與 SKIP 行）：`tools/guard_check.py`、`tools/selftest.py`、`tools/REGRESSIONS.json` 逐位元組帶進來，`CHANGELOG.md` 覆寫的基板雜湊換新。`base_sync_check.py --strict` PASS（same=251、overrides=3）、`--shared` PASS（7 份）。
 - C4S KI-264（agy）：`adapters/antigravity/selftest_antigravity.py --only 組名[,組名]` 只跑 main() 裡的那幾組，結尾加 `; only=<n> group(s)`；打錯、不是 main() 會跑的組、空清單都 exit 2。C4V 時放在工作樹外、逐個載入測試函式的暫時執行器從此不用；基板的組用基板 `tools/selftest.py --only` 跑。測試 `test_c4s_ki264_agy_only`。
 - C4S KI-254（agy）：基板 `hook_guard.py` 加了 `dw-builtin-allowed` 標記後，`base_sync_check.py --shared` 真的拿外掛 `seatbelt_hook.py` 的副本跟基板比（7 份、沒有 `SHARED_SINGLE`；之前 6 份、只有一份可比）。`test_c4v_agy3_shared_text` 加嚴：要 `copies=7`、不准出現 `SHARED_SINGLE`，並加兩個變異（基板文字改一字 → `SHARED_DIFFERS dw-builtin-allowed`；拿掉基板標記 → `SHARED_SINGLE`）。
 - C4S KI-266（agy）：哪些寫入要記 `kind=rule_change`，只看 `VARIANT.json` 的 `rule_files`（基板 `rule_change.is_project_rule_file` 讀它，C4B B9）；C4V 時在 `agy_audit.py` 自己補的 `AGY_RULE_FILES` 拿掉，清單只剩一份。安裝後的專案（`DIRECTOR/adapters/antigravity/`）一樣讀得到。`rules/` 底下子資料夾的 `.md` 不再記（Antigravity 只載 `rules/*.md`，跟 `agy_hook_bridge` 找規則檔的範圍一致）。測試 `test_c4s_ki266_rule_files_from_variant`（含拿掉 `rule_files` 的變異）。

@@ -2553,6 +2553,14 @@
       "expect": "5.0.0 C4B B5: guard_check's settings item accepts items a variant declares replaced (VARIANT.json settings_replaced) when the replacing file exists"
     },
     {
+      "name": "test_ki_270_settings_left_real_report",
+      "ki": "KI-270",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 C4S: guard_check settings_left skips the real setup report's repo= header and SKIP lines; real problem lines still count"
+    },
+    {
       "name": "test_ki_264_selftest_only",
       "ki": "KI-264",
       "added": "5.0.0",

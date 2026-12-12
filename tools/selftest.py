@@ -37351,6 +37351,36 @@ def test_ki_263_variant_settings_replaced(tmp):
            says="OK      settings", lacks="MISSING settings")
 
 
+def test_ki_270_settings_left_real_report(tmp):
+    """KI-270 (C4S cld): guard_check.settings_left reads the report the real setup_project_settings.py prints. Its first
+    line is the `repo=... mode=REPORT` header and a skipped worktree prints SKIP; neither is a problem line, so a report
+    whose only MISSING items a variant replaced is not missing. test_ki_263 used a made-up report without the header,
+    so every real install stayed MISSING. A real problem line (NOT_IGNORED, FAIL, an item nobody replaced) still counts."""
+    repo = c3l5_dir(tmp, "ki270_repo")
+    subprocess.run(["git", "init", "-q", str(repo)], capture_output=True)
+    run = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "setup_project_settings.py"), "--repo", str(repo)],
+                         capture_output=True, text=True, encoding="utf-8", errors="replace")
+    header = (run.stdout.splitlines() or [""])[0]
+    check("ki270 the real setup report starts with the repo= header", header.startswith("repo=") and "mode=REPORT" in header,
+          header[:200])
+    mod = c3l5_mod("guard_check")
+    hook = pathlib.Path(tmp) / "post_tool_hook.py"
+    replaced = [("hooks.PostToolUse", hook, True), ("hooks.PostToolUseFailure", hook, True)]
+    wt = repo.as_posix()
+    missing = f"MISSING     {wt} (hooks.PostToolUse, hooks.PostToolUseFailure)"
+    bad, used = mod.settings_left("\n".join([header, f"SKIP        {wt}/skipped", missing,
+                                               "RESULT 1 worktree(s) need attention"]), replaced)
+    check("ki270 header and SKIP are not problem lines; replaced items are not missing", bad == [] and len(used) == 2,
+          f"bad={bad} used={used}")
+    bad, used = mod.settings_left("\n".join([header, missing, f"NOT_IGNORED {wt} left untouched",
+                                               "RESULT 2 worktree(s) need attention"]), replaced)
+    check("ki270 a real problem line still counts", len(bad) == 1 and bad[0].startswith("NOT_IGNORED"), f"bad={bad}")
+    bad, used = mod.settings_left("\n".join([header, f"MISSING     {wt} (hooks.PostToolUse, hooks.Stop)",
+                                               "RESULT 1 worktree(s) need attention"]), replaced)
+    check("ki270 an item nobody replaced is still MISSING", len(bad) == 1 and "hooks.Stop" in bad[0]
+          and "hooks.PostToolUse," not in bad[0], f"bad={bad}")
+
+
 def test_ki_262_pretool_json_delivered_once(tmp):
     """C4B B4 (cld ask 2): hook_guard --hook pre-tool --hook-format pretool-json answers in the PreToolUse JSON a
     platform that drops a PreToolUse hook's plain stdout reads (Claude Code): a reminder (rule_hints HINT lines) is
@@ -37997,6 +38027,7 @@ def main(argv=None):
         guarded(test_ki_266_variant_rule_files, tmp)  # 5.0.0 C4B B9
         guarded(test_ki_262_pretool_json_delivered_once, tmp)  # 5.0.0 C4B B4
         guarded(test_ki_263_variant_settings_replaced, tmp)  # 5.0.0 C4B B5
+        guarded(test_ki_270_settings_left_real_report, tmp)  # 5.0.0 C4S (KI-270)
         guarded(test_ki_254_builtin_allowed_shared_block, tmp)  # 5.0.0 C4B B7
         guarded(test_ki_265_ki219_follows_variant_approval, tmp)  # 5.0.0 C4B B8
         guarded(test_ki_269_unittest_method_names, tmp)  # 5.0.0 C4B T3 (KI-269)

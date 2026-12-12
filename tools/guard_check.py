@@ -152,7 +152,9 @@ def settings_left(report, replaced):
     bad, used = [], []
     for line in report.splitlines():
         word = line.split(" ", 1)[0]
-        if word in ("OK", "SET", "GONE", "RESULT", "STATUSLINE", "USER_LEVEL", "") or line.startswith(" "):
+        # KI-270: the report's `repo=... mode=REPORT` header and a SKIP worktree are not problem lines
+        if word in ("OK", "SET", "GONE", "SKIP", "RESULT", "STATUSLINE", "USER_LEVEL", "") or line.startswith(" ") \
+                or line.startswith("repo=") or line.startswith("CI_TIMEOUT NONE"):
             continue
         found = re.match(r"MISSING\s+(.*?)\s+\((.*)\)\s*$", line) if word == "MISSING" else None
         if not found:
