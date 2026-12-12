@@ -4336,11 +4336,15 @@ def test_c4v_ki161_agy_rule_change(tmp):
     check("ki161 agy: replace_file_content .agent/rules/style.md: a changed rule_change line",
           [x.get("kind") for x in lines[-2:]] == ["result", "rule_change"]
           and lines[-1]["result"].get("status") == "changed" and "Edit style.md" in lines[-1].get("reason", ""), lines[-2:])
-    rc, lines, err = append("write_to_file", {"TargetFile": str(work / ".agents" / "rules" / "sub" / "new.md"),
+    rc, lines, err = append("write_to_file", {"TargetFile": str(work / ".agents" / "rules" / "new.md"),
                                              "CodeContent": "y", "Overwrite": True})
-    check("ki161 agy: write_to_file .agents/rules/sub/new.md with Overwrite: changed",
+    check("ki161 agy: write_to_file .agents/rules/new.md with Overwrite: changed",
           lines[-1].get("kind") == "rule_change" and lines[-1]["result"].get("status") == "changed", lines[-1:])
+    # 5.0.0 C4S KI-266: the rule files are VARIANT.json rule_files (.agents/rules/*.md, the files
+    # agy_hook_bridge._discover_workspace_rules loads); a file in a sub folder of rules/ is not one of them
     for name, args, error in (("write_to_file", {"TargetFile": str(work / "docs" / "notes.md"), "CodeContent": "z"}, None),
+                              ("write_to_file", {"TargetFile": str(work / ".agents" / "rules" / "sub" / "new.md"),
+                                                 "CodeContent": "z"}, None),
                               ("write_to_file", {"TargetFile": str(work / "docs" / "GEMINI-notes.md"), "CodeContent": "z"}, None),
                               ("view_file", {"AbsolutePath": str(work / "AGENTS.md")}, None),
                               ("replace_file_content", {"TargetFile": str(work / "AGENTS.md"), "ReplacementContent": "z"},
@@ -4444,6 +4448,53 @@ def test_c4v_a8_dw_state_not_work(tmp):
     stale, why, _ = bridge._check_resume_freshness(repo, resume, check_head=True)
     check("C4V A8 mutation: a real work file newer than RESUME is still stale", stale and "work.py" in str(why), str(why))
 
+
+
+def test_c4s_ki266_rule_files_from_variant(tmp):
+    """5.0.0 C4S KI-266 (agy): which writes add a kind=rule_change line comes from VARIANT.json rule_files only, read
+    by the base rule_change.is_project_rule_file (C4B B9); agy_audit keeps no list of its own (C4V's AGY_RULE_FILES
+    is gone). A write of .agent/rules/x.md adds the line in this checkout and in an installed project
+    (DIRECTOR/adapters/antigravity/agy_audit.py, VARIANT.json copied beside it). Mutation: with rule_files taken out
+    of the installed VARIANT.json the same write adds none, while AGENTS.md (a base name) still does."""
+    audit_mod = _load_fresh(HERE / "agy_audit.py", "_t_c4s_ki266_audit")
+    src = (HERE / "agy_audit.py").read_text(encoding="utf-8")
+    check("C4S KI-266 agy_audit keeps no rule file list of its own (no AGY_RULE_FILES, no .agents?/rules pattern)",
+          not hasattr(audit_mod, "AGY_RULE_FILES") and "agents?/rules" not in src)
+
+    def append(audit_py, log, target, name="write_to_file"):
+        payload = {"toolCall": {"name": name, "args": {"TargetFile": str(target), "CodeContent": "rule text"}},
+                   "conversationId": "cid-ki266", "toolResult": "ok"}
+        before = len(log.read_text(encoding="utf-8").splitlines()) if log.is_file() else 0
+        rc, out, err = run_py(audit_py, ["hook-append", "--log", str(log)], stdin_text=json.dumps(payload))
+        lines = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()] if log.is_file() else []
+        return rc, [x.get("kind") for x in lines[before:]], lines[-1:] + [err]
+
+    work = tmp / "c4s_ki266"
+    work.mkdir(parents=True, exist_ok=True)
+    rc, kinds, info = append(HERE / "agy_audit.py", work / "audit.jsonl", work / ".agent" / "rules" / "x.md")
+    check("C4S KI-266 this checkout: write_to_file .agent/rules/x.md adds a rule_change line",
+          rc == 0 and kinds == ["result", "rule_change"], info)
+
+    repo = init_git_repo(tmp / "c4s_ki266_repo", {"README.md": "# ki266\n"})
+    rc, out, err = run_py(HERE / "agy_setup.py", ["--repo", str(repo), "--rules", str(ROOT), "--init-director", "--apply"])
+    inst = repo / "DIRECTOR" / "adapters" / "antigravity"
+    check("C4S KI-266 installed: setup copies agy_audit.py and VARIANT.json with rule_files",
+          rc == 0 and (inst / "agy_audit.py").is_file()
+          and ".agent/rules/*.md" in json.loads((inst / "VARIANT.json").read_text(encoding="utf-8")).get("rule_files", []),
+          (out + err)[-400:])
+    log = repo / "c4s_ki266_audit.jsonl"
+    rc, kinds, info = append(inst / "agy_audit.py", log, repo / ".agent" / "rules" / "x.md")
+    check("C4S KI-266 installed: write_to_file .agent/rules/x.md adds a rule_change line",
+          rc == 0 and kinds == ["result", "rule_change"], info)
+    variant = json.loads((inst / "VARIANT.json").read_text(encoding="utf-8"))
+    variant.pop("rule_files", None)
+    (inst / "VARIANT.json").write_text(json.dumps(variant, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    rc, kinds, info = append(inst / "agy_audit.py", log, repo / ".agent" / "rules" / "x.md")
+    check("C4S KI-266 mutation: without VARIANT.json rule_files .agent/rules/x.md adds no rule_change line",
+          rc == 0 and kinds == ["result"], info)
+    rc, kinds, info = append(inst / "agy_audit.py", log, repo / "AGENTS.md")
+    check("C4S KI-266 mutation: AGENTS.md (a base rule file name) still adds one", rc == 0 and kinds == ["result", "rule_change"],
+          info)
 
 
 def _group(test, *args):
@@ -4594,6 +4645,7 @@ def main(argv=None):
         _group(test_c4v_a8_dw_state_not_work, tmp)
         _group(test_c4s_only_probe)  # 5.0.0 C4S KI-264
         _group(test_c4s_ki264_agy_only, tmp)  # 5.0.0 C4S KI-264
+        _group(test_c4s_ki266_rule_files_from_variant, tmp)  # 5.0.0 C4S KI-266
         _group(test_live_hygiene)
 
     status = "FAIL" if FAILURES else "PASS"

@@ -587,8 +587,9 @@ def resolve_worktree_audit_path(log_template, payload, audit_mod, tool_cwd=None)
 
 
 # 5.0.0 C4V KI-161 ④ (agy): Antigravity loads GEMINI.md / AGENTS.md (the base knows these names) and every
-# .agent/rules/*.md / .agents/rules/*.md (VARIANT.json rule_files), which the base name list does not catch
-AGY_RULE_FILES = re.compile(r"(^|/)\.agents?/rules/(.+/)?[^/]+\.md$", re.I)
+# .agent/rules/*.md / .agents/rules/*.md. 5.0.0 C4S KI-266: the base rule_change.is_project_rule_file reads those
+# from VARIANT.json rule_files (C4B B9), installed copy included (DIRECTOR/adapters/antigravity/VARIANT.json), so
+# agy keeps no list of its own (C4V's AGY_RULE_FILES is gone: one list, in VARIANT.json)
 WRITE_NAMES = ("write_file", "write_to_file", "edit_file", "replace_file_content", "multi_replace_file_content")
 
 
@@ -607,7 +608,7 @@ def rule_edit_fields(raw_name, norm_input, conv_id=None):
         digest = load_sibling("audit_log").input_digest(norm_input)
     except Exception:  # noqa: BLE001 - a broken helper never costs the audit line
         return None
-    if not (known or AGY_RULE_FILES.search(posix)):
+    if not known:
         return None
     write = (raw_name or "").lower() in ("write_file", "write_to_file")
     overwrite = norm_input.get("Overwrite")
