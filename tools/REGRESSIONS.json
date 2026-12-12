@@ -1561,6 +1561,24 @@
       "ki": ["KI-100"],
       "added": "5.0.0",
       "expect": "總監 C2W ruling B (dsh uses the base parse_iso): _runtime.parse_iso(text, local=True) reads a zone-less time as local time, Z or z is UTC, a long fraction is read, the default stays UTC"
+    },
+    {
+      "name": "test_ki_004_release_runs_new_tests_3x",
+      "ki": "KI-004",
+      "added": "5.0.0",
+      "expect": "release.py runs regress_all --new --count 3 --since <previous version>; anything but REGRESS: PASS stops the release"
+    },
+    {
+      "name": "test_ki_195_release_heading_date_is_release_day",
+      "ki": "KI-195",
+      "added": "5.0.0",
+      "expect": "release.py stops when the released version's CHANGELOG heading is dated another day than the release day, and names the date to write"
+    },
+    {
+      "name": "test_version_500",
+      "ki": "KI-195",
+      "added": "5.0.0",
+      "expect": "the 5.0.0 CHANGELOG section is formal: dated top heading, no Unreleased draft, all parts, 延後 generated from the ledger (KI-006)"
     }
   ]
 }

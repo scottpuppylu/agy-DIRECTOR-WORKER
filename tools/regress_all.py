@@ -37,13 +37,15 @@ layer this checkout does not hold whose suite is absent is `~ WARN REG_OTHER_LAY
 name whose number is not one of its ki entries is `~ WARN REG_KI_NAME`.
 
   regress_all.py [--repo DIR] [--registry FILE] [--layer LAYER ...] [--only NAME ...] [--check] [--ledger FILE]
-  regress_all.py --new [--count 3] [--timeout S] ...
+  regress_all.py --new [--count 3] [--since VERSION] [--timeout S] ...
 
 --check: only the static checks (exists, registered, fields); nothing runs.
 --new: the tests added after the released version (their `added` is newer than the repo's VERSION file) are run
        --count times (default 3) through repeat_groups.py, each run a fresh process; the last line is then
        `REGRESS: PASS|FLAKY|FAIL new=n runs=N` (FLAKY: the runs differ). None new: PASS new=0. CI runs this, so a new
-       test counts only after it passed 3 runs in a row.
+       test counts only after it passed 3 runs in a row. --since VERSION (5.0.0 C2W, KI-004): new means added after
+       that version instead; release.py passes the previous release, because at release time VERSION already names
+       the version whose tests are new.
 --ledger: a known-issues ledger (known_issues_check.py's format). Every done row of a held layer needs a registered
        test (FAIL REG_DONE_KI_NO_TEST); a registered ki the ledger does not have is `~ WARN REG_KI_UNKNOWN`.
 
@@ -204,10 +206,11 @@ def ledger_problems(path, entries, layers):
 
 
 def run_new(a, repo, registry, entries):
-    released = (repo / "VERSION").read_text(encoding="utf-8").strip() if (repo / "VERSION").is_file() else ""
+    # 5.0.0 C2W (KI-004): --since names the previous release (release.py: VERSION already says the new one)
+    released = a.since or ((repo / "VERSION").read_text(encoding="utf-8").strip() if (repo / "VERSION").is_file() else "")
     base = version_key(released)
     if base is None:
-        print(f"FAIL VERSION: {released!r} is not a version (needed to tell new tests)")
+        print(f"FAIL {'--since' if a.since else 'VERSION'}: {released!r} is not a version (needed to tell new tests)")
         print("REGRESS: FAIL new=0 runs=0")
         return 2
     new = [e["name"] for e in entries if version_key(e.get("added")) and version_key(e["added"]) > base
@@ -247,6 +250,8 @@ def main(argv=None):
     ap.add_argument("--check", action="store_true", help="static checks only; nothing runs")
     ap.add_argument("--new", action="store_true", help="run the tests added after VERSION --count times")
     ap.add_argument("--count", type=int, default=3, help="runs for --new (default 3)")
+    ap.add_argument("--since", help="with --new: new means added after this version, not after VERSION (release.py "
+                    "passes the previous release)")
     ap.add_argument("--timeout", type=int, default=1800, help="seconds per run for --new (default 1800)")
     ap.add_argument("--ledger", help="a known-issues ledger: each done row needs a registered test")
     a = ap.parse_args(argv)

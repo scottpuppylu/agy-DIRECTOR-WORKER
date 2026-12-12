@@ -9831,10 +9831,16 @@ def rel_clone(origin, folder, email="selftest@example.invalid"):
     return folder
 
 
+def rel_today():
+    """5.0.0 C2W (KI-195): release.py stops a CHANGELOG heading dated another day than the release day, so a
+    release fixture that should get past the version step dates its heading today."""
+    return datetime.date.today().isoformat()
+
+
 def rel_commit(work, version, files=None, top=None):
     """A release commit: VERSION, a CHANGELOG with <top or version> on top, and any extra files."""
     rel_write((work / "VERSION"), version + "\n")
-    rel_write(work / "CHANGELOG.md", f"# CHANGELOG\n\n## {top or version}（2026-11-14）\n\n- notes for {version}\n\n"
+    rel_write(work / "CHANGELOG.md", f"# CHANGELOG\n\n## {top or version}（{rel_today()}）\n\n- notes for {version}\n\n"
               "## 1.0.0\n\n- first\n")
     for name, text in (files or {}).items():
         (work / name).parent.mkdir(parents=True, exist_ok=True)
@@ -10034,7 +10040,7 @@ def test_release_222(tmp):
     # 3.0.0 B9: a noreply Co-Authored-By trailer in a commit message is public by design; in a file it is not
     rel_git(work, "switch", "-q", "-c", "noreply", "origin/main")
     rel_write(work / "VERSION", "1.1.0\n")
-    rel_write(work / "CHANGELOG.md", "# CHANGELOG\n\n## 1.1.0（2026-11-14）\n\n- notes for 1.1.0\n\n## 1.0.0\n\n- first\n")
+    rel_write(work / "CHANGELOG.md", f"# CHANGELOG\n\n## 1.1.0（{rel_today()}）\n\n- notes for 1.1.0\n\n## 1.0.0\n\n- first\n")
     rel_git(work, "add", "-A")
     rel_git(work, "commit", "-q", "-m", "release 1.1.0\n\nCo-Authored-By: Someone <1+me@" + "users.noreply.github.com>")
     expect("release 3.0.0 B9: a noreply trailer passes the change scan", r, 0, "--repo", work, "--config", config,
@@ -14652,12 +14658,13 @@ def test_version_401(tmp):
     """4.0.1 (PATCH, CI runner fixes): the release is written down: VERSION says 4.0.1, the top CHANGELOG section is
     4.0.1 with a date, no Unreleased draft, the 新增 / 行為改變 / 遷移 / 延後 parts and one 對齊初衷 line; it says
     PATCH and names the runner fixes. Read through upstream_300, so a variant runs it unchanged.
-    Counterexamples: each broken copy is caught."""
+    Counterexamples: each broken copy is caught. Since the 5.0.0 section is written (C2W, KI-195) 4.0.1 is no longer
+    the top: its section only has to be still there, dated and complete; the newest release is test_version_500's."""
     version, text = upstream_300(TOOLS.parent)
-    bad = version_problems(version, text, "4.0.1")
+    bad = version_problems(version, text, "4.0.1", top=False)
     for name, detail in bad:
         check(f"4.0.1: {name}", False, detail)
-    check("4.0.1: VERSION and the top CHANGELOG section are 4.0.1, dated and complete", not bad, str(bad))
+    check("4.0.1: the section is still written down, dated and complete", not bad, str(bad))
     body = changelog_section(text, "4.0.1") or ""
     check("4.0.1: the section says PATCH", "PATCH" in body.split("\n### ")[0])
     for word in ("cygpath -m", "os.path.samefile", "B8g", "dns_allow"):
@@ -14666,14 +14673,54 @@ def test_version_401(tmp):
     head = text.split("\n## 4.0.1", 1)[0]
     at = text.find("\n## 4.0.1")
     cases = {
-        "4.0.0 still on top": (version, head + "\n" + text[text.find("## 4.0.0"):]),
+        "the 4.0.1 section gone": (version, head + "\n" + text[text.find("## 4.0.0"):]),
         "an Unreleased draft above": (version, text.replace("\n## 4.0.1", "\n## Unreleased\n\n- x\n\n## 4.0.1", 1)),
         "no 延後 part": (version, text[:at] + text[at:].replace("\n### 延後\n", "\n### later\n", 1)),
-        "VERSION left at 4.0.0": ("4.0.0", text),
+        "the 4.0.1 heading without its date": (version, text.replace("## 4.0.1 — ", "## 4.0.1 ", 1)),
         "a draft section": (version, text.replace("## 4.0.1 — ", "## 4.0.1 — 草稿 ", 1)),
     }
     for name, (v, t) in cases.items():
-        killed(f"version 4.0.1 counterexample: {name}", bool(version_problems(v, t, "4.0.1")))
+        killed(f"version 4.0.1 counterexample: {name}", bool(version_problems(v, t, "4.0.1", top=False)))
+
+
+def test_version_500(tmp):
+    """5.0.0 C2W (KI-195, 總監 ruling: option C): the 5.0.0 section is written down formally before the release: the
+    first CHANGELOG heading is `## 5.0.0 — <date>`, no Unreleased draft, the 新增 / 行為改變 / 遷移 / 延後 parts, the
+    從 4.x 升級 part (MAJOR, KI-157) and one 對齊初衷 line, no 草稿 in its intro; 延後 is the ledger's generated part
+    (KI-006), not 「沒有」. VERSION stays 4.0.1 until the release bumps it (then the section must be the top one with
+    VERSION 5.0.0); the date is checked against the release day by release.py (test_ki_195_...). Read through
+    upstream_300, so a variant runs it unchanged. Counterexamples: each broken copy is caught."""
+    version, text = upstream_300(TOOLS.parent)
+    check("5.0.0: VERSION is 4.0.1 (before the release) or 5.0.0", version in ("4.0.1", "5.0.0"), version)
+    bad = version_problems(version, text, "5.0.0", top=version == "5.0.0")
+    heads = re.findall(r"^## ([^\n]*)", text, re.M)
+    if not (heads and re.fullmatch(r"5\.0\.0 — \d{4}-\d{2}-\d{2}", heads[0])):
+        bad.append(("the first CHANGELOG heading is 5.0.0 with a date", heads[0] if heads else ""))
+    for name, detail in bad:
+        check(f"5.0.0: {name}", False, detail)
+    check("5.0.0: the top CHANGELOG section is 5.0.0, dated and complete", not bad, str(bad))
+    body = changelog_section(text, "5.0.0") or ""
+    check("5.0.0: the section says MAJOR", "MAJOR" in body.split("\n### ")[0])
+    check("5.0.0: the section has 從 4.x 升級", "\n### 從 4.x 升級\n" in "\n" + body)
+    deferred = re.search(r"^### 延後\n(.*?)(?=^### |^對齊初衷|\Z)", body, re.M | re.S)
+    deferred = deferred.group(1) if deferred else ""
+    check("5.0.0: 延後 is generated from the ledger (KI-006)", "known_issues_check.py --changelog-deferred" in deferred
+          and "沒有。" not in deferred, deferred[:120])
+    for word in ("--since", "REGRESS: PASS", "KI-195", "KI-228", "G45"):
+        check(f"5.0.0: the section names {word}", word in body)
+    check("5.0.0: 對齊初衷 is one line", len([l for l in body.splitlines() if l.startswith("對齊初衷")]) == 1)
+    at = text.find("\n## 5.0.0")
+    cases = {
+        "4.0.1 still on top": text[:at] + "\n## 4.0.1 — 2026-12-05\n\n- x\n" + text[at:],
+        "an Unreleased draft above": text.replace("\n## 5.0.0", "\n## Unreleased\n\n- x\n\n## 5.0.0", 1),
+        "no 遷移 part": text[:at] + text[at:].replace("\n### 遷移\n", "\n### later\n", 1),
+        "a draft section": text.replace("## 5.0.0 — ", "## 5.0.0 — 草稿 ", 1),
+        "the heading without its date": text.replace("## 5.0.0 — ", "## 5.0.0 ", 1),
+    }
+    for name, t in cases.items():
+        h = re.findall(r"^## ([^\n]*)", t, re.M)
+        killed(f"version 5.0.0 counterexample: {name}", bool(version_problems(version, t, "5.0.0", top=version == "5.0.0"))
+               or not (h and re.fullmatch(r"5\.0\.0 — \d{4}-\d{2}-\d{2}", h[0])))
 
 
 def own_changelog_197(root):
@@ -23577,14 +23624,14 @@ def test_ki_006_deferred_none_with_open_ki_fails(tmp):
     (fixed / "DIRECTOR").mkdir()
     rel_write(fixed / "DIRECTOR" / "KNOWN_ISSUES.md", "# 已知問題總表\n\n" + KI410_HEAD + fixed_row)
     rel_write(fixed / "DIRECTOR" / "run1.log", "exit 0\n")
-    rel_write(fixed / "CHANGELOG.md", "# CHANGELOG\n\n## 1.1.0（2026-11-14）\n\n- notes\n\n### 延後\n\n"
+    rel_write(fixed / "CHANGELOG.md", f"# CHANGELOG\n\n## 1.1.0（{rel_today()}）\n\n- notes\n\n### 延後\n\n"
               "- 沒有（已知問題總表沒有未結的列）。\n\n## 1.0.0\n\n- first\n")
     rel_git(fixed, "commit", "-q", "-am", "deferred part")
     expect("ki 5.0.0 release: the 延後 part that matches the ledger passes", r, 0, "--repo", fixed, *cfg,
            says="STEP ledger: OK KNOWN_ISSUES: PASS rows=1 open=0 reset=0 (every row done); 延後 matches (0 open)")
     unowned = rel_clone(origin, base / "unowned")
     rel_commit(unowned, "1.1.0", {"ledger/KI.md": "# 已知問題總表\n\n" + KI410_HEAD + ki410_row("KI-001", owner="")})
-    rel_write(unowned / "CHANGELOG.md", "# CHANGELOG\n\n## 1.1.0（2026-11-14）\n\n- notes\n\n### 延後\n\n"
+    rel_write(unowned / "CHANGELOG.md", f"# CHANGELOG\n\n## 1.1.0（{rel_today()}）\n\n- notes\n\n### 延後\n\n"
               "- KI-001（高，WO-1）：`tools/ki_001.py` 讀錯\n\n## 1.0.0\n\n- first\n")  # 延後 matches the open row
     rel_git(unowned, "commit", "-q", "-am", "deferred part")
     expect("ki 5.0.0 release: --ledger names the ledger; a ledger problem stops", r, 1, "--repo", unowned, *cfg,
@@ -23644,7 +23691,7 @@ def test_ki_001_require_clear_fails_on_open(tmp):
     rel_commit(work, "1.1.0")
     (work / "DIRECTOR").mkdir()
     rel_write(work / "DIRECTOR" / "KNOWN_ISSUES.md", "# 已知問題總表\n\n" + KI410_HEAD + KI410_ROWS[0])
-    rel_write(work / "CHANGELOG.md", "# CHANGELOG\n\n## 1.1.0（2026-11-14）\n\n- notes\n\n### 延後\n\n"
+    rel_write(work / "CHANGELOG.md", f"# CHANGELOG\n\n## 1.1.0（{rel_today()}）\n\n- notes\n\n### 延後\n\n"
               "- KI-001（高，WO-1）：`tools/ki_001.py` 讀錯\n\n## 1.0.0\n\n- first\n")
     rel_git(work, "commit", "-q", "-am", "deferred part")
     expect("ki 5.0.0 require-clear: release stops on an open row listed in 延後", r, 1, "--repo", work, *cfg,
@@ -23682,7 +23729,7 @@ def test_ki_001_require_clear_passes_all_done(tmp):
     (work / "DIRECTOR").mkdir()
     rel_write(work / "DIRECTOR" / "KNOWN_ISSUES.md", "# 已知問題總表\n\n" + KI410_HEAD + done_row)
     rel_write(work / "DIRECTOR" / "run1.log", "exit 0\n")
-    rel_write(work / "CHANGELOG.md", "# CHANGELOG\n\n## 1.1.0（2026-11-14）\n\n- notes\n\n### 延後\n\n"
+    rel_write(work / "CHANGELOG.md", f"# CHANGELOG\n\n## 1.1.0（{rel_today()}）\n\n- notes\n\n### 延後\n\n"
               "- 沒有（已知問題總表沒有未結的列）。\n\n## 1.0.0\n\n- first\n")
     rel_git(work, "commit", "-q", "-am", "deferred part")
     expect("ki 5.0.0 require-clear done: release passes the ledger step", r, 0, "--repo", work, *cfg,
@@ -23856,7 +23903,7 @@ def test_ki_157_major_with_upgrade_section_passes(tmp):
     cfg = ("--config", config)
     work = rel_clone(origin, base / "work")
     rel_commit(work, "2.0.0")
-    rel_write(work / "CHANGELOG.md", "# CHANGELOG\n\n## 2.0.0（2026-12-01）\n\n- notes\n\n### 從 1.x 升級\n\n"
+    rel_write(work / "CHANGELOG.md", f"# CHANGELOG\n\n## 2.0.0（{rel_today()}）\n\n- notes\n\n### 從 1.x 升級\n\n"
               "- 舊設定的 key 改名\n" + KI157_OLD)
     rel_git(work, "commit", "-q", "-am", "upgrade part")
     expect("ki 157: release passes 2.0.0 with the upgrade part", "release.py", 0, "--repo", work, *cfg,
@@ -23961,7 +24008,7 @@ def test_ki_158_red_green_present_passes(tmp):
     (work / "DIRECTOR").mkdir()
     rel_write(work / "DIRECTOR" / "KNOWN_ISSUES.md", "# 已知問題總表\n\n" + KI410_HEAD + row)
     rel_write(work / "DIRECTOR" / "run1.log", "exit 0\n")
-    rel_write(work / "CHANGELOG.md", "# CHANGELOG\n\n## 1.1.0（2026-11-14）\n\n- notes\n\n### 延後\n\n"
+    rel_write(work / "CHANGELOG.md", f"# CHANGELOG\n\n## 1.1.0（{rel_today()}）\n\n- notes\n\n### 延後\n\n"
               "- 沒有（已知問題總表沒有未結的列）。\n\n## 1.0.0\n\n- first\n")
     rel_git(work, "commit", "-q", "-am", "deferred part")
     expect("ki 158: release passes a done row with red and green", "release.py", 0, "--repo", work, *cfg,
@@ -24587,6 +24634,101 @@ def test_ki_004_new_test_repeat3(tmp):
           ci.count("tools/regress_all.py --new --count 3") == 2, str(ci.count("tools/regress_all.py --new --count 3")))
     check("regress 5.0.0 new: both CI jobs run regress_all.py --check",
           ci.count("tools/regress_all.py --check") == 2, str(ci.count("tools/regress_all.py --check")))
+
+
+def ki004_release_repo(tmp, name, entries, regress=True):
+    """A release fixture at 1.1.0 (previous release 1.0.0 on the remote) carrying the stand-in suite of the regress
+    tests, its registry and (regress) a tracked tools/regress_all.py, so release.py's regress step runs."""
+    origin, base, config = rel_origin(tmp, name)
+    work = rel_clone(origin, base / "work")
+    files = {"tools/selftest.py": RG410_SUITE,
+             "tools/REGRESSIONS.json": json.dumps({"schema": "dw-regressions/1", "tests": entries}, indent=1)}
+    if regress:
+        files["tools/regress_all.py"] = "# stand-in: release.py runs its own regress_all.py on this checkout" + "\n"
+    rel_commit(work, "1.1.0", files=files)
+    return work, ("--config", config)
+
+
+def ki004_mutant_out(module, args):
+    """What a release.py mutant's main() prints (its stdout needs reconfigure, so _Out, not StringIO)."""
+    import contextlib
+    out = _Out()
+    with contextlib.redirect_stdout(out):
+        try:
+            module.main([str(a) for a in args])
+        except SystemExit:
+            pass
+    return "".join(out.parts)
+
+
+def test_ki_004_release_runs_new_tests_3x(tmp):
+    """5.0.0 C2W (KI-004): release.py has a regress step: when HEAD tracks tools/regress_all.py it runs
+    `regress_all.py --new --count 3 --since <the previous version>` and stops unless it ends REGRESS: PASS. The previous
+    version is the next CHANGELOG heading under the released one (1.0.0 here), so a test added in 1.1.0 is new although
+    VERSION already says 1.1.0 (without --since none would be). A test of the previous release is not run; a failing
+    new test stops; a repo without regress_all.py skips. Mutation tested."""
+    r = "release.py"
+    good, cfg = ki004_release_repo(tmp, "ki004_rel_good", [rg410_entry("test_ki_900_good"),
+                                                          rg410_entry("test_ki_908_old", added="1.0.0")])
+    expect("ki 004 release: a new passing test passes 3 runs", r, 0, "--repo", good, *cfg,
+           says=["STEP regress: OK REGRESS: PASS new=1 runs=3 (tests added after 1.0.0, 3 runs each)",
+                 "RELEASE: DRY_RUN"])
+    bad, cfg_bad = ki004_release_repo(tmp, "ki004_rel_bad", [rg410_entry("test_ki_902_fails")])
+    expect("ki 004 release: a failing new test stops", r, 1, "--repo", bad, *cfg_bad,
+           says=["STEP FAIL: regress_all --new --since 1.0.0: exit 1, REGRESS: FAIL new=1 runs=3", "FLAKY_REGISTER.md",
+                 "RELEASE: FAIL"])
+    none, cfg_none = ki004_release_repo(tmp, "ki004_rel_none", [rg410_entry("test_ki_900_good")], regress=False)
+    expect("ki 004 release: no tools/regress_all.py skips", r, 0, "--repo", none, *cfg_none,
+           says="STEP regress: SKIP HEAD has no tools/regress_all.py")
+    for label, swaps, repo, conf, wrong in (
+            ("without --since nothing is new", [('"--count", "3", "--since", since]', '"--count", "3"]')], good, cfg,
+             lambda out: "new=1" not in out),
+            ("without the verdict a failing test passes",
+             [('        if proc.returncode != 0 or not verdict.startswith("REGRESS: PASS"):', "        if False:")], bad,
+             cfg_bad, lambda out: "STEP FAIL: regress_all" not in out),
+            ("the step not run", [("        job.regress(version)  # 5.0.0 C2W (KI-004)" + "\n", "")], bad, cfg_bad,
+             lambda out: "STEP regress" not in out)):
+        module = mutant(TOOLS / r, swaps, "release_ki004_" + label.replace(" ", "_"))
+        if module is not None:
+            out = ki004_mutant_out(module, ["--repo", repo, *conf])
+            killed(f"ki 004 release: {label}", wrong(out))
+
+
+def test_ki_195_release_heading_date_is_release_day(tmp):
+    """5.0.0 C2W (KI-195): the CHANGELOG section of a version is written before the release, so release.py stops when
+    the date in the released version's heading is not the release day (`## 1.1.0（2026-11-14）` released on 2026-12-12)
+    and says the way out (change it to that day). The same date on the release day passes, in both heading forms
+    (`（date）` and `— date`); a heading without a date is not stopped. Mutation tested."""
+    r = "release.py"
+    origin, base, config = rel_origin(tmp, "ki195_date")
+    cfg = ("--config", config)
+    work = rel_clone(origin, base / "work")
+    rel_commit(work, "1.1.0")
+    old = "\n".join(["# CHANGELOG", "", "## 1.1.0（2026-11-14）", "", "- notes", "", "## 1.0.0", "", "- first", ""])
+    rel_write(work / "CHANGELOG.md", old)
+    rel_git(work, "commit", "-q", "-am", "dated heading")
+    expect("ki 195: a heading dated another day stops", r, 1, "--repo", work, *cfg, "--today", "2026-12-12",
+           says=["STEP FAIL: the CHANGELOG heading of 1.1.0 is dated 2026-11-14, not the release day 2026-12-12",
+                 "NEXT: change the date in the `## 1.1.0` heading of CHANGELOG.md to 2026-12-12"])
+    expect("ki 195: the same heading on its own day passes", r, 0, "--repo", work, *cfg, "--today", "2026-11-14",
+           says="STEP version: OK 1.1.0 = CHANGELOG top")
+    rel_write(work / "CHANGELOG.md", old.replace("## 1.1.0（2026-11-14）", "## 1.1.0 — 2026-12-12"))
+    rel_git(work, "commit", "-q", "-am", "dash form")
+    expect("ki 195: the dash form on the release day passes", r, 0, "--repo", work, *cfg, "--today", "2026-12-12",
+           says="STEP version: OK 1.1.0 = CHANGELOG top")
+    expect("ki 195: the dash form a day later stops", r, 1, "--repo", work, *cfg, "--today", "2026-12-13",
+           says="is dated 2026-12-12, not the release day 2026-12-13")
+    rel_write(work / "CHANGELOG.md", old.replace("## 1.1.0（2026-11-14）", "## 1.1.0"))
+    rel_git(work, "commit", "-q", "-am", "no date")
+    expect("ki 195: a heading without a date is not stopped", r, 0, "--repo", work, *cfg, "--today", "2026-12-12",
+           says="STEP version: OK 1.1.0 = CHANGELOG top")
+    rel_write(work / "CHANGELOG.md", old)
+    rel_git(work, "commit", "-q", "-am", "dated again")
+    module = mutant(TOOLS / r, [("        if dated and dated != today and not self.tag_done:", "        if False:")],
+                    "release_ki195_date")
+    if module is not None:
+        out = ki004_mutant_out(module, ["--repo", work, *cfg, "--today", "2026-12-12"])
+        killed("ki 195: without the check an old date goes out", "is dated 2026-11-14" not in out)
 
 
 def test_ki_009_short_path_tmpdir(tmp):
@@ -31949,6 +32091,7 @@ def main():
         guarded(test_version_300, tmp)
         guarded(test_version_400, tmp)
         guarded(test_version_401, tmp)
+        guarded(test_version_500, tmp)  # 5.0.0 C2W (KI-195)
         guarded(test_spec_reapprove_300, tmp)
         guarded(test_spec_content_300, tmp)
         guarded(test_worktree_gate_300, tmp)
@@ -32045,6 +32188,8 @@ def main():
         guarded(test_ki_003_registered_test_removed_fails, tmp)  # 5.0.0 B0 (KI-003, KI-004, KI-009, KI-011)
         guarded(test_ki_003_skip_counts_as_fail, tmp)
         guarded(test_ki_004_new_test_repeat3, tmp)
+        guarded(test_ki_004_release_runs_new_tests_3x, tmp)  # 5.0.0 C2W (KI-004, KI-195)
+        guarded(test_ki_195_release_heading_date_is_release_day, tmp)
         guarded(test_ki_009_short_path_tmpdir, tmp)
         guarded(test_ki_011_pid_create_time, tmp)
         guarded(test_pause_snapshot_cjk_command_line, tmp)  # 5.0.0 B0

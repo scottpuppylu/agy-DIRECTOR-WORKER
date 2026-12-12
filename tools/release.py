@@ -32,7 +32,10 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
              the highest older `## ` heading or remote tag) changes what old work orders and settings can rely on, so
              its CHANGELOG section needs a `### 從 <old major>.x 升級` part (or `### Upgrading from <old major>.x`;
              text after the words is fine) with text under it; missing or empty stops. A minor, patch or label bump
-             and a first release need no such part
+             and a first release need no such part. 5.0.0 C2W (KI-195): a date in the heading of <version>
+             (`## 5.0.0 — 2026-12-12`, `## 1.1.0（2026-11-14）`) must be the release day (today), so a section
+             written ahead of the release cannot go out with the day it was written; a rerun (tag at HEAD) is not
+             checked again. A heading without a date is not stopped here
   ledger     5.0.0 (KI-001, KI-006): when a known-issues ledger exists (--ledger, "ledger" in the config relative to
              the repo, else <director>/KNOWN_ISSUES.md), known_issues_check.py --require-clear must pass on it
              (commits looked up in the repo): every row done with evidence; an open, reset-to-open or deferred row
@@ -44,6 +47,11 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
              section 1-9 for a variant). Only exit 0 with the line `README_CHECK: PASS` passes: no exit code (it
              could not start, it timed out), another exit code or no PASS line stops. Other repos: SKIP
   selftest   the selftest command exits 0 (default `python -I -X utf8 tools/selftest.py`)
+  regress    5.0.0 C2W (KI-004): when HEAD tracks tools/regress_all.py, `regress_all.py --new --count 3 --since <the
+             previous version>` must end `REGRESS: PASS`: every registered test added after the previous release
+             passes 3 runs in a row, each a fresh process (FLAKY or FAIL stops). The previous version is the next
+             version heading of CHANGELOG.md under <version> (none: 0.0.0, every test is new), so the tests of the
+             version being released still count as new although VERSION already says it. Other repos: SKIP
   scan       <remote>/<branch>..HEAD, everything that goes public: paths (DIRECTOR/, CLAUDE.local.md,
              .claude/settings.local.json, Claude session transcripts), added lines and commit messages (the rules and
              the allow file of tools/privacy_scan.py, 3.0.0 B9: drive paths, user folders /Users/<name> \\Users\\<name>
@@ -162,6 +170,18 @@ def changelog_top(text):
                 body.append(other)
             return (m.group(1) if m else ""), "\n".join(body).strip() + "\n"
     return None, ""
+
+
+def changelog_dates(text):
+    """5.0.0 C2W (KI-195): (version, date or None) of every `## ` heading in order; the date is the first
+    YYYY-MM-DD in the heading line."""
+    out = []
+    for line in (text or "").splitlines():
+        if line.startswith("## "):
+            m = re.match(r"##\s+v?(\S+?)(?:[（(\s]|$)", line)
+            day = re.search(r"(?<!\d)(\d{4}-\d{2}-\d{2})(?!\d)", line)
+            out.append(((m.group(1) if m else ""), day.group(1) if day else None))
+    return out
 
 
 UPGRADE_PART = r"^###\s+(?:從\s*v?{old}\.x\s*升級|upgrading\s+from\s+v?{old}\.x)"
@@ -353,6 +373,7 @@ class Release:
         self.planned = []
         self.director = pathlib.Path(director) if director else repo / config["director"]
         self.target = self.verified_remote = None  # 3.0.0 B3: set by pin() right after the state step
+        self.today = None  # 5.0.0 C2W (KI-195): the release day for the heading date (tests: --today), else today
 
     def pin(self):
         """3.0.0 B3: the commit every later check runs on, and the remote branch they were checked against."""
@@ -496,6 +517,13 @@ class Release:
         problem = major_upgrade_problem(changelog, version, remote_tags)  # 5.0.0 (KI-157)
         if problem:
             raise Stop(*problem)
+        # 5.0.0 C2W (KI-195): the section is written before the release day; its date must not be left behind
+        import datetime
+        today = self.today or datetime.date.today().isoformat()
+        dated = changelog_dates(changelog)[0][1]
+        if dated and dated != today and not self.tag_done:
+            raise Stop(f"the CHANGELOG heading of {version} is dated {dated}, not the release day {today}",
+                       f"change the date in the `## {version}` heading of CHANGELOG.md to {today}, commit, run again")
         # 3.0.0 (series plan 6.9-3, the DeepSeek port's rule): the whole (upstream version, -label.N) pair must sort
         # above every remote tag (the check above) and the tag must be new.
         # 3.0.0 B14 (SPEC 1-8, PO 11-28): and the serial continues the previous tag of the same label, never back to 1
@@ -614,6 +642,28 @@ class Release:
             raise Stop(f"selftest exit {proc.returncode}: {last[-1] if last else (proc.stderr or '').strip()[:300]}",
                        "fix the failing test and run again")
         self.step("selftest", "OK", last[-1] if last else f"exit 0 ({' '.join(command)})")
+
+    def regress(self, version):
+        """5.0.0 C2W (KI-004): the tests added after the previous release pass 3 runs in a row (regress_all --new)."""
+        if not git(self.repo, "ls-tree", "--name-only", "HEAD", "--", "tools/regress_all.py"):
+            self.step("regress", "SKIP", "HEAD has no tools/regress_all.py: no regression registry")
+            return
+        heads = [v for v, _ in changelog_dates(self.at_head("CHANGELOG.md") or "") if version_key(v)]
+        older = [v for v in heads[1:] if version_key(v) < version_key(version)]
+        since = older[0] if older else "0.0.0"
+        command = [sys.executable, "-I", "-X", "utf8", str(HERE / "regress_all.py"), "--repo", str(self.repo), "--new",
+                   "--count", "3", "--since", since]
+        proc = run(command, self.repo)
+        lines = [l for l in (proc.stdout or "").splitlines() if l.strip()]
+        verdict = next((l for l in reversed(lines) if l.startswith("REGRESS:")), "")
+        if proc.returncode != 0 or not verdict.startswith("REGRESS: PASS"):
+            for line in [l for l in lines if l.startswith(("RUN ", "FAIL", "  - ", "REPEAT:"))][:40]:
+                print(f"  - {line}")
+            raise Stop(f"regress_all --new --since {since}: exit {proc.returncode}, "
+                       f"{verdict or (proc.stderr or '').strip()[-300:] or 'no REGRESS line'}",
+                       "fix the failing test; a test that differs between runs is flaky: register it in "
+                       "FLAKY_REGISTER.md and find the cause (docs/07), never rerun until it passes; commit, run again")
+        self.step("regress", "OK", f"{verdict} (tests added after {since}, 3 runs each)")
 
     def scan(self):
         base = None if self.first_release else self.upstream
@@ -895,7 +945,7 @@ def main(argv=None):
                                      "<director>/KNOWN_ISSUES.md); no ledger: the ledger step is SKIP")
     ap.add_argument("--reason", help="4.0.0 R-07: why this release cannot wait for the milestone; needed once "
                                      "release_cadence.per_day_warn (default 2) version tags were made today")
-    ap.add_argument("--today", help=argparse.SUPPRESS)  # tests: the day whose tags are counted (YYYY-MM-DD)
+    ap.add_argument("--today", help=argparse.SUPPRESS)  # tests: the release day (tags counted, heading date)
     sys.stdout.reconfigure(encoding="utf-8")  # before parse_args: --help has non-ASCII text (test_help_any_console_230)
     a = ap.parse_args(argv)
     repo = pathlib.Path(a.repo).resolve()
@@ -908,6 +958,7 @@ def main(argv=None):
         print(f"RELEASE: NOT_RUN {repo} is not a git repository")
         return 2
     job = Release(repo, config, a.execute, a.merge, a.version, a.director, a.first_release)
+    job.today = a.today
     mode = "EXECUTE" if a.execute else "DRY_RUN"
     print(f"RELEASE {mode} repo={repo} remote={job.remote} branch={job.branch}")
     try:
@@ -920,6 +971,7 @@ def main(argv=None):
         cadence_step(job, a.config, a.reason, a.today)  # 4.0.0 R-07
         job.readme()
         job.selftest()
+        job.regress(version)  # 5.0.0 C2W (KI-004)
         job.scan()
         job.privacy()
         job.lang(a.config)  # 4.0.0 (P-LANG): WARN only
