@@ -11,6 +11,7 @@
 - AGY2（基板 KI-255）：agy 用自己說法的 3 句 README 句子登記在 `VARIANT.json` 的 `readme_words`（基板句 → agy 句），基板的 README 測試照它換句檢查；`tools/selftest.py` 改回基板原檔（不再覆寫），`BASE_SYNC.json`、`VARIANT_SYNC.md` 拿掉這一列，README 改成「覆寫 3 檔」。
 - AGY3（基板 KI-254，R-10）：拉不回基板的共用文字包上 `# DW-SHARED <id>` 標記，CI 新增一步 `base_sync_check.py --shared` 檢查各份相同：`agy-allowed-ways`（PROTECT、AG53 的出口；agy_guard 與外掛 seatbelt）、`agy-fail-closed`（hook 失效時的出口；agy_guard、spec_gate_hook、seatbelt）、`dw-builtin-allowed`（seatbelt 留的基板 `hook_guard.BUILTIN_ALLOWED` 副本）。`agy_guard` 自己的 D01 出口副本拿掉，D01～D03 直接用基板 `hook_guard.BUILTIN_ALLOWED`（文字相同，決定不變）。基板 `tools/hook_guard.py` 那一份的標記要基板加（已寫進 `v410/C4V_BASE_ASKS.md`），加之前 `dw-builtin-allowed` 只有一份，檢查只出 `SHARED_SINGLE` 提醒。
 - 行為改變（A5／A6，基板 KI-219、KI-232、KI-235、KI-247、KI-185）：PreInvocation Hook（`agy_approval`）寫 `brief-history` 的快照和核准紀錄，改走基板 `spec_gate approve` 同樣的步驟：在 `history_lock` 底下先查 `approve_blocked`，資料夾被別的東西動過就不寫，回 `SPEC_APPROVAL: WAITING` 加基板的 APPROVAL_BROKEN 說明（同一份初衷卡只說一次）；寫完的檔案用 `record_hashes` 記進 `HASHES/` 並留一筆稽核行。以前不記雜湊，已有雜湊清單的資料夾核准後 `spec_gate check` 會判 APPROVAL_BROKEN。已驗證的核准也經 `spec_gate.keep_approval` 記進 `.dw_state/approvals.json`，`items` 點名 `BRIEF.md@rev<N>`。`VARIANT.json` 加 `history_writers`，`spec_gate check` 的說明會列出這個 Hook。
+- 行為改變（A4，基板 KI-256／S9）：`agy_setup` 寫 `DIRECTOR/.gitignore` 改經基板 `_runtime.ensure_gitignore`（`agy_setup._ensure_gitignore`），和基板 install、bootstrap_repo 用同一個寫法；新寫的檔案內容一樣是 `*`，已有的照舊不動。`.git/info/exclude` 多寫一行 `/.dw_state/`：A6 起 Hook 核准的紀錄留在 `<專案>/.dw_state/approvals.json`，這是本機狀態，不該出現在專案的 git status。
 
 ## 4.0.1+agy.9 — 2026-12-05
 

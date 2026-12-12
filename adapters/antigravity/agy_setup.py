@@ -42,10 +42,21 @@ _COMMON = _load_common()
 # 5.0.0 (KI-095 sync, base bootstrap_repo): the DIRECTOR/ line is anchored (`/DIRECTOR/`), so a DIRECTOR/ folder deeper in
 # the project (docs/DIRECTOR/, or Director/ with core.ignorecase) is not hidden from git; an unanchored `DIRECTOR/` line
 # written by an older setup still counts as present (nothing is added twice).
-BASE_LOCAL_EXCLUDES = ("AGENTS.local.md", ".agents/hooks.local.json", "_work/", ".claude/settings.local.json", "/DIRECTOR/")
+# 5.0.0 C4V A4/A6: /.dw_state/ is where the base spec_gate.keep_approval (rule_hints.record_approval) keeps the
+# approvals the PreInvocation hook verified (<project>/.dw_state/approvals.json): this computer's state, not project
+# content, so it stays out of git like DIRECTOR/.
+BASE_LOCAL_EXCLUDES = ("AGENTS.local.md", ".agents/hooks.local.json", "_work/", ".claude/settings.local.json", "/DIRECTOR/",
+                       "/.dw_state/")
 AGENTS_LOCAL_EXCLUDES = (".agents/hooks.json", ".agents/plugins.json")
 ADAPTER_MANIFEST_NAME = "AGYDW_ADAPTER_MANIFEST.json"
 SETUP_STATE_NAME = ".agydw_setup_state.json"
+
+
+def _ensure_gitignore(folder, lines):
+    """5.0.0 C4V A4 (base KI-256, S9): every .gitignore this setup writes goes through the base
+    _runtime.ensure_gitignore, the one writer base install and bootstrap_repo use too: lines already there are kept as
+    they are (BOM, LF or CRLF, order) and only the missing ones are added. Returns the lines it added."""
+    return _COMMON.load_base_tool("_runtime", here=HERE, prefix="_agy_setup_").ensure_gitignore(folder, lines)
 
 
 def read_version(rules_root):
@@ -1368,7 +1379,9 @@ def main(argv=None):
                     sd.mkdir(parents=True, exist_ok=True)
         for dst, content, label in scaffold_writes:
             actions.append(label)
-            if a.apply:
+            if a.apply and dst.name == ".gitignore":
+                _ensure_gitignore(dst.parent, content.splitlines())  # C4V A4: the base writer
+            elif a.apply:
                 _COMMON.write_text_atomic(dst, content)
         for plan in (migration_plan, state_mig_plan, index_mig_plan):
             if plan is not None:

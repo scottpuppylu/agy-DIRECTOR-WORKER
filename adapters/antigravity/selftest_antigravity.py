@@ -4070,6 +4070,50 @@ def test_c4v_a5_a6_approval_hashes_and_items(tmp):
           and "with sg.history_lock(folder):" in src and "sg.keep_approval(" in src)
 
 
+def test_c4v_a4_gitignore_one_writer(tmp):
+    """5.0.0 C4V A4 (base KI-256, S9): agy_setup writes DIRECTOR/.gitignore through the base
+    _runtime.ensure_gitignore (agy_setup._ensure_gitignore), the one writer base install and bootstrap_repo use, so
+    every install path writes .gitignore the same way; a fresh one still holds exactly `*`. The approvals the
+    PreInvocation hook keeps since A6 live in <project>/.dw_state/approvals.json: setup puts /.dw_state/ into
+    .git/info/exclude beside /DIRECTOR/, so they do not show up in the project's git status."""
+    import contextlib
+    import io
+    setup = HERE / "agy_setup.py"
+    mod = _load_fresh(setup, "_t_c4v_a4_setup")
+    real = getattr(mod, "_ensure_gitignore", None)
+    check("C4V A4 agy_setup has _ensure_gitignore (the base _runtime.ensure_gitignore)", callable(real), "")
+    calls = []
+    if callable(real):
+        mod._ensure_gitignore = lambda folder, lines: (calls.append((pathlib.Path(folder), list(lines))),
+                                                       real(folder, lines))[1]
+    repo = init_git_repo(tmp / "c4v_a4", {"README.md": "# x\n"})
+    with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+        rc = mod.main(["--repo", str(repo), "--rules", str(ROOT), "--init-director", "--apply"])
+    own = repo / "DIRECTOR" / ".gitignore"
+    check("C4V A4 --init-director writes DIRECTOR/.gitignore through ensure_gitignore, exactly `*`",
+          rc == 0 and calls == [(repo / "DIRECTOR", ["*"])] and own.read_bytes() == b"*\n",
+          f"{rc} {calls} {own.read_bytes() if own.is_file() else None} {out.getvalue()[-300:]} {err.getvalue()[-300:]}")
+    old = init_git_repo(tmp / "c4v_a4_old", {"README.md": "# x\n"})
+    (old / "DIRECTOR").mkdir()
+    (old / "DIRECTOR" / "RESUME_STATE.md").write_text("# copied back\n", encoding="utf-8")
+    calls.clear()
+    with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+        rc = mod.main(["--repo", str(old), "--rules", str(ROOT), "--apply"])
+    check("C4V A4 a DIRECTOR/ without .gitignore: the next setup writes it through ensure_gitignore too",
+          rc == 0 and calls == [(old / "DIRECTOR", ["*"])] and (old / "DIRECTOR" / ".gitignore").read_bytes() == b"*\n",
+          f"{rc} {calls} {out.getvalue()[-300:]}")
+    rc, out, err = run_py(setup, ["--repo", str(old), "--rules", str(ROOT), "--apply"])
+    check("C4V A4 an existing DIRECTOR/.gitignore is left as it is (second run)",
+          rc == 0 and (old / "DIRECTOR" / ".gitignore").read_bytes() == b"*\n", out + err)
+    excl = (repo / ".git" / "info" / "exclude").read_text(encoding="utf-8").splitlines()
+    (repo / ".dw_state").mkdir()
+    (repo / ".dw_state" / "approvals.json").write_text("[]\n", encoding="utf-8")
+    done = subprocess.run(["git", "-C", str(repo), "status", "--porcelain", "--untracked-files=all"],
+                          capture_output=True, encoding="utf-8")
+    check("C4V A4/A6 /.dw_state/ is in .git/info/exclude: kept approvals stay out of git status",
+          "/.dw_state/" in excl and ".dw_state" not in done.stdout, f"{excl} {done.stdout}")
+
+
 def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -4132,6 +4176,7 @@ def main():
         test_c4v_agy2_readme_words(tmp)
         test_c4v_agy3_shared_text(tmp)
         test_c4v_a5_a6_approval_hashes_and_items(tmp)
+        test_c4v_a4_gitignore_one_writer(tmp)
         test_live_hygiene()
 
     status = "FAIL" if FAILURES else "PASS"
