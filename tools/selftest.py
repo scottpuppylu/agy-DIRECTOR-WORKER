@@ -37430,6 +37430,27 @@ def test_ki_273_variant_config_keys(tmp):
           and "dangr_guard" in got[0], f"notes={got}")
 
 
+def test_ki_274_config_keys_match_schema(tmp):
+    """KI-274 (C4S cdx): the keys setup_check knows (CONFIG_KEYS) and the top-level keys of
+    schemas/director_work.schema.json are the same set, so the shipped example config (it sets "trunk", read by
+    worktree / gate_check / handoff) gets no "keys no tool reads" note, and format_check types every key a tool reads."""
+    sc, fc = c3l5_mod("setup_check"), c3l5_mod("format_check")
+    schema = json.loads((TOOLS / "schemas" / "director_work.schema.json").read_text(encoding="utf-8"))
+    props, known = set(schema["properties"]), set(sc.CONFIG_KEYS)
+    check("ki274 schema and CONFIG_KEYS name the same keys", props == known,
+          f"schema only={sorted(props - known)} CONFIG_KEYS only={sorted(known - props)}")
+    example = (TOOLS.parent / "director_work.example.json").read_text(encoding="utf-8")
+    notes = []
+    sc.check_config(example, notes)
+    check("ki274 the example config is not told it has keys no tool reads",
+          not [n for n in notes if "no tool reads" in n], f"notes={notes}")
+    check("ki274 the example config is valid against the schema",
+          fc.validate(json.loads(example), schema) == [], str(fc.validate(json.loads(example), schema)))
+    check("ki274 schema guard_mode takes only the known modes",
+          fc.validate({"guard_mode": "ask"}, schema) == [] and fc.validate({"guard_mode": "nope"}, schema) != [])
+    check("ki274 schema ci.timeout_minutes is checked as a block", fc.validate({"ci": "x"}, schema) != [])
+
+
 def test_ki_262_pretool_json_delivered_once(tmp):
     """C4B B4 (cld ask 2): hook_guard --hook pre-tool --hook-format pretool-json answers in the PreToolUse JSON a
     platform that drops a PreToolUse hook's plain stdout reads (Claude Code): a reminder (rule_hints HINT lines) is
@@ -38079,6 +38100,7 @@ def main(argv=None):
         guarded(test_ki_270_settings_left_real_report, tmp)  # 5.0.0 C4S (KI-270)
         guarded(test_ki_272_registry_unittest_method_names, tmp)  # 5.0.0 C4S (KI-272)
         guarded(test_ki_273_variant_config_keys, tmp)  # 5.0.0 C4S (KI-273)
+        guarded(test_ki_274_config_keys_match_schema, tmp)  # 5.0.0 C4S (KI-274)
         guarded(test_ki_254_builtin_allowed_shared_block, tmp)  # 5.0.0 C4B B7
         guarded(test_ki_265_ki219_follows_variant_approval, tmp)  # 5.0.0 C4B B8
         guarded(test_ki_269_unittest_method_names, tmp)  # 5.0.0 C4B T3 (KI-269)

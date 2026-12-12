@@ -2577,6 +2577,14 @@
       "expect": "5.0.0 C4S: setup_check does not call director_work.json keys a variant declares in VARIANT.json config_keys typos; undeclared keys still are"
     },
     {
+      "name": "test_ki_274_config_keys_match_schema",
+      "ki": "KI-274",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 C4S: setup_check CONFIG_KEYS and director_work.schema.json name the same keys; the example config (trunk) gets no typo note and is schema-valid"
+    },
+    {
       "name": "test_ki_264_selftest_only",
       "ki": "KI-264",
       "added": "5.0.0",

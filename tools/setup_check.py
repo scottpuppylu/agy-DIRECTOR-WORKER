@@ -78,6 +78,7 @@ RELEASE_KEYS = ("remote", "branch", "title", "tag_message", "selftest", "gh_repo
 CONFIG_KEYS = CONFIG_KEYS + ("release_cadence", "version_lag")  # 4.0.0 R-07 release.py cadence, R-09 doctor --version-lag
 CONFIG_KEYS = CONFIG_KEYS + ("delivery",)  # 4.0.0 B8b (C5): delivery.ci_receipt, read by delivery.py / gate_check --final
 CONFIG_KEYS = CONFIG_KEYS + ("ci",)  # 5.0.0 (C1C ruling 4): ci.timeout_minutes, read by ci_timeout.py
+CONFIG_KEYS = CONFIG_KEYS + ("trunk",)  # 5.0.0 KI-274: the trunk branch, read by worktree.py / gate_check.py / handoff.py
 
 
 def filled(name, value, problems):
@@ -298,6 +299,8 @@ def check_config(text, notes):
     for key in CONFIG_STRINGS:
         if data.get(key) is not None and not isinstance(data[key], str):
             say(f"{key}: a path string or null, got {type(data[key]).__name__}")
+    if data.get("trunk") is not None and not (isinstance(data["trunk"], str) and data["trunk"].strip()):
+        say(f"trunk: a branch name or null, got {data['trunk']!r}")  # 5.0.0 KI-274
     for key in CONFIG_LISTS:
         if key in data and not (isinstance(data[key], list) and all(isinstance(x, str) for x in data[key])):
             say(f"{key}: a list of strings")
