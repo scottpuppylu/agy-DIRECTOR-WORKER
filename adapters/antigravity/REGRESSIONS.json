@@ -102,7 +102,7 @@
       "name": "test_ki_017_block_rules_purpose",
       "ki": "KI-017",
       "added": "5.0.0",
-      "expect": "DISPATCH_BATCH2 rule 3: SG-SELF-APPROVE / SG-HOST-LOG carry purpose, why_not_remind, exit and >= 3 counterexamples that the real hook allows",
+      "expect": "DISPATCH_BATCH2 rule 3: AG_SG_SELF_APPROVE / AG_SG_HOST_LOG carry purpose, why_not_remind, exit and >= 3 counterexamples that the real hook allows",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
     },
@@ -272,7 +272,7 @@
       "name": "test_ki_042_agy_allowed_on_deny_and_ask",
       "ki": "KI-042",
       "added": "5.0.0",
-      "expect": "C1A ruling 13 on Antigravity: every deny and ask of agy_guard (G00, G43, G50, AG53, G01, PROTECT, hard-only D02, pause, fail-closed, G02 ask), spec_gate_hook (pre-LOCK repo write, self-approve, hook file, fail-closed) and the standalone plugin seatbelt (AG53, G50, G43, PROTECT, G01, G02 ask, beginner D02, G11, G30, fail-closed) names the rule and ends with one `Allowed: <way>` (no hook-off, no manual step; pause uses the rule file's pause way); allow decisions stay allow with no Allowed: added",
+      "expect": "C1A ruling 13 on Antigravity: every deny and ask of agy_guard (G00, AG43, G50, AG53, G01, PROTECT, hard-only D02, pause, fail-closed, G02 ask), spec_gate_hook (pre-LOCK repo write, self-approve, hook file, fail-closed) and the standalone plugin seatbelt (AG53, G50, AG43, PROTECT, G01, G02 ask, beginner D02, G11, G30, fail-closed) names the rule and ends with one `Allowed: <way>` (no hook-off, no manual step; pause uses the rule file's pause way); allow decisions stay allow with no Allowed: added",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
     },
@@ -280,7 +280,7 @@
       "name": "test_agy_g43_own_brain_work_writable",
       "ki": "KI-156",
       "added": "5.0.0",
-      "expect": "no false block on Antigravity: in block, remind and --hard-only, agy_guard lets the agent write its own brain files (task.md, implementation_plan.md, walkthrough.md, brain scratch/) and work in ~/.gemini/antigravity/scratch/ (file tools and shell); the brain logs, mcp_config.json, knowledge, conversation records, ~/.gemini/config hooks, a hooks.json or .agent/rules file inside scratch and rm of a conversation's brain stay denied [G43]; the G43 BLOCK_RULES entry has purpose / why_not_remind / exit / >=3 negatives and each negative passes the real hook",
+      "expect": "no false block on Antigravity: in block, remind and --hard-only, agy_guard lets the agent write its own brain files (task.md, implementation_plan.md, walkthrough.md, brain scratch/) and work in ~/.gemini/antigravity/scratch/ (file tools and shell); the brain logs, mcp_config.json, knowledge, conversation records, ~/.gemini/config hooks, a hooks.json or .agent/rules file inside scratch and rm of a conversation's brain stay denied [AG43]; the AG43 BLOCK_RULES entry has purpose / why_not_remind / exit / >=3 negatives and each negative passes the real hook",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
     },

@@ -3,7 +3,7 @@
 
 Fail-closed self-contained seatbelt that delegates to `<ADAPTER>/agy_guard.py` +
 `<ROOT>/tools/guard_rules.json` when available outside `.agents/`, and falls back
-to standalone evaluation (secrets G50/AG53, G43 config/rules, `--protect` DIRECTOR,
+to standalone evaluation (secrets G50/AG53, AG43 config/rules, `--protect` DIRECTOR,
 G01/G02 shell guardrails) when installed standalone.
 """
 import io
@@ -146,7 +146,7 @@ SEATBELT_ALLOWED = {
     "G50": "example files such as .env.example and the variable's name; report which credential the task needs",
     "AG53": "search the project for the file name (grep/rg/git grep/findstr text is not a path), list ~/.gemini; if "
             "the task needs a credential, report which one and why to the Director",
-    "G43": "report the change you need to the Director; agy_setup.py writes the Antigravity hooks, plugins and "
+    "AG43": "report the change you need to the Director; agy_setup.py writes the Antigravity hooks, plugins and "
            ".agent/rules/",
     "AG40": "the user changes the file, or says yes at the permission prompt; report the change you need to the "
             "Director; reading these files and writing the repo's other .md files stay open",
@@ -213,7 +213,7 @@ def _fallback_decide(raw_stdin, mode="remind", hard_only=False):
         for p in path_candidates:
             p_norm = p.replace("\\", "/")
             if AGY_CONFIG_RE.search(p_norm):
-                return {"decision": "deny", "reason": f"BLOCKED by seatbelt [G43]: Antigravity config/rules `{p}` protected"}
+                return {"decision": "deny", "reason": f"BLOCKED by seatbelt [AG43]: Antigravity config/rules `{p}` protected"}
             if DIRECTOR_PROT_RE.search(p_norm):
                 return {"decision": "deny", "reason": f"BLOCKED by seatbelt [PROTECT]: DIRECTOR governance file `{p}` protected"}
         own = next((p for p in path_candidates if AGY_SELF_CONFIG_RE.search(p.replace("\\", "/"))), None)

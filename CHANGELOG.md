@@ -2,6 +2,11 @@
 
 版本號在 `VERSION`（`4.0.1+agy.9`，依 4.0.0 變體規格 `SPEC_VARIANTS_400`（建置文件，不隨本 repo 發佈）採用 PEP 440 `+agy.N` 格式接續 `3.0.0-agy.7`、`4.0.0+agy.8` 遞增，永不歸 `1`）。基板 `4.0.1` 原文完整保留於 `CHANGELOG-upstream.md`。
 
+**5.0.0+agy.10（未發版，建置中；正式版號與標題在發版時才寫成 `## ` 標題，`agy_version.py` 要求最上面的 `## ` 標題等於 `VERSION`）**
+
+- 跟上基板 5.0.0 建置版（`v410-b3w` `4144630`）：77 個基板檔逐位元組帶進來，`tools/selftest.py` 仍是覆寫（README 兩處問句）。
+- 行為改變（AGY4，KI-192）：agy 自己的規則一律帶 `AG` 前綴。`agy_guard` 的 `G43` 改名 `AG43`（基板沒有的 G 編號，下一個基板規則用到同號就會撞號，跟 G53 一樣）；`spec_gate_hook` 的 `SG-SELF-APPROVE`、`SG-HOST-LOG`、`SG-PRELOCK-OPTION` 改名 `AG_SG_SELF_APPROVE`、`AG_SG_HOST_LOG`、`AG_SG_PRELOCK_OPTION`。擋下訊息、外掛 seatbelt、README、REGRESSIONS.json 都跟著改；判斷本身不變，只有訊息裡的編號變了。基板 `rules_registry.py check --repo .` 不再報 RULE_ID_COLLISION／RULE_ID_PREFIX。
+
 ## 4.0.1+agy.9 — 2026-12-05
 
 這一版接著 4.0.0+agy.8，合三件事：跟上基板 4.0.1（PATCH，公開發版 commit `6ed4b2d`，標籤 `v4.0.1`）；GitHub 自動測試的修正（4.0.0+agy.8 的兩個自動測試流程在 GitHub 的 Windows 測試機上失敗，本機全過）；工單 WO_AGY_DSH_NO_MANUAL_STEPS（PO：「不要讓使用者多做事情」）：使用者層設定不再叫使用者手動貼，改由代理在 PO 對話同意後自己寫。

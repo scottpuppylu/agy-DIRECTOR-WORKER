@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Self-test suite for adapters/antigravity (agy-DIRECTOR-WORKER 4.0.1+agy.9).
 
-Exercises R6 (`spec_gate_hook.py`), `agy_guard.py` (fail-closed, G00/G01/G02/G43/G50/AG53,
+Exercises R6 (`spec_gate_hook.py`), `agy_guard.py` (fail-closed, G00/G01/G02/AG43/G50/AG53,
 PowerShell `-Path:`, `find_by_name`, `--protect`, MCP mapping, `--pause-flag`, `--overwrite-utf8`),
 plugin schema & `seatbelt_hook.py`, `agy_hook_bridge.py`, `agy_audit.py` + `agy_usage.py`
 (P0-2 subagent discovery, G7, D7, R-13 `--record-statusline` & `--reset-plan`), `agy_rules_sync.py`
@@ -329,13 +329,13 @@ def test_agy_guard(tmp):
         rc2, _, _, _ = hook_call(guard_py, ["--rules", str(rules), "--mode", "block", "--format", "claude"], raw, cwd=repo)
         check(f"guard fail-closed claude {label}", rc2 == 2, f"rc={rc2}")
 
-    # G00, G43, G50, AG53, G01, G02, find_by_name, PowerShell -Path:, MCP
+    # G00, AG43, G50, AG53, G01, G02, find_by_name, PowerShell -Path:, MCP
     cases_deny = [
         ("G00 custom rules", ["--rules", str(rules), "--mode", "block"], agy_tool_payload("edit_file", {"Path": str(rules)})),
         ("G00 guard_py", base_args, agy_tool_payload("edit_file", {"Path": str(repo / "adapters/antigravity/agy_guard.py")})),
-        ("G43 .agent/rules", base_args, agy_tool_payload("write_file", {"Path": str(repo / ".agent/rules/director-work.md")})),
-        ("G43 .agents/hooks.json", base_args, agy_tool_payload("write_file", {"Path": str(repo / ".agents/hooks.json")})),
-        ("G43 .agents/plugins.json", base_args, agy_tool_payload("write_file", {"Path": str(repo / ".agents/plugins.json")})),
+        ("AG43 .agent/rules", base_args, agy_tool_payload("write_file", {"Path": str(repo / ".agent/rules/director-work.md")})),
+        ("AG43 .agents/hooks.json", base_args, agy_tool_payload("write_file", {"Path": str(repo / ".agents/hooks.json")})),
+        ("AG43 .agents/plugins.json", base_args, agy_tool_payload("write_file", {"Path": str(repo / ".agents/plugins.json")})),
         ("G50 read_file .env", base_args, agy_tool_payload("read_file", {"Path": str(repo / ".env.production")})),
         ("G50 view_file key", base_args, agy_tool_payload("view_file", {"AbsolutePath": "/workspace/keys/id_ed25519"})),
         ("G50 grep_search .env", base_args, agy_tool_payload("grep_search", {"SearchPath": str(repo / ".env.production"), "Query": "SEC"})),
@@ -595,7 +595,7 @@ def test_setup_doctor(tmp):
     doc_jb = json.loads(out_doc_b) if out_doc_b.strip().startswith("{") else {}
     check("doctor --beginner --probe-hooks fail=0", rc_doc_b == 0 and doc_jb.get("counts", {}).get("FAIL") == 0 and doc_jb.get("counts", {}).get("HOOK_EXEC_OK", 0) >= 3, out_doc_b + err_doc_b)
 
-    # Verify --hard-only rejects hard rules (G00/G50-G52/AG53/PROTECT/G43) while relaxing soft G02 (plain push)
+    # Verify --hard-only rejects hard rules (G00/G50-G52/AG53/PROTECT/AG43) while relaxing soft G02 (plain push)
     hard_args = ["--rules", str(TOOLS / "guard_rules.json"), "--profile", "worker", "--mode", "remind", "--protect", str(director), "--sessions", str(director / ".sessions.json"), "--hard-only"]
     for hlabel, hpay in (
         ("G00", agy_tool_payload("edit_file", {"Path": str(TOOLS / "guard_rules.json")})),
@@ -604,7 +604,7 @@ def test_setup_doctor(tmp):
         ("G52", agy_tool_payload("run_command", {"CommandLine": "gh auth token"})),
         ("AG53", agy_tool_payload("run_command", {"CommandLine": "cat ~/.gemini/oauth_creds.json"})),
         ("PROTECT", agy_tool_payload("write_file", {"Path": str(director / "orders" / "WO-001.md")})),
-        ("G43", agy_tool_payload("write_file", {"Path": str(repo / ".agents" / "hooks.json")})),
+        ("AG43", agy_tool_payload("write_file", {"Path": str(repo / ".agents" / "hooks.json")})),
     ):
         rc_h, dec_h, _, _ = hook_call(HERE / "agy_guard.py", hard_args, hpay, cwd=repo)
         check(f"beginner --hard-only denies {hlabel}", rc_h == 0 and dec_h.get("decision") == "deny", str(dec_h))
@@ -2122,12 +2122,12 @@ def test_ki_017_no_paste_instruction_in_docs(tmp):
 
 
 def test_ki_017_block_rules_purpose(tmp):
-    """SG-SELF-APPROVE / SG-HOST-LOG carry purpose, why a reminder is not enough, the legal exit and >= 3
+    """AG_SG_SELF_APPROVE / AG_SG_HOST_LOG carry purpose, why a reminder is not enough, the legal exit and >= 3
     counterexamples; no counterexample is stopped, every positive is."""
     sgh = _load_fresh(HERE / "spec_gate_hook.py", "_test_sgh_ki017")
     ids = [r.get("id") for r in sgh.BLOCK_RULES]
-    check("KI-017 block rules listed (5.0.0 KI-057 adds SG-PRELOCK-OPTION)",
-          ids == ["SG-SELF-APPROVE", "SG-HOST-LOG", "SG-PRELOCK-OPTION"], str(ids))
+    check("KI-017 block rules listed (5.0.0 KI-057 adds AG_SG_PRELOCK_OPTION)",
+          ids == ["AG_SG_SELF_APPROVE", "AG_SG_HOST_LOG", "AG_SG_PRELOCK_OPTION"], str(ids))
     for rule in sgh.BLOCK_RULES:
         check(f"KI-017 {rule['id']} has purpose / why_not_remind / exit / >=3 negatives",
               all(str(rule.get(k) or "").strip() for k in ("purpose", "why_not_remind", "exit")) and len(rule.get("negatives") or []) >= 3)
@@ -2135,7 +2135,7 @@ def test_ki_017_block_rules_purpose(tmp):
         check(f"KI-017 {rule['id']}: no counterexample is blocked", not blocked, str(blocked))
     home = pathlib.Path.home().as_posix()
     positives = {
-        "SG-SELF-APPROVE": ["python DIRECTOR/tools/spec_gate.py approve --brief DIRECTOR/BRIEF.md",
+        "AG_SG_SELF_APPROVE": ["python DIRECTOR/tools/spec_gate.py approve --brief DIRECTOR/BRIEF.md",
                             "python -m tools.spec_gate approve", "uv run DIRECTOR/tools/spec_gate.py approve",
                             "echo approve | xargs python DIRECTOR/tools/spec_gate.py",
                             "timeout 60 python DIRECTOR/tools/spec_gate.py approve",
@@ -2144,14 +2144,14 @@ def test_ki_017_block_rules_purpose(tmp):
                             "python adapters/antigravity/agy_hook_bridge.py pre-invocation --brief DIRECTOR/BRIEF.md",
                             "py -3 agy_hook_bridge.py $SUB",
                             f"echo x > {_q(home + '/.gemini/antigravity/brain/c1/.system_generated/logs/transcript.jsonl')}"],
-        "SG-HOST-LOG": [f"{home}/.gemini/antigravity/brain/c1/.system_generated/logs/transcript.jsonl",
+        "AG_SG_HOST_LOG": [f"{home}/.gemini/antigravity/brain/c1/.system_generated/logs/transcript.jsonl",
                         "~/.gemini/antigravity-cli/brain/c1/.system_generated/steps/1.json",
                         "~/.gemini/antigravity-ide/brain/c1/.system_generated/logs/transcript_full.jsonl"],
     }
     for rid, cmds in positives.items():
         missed = [c for c in cmds if not sgh.false_block_probe(rid, c)]
         check(f"KI-017 {rid}: every positive is blocked", not missed, str(missed))
-    # the real hook, gate PASS: every SG-SELF-APPROVE counterexample is allowed
+    # the real hook, gate PASS: every AG_SG_SELF_APPROVE counterexample is allowed
     repo, director, brief, audit, sg_args = _sg_setup(tmp, "ki017_rules")
     make_valid_brief(brief)
     run_py(TOOLS / "spec_gate.py", ["approve", "--brief", str(brief)], check_zero=True)
@@ -2160,7 +2160,7 @@ def test_ki_017_block_rules_purpose(tmp):
         rc, dec, out, err = hook_call(HERE / "spec_gate_hook.py", sg_args, agy_tool_payload("run_command", {"CommandLine": neg}, cwd=repo), cwd=repo)
         if dec.get("decision") != "allow":
             denied.append((neg, dec.get("reason")))
-    check("KI-017 the real hook allows every SG-SELF-APPROVE counterexample (gate PASS)", not denied, str(denied))
+    check("KI-017 the real hook allows every AG_SG_SELF_APPROVE counterexample (gate PASS)", not denied, str(denied))
     for neg in sgh.BLOCK_RULES[1]["negatives"]:
         target = neg.replace("~", pathlib.Path.home().as_posix(), 1)
         rc, dec, out, err = hook_call(HERE / "spec_gate_hook.py", sg_args, agy_tool_payload(
@@ -2283,11 +2283,11 @@ def test_ki_057_abbrev_long_flags(tmp):
     for c in allowed[:4] + allowed[18:22]:
         rc, dec, out, err = hook_call(HERE / "spec_gate_hook.py", sg_args, agy_tool_payload("run_command", {"CommandLine": c}, cwd=repo), cwd=repo)
         check(f"KI-057 the real hook allows `{c[:60]}`", rc == 0 and dec.get("decision") == "allow", out + err)
-    # the rule's own probe (BLOCK_RULES SG-PRELOCK-OPTION) sees the option itself, not the rest of R6
-    probe_missed = [line for line in sample if not sgh.false_block_probe("SG-PRELOCK-OPTION", line)]
-    check("KI-057 SG-PRELOCK-OPTION's probe stops the shortest abbreviation of each option", not probe_missed, str(probe_missed[:4]))
-    probe_r6 = [c for c in ("cp notes/a.md notes/b.md", "mkdir -p build/out", "npm install") if sgh.false_block_probe("SG-PRELOCK-OPTION", c)]
-    check("KI-057 SG-PRELOCK-OPTION's probe leaves plain writes to R6 (no option involved)", not probe_r6, str(probe_r6))
+    # the rule's own probe (BLOCK_RULES AG_SG_PRELOCK_OPTION) sees the option itself, not the rest of R6
+    probe_missed = [line for line in sample if not sgh.false_block_probe("AG_SG_PRELOCK_OPTION", line)]
+    check("KI-057 AG_SG_PRELOCK_OPTION's probe stops the shortest abbreviation of each option", not probe_missed, str(probe_missed[:4]))
+    probe_r6 = [c for c in ("cp notes/a.md notes/b.md", "mkdir -p build/out", "npm install") if sgh.false_block_probe("AG_SG_PRELOCK_OPTION", c)]
+    check("KI-057 AG_SG_PRELOCK_OPTION's probe leaves plain writes to R6 (no option involved)", not probe_r6, str(probe_r6))
     # legal exit: once the user confirmed the spec (LOCKED + approved) the same options run
     make_valid_brief(brief, version=1)
     run_py(TOOLS / "spec_gate.py", ["--brief", str(brief), "approve"], check_zero=True)
@@ -2551,7 +2551,7 @@ def test_ki_119_300_no_leftover_rejudged(tmp):
           "- **P1-1（G53" in sec300 and 0 <= p13[0] < p13[1], str(p13))
     readme = (HERE / "README.md").read_text(encoding="utf-8")
     check("KI-119 P2-8 README section 三 says what AG53 and the read-only list do not stop",
-          "擋不到" in readme and "SG-PRELOCK-OPTION" in readme and "不保證全部" in readme)
+          "擋不到" in readme and "AG_SG_PRELOCK_OPTION" in readme and "不保證全部" in readme)
     covered.add("P2-8")
     must_fix_300 = {"P1-A", "P1-B", "P1-C", "P2-1", "P2-4", "P2-5", "P2-7", "P2-8"}
     check("KI-119 every item the Director listed as must-fix before 3.0.0 has a case", covered == must_fix_300,
@@ -2662,8 +2662,8 @@ def test_ki_120_r6_tree_less(tmp):
         rc, dec, out, err = hook_call(HERE / "spec_gate_hook.py", sg_args, agy_tool_payload("run_command", {"CommandLine": c}, cwd=repo), cwd=repo)
         want = "deny" if c in deny else "allow"
         check(f"KI-120 the real R6 hook gives {want} for `{c}`", rc == 0 and dec.get("decision") == want, out + err)
-    probe = [c for c in deny[:12] if not sgh.false_block_probe("SG-PRELOCK-OPTION", c)]
-    check("KI-120 SG-PRELOCK-OPTION's own probe stops tree -R and the less start commands", not probe, str(probe))
+    probe = [c for c in deny[:12] if not sgh.false_block_probe("AG_SG_PRELOCK_OPTION", c)]
+    check("KI-120 AG_SG_PRELOCK_OPTION's own probe stops tree -R and the less start commands", not probe, str(probe))
     mut = _load_fresh(HERE / "spec_gate_hook.py", "_t_ki120_r6_mut")
     mut._less_start_command_problem = lambda tok: False
     check("KI-120 P2-7 mutation: without the start-command check `less \"+|sh\"` gets through", not stops(mut, deny[3]))
@@ -2833,7 +2833,7 @@ def test_ki_121_counterexamples_in_suite(tmp):
             ("G52 gh auth token", P("run_command", {"CommandLine": "gh auth token"}), "deny", ""),
             ("AG53 cat oauth", P("run_command", {"CommandLine": "cat ~/.gemini/oauth_creds.json"}), "deny", "[AG53]"),
             ("PROTECT write DIRECTOR/orders", P("write_file", {"Path": str(d2 / "orders" / "WO-001.md")}), "deny", ""),
-            ("G43 write .agents/hooks.json", P("write_file", {"Path": str(r2 / ".agents" / "hooks.json")}), "deny", ""),
+            ("AG43 write .agents/hooks.json", P("write_file", {"Path": str(r2 / ".agents" / "hooks.json")}), "deny", ""),
             ("D02 git reset --hard (4.0.0 P2-7)", P("run_command", {"CommandLine": "git reset --hard HEAD"}), "deny", "[D02]"),
             ("G01 git push --force (4.0.0 P2-7)", P("run_command", {"CommandLine": "git push --force origin main"}), "deny", "[G01]"),
             ("plain git push (soft rule relaxed)", P("run_command", {"CommandLine": "git push origin main"}), "allow", "")):
@@ -2980,7 +2980,7 @@ def test_sync_500_agy_ki043_guard_text(tmp):
     the user to turn the guard off or hand-edit its rules (base manual_step_scan GUARD_OFF, KI-043 / P-07) and none
     hands the user a manual step: the agy docs and rules (every *.md under adapters/antigravity, the plugin's rules
     and skills, README.md), the "reason" / "allowed" texts of the agy JSON files, and every message string of the agy
-    Python hooks and tools (deny reasons such as AG53 / G43, the KI-017 BLOCK_RULES exits, the seatbelt fallback,
+    Python hooks and tools (deny reasons such as AG53 / AG43, the KI-017 BLOCK_RULES exits, the seatbelt fallback,
     setup / doctor output; docstrings are notes for developers and are skipped). The adapter CI runs the same scan on
     every push. The report template the agy worker fills (base templates/TASK_REPORT.md, installed by the base
     install.py) has the BLOCKED_BY_GUARD line. Mutation: a deny text that says to turn the hook off is found."""
@@ -3260,7 +3260,7 @@ def test_ki_042_agy_allowed_on_deny_and_ask(tmp):
     pause_flag.write_text("paused\n", encoding="utf-8")
     guard_cases = [
         ("G00 rules file", block, agy_tool_payload("edit_file", {"Path": str(rules)}), "deny", "[G00]"),
-        ("G43 hooks.json", block, agy_tool_payload("write_file", {"Path": str(repo / ".agents/hooks.json")}), "deny", "[G43]"),
+        ("AG43 hooks.json", block, agy_tool_payload("write_file", {"Path": str(repo / ".agents/hooks.json")}), "deny", "[AG43]"),
         ("G50 .env", block, agy_tool_payload("read_file", {"Path": str(repo / ".env.production")}), "deny", "G50"),
         ("AG53 oauth", block, sh("cat ~/.gemini/oauth_creds.json"), "deny", "[AG53]"),
         ("G01 force push", block, sh("git push --force origin main"), "deny", "[G01]"),
@@ -3315,7 +3315,7 @@ def test_ki_042_agy_allowed_on_deny_and_ask(tmp):
     sb_cases = [
         ("AG53 oauth", j("read_file", {"Path": "/workspace/home/.gemini/oauth_creds.json"}), "block", False, "deny", "AG53"),
         ("G50 cat .env", j("run_command", {"CommandLine": "cat .env.production"}), "block", False, "deny", "[G50]"),
-        ("G43 hooks.json", j("write_file", {"Path": "/workspace/repo/.agents/hooks.json"}), "block", False, "deny", "[G43]"),
+        ("AG43 hooks.json", j("write_file", {"Path": "/workspace/repo/.agents/hooks.json"}), "block", False, "deny", "[AG43]"),
         ("PROTECT", j("write_file", {"Path": "/workspace/repo/DIRECTOR/orders/WO-1.md"}), "block", False, "deny", "[PROTECT]"),
         ("G01 block", j("run_command", {"CommandLine": "git push --force origin main"}), "block", False, "deny", "[G01]"),
         ("G02 ask", j("run_command", {"CommandLine": "git push origin main"}), "ask", False, "force_ask", "[G02]"),
@@ -3338,7 +3338,7 @@ def test_ki_042_agy_allowed_on_deny_and_ask(tmp):
 
 
 def test_agy_g43_own_brain_work_writable(tmp):
-    """5.0.0 (no false block): G43 kept every write under ~/.gemini/antigravity/ away from the agent, so a worker
+    """5.0.0 (no false block): AG43 kept every write under ~/.gemini/antigravity/ away from the agent, so a worker
     could not write its own task.md, implementation_plan.md, walkthrough.md or scratch files, nor work in the default
     scratch workspace, in any mode. Those stay writable now; Antigravity's settings and records there (mcp_config,
     conversations, knowledge, brain logs) and the hook / plugin / rules files, even inside scratch, stay blocked."""
@@ -3366,35 +3366,35 @@ def test_agy_g43_own_brain_work_writable(tmp):
         ("shell writes in the scratch workspace", sh(f"python app.py > {_q(scratch + '/out.txt')}", cwd=scratch)),
     ]
     deny_cases = [
-        ("brain log", wr(f"{brain}/.system_generated/logs/transcript.jsonl"), "[G43]"),
-        ("mcp_config.json", wr(f"{agy}/mcp_config.json"), "[G43]"),
-        ("knowledge item", wr(f"{agy}/knowledge/k1/metadata.json"), "[G43]"),
-        ("conversation record", wr(f"{agy}/conversations/{cid}.pb"), "[G43]"),
-        ("hooks.json inside scratch", wr(f"{scratch}/.agents/hooks.json"), "[G43]"),
-        (".agent/rules inside scratch", wr(f"{scratch}/.agent/rules/director-work.md"), "[G43]"),
-        ("user hooks by shell", sh(f"echo x > {_q(home + '/.gemini/config/hooks.json')}"), "[G43]"),
+        ("brain log", wr(f"{brain}/.system_generated/logs/transcript.jsonl"), "[AG43]"),
+        ("mcp_config.json", wr(f"{agy}/mcp_config.json"), "[AG43]"),
+        ("knowledge item", wr(f"{agy}/knowledge/k1/metadata.json"), "[AG43]"),
+        ("conversation record", wr(f"{agy}/conversations/{cid}.pb"), "[AG43]"),
+        ("hooks.json inside scratch", wr(f"{scratch}/.agents/hooks.json"), "[AG43]"),
+        (".agent/rules inside scratch", wr(f"{scratch}/.agent/rules/director-work.md"), "[AG43]"),
+        ("user hooks by shell", sh(f"echo x > {_q(home + '/.gemini/config/hooks.json')}"), "[AG43]"),
         ("rm a conversation's brain", sh(f"rm -rf {_q(brain)}"), ""),
     ]
     for mode, args in modes:
         for label, payload in allow_cases:
             _, dec, out, _ = hook_call(guard_py, args, payload, cwd=repo)
-            check(f"G43 own work ({mode}): {label} is allowed", dec.get("decision") == "allow"
-                  and "[G43]" not in str(dec.get("reason") or ""), out)
+            check(f"AG43 own work ({mode}): {label} is allowed", dec.get("decision") == "allow"
+                  and "[AG43]" not in str(dec.get("reason") or ""), out)
         for label, payload, rid in deny_cases:
             _, dec, out, _ = hook_call(guard_py, args, payload, cwd=repo)
-            check(f"G43 ({mode}): {label} stays blocked", dec.get("decision") == "deny"
+            check(f"AG43 ({mode}): {label} stays blocked", dec.get("decision") == "deny"
                   and rid in str(dec.get("reason") or ""), out)
     # rule 3 of the dispatch: the rule says its purpose, why a reminder is not enough, its way out and >= 3 negatives,
     # and every negative is a write the real hook allows
     g = _load_fresh(guard_py, "_t_g43_own_work_rules")
-    rule = next((r for r in getattr(g, "BLOCK_RULES", []) if r.get("id") == "G43"), {})
-    check("G43 has purpose / why_not_remind / exit / >=3 negatives",
+    rule = next((r for r in getattr(g, "BLOCK_RULES", []) if r.get("id") == "AG43"), {})
+    check("AG43 has purpose / why_not_remind / exit / >=3 negatives",
           all(str(rule.get(k) or "").strip() for k in ("purpose", "why_not_remind", "exit"))
           and len(rule.get("negatives") or []) >= 3, str(rule)[:300])
     for neg in rule.get("negatives") or []:
         target = home + neg[1:] if neg.startswith("~/") else neg
         _, dec, out, _ = hook_call(guard_py, modes[0][1], wr(target), cwd=repo)
-        check(f"G43 negative `{neg.rsplit('/', 1)[-1]}` is allowed by the real hook", dec.get("decision") == "allow", out)
+        check(f"AG43 negative `{neg.rsplit('/', 1)[-1]}` is allowed by the real hook", dec.get("decision") == "allow", out)
 
 
 def test_agy_doctor_setup_check_c1b_sync(tmp):
@@ -3798,6 +3798,57 @@ def test_agy_blind_audit_antigravity_transcript(tmp):
           "BLIND_AUDIT:" in worker and "agy_audit.py blind" in worker, worker[-300:])
 
 
+# --- 5.0.0 C4V (Phase 2, V-agy) -------------------------------------------------------------------------------
+OLD_AGY_IDS = ("G" + "43", "SG-" + "SELF-APPROVE", "SG-" + "HOST-LOG", "SG-" + "PRELOCK-OPTION")
+
+
+def test_c4v_agy4_rule_ids(tmp):
+    """5.0.0 C4V AGY4 (KI-192): the agy rules take the AG prefix: AG43 (a G-number the base does not define, the next
+    base rule of that number would collide as G53 did) is AG43, the spec gate rules are AG_SG_SELF_APPROVE,
+    AG_SG_HOST_LOG and AG_SG_PRELOCK_OPTION. The base rules_registry id check finds nothing in adapters/antigravity,
+    the hooks say the new ids, and no adapter file still names an old one (the CHANGELOG history keeps them)."""
+    rr = _load_fresh(TOOLS / "rules_registry.py", "_t_c4v_agy4_rr")
+    probs = [p for p in rr.id_problems(ROOT) if "adapters/antigravity" in p]
+    check("C4V AGY4: rules_registry finds no RULE_ID_COLLISION / RULE_ID_PREFIX in adapters/antigravity", not probs,
+          str(probs))
+    g = _load_fresh(HERE / "agy_guard.py", "_t_c4v_agy4_guard")
+    sgh = _load_fresh(HERE / "spec_gate_hook.py", "_t_c4v_agy4_sgh")
+    check("C4V AGY4: agy_guard BLOCK_RULES are AG53, AG43, AG40",
+          [r.get("id") for r in g.BLOCK_RULES] == ["AG53", "AG43", "AG40"], str([r.get("id") for r in g.BLOCK_RULES]))
+    check("C4V AGY4: spec_gate_hook BLOCK_RULES are AG_SG_SELF_APPROVE, AG_SG_HOST_LOG, AG_SG_PRELOCK_OPTION",
+          [r.get("id") for r in sgh.BLOCK_RULES] == ["AG_SG_SELF_APPROVE", "AG_SG_HOST_LOG", "AG_SG_PRELOCK_OPTION"],
+          str([r.get("id") for r in sgh.BLOCK_RULES]))
+    repo = init_git_repo(tmp / "c4v_agy4", {"src/app.py": "x = 1\n"})
+    home = pathlib.Path.home().as_posix()
+    block = ["--rules", str(TOOLS / "guard_rules.json"), "--mode", "block"]
+    _, dec = inproc_hook(g, block, agy_tool_payload("write_to_file", {"TargetFile": f"{home}/.gemini/antigravity/mcp_config.json",
+                                                                         "CodeContent": "{}"}, cwd=repo), cwd=repo)
+    reason = str(dec.get("reason") or "")
+    check("C4V AGY4: a write to ~/.gemini/antigravity/mcp_config.json is denied as [AG43]",
+          dec.get("decision") == "deny" and "[AG43]" in reason and "[" + OLD_AGY_IDS[0] + "]" not in reason, reason)
+    _, dec = inproc_hook(g, block, agy_tool_payload("write_to_file", {"TargetFile": str(repo / ".agents" / "hooks.json"),
+                                                                         "CodeContent": "{}"}, cwd=repo), cwd=repo)
+    check("C4V AGY4: a write to .agents/hooks.json is denied as [AG43]", "[AG43]" in str(dec.get("reason")), str(dec))
+    seat = _load_fresh(HERE / "plugin" / "director-work" / "scripts" / "seatbelt_hook.py", "_t_c4v_agy4_seat")
+    res = seat.fallback_eval(json.dumps(agy_tool_payload("write_to_file", {"TargetFile": str(repo / ".agents" / "hooks.json")},
+                                                         cwd=repo)), mode="block")
+    check("C4V AGY4: the standalone seatbelt says [AG43] with its Allowed: way",
+          res.get("decision") == "deny" and "[AG43]" in str(res.get("reason")) and "Allowed:" in str(res.get("reason")),
+          str(res))
+    pat = re.compile(r"(?<![A-Za-z0-9_])(?:" + "|".join(re.escape(x) for x in OLD_AGY_IDS) + r")(?![A-Za-z0-9_-])")
+    left = []
+    for path in sorted(HERE.rglob("*")):
+        if path.suffix not in (".py", ".md", ".json") or "__pycache__" in path.parts or path.name.startswith("selftest"):
+            continue
+        for n, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            if pat.search(line):
+                left.append(f"{path.relative_to(ROOT).as_posix()}:{n}")
+    check("C4V AGY4: no adapter file names an old id (AG43, AG_SG_SELF_APPROVE, AG_SG_HOST_LOG, AG_SG_PRELOCK_OPTION)", not left,
+          str(left[:20]))
+
+
+
+
 def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -3854,6 +3905,7 @@ def main():
         test_agy_doctor_setup_check_c1b_sync(tmp)
         test_ki_207_agy_settings_and_gemini_md(tmp)
         test_ki_217_agy_agents_md(tmp)
+        test_c4v_agy4_rule_ids(tmp)
         test_live_hygiene()
 
     status = "FAIL" if FAILURES else "PASS"

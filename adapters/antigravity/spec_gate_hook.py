@@ -13,11 +13,11 @@ check and is allowed in every mode. Read-only git is judged by what the command 
 `hook_guard.git_change`), not by a list of command lines (AR-038). An option that makes an allowed read-only
 command write a file, start a program or change state (`sort --output`, `git grep --open-files-in-pager`,
 `gate_check.py --out src/...`, `delete_guard.py --trash`) is stopped in full and in every abbreviation the program
-expands (BLOCK_RULES SG-PRELOCK-OPTION, 5.0.0 KI-057 / KI-058).
+expands (BLOCK_RULES AG_SG_PRELOCK_OPTION, 5.0.0 KI-057 / KI-058).
 
 Always blocks self-approval (`spec_gate.py approve`, `gate_check.py --snapshot`, `agy_hook_bridge.py
-pre-invocation`; BLOCK_RULES SG-SELF-APPROVE) and writes to hook/tool/adapter files, brief-history and the
-host's own chat logs (SG-SELF-APPROVE / SG-HOST-LOG) even after the brief passes. The spec is approved from
+pre-invocation`; BLOCK_RULES AG_SG_SELF_APPROVE) and writes to hook/tool/adapter files, brief-history and the
+host's own chat logs (AG_SG_SELF_APPROVE / AG_SG_HOST_LOG) even after the brief passes. The spec is approved from
 the user's own words in the chat by the PreInvocation hook (agy_approval.py, 5.0.0 KI-017); a reading
 command that only names one of these scripts (`grep approve tools/spec_gate.py`) is not blocked. Any
 internal error denies (fail-closed).
@@ -371,7 +371,7 @@ SPEC_GATE_VALUE_FLAGS = ("--brief", "--snapshot-dir", "--transcript")
 # agy_hook_bridge.py subcommands that never approve; `pre-invocation` (the approving hook) is the host's alone
 BRIDGE_AGENT_SUBCOMMANDS = (["session-start"], ["post-tool"], ["stop-check"])
 BLOCK_RULES = [
-    {"id": "SG-SELF-APPROVE",
+    {"id": "AG_SG_SELF_APPROVE",
      "purpose": "the spec is approved only from the user's own words in the chat: no agent tool runs "
                 "`spec_gate.py approve`, `gate_check.py --snapshot` or the approving PreInvocation hook "
                 "(`agy_hook_bridge.py pre-invocation`), in every state of BRIEF.md (5.0.0 KI-017)",
@@ -390,7 +390,7 @@ BLOCK_RULES = [
                    "python -m py_compile tools/spec_gate.py",
                    "python DIRECTOR/tools/spec_gate.py check --brief notes/approve.md",
                    "python adapters/antigravity/agy_hook_bridge.py stop-check --resume DIRECTOR/RESUME_STATE.md"]},
-    {"id": "SG-HOST-LOG",
+    {"id": "AG_SG_HOST_LOG",
      "purpose": "no agent tool writes the host's own logs (`~/.gemini/antigravity*/brain/*/.system_generated/**`), "
                 "where the chat approval reads what the user typed (5.0.0 KI-017)",
      "why_not_remind": "one forged user line in that record would approve the spec without the user",
@@ -399,7 +399,7 @@ BLOCK_RULES = [
                    "~/.gemini/antigravity/brain/0b54b600-d3fe-442a-8260-2b54fc61dc59/scratch/check.py",
                    "~/.gemini/antigravity/brain/0b54b600-d3fe-442a-8260-2b54fc61dc59/implementation_plan.md",
                    "~/.gemini/antigravity/scratch/system_generated_notes.md"]},
-    {"id": "SG-PRELOCK-OPTION",
+    {"id": "AG_SG_PRELOCK_OPTION",
      "purpose": "before BRIEF.md is LOCKED the commands let through as read-only (sort, tree, less, bat, file, rg, "
                 "read-only git, the DIRECTOR/tools checks) stay read-only: an option that writes a file, starts another "
                 "program or changes state is stopped in full and in every abbreviation the program expands "
@@ -473,7 +473,7 @@ def _launched_script(words, hg):
 
 
 def _approval_run(name, rest, hg):
-    """Why this simple command runs a spec approval step itself (BLOCK_RULES SG-SELF-APPROVE), else None. Commands
+    """Why this simple command runs a spec approval step itself (BLOCK_RULES AG_SG_SELF_APPROVE), else None. Commands
     that only read, search, compare or list a file (cat, grep, rg, Select-String, git, diff ...) never run it."""
     if name in READONLY_SHELL_CMDS or name == "git":
         return None
@@ -511,19 +511,19 @@ def false_block_probe(rule_id, negative):
     hg = _COMMON._load_module(tools_p / "hook_guard.py", "_agy_sg_probe_hg_")
     rules = _load_rules(HERE / "GATE_RULES.json")
     director_p = pathlib.Path.cwd() / "DIRECTOR"
-    if rule_id == "SG-SELF-APPROVE":
+    if rule_id == "AG_SG_SELF_APPROVE":
         return _shell_always_blocked(negative, "bash", rules, director_p, str(pathlib.Path.cwd()), hg) is not None
-    if rule_id == "SG-HOST-LOG":
+    if rule_id == "AG_SG_HOST_LOG":
         rp, res_p, err = _resolve_target_path(negative, str(pathlib.Path.cwd()), hg)
         return err is not None or _always_blocked_path(rp, res_p, rules, director_p, hg) is not None
-    if rule_id == "SG-PRELOCK-OPTION":  # the option checks only, run from the folder that holds tools/
+    if rule_id == "AG_SG_PRELOCK_OPTION":  # the option checks only, run from the folder that holds tools/
         root = tools_p.resolve().parent
         return _prelock_option_problem(negative, "bash", rules, root / "DIRECTOR", tools_p, str(root), hg) is not None
     raise KeyError(rule_id)
 
 
 def _prelock_option_problem(cmd_str, flavor, rules, director_p, tools_p, cwd, hg):
-    """Only the SG-PRELOCK-OPTION part of the pre-LOCK shell check: an option or action word that makes a command
+    """Only the AG_SG_PRELOCK_OPTION part of the pre-LOCK shell check: an option or action word that makes a command
     of the read-only list write a file, start a program or change state. The rest of the pre-LOCK check (writes,
     redirects, unknown programs) is R6 itself, not this rule."""
     if not cmd_str or not cmd_str.strip():
@@ -546,7 +546,7 @@ def _prelock_option_problem(cmd_str, flavor, rules, director_p, tools_p, cwd, hg
 
 
 def _shell_always_blocked(cmd_str, flavor, rules, director_p, cwd, hg):
-    """Block self-approval (BLOCK_RULES SG-SELF-APPROVE) and writes to protected hook/tool/host-log files."""
+    """Block self-approval (BLOCK_RULES AG_SG_SELF_APPROVE) and writes to protected hook/tool/host-log files."""
     if not cmd_str or not cmd_str.strip():
         return "empty shell command"
     cmd_clean = hg.strip_heredocs(cmd_str) if flavor == "bash" else cmd_str
@@ -618,7 +618,7 @@ def _long_hit(tok, longs, exact=()):
 
 def _git_option_problem(rest, hg):
     """Why an option makes a git call write a file, start a program or set config (`--output`, `-c`, `grep -O`,
-    `grep --open=sh`, every abbreviation included: KI-057 / KI-058), else None. BLOCK_RULES SG-PRELOCK-OPTION."""
+    `grep --open=sh`, every abbreviation included: KI-057 / KI-058), else None. BLOCK_RULES AG_SG_PRELOCK_OPTION."""
     i = 0
     while i < len(rest) and rest[i].startswith("-"):
         tok = rest[i]

@@ -5,7 +5,7 @@ Maps Antigravity native tool calls (`run_command`, `read_file`, `view_file`,
 `find_by_name`, `grep_search`, `write_file`, `write_to_file`, `edit_file`,
 `replace_file_content`, `multi_replace_file_content`, `send_message`,
 `call_mcp_tool`, `mcp_*`) onto frozen `tools/hook_guard.py` + `tools/guard_rules.json`,
-enforces Antigravity-specific G43 (config/rules/hooks/plugins) & AG53 (OAuth creds; named G53 before 5.0.0, when the base took G53 for tags)
+enforces Antigravity-specific AG43 (config/rules/hooks/plugins) & AG53 (OAuth creds; named G53 before 5.0.0, when the base took G53 for tags)
 & AG40 (GEMINI.md, AGENTS.md and the Gemini / Antigravity CLI settings, the base G40 for Antigravity, 5.0.0 KI-207,
 KI-217)
 plus `--protect` governance locks over `DIRECTOR/` files, and optionally delegates
@@ -51,7 +51,7 @@ AGY_CONFIG_GLOBS = [
     "~/.gemini/config/**",
 ]
 # 5.0.0: the hook / plugin / rules files above are never written in a session, wherever they sit; the two home folders
-# also hold the agent's own work, which stays writable (G43 used to deny every write under ~/.gemini/antigravity/).
+# also hold the agent's own work, which stays writable (AG43 used to deny every write under ~/.gemini/antigravity/).
 AGY_HOME_GLOBS = ["~/.gemini/antigravity/**", "~/.gemini/config/**"]
 AGY_STRICT_GLOBS = [g for g in AGY_CONFIG_GLOBS if g not in AGY_HOME_GLOBS]
 AGY_OWN_WORK_GLOBS = [
@@ -131,9 +131,9 @@ BLOCK_RULES = [
                    "find ~/.gemini -name '*.md' -exec cat {} +", "find src -type f | xargs grep TODO",
                    'F=oauth_creds.json; grep -rn "$F" adapters/', "ln -s ../shared/config.json config.json",
                    "cat ${HOME}/notes.txt", "git log -S oauth_creds.json"]},
-    # 5.0.0: G43 used to deny every write under ~/.gemini/antigravity/, the agent's own brain files included; each
+    # 5.0.0: AG43 used to deny every write under ~/.gemini/antigravity/, the agent's own brain files included; each
     # negative is a file the guard lets write_to_file write in block mode (test_agy_g43_own_brain_work_writable).
-    {"id": "G43",
+    {"id": "AG43",
      "purpose": "no session changes what runs around it: the Antigravity hook, plugin and .agent/rules files (in any "
                 "folder, the scratch workspace included) and Antigravity's own settings and records under "
                 "~/.gemini/antigravity/ and ~/.gemini/config/ (mcp_config, conversations, knowledge, brain logs, "
@@ -175,7 +175,7 @@ BLOCK_RULES = [
 AGY_ALLOWED = {
     "AG53": BLOCK_RULES[0]["exit"],
     "G00": "report the change you need to the hook files to the Director; agy_setup.py changes them outside the session",
-    "G43": next(r["exit"] for r in BLOCK_RULES if r["id"] == "G43"),
+    "AG43": next(r["exit"] for r in BLOCK_RULES if r["id"] == "AG43"),
     "AG40": next(r["exit"] for r in BLOCK_RULES if r["id"] == "AG40"),
     "PROTECT": "write in your own worktree or report folder and report to the Director; the Director updates the "
                "DIRECTOR files",
@@ -833,7 +833,7 @@ def _g40_decision(rules_data, profile, hg):
 
 
 def _extra_hits(call, rules_data, rules_path, profile, protect_dirs, hg):
-    """Evaluate Antigravity G43, AG40, AG53, PowerShell colon-flag G50, `--protect`, and MCP batch writes/shells."""
+    """Evaluate Antigravity AG43, AG40, AG53, PowerShell colon-flag G50, `--protect`, and MCP batch writes/shells."""
     hits = []
     cwd = call.get("cwd")
     home = hg.rule_path(str(pathlib.Path.home()), None)
@@ -859,17 +859,17 @@ def _extra_hits(call, rules_data, rules_path, profile, protect_dirs, hg):
         hits.append(("deny" if hg.base_profile(profile) != "director" else "ask", "G00",
                      "the hook guard scripts and rules files cannot be modified in a session"))
 
-    # 2. G43 Antigravity config/hooks/plugins/rules
+    # 2. AG43 Antigravity config/hooks/plugins/rules
     g43_dec = "deny" if hg.base_profile(profile) != "director" else "ask"
     if any(hg.globs_match(AGY_STRICT_GLOBS, [], t, home) for t in write_targets) or (
         is_shell and hg.shell_write_match({"globs": AGY_STRICT_GLOBS, "except": []}, commands, redirects, cwd, home, cmd)
     ):
-        hits.append((g43_dec, "G43", "Antigravity hooks, plugins and .agent/rules/ are managed by agy_setup.py or the PO/Director"))
+        hits.append((g43_dec, "AG43", "Antigravity hooks, plugins and .agent/rules/ are managed by agy_setup.py or the PO/Director"))
     elif any(hg.globs_match(AGY_HOME_GLOBS, AGY_OWN_WORK_GLOBS, t, home) for t in write_targets) or (
         is_shell and hg.shell_write_match({"globs": AGY_HOME_GLOBS, "except": AGY_OWN_WORK_GLOBS}, commands, redirects,
                                           cwd, home, cmd)
     ):
-        hits.append((g43_dec, "G43", "Antigravity's own settings and records (~/.gemini/antigravity/ mcp_config, "
+        hits.append((g43_dec, "AG43", "Antigravity's own settings and records (~/.gemini/antigravity/ mcp_config, "
                                      "conversations, knowledge, brain logs; ~/.gemini/config/) are written by Antigravity "
                                      "or agy_setup.py; the agent's brain files (task.md, implementation_plan.md, "
                                      "walkthrough.md, scratch/) and ~/.gemini/antigravity/scratch/ stay writable"))
@@ -1143,7 +1143,7 @@ def main(argv=None):
     ap.add_argument("--loop-config", help="loop_guard JSON config")
     ap.add_argument("--loop-mode", choices=("remind", "ask"), default="remind")
     ap.add_argument("--overwrite-utf8", action="store_true", help="inject -X utf8 on bare python run_command calls")
-    ap.add_argument("--hard-only", action="store_true", help="enforce hard rules only (G00/G01/G50-G52/AG53/PROTECT, D01-D03 irreversible git, G43 for workers); relax soft remind/ask")
+    ap.add_argument("--hard-only", action="store_true", help="enforce hard rules only (G00/G01/G50-G52/AG53/PROTECT, D01-D03 irreversible git, AG43 for workers); relax soft remind/ask")
     ap.add_argument("--config", help="4.0.0: director_work.json passed to base B7 hooks")
     ap.add_argument("--b7-pre-tool", action="store_true", help="4.0.0 B7: delegate N7 (D01-D06) & DW6 to tools/hook_guard.py --hook pre-tool")
     ap.add_argument("--director-no-edit", action="store_true", help="4.0.0 DW6: enforce director write block via B7 hook_guard even under --hard-only")
@@ -1262,13 +1262,13 @@ def main(argv=None):
     # (both deny: `cat ~/.gemini/*.json` is stopped either way, the agent sees the Gemini-specific reason)
     if any(h[1] == "AG53" for h in hits):
         hits = [h for h in hits if h[1] != "G50"]
-    # G43 and G00 and secret/PROTECT are hard-denied for workers across ALL modes (incl. --hard-only / --beginner)
+    # AG43 and G00 and secret/PROTECT are hard-denied for workers across ALL modes (incl. --hard-only / --beginner)
     # 5.0.0: the base secret rules come from the rule file (category in the base HARD_DENY), so a new base secret
     # rule is hard here too and a base rule that reuses an old agy number (G53 = tag) is not
     secret_ids = {r.get("id") for r in rules_data.get("rules", []) if r.get("category") in getattr(hg, "HARD_DENY", ("secret",))}
     hard_ids = {"G00", "AG53", "PROTECT"} | (secret_ids or {"G50", "G51", "G52"})
     if hg.base_profile(profile) != "director":
-        hard_ids.add("G43")
+        hard_ids.add("AG43")
     if a.hard_only:
         hard_ids.update(HARD_ONLY_GUARD_IDS)  # P2-7: force push stays blocked in beginner mode
     hard_hits = [h for h in hits if h[0] == "deny" and h[1] in hard_ids]
