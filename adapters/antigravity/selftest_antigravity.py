@@ -3964,8 +3964,27 @@ def test_c4v_agy3_shared_text(tmp):
     r = subprocess.run(cmd + [str(ROOT / f) for f in SHARED_FILES], capture_output=True, text=True, encoding="utf-8",
                        errors="replace", timeout=120)
     last = (r.stdout.strip().splitlines() or [""])[-1]
+    # 5.0.0 C4S KI-254: since the base marks hook_guard.BUILTIN_ALLOWED (C4B B7) dw-builtin-allowed has two copies and
+    # is really compared: 7 copies, no SHARED_SINGLE (before: copies=6 and `~ WARN SHARED_SINGLE dw-builtin-allowed`)
     check("C4V AGY3: base_sync_check --shared over the agy files and hook_guard.py passes (3 ids)",
           r.returncode == 0 and last.startswith("SHARED: PASS ids=3"), r.stdout[-600:] + r.stderr[-300:])
+    check("C4S KI-254: --shared compares dw-builtin-allowed (7 copies, no SHARED_SINGLE)",
+          last == "SHARED: PASS ids=3 copies=7 problems=0" and "SHARED_SINGLE" not in r.stdout + r.stderr,
+          r.stdout[-600:] + r.stderr[-300:])
+    hg_text = (TOOLS / "hook_guard.py").read_text(encoding="utf-8")
+    hg_bad = tmp / "c4s_ki254_hook_guard.py"
+    hg_bad.write_text(hg_text.replace("(the hook stays on)", "(the hook is on)", 1), encoding="utf-8")
+    seat_path = HERE / "plugin" / "director-work" / "scripts" / "seatbelt_hook.py"
+    r = subprocess.run(cmd + [str(seat_path), str(hg_bad)], capture_output=True, text=True, encoding="utf-8",
+                       errors="replace", timeout=120)
+    check("C4S KI-254 mutation: a base BUILTIN_ALLOWED the seatbelt copy does not match fails (SHARED_DIFFERS)",
+          r.returncode == 1 and "SHARED_DIFFERS dw-builtin-allowed" in r.stdout, r.stdout[-600:])
+    hg_bad.write_text(hg_text.replace("# DW-SHARED dw-builtin-allowed", "#", 1)
+                      .replace("# /DW-SHARED dw-builtin-allowed", "#", 1), encoding="utf-8")
+    r = subprocess.run(cmd + [str(seat_path), str(hg_bad)], capture_output=True, text=True, encoding="utf-8",
+                       errors="replace", timeout=120)
+    check("C4S KI-254 mutation: without the base mark the seatbelt copy is SHARED_SINGLE (nothing compared)",
+          "SHARED_SINGLE dw-builtin-allowed" in r.stdout, r.stdout[-600:])
     seat_p = HERE / "plugin" / "director-work" / "scripts" / "seatbelt_hook.py"
     bad = tmp / "c4v_agy3_seatbelt.py"
     text = seat_p.read_text(encoding="utf-8")
