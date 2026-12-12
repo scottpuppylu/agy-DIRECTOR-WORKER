@@ -18129,8 +18129,8 @@ GOVERN_DOCS_400 = [
     ("templates/AGENTS.md", "要對方立刻改行動時發；不回覆；"),
     ("docs/15_upgrading.md", "guard_check 要跑 `round_check.py --across 舊 新…`"),
     ("docs/07_quality_gates.md", "跑 `round_check.py --across 舊 新…`，舊的在前"),
-    ("docs/06b_on_demand_procedures.md", "時跑 `round_check.py --across 舊 新…`（前一張工單的 RESUME_STATE 在前）"),
-    ("tools/README.md", "（接續前一張工單的跑 `round_check.py --across 舊 新…`，舊的在前）"),
+    ("docs/06b_on_demand_procedures.md", "`run: round_check.py --across 舊 新…`（前一張工單的 RESUME_STATE 在前）"),
+    ("tools/README.md", "接續前一張工單的 `round_check.py --across 舊 新…`"),
     # merge B8: the variant tag, L-400-04 and L-400-05 are done in 4.0.0 (B8a, B8b); the docs say how they work
     ("docs/15_upgrading.md", "`doctor.py --version-lag`"),
     ("docs/07_quality_gates.md", "請加進 `runtime.roles.director_names`。"),

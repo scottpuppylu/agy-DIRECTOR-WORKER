@@ -4356,8 +4356,7 @@ def hook_error(a, seen, error):
                 f"rule looked at is not run. Allowed: {HOOK_ERROR_ALLOWED}")
         decision = "deny"
         if a.hook and a.hook_format == "pretool-json":  # 5.0.0 C4B B4
-            print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                                     "permissionDecisionReason": text}}))
+            print(json.dumps(decision_output("deny", text)))
             code = 0
         elif a.hook and a.hook_format == "json":
             print(json.dumps({"decision": "block", "reason": text}))

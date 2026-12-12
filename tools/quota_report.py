@@ -194,6 +194,8 @@ def render(res):
 
 
 def main(argv=None):
+    if hasattr(sys.stdout, "reconfigure"):  # before --help prints (test_help_any_console_230)
+        sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--root", default=str(pathlib.Path.home() / ".claude" / "projects"),
                     help="Claude Code projects folder (default ~/.claude/projects)")
@@ -207,8 +209,6 @@ def main(argv=None):
     ap.add_argument("--json", action="store_true", help="print JSON instead of text")
     ap.add_argument("--json-out", help="also write the JSON to this file")
     a = ap.parse_args(argv)
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")
     mix = sibling("usage_mix")
     try:
         if local_day(a.until, end=True) <= local_day(a.since):
