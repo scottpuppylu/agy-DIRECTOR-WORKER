@@ -403,6 +403,51 @@ def cmd_session_start(args):
     return 0
 
 
+def _rule_hint_lines(event, call, repo):
+    """5.0.0 C4V A8 (C3W hook #1): the base rule_hints reminders (HINT lines) of this event. agy's PostToolUse does not
+    go through the base audit_log, and its Stop goes through stop_gate only with --stop-gate, so the bridge asks
+    rule_hints itself. Reminders only: any failure gives none, never a different decision."""
+    try:
+        rh = _COMMON.load_base_tool("rule_hints", here=HERE, prefix="_agy_bridge_")
+        return list(rh.hook_lines(event, call, pathlib.Path(repo)))
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _event_repo(payload):
+    """The project of a hook event (git checkout of its cwd / first workspace path), or None when the event names
+    none: no reminder state is written where the hook happens to run."""
+    ws = payload.get("workspacePaths") if isinstance(payload.get("workspacePaths"), list) else []
+    ev = payload.get("cwd") or (ws[0] if ws and isinstance(ws[0], str) else None)
+    if not ev or not pathlib.Path(ev).is_dir():
+        return None
+    found = _COMMON.find_repo(ev)
+    return found.root if found else pathlib.Path(ev)
+
+
+def _post_tool_hint_call(payload):
+    """The PostToolUse call in the base shape rule_hints reads (agy_guard._normalize_call), with the text a write
+    put in the file (write_to_file CodeContent, replace_file_content ReplacementContent / ReplacementChunks)."""
+    try:
+        norm, _ = load_sibling("agy_guard")._normalize_call(payload)
+    except Exception:  # noqa: BLE001
+        return None
+    if not norm:
+        return None
+    tool_input = dict(norm.get("tool_input") or {})
+    if norm.get("tool_name") in ("Write", "Edit"):
+        tc = payload.get("toolCall") if isinstance(payload.get("toolCall"), dict) else {}
+        raw = _COMMON.parse_raw_args(tc) if tc else {}
+        parts = [raw.get(k) for k in ("CodeContent", "ReplacementContent", "content", "new_string")
+                 if isinstance(raw.get(k), str)]
+        for chunk in raw.get("ReplacementChunks") or []:
+            if isinstance(chunk, dict) and isinstance(chunk.get("ReplacementContent"), str):
+                parts.append(chunk["ReplacementContent"])
+        tool_input["content"] = "\n".join(parts)
+    return {"tool_name": norm.get("tool_name") or "", "tool_input": tool_input,
+            "session_id": norm.get("session_id") or "", "transcript_path": payload.get("transcriptPath") or ""}
+
+
 def cmd_post_tool(args):
     """Unified single-process PostToolUse dispatcher: audit append + poll_hint + inject_scan."""
     payload = read_stdin_json()
@@ -467,6 +512,11 @@ def cmd_post_tool(args):
                 findings = scanner.scan_text(body)
                 if findings:
                     queue_alert(args.state_dir, conv_id, scanner.warning(tool_name or "a tool", findings))
+
+        repo = _event_repo(payload)  # 5.0.0 C4V A8: rule_hints reminders, shown at the next PreInvocation
+        hint_call = _post_tool_hint_call(payload) if repo else None
+        for line in _rule_hint_lines("PostToolUse", hint_call, repo) if hint_call else []:
+            queue_alert(args.state_dir, conv_id, line)
 
     print("{}")
     return audit_err if (args.audit_log and not args.state_dir) else 0
@@ -749,7 +799,7 @@ def _run_b7_stop_tool(script_name, extra_args, b7_payload):
                         continue
             except ValueError:
                 pass
-        if "REMIND" in s or "INVALID" in s:
+        if "REMIND" in s or "INVALID" in s or s.startswith("HINT "):  # C4V A8: stop_gate's rule_hints lines
             reminds.append(s)
     if block_reason is None and proc.returncode == 2:
         block_reason = (proc.stderr or proc.stdout or f"blocked by {script_name}").strip()
@@ -812,6 +862,17 @@ def cmd_stop_check(args):
             for r in rems:
                 if args.state_dir:
                     queue_alert(args.state_dir, conv_id, r)
+
+    if term_ok and not getattr(args, "stop_gate", False) and args.state_dir:
+        # 5.0.0 C4V A8: with --stop-gate the base stop_gate gives the rule_hints Stop lines (relayed above); without it
+        # the bridge asks rule_hints once per Stop itself. Reminders only, shown at the next PreInvocation.
+        repo = _event_repo(payload) or (pathlib.Path(args.repo) if args.repo and pathlib.Path(args.repo).is_dir() else None)
+        if repo is not None:
+            call = {"session_id": conv_id or "", "transcript_path": payload.get("transcriptPath") or "",
+                    "last_assistant_message": extract_last_assistant_message(payload),
+                    "stop_hook_active": bool(payload.get("continuationActive"))}
+            for line in _rule_hint_lines("Stop", call, repo):
+                queue_alert(args.state_dir, conv_id, line)
 
     if not is_stop_check_eligible(payload) or not args.enforce_resume or not args.resume:
         print(json.dumps({"decision": "allow"}))

@@ -4182,6 +4182,75 @@ def test_c4v_a7_rule_files(tmp):
           len(found) == 4 and not unmatched, f"{found} {unmatched}")
 
 
+def test_c4v_a8_rule_hints(tmp):
+    """5.0.0 C4V A8 (C3W hook #1): agy's hooks give the base rule_hints reminders (HINT lines) on PreToolUse,
+    PostToolUse and Stop, reminders only, once each:
+    - PreToolUse: agy_guard without --b7-pre-tool asks rule_hints itself (H-181: a heavy run with no live GO); with
+      --director-no-edit the base hook_guard run gives it and agy_guard now relays its HINT lines; with --b7-pre-tool
+      the line comes once (not also from agy_guard). The decision stays allow.
+    - PostToolUse: agy_hook_bridge post-tool (agy's own audit, not the base audit_log) asks rule_hints with the call
+      in the base shape: the 9th send_message of a round gives H-178M; a write_to_file whose CodeContent holds a
+      DISPATCH line gives H-180D. The lines are queued for the next PreInvocation.
+    - Stop: without --stop-gate the bridge asks rule_hints once; with --stop-gate the base stop_gate gives the line
+      and the bridge now relays it (it kept only REMIND / INVALID lines before), once."""
+    repo = init_git_repo(tmp / "c4v_a8", {"README.md": "# x\n"})
+    cfg = repo / "director_work.json"
+    cfg.write_text(json.dumps({"runtime": {"hints": {"go_board": "BOARD.md"}}}), encoding="utf-8")
+    (repo / "RESUME_STATE.md").write_text("PROGRESS: a8\nDOING: a8\nNEXT_STEP: none\nCOMMS: none\n\n## TODO\n- [x] a8\n",
+                                          encoding="utf-8")
+    bs = repo / "DIRECTOR" / ".bridge_state"
+    guard, bridge = HERE / "agy_guard.py", HERE / "agy_hook_bridge.py"
+    rules = TOOLS / "guard_rules.json"
+
+    def queued(cid):
+        path = bs / f"pending_{cid}.jsonl"
+        lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+        return [json.loads(line).get("message", "") for line in lines if line.strip()]
+
+    heavy = {"CommandLine": "blender -b scene.blend --python render.py"}
+    args = ["--rules", str(rules), "--mode", "remind", "--bridge-state", str(bs)]
+    rc, dec, out, err = hook_call(guard, args, agy_tool_payload("run_command", heavy, cid="a8-pre", cwd=repo), cwd=repo)
+    reason = str(dec.get("reason") or "")
+    check("C4V A8 PreToolUse: agy_guard gives rule_hints H-181 as a reminder, the call still goes ahead",
+          rc == 0 and dec.get("decision") == "allow" and reason.count("HINT H-181") == 1
+          and any("HINT H-181" in m for m in queued("a8-pre")), out + err)
+    rc, dec, out, err = hook_call(guard, args + ["--director-no-edit", "--config", str(cfg)],
+                                  agy_tool_payload("run_command", heavy, cid="a8-dne", cwd=repo), cwd=repo)
+    check("C4V A8 PreToolUse --director-no-edit: hook_guard's HINT line is relayed, once",
+          rc == 0 and dec.get("decision") == "allow" and str(dec.get("reason") or "").count("HINT H-181") == 1,
+          out + err)
+    rc, dec, out, err = hook_call(guard, args + ["--b7-pre-tool", "--config", str(cfg)],
+                                  agy_tool_payload("run_command", heavy, cid="a8-b7", cwd=repo), cwd=repo)
+    check("C4V A8 PreToolUse --b7-pre-tool: the HINT line comes once (hook_guard's, not also agy_guard's)",
+          rc == 0 and dec.get("decision") == "allow" and str(dec.get("reason") or "").count("HINT H-181") == 1,
+          out + err)
+
+    post = ["post-tool", "--state-dir", str(bs)]
+    for number in range(9):
+        payload = {"conversationId": "a8-post", "cwd": str(repo), "hookEventName": "PostToolUse",
+                   "toolCall": {"name": "send_message", "args": {"Recipient": "worker", "Message": f"m{number}"}}}
+        rc, _, out, err = hook_call(bridge, post, payload, cwd=repo)
+    got = [m for m in queued("a8-post") if m.startswith("HINT ")]
+    check("C4V A8 PostToolUse: the 9th send_message of a round queues H-178M once",
+          rc == 0 and [m.split(":")[0] for m in got] == ["HINT H-178M"], f"{got} {out} {err}")
+    payload = {"conversationId": "a8-write", "cwd": str(repo), "hookEventName": "PostToolUse",
+               "toolCall": {"name": "write_to_file", "args": {"TargetFile": str(repo / "orders" / "plan.md"),
+                                                               "CodeContent": "# plan\nDISPATCH WO-031 worker-a\n"}}}
+    rc, _, out, err = hook_call(bridge, post, payload, cwd=repo)
+    check("C4V A8 PostToolUse: write_to_file with a DISPATCH line (CodeContent) queues H-180D",
+          rc == 0 and any(m.startswith("HINT H-180D") for m in queued("a8-write")), f"{queued('a8-write')} {out} {err}")
+
+    rh = _load_fresh(TOOLS / "rule_hints.py", "_t_c4v_a8_rh")
+    stop_args = ["stop-check", "--repo", str(repo), "--state-dir", str(bs)]
+    for cid, extra in (("a8-stop", []), ("a8-stopgate", ["--stop-gate", "--config", str(cfg)])):
+        rh._bump(repo / ".dw_state", cid, sent=9)
+        payload = {"conversationId": cid, "cwd": str(repo), "terminationReason": "MODEL_STOP"}
+        rc, dec, out, err = hook_call(bridge, stop_args + extra, payload, cwd=repo)
+        got = [m for m in queued(cid) if "HINT H-178M" in m]
+        check(f"C4V A8 Stop {'--stop-gate' if extra else 'without --stop-gate'}: H-178M queued once, stop allowed",
+              rc == 0 and dec.get("decision") != "continue" and len(got) == 1, f"{queued(cid)} {out} {err}")
+
+
 def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -4247,6 +4316,7 @@ def main():
         test_c4v_a4_gitignore_one_writer(tmp)
         test_c4v_a2_variant_hooks(tmp)
         test_c4v_a7_rule_files(tmp)
+        test_c4v_a8_rule_hints(tmp)
         test_live_hygiene()
 
     status = "FAIL" if FAILURES else "PASS"

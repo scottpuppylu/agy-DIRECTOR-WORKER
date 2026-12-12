@@ -1022,6 +1022,24 @@ def _hard_danger_hit(a, call, hg):
     return None
 
 
+def _rule_hint_lines(call):
+    """5.0.0 C4V A8 (C3W hook #1): the base rule_hints reminders of this PreToolUse call (HINT lines), for a call
+    that does not go through the base hook_guard --hook pre-tool (that one adds them itself). The project is the git
+    checkout of the call's folder. Reminders only: any failure gives none, and they never change allow / deny."""
+    try:
+        cwd = str(call.get("cwd") or "")
+        found = _COMMON.find_repo(cwd) if cwd else None
+        repo = found.root if found else (pathlib.Path(cwd) if cwd else None)
+        if repo is None or not pathlib.Path(repo).is_dir():
+            return []
+        rh = _COMMON.load_base_tool("rule_hints", here=HERE, prefix="_agy_gd_")
+        payload = {"tool_name": call.get("tool_name") or "", "session_id": call.get("session_id") or "", "cwd": cwd,
+                   "tool_input": call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}}
+        return list(rh.hook_lines("PreToolUse", payload, pathlib.Path(repo)))
+    except Exception:  # noqa: BLE001 - a reminder never costs the guard its decision
+        return []
+
+
 def _run_b7_pre_tool_script(script_name, extra_args, payload, extra_env=None):
     """Invoke frozen base B7 pre-tool script (`--hook-format json`) and return (blocked_reason, remind_lines)."""
     tools_dir = _COMMON.find_base_tools(HERE)
@@ -1111,8 +1129,8 @@ def _run_400_b7_checks(a, call, b7_calls, is_director_session, log_decision, pau
                     continue
                 log_decision("deny", rid)
                 return blk, reminds
-            if a.b7_pre_tool and not a.hard_only:
-                for line in r_lines:
+            for line in r_lines:  # C4V A8: rule_hints HINT lines are reminders in every mode
+                if (a.b7_pre_tool and not a.hard_only) or line.startswith("HINT "):
                     if line not in reminds:
                         reminds.append(line)
 
@@ -1345,7 +1363,12 @@ def main(argv=None):
     if b7_blk:
         return _emit(a.format, "deny", with_allowed(hg, rules_data, _b7_rule_id(b7_blk, "B7"), b7_blk))
 
+    # 5.0.0 C4V A8: without the base hook_guard pre-tool run (--b7-pre-tool / --director-no-edit) the rule_hints
+    # reminders come from here, only for a call that goes ahead (as hook_guard.pre_tool_hook does)
+    own_hints = not (a.b7_pre_tool or a.director_no_edit)
     if a.hard_only:
+        if own_hints:
+            b7_reminds = list(b7_reminds) + _rule_hint_lines(call)
         overwrite = None
         if a.overwrite_utf8 and call.get("raw_name", "").lower() == "run_command" and isinstance(cmd_str, str):
             patched = _inject_utf8_flag(cmd_str)
@@ -1358,6 +1381,8 @@ def main(argv=None):
         return _emit(a.format, "allow", overwrite=overwrite)
 
     deny, ask = hg.first(hits, "deny", refines), hg.first(hits, "ask", refines)
+    if own_hints and (a.mode != "block" or not (deny or why_builtin)):
+        b7_reminds = list(b7_reminds) + _rule_hint_lines(call)
 
     if a.mode != "block" and (deny or why_builtin or ask):
         rid, rmsg = (deny[1], deny[2]) if deny else (label, why_builtin) if why_builtin else (ask[1], ask[2])

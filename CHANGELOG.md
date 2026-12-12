@@ -14,6 +14,7 @@
 - 行為改變（A4，基板 KI-256／S9）：`agy_setup` 寫 `DIRECTOR/.gitignore` 改經基板 `_runtime.ensure_gitignore`（`agy_setup._ensure_gitignore`），和基板 install、bootstrap_repo 用同一個寫法；新寫的檔案內容一樣是 `*`，已有的照舊不動。`.git/info/exclude` 多寫一行 `/.dw_state/`：A6 起 Hook 核准的紀錄留在 `<專案>/.dw_state/approvals.json`，這是本機狀態，不該出現在專案的 git status。
 - 行為改變（A2，基板 S5／KI-240）：`VARIANT.json` 新增 `hooks`，列出 agy 裝的 6 個 Hook（agy_guard、spec_gate_hook 的 PreToolUse；agy_hook_bridge 的 SessionStart／PostToolUse／PreInvocation／Stop），各有 `installed_as`（`{director}/adapters/antigravity/…`）和重建指令（重跑 `agy_setup.py --apply`）。基板 doctor 會逐一檢查，少了就報 NOT_ENFORCED 並印出重建指令。
 - A7（基板 S5 rule_files）：`VARIANT.json` 新增 `rule_files`：`AGENTS.md`、`GEMINI.md`、`.agent/rules/*.md`、`.agents/rules/*.md`，和 agy_hook_bridge 找工作區規則檔的範圍相同。
+- 行為改變（A8，C3W 掛勾 #1）：agy 的 Hook 會給基板 rule_hints 的提醒（HINT 行），只提醒、不改放行或擋下。PreToolUse：沒有走基板 hook_guard（沒開 `--b7-pre-tool`／`--director-no-edit`）時由 agy_guard 自己問 rule_hints；走 hook_guard 時，它的 HINT 行現在一律轉出（以前 `--director-no-edit`、`--hard-only` 會丟掉）。PostToolUse：agy_hook_bridge post-tool 把工具呼叫換成基板格式（含 write_to_file 的 CodeContent、replace_file_content 的 ReplacementContent）後問 rule_hints。Stop：沒開 `--stop-gate` 時 bridge 自己問一次；開了由 stop_gate 給，bridge 現在會轉出它的 HINT 行（以前只留 REMIND／INVALID）。提醒排進 `.bridge_state`，下一次 PreInvocation 顯示；狀態寫在 `<專案>/.dw_state/`。
 
 ## 4.0.1+agy.9 — 2026-12-05
 
