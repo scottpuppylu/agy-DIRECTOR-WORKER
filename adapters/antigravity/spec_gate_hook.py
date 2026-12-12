@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Antigravity PreToolUse Spec Gate hook (4.0.1+agy.9, item R6; WO-410-10 KI-015/KI-016). Fail-closed.
+"""Antigravity PreToolUse Spec Gate hook (5.0.0+agy.10, item R6; WO-410-10 KI-015/KI-016). Fail-closed.
 
 Before `DIRECTOR/BRIEF.md` passes `spec_gate.py` (LOCKED) it gates only the KNOWN dangerous
 tool classes listed in GATE_RULES.json: file writes (`write_tools`), shell (`shell_tools`),

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-test suite for adapters/antigravity (agy-DIRECTOR-WORKER 4.0.1+agy.9).
+"""Self-test suite for adapters/antigravity (agy-DIRECTOR-WORKER 5.0.0+agy.10).
 
 Exercises R6 (`spec_gate_hook.py`), `agy_guard.py` (fail-closed, G00/G01/G02/AG43/G50/AG53,
 PowerShell `-Path:`, `find_by_name`, `--protect`, MCP mapping, `--pause-flag`, `--overwrite-utf8`),
@@ -790,7 +790,7 @@ def test_version_and_base_sync(tmp):
     bs_py = HERE / "base_sync_check.py"
 
     rc, out, err = run_py(ver_py, ["--root", str(ROOT)])
-    check("agy_version PASS on current checkout", rc == 0 and "AGY_VERSION: PASS" in out and "serial=9" in out, out + err)
+    check("agy_version PASS on current checkout", rc == 0 and "AGY_VERSION: PASS" in out and "serial=10" in out, out + err)
 
     # Synthetic downgrade reset-to-.1 failure (3.x series)
     vrepo = init_git_repo(tmp / "vrepo", {"BASE_VERSION": "2.6.0\n", "VERSION": "2.6.0-agy.6\n", "CHANGELOG.md": "## 2.6.0-agy.6\n"})

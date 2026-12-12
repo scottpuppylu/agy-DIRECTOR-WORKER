@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Workspace bootstrap & upgrade helper for agy-DIRECTOR-WORKER (4.0.1+agy.9). Dry-run by default; --apply writes.
+"""Workspace bootstrap & upgrade helper for agy-DIRECTOR-WORKER (5.0.0+agy.10). Dry-run by default; --apply writes.
 
 Places the project's `DIRECTOR/` folder INSIDE `<PRIMARY_REPO>/DIRECTOR/` (item R3),
 git-ignores it via shared `.git/info/exclude` + `DIRECTOR/.gitignore`, deploys
@@ -65,7 +65,7 @@ def read_version(rules_root):
         txt = vf.read_text(encoding="utf-8-sig", errors="replace").strip()
         if txt:
             return txt
-    return "4.0.1+agy.9"
+    return "5.0.0+agy.10"
 
 
 def _read_language_settings(director_dir, rules_root):

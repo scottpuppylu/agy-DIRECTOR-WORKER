@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Antigravity lifecycle hook bridge (SessionStart / PostToolUse / PreInvocation / Stop, 4.0.1+agy.9).
+"""Antigravity lifecycle hook bridge (SessionStart / PostToolUse / PreInvocation / Stop, 5.0.0+agy.10).
 
 Provides unified single-process PostToolUse dispatch (`post-tool --audit-log --inject-scan`),
 SessionStart resume header injection (with P-LANG + N6 NOW line and optional N11 rules-load
