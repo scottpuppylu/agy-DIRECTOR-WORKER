@@ -6,6 +6,7 @@
 
 跟上基板 DIRECTOR-WORK 5.0.0（標籤 `v5.0.0`）。基板的改動見 `CHANGELOG-upstream.md` 的 5.0.0 段；這裡只寫 agy 自己的部分。
 
+- KI-279（發版後）：帶入只改測試的基板提交 `d7c0ef5`：`tools/selftest.py` 的時間測試在 UTC 機器（GitHub CI）也成立；KI-113 測試在沒有公開基板提交 `a046408` 的變體不再跳過，改查手上有的 `80942a9` 的樹。`BASE_COMMIT` 跟著改成 `d7c0ef5`。
 - 跟上基板 5.0.0 建置版（`v410-b3w` `4144630`）：77 個基板檔逐位元組帶進來，`tools/selftest.py` 當時仍是覆寫（README 兩處問句；AGY2 起改回基板原檔）。
 - 跟上基板 5.0.0 建置版第 4 批（`v410-b3w` `4376dd6`，C4B 的 B1～B9、T1～T4）：14 個基板檔逐位元組帶進來；覆寫只有 `CHANGELOG.md` 的基板雜湊換新（基板的 README、VERSION 沒改）。`base_sync_check.py --strict` PASS；`--shared` 從此比對到兩份 `dw-builtin-allowed`（基板 `hook_guard.py` 加了標記，KI-254）。
 - 再跟上基板 `v410-b3w` `3adf6ab`（KI-270：`guard_check` 的 settings 項略過 setup 報告的 `repo=` 表頭與 SKIP 行）：`tools/guard_check.py`、`tools/selftest.py`、`tools/REGRESSIONS.json` 逐位元組帶進來，`CHANGELOG.md` 覆寫的基板雜湊換新。`base_sync_check.py --strict` PASS（same=251、overrides=3）、`--shared` PASS（7 份）。

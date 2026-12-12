@@ -12,7 +12,8 @@ python -B -I -X utf8 tools/base_sync_check.py --sync --latest <最新基板版�
 
 ```text
 BASE_VERSION = 5.0.0        # 跟的基板版本，要和 BASE_VERSION 檔一樣
-BASE_COMMIT = 9ab58a9024e5b31d7b4597b93a5f4c36d7e9821c   # 合併進來的基板 commit（7～40 位 hex）
+BASE_COMMIT = d7c0ef5   # 合併進來的基板 commit（7～40 位 hex）
+<!-- 5.0.0 之後（KI-279）：BASE_COMMIT 從發版提交 9ab58a9 移到只改 tools/selftest.py 的 d7c0ef5（UTC 機器與變體也能過的測試）。 -->
 MAX_BEHIND_MINOR = 1        # 最新基板多出幾個 MINOR 還算可以；超過就 WARN
 ```
 

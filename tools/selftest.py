@@ -27628,9 +27628,12 @@ def test_ki_113_release_commit_note(tmp):
           all(word in section for word in ("a046408", "80942a9", "0f9a0ae", "KI-113")), section[:200])
     trees = [subprocess.run(["git", "-C", str(TOOLS.parent), "rev-parse", "-q", "--verify", f"{c}^{{tree}}"],
                             capture_output=True, encoding="utf-8").stdout.strip() for c in ("a046408", "80942a9")]
-    if not all(trees):
-        return skip("KI-113 tree check", "this clone does not hold both commits (development history is private)")
-    check("KI-113: a046408 and 80942a9 have the same tree", trees[0] == trees[1] and trees[0].startswith("0f9a0ae"), trees)
+    # 5.0.1 (KI-279): a variant repository holds the frozen base 80942a9 but never the public base commit a046408, so
+    # a skip here failed every variant release (regress counts a skip as a failure). Each commit this clone holds is
+    # checked against the shared tree; both held: the two trees are also equal. None held: the CHANGELOG check above.
+    held = [tree for tree in trees if tree]
+    check("KI-113: every held commit of a046408 / 80942a9 has the shared tree 0f9a0ae",
+          all(tree.startswith("0f9a0ae") for tree in held) and (len(held) < 2 or held[0] == held[1]), trees)
 
 
 def ki_tool_module(name, label):
@@ -28351,7 +28354,8 @@ def test_c1a_19_21_delete_guard_binding(tmp):
     trash = {"tool_name": "mcp__files__trash_file", "tool_input": {"id": "1AbCdE"}}
     decision, why = ki67_hook(folder, trash)
     check("c1a19: MCP delete without a record: deny naming the delete_guard line",
-          decision == "deny" and "[G11]" in why and "delete_guard.py mcp__files__trash_file:1AbCdE --repo . --record" in why,
+          decision == "deny" and "[G11]" in why  # 5.0.1 (KI-279): a folder with a space is quoted: ...delete_guard.py" mcp__
+          and re.search(r'delete_guard\.py"? mcp__files__trash_file:1AbCdE --repo \. --record', why) is not None,
           why[:400])
     code, out = ki67_delete_guard(folder, "mcp__files__trash_file:1AbCdE", "--refs", "PLAN.md", "--record")
     check("c1a19: delete_guard records the MCP name as written", code == 0 and "CLEAN" in out
@@ -31801,12 +31805,30 @@ def test_pb2_denial_shared(tmp):
             killed(f"pb2 shared denial: {what}", pb2_denial_wrong(module))
 
 
+PB2_ZONE = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+
+
+class PinnedDatetime(datetime.datetime):
+    """5.0.1 (KI-279): a datetime whose "local zone" is PB2_ZONE. On a machine whose clock is UTC (every CI runner)
+    local time and UTC are the same, so a parse_iso that reads local=True as UTC, or the other way round, passed there
+    and the two mutation tests below could not fail; with the zone pinned the test means the same on every machine."""
+
+    def astimezone(self, tz=None):
+        if tz is None:
+            if self.tzinfo is None:
+                return self.replace(tzinfo=PB2_ZONE)
+            tz = PB2_ZONE
+        return super().astimezone(tz)
+
+
 def pb2_parse_iso_wrong(rt):
     """Why _runtime.parse_iso does not read a time the way dsh's wake time needs; [] when it does."""
     wrong, utc = [], datetime.timezone.utc
+    rt.datetime = type(sys)("pinned_datetime")  # this copy of the module only (each mutant is a fresh copy)
+    rt.datetime.datetime, rt.datetime.timezone, rt.datetime.timedelta = PinnedDatetime, utc.__class__, datetime.timedelta
     naive = datetime.datetime(2026, 12, 12, 10, 0, 0)
     cases = [(("2026-12-12T10:00:00",), {}, naive.replace(tzinfo=utc)),
-             (("2026-12-12T10:00:00",), {"local": True}, naive.astimezone()),
+             (("2026-12-12T10:00:00",), {"local": True}, naive.replace(tzinfo=PB2_ZONE)),
              (("2026-12-12T10:00:00.1234567z",), {}, naive.replace(microsecond=123456, tzinfo=utc)),
              (("2026-12-12T10:00:00Z",), {"local": True}, naive.replace(tzinfo=utc)),
              (("2026-12-12T10:00:00+08:00",), {"local": True},
@@ -34841,6 +34863,14 @@ def test_ki_171_two_writers_detected(tmp):
 C3L5_NOW = "2026-12-12T15:45:00+08:00"
 
 
+def local_stamp(now_iso, minutes):
+    """5.0.1 (KI-279): "YYYY-MM-DD HH:MM" on this machine's clock, MINUTES from NOW_ISO. A tool reads a time written
+    without a zone as this machine's local time, so a fixed "2026-12-12 15:40" meant 15:40 UTC on a CI runner and came
+    out 8 hours in the future; written through this helper it is the same instant on every machine."""
+    when = datetime.datetime.fromisoformat(now_iso) + datetime.timedelta(minutes=minutes)
+    return when.astimezone().strftime("%Y-%m-%d %H:%M")
+
+
 def c3l5_future_files(tmp, name, text):
     folder = c3l5_dir(tmp, name)
     path = folder / "RESUME_STATE.md"
@@ -34873,7 +34903,7 @@ def test_ki_179_future_timestamp_reported(tmp):
     mod = c3l5_mod("check_future_time")
     now = datetime.datetime.fromisoformat(C3L5_NOW)
     clean = "UPDATED: 2026-12-12 15:40\n- 2026-12-12 15:20 done\n"
-    check("ki179 library: a clean file has no future times", mod.future_stamps(clean, now) == [])
+    check("ki179 library: a clean file has no future times", mod.future_stamps(clean, now, tz=now.tzinfo) == [])
     check("ki179 nothing blocks: no block rules", mod.BLOCK_RULES == [])
 
 
@@ -35184,7 +35214,7 @@ def test_ki_17x_normal_flow_no_reminder(tmp):
              ("PreToolUse", {"tool_name": "Bash", "tool_input": {"command": "Unity.exe -batchmode -quit"}}),
              ("PostToolUse", {"tool_name": "Edit", "tool_input": {"file_path": "src/a.py", "new_string": "x"}}),
              ("PostToolUse", {"tool_name": "Write", "tool_input": {"file_path": "RESUME_STATE.md",
-                                                                   "content": "UPDATED: 2026-12-12 15:40\n"}}),
+                                                                   "content": f"UPDATED: {local_stamp(C3L5_HINT_NOW, -5)}\n"}}),
              ("PostToolUse", {"tool_name": "SendMessage", "tool_input": {"to": "x", "message": "done"}}),
              ("Stop", {})]
     out = [c3l5_hint(repo, event, **payload) for event, payload in calls]
@@ -36094,15 +36124,16 @@ def test_c3w_hook3_doctor_health(tmp):
          "result": {"scope": "project", "safety": True}},
         {"seq": 3, "kind": "result", "tool": "Bash"})) + "\n")
     resume = d / "RESUME_STATE.md"
-    rel_write(resume, "# RESUME\n\n- 2026-12-12 10:00 merged\n- 2026-12-12 18:30 wrote the report\n")
     now = "2026-12-12T12:00:00+08:00"
+    late = local_stamp(now, 390)  # 5.0.1 (KI-279): the same instants on a machine in any zone
+    rel_write(resume, f"# RESUME\n\n- {local_stamp(now, -120)} merged\n- {late} wrote the report\n")
     expect("hook #3: doctor --health shows every limit over, the safety override and the future time, and exits 0",
            "doctor.py", 0, "--health", "--repo", d / "over", "--memory-index", memory, "--audit-log", audit,
            "--time-file", resume, "--now", now,
            says=["~ WARN                   size rule_lines: OVER", "201 lines (limit 200)",
                  "~ WARN                   size memory: OVER", "INFO                     rule override: P-TEST",
                  "~ WARN                   rule override: DW-PUSH source=AGENTS.md:9 scope=project SAFETY",
-                 "~ WARN                   future time: ", "RESUME_STATE.md:4 2026-12-12 18:30",
+                 "~ WARN                   future time: ", f"RESUME_STATE.md:4 {late}",
                  "HEALTH: WARN warn=4"], lacks=["RESUME_STATE.md:3"])
     expect("hook #3: within the limits, no override and no future time: all INFO, HEALTH: OK", "doctor.py", 0,
            "--health", "--repo", d / "fits", "--memory-index", small, "--time-file", resume, "--now",
