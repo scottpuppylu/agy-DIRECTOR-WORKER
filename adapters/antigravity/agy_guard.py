@@ -181,6 +181,21 @@ BLOCK_RULES = [
                    ["write_to_file", "~/.gemini/antigravity-cli/brain/0b54b600-d3fe-442a-8260-2b54fc61dc59/task.md"],
                    ["view_file", "AGENTS.md"], ["run_command", 'grep -rn "AGENTS.md" src/'],
                    ["write_to_file", "docs/AGENTS-notes.md"], ["run_command", "cp templates/AGENTS.md docs/AGENTS-copy.md"]]},
+    # 5.0.0 C4S: the worker's write guard over the Director's governance files (--protect DIRECTOR, agy's
+    # DIRECTOR_PROTECTED_REL; the base hook_guard --protect blocks Write / Edit on the whole folder). Called PROTECT
+    # before 5.0.0 C4S; renamed so the id takes the agy prefix (base RULE_IDS.json) and has this table. The probe runs
+    # the guard with --protect <cwd>/DIRECTOR; each negative is a [tool, path or line] call it lets through.
+    {"id": "AG_PROTECT",
+     "purpose": "a worker does not change the Director's governance files in a protected DIRECTOR folder (--protect): "
+                "DIRECTOR_LOG.md, DIRECTOR_STATE.md, PO_PENDING.md, director_work.json, .sessions.json, the setup "
+                "state, orders/, tools/, adapters/ and brief-history/, by a file tool or a shell write",
+     "why_not_remind": "these files are the orders, the record and the checks every other line runs on; a worker that "
+                       "rewrites its own order or the tools that check it has already changed what the others see, "
+                       "and a reminder after the write cannot undo that",
+     "exit": PROTECT_WAY,
+     "negatives": [["write_to_file", "src/app.py"], ["view_file", "DIRECTOR/orders/WO-1.md"],
+                   ["run_command", "cat DIRECTOR/orders/WO-1.md"], ["write_to_file", "DIRECTOR/reports/worker-a.md"],
+                   ["run_command", "git diff -- DIRECTOR/tools"]]},
 ]
 # 5.0.0 KI-042 / C1A ruling 13: every deny and ask names the rule, the reason and the allowed way (`Allowed: ...`).
 # Base rules carry their own `allowed` text (guard_rules.json, hook_guard.allowed_of); these are the agy-only ids.
@@ -189,7 +204,7 @@ AGY_ALLOWED = {
     "G00": "report the change you need to the hook files to the Director; agy_setup.py changes them outside the session",
     "AG43": next(r["exit"] for r in BLOCK_RULES if r["id"] == "AG43"),
     "AG40": next(r["exit"] for r in BLOCK_RULES if r["id"] == "AG40"),
-    "PROTECT": PROTECT_WAY,
+    "AG_PROTECT": PROTECT_WAY,
 }
 # D01-D03 (irreversible git, --hard-only) say the base report-and-approve way: hook_guard.BUILTIN_ALLOWED (with_allowed)
 # base B7 hooks relayed by agy_guard (pause_ctl / hook_guard DW6 / usage_line / loop_guard)
@@ -939,13 +954,13 @@ def _extra_hits(call, rules_data, rules_path, profile, protect_dirs, hg):
     if prot_check_targets:
         why_prot = _custom_director_protect(prot_check_targets, protect_dirs, hg.base_profile(profile), hg)
         if why_prot:
-            hits.append(("deny", "PROTECT", why_prot))
+            hits.append(("deny", "AG_PROTECT", why_prot))
     if is_shell and protect_dirs and hg.base_profile(profile) != "director":
         for pd in protect_dirs:
             base_abs = hg.rule_path(str(pd), None).rstrip("/")
             globs = [f"{base_abs}/{rel.lstrip('/')}" for rel in DIRECTOR_PROTECTED_REL]
             if hg.shell_write_match({"globs": globs, "except": []}, commands, redirects, cwd, home, cmd):
-                hits.append(("deny", "PROTECT", f"shell write to protected `{base_abs}` is blocked for workers"))
+                hits.append(("deny", "AG_PROTECT", f"shell write to protected `{base_abs}` is blocked for workers"))
                 break
 
     # 5. run_checks MCP multiple shell commands (both shells for a command with a backtick, P2-2)
@@ -1175,11 +1190,12 @@ def false_block_probe(rule_id, negative):
         args = {"TargetFile": os.path.expanduser(text), "CodeContent": "x"}
     payload = {"hookEventName": "PreToolUse", "conversationId": "probe", "toolCall": {"name": tool, "args": args},
                "cwd": os.getcwd()}
+    extra = ["--protect", os.path.join(os.getcwd(), "DIRECTOR")] if rule_id == "AG_PROTECT" else []
     old_in, out = sys.stdin, io.StringIO()
     sys.stdin = io.StringIO(json.dumps(payload))
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
-            main(["--mode", "block", "--format", "antigravity"])
+            main(["--mode", "block", "--format", "antigravity"] + extra)
     finally:
         sys.stdin = old_in
     try:
@@ -1205,7 +1221,7 @@ def main(argv=None):
     ap.add_argument("--loop-config", help="loop_guard JSON config")
     ap.add_argument("--loop-mode", choices=("remind", "ask"), default="remind")
     ap.add_argument("--overwrite-utf8", action="store_true", help="inject -X utf8 on bare python run_command calls")
-    ap.add_argument("--hard-only", action="store_true", help="enforce hard rules only (G00/G01/G50-G52/AG53/PROTECT, D01-D03 irreversible git, AG43 for workers); relax soft remind/ask")
+    ap.add_argument("--hard-only", action="store_true", help="enforce hard rules only (G00/G01/G50-G52/AG53/AG_PROTECT, D01-D03 irreversible git, AG43 for workers); relax soft remind/ask")
     ap.add_argument("--config", help="4.0.0: director_work.json passed to base B7 hooks")
     ap.add_argument("--b7-pre-tool", action="store_true", help="4.0.0 B7: delegate N7 (D01-D06) & DW6 to tools/hook_guard.py --hook pre-tool")
     ap.add_argument("--director-no-edit", action="store_true", help="4.0.0 DW6: enforce director write block via B7 hook_guard even under --hard-only")
@@ -1308,7 +1324,7 @@ def main(argv=None):
     else:
         hits = hg.decide(rules_data, profile, call, a.rules)
     if why_prot:
-        hits.append(("deny", "PROTECT", why_prot))
+        hits.append(("deny", "AG_PROTECT", why_prot))
     hits.extend(_extra_hits(call, rules_data, a.rules, profile, protect_dirs, hg))
     for alt in _alt_flavor_calls(call):
         alt_flavor = "powershell" if alt["tool_name"] == "PowerShell" else "bash"
@@ -1324,11 +1340,11 @@ def main(argv=None):
     # (both deny: `cat ~/.gemini/*.json` is stopped either way, the agent sees the Gemini-specific reason)
     if any(h[1] == "AG53" for h in hits):
         hits = [h for h in hits if h[1] != "G50"]
-    # AG43 and G00 and secret/PROTECT are hard-denied for workers across ALL modes (incl. --hard-only / --beginner)
+    # AG43 and G00 and secret/AG_PROTECT are hard-denied for workers across ALL modes (incl. --hard-only / --beginner)
     # 5.0.0: the base secret rules come from the rule file (category in the base HARD_DENY), so a new base secret
     # rule is hard here too and a base rule that reuses an old agy number (G53 = tag) is not
     secret_ids = {r.get("id") for r in rules_data.get("rules", []) if r.get("category") in getattr(hg, "HARD_DENY", ("secret",))}
-    hard_ids = {"G00", "AG53", "PROTECT"} | (secret_ids or {"G50", "G51", "G52"})
+    hard_ids = {"G00", "AG53", "AG_PROTECT"} | (secret_ids or {"G50", "G51", "G52"})
     if hg.base_profile(profile) != "director":
         hard_ids.add("AG43")
     if a.hard_only:

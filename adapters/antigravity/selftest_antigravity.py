@@ -601,7 +601,7 @@ def test_setup_doctor(tmp):
     doc_jb = json.loads(out_doc_b) if out_doc_b.strip().startswith("{") else {}
     check("doctor --beginner --probe-hooks fail=0", rc_doc_b == 0 and doc_jb.get("counts", {}).get("FAIL") == 0 and doc_jb.get("counts", {}).get("HOOK_EXEC_OK", 0) >= 3, out_doc_b + err_doc_b)
 
-    # Verify --hard-only rejects hard rules (G00/G50-G52/AG53/PROTECT/AG43) while relaxing soft G02 (plain push)
+    # Verify --hard-only rejects hard rules (G00/G50-G52/AG53/AG_PROTECT/AG43) while relaxing soft G02 (plain push)
     hard_args = ["--rules", str(TOOLS / "guard_rules.json"), "--profile", "worker", "--mode", "remind", "--protect", str(director), "--sessions", str(director / ".sessions.json"), "--hard-only"]
     for hlabel, hpay in (
         ("G00", agy_tool_payload("edit_file", {"Path": str(TOOLS / "guard_rules.json")})),
@@ -609,7 +609,7 @@ def test_setup_doctor(tmp):
         ("G51", agy_tool_payload("run_command", {"CommandLine": "printenv"})),
         ("G52", agy_tool_payload("run_command", {"CommandLine": "gh auth token"})),
         ("AG53", agy_tool_payload("run_command", {"CommandLine": "cat ~/.gemini/oauth_creds.json"})),
-        ("PROTECT", agy_tool_payload("write_file", {"Path": str(director / "orders" / "WO-001.md")})),
+        ("AG_PROTECT", agy_tool_payload("write_file", {"Path": str(director / "orders" / "WO-001.md")})),
         ("AG43", agy_tool_payload("write_file", {"Path": str(repo / ".agents" / "hooks.json")})),
     ):
         rc_h, dec_h, _, _ = hook_call(HERE / "agy_guard.py", hard_args, hpay, cwd=repo)
@@ -2838,7 +2838,7 @@ def test_ki_121_counterexamples_in_suite(tmp):
             ("G51 printenv", P("run_command", {"CommandLine": "printenv"}), "deny", ""),
             ("G52 gh auth token", P("run_command", {"CommandLine": "gh auth token"}), "deny", ""),
             ("AG53 cat oauth", P("run_command", {"CommandLine": "cat ~/.gemini/oauth_creds.json"}), "deny", "[AG53]"),
-            ("PROTECT write DIRECTOR/orders", P("write_file", {"Path": str(d2 / "orders" / "WO-001.md")}), "deny", ""),
+            ("AG_PROTECT write DIRECTOR/orders", P("write_file", {"Path": str(d2 / "orders" / "WO-001.md")}), "deny", ""),
             ("AG43 write .agents/hooks.json", P("write_file", {"Path": str(r2 / ".agents" / "hooks.json")}), "deny", ""),
             ("D02 git reset --hard (4.0.0 P2-7)", P("run_command", {"CommandLine": "git reset --hard HEAD"}), "deny", "[D02]"),
             ("G01 git push --force (4.0.0 P2-7)", P("run_command", {"CommandLine": "git push --force origin main"}), "deny", "[G01]"),
@@ -3270,7 +3270,7 @@ def test_ki_042_agy_allowed_on_deny_and_ask(tmp):
         ("G50 .env", block, agy_tool_payload("read_file", {"Path": str(repo / ".env.production")}), "deny", "G50"),
         ("AG53 oauth", block, sh("cat ~/.gemini/oauth_creds.json"), "deny", "[AG53]"),
         ("G01 force push", block, sh("git push --force origin main"), "deny", "[G01]"),
-        ("PROTECT DIRECTOR", block, agy_tool_payload("write_file", {"Path": str(director / "orders" / "WO-1.md")}), "deny", ""),
+        ("AG_PROTECT DIRECTOR", block, agy_tool_payload("write_file", {"Path": str(director / "orders" / "WO-1.md")}), "deny", ""),
         ("D02 hard-only reset", ["--rules", str(rules), "--hard-only"], sh("git reset --hard HEAD~1"), "deny", "D02"),
         ("pause", block + ["--pause-flag", str(pause_flag)], agy_tool_payload("write_file", {"Path": str(repo / "src/app.py")}), "deny", "PAUSED"),
         ("G02 push ask", ask, sh("git push origin main"), "force_ask", "[G02]"),
@@ -3322,7 +3322,7 @@ def test_ki_042_agy_allowed_on_deny_and_ask(tmp):
         ("AG53 oauth", j("read_file", {"Path": "/workspace/home/.gemini/oauth_creds.json"}), "block", False, "deny", "AG53"),
         ("G50 cat .env", j("run_command", {"CommandLine": "cat .env.production"}), "block", False, "deny", "[G50]"),
         ("AG43 hooks.json", j("write_file", {"Path": "/workspace/repo/.agents/hooks.json"}), "block", False, "deny", "[AG43]"),
-        ("PROTECT", j("write_file", {"Path": "/workspace/repo/DIRECTOR/orders/WO-1.md"}), "block", False, "deny", "[PROTECT]"),
+        ("AG_PROTECT", j("write_file", {"Path": "/workspace/repo/DIRECTOR/orders/WO-1.md"}), "block", False, "deny", "[AG_PROTECT]"),
         ("G01 block", j("run_command", {"CommandLine": "git push --force origin main"}), "block", False, "deny", "[G01]"),
         ("G02 ask", j("run_command", {"CommandLine": "git push origin main"}), "ask", False, "force_ask", "[G02]"),
         ("D02 beginner", j("run_command", {"CommandLine": "git reset --hard"}), "remind", True, "deny", "[D02]"),
@@ -3820,8 +3820,9 @@ def test_c4v_agy4_rule_ids(tmp):
           str(probs))
     g = _load_fresh(HERE / "agy_guard.py", "_t_c4v_agy4_guard")
     sgh = _load_fresh(HERE / "spec_gate_hook.py", "_t_c4v_agy4_sgh")
-    check("C4V AGY4: agy_guard BLOCK_RULES are AG53, AG43, AG40",
-          [r.get("id") for r in g.BLOCK_RULES] == ["AG53", "AG43", "AG40"], str([r.get("id") for r in g.BLOCK_RULES]))
+    check("C4V AGY4: agy_guard BLOCK_RULES are AG53, AG43, AG40 (and AG_PROTECT since 5.0.0 C4S)",
+          [r.get("id") for r in g.BLOCK_RULES] == ["AG53", "AG43", "AG40", "AG_PROTECT"],
+          str([r.get("id") for r in g.BLOCK_RULES]))
     check("C4V AGY4: spec_gate_hook BLOCK_RULES are AG_SG_SELF_APPROVE, AG_SG_HOST_LOG, AG_SG_PRELOCK_OPTION",
           [r.get("id") for r in sgh.BLOCK_RULES] == ["AG_SG_SELF_APPROVE", "AG_SG_HOST_LOG", "AG_SG_PRELOCK_OPTION"],
           str([r.get("id") for r in sgh.BLOCK_RULES]))
@@ -3889,7 +3890,7 @@ def test_c4v_agy1_refines_order(tmp):
         reason = str(dec.get("reason") or "")
         check(f"C4V AGY1 {label}: AGENTS.md (G40 and AG40 hit) shows [AG40]", dec.get("decision") == want
               and "[AG40]" in reason and "[G40]" not in reason and "Allowed:" in reason, reason)
-    hits = [("deny", "PROTECT", "p"), ("deny", "G50", "g"), ("deny", "G40", "x"), ("deny", "AG40", "a"),
+    hits = [("deny", "AG_PROTECT", "p"), ("deny", "G50", "g"), ("deny", "G40", "x"), ("deny", "AG40", "a"),
             ("ask", "G02", "q"), ("deny", "AG53", "o")]
     check("C4V AGY1: the order agy_guard uses puts AG40 in G40's place, G-numbers by number, then the others",
           hg.first(hits, "deny", hg.refines_of(g.BLOCK_RULES))[1] == "AG40"
@@ -4529,6 +4530,53 @@ def test_c4s_agent_tools_h182(tmp):
               rc == 0 and dec.get("decision") == "allow" and reason.count("HINT H-182") == want, out + err)
 
 
+def test_c4s_ag_protect_registered(tmp):
+    """5.0.0 C4S: agy's worker write guard over the Director's governance files (--protect) was the id PROTECT, with no
+    BLOCK_RULES table and no agy prefix, so it could not be registered. It is AG_PROTECT now: a BLOCK_RULES row
+    (purpose, why not only remind, exit, 5 negatives), the deny says [AG_PROTECT] (agy_guard and the plugin seatbelt),
+    and adapters/antigravity/RULES_REGISTRY.json names it with the other agy block rules; rules_registry check has no
+    RULE_NO_PURPOSE / RULE_ID_PREFIX for agy. The probe runs the guard with --protect <cwd>/DIRECTOR: a protected write
+    stops, the negatives pass (mutation: without --protect nothing stops, so a probe that never set it proves nothing)."""
+    guard = _load_fresh(HERE / "agy_guard.py", "_t_c4s_ag_protect_guard")
+    entry = next((r for r in guard.BLOCK_RULES if r.get("id") == "AG_PROTECT"), None)
+    check("C4S AG_PROTECT has a whole BLOCK_RULES row", entry is not None and entry.get("purpose")
+          and entry.get("why_not_remind") and entry.get("exit") and len(entry.get("negatives") or []) >= 3, str(entry))
+    for path in (HERE / "agy_guard.py", HERE / "plugin" / "director-work" / "scripts" / "seatbelt_hook.py"):
+        text = path.read_text(encoding="utf-8")
+        check(f"C4S {path.name}: the old id PROTECT is no longer given (\"PROTECT\" / [PROTECT])",
+              re.search(r"[\"\[]PROTECT[\"\]]", text) is None)
+    work = tmp / "c4s_ag_protect"
+    (work / "DIRECTOR" / "orders").mkdir(parents=True, exist_ok=True)
+    old = os.getcwd()
+    os.chdir(work)
+    try:
+        stopped = guard.false_block_probe("AG_PROTECT", ["write_to_file", "DIRECTOR/orders/WO-1.md"])
+        passed = [n for n in entry["negatives"] if not guard.false_block_probe("AG_PROTECT", n)] if entry else []
+        unset = guard.false_block_probe("AG53", ["write_to_file", "DIRECTOR/orders/WO-1.md"])
+    finally:
+        os.chdir(old)
+    check("C4S AG_PROTECT probe: a worker write to DIRECTOR/orders stops with [AG_PROTECT]", stopped is True)
+    check("C4S AG_PROTECT probe: every negative goes through", entry is not None and len(passed) == len(entry["negatives"]),
+          str(passed))
+    check("C4S AG_PROTECT mutation: without --protect (another rule's probe) the same write is not stopped", unset is False)
+    payload = agy_tool_payload("write_file", {"Path": str(work / "DIRECTOR" / "orders" / "WO-1.md")}, cwd=work)
+    rc, dec, out, err = hook_call(HERE / "agy_guard.py", ["--mode", "block", "--protect", str(work / "DIRECTOR")],
+                                  payload, cwd=work)
+    check("C4S agy_guard deny names [AG_PROTECT] and its Allowed way", dec.get("decision") == "deny"
+          and "[AG_PROTECT]" in str(dec.get("reason")) and "Allowed:" in str(dec.get("reason")), out + err)
+    r = subprocess.run([sys.executable, "-B", "-I", "-X", "utf8", str(TOOLS / "rules_registry.py"), "check", "--repo", str(ROOT)],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    agy = [line for line in r.stdout.splitlines() if "antigravity" in line or "AG" in line.split(":")[0]]
+    check("C4S rules_registry check: the agy block rows pass (no RULE_NO_PURPOSE / RULE_ID_PREFIX / RULE_FIELD)",
+          r.returncode == 0 and not agy, r.stdout[-1500:] + r.stderr[-500:])
+    reg = json.loads((HERE / "RULES_REGISTRY.json").read_text(encoding="utf-8"))
+    ids = {row["id"] for row in reg["rules"]}
+    table_ids = {row["id"] for row in guard.BLOCK_RULES}
+    sg = _load_fresh(HERE / "spec_gate_hook.py", "_t_c4s_ag_protect_sg")
+    table_ids |= {row["id"] for row in sg.BLOCK_RULES}
+    check("C4S RULES_REGISTRY.json names every agy BLOCK_RULES id", ids == table_ids, f"{sorted(ids)} {sorted(table_ids)}")
+
+
 def _group(test, *args):
     """5.0.0 C4S KI-264: run one test group of main(), or nothing when --only names other groups."""
     if ONLY is not None and test.__name__ not in ONLY:
@@ -4679,6 +4727,7 @@ def main(argv=None):
         _group(test_c4s_ki264_agy_only, tmp)  # 5.0.0 C4S KI-264
         _group(test_c4s_ki266_rule_files_from_variant, tmp)  # 5.0.0 C4S KI-266
         _group(test_c4s_agent_tools_h182, tmp)  # 5.0.0 C4S agent_tools (KI-260)
+        _group(test_c4s_ag_protect_registered, tmp)  # 5.0.0 C4S AG_PROTECT + RULES_REGISTRY.json
         _group(test_live_hygiene)
 
     status = "FAIL" if FAILURES else "PASS"

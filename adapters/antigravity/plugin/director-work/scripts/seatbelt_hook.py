@@ -165,7 +165,7 @@ SEATBELT_ALLOWED = {
            ".agent/rules/",
     "AG40": "the user changes the file, or says yes at the permission prompt; report the change you need to the "
             "Director; reading these files and writing the repo's other .md files stay open",
-    "PROTECT": PROTECT_WAY,
+    "AG_PROTECT": PROTECT_WAY,
     "G01": "git revert to undo a pushed commit, then a normal push once the PO said yes; a force push is the PO's own "
            "step",
     "G02": "commit locally and report the branch to the Director; once the PO said yes in the conversation it is "
@@ -228,7 +228,7 @@ def _fallback_decide(raw_stdin, mode="remind", hard_only=False):
             if AGY_CONFIG_RE.search(p_norm):
                 return {"decision": "deny", "reason": f"BLOCKED by seatbelt [AG43]: Antigravity config/rules `{p}` protected"}
             if DIRECTOR_PROT_RE.search(p_norm):
-                return {"decision": "deny", "reason": f"BLOCKED by seatbelt [PROTECT]: DIRECTOR governance file `{p}` protected"}
+                return {"decision": "deny", "reason": f"BLOCKED by seatbelt [AG_PROTECT]: DIRECTOR governance file `{p}` protected"}
         own = next((p for p in path_candidates if AGY_SELF_CONFIG_RE.search(p.replace("\\", "/"))), None)
         if own and not hard_only:  # beginner: like agy_guard --hard-only, not a hard rule (the base G40 is not either)
             what = f"Antigravity rules / settings file `{own}` steers every later session"

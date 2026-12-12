@@ -1,0 +1,97 @@
+{
+ "schema": "dw-rules-registry/1",
+ "about": "agy (Antigravity) 自己的規則怎麼落實（5.0.0 S7）。block 列的目的、為什麼不能只提醒、反例和合法出口寫在 agy_guard.py 和 spec_gate_hook.py 的 BLOCK_RULES（VARIANT.json block_rule_modules），這裡只登記同一個代號。檢查：python -I -X utf8 tools/rules_registry.py check。",
+ "rules": [
+  {
+   "id": "AG53",
+   "layer": "antigravity",
+   "source": "adapters/antigravity/README.md#三、R6 與已知邊界（不誇大能力）",
+   "sentence": "工作階段不讀 Antigravity／Gemini 的登入憑證檔（~/.gemini/oauth_creds.json、credentials*、mcp-oauth-tokens*）；在專案裡搜尋這些檔名不算讀。",
+   "form": "block",
+   "enforced_by": [
+    "adapters/antigravity/agy_guard.py:_extra_hits",
+    "test_agy_guard",
+    "test_ki_120_indirect_reads"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "AG43",
+   "layer": "antigravity",
+   "source": "adapters/antigravity/README.md#三、R6 與已知邊界（不誇大能力）",
+   "sentence": "工作階段不改 Antigravity 的 hook、外掛、.agent/rules 檔，以及 ~/.gemini/antigravity/、~/.gemini/config/ 底下的設定和紀錄；代理自己的 brain 工作檔照常可寫。",
+   "form": "block",
+   "enforced_by": [
+    "adapters/antigravity/agy_guard.py:_extra_hits",
+    "test_agy_g43_own_brain_work_writable",
+    "test_agy_guard"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "AG40",
+   "layer": "antigravity",
+   "source": "adapters/antigravity/README.md#三、R6 與已知邊界（不誇大能力）",
+   "sentence": "代理不改自己的規則檔和設定：任何一層的 GEMINI.md、AGENTS.md，以及 Gemini／Antigravity 的 settings.json（基板 G40 的 Antigravity 版）。",
+   "form": "block",
+   "enforced_by": [
+    "adapters/antigravity/agy_guard.py:_extra_hits",
+    "test_ki_207_agy_settings_and_gemini_md",
+    "test_ki_217_agy_agents_md"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "AG_PROTECT",
+   "layer": "antigravity",
+   "source": "adapters/antigravity/README.md#三、R6 與已知邊界（不誇大能力）",
+   "sentence": "開了 --protect 時，工作者不改 DIRECTOR 的治理檔（DIRECTOR_LOG、DIRECTOR_STATE、PO_PENDING、director_work.json、orders/、tools/、adapters/、brief-history/ 等），檔案工具和 shell 寫入都算。",
+   "form": "block",
+   "enforced_by": [
+    "adapters/antigravity/agy_guard.py:_custom_director_protect",
+    "test_c4s_ag_protect_registered",
+    "test_agy_guard"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "AG_SG_SELF_APPROVE",
+   "layer": "antigravity",
+   "source": "adapters/antigravity/README.md#三、R6 與已知邊界（不誇大能力）",
+   "sentence": "規格只靠使用者在對話裡的原話核准：代理的工具不能跑 spec_gate.py approve、gate_check.py --snapshot 或負責核准的 PreInvocation hook。",
+   "form": "block",
+   "enforced_by": [
+    "adapters/antigravity/spec_gate_hook.py:evaluate_call",
+    "test_ki_017_block_rules_purpose",
+    "test_c4v_agy4_rule_ids"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "AG_SG_HOST_LOG",
+   "layer": "antigravity",
+   "source": "adapters/antigravity/README.md#三、R6 與已知邊界（不誇大能力）",
+   "sentence": "代理的工具不寫主程式自己的對話紀錄（~/.gemini/antigravity*/brain/*/.system_generated/**），對話核准從那裡讀使用者的原話。",
+   "form": "block",
+   "enforced_by": [
+    "adapters/antigravity/spec_gate_hook.py:_always_blocked_path",
+    "test_ki_017_block_rules_purpose",
+    "test_c4v_agy4_rule_ids"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "AG_SG_PRELOCK_OPTION",
+   "layer": "antigravity",
+   "source": "adapters/antigravity/README.md#三、R6 與已知邊界（不誇大能力）",
+   "sentence": "初衷卡 LOCKED 前放行的唯讀指令要真的唯讀：會寫檔、啟動別的程式或改狀態的選項（含縮寫）整條擋下。",
+   "form": "block",
+   "enforced_by": [
+    "adapters/antigravity/spec_gate_hook.py:evaluate_call",
+    "test_ki_057_abbrev_long_flags",
+    "test_ki_120_r6_tree_less"
+   ],
+   "added": "5.0.0"
+  }
+ ]
+}

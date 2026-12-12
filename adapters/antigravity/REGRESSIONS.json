@@ -272,7 +272,7 @@
       "name": "test_ki_042_agy_allowed_on_deny_and_ask",
       "ki": "KI-042",
       "added": "5.0.0",
-      "expect": "C1A ruling 13 on Antigravity: every deny and ask of agy_guard (G00, AG43, G50, AG53, G01, PROTECT, hard-only D02, pause, fail-closed, G02 ask), spec_gate_hook (pre-LOCK repo write, self-approve, hook file, fail-closed) and the standalone plugin seatbelt (AG53, G50, AG43, PROTECT, G01, G02 ask, beginner D02, G11, G30, fail-closed) names the rule and ends with one `Allowed: <way>` (no hook-off, no manual step; pause uses the rule file's pause way); allow decisions stay allow with no Allowed: added",
+      "expect": "C1A ruling 13 on Antigravity: every deny and ask of agy_guard (G00, AG43, G50, AG53, G01, AG_PROTECT, hard-only D02, pause, fail-closed, G02 ask), spec_gate_hook (pre-LOCK repo write, self-approve, hook file, fail-closed) and the standalone plugin seatbelt (AG53, G50, AG43, AG_PROTECT, G01, G02 ask, beginner D02, G11, G30, fail-closed) names the rule and ends with one `Allowed: <way>` (no hook-off, no manual step; pause uses the rule file's pause way); allow decisions stay allow with no Allowed: added",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
     },
