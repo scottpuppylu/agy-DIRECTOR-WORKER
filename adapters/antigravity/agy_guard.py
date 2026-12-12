@@ -151,7 +151,7 @@ BLOCK_RULES = [
     # 5.0.0 KI-207: the base G40 for Antigravity, at the base G40's strength (the decision for the profile is read from
     # guard_rules.json) under the user's guard mode; each negative is a [tool, text] call the guard allows in block
     # mode (test_ki_207_agy_settings_and_gemini_md).
-    {"id": "AG40",
+    {"id": "AG40", "refines": "G40",  # 5.0.0 C4V AGY1 (KI-249): shown in G40's place (hook_guard.first)
      "purpose": "no session switches off its own guard rails: GEMINI.md and AGENTS.md (any level, templates/ "
                 "too; KI-217: Codex loads AGENTS.md as its standing rules file and Antigravity reads it, like "
                 "CLAUDE.md under the base G40) are the rules text every session loads, and ~/.gemini/settings.json (or a workspace .gemini/settings.json) and "
@@ -1127,6 +1127,42 @@ def _run_400_b7_checks(a, call, b7_calls, is_director_session, log_decision, pau
     return None, reminds
 
 
+
+def false_block_probe(rule_id, negative):
+    """5.0.0 C4V AGY1: True when the rule RULE_ID of BLOCK_RULES stops NEGATIVE in block mode (worker profile, the
+    shipped base rules), for the base rules_purpose_check. NEGATIVE is a shell line, an AG43 path to write (`~` is the
+    user's home) or a [tool, text] pair (view_file / write_to_file path, run_command line). The guard runs in this
+    process on a built payload; nothing is written or run."""
+    import contextlib
+    import io
+    if isinstance(negative, (list, tuple)):
+        tool, text = str(negative[0]), str(negative[1])
+    elif rule_id == "AG43":
+        tool, text = "write_to_file", str(negative)
+    else:
+        tool, text = "run_command", str(negative)
+    if tool == "run_command":
+        args = {"CommandLine": text}
+    elif tool == "view_file":
+        args = {"AbsolutePath": os.path.expanduser(text)}
+    else:
+        args = {"TargetFile": os.path.expanduser(text), "CodeContent": "x"}
+    payload = {"hookEventName": "PreToolUse", "conversationId": "probe", "toolCall": {"name": tool, "args": args},
+               "cwd": os.getcwd()}
+    old_in, out = sys.stdin, io.StringIO()
+    sys.stdin = io.StringIO(json.dumps(payload))
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            main(["--mode", "block", "--format", "antigravity"])
+    finally:
+        sys.stdin = old_in
+    try:
+        dec = json.loads(out.getvalue().strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return True  # no decision is a stop for the probe (fail-closed)
+    return dec.get("decision") != "allow" and f"[{rule_id}]" in str(dec.get("reason") or "")
+
+
 def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -1271,10 +1307,13 @@ def main(argv=None):
         hard_ids.add("AG43")
     if a.hard_only:
         hard_ids.update(HARD_ONLY_GUARD_IDS)  # P2-7: force push stays blocked in beginner mode
-    hard_hits = [h for h in hits if h[0] == "deny" and h[1] in hard_ids]
-    if hard_hits:
-        hard_hits.sort(key=lambda h: (0 if h[1].startswith("G") else 1, h[1]))
-        rid, rmsg = hard_hits[0][1], hard_hits[0][2]
+    # 5.0.0 C4V AGY1 (KI-249): the base order picks the hit to show (G.. by number, a variant rule that `refines` a
+    # base rule in that rule's place, then the others); the hits are sorted by id first so the others are stable
+    refines = hg.refines_of(BLOCK_RULES)
+    hits = sorted(hits, key=lambda h: h[1])
+    hard_hit = hg.first([h for h in hits if h[1] in hard_ids], "deny", refines)
+    if hard_hit:
+        rid, rmsg = hard_hit[1], hard_hit[2]
         log_decision("deny", rid)
         return _emit(a.format, "deny", f"BLOCKED by agy_guard [{rid}]: {with_allowed(hg, rules_data, rid, rmsg)}")
 
@@ -1310,8 +1349,7 @@ def main(argv=None):
             return _emit(a.format, "allow", reason=joined, overwrite=overwrite)
         return _emit(a.format, "allow", overwrite=overwrite)
 
-    deny = next((h for h in sorted(hits, key=lambda x: (0 if x[1].startswith("G") else 1, x[1])) if h[0] == "deny"), None)
-    ask = next((h for h in sorted(hits, key=lambda x: (0 if x[1].startswith("G") else 1, x[1])) if h[0] == "ask"), None)
+    deny, ask = hg.first(hits, "deny", refines), hg.first(hits, "ask", refines)
 
     if a.mode != "block" and (deny or why_builtin or ask):
         rid, rmsg = (deny[1], deny[2]) if deny else (label, why_builtin) if why_builtin else (ask[1], ask[2])

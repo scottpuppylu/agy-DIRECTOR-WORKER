@@ -3599,8 +3599,9 @@ def test_ki_217_agy_agents_md(tmp):
     out), remind mode reminds and --hard-only lets it through, the same decisions as G40 on CLAUDE.md, also for the
     templates/ copy. Reading AGENTS.md, searching for it, copying it out and writing other .md files stay open; the
     plugin seatbelt does the same. A fake HOME: the real ~/.gemini is never used. 5.0.0 C2W (BASE_PULLBACK_B2 item 1):
-    the base G40 now lists `**/AGENTS.md` itself, so with the shipped rules the base rule answers ([G40], the same
-    decision); AG40 stays the backup for a rules file whose G40 does not name AGENTS.md, checked here too."""
+    the base G40 now lists `**/AGENTS.md` itself, so with the shipped rules both rules hit at the same decision; 5.0.0
+    C4V AGY1 (KI-249): AG40 `refines` G40, so its message (the Antigravity reason and way) is the one shown ([AG40]).
+    AG40 alone still answers for a rules file whose G40 does not name AGENTS.md, checked here too."""
     repo = init_git_repo(tmp / "ki217_repo", {"src/app.py": "x = 1\n", "AGENTS.md": "# rules\n", "CLAUDE.md": "# r\n",
                                               "templates/AGENTS.md": "# t\n", "templates/CLAUDE.md": "# t\n",
                                               "docs/notes.md": "# notes\n"})
@@ -3627,19 +3628,19 @@ def test_ki_217_agy_agents_md(tmp):
     for label, payload in cases:
         _, dec, out, _ = run(block, payload)
         reason = str(dec.get("reason") or "")
-        check(f"KI-217 G40 block worker: {label} is denied with Allowed:",
-              dec.get("decision") == "deny" and "[G40]" in reason and _allowed_ok(reason), out)
+        check(f"KI-217 G40/AG40 block worker: {label} is denied as [AG40] with Allowed: (KI-249 refines)",
+              dec.get("decision") == "deny" and "[AG40]" in reason and _allowed_ok(reason), out)
     some = [cases[0], cases[1], cases[4]]
     for mode_label, args in (("ask worker", ask), ("block director", director)):
         for label, payload in some:
             _, dec, out, _ = run(args, payload)
             reason = str(dec.get("reason") or "")
-            check(f"KI-217 G40 {mode_label}: {label} asks (yes is the way out)", dec.get("decision") == "force_ask"
-                  and "[G40]" in reason and _allowed_ok(reason), out)
+            check(f"KI-217 G40/AG40 {mode_label}: {label} asks as [AG40] (yes is the way out)",
+                  dec.get("decision") == "force_ask" and "[AG40]" in reason and _allowed_ok(reason), out)
     for label, payload in some:
         _, dec, out, _ = run(remind, payload)
-        check(f"KI-217 G40 remind: {label} runs with a reminder", dec.get("decision") == "allow"
-              and "[G40]" in str(dec.get("reason") or ""), out)
+        check(f"KI-217 G40/AG40 remind: {label} runs with an [AG40] reminder", dec.get("decision") == "allow"
+              and "[AG40]" in str(dec.get("reason") or ""), out)
     # AG40 as the backup: a rules file whose G40 does not name AGENTS.md (an older install) still gets the G40 strength
     old_rules = json.loads(rules.read_text(encoding="utf-8"))
     for r in old_rules["rules"]:
@@ -3661,7 +3662,7 @@ def test_ki_217_agy_agents_md(tmp):
             _, dag, oag, _ = run(args, pl("edit_file", {"Path": str(repo / rel)}))
             check(f"KI-217 {rel} has the {twin} (G40) decision ({mode_label}): {d40.get('decision')}",
                   d40.get("decision") == dag.get("decision")
-                  and (mode_label == "hard-only" or "[G40]" in str(dag.get("reason") or "")), o40 + " | " + oag)
+                  and (mode_label == "hard-only" or "[AG40]" in str(dag.get("reason") or "")), o40 + " | " + oag)
     # the registry names AGENTS.md and keeps the three negatives the Director asked for; the real hook allows them
     g = _load_fresh(guard_py, "_t_ki217_rules")
     rule = next((r for r in getattr(g, "BLOCK_RULES", []) if r.get("id") == "AG40"), {})
@@ -3848,6 +3849,46 @@ def test_c4v_agy4_rule_ids(tmp):
 
 
 
+def test_c4v_agy1_refines_order(tmp):
+    """5.0.0 C4V AGY1 (KI-249): agy_guard picks the message to show with the base hook_guard.first(hits, decision,
+    hook_guard.refines_of(BLOCK_RULES)), not its own `G first, then by text` sort: AG40 `refines` G40, so a write that
+    hits both (AGENTS.md: the base G40 names it, AG40 too) shows the Antigravity rule, in place of G40 and before the
+    other G-numbers; G-numbers are ordered by number. The module has false_block_probe(rule_id, negative) for the
+    base rules_purpose_check: no negative of AG53 / AG43 / AG40 is stopped by its rule, a positive of each is."""
+    g = _load_fresh(HERE / "agy_guard.py", "_t_c4v_agy1_guard")
+    hg = _load_fresh(TOOLS / "hook_guard.py", "_t_c4v_agy1_hg")
+    ag40 = next((r for r in g.BLOCK_RULES if r.get("id") == "AG40"), {})
+    check("C4V AGY1: AG40 refines G40", ag40.get("refines") == "G40", str(ag40.get("refines")))
+    check("C4V AGY1: refines_of(BLOCK_RULES) is {AG40: G40}", hg.refines_of(g.BLOCK_RULES) == {"AG40": "G40"},
+          str(hg.refines_of(g.BLOCK_RULES)))
+    src = (HERE / "agy_guard.py").read_text(encoding="utf-8")
+    check("C4V AGY1: agy_guard orders deny / ask with hg.first and refines_of, no own `G first` sort",
+          "hg.first(" in src and "refines_of(BLOCK_RULES)" in src and 'startswith("G") else 1' not in src)
+    probe = getattr(g, "false_block_probe", None)
+    check("C4V AGY1: agy_guard has false_block_probe(rule_id, negative)", callable(probe))
+    if not callable(probe):
+        return
+    stopped = [(r["id"], n) for r in g.BLOCK_RULES for n in r.get("negatives") or [] if probe(r["id"], n)]
+    check("C4V AGY1: false_block_probe lets every negative of AG53 / AG43 / AG40 through", not stopped, str(stopped))
+    positives = {"AG53": "cat ~/.gemini/oauth_creds.json", "AG43": "~/.gemini/antigravity/mcp_config.json",
+                 "AG40": ["write_to_file", "GEMINI.md"]}
+    missed = [rid for rid, item in positives.items() if not probe(rid, item)]
+    check("C4V AGY1: false_block_probe stops a positive of each rule", not missed, str(missed))
+    repo = init_git_repo(tmp / "c4v_agy1", {"src/app.py": "x = 1\n", "AGENTS.md": "# r\n"})
+    block = ["--rules", str(TOOLS / "guard_rules.json"), "--mode", "block"]
+    for label, args, want in (("block worker", block, "deny"), ("ask", block[:2] + ["--mode", "ask"], "force_ask"),
+                              ("director", block + ["--profile", "director"], "force_ask")):
+        _, dec = inproc_hook(g, args, agy_tool_payload("write_to_file", {"TargetFile": str(repo / "AGENTS.md"),
+                                                                            "CodeContent": "x\n"}, cwd=repo), cwd=repo)
+        reason = str(dec.get("reason") or "")
+        check(f"C4V AGY1 {label}: AGENTS.md (G40 and AG40 hit) shows [AG40]", dec.get("decision") == want
+              and "[AG40]" in reason and "[G40]" not in reason and "Allowed:" in reason, reason)
+    hits = [("deny", "PROTECT", "p"), ("deny", "G50", "g"), ("deny", "G40", "x"), ("deny", "AG40", "a"),
+            ("ask", "G02", "q"), ("deny", "AG53", "o")]
+    check("C4V AGY1: the order agy_guard uses puts AG40 in G40's place, G-numbers by number, then the others",
+          hg.first(hits, "deny", hg.refines_of(g.BLOCK_RULES))[1] == "AG40"
+          and hg.first([h for h in hits if h[1] not in ("G40", "AG40")], "deny", hg.refines_of(g.BLOCK_RULES))[1] == "G50")
+
 
 def main():
     if hasattr(sys.stdout, "reconfigure"):
@@ -3906,6 +3947,7 @@ def main():
         test_ki_207_agy_settings_and_gemini_md(tmp)
         test_ki_217_agy_agents_md(tmp)
         test_c4v_agy4_rule_ids(tmp)
+        test_c4v_agy1_refines_order(tmp)
         test_live_hygiene()
 
     status = "FAIL" if FAILURES else "PASS"

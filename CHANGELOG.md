@@ -6,6 +6,7 @@
 
 - 跟上基板 5.0.0 建置版（`v410-b3w` `4144630`）：77 個基板檔逐位元組帶進來，`tools/selftest.py` 仍是覆寫（README 兩處問句）。
 - 行為改變（AGY4，KI-192）：agy 自己的規則一律帶 `AG` 前綴。`agy_guard` 的 `G43` 改名 `AG43`（基板沒有的 G 編號，下一個基板規則用到同號就會撞號，跟 G53 一樣）；`spec_gate_hook` 的 `SG-SELF-APPROVE`、`SG-HOST-LOG`、`SG-PRELOCK-OPTION` 改名 `AG_SG_SELF_APPROVE`、`AG_SG_HOST_LOG`、`AG_SG_PRELOCK_OPTION`。擋下訊息、外掛 seatbelt、README、REGRESSIONS.json 都跟著改；判斷本身不變，只有訊息裡的編號變了。基板 `rules_registry.py check --repo .` 不再報 RULE_ID_COLLISION／RULE_ID_PREFIX。
+- 行為改變（AGY1，KI-249）：`agy_guard` 一次命中多條規則時，擋下訊息改由基板 `hook_guard.first(hits, decision, refines_of(BLOCK_RULES))` 決定先說哪一條（基板 G 編號照號碼排前面；帶 `refines` 的變體規則頂替它細化的基板規則）。`AG40` 加 `"refines": "G40"`：在 block／ask／director 模式寫 `AGENTS.md`，訊息從 `[G40]` 改成 `[AG40]`（決定不變，仍是擋），先講 agy 自己的理由和出口。新增 `agy_guard.false_block_probe(rule_id, negative)`，給基板 `rules_purpose_check` 試反例用。
 
 ## 4.0.1+agy.9 — 2026-12-05
 
