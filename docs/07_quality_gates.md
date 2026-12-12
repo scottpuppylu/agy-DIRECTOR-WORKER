@@ -70,6 +70,7 @@
 - 根因研究的每一節**先放一張「測試條件 vs 參考條件」表**（2.3.0）：`| 項目 | 測試條件 | 參考條件 |`，逐項寫這次測試怎麼跑、被比對的參考（真實影片、基準版本、規格）怎麼跑：輸入、設定、版本、取樣、鏡頭、環境。條件不同就先對齊條件，再談修正；`round_check.py` 找不到這張表印 `~ WARN NO_CONDITIONS_TABLE`。
 - 放寬量測標準之前（2.3.0）：先做一次盲測確認新標準不會放過真的缺陷（例如把已知有缺陷和沒缺陷的樣本混在一起，不告訴判讀者哪個是哪個）；確認之前舊標準照用，不先換。
 - 宣告「這一組做完」之前（2.3.0）：核對資料夾、程式和提示詞是同一組：輸出資料夾是這組的、產生它的程式版本（commit 或雜湊）是這組的、用的提示詞或設定檔是這組的；三樣有一樣對不上，這組不算做完。
+- **一個 run 一個資料夾（5.0.0，KI-130 之一）。** 量測、擷取、批次產出這類可重跑的工作，每跑一次輸出到一個新資料夾，裡面附狀態檔（指令、開始和結束時間、exit、HEAD）；資料夾已存在就報錯，不覆寫。目的：第二次跑不會蓋掉第一次的證據，事後對得出哪份輸出是哪次跑的。不算違規：① 同一個 run 中斷後接續，狀態檔寫著還沒做完，寫回自己的資料夾；② 草稿或暫存區的輸出，不拿來當證據；③ 只讀既有 run 的工具（例如 `metrics_report.py --run`）不建資料夾。合法出口：換一個新資料夾名（例如加上時間）重跑，舊的留著，要清由負責清理的人處理。DW 自己的工具照做：`evidence_record.py run` 每跑一次寫一份新紀錄、從不覆寫，紀錄就是狀態檔（exit、起訖時間、git 狀態、產物雜湊）；`gate_check.py --report-skeleton --out` 遇到已存在的檔就報錯。專案自己哪些輸出算一個 run 由專案判斷，DW 不另外擋。
 - 開一組修正或凍結一個 gate 的數字之前，先用 CPU 搜尋有沒有可行解（`gate_check.py --feasibility 紀錄`，2.3.0）：找到 0 個解就不開這組；門檻值寫出來源（影片、動捕、規格）。
 - 組別、輪次和研究檔路徑寫進 RESUME_STATE 的 `FIX_ROUNDS:`；`tools/round_check.py` 檢查，沒有研究就開第 4 輪的 FAIL，總監駁回。專案的 guard_check 對每個 worktree 跑它；接續前一張工單的缺陷（`CONTINUES_ROUNDS_OF`）跑 `round_check.py --across 舊 新…`，舊的在前（4.0.0，R-05）。
 - 比對腳本要分出 `FIELD_MISSING`、`MISMATCH`、`N/A`：欄位缺失不能當成值不同，也不能靜默通過，報告寫明是工具問題。新增檢查段時，先確認它會輸出哪些欄位（L-022）。
@@ -203,6 +204,7 @@
 - 誤擋統計：`hook_guard.py --block-log FILE` 每次擋下記一行（時間、規則、類型、決定、工具、tool_use_id，不記指令內容）；`rules_purpose_check.py overrides --log <動作紀錄>` 算每條規則擋了幾次、之後照原樣執行了幾次；`doctor.py --block-overrides <動作紀錄>` 對「至少 2 次、過半照原樣執行」的規則印 WARN，代表疑似誤擋，回頭看它的目的和反例。
 - 改這些檔案的工單要有「C1. 不誤擋」段（`templates/WORK_ORDER.md`），否則 `dispatch_check.py --order` 是 `FAIL FB_MISSING`；不動判斷的寫 `誤擋: N/A <理由>`。
 - `rules_purpose_check.py latency` 量一次 hook 執行的時間（中位數、p95、最大），大部分是 Python 啟動。
+- 變體的擋下規則模組（5.0.0 C3L1，KI-249）要登記在 `adapters/<x>/VARIANT.json` 的 `block_rule_modules`（從 repo 根算的 .py 路徑清單）。每個模組要有 `BLOCK_RULES`，每條規則要有 `purpose`、`why_not_remind`、出口（`exit`、`allowed` 或 `way_out`）和 3 個以上 `negatives`（只提醒、不擋的規則除外）；模組還要有 `false_block_probe(rule_id, negative) -> bool`。規則如果是某條基板規則的平台版，加 `"refines": "G40"` 這類欄位，擋下時就會顯示那條基板規則的原因和出口。
 
 ## hook 延遲（5.0.0，KI-107）
 
@@ -220,3 +222,49 @@
 - 數字會隨機器與防毒軟體變動；換機器或改規則後重量一次，貼在發版紀錄。
 - 這是量測，不是門檻：沒有「超過幾 ms 就失敗」的規則。
 
+## 規則登記與提醒（5.0.0）
+
+- 每條新加或改過的規範句，都要在 `tools/RULES_REGISTRY.json` 登記它怎麼落實。
+  - 登記的方式分成 block、ask、remind、hint、check、test、standard、text、judgment 幾種。
+  - 檢查指令：`rules_registry.py check`。
+- 新規則照這個順序選落實方式（R-6）：能刪就刪 → 檢查（工具或測試）→ 標準（範本或格式檔，form standard 要寫出檔案）→ 判斷（judgment，寫理由和驗證方法）。
+  - 只寫成文字（form text）的規則，`guard_check.py` 會列成 MISSING；改登記成上面任一種就過。
+- 判斷型規則（5.0.0 KI-187，R-7）：
+  - 登記 judgment 要寫 `judgment_reason`（為什麼不用工具）和 `verify`（驗證情境：會用到這條規則的情境，和要看什麼）；少一項 `rules_registry.py check` 失敗。
+  - 判斷型不做成關鍵字檢查，規則有沒有用看 AI 的行為。
+  - 驗證方法：同一個情境分兩組跑，一組照常給規則，一組完全不給這條規則（對照組）；規則的每種寫法都要跑，每組每種寫法至少 5 次。
+  - 每次記下有沒有做到 `verify` 寫的事。比兩組做到的比例，也看同一組每次結果差多少（變異）：變異大表示寫法不穩，先改寫法；兩組差不多表示規則可能沒用，照 R-6 考慮刪掉。
+  - 5.0.0 只寫方法、不實跑；要跑時由總監排，用自己帳號的額度。
+- 規則編號：基板和變體共用一份登記 `tools/RULE_IDS.json`（5.0.0 KI-192）。
+  - G 加數字的編號歸基板。變體沿用基板的 G 編號，只能是同一條規則；變體自己的規則用自己的前綴（agy `AG`、cdx `CDX_`、dsh `DSH_`、cld `CLD_`）。
+  - 撞號時 `rules_registry.py check` 失敗（RULE_ID_COLLISION／RULE_ID_PREFIX），訊息寫出改名建議。
+  - 同一個編號在基板和變體指不同規則，由人判斷後記在登記檔的 `collisions`；變體還在用就失敗，直到改名。
+- 同一條教訓第二次出事，就要升級成回歸測試。
+  - 已知問題總表裡，同一個防重犯條目（AR）被兩列以上引用，至少一列要有回歸測試；`guard_check.py --ledger` 檢查。
+  - 程式看不到的教訓，在登記表寫一列 judgment，`ar` 列出那個條目，寫明理由。
+- 規則改動要留紀錄：
+  - `rule_change.py diff --since <版>` 會列出改了哪幾句、哪條防護、哪個設定。
+  - DW 自己的規則檔改了，這版的 CHANGELOG 段要寫到它，也要寫一行「對齊初衷」。發版時由 `rule_change.py changelog` 檢查。
+- 專案規則最大：
+  - 專案自己的規則檔（CLAUDE.md、AGENTS.md…）有寫的事，照專案的規則。
+  - DW 預設讓位，讓位時記一行 `rule_override`。doctor 會用 `rule_change.py overrides` 列出來（`doctor.py --health`）。
+  - 使用者改自己的規則檔時，稽核 hook 自動記一行 `rule_change`，不擋。
+- 提醒只提醒、不擋：
+  - `rule_hints.for_event` 在 Stop、PostToolUse、PreToolUse 給 `HINT <id>: …` 行（stop_gate、audit_log、hook_guard 都接上了）。
+  - 沒觸發時沒有任何輸出，同一輪最多一次。
+  - 一輪是指兩次 Stop 之間。
+  - 設定在 `director_work.json` 的 `runtime.hints`：message_limit、go_board、heavy_patterns、approval_patterns、self_decide、director_log。
+  - 用 `off` 列出 id，就能關掉那條提醒。
+  - 各條提醒在什麼時候出現，看 `RULES_REGISTRY.json` 的 H-* 列。
+- 影響結果的設定改了，算一次發版：
+  - 在 DIRECTOR_LOG 寫兩行 `CHECK_AT <時間> <項>`，分別在 24 小時和 7 天後複查（`rule_hints.py check-at <項>` 產生；release.py 發版完成時也會印）。
+  - 複查完記一行 `CHECKED <項>`。到期還沒複查，Stop 時會提醒（H-176）。
+- 核准一次一件：
+  - PO 的核准要記下原話（遮罩過）和範圍：`rule_hints.py approve`；`spec_gate.py approve --from-chat` 驗過原話後也記一份（核准只存一處）。
+  - 範圍內的同一個動作，引用原話照做，不重問（H-185）。
+  - 同類動作超出範圍，要另外問（H-185S）。
+- 紀錄裡的時間要讀時鐘再寫：`check_future_time.py scan`（P-20 `FUTURE_TIMESTAMP`）；`gate_check.py --resume` 遇到晚於現在的紀錄時間判不過，doctor 只顯示。
+- 接手盤點：
+  - `check_inventory.py handoff` 檢查秘密、可見性、部署快取、凍結清單四項（`handoff.py export --inventory` 一起跑）。
+  - `check_inventory.py code --plan` 找出程式裡有、計畫裡沒寫的開關（`handoff.py export --code-inventory <計畫>`）。
+- 狀態頁：`status_gen.py` 產生的 status.py 會跑 `rule_hints.py po-pending`，PO_PENDING 裡總監可以自己決定的項目印成 `~ WARN PO_PENDING_SELF`，不影響結果。

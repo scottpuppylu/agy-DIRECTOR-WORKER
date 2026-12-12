@@ -4,3 +4,8 @@ director_work.json
 .dw_locks/
 # 4.0.0 B7 (N7): the project trash of delete_guard.py --trash
 .dw_trash/
+# 5.0.0 C3L4 (KI-257): files macOS Finder and Windows Explorer leave in a folder
+.DS_Store
+Thumbs.db
+# 5.0.0 C3W: runtime state (stop_gate state_dir, rule_hints rounds, approvals, wake timers)
+.dw_state/

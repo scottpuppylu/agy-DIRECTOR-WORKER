@@ -1,0 +1,1 @@
+{"block_rule_modules": ["adapters/bad/bad_rules.py", "adapters/bad/probe_rules.py", "adapters/bad/broken.py", "adapters/bad/missing.py", "../outside.py", "adapters/bad/VARIANT.json"]}

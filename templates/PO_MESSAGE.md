@@ -1,7 +1,7 @@
 <!-- dw: po-message -->
 # 給 PO（產品負責人）的訊息範本
 
-（第一行的標記讓 `gate_check.py` 和 `lang_check.py --plain` 知道整份是給 PO 看的。照 `docs/03`：先結論，一句一件事，代號和術語第一次出現附白話，名詞照專案的 `PO_GLOSSARY.md`。送出前跑 `python -I -X utf8 tools/lang_check.py --plain <這個檔>`，它只提醒、不擋。）
+（第一行的標記讓 `gate_check.py` 和 `lang_check.py --plain` 知道整份是給 PO 看的。照 `docs/03`：先結論，一句一件事，代號和術語第一次出現附白話，名詞照專案的 `PO_GLOSSARY.md`。送出前跑 `python -I -X utf8 tools/lang_check.py --plain <這個檔>`，它只提醒、不擋。時間讀系統時鐘，寫成「下午 3:40」這種上午／下午加時分；講還沒發生的事再加多久之後，例如「下午 3:40（約 20 分鐘後）」。）
 
 ## 結論
 

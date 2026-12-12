@@ -59,6 +59,12 @@ or has no ledger table. Only reads.
 
 CHANGELOG 延後 (deferred) part, generated from the ledger so it cannot quietly say "nothing" (5.0.0):
   --changelog-deferred           prints the `### 延後` part: one line per open or reset row, in ledger order.
+                                 5.0.0 C3L4 (KI-245): each line is masked with privacy_scan.py's rules, private words
+                                 and allow file (of the --repo base checkout, default this tool's own): a drive path,
+                                 user folder, email, token, code name, owner handle, lesson code or private word
+                                 becomes `<rule>`, so the part can be pasted into CHANGELOG as it is; stderr says what
+                                 was masked (`~ MASKED n: rule xN, ...`). No privacy_scan.py or a bad allow file:
+                                 exit 2, nothing printed.
   --check-changelog CHANGELOG.md compares the 延後 part of the --version section (default the top `## X.Y.Z`) with
                                  the ledger: missing part CHANGELOG_DEFERRED_MISSING; "none" while rows are open
                                  CHANGELOG_DEFERRED_NONE_WITH_OPEN_KI; an open row not listed
@@ -509,8 +515,48 @@ def open_rows(rows):
     return [r for r in rows if r["kind"] in ("open", "reset")]
 
 
-def deferred_section(rows):
-    """The CHANGELOG `### 延後` part generated from the ledger rows."""
+def privacy_masker(repo=None):
+    """5.0.0 C3L4 (KI-245): (mask, found): mask(text) returns TEXT with every privacy_scan.py hit replaced by
+    `<rule>` and adds the rules to the list FOUND. It uses privacy_scan's rules, private words and allow file of REPO
+    (default: this tool's own checkout): the same judgement as the scan release.py runs, so text the allow file allows
+    stays. Raises OSError / ValueError when privacy_scan.py is not there or its allow / words file is bad."""
+    import importlib.util  # noqa: PLC0415 - only --changelog-deferred needs it
+    here = pathlib.Path(__file__).resolve().parent
+    if not (here / "privacy_scan.py").is_file():
+        raise OSError("privacy_scan.py is not next to known_issues_check.py")
+    spec = importlib.util.spec_from_file_location("privacy_scan_ki245", here / "privacy_scan.py")
+    scanner = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(scanner)
+    repo = pathlib.Path(repo) if repo else here.parent
+    try:
+        rules, allows = scanner.rules_and_allows(repo, scanner.allow_text_of(repo))
+    except scanner.Invalid as error:
+        raise ValueError(f"privacy_scan: {error}")
+    found = []
+
+    def mask(text):
+        spans = []
+        for rule, hit in scanner.line_hits(text, rules, allows):
+            found.append(rule)
+            start = text.find(hit)
+            while start >= 0:
+                spans.append((start, start + len(hit), rule))
+                start = text.find(hit, start + 1)
+        merged = []  # overlapping hits (a drive path holding a user folder) become one `<drive_path+user_folder>`
+        for start, end, rule in sorted(spans):
+            if merged and start < merged[-1][1]:
+                merged[-1][1] = max(merged[-1][1], end)
+                merged[-1][2] += [rule] if rule not in merged[-1][2] else []
+            else:
+                merged.append([start, end, [rule]])
+        for start, end, names in reversed(merged):
+            text = text[:start] + "<" + "+".join(names) + ">" + text[end:]
+        return text
+    return mask, found
+
+
+def deferred_section(rows, mask=None):
+    """The CHANGELOG `### 延後` part generated from the ledger rows; MASK (privacy_masker) cleans each row (KI-245)."""
     left = open_rows(rows)
     out = ["### 延後", ""]
     if not left:
@@ -519,7 +565,8 @@ def deferred_section(rows):
     out.append("")
     for r in left:
         note = "，".join(x for x in (r["severity"], r["owner"], "退回未完成" if r["kind"] == "reset" else "") if x)
-        out.append(f"- {r['id']}（{note}）：{r['issue']}")
+        line = f"- {r['id']}（{note}）：{r['issue']}"
+        out.append(mask(line) if mask else line)
     return "\n".join(out + [""])
 
 
@@ -548,7 +595,10 @@ def check_changelog(rows, text, version=None):
     if part is None:
         return [f"CHANGELOG_DEFERRED_MISSING: the {version} section has no `### 延後` part"], version, len(left), 0
     all_ids = {r["id"] for r in rows if r["id"]}
-    listed = {i for i in all_ids if re.search(r"(?<![\w-])" + re.escape(i) + r"(?![\w-])", part)}
+    # 5.0.0 C3W: a row is listed by the head of a bullet line (before its first `（`, `(`, `：` or `:`); an ID named
+    # inside another row's text (KI-244's text names KI-113) is not a listing, so the generated part passes its check
+    heads = " ".join(re.split(r"[（(：:]", line, 1)[0] for line in part.splitlines() if re.match(r"\s*[-*+]\s", line))
+    listed = {i for i in all_ids if re.search(r"(?<![\w-])" + re.escape(i) + r"(?![\w-])", heads)}
     problems = []
     if left and not listed:
         problems.append(f"CHANGELOG_DEFERRED_NONE_WITH_OPEN_KI: the {version} 延後 part lists no ledger row, but "
@@ -591,7 +641,15 @@ def main(argv=None):
         print("KNOWN_ISSUES: FAIL rows=0 open=0 done=0 reset=0 closed=0")
         return 2
     if a.changelog_deferred:
-        print(deferred_section(rows))
+        try:  # 5.0.0 C3L4 (KI-245): the part goes into CHANGELOG as it is, so it is masked; unmasked is never printed
+            mask, found = privacy_masker(parse_repos(a.repo).get("base"))
+        except (OSError, ValueError) as error:
+            print(f"FAIL {path.name}: --changelog-deferred cannot mask private text: {error}")
+            return 2
+        print(deferred_section(rows, mask))
+        if found:
+            print(f"~ MASKED {len(found)}: " + ", ".join(f"{rule} x{found.count(rule)}" for rule in dict.fromkeys(found)),
+                  file=sys.stderr)
         return 0
     if a.require_clear:
         clear, more = require_clear(rows, parse_repos(a.repo))

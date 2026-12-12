@@ -81,6 +81,7 @@
 - 額度線不寫死：收尾線和停止線只在 `director_work.json` 的 `runtime.usage.warn_pct`／`stop_pct` 設一次（預設 80／85），PO 每週可以調（PO 2026-12-11，5.0.0 KI-163）；`doctor.py` 印本週實際的值，`usage_line.py` 照它提醒和擋。
 - **到收尾線（warn_pct）**：開始收尾。能在額度用完前完成的就完成，所有工作存檔。
 - **到停止線（stop_pct）**：確定做不完。總監通知所有人強制存檔：本機 commit、更新 RESUME_STATE 四行、停掉自己的排程，等重置後恢復（`docs/06`）。
+- **開工門檻和安全底線分開（5.0.0，KI-130 之二）。** 收尾線和停止線是開工門檻：只決定還能不能開新的重工作（`usage_line.py` 到停止線擋符合 `heavy_patterns` 的新呼叫，印 `USAGE_STOP`）；已開始的工作不會被門檻中斷，會做完再存檔。安全底線是另一條：`usage.exempt_pct` 的豁免上限，到 `stop_pct + exempt_pct` 才只放行讀檔、寫狀態檔和 `final_allow` 的指令（`USAGE_EXEMPT_SPENT`）。目的：不讓一到門檻就丟掉跑到一半的測試或擷取，重置後全部重來。不擋的情況：① 到停止線時已在跑的背景測試，讓它跑完；② 輕的收尾（commit、寫 RESUME_STATE、讀檔），只提醒不擋；③ 用量讀不到（`USAGE_UNKNOWN`）或那個視窗已經重置，不擋。合法出口：PO 調 `warn_pct`／`stop_pct`／`exempt_pct`，或等重置。這和 `docs/02` 的 `SAFETY_FLOOR`（限制性規則的分類）不是同一件事。
 - **接近停止線，放行條件先寫成數字（2.6.0）。** 每個還在排隊的大型工作，事先寫好放行條件（例：PREBUILD 通過，而且前一個測試結束時用量比 stop_pct 低 2 個百分點以上）；排程者量測後照條件放行或延後，不再另外請示。（收件匣 L-083）
 - **收尾的同一輪寫好全部豁免（2.6.0）。** 宣布收尾或暫停時，一次為每條暫停的線寫豁免到重置時間：`tools/waiver.py snooze --file W.json --lane A B C --until "weekly reset" --to <重置時間>`，閒置監看用 `--waiver-file W.json`；只有還在跑的線給短期限。不手寫文字檔。（收件匣 L-084）
 

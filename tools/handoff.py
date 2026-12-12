@@ -27,6 +27,11 @@ quiz    prints 15 questions for the new director (Q01 ... Q15) and writes their 
 score   reads `Q01: ...` or `1. ...` lines. An answer is right when it holds at least 60% of the key's words (CJK counts
         in character pairs); a NONE fact is answered by NONE / 無 / 沒有. 14 of 15 pass (the baton fact-retention score).
 
+--inventory (export, verify) also runs `check_inventory.py handoff --director DIR` (5.0.0 KI-184: secrets, visibility,
+        deploy cache, frozen list each have a record line); --code-inventory PLAN (repeatable) runs
+        `check_inventory.py code --plan PLAN --repo REPO` (switches the code has and the plan never names). Their lines
+        come before the result; they report only and never change it.
+
 Last line `HANDOFF_EXPORT|HANDOFF_VERIFY|HANDOFF_QUIZ|HANDOFF_TEST: PASS|DONE|FAIL|INVALID ...`. Exit 0 pass, 1 fail,
 2 invalid input (missing folder, manifest, key or answers; not UTF-8; broken JSON): no result is never a pass.
 """
@@ -580,6 +585,9 @@ def main(argv=None):
     ap.add_argument("--repo", action="append", default=[], metavar="DIR")
     ap.add_argument("--key", metavar="KEY.json")
     ap.add_argument("--answers", metavar="ANSWERS.md")
+    ap.add_argument("--inventory", action="store_true", help="export / verify: also check_inventory.py handoff")
+    ap.add_argument("--code-inventory", action="append", default=[], metavar="PLAN",
+                    help="export / verify: also check_inventory.py code --plan PLAN")
     a = ap.parse_args(argv)
     tag = {"export": "HANDOFF_EXPORT", "verify": "HANDOFF_VERIFY", "quiz": "HANDOFF_QUIZ", "score": "HANDOFF_TEST"}[a.action]
     try:
@@ -592,11 +600,27 @@ def main(argv=None):
             raise Invalid(f"沒有總監資料夾 {director}")
         if a.action == "quiz" and not a.key:
             raise Invalid("quiz 要 --key（答案檔，放在總監資料夾外）")
+        if (a.inventory or a.code_inventory) and a.action in ("export", "verify"):
+            inventory(a, director)
         return {"export": cmd_export, "verify": cmd_verify, "quiz": cmd_quiz}[a.action](a, director)
     except (Invalid, OSError) as error:
         print(f"  - {error}")
         print(f"{tag}: INVALID")
         return 2
+
+
+def inventory(a, director):
+    """5.0.0 C3W (L5, KI-184): the handover inventory lines of check_inventory.py, printed before the result. They
+    report only: their exit code never changes the handoff result."""
+    tool = pathlib.Path(__file__).with_name("check_inventory.py")
+    runs = ([["handoff", "--director", str(director)]] if a.inventory else []) + (
+        [["code", "--repo", a.repo[0] if a.repo else str(director.resolve().parent)]
+         + ["--plan"] + list(a.code_inventory)] if a.code_inventory else [])
+    for args in runs:
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tool)] + args, capture_output=True,
+                              encoding="utf-8", errors="replace", timeout=300)
+        out = (done.stdout + done.stderr).rstrip()
+        print(out if out else f"  ~ check_inventory.py {args[0]}: no output (exit {done.returncode})")
 
 
 if __name__ == "__main__":

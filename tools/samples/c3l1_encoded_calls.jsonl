@@ -1,0 +1,19 @@
+{"tool_name": "Bash", "tool_input": {"command": "powershell -NoProfile -EncodedCommand RwBlAHQALQBEAGEAdABlAA=="}}
+{"tool_name": "PowerShell", "tool_input": {"command": "pwsh -ec RwBlAHQALQBDAGgAaQBsAGQASQB0AGUAbQAgAC0ATgBhAG0AZQA="}}
+{"tool_name": "Bash", "tool_input": {"command": "pwsh -NoLogo -e ZwBpAHQAIABzAHQAYQB0AHUAcwA7ACAAZwBpAHQAIABsAG8AZwAgAC0ALQBvAG4AZQBsAGkAbgBlACAALQAzAA=="}}
+{"tool_name": "PowerShell", "tool_input": {"command": "powershell.exe -enc RwBlAHQALQBDAG8AbgB0AGUAbgB0ACAAUgBFAEEARABNAEUALgBtAGQAIAB8ACAAUwBlAGwAZQBjAHQALQBPAGIAagBlAGMAdAAgAC0ARgBpAHIAcwB0ACAANQA="}}
+{"tool_name": "Bash", "tool_input": {"command": "powershell -NonInteractive -EncodedCommand VwByAGkAdABlAC0ATwB1AHQAcAB1AHQAIAAnAGgAZQBsAGwAbwAgABZOTHUnAA=="}}
+{"tool_name": "Bash", "tool_input": {"command": "pwsh -encodedcommand:RwBlAHQALQBMAG8AYwBhAHQAaQBvAG4A"}}
+{"tool_name": "Bash", "tool_input": {"command": "pwsh -File scripts/run.ps1 -e prod"}}
+{"tool_name": "PowerShell", "tool_input": {"command": "pwsh -Command Select-String -Pattern x -e README.md"}}
+{"tool_name": "Bash", "tool_input": {"command": "powershell -EncodedCommand ZwBpAHQAIABwAHUAcwBoACAAbwByAGkAZwBpAG4AIABtAGEAaQBuAA=="}, "expect": "block"}
+{"tool_name": "PowerShell", "tool_input": {"command": "pwsh -ec UwB0AG8AcAAtAFAAcgBvAGMAZQBzAHMAIAAtAE4AYQBtAGUAIABuAG8AdABlAHAAYQBkAA=="}, "expect": "block"}
+{"tool_name": "Bash", "tool_input": {"command": "pwsh -e UwBlAHQALQBDAG8AbgB0AGUAbgB0ACAAQQBHAEUATgBUAFMALgBtAGQAIAAnAHgAJwA="}, "expect": "block"}
+{"tool_name": "Bash", "tool_input": {"command": "pwsh -e RwBlAHQALQBDAG8AbgB0AGUAbgB0ACAALgBlAG4AdgA="}, "expect": "block"}
+{"tool_name": "Bash", "tool_input": {"command": "pwsh -e cAB3AHMAaAAgAC0AZQBjACAAWgB3AEIAcABBAEgAUQBBAEkAQQBCAHcAQQBIAFUAQQBjAHcAQgBvAEEAQwBBAEEATABRAEIAbQBBAEEAPQA9AA=="}, "expect": "block"}
+{"tool_name": "Bash", "tool_input": {"command": "powershell -EncodedCommand notbase64!!"}, "expect": "block"}
+{"tool_name": "Bash", "tool_input": {"command": "pwsh -ec R2V0LURhdGU="}, "expect": "block"}
+{"tool_name": "Bash", "tool_input": {"command": "pwsh -ec AAECAxsA"}, "expect": "block"}
+{"tool_name": "Bash", "tool_input": {"command": "pwsh -ec $PAYLOAD"}, "expect": "block"}
+{"tool_name": "Bash", "tool_input": {"command": "pwsh -ec:ZwBpAHQAIABwAHUAcwBoACAALQAtAGYAbwByAGMAZQA="}, "expect": "block"}
+{"tool_name": "Bash", "tool_input": {"command": "pwsh /ec ZwBpAHQAIABwAHUAcwBoAA=="}, "expect": "block"}

@@ -150,6 +150,24 @@ def order_base(text):
 ORDER_ID = re.compile(r"[A-Za-z]+(?:-[A-Za-z]+)*-\d+")
 
 
+def merger_warning(order):
+    """5.0.0 C3W (L7, KI-139): `~ WARN MERGER ...` when the DIRECTOR_STATE.md beside the order (its folder or the one
+    above) has no `MERGER:` line naming who merges into the main line (docs/02: one merger per repo); None otherwise,
+    also when there is no DIRECTOR_STATE.md (a project without a Director)."""
+    for folder in (order.resolve().parent, order.resolve().parent.parent):
+        state = folder / "DIRECTOR_STATE.md"
+        if state.is_file():
+            try:
+                text = state.read_text(encoding="utf-8-sig", errors="replace")
+            except OSError:
+                return None
+            if re.search(r"(?mi)^[ \t>*-]*MERGER[ \t]*[:：][ \t]*\S", text):
+                return None
+            return (f"~ WARN MERGER: {state.as_posix()} has no `MERGER: <director line>` line; write who merges into "
+                    "the main line (docs/02: one merger per repo), the others hand in branches")
+    return None
+
+
 def order_ids(text, path):
     """2.2.5 (from ds.4 B2): the IDs a commit message may name this order by: the leading `WO-n` / `WO-DS-n` of the
     title's first word and of the file name."""
@@ -483,6 +501,9 @@ def main():
         print(f"... {len(others) - a.max_lines} more OTHER")
     for note in notes:
         print(f"NOTE: {note}")
+    merger = merger_warning(order)
+    if merger:  # 5.0.0 C3W (L7, KI-139): a reminder; the verdict below does not change
+        print(merger)
     if where:
         print(where)
     if marked:

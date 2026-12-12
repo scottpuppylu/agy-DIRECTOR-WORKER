@@ -29,6 +29,7 @@ manual / auto) and PostCompact (compact_summary) also exist; PostCompact cannot 
 Claude Code build is NOT_VERIFIED by a live run. Standard library only.
 """
 import argparse
+import datetime
 import importlib.util
 import json
 import pathlib
@@ -196,7 +197,60 @@ def main(argv=None):
     sys.stdout.flush()  # bytes, not text: no CR added on Windows, so the cap is exact
     sys.stdout.buffer.write(render(text, path.as_posix(), a.max_bytes, tuple(a.section or DEFAULT_SECTIONS),
                                    lang_line(text, settings), now_text(a.now)).encode("utf-8"))
+    hint = interrupted_line(path, stdin_text)
+    if hint:  # 5.0.0 C3W hook #4 (KI-177): after the capped text, one line; it never cuts the state itself
+        sys.stdout.buffer.write(("\n" + hint + "\n").encode("utf-8"))
+    missed = missed_wake_line(a.config, a.now)
+    if missed:  # 5.0.0 C3W (L3, KI-238): a wake the OS scheduler never ran is said at the start of the session
+        sys.stdout.buffer.write((missed + "\n").encode("utf-8"))
     return 0
+
+
+def missed_wake_line(config=None, now=None, grace_min=10.0):
+    """5.0.0 C3W (L3): one line when wake_os.json holds a wake that did not fire (missed, or armed and more than
+    grace_min minutes past); reads only (`wake_os.py wakes` marks and audits). Any failure gives None."""
+    try:
+        def load(name):
+            spec = importlib.util.spec_from_file_location(f"dw_resume_{name}", pathlib.Path(__file__).with_name(name + ".py"))
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module
+        wake = load("wake_os")
+        settings, base = load("_runtime").load_runtime(config)
+        tasks = wake.read_record(wake.record_path(settings, base))["tasks"]
+        moment = wake.parse_time(now) if now else wake.now_local()
+        names = []
+        for task in tasks:
+            status = task.get("status")
+            if status == "armed":
+                try:
+                    late = moment - wake.parse_time(task.get("at")) > datetime.timedelta(minutes=grace_min)
+                except Exception:  # noqa: BLE001
+                    late = False
+                status = "missed" if late else status
+            if status == "missed":
+                names.append(str(task.get("name")))
+        if not names:
+            return None
+        return (f"HINT WAKE_MISSED: {len(names)} wake(s) never fired ({', '.join(names[:3])}); run `wake_os.py wakes`, "
+                "then arm a new WAKE_AT from the real RESET_AT")
+    except Exception:  # noqa: BLE001 - a reminder never costs the resume text
+        return None
+
+
+def interrupted_line(path, stdin_text):
+    """5.0.0 C3W hook #4: rule_hints.resume_hint for FILE (HINT H-177 when IN_FLIGHT work was cut off), keyed on the
+    SessionStart session; any failure gives None (the resume text still goes out)."""
+    try:
+        call = json.loads(stdin_text) if stdin_text.strip() else {}
+        session = call.get("session_id") if isinstance(call, dict) else None
+        spec = importlib.util.spec_from_file_location("dw_resume_rule_hints",
+                                                      pathlib.Path(__file__).with_name("rule_hints.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.resume_hint(path, session if isinstance(session, str) else None)
+    except Exception:  # noqa: BLE001 - a reminder never costs the resume text
+        return None
 
 
 if __name__ == "__main__":

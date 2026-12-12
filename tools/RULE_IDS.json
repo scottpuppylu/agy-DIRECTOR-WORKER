@@ -1,0 +1,31 @@
+{
+ "schema": "dw-rule-ids/1",
+ "about": "One rule-ID registry for the base and every variant (5.0.0 KI-192). G-numbers (base.pattern) belong to the base: guard_rules.json and the base modules' BLOCK_RULES. A variant may use a G-number only for the same base rule; its own rules take its prefix (variants.<adapters folder>.prefix). collisions: the same id meaning two different rules (found by a person); a variant that still uses one fails until it is renamed. Check: python -I -X utf8 tools/rules_registry.py check (RULE_ID_COLLISION / RULE_ID_PREFIX / RULE_ID_SCHEMA).",
+ "base": {
+  "pattern": "^G\\d{2,3}$"
+ },
+ "variants": {
+  "antigravity": {"prefix": "AG"},
+  "claude": {"prefix": "CLD_"},
+  "codex": {"prefix": "CDX_"},
+  "deepseek": {"prefix": "DSH_"}
+ },
+ "collisions": [
+  {
+   "id": "G53",
+   "variant": "antigravity",
+   "base_rule": "a tag that names a release is not moved or deleted without the PO",
+   "variant_rule": "no session reads the Antigravity / Gemini sign-in files",
+   "rename_to": "AG53",
+   "found": "5.0.0 B2 (KI-192)"
+  },
+  {
+   "id": "G12",
+   "variant": "deepseek",
+   "base_rule": "no work order formats or wipes a disk",
+   "variant_rule": "ending processes by name is forbidden",
+   "rename_to": "DSH_KILL_BY_NAME",
+   "found": "5.0.0 C3L5B (KI-192)"
+  }
+ ]
+}

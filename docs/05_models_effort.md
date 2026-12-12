@@ -72,6 +72,7 @@ effort 等級：`low / medium / high / xhigh / max`。
 - **能同時就同時派**：兩條長線互不依賴就一起派，不要等一條做完才派下一條。
 - **派工前查重複**（2.5.0，L-067）：`tools/dispatch_check.py --dup "<標題和範圍>" --resume "<各線>/**/RESUME_STATE*.md" --repo <repo>`，有 `~ WARN DUP` 先看那條線或那個 commit 是不是已經在做。
 - **語言行**（4.0.0）：subagent 和新開的 session 不會繼承對話裡的語言要求。工單檔頭、派工訊息、subagent 提示詞的第一行都要寫 `LANG: <language.user>`，並註明「回報用這個語言」；DISPATCH 那一筆的 basis 欄加 `lang=<language.user>`。`dispatch_check.py --log` 對沒有 LANG 的 DISPATCH 紀錄或工單印 `~ WARN LANG_MISSING`（`--order <工單>` 可單獨查工單）。
+- **交件方式和路徑**（5.0.0）：subagent 也會讀到使用者層的全域規則，曾照「有事問某個 session」把交件送到別的專案的總監。派 subagent 的提示詞寫明「交件只用最後一則回覆，不用跨工作階段訊息送給任何 session」。在 worktree 裡工作的 subagent，提示詞給絕對路徑（worktree 根目錄、要跑的程式、輸出位置），跑前印出解析後的路徑：用相對路徑曾跑到主線的程式。
 - **派工前估時間**：每條線估一個時間寫進規劃；兩條線同時在跑的時間不到較長那條的一半，就合併成一條或重切。
 
 ### 不要為省額度犧牲品質的界線

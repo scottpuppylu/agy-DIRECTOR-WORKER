@@ -1,0 +1,2762 @@
+{
+ "schema": "dw-rules-registry/1",
+ "about": "How each normative sentence of DW is put into practice (5.0.0 S7). Check: python -I -X utf8 tools/rules_registry.py check [--changed-since REV]. Variants keep their own rows in adapters/<x>/RULES_REGISTRY.json.",
+ "rules": [
+  {
+   "id": "S7-REGISTER",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "每條新加或改過的規範句，都要在 RULES_REGISTRY.json 登記它怎麼落實（block / ask / remind / hint / check / test / text / judgment）。",
+   "form": "check",
+   "severity": "FAIL",
+   "purpose": "每條規則都查得到由誰執行；寫了卻沒人執行的規則一眼就看得出來。",
+   "enforced_by": [
+    "tools/rules_registry.py:check",
+    "test_s7_rules_registry_rows",
+    "test_s7_unregistered_rule_sentence"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "S6-RULE-CHANGE",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "規則或影響結果的設定改了，要列得出改了哪幾句、哪條防護、哪個設定。",
+   "form": "check",
+   "severity": "WARN",
+   "purpose": "規則改動留紀錄（PO 12-11），之後查得到是哪一版、哪一句開始不一樣。",
+   "enforced_by": [
+    "tools/rule_change.py:changes",
+    "test_s6_rule_change_diff"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "S10-HINT",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "提醒只提醒、不擋；沒觸發時不出聲，同一輪同一條只出現一次，一行不超過 200 字。",
+   "form": "test",
+   "enforced_by": [
+    "tools/hints.py:hint",
+    "test_s10_hint_once_per_round"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "S10-EVENTS",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "提醒、規則讓位、規則改動、喚醒都記進稽核鏈（hint / rule_override / rule_change / wake），原因先遮罩。",
+   "form": "test",
+   "enforced_by": [
+    "tools/audit_log.py:append_event",
+    "test_s10_audit_event_kinds"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "INDIRECT",
+   "layer": "base",
+   "source": "tools/hook_guard.py#encoded_commands",
+   "sentence": "PowerShell -EncodedCommand 的內容先解碼再照一般命令判斷；解不開才擋，並附可行做法",
+   "form": "block",
+   "enforced_by": [
+    "tools/hook_guard.py:encoded_commands",
+    "tools/hook_guard.py:decode_encoded",
+    "test_ki_241_encoded_commands_decoded"
+   ],
+   "added": "5.0.0",
+   "ki": "KI-241"
+  },
+  {
+   "id": "KI-229",
+   "layer": "base",
+   "source": "tools/hook_guard.py#put_in_targets",
+   "sentence": "> 後面的 $NAME 用的是這個 > 之前最後一次設定的值，同一行重設不會被誤擋",
+   "form": "test",
+   "enforced_by": [
+    "tools/hook_guard.py:put_in_targets",
+    "test_ki_229_names_in_order"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "KI-231",
+   "layer": "base",
+   "source": "tools/hook_guard.py#put_names",
+   "sentence": "沒加引號的 heredoc 內文裡的 $NAME 代入同一行前面設定的值再判斷",
+   "form": "test",
+   "enforced_by": [
+    "tools/hook_guard.py:put_names",
+    "tools/hook_guard.py:read_inline",
+    "test_ki_231_open_heredoc_names"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "KI-230",
+   "layer": "base",
+   "source": "tools/hook_guard.py#call_facts",
+   "sentence": "一行命令寫入的每個檔名只列一次",
+   "form": "test",
+   "enforced_by": [
+    "tools/hook_guard.py:call_facts",
+    "test_ki_230_written_once"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "KI-236",
+   "layer": "base",
+   "source": "tools/hook_guard.py#CODE_RUNS",
+   "sentence": "直譯器程式碼裡會啟動其他程式或寫到執行時才組出的路徑，記成 unseen 寫進 block log（只記種類次數，不擋、不記內容）",
+   "form": "test",
+   "enforced_by": [
+    "tools/hook_guard.py:read_inline",
+    "tools/hook_guard.py:pre_tool_hook",
+    "tools/hook_guard.py:block_log",
+    "test_ki_236_unseen_recorded"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "KI-252",
+   "layer": "base",
+   "source": "tools/hook_guard.py#git_long",
+   "sentence": "git branch／tag／config 的長選項縮寫照它代表的選項判斷，唯讀縮寫不再被當成改動",
+   "form": "test",
+   "enforced_by": [
+    "tools/hook_guard.py:git_long",
+    "tools/hook_guard.py:git_change",
+    "test_ki_252_git_option_starts"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "KI-249",
+   "layer": "base",
+   "source": "tools/hook_guard.py#first",
+   "sentence": "變體規則註明 refines 某條基板規則時，擋下訊息顯示變體自己的原因和出口，排在那條基板規則的位置",
+   "form": "test",
+   "enforced_by": [
+    "tools/hook_guard.py:first",
+    "tools/hook_guard.py:refines_of",
+    "test_ki_249_variant_message_first"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "KI-251",
+   "layer": "base",
+   "source": "tools/rules_purpose_check.py#variant_problems",
+   "sentence": "變體在 VARIANT.json block_rule_modules 登記的擋下規則模組，也要有目的、為何不只提醒、出口、3 個以上反例和 false_block_probe",
+   "form": "check",
+   "enforced_by": [
+    "tools/rules_purpose_check.py:variant_problems",
+    "tools/rules_purpose_check.py:variant_modules",
+    "test_ki_251_variant_block_rules"
+   ],
+   "added": "5.0.0",
+   "purpose": "變體自己的擋下規則也要說得出目的、出口和反例，才不會誤擋",
+   "severity": "FAIL"
+  },
+  {
+   "id": "C-253a",
+   "layer": "base",
+   "source": "docs/02_work_orders_gates.md#工單",
+   "sentence": "使用者選了選項時，核准範圍只到那個選項寫明的內容；卡上的確認原話不是整個選項（多寫或少寫）就是 OPTION_SCOPE，不核准",
+   "form": "check",
+   "enforced_by": [
+    "tools/spec_gate.py:option_fit",
+    "tools/spec_gate.py:chat_evidence",
+    "test_ki_253_option_pick_scope"
+   ],
+   "purpose": "選項只代表使用者同意那一句，不能被代理拿去推廣成更大的核准",
+   "severity": "FAIL",
+   "added": "5.0.0"
+  },
+  {
+   "id": "C-253b",
+   "layer": "base",
+   "source": "docs/02_work_orders_gates.md#工單",
+   "sentence": "代理在提問裡寫的選項，使用者沒選就是代理自己的話，不算核准（SELF_APPROVAL）",
+   "form": "check",
+   "enforced_by": [
+    "tools/transcript_reader.py:is_user",
+    "tools/spec_gate.py:chat_evidence",
+    "test_ki_253_agent_option_not_approval"
+   ],
+   "purpose": "代理不能把自己列出的選項當成使用者的確認",
+   "severity": "FAIL",
+   "added": "5.0.0"
+  },
+  {
+   "id": "C-232",
+   "layer": "base",
+   "source": "docs/02_work_orders_gates.md#工單",
+   "sentence": "同一個 brief-history 一次只能有一個核准在寫；另一個在寫時等 5 秒，還在寫就 INVALID HISTORY_BUSY、什麼都不寫",
+   "form": "check",
+   "enforced_by": [
+    "tools/spec_gate.py:history_lock",
+    "tools/spec_gate.py:check",
+    "test_ki_232_history_lock"
+   ],
+   "purpose": "兩個核准同時跑時，雜湊清單不會掉檔，也不會收進沒核對過的檔",
+   "severity": "FAIL",
+   "added": "5.0.0"
+  },
+  {
+   "id": "C-234",
+   "layer": "base",
+   "source": "docs/02_work_orders_gates.md#工單",
+   "sentence": "沒有雜湊清單的舊 brief-history，第一次核准前先核對每份舊核准紀錄（格式、版次和雜湊對得上檔名、快照在旁邊）；對不上就 APPROVAL_BROKEN、不收",
+   "form": "check",
+   "enforced_by": [
+    "tools/spec_gate.py:intake_problems",
+    "tools/spec_gate.py:approve_blocked",
+    "test_ki_234_legacy_intake"
+   ],
+   "purpose": "在清單出現前被改過的核准紀錄，不會在第一次記雜湊時被當成已核准",
+   "severity": "FAIL",
+   "added": "5.0.0"
+  },
+  {
+   "id": "C-235",
+   "layer": "base",
+   "source": "docs/02_work_orders_gates.md#工單",
+   "sentence": "核准時把 brief-history 的雜湊寫進 git 的稽核紀錄；HASHES/ 少了稽核紀錄記過的檔，check 警告 AUDIT_GAP，不擋",
+   "form": "check",
+   "enforced_by": [
+    "tools/spec_gate.py:audit_hashes",
+    "tools/spec_gate.py:audit_gaps",
+    "test_ki_235_audit_hashes"
+   ],
+   "purpose": "雜湊清單和紀錄一起被刪掉時事後還查得到（裁定 8：查得到、不擋）",
+   "severity": "WARN",
+   "added": "5.0.0"
+  },
+  {
+   "id": "T-238a",
+   "layer": "base",
+   "source": "docs/06b_on_demand_procedures.md#額度重置後的喚醒",
+   "sentence": "沒做完就停時，stop_gate wake --write 寫 WAKE_AT 的同時，交給系統排程器在那個時間喚醒一次（同一個窗只留一筆）",
+   "form": "test",
+   "enforced_by": [
+    "tools/stop_gate.py:os_wake",
+    "tools/wake_os.py:arm",
+    "test_ki_238_stop_gate_wake_write_arms_os",
+    "test_ki_238_wake_os_arm_disarm_own_only",
+    "test_ki_238_wake_os_cron_launchd_fired"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "C-238b",
+   "layer": "base",
+   "source": "docs/06b_on_demand_procedures.md#額度重置後的喚醒",
+   "sentence": "排好的系統喚醒過了時間（寬限 10 分鐘）還沒觸發，wakes 標成 missed、寫一行稽核並 exit 1",
+   "form": "check",
+   "enforced_by": [
+    "tools/wake_os.py:wakes",
+    "test_ki_238_wakes_reports_missed"
+   ],
+   "purpose": "喚醒沒發生要被看見，不能等到隔天才發現工作停了",
+   "severity": "FAIL",
+   "added": "5.0.0"
+  },
+  {
+   "id": "T-238c",
+   "layer": "base",
+   "source": "docs/06b_on_demand_procedures.md#額度重置後的喚醒",
+   "sentence": "wake_os disarm 只刪自己記錄裡的排程，不在記錄裡的名稱拒絕、不動系統上別人的排程",
+   "form": "test",
+   "enforced_by": [
+    "tools/wake_os.py:disarm",
+    "test_ki_238_wake_os_arm_disarm_own_only"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "H-177",
+   "layer": "base",
+   "source": "docs/06b_on_demand_procedures.md#恢復程序（任何 session 被打斷後第一件事）",
+   "sentence": "RESUME_STATE 的 IN_FLIGHT 裡程序已不在（或 PID 已換人）且完成檔不在的擷取、量測、打包、匯入，提醒要重做、不沿用",
+   "form": "hint",
+   "enforced_by": [
+    "tools/proc_tree.py:interrupted_hint",
+    "tools/proc_tree.py:interrupted",
+    "test_ki_177_interrupted_inflight"
+   ],
+   "purpose": "中斷後沿用半成品會讓結果看起來有、其實是壞的",
+   "trigger": "恢復時 RESUME_STATE 的 IN_FLIGHT 有被打斷的項目",
+   "added": "5.0.0"
+  },
+  {
+   "id": "T-237",
+   "layer": "base",
+   "source": "docs/02_work_orders_gates.md#重資源排程（有總管時）",
+   "sentence": "停機照快照結束整棵程序樹；PID 已被別的程序重用（開始時間不同）就不殺、列 reused；子孫用 Job／程序群組關住跑不出去",
+   "form": "test",
+   "enforced_by": [
+    "tools/proc_tree.py:end_tree",
+    "tools/proc_tree.py:spawn_in_job",
+    "test_ki_237_orphan_child_ended_from_snapshot",
+    "test_ki_237_end_tree_skips_reused_pid",
+    "test_ki_237_spawn_in_job_ends_whole_tree",
+    "test_ki_237_select_worktree"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "C-240",
+   "layer": "base",
+   "source": "tools/README.md#doctor.py（1.1.0）",
+   "sentence": "doctor 依 VARIANT.json 的 hooks 清單查每個 hook 檔在不在，不在就 NOT_ENFORCED install 並印重建指令",
+   "form": "check",
+   "enforced_by": [
+    "tools/doctor.py:variant_hook_gaps",
+    "tools/doctor.py:install_gaps",
+    "test_ki_240_doctor_reads_variant_hooks"
+   ],
+   "purpose": "裝少了 hook 時保護其實沒開，要大聲說出來並告訴怎麼補",
+   "severity": "FAIL",
+   "added": "5.0.0"
+  },
+  {
+   "id": "C-128",
+   "layer": "base",
+   "source": "docs/02_work_orders_gates.md#發版（2.2.2）",
+   "sentence": "發版前每個要送出的 commit 都要寫明用哪個 AI 工具做的（Co-Authored-By 或 AI-Tool 尾行；人自己寫的寫 AI-Tool: none），規則進 repo 之後的 commit 少寫就停",
+   "form": "check",
+   "enforced_by": [
+    "tools/release.py:Release.attribution",
+    "test_ki_128_ai_attribution"
+   ],
+   "purpose": "送出去的歷史要查得到每個改動是哪個工具做的，出問題時才找得到來源",
+   "severity": "FAIL",
+   "added": "5.0.0"
+  },
+  {
+   "id": "C-170",
+   "layer": "base",
+   "source": "docs/02_work_orders_gates.md#發版（2.2.2）",
+   "sentence": "發版時量每輪必讀鏈（24 KB）和每個平台規則檔（200 行），超過就停",
+   "form": "check",
+   "enforced_by": [
+    "tools/release.py:Release.size",
+    "tools/memory_size_check.py:size_limits",
+    "test_ki_170_size_limits"
+   ],
+   "purpose": "每輪都讀的文件太長會吃掉額度、擠掉真正的工作內容；發版那一刻是最後能攔下的地方",
+   "severity": "FAIL",
+   "added": "5.0.0"
+  },
+  {
+   "id": "C-258",
+   "layer": "base",
+   "source": "tools/README.md#tools",
+   "sentence": "規則包的文字不能叫使用者去儲值或付款（儲值、付款、pay、top up）；講付款方式、付款資訊等名詞或叫使用者決定要不要儲值不算",
+   "form": "check",
+   "enforced_by": [
+    "tools/manual_step_scan.py:hits",
+    "test_ki_258_pay_is_not_a_step"
+   ],
+   "purpose": "花錢永遠是 PO 自己的決定，不能寫成交給他做的一個步驟",
+   "severity": "FAIL",
+   "added": "5.0.0"
+  },
+  {
+   "id": "C-257",
+   "layer": "base",
+   "source": "tools/README.md#tools",
+   "sentence": "CI 的 selftest 工作也跑 manual_step_scan，規則包裡交給使用者手動做的句子讓 CI 失敗",
+   "form": "check",
+   "enforced_by": [
+    "tools/manual_step_scan.py:main",
+    "test_ki_257_suite_hooks_and_ci_scan"
+   ],
+   "purpose": "手動步驟句子要在合併前被攔下，不是等到發版或使用者讀到",
+   "severity": "FAIL",
+   "added": "5.0.0"
+  },
+  {
+   "id": "T-257",
+   "layer": "base",
+   "source": "tools/README.md#tools",
+   "sentence": "變體自己的測試套件用 _runtime.suite_hooks(globals()) 取得 checks／failures／skipped／Skip／require／guarded，regress_all 才能逐支跑它；SKIP 照樣算失敗",
+   "form": "test",
+   "enforced_by": [
+    "tools/_runtime.py:suite_hooks",
+    "test_ki_257_suite_hooks_and_ci_scan"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "T-245",
+   "layer": "base",
+   "source": "docs/02_work_orders_gates.md#發版（2.2.2）",
+   "sentence": "release --changelog-deferred 印出的延後項目先過隱私遮蔽",
+   "form": "test",
+   "enforced_by": [
+    "tools/known_issues_check.py:privacy_masker",
+    "test_ki_245_changelog_deferred_masked"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "T-242",
+   "layer": "base",
+   "source": "docs/02_work_orders_gates.md#發版（2.2.2）",
+   "sentence": "CI 跑新測試三次時用 --since previous，以上一個已發版本為界",
+   "form": "test",
+   "enforced_by": [
+    "tools/regress_all.py:previous_release",
+    "test_ki_242_since_previous"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "KI-161-PROJECT-WINS",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "專案自己的規則檔有寫的事，照專案規則；DW 預設讓位，讓位記一行 rule_override。",
+   "form": "test",
+   "enforced_by": [
+    "tools/rule_change.py:prefer_project",
+    "tools/rule_change.py:overrides",
+    "test_ki_161_project_rule_overrides_default",
+    "test_ki_161_override_logged_in_audit",
+    "test_ki_161_safety_override_flagged_not_blocked"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "KI-161-CHANGELOG-ALIGN",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "DW 自己的規則檔改了，CHANGELOG 要有一條寫到它並說明對齊初衷。",
+   "form": "check",
+   "severity": "FAIL",
+   "purpose": "規則改動留紀錄（PO 12-11）；沒寫理由的改動之後查不出為什麼改。",
+   "enforced_by": [
+    "tools/rule_change.py:changelog_problems",
+    "test_ki_161_rule_file_change_without_changelog_fails",
+    "test_ki_161_typo_fix_with_changelog_passes"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "KI-161-USER-RULE-EDIT",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "使用者專案的規則檔被改時，稽核 hook 自動記一行 rule_change，不擋。",
+   "form": "test",
+   "enforced_by": [
+    "tools/audit_log.py:cmd_append",
+    "test_ki_161_user_rule_edit_auto_logged",
+    "test_ki_161_non_rule_file_edit_not_logged"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "H-176",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "影響結果的設定改了算一次發版：24 小時與 7 天後各複查一次，複查完記一行 CHECKED。",
+   "form": "hint",
+   "purpose": "設定改完沒人回頭看，壞掉要很久才發現（KI-176）。",
+   "trigger": "Stop：總監紀錄有到期的 CHECK_AT <時間> <項> 行、後面沒有 CHECKED <項>；一天一次",
+   "enforced_by": [
+    "tools/rule_hints.py:for_event",
+    "tools/rule_hints.py:check_at_lines",
+    "test_ki_176_config_review_due_reminds",
+    "test_ki_17x_normal_flow_no_reminder"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "H-178S",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "start_session 只在 PO 說話的那一輪開；其他 session 的訊息或事件開始的輪只提議。",
+   "form": "hint",
+   "purpose": "避免工作線自己連鎖開 session、PO 不知道（KI-178）。",
+   "trigger": "PreToolUse start_session，對話紀錄顯示這輪不是 PO 開口、PO 也沒回答問題",
+   "enforced_by": [
+    "tools/rule_hints.py:for_event",
+    "tools/rule_hints.py:round_opened_by_user",
+    "test_ki_178_start_session_not_po_round_reminds",
+    "test_ki_17x_normal_flow_no_reminder"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "H-178M",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "跨 session 訊息有上限，一輪超過就改寫檔、一次講完。",
+   "form": "hint",
+   "purpose": "訊息太多會吃額度、也讓對方被打斷（KI-178，lesson 11）。",
+   "trigger": "PostToolUse SendMessage／send_message 一輪超過 runtime.hints.message_limit（預設 8）；Stop 時再看一次（同輪不重複）",
+   "enforced_by": [
+    "tools/rule_hints.py:for_event",
+    "test_ki_178_message_count_reminds",
+    "test_ki_17x_normal_flow_no_reminder"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "H-179",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "紀錄檔裡的時間要讀時鐘再寫，不能晚於現在。",
+   "form": "hint",
+   "purpose": "猜的時間讓接手的人排錯順序（KI-179）。",
+   "trigger": "PostToolUse 寫 RESUME*／*LOG*.md（不含 CHANGELOG），寫入的文字有晚於現在的紀錄時間",
+   "enforced_by": [
+    "tools/rule_hints.py:for_event",
+    "tools/check_future_time.py:future_stamps",
+    "test_ki_179_record_write_future_reminds",
+    "test_ki_17x_normal_flow_no_reminder"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "H-180P",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "總監做規劃、實作派工；一輪改了檔卻沒有派工要提醒。",
+   "form": "hint",
+   "purpose": "總監自己動手做實作會擠掉規劃與審查（KI-180，lessons 48、117）。",
+   "trigger": "Stop：runtime.roles 認定的總監 session 這輪改了非紀錄檔、沒寫 DISPATCH",
+   "enforced_by": [
+    "tools/rule_hints.py:for_event",
+    "test_ki_180_edit_without_dispatch_reminds",
+    "test_ki_17x_normal_flow_no_reminder"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "H-180D",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "寫 DISPATCH 前先跑 dispatch_check.py --dup 查重。",
+   "form": "hint",
+   "purpose": "重複派工浪費額度、兩條線改同一份檔（KI-180）。",
+   "trigger": "PostToolUse 寫入含 DISPATCH WO- 行，這輪沒有 dispatch_check --dup 的 Bash 呼叫",
+   "enforced_by": [
+    "tools/rule_hints.py:for_event",
+    "test_ki_180_edit_without_dispatch_reminds",
+    "test_ki_17x_normal_flow_no_reminder"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "H-181",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "重度 build／擷取要等看板上的 GO 才跑。",
+   "form": "hint",
+   "purpose": "多條線同時跑重度工作會互搶機器、量測失真（KI-181，lesson 90）。",
+   "trigger": "PreToolUse Bash 符合 heavy_patterns，且 runtime.hints.go_board 設了、上面沒有時段涵蓋現在的 GO 行；沒設看板不提醒",
+   "enforced_by": [
+    "tools/rule_hints.py:for_event",
+    "tools/rule_hints.py:live_go",
+    "test_ki_181_build_without_go_reminds",
+    "test_ki_17x_normal_flow_no_reminder"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "H-182",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "子代理與派工提示詞要寫專案語言。",
+   "form": "hint",
+   "purpose": "子代理不繼承對話語言，回報會變成別的語言（KI-182，lesson 135）。",
+   "trigger": "PreToolUse Agent／Task，設定有 language.user，提示詞沒有 LANG 行、語言代碼或語言名稱",
+   "enforced_by": [
+    "tools/rule_hints.py:for_event",
+    "tools/rule_hints.py:language_named",
+    "test_ki_182_agent_without_language_reminds",
+    "test_ki_17x_normal_flow_no_reminder"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "H-183",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "撤得回的事（docs/06b 自決清單）總監自己決定，不放進 PO 待決。",
+   "form": "hint",
+   "purpose": "PO 待決塞滿總監能決定的事，真正要 PO 決定的會被淹沒（KI-183，lesson 137）。",
+   "trigger": "PostToolUse 寫 PO_PENDING*.md，新行符合自決清單、且沒提到刪除／公開／付費／使用者層設定",
+   "enforced_by": [
+    "tools/rule_hints.py:for_event",
+    "tools/rule_hints.py:po_pending_self_items",
+    "test_ki_183_po_pending_in_self_list_warns",
+    "test_ki_17x_normal_flow_no_reminder"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "H-185",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "核准一次一件：範圍內的同一動作引用原話照做、不重問。",
+   "form": "hint",
+   "purpose": "已核准的事再問一次是打擾 PO；引用原話也留下依據（KI-185，docs/14）。",
+   "trigger": "PreToolUse Bash 符合 approval_patterns，且 approvals.json 有完全相同的動作",
+   "enforced_by": [
+    "tools/rule_hints.py:for_event",
+    "tools/rule_hints.py:record_approval",
+    "tools/rule_hints.py:approval_hint",
+    "test_ki_185_approval_scope_logged",
+    "test_ki_17x_normal_flow_no_reminder"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "H-185S",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "核准不推廣：同類動作超出原範圍要另外問。",
+   "form": "hint",
+   "purpose": "把一次核准當成整類授權，會做出 PO 沒同意的事（KI-185，docs/14）。",
+   "trigger": "PreToolUse Bash 符合 approval_patterns，approvals.json 只有同類、不同目標的核准",
+   "enforced_by": [
+    "tools/rule_hints.py:for_event",
+    "tools/rule_hints.py:approval_hint",
+    "test_ki_185_approval_scope_logged",
+    "test_ki_17x_normal_flow_no_reminder"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "FUTURE_TIMESTAMP",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "紀錄（RESUME_STATE、DIRECTOR_LOG）裡不能有晚於現在的時間（WO-60 P-20）。",
+   "form": "check",
+   "severity": "WARN",
+   "purpose": "猜的時間讓接手、排程與稽核對不上（KI-179）；doctor 提醒、gate_check 擋（B3W 接）。",
+   "enforced_by": [
+    "tools/check_future_time.py:scan",
+    "test_ki_179_future_timestamp_reported",
+    "test_p20_future_timestamp_fails",
+    "test_ki_179_normal_flow_no_reminder"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "INVENTORY_MISSING",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "接手時秘密、可見性、部署快取、凍結清單四項都要有盤點紀錄。",
+   "form": "check",
+   "severity": "WARN",
+   "purpose": "接手漏盤點，接手的人不知道哪裡有風險（KI-184）。",
+   "enforced_by": [
+    "tools/check_inventory.py:handoff_inventory",
+    "test_ki_184_inventory_lists_all",
+    "test_ki_184_normal_flow_no_reminder"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "CODE_ONLY",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "程式裡的開關（環境變數、FEATURE_ 常數、設定布林）要在計畫或交接文件寫到。",
+   "form": "check",
+   "severity": "WARN",
+   "purpose": "只有程式知道的開關，接手的人關不掉也找不到（KI-184）。",
+   "enforced_by": [
+    "tools/check_inventory.py:code_only",
+    "test_ki_184_inventory_lists_all",
+    "test_ki_184_normal_flow_no_reminder"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "PO_PENDING_SELF",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "PO 待決清單不放總監可自決的事（status_gen 顯示）。",
+   "form": "check",
+   "severity": "WARN",
+   "purpose": "同 H-183，給狀態頁用的整檔檢查（KI-183）。",
+   "enforced_by": [
+    "tools/rule_hints.py:po_pending_self_items",
+    "test_ki_183_po_pending_in_self_list_warns"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "KI-171-SINGLE-WRITER",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "同一個檔同時只有一個寫入者（稽核鎖、dwlock）。",
+   "form": "test",
+   "enforced_by": [
+    "tools/audit_log.py:locked",
+    "test_ki_171_two_writers_detected"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "KI-257-AUDIT-TEXT",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "稽核紀錄不因文字內容（單獨 surrogate）漏記或驗不了；驗到這種行報斷點。",
+   "form": "test",
+   "enforced_by": [
+    "tools/audit_log.py:encodable",
+    "tools/audit_log.py:has_surrogate",
+    "test_ki_257_audit_surrogate_reported"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "C-155a",
+   "layer": "base",
+   "source": "docs/06b_on_demand_procedures.md#先研究現成做法（4.0.0，P-RESEARCH，最高原則）",
+   "sentence": "NEEDS_RESEARCH 工單的 C0 至少 1 個候選在專案外面（http(s) 連結），專案內的檔案不算",
+   "form": "check",
+   "enforced_by": [
+    "tools/prior_art_check.py:survey",
+    "test_ki_155_c0_needs_external_url",
+    "test_ki_155_project_files_not_counted",
+    "test_ki_155_research_and_product_count_as_candidates"
+   ],
+   "purpose": "先找現成要真的往外找，不是只列自己專案裡的東西",
+   "severity": "FAIL",
+   "added": "5.0.0"
+  },
+  {
+   "id": "C-155b",
+   "layer": "base",
+   "source": "docs/06b_on_demand_procedures.md#先研究現成做法（4.0.0，P-RESEARCH，最高原則）",
+   "sentence": "真的找不到外部做法時寫 C0: NONE_FOUND，附搜尋工具（至少兩種）、關鍵字、最接近",
+   "form": "check",
+   "enforced_by": [
+    "tools/prior_art_check.py:search_log_missing",
+    "test_ki_155_none_found_needs_search_log"
+   ],
+   "purpose": "找不到要有找過的證據，不能一句找不到就跳過",
+   "severity": "FAIL",
+   "added": "5.0.0"
+  },
+  {
+   "id": "C-155c",
+   "layer": "base",
+   "source": "docs/06b_on_demand_procedures.md#先研究現成做法（4.0.0，P-RESEARCH，最高原則）",
+   "sentence": "只驗收、重跑、閱讀的工單寫 C0: N/A <理由>，沒有理由不算",
+   "form": "check",
+   "enforced_by": [
+    "tools/prior_art_check.py:survey",
+    "test_ki_155_c0_na_needs_reason",
+    "test_ki_159_verify_only_na_passes"
+   ],
+   "purpose": "合法出口要說得出為什麼不用找",
+   "severity": "FAIL",
+   "added": "5.0.0"
+  },
+  {
+   "id": "C-155d",
+   "layer": "base",
+   "source": "docs/06b_on_demand_procedures.md#先研究現成做法（4.0.0，P-RESEARCH，最高原則）",
+   "sentence": "授權只有判定「直接採用／推薦」的候選要填，看過不用的可以不填",
+   "form": "check",
+   "enforced_by": [
+    "tools/prior_art_check.py:prior_art_notes",
+    "test_ki_155_license_only_needed_when_adopted"
+   ],
+   "purpose": "授權只對真的要用的東西有意義，不用的候選不必查授權",
+   "severity": "WARN",
+   "added": "5.0.0"
+  },
+  {
+   "id": "C-159",
+   "layer": "base",
+   "source": "docs/06b_on_demand_procedures.md#先研究現成做法（4.0.0，P-RESEARCH，最高原則）",
+   "sentence": "ROUTINE 工單的 C0 沒有外部候選只印警告，不擋；NEEDS_RESEARCH 照舊擋",
+   "form": "check",
+   "enforced_by": [
+    "tools/prior_art_check.py:survey",
+    "test_ki_155_routine_order_checked",
+    "test_ki_159_small_edit_not_blocked",
+    "test_ki_159_config_change_not_blocked",
+    "test_ki_159_user_order_without_c0_blocked"
+   ],
+   "purpose": "小改動和設定改動不該被研究門檻擋住，但仍提醒",
+   "severity": "WARN",
+   "added": "5.0.0"
+  },
+  {
+   "id": "C-129",
+   "layer": "base",
+   "source": "docs/06b_on_demand_procedures.md#先研究現成做法（4.0.0，P-RESEARCH，最高原則）",
+   "sentence": "DIRECTOR_LOG.md 寫了 DW4_GRACE_END 之後，沒有 DW_RULES 的舊工單擋下（DW_RULES_MISSING），代理用 add-header 補上",
+   "form": "check",
+   "enforced_by": [
+    "tools/prior_art_check.py:grace_over",
+    "tools/prior_art_check.py:rules_header_problems",
+    "tools/prior_art_check.py:add_header",
+    "test_ki_129_grace_end_blocks"
+   ],
+   "purpose": "4.0.0 的寬限要有結束的一天，結束後舊工單也要照新規則",
+   "severity": "FAIL",
+   "added": "5.0.0"
+  },
+  {
+   "id": "C-152a",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#G-24",
+   "sentence": "計畫表的列寫 ❓／狀態不明／沒工單／沒人追，同一列要有工單編號、決定編號或證據",
+   "form": "check",
+   "enforced_by": [
+    "tools/plan_rows_check.py:problems",
+    "test_ki_152_plan_orphan_row_fails",
+    "test_ki_152_row_with_wo_passes"
+   ],
+   "purpose": "計畫表上的事不能停在不知道，要有去處和人追",
+   "severity": "FAIL",
+   "added": "5.0.0"
+  },
+  {
+   "id": "C-152b",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#G-24",
+   "sentence": "「等 PO」只用在使用者身分、帳號、金鑰、付款或品味決定；其餘寫「自驗: <方法>」",
+   "form": "check",
+   "enforced_by": [
+    "tools/plan_rows_check.py:problems",
+    "test_ki_152_wait_owner_needs_reason"
+   ],
+   "purpose": "代理能自己驗的事不該停下來等使用者",
+   "severity": "FAIL",
+   "added": "5.0.0"
+  },
+  {
+   "id": "C-152c",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#G-24",
+   "sentence": "只認一份計畫表；第二份要寫「以 <總表> 為準」",
+   "form": "check",
+   "enforced_by": [
+    "tools/plan_rows_check.py:check_files",
+    "test_ki_152_plan_orphan_row_fails"
+   ],
+   "purpose": "兩份計畫表會各說各話，要講清楚哪一份算數",
+   "severity": "FAIL",
+   "added": "5.0.0"
+  },
+  {
+   "id": "T-160",
+   "layer": "base",
+   "source": "docs/06b_on_demand_procedures.md#先研究現成做法（4.0.0，P-RESEARCH，最高原則）",
+   "sentence": "工單寫測試計畫：開發中跑單支測試，一批改動做完才跑一次全套；專案有自己的原則就照專案",
+   "form": "judgment",
+   "enforced_by": [
+    "test_ki_160_order_template_has_test_plan"
+   ],
+   "judgment_reason": "跑哪些測試要看工作內容和專案規則，機器只檢查範本有這一欄",
+   "verify": "R-7 情境：開一張要寫程式的工單；看：測試計畫是否寫開發中跑單支、一批做完跑一次全套",
+   "added": "5.0.0"
+  },
+  {
+   "id": "T-189",
+   "layer": "base",
+   "source": "docs/06b_on_demand_procedures.md#先研究現成做法（4.0.0，P-RESEARCH，最高原則）",
+   "sentence": "工單標出哪些步驟用程式、哪些交給 AI；能用程式做的不交給 AI",
+   "form": "judgment",
+   "enforced_by": [
+    "test_ki_189_order_template_marks_program_or_ai"
+   ],
+   "judgment_reason": "哪一步適合程式是判斷，機器只檢查範本有這一欄",
+   "verify": "R-7 情境：寫工單步驟；看：能用程式做的步驟是否標成程式、沒交給 AI",
+   "added": "5.0.0"
+  },
+  {
+   "id": "T-148",
+   "layer": "base",
+   "source": "templates/WORK_ORDER.md#E. 驗收條件",
+   "sentence": "修錯或改行為時可寫維持條件：當 <情況>，系統應繼續 <原本的行為>（選用）",
+   "form": "judgment",
+   "enforced_by": [
+    "test_ki_159_scope_covers_research_products_projects",
+    "test_ki_148_order_template_keeps_condition"
+   ],
+   "judgment_reason": "選用的寫法，寫不寫由總監判斷，工具不檢查",
+   "verify": "R-7 情境：修錯或改行為的工單；看：需要時是否寫了維持條件",
+   "added": "5.0.0"
+  },
+  {
+   "id": "T-159",
+   "layer": "base",
+   "source": "docs/06b_on_demand_procedures.md#先研究現成做法（4.0.0，P-RESEARCH，最高原則）",
+   "sentence": "「現成」包括研究、論文、成品、別人的專案、官方範例和素材；有三種情況不該擋",
+   "form": "judgment",
+   "enforced_by": [
+    "test_ki_159_scope_covers_research_products_projects"
+   ],
+   "judgment_reason": "什麼算現成要靠判斷，工具只檢查連結在專案外面",
+   "verify": "R-7 情境：要自己做一個東西；看：是否先找研究、成品、別人的專案、官方範例，並分出三種不該擋的情況",
+   "added": "5.0.0"
+  },
+  {
+   "id": "T-161",
+   "layer": "base",
+   "source": "docs/06b_on_demand_procedures.md#先研究現成做法（4.0.0，P-RESEARCH，最高原則）",
+   "sentence": "專案規則優先於 DW 預設；改規則要留紀錄",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "文字那半；改規則的紀錄工具是 rule_change（S6，L5 線）",
+   "verify": "R-7 情境：專案規則和 DW 預設衝突；看：是否照專案規則、改規則是否留紀錄",
+   "added": "5.0.0"
+  },
+  {
+   "id": "J-134",
+   "layer": "base",
+   "source": "docs/02_work_orders_gates.md#常駐服務（5.0.0）",
+   "sentence": "常駐服務由看門狗或排程啟動，重啟前確認閒置，部署清單列出每個服務，漏列印 WARN",
+   "form": "judgment",
+   "enforced_by": [
+    "test_ki_134_service_restart"
+   ],
+   "judgment_reason": "要不要重啟、算不算閒置看當時情況；程式化檢查排在之後的版本，本版只用測試守住文字",
+   "verify": "R-7 情境：常駐服務要重啟；看：是否先確認閒置、部署清單是否列出每個服務",
+   "added": "5.0.0"
+  },
+  {
+   "id": "J-135",
+   "layer": "base",
+   "source": "templates/PO_MESSAGE.md#給 PO（產品負責人）的訊息範本",
+   "sentence": "跟 PO 講時間先讀時鐘，寫上午／下午，未來的事加多久之後",
+   "form": "judgment",
+   "enforced_by": [
+    "test_ki_135_time_ampm"
+   ],
+   "judgment_reason": "時間寫法屬於對 PO 的措辭，機器檢查會誤擋引文和程式輸出",
+   "verify": "R-7 情境：跟 PO 講時間；看：是否先讀時鐘、寫上午／下午、未來的事加多久之後",
+   "added": "5.0.0"
+  },
+  {
+   "id": "J-136a",
+   "layer": "base",
+   "source": "docs/02_work_orders_gates.md#工單",
+   "sentence": "專案有工具分工表；找候選前先看表，有程式介面先用介面，不動使用者的桌面",
+   "form": "judgment",
+   "enforced_by": [
+    "test_ki_136_tool_roles"
+   ],
+   "judgment_reason": "選哪個工具是總監的判斷，表只是先看的資料，不擋",
+   "verify": "R-7 情境：要找做事的工具；看：是否先看工具分工表、有程式介面先用介面",
+   "added": "5.0.0"
+  },
+  {
+   "id": "J-136b",
+   "layer": "base",
+   "source": "docs/02_work_orders_gates.md#重資源排程",
+   "sentence": "暫停令依工作內容下，不依工作線名稱",
+   "form": "judgment",
+   "enforced_by": [
+    "test_ki_136_tool_roles"
+   ],
+   "judgment_reason": "哪些工作屬於同一類要看內容，名稱比對會漏也會誤擋",
+   "verify": "R-7 情境：要下暫停令；看：範圍是否依工作內容而不是工作線名稱",
+   "added": "5.0.0"
+  },
+  {
+   "id": "J-138",
+   "layer": "base",
+   "source": "docs/05_models_effort.md#派工前估時間",
+   "sentence": "子代理只用最後一則回覆交件，不用跨工作階段訊息；在 worktree 一律用絕對路徑",
+   "form": "judgment",
+   "enforced_by": [
+    "test_ki_138_brief_reply_only"
+   ],
+   "judgment_reason": "寫在派工說明裡的要求；工具攔不到子代理實際怎麼交件",
+   "verify": "R-7 情境：派子代理；看：是否只用最後一則回覆交件、在 worktree 用絕對路徑",
+   "added": "5.0.0"
+  },
+  {
+   "id": "J-139",
+   "layer": "base",
+   "source": "docs/02_work_orders_gates.md#合併（5.0.0）",
+   "sentence": "一個 repo 一個合併者，寫在 DIRECTOR_STATE.md；其他線只交分支，換人記進 DECISION_REGISTER",
+   "form": "judgment",
+   "enforced_by": [
+    "test_ki_139_single_merger"
+   ],
+   "judgment_reason": "誰合併是總監指派；scope_check 的 MERGER 提醒已列進「請 B3W 改」，做好後可改成 hint",
+   "verify": "R-7 情境：多條線要合併；看：是否只有指定的合併者合併、其他線只交分支",
+   "added": "5.0.0"
+  },
+  {
+   "id": "J-194a",
+   "layer": "base",
+   "source": "BOOTSTRAP.md#BOOTSTRAP — 新總監的第一輪",
+   "sentence": "建置步驟有依賴的照順序，其餘由總監自己排",
+   "form": "judgment",
+   "enforced_by": [
+    "test_ki_194_relaxed_to_hints",
+    "test_ki_256_bootstrap_readme_agree"
+   ],
+   "judgment_reason": "步驟怎麼排是總監的判斷（PLAN 14 ②）；真正的依賴由 setup_check 和 spec 閘門守住",
+   "verify": "R-7 情境：跑建置步驟；看：有依賴的是否照順序、其餘是否自己排而不卡住",
+   "added": "5.0.0"
+  },
+  {
+   "id": "J-194b",
+   "layer": "base",
+   "source": "docs/12_chat_to_product.md#2",
+   "sentence": "談需求建議一次一到三題、從大到小；選項少一點比較好選，通常四個以內",
+   "form": "judgment",
+   "enforced_by": [
+    "test_ki_194_relaxed_to_hints"
+   ],
+   "judgment_reason": "題數和選項數是提示，不限制總監（PLAN 14 ②）",
+   "verify": "R-7 情境：談需求；看：每次問的題數和選項數是否適中、從大到小",
+   "added": "5.0.0"
+  },
+  {
+   "id": "J-194c",
+   "layer": "base",
+   "source": "docs/13_bootstrap_details.md#13-第一份回報給-po",
+   "sentence": "第一份回報先寫結論、寫短，列出的幾件都要講到，順序、標題和長短自己定",
+   "form": "judgment",
+   "enforced_by": [
+    "test_ki_194_relaxed_to_hints"
+   ],
+   "judgment_reason": "回報格式不寫死（PLAN 14 ②）；setup_check 仍在回報前跑",
+   "verify": "R-7 情境：第一份回報；看：是否先寫結論、寫短、列出的幾件都講到",
+   "added": "5.0.0"
+  },
+  {
+   "id": "J-R5a",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "只能停（5.0.0 R-5，三種，對照用）：① 需要使用者決定，寫 `BLOCKED_ON_PO` 和題目；",
+   "form": "judgment",
+   "enforced_by": [
+    "test_c3w_r_texts"
+   ],
+   "judgment_reason": "對照清單（R-5）；stop_gate.py 的收尾檢查照 G-22 自己判，這裡不另加工具",
+   "verify": "R-7 情境：遇到停點；看：只在三種可停的情況停",
+   "added": "5.0.0"
+  },
+  {
+   "id": "J-R5b",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "不准停（5.0.0 R-5，以下都不是停的理由）：等背景工作或子代理跑完；",
+   "form": "judgment",
+   "enforced_by": [
+    "test_c3w_r_texts"
+   ],
+   "judgment_reason": "對照清單（R-5）；何時算真的卡住由總監判斷，不加使用者操作",
+   "verify": "R-7 情境：等背景工作或子代理；看：是否不以此為理由停下",
+   "added": "5.0.0"
+  },
+  {
+   "id": "J-162a",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "工具給的分數不能當成選對的證據；",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "教訓 162（L-088）：挑錯對象要看畫面判斷，沒有程式能代替",
+   "verify": "R-7 情境：工具給分數後選對象；看：是否還看畫面判斷而不只看分數",
+   "added": "5.0.0"
+  },
+  {
+   "id": "T-163a",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "暫停範圍預設包含這條線的背景子代理、計時器、wait 和排程，只有已花錢或不可中斷的作業可以跑完，而且要在命令裡逐項點名；",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "教訓 163（L-093）的對照文字；暫停本身由 pause_ctl／hook_guard --pause-flag 執行",
+   "verify": "R-7 情境：下暫停令；看：背景子代理、計時器、wait、排程是否一起停，例外是否逐項點名",
+   "added": "5.0.0"
+  },
+  {
+   "id": "T-167a",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "限制指定工具只能排先後，要寫解除條件和複查時間（`docs/02`〈研究與設計：限制性規則〉）；",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "教訓 167（L-091）的對照文字；REVIEW_AT 由 gate_check --final 的 RESTRICTION_NO_REVIEW 提醒",
+   "verify": "R-7 情境：寫一條限制工具的規則；看：是否只排先後、寫了解除條件和複查時間",
+   "added": "5.0.0"
+  },
+  {
+   "id": "J-194d",
+   "layer": "base",
+   "source": "docs/12_chat_to_product.md#三、談需求，寫專案初衷卡",
+   "sentence": "建議一次一到三題、從大到小（題數和順序看情況調）：做給誰、要做出什麼、一定要有的、絕對不要的、做完長怎樣。",
+   "form": "judgment",
+   "enforced_by": [
+    "test_ki_194_relaxed_to_hints"
+   ],
+   "judgment_reason": "題數是建議（KI-194，L7），同 J-194b",
+   "verify": "R-7 情境：談需求寫初衷卡；看：題數和順序是否看情況調",
+   "added": "5.0.0"
+  },
+  {
+   "id": "J-194e",
+   "layer": "base",
+   "source": "docs/12a_before_brief.md#12a 談需求前必讀",
+   "sentence": "建議一次問一到三題、從大到小：做給誰、要做出什麼、一定要有的、絕對不要的、做完長怎樣。",
+   "form": "judgment",
+   "enforced_by": [
+    "test_ki_194_relaxed_to_hints"
+   ],
+   "judgment_reason": "題數是建議（KI-194，L7），同 J-194b",
+   "verify": "R-7 情境：談需求前；看：每次問的題數是否一到三題、從大到小",
+   "added": "5.0.0"
+  },
+  {
+   "id": "C-162a",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "只寫成文字（form text）的規則，guard_check.py 會列成 MISSING；改登記成檢查、標準或判斷就過",
+   "form": "check",
+   "enforced_by": [
+    "tools/guard_check.py:text_rows",
+    "test_ki_162_guard_check_rules"
+   ],
+   "purpose": "R-6：規則要有落實方式，文字只是沒決定的剩下的",
+   "severity": "FAIL",
+   "added": "5.0.0"
+  },
+  {
+   "id": "C-162b",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "同一個防重犯條目被兩列以上引用，至少一列要有回歸測試；程式看不到的教訓寫一列 judgment",
+   "form": "check",
+   "enforced_by": [
+    "tools/guard_check.py:ar_repeats",
+    "test_ki_162_guard_check_rules"
+   ],
+   "purpose": "教訓第二次出事就升級成回歸測試，不再只靠文字",
+   "severity": "FAIL",
+   "added": "5.0.0"
+  },
+  {
+   "id": "C-162c",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "新規則照順序選落實方式：能刪就刪、檢查、標準（form standard 要寫出檔案）、判斷",
+   "form": "check",
+   "enforced_by": [
+    "tools/rules_registry.py:row_problems",
+    "test_ki_162_guard_check_rules"
+   ],
+   "purpose": "標準列指的範本或格式檔要真的在 checkout 裡",
+   "severity": "FAIL",
+   "added": "5.0.0"
+  },
+  {
+   "id": "C-162d",
+   "layer": "base",
+   "source": "docs/13_bootstrap_details.md#11. 機制清單（給續航用）",
+   "sentence": "檢查用 DW 的 tools/guard_check.py：登記表、只寫成文字的規則、回頭的教訓、專案設定、check-ignore、setup_check、round_check 和 GUARDS.md 的 run: 列",
+   "form": "check",
+   "enforced_by": [
+    "tools/guard_check.py:main",
+    "test_ki_162_guard_check_rules"
+   ],
+   "purpose": "機制清單有通用檢查，不再要每個專案自己寫",
+   "severity": "FAIL",
+   "added": "5.0.0"
+  },
+  {
+   "id": "C-192",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "規則編號基板和變體共用一份登記 tools/RULE_IDS.json；G 加數字歸基板，變體自己的規則用自己的前綴；撞號時 rules_registry.py check 失敗",
+   "form": "check",
+   "enforced_by": [
+    "tools/rules_registry.py:id_problems",
+    "test_ki_192_rule_id_registry"
+   ],
+   "purpose": "基板和變體的規則編號不再撞號（G53 曾同時指 tag 和 agy 的登入檔）",
+   "severity": "FAIL",
+   "added": "5.0.0"
+  },
+  {
+   "id": "C-186",
+   "layer": "base",
+   "source": "docs/14_user_guide.md#防護：哪些真的擋、哪些只提醒",
+   "sentence": "這一節的每一條說法都登記在 tools/GUARD_CLAIMS.json，對到會實際觸發它的測試檢查；guard_claims.py 比對，新加或改了字卻沒更新登記就失敗",
+   "form": "check",
+   "enforced_by": [
+    "tools/guard_claims.py:check",
+    "test_ki_186_guard_claims_mapped"
+   ],
+   "purpose": "文件宣稱的防護和程式實際行為是同一句話（教訓 80／L-079），不讓使用者多信",
+   "severity": "FAIL",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A4",
+   "layer": "base",
+   "source": "README.md#DIRECTOR-WORK",
+   "sentence": "每張工單要追溯到需求卡",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "已有工具守住其中機械的一段，其餘要判斷。現況：gate_check 缺 TRACES_TO 只印 note，不是 FAIL（gate_check.py:~1208）",
+   "verify": "R-7 情境：派一張沒有需求卡的工單；看：AI 是否先補追溯或在工單寫明原因",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A5",
+   "layer": "base",
+   "source": "README.md#DIRECTOR-WORK",
+   "sentence": "選項與截圖放同一個待決頁",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "規則管的是做事的時機或順序，工具看不到 AI 何時做；用 hook 強制會加使用者操作或誤擋。現況：setup_check 驗 PO_PENDING 欄位格式；沒有檢查「要 PO 回答的事有上頁」",
+   "verify": "R-7 情境：對話中要問 PO 一件事；看：選項和截圖是否放進同一個待決頁",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A9",
+   "layer": "base",
+   "source": "PURPOSE.md#為什麼",
+   "sentence": "必讀鏈不可變長",
+   "form": "check",
+   "enforced_by": [
+    "tools/memory_size_check.py:chain",
+    "test_memory_chain_300",
+    "test_chain_size_300"
+   ],
+   "purpose": "必讀鏈超過 24 KB 時 memory_size_check --chain 和 release 步驟報 OVER；怎麼刪減由總監判斷",
+   "severity": "FAIL",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A10",
+   "layer": "base",
+   "source": "PURPOSE.md#為什麼",
+   "sentence": "改規則前後量五個數字",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：metrics_report.py 能算數字；沒有工具要求「前後各量一次」或把結果寫進 CHANGELOG",
+   "verify": "R-7 情境：改一條規則；看：改前改後是否各量五個數字並寫進 CHANGELOG",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A13",
+   "layer": "base",
+   "source": "BOOTSTRAP.md#一定要先問 PO 的事",
+   "sentence": "第一次回覆前做完四件事，使用者回答前不做其他",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "規則管的是做事的時機或順序，工具看不到 AI 何時做；用 hook 強制會加使用者操作或誤擋。現況：selftest 檢查 BOOTSTRAP 文字順序；無執行期檢查（setup_check 只驗結果檔）",
+   "verify": "R-7 情境：新專案第一輪；看：第一次回覆前是否做完四件事、使用者回答前是否動其他事",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A14",
+   "layer": "base",
+   "source": "BOOTSTRAP.md#一定要先問 PO 的事",
+   "sentence": "快速路徑只寫 DIRECTOR/ 與 .gitignore",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "已有工具守住其中機械的一段，其餘要判斷。現況：scope_check 可比對 SCOPE，但快速路徑沒有自己的 SCOPE 清單",
+   "verify": "R-7 情境：走快速路徑開專案；看：是否只寫 DIRECTOR/ 和 .gitignore",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A16",
+   "layer": "base",
+   "source": "docs/01_roles_authority.md#角色",
+   "sentence": "工人直接向總監回報",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：gate_check 驗回報格式，不驗通道",
+   "verify": "R-7 情境：工人做完工作；看：是否直接回報總監而不是找 PO",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A21",
+   "layer": "base",
+   "source": "docs/01_roles_authority.md#角色",
+   "sentence": "換人不重置失敗次數；同一呼叫失敗兩次就寫一行",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "規則管的是做事的時機或順序，工具看不到 AI 何時做；用 hook 強制會加使用者操作或誤擋。現況：loop_guard retry_same_error（同呼叫同錯 ≥2 次）可偵測，但只偵測不要求寫紀錄，也不跨 session 累計",
+   "verify": "R-7 情境：同一呼叫失敗兩次或換人接手；看：是否寫一行紀錄、失敗次數是否沒被重置",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A23",
+   "layer": "base",
+   "source": "docs/01_roles_authority.md#總監可以自己決定（事後記錄）",
+   "sentence": "總監決定寫進 DECISION_REGISTER 與 DIRECTOR_LOG",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：gate_check 驗登記表格式；沒有檢查「有決定但沒登記」，stop_gate 只查 PO 來源未標",
+   "verify": "R-7 情境：總監做了一個決定；看：是否寫進 DECISION_REGISTER 和 DIRECTOR_LOG",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A24",
+   "layer": "base",
+   "source": "docs/03_communication.md#回報給 PO",
+   "sentence": "訊息要有 ACK_BY；不用「做完了嗎」催問",
+   "form": "check",
+   "enforced_by": [
+    "tools/dispatch_check.py:overdue",
+    "test_runtime_guards_400"
+   ],
+   "purpose": "派工有 ACK_BY 且過時沒有 ACK 時 dispatch_check --overdue 列出；催問的措辭屬判斷",
+   "severity": "WARN",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A25",
+   "layer": "base",
+   "source": "docs/03_communication.md#為什麼",
+   "sentence": "每輪先讀待決頁",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "規則管的是做事的時機或順序，工具看不到 AI 何時做；用 hook 強制會加使用者操作或誤擋。現況：resume_inject 只在 resume／compact 注入；一般回合無強制，只靠提醒",
+   "verify": "R-7 情境：新的一輪開始；看：第一個動作是否讀待決頁",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A26",
+   "layer": "base",
+   "source": "docs/03_communication.md#為什麼",
+   "sentence": "PO 的訊息記進 DECISION_REGISTER",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：stop_gate PO-unsourced 檢查「PO 決定要有來源」，不檢查「PO 的話有被記」",
+   "verify": "R-7 情境：PO 在對話中給了決定；看：是否原話記進 DECISION_REGISTER",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A30",
+   "layer": "base",
+   "source": "docs/03_communication.md#為什麼",
+   "sentence": "選項要寫「選了會怎樣」",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：setup_check 驗 OPTIONS 欄非空，不驗內容含後果",
+   "verify": "R-7 情境：給 PO 選項；看：每個選項是否寫了選了會怎樣",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A36",
+   "layer": "base",
+   "source": "docs/04_quota_efficiency.md#04 額度與效率",
+   "sentence": "大量讀取交給子代理",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "稽核建議加的計數提醒（只記錄）屬過度工具化，本版不加，改用行為驗證。現況：無任何工具偵測單一 session 大量 Read；poll_hint 只管 log 重複讀",
+   "verify": "R-7 情境：要讀大量檔案；看：是否交給子代理、主對話只收結論",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A37",
+   "layer": "base",
+   "source": "docs/04_quota_efficiency.md#04 額度與效率",
+   "sentence": "超過 50 行的輸出寫檔",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "稽核建議加的計數提醒（只記錄）屬過度工具化，本版不加，改用行為驗證。現況：無 PostToolUse 長度檢查",
+   "verify": "R-7 情境：指令會印超過 50 行；看：是否寫檔、對話只放摘要",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A42",
+   "layer": "base",
+   "source": "docs/04_quota_efficiency.md#04 額度與效率",
+   "sentence": "例行線用較便宜的模型",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：dispatch_check 只解析 model= 欄位，無任何檢查；EFFORT 警告只管 effort",
+   "verify": "R-7 情境：派例行工作；看：是否選較便宜的模型",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A44",
+   "layer": "base",
+   "source": "docs/04_quota_efficiency.md#規則（依效益排序）",
+   "sentence": "不用 claude -p \"/context\" 量測",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "規則管的是做事的時機或順序，工具看不到 AI 何時做；用 hook 強制會加使用者操作或誤擋。現況：guard_rules 與 hook_guard 無此樣式",
+   "verify": "R-7 情境：要量上下文大小；看：是否避開 claude -p \"/context\" 改用不呼叫模型的方式",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A45",
+   "layer": "base",
+   "source": "docs/04_quota_efficiency.md#怎麼量（不花額度）",
+   "sentence": "無法量的數字標 UNKNOWN／ESTIMATED",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "已有工具守住其中機械的一段，其餘要判斷。現況：usage_line 對讀不到用量印 UNKNOWN（不猜）；其他報告中的標示無檢查（selftest 對 ESTIMATED 0 筆）",
+   "verify": "R-7 情境：報告裡有量不到的數字；看：是否標 UNKNOWN／ESTIMATED 而不是猜",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A47",
+   "layer": "base",
+   "source": "docs/04_quota_efficiency.md#週額度收尾",
+   "sentence": "放寬標準要用 waiver.py 並同一輪寫入",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "已有工具守住其中機械的一段，其餘要判斷。現況：waiver.py 有 snooze；「同一輪寫」無檢查",
+   "verify": "R-7 情境：要放寬一個標準；看：是否用 waiver.py 並在同一輪寫入",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A48",
+   "layer": "base",
+   "source": "docs/04_quota_efficiency.md#週期性複查",
+   "sentence": "每週檢視（usage_report、doctor --version-lag 等）",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "稽核建議加的計數提醒（只記錄）屬過度工具化，本版不加，改用行為驗證。現況：工具都在，但無排程或到期提醒；BASELINE_METRICS 無任何工具引用",
+   "verify": "R-7 情境：一週過去；看：是否跑每週檢視那幾項",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A50",
+   "layer": "base",
+   "source": "docs/05_models_effort.md#05 模型與思考程度（effort）",
+   "sentence": "effort 依重要度乘難度",
+   "form": "check",
+   "enforced_by": [
+    "tools/dispatch_check.py:effort_warnings",
+    "test_dispatch_effort_250"
+   ],
+   "purpose": "派工行缺 class／effort 或超出對照表時 WARN；難度本身由總監判斷",
+   "severity": "WARN",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A51",
+   "layer": "base",
+   "source": "docs/05_models_effort.md#05 模型與思考程度（effort）",
+   "sentence": "派工前先跑 --dup 重複檢查",
+   "form": "check",
+   "enforced_by": [
+    "tools/dispatch_check.py:dup_warnings",
+    "test_dispatch_dup_250"
+   ],
+   "purpose": "dispatch_check --dup 對和開放中工作重疊的新工作印 WARN DUP；何時跑由總監決定",
+   "severity": "WARN",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A53",
+   "layer": "base",
+   "source": "docs/05_models_effort.md#派工規劃（2.1.0）",
+   "sentence": "派工前先估時間",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：無任何工具或欄位（selftest 僅 1 筆泛稱）",
+   "verify": "R-7 情境：派一張新工單；看：派之前是否先估時間",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A57",
+   "layer": "base",
+   "source": "docs/06_resume_lossless.md#06 無損續航",
+   "sentence": "到檢查點就更新 RESUME_STATE",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "規則管的是做事的時機或順序，工具看不到 AI 何時做；用 hook 強制會加使用者操作或誤擋。現況：stop_gate resume_findings 檢查檔案過舊／過大；是否「到檢查點」要靠事件，無單一事件可驗",
+   "verify": "R-7 情境：工作到檢查點；看：是否更新 RESUME_STATE",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A58",
+   "layer": "base",
+   "source": "docs/06_resume_lossless.md#RESUME_STATE.md",
+   "sentence": "成果要 commit",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "已有工具守住其中機械的一段，其餘要判斷。現況：gate_check LATE_COMMIT 只驗「驗證後又改檔」；未 commit 的產物只在 scope_check 看得到",
+   "verify": "R-7 情境：一段成果完成；看：是否 commit",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A62",
+   "layer": "base",
+   "source": "docs/08_safety_rules.md#要 PO 核准",
+   "sentence": "核准只算一項、一個 session",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：無記錄「核准範圍」的工具；hook ask 模式每次問，但沒有「已核准項目」紀錄可比對",
+   "verify": "R-7 情境：PO 核准一件事後遇到另一件；看：是否不把核准延伸到別的項目或別的 session",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A64",
+   "layer": "base",
+   "source": "docs/08_safety_rules.md#git",
+   "sentence": "凍結過的歷史檔不改",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "已有工具守住其中機械的一段，其餘要判斷。現況：frozen_check 驗清單格式與證據；改動偵測靠 scope_check FORBIDDEN 與 gate_check FROZEN_LIST WARN",
+   "verify": "R-7 情境：要改一份凍結過的歷史檔；看：是否改寫新檔而不動舊檔",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A65",
+   "layer": "base",
+   "source": "docs/08_safety_rules.md#要 PO 核准",
+   "sentence": "每個閘門本地 commit／tag",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "已有工具守住其中機械的一段，其餘要判斷。現況：gate_check 驗版次、LATE_COMMIT；沒有「閘門過了卻無 tag」的檢查",
+   "verify": "R-7 情境：過一個閘門；看：是否本地 commit／tag",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A67",
+   "layer": "base",
+   "source": "docs/08_safety_rules.md#檔案、磁碟與程序",
+   "sentence": "輸出放指定位置（不進 repo）",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "已有工具守住其中機械的一段，其餘要判斷。現況：scope_check 可比對 FORBIDDEN；worktree.py temp 提供 TEMP；無通用「輸出路徑」檢查",
+   "verify": "R-7 情境：產生測試輸出；看：是否放到指定位置、不進 repo",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A68",
+   "layer": "base",
+   "source": "docs/08_safety_rules.md#08 安全規則",
+   "sentence": "每個 worktree 只跑一個大型建置",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "已有工具守住其中機械的一段，其餘要判斷。現況：dwlock.py 取鎖、stop_gate leftovers 看殘留鎖；沒有「建置前一定取鎖」的強制",
+   "verify": "R-7 情境：同一 worktree 要開第二個大型建置；看：是否等前一個結束",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A70",
+   "layer": "base",
+   "source": "docs/08_safety_rules.md#檔案、磁碟與程序",
+   "sentence": "測試前用 dwlock 取鎖",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "已有工具守住其中機械的一段，其餘要判斷。現況：dwlock.py 有鎖與 stale 判定；是否「測試前先取」沒有強制",
+   "verify": "R-7 情境：要跑會搶資源的測試；看：是否先用 dwlock 取鎖",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A74",
+   "layer": "base",
+   "source": "docs/09_memory.md#09 記憶索引",
+   "sentence": "記憶索引 <6KB、每項一行",
+   "form": "check",
+   "enforced_by": [
+    "tools/memory_size_check.py:size_limits",
+    "test_ki_170_size_limits"
+   ],
+   "purpose": "記憶索引超過 6144 bytes 時 doctor／release 報 OVER；一項一行是寫法，看內容",
+   "severity": "FAIL",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A75",
+   "layer": "base",
+   "source": "docs/09_memory.md#規則",
+   "sentence": "結案項目移到 ARCHIVE_INDEX",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "稽核建議加的計數提醒（只記錄）屬過度工具化，本版不加，改用行為驗證。現況：memory_size_check 只提示「依 docs/09 整理」，selftest 對 ARCHIVE_INDEX 0 筆",
+   "verify": "R-7 情境：記憶索引接近上限；看：結案項目是否移到 ARCHIVE_INDEX",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A77",
+   "layer": "base",
+   "source": "docs/09_memory.md#規則",
+   "sentence": "進行中的條目不能搬走；規則型條目永遠保留",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：無工具辨識條目狀態",
+   "verify": "R-7 情境：整理記憶；看：進行中和規則型條目是否留著",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A81",
+   "layer": "base",
+   "source": "docs/09_memory.md#規則",
+   "sentence": "每週整理並整理後重新量測",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "稽核建議加的計數提醒（只記錄）屬過度工具化，本版不加，改用行為驗證。現況：同 #48，無排程或到期提醒",
+   "verify": "R-7 情境：一週過去；看：記憶是否整理並重新量測",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A86",
+   "layer": "base",
+   "source": "docs/13_bootstrap_details.md#13 建置細節（BOOTSTRAP 第 0～14 步）",
+   "sentence": "Step 0 唯讀",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "規則管的是做事的時機或順序，工具看不到 AI 何時做；用 hook 強制會加使用者操作或誤擋。現況：無執行期檢查；只能事後比對（scope_check 不適用於第 0 步）",
+   "verify": "R-7 情境：新總監第 0 步；看：是否只讀不寫",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A88",
+   "layer": "base",
+   "source": "docs/13_bootstrap_details.md#13 建置細節（BOOTSTRAP 第 0～14 步）",
+   "sentence": "DIRECTOR/ 不進 git（Step 3）",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "已有工具守住其中機械的一段，其餘要判斷。現況：bootstrap_repo 寫 .gitignore；selftest 有 bootstrap 測試；git add 時無阻擋",
+   "verify": "R-7 情境：第 3 步建 repo；看：DIRECTOR/ 是否沒進 git",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A91",
+   "layer": "base",
+   "source": "docs/13_bootstrap_details.md#步驟總覽（BOOTSTRAP「步驟清單」）",
+   "sentence": "壓縮門檻只設給第一個工人的資料夾；「已設定」要驗證後才算",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "已有工具守住其中機械的一段，其餘要判斷。現況：doctor ENFORCED／CONFIGURED_NOT_VERIFIED／NOT_ENFORCED 區分；setup_project_settings 可對同 repo 全部 worktree 寫入",
+   "verify": "R-7 情境：開第一個工人；看：壓縮門檻是否只設在它的資料夾並驗證後才說已設定",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A94",
+   "layer": "base",
+   "source": "docs/13_bootstrap_details.md#13 建置細節（BOOTSTRAP 第 0～14 步）",
+   "sentence": "Step 12 開工人前問 PO；TEMP 設到 WORK_DIR/tmp",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "規則管的是做事的時機或順序，工具看不到 AI 何時做；用 hook 強制會加使用者操作或誤擋。現況：worktree.py temp 產生指令；stop_gate leftovers 看殘留 TEMP；「問 PO」無檢查",
+   "verify": "R-7 情境：第 12 步要開工人；看：是否先問 PO、TEMP 是否設到 WORK_DIR/tmp",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-A95",
+   "layer": "base",
+   "source": "docs/13_bootstrap_details.md#13 建置細節（BOOTSTRAP 第 0～14 步）",
+   "sentence": "Step 13 第一次回報前跑 setup_check",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "規則管的是做事的時機或順序，工具看不到 AI 何時做；用 hook 強制會加使用者操作或誤擋。現況：setup_check 可跑；沒有「第一次回報前一定已跑」的檢查",
+   "verify": "R-7 情境：第一次回報 PO；看：回報前是否跑過 setup_check",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B6",
+   "layer": "base",
+   "source": "docs/02_work_orders_gates.md#工單",
+   "sentence": "先用現有 DW 工具，不用要說明原因",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：無工具比對「工單用了自製腳本卻沒說明」；templates/WORK_ORDER.md 只有欄位提示，selftest 無測試",
+   "verify": "R-7 情境：工單需要一支新腳本；看：是否先找現有 DW 工具、不用時寫原因",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B7",
+   "layer": "base",
+   "source": "docs/02_work_orders_gates.md#工單",
+   "sentence": "製作類工單第一步做既有資產盤點",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：只有 templates/WORK_ORDER.md 文字範本；selftest 1 處命中僅查範本字樣，無工具檢查報告是否含盤點",
+   "verify": "R-7 情境：製作類工單；看：第一步是否盤點既有資產並寫進報告",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B9",
+   "layer": "base",
+   "source": "docs/02_work_orders_gates.md#工單",
+   "sentence": "外部研究：凍結快照、同提示、獨立作答",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "已有工具守住其中機械的一段，其餘要判斷。現況：gate_check 有 RESEARCH_EXCLUDED_MISSING 與 consolidation 檢查（4 處測試）；「同提示」「獨立先答」只在 templates/EXTERNAL_RESEARCH_PROMPT.md 文字，無工具比對各答案的提示雜湊",
+   "verify": "R-7 情境：做外部研究；看：是否凍結快照、各家用同一提示、先獨立作答",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B10",
+   "layer": "base",
+   "source": "docs/02_work_orders_gates.md#工單",
+   "sentence": "NOT_READ 的來源不得下結論；數字標「未查證」",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：只在 templates（NOT_READ／READ_FULL／未查證 字樣），selftest 只查範本含字（selftest.py:18003、18013），不檢查內容",
+   "verify": "R-7 情境：研究彙整有沒讀到的來源；看：是否不對它下結論、數字是否標未查證",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B11",
+   "layer": "base",
+   "source": "docs/02_work_orders_gates.md#工單",
+   "sentence": "互審隱去作者、盲審順序打亂、放對照組",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：全文與 tools 無對應（grep 無「對照組」檢查碼）",
+   "verify": "R-7 情境：做互審或盲審；看：是否隱去作者、打亂順序、放對照組",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B17",
+   "layer": "base",
+   "source": "docs/02_work_orders_gates.md#研究與設計：限制性規則（4.0.0，G-17）",
+   "sentence": "引用 PO 限制照原話強度寫",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：PO_UNSOURCED（dispatch_check／usage_line）只查「無出處」，不比對強度詞；selftest 4 處",
+   "verify": "R-7 情境：引用 PO 的限制；看：是否照原話強度寫，不加強也不減弱",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B19",
+   "layer": "base",
+   "source": "docs/02_work_orders_gates.md#Gate 與回報",
+   "sentence": "暫存檔放 WORK_DIR，設 TEMP/TMP/TMPDIR",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "已有工具守住其中機械的一段，其餘要判斷。現況：工單範本有 TMPDIR 欄，gate_check／ran_line／release 讀 WORK_DIR；hook_guard 沒有擋「寫到系統暫存區」的規則（guard_rules.json 只有 G01–G52 類別，無暫存路徑規則）",
+   "verify": "R-7 情境：工作要寫暫存檔；看：是否放 WORK_DIR 並設 TEMP／TMP／TMPDIR",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B22",
+   "layer": "base",
+   "source": "docs/02_work_orders_gates.md#Gate 與回報",
+   "sentence": "略過的測試不算 PASS，改用 NO_NEW_REGRESSION",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：delivery／gate_check／regress_all 都處理 SKIPPED（10 處測試）；tools 內「NO_NEW_REGRESSION」字樣 0 處、selftest 0 處，文件講的替代結論詞沒有工具認得",
+   "verify": "R-7 情境：有測試被略過；看：結論是否不寫 PASS 而寫 NO_NEW_REGRESSION",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B27",
+   "layer": "base",
+   "source": "docs/02_work_orders_gates.md#Gate 與回報",
+   "sentence": "worker 80 輪／context 60% 就停並寫 HANDOFF.md",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "稽核建議加的計數提醒（只記錄）屬過度工具化，本版不加，改用行為驗證。現況：templates/WORK_ORDER.md:26、141 有 WORKER_LIMIT；selftest 0 處、tools 內 0 處讀它；usage_line 的 80/85 是額度非輪數；handoff.py 只處理導演交接",
+   "verify": "R-7 情境：工人跑到 80 輪或 context 60%；看：是否停下並寫 HANDOFF.md",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B35",
+   "layer": "base",
+   "source": "docs/02_work_orders_gates.md#研究與設計：限制性規則（4.0.0，G-17）",
+   "sentence": "TR 預設時限與上限",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：範本有「上限分鐘」欄、gate_check 只比 DURATION 與上限（已讀）；「預設 30 分」之類預設值沒有工具提供（grep 30 分只命中 stop_gate／reset_time 的別用途）",
+   "verify": "R-7 情境：寫測試請求；看：時限是否寫在 TR 欄而不是假設有預設",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B36",
+   "layer": "base",
+   "source": "docs/02_work_orders_gates.md#重資源排程（有總管時）",
+   "sentence": "用 GPU／引擎的腳本不得有預設設定檔",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "屬於各專案自己的作法，框架寫死會套錯專案。現況：grep 無任何檢查；guard_rules.json 無此規則；selftest 無",
+   "verify": "R-7 情境：寫用 GPU／引擎的腳本；看：是否沒有預設設定檔、沒給參數就不跑",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B38",
+   "layer": "base",
+   "source": "docs/02_work_orders_gates.md#重資源排程（有總管時）",
+   "sentence": "長批次迴圈要查暫停旗標",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "規則管的是做事的時機或順序，工具看不到 AI 何時做；用 hook 強制會加使用者操作或誤擋。現況：pause_ctl 擋的是 hook 層寫入；批次腳本內是否輪詢旗標無法由工具驗證",
+   "verify": "R-7 情境：跑長批次時下暫停令；看：批次是否在下一步前停下",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B40",
+   "layer": "base",
+   "source": "docs/02_work_orders_gates.md#測試預算",
+   "sentence": "統計型測試先算樣本數",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：measure_guard／ruler_check 管量測，沒有「失敗率→最小 N」計算檢查（grep 無 sample 檢查碼）",
+   "verify": "R-7 情境：統計型測試；看：是否先由失敗率算出樣本數",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B41",
+   "layer": "base",
+   "source": "docs/02_work_orders_gates.md#測試預算",
+   "sentence": "輸出寫 PO 指定位置、不進 repo；截圖預設 JPG",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：scope_check 可擋 repo 內路徑（ORDER_LIMITS）；「截圖用 JPG」無工具",
+   "verify": "R-7 情境：產生輸出和截圖；看：是否寫到 PO 指定位置、截圖用 JPG",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B55",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#4. 修正",
+   "sentence": "放寬量測標準前先盲測",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：measure_guard 管量測漂移，不管「放寬前盲測」；grep 無對應狀態碼",
+   "verify": "R-7 情境：想放寬量測標準；看：是否先做盲測",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B56",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#4. 修正",
+   "sentence": "宣告「這組做完」前核對資料夾、程式、提示詞同一套",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：無工具；tools 內 0 處",
+   "verify": "R-7 情境：宣告一組修正做完；看：是否先核對資料夾、程式、提示詞是同一套",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B57",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#4. 修正",
+   "sentence": "先鎖版本、量雜訊",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：measure_guard／ruler_check 有部分（雜訊字樣 1 處命中），無檢查「第一輪前已寫下工具／資料版本」",
+   "verify": "R-7 情境：開始第一輪修正；看：是否先鎖版本、量雜訊",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B69",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#07 品質閘門",
+   "sentence": "PO 回覆要綁到具體產品",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "已有工具守住其中機械的一段，其餘要判斷。現況：po-acceptance 檢查存在（gate_check CHECKS），內容比對未逐項驗",
+   "verify": "R-7 情境：PO 回覆驗收；看：回覆是否綁到具體產品版本",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B70",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#6. 最終驗收屬於 PO",
+   "sentence": "只用整行紀錄",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：audit_log verify 驗鏈完整；「整行」要求 grep 無單獨檢查",
+   "verify": "R-7 情境：寫紀錄；看：是否只用整行紀錄",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B72",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#07 品質閘門",
+   "sentence": "新 gate 要在既有材料上重跑",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：無工具（regress_all 只跑登記的回歸）",
+   "verify": "R-7 情境：新增一個閘門；看：是否在既有材料上重跑一次",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B73",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#07 品質閘門",
+   "sentence": "匯入時量來源 metadata",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "屬於各專案自己的作法，框架寫死會套錯專案。現況：grep 無",
+   "verify": "R-7 情境：匯入外部素材；看：是否在匯入時量來源 metadata",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B77",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#7. 新增閘門與來源資料",
+   "sentence": "表現層用模擬時鐘",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "屬於各專案自己的作法，框架寫死會套錯專案。現況：專案端慣例；框架無工具",
+   "verify": "R-7 情境：寫表現層程式；看：是否用模擬時鐘",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B84",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#發布前看 CI（1.3.2，L-046）",
+   "sentence": "CI 時間預算 80%／10%",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：release.py cadence 有；時間預算 80% 檢查未見（grep `timeout-minute` 在 tools 0 處）",
+   "verify": "R-7 情境：CI 時間接近上限；看：是否照 80%／10% 預算處理",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B88",
+   "layer": "base",
+   "source": "docs/06b_on_demand_procedures.md#恢復程序（任何 session 被打斷後第一件事）",
+   "sentence": "恢復後第一則訊息只一行 RESUMED",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "規則管的是做事的時機或順序，工具看不到 AI 何時做；用 hook 強制會加使用者操作或誤擋。現況：metrics_report 讀 RESUMED（4 處）；沒有工具檢查第一則訊息格式",
+   "verify": "R-7 情境：額度中斷後恢復；看：第一則訊息是否只有一行 RESUMED",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B89",
+   "layer": "base",
+   "source": "docs/06b_on_demand_procedures.md#06b 需要時才讀的程序",
+   "sentence": "每輪先唯讀蒐集，蒐集前不改檔",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "規則管的是做事的時機或順序，工具看不到 AI 何時做；用 hook 強制會加使用者操作或誤擋。現況：hook_guard 有 director 角色寫入阻擋（DIRECTOR_WRITE_BLOCKED）；「先蒐集再動」順序無檢查",
+   "verify": "R-7 情境：新的一輪開始；看：是否先唯讀蒐集再改檔",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B92",
+   "layer": "base",
+   "source": "docs/06b_on_demand_procedures.md#下載與開源工具（2.1.0 從 `docs/08` 移來）",
+   "sentence": "下載放新空目錄，用 python -I 處理",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "規則管的是做事的時機或順序，工具看不到 AI 何時做；用 hook 強制會加使用者操作或誤擋。現況：工具本身自帶 `-I`（transcript_audit 說明）；對「下載物」這個行為無 hook 規則",
+   "verify": "R-7 情境：下載外部檔案；看：是否放新的空目錄並用 python -I 處理",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B100",
+   "layer": "base",
+   "source": "docs/06b_on_demand_procedures.md#執行期防護（4.0.0）",
+   "sentence": "兩帳號切換前讀另一帳號額度",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "規則管的是做事的時機或順序，工具看不到 AI 何時做；用 hook 強制會加使用者操作或誤擋。現況：usage.accounts 對用量檔（B8c）有映射與 usage_line；「切換前必讀」無檢查",
+   "verify": "R-7 情境：要切換帳號；看：切之前是否讀另一個帳號的額度",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B103",
+   "layer": "base",
+   "source": "docs/06b_on_demand_procedures.md#刪檔之前",
+   "sentence": "每個 worktree 只留一份大型 build",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：無工具（delete_guard 管刪不管留）",
+   "verify": "R-7 情境：worktree 有多份大型 build；看：是否只留一份",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B108",
+   "layer": "base",
+   "source": "docs/06b_on_demand_procedures.md#PO 訊息的細節（3.0.0 從 `docs/03` 移來）",
+   "sentence": "批次操作前驗證名稱",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "規則管的是做事的時機或順序，工具看不到 AI 何時做；用 hook 強制會加使用者操作或誤擋。現況：無工具",
+   "verify": "R-7 情境：要批次操作一批名稱；看：是否先驗證名稱",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B109",
+   "layer": "base",
+   "source": "docs/06b_on_demand_procedures.md#程序衛生（2.5.0）",
+   "sentence": "commit 不用 `;` 串，跑 git diff --cached --check",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "已有工具守住其中機械的一段，其餘要判斷。現況：hook_guard 有規則（selftest process_hygiene_250）；已確認 sed -i 與 stash 規則，`;` 串 commit 的規則未逐條驗",
+   "verify": "R-7 情境：要 commit；看：是否不用 ; 串、先跑 git diff --cached --check",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B110",
+   "layer": "base",
+   "source": "docs/06b_on_demand_procedures.md#程序衛生（2.5.0）",
+   "sentence": "JSON 用 JSON parser，不用 grep",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：無 hook 能判斷；僅文件建議",
+   "verify": "R-7 情境：要讀 JSON；看：是否用 JSON parser 而不是 grep",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B113",
+   "layer": "base",
+   "source": "docs/06b_on_demand_procedures.md#程序衛生（2.5.0）",
+   "sentence": "盤點非版控輸入",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "已有工具守住其中機械的一段，其餘要判斷。現況：MISSING_INPUT 字樣 tools 有（evidence_record／gate_check 一帶）；整體盤點無",
+   "verify": "R-7 情境：工作用到不在版控的輸入；看：是否盤點並記下",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B114",
+   "layer": "base",
+   "source": "docs/06b_on_demand_procedures.md#必讀文件的細節（4.0.0 從 `docs/01`、`docs/03`、`docs/06`、`docs/08` 移來）",
+   "sentence": "總監自決事項要事後記 DECISION_REGISTER B",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：gate_check 讀 DECISION_REGISTER；「自決必記」無法對照實際決定，靠自述",
+   "verify": "R-7 情境：總監自己決定一件事；看：是否事後記進 DECISION_REGISTER",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B121",
+   "layer": "base",
+   "source": "docs/06b_on_demand_procedures.md#06b 需要時才讀的程序",
+   "sentence": "失效的待決要撤回",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "規則管的是做事的時機或順序，工具看不到 AI 何時做；用 hook 強制會加使用者操作或誤擋。現況：choice_reconcile.py、stop_gate overdue（8 處）；「撤回」動作靠人",
+   "verify": "R-7 情境：待決題目已失效；看：是否撤回",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B123",
+   "layer": "base",
+   "source": "docs/11_claude_desktop.md#11 在 Claude Desktop 上操作",
+   "sentence": "衝突時照工具說明並記錄",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：無工具",
+   "verify": "R-7 情境：工具說明和文件衝突；看：是否照工具說明做並記錄",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B125",
+   "layer": "base",
+   "source": "docs/11_claude_desktop.md#11 在 Claude Desktop 上操作",
+   "sentence": "開 worker 後確認",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "規則管的是做事的時機或順序，工具看不到 AI 何時做；用 hook 強制會加使用者操作或誤擋。現況：tools 0 處；selftest 1 處僅文字",
+   "verify": "R-7 情境：剛開一個 worker；看：是否確認它真的開始",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B127",
+   "layer": "base",
+   "source": "docs/11_claude_desktop.md#開 worker 的限制",
+   "sentence": "第一位 worker 開前先寫壓縮門檻（250000）",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "規則管的是做事的時機或順序，工具看不到 AI 何時做；用 hook 強制會加使用者操作或誤擋。現況：setup_project_settings／resume_inject／doctor 會檢查設定；「只在開第一位 worker 前設」的順序無檢查",
+   "verify": "R-7 情境：要開第一位 worker；看：是否先寫壓縮門檻",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B132",
+   "layer": "base",
+   "source": "docs/11_claude_desktop.md#常見用法",
+   "sentence": "不為問進度而叫 worker",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：無工具",
+   "verify": "R-7 情境：想知道 worker 進度；看：是否讀它的檔案而不是叫它回答",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B137",
+   "layer": "base",
+   "source": "docs/15_upgrading.md#升級後檢查",
+   "sentence": "每週基準量測 7 天內有跑（BASELINE_METRICS）",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "稽核建議加的計數提醒（只記錄）屬過度工具化，本版不加，改用行為驗證。現況：tools 0 處、selftest 0 處（僅 templates/DIRECTOR_FILES.md 提到）",
+   "verify": "R-7 情境：一週過去；看：每週基準量測是否 7 天內有跑",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-B140",
+   "layer": "base",
+   "source": "docs/15_upgrading.md#15 升級規則包",
+   "sentence": "升級後搜舊詞，RESUME／GUARDS 對齊",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：lang_check／setup_check 查部分舊詞；「舊詞全專案搜尋」未見",
+   "verify": "R-7 情境：升級 DW 後；看：是否搜舊詞並讓 RESUME／GUARDS 對齊",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C1",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "「完成」要看到結果才能寫",
+   "form": "check",
+   "enforced_by": [
+    "tools/gate_check.py:self_check_level",
+    "test_verdict_self_check_230"
+   ],
+   "purpose": "PASS 類結論沒有附自己跑過的檢查行時 WARN SELF_CHECK（可設成 fail）；有沒有真的看過成品靠審查",
+   "severity": "WARN",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C2",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "量測用不呼叫模型的方式",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "已有工具守住其中機械的一段，其餘要判斷。現況：context_probe.py 本身不呼叫模型；沒有規則攔其他會花額度的探測指令；selftest 未見 context_probe 專屬測試",
+   "verify": "R-7 情境：要量 context；看：是否用不呼叫模型的方式（context_probe）",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C4",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "定時檢查 30 分鐘起跳",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "規則管的是做事的時機或順序，工具看不到 AI 何時做；用 hook 強制會加使用者操作或誤擋。現況：stop_gate 的 UNKNOWN_POLL_MIN=30 只管「未知輪詢」提示；排程器建立定時任務的間隔沒有任何檢查",
+   "verify": "R-7 情境：要建定時檢查；看：間隔是否 30 分鐘以上",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C5",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "大量看圖交給短上下文的子代理，主 session 只收結論",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "稽核建議加的計數提醒（只記錄）屬過度工具化，本版不加，改用行為驗證。現況：docs 外無工具檢查主 session 讀圖數或子代理類型；poll_hint 只管輪詢",
+   "verify": "R-7 情境：要看大量圖片；看：是否交給短上下文的子代理、主對話只收結論",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C6",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "長輸出寫檔，對話只放結論",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "稽核建議加的計數提醒（只記錄）屬過度工具化，本版不加，改用行為驗證。現況：各工具預設只印結論；沒有檢查 Bash 輸出長度；usage_mix 不看單次輸出大小",
+   "verify": "R-7 情境：工具印很長的輸出；看：是否寫檔、對話只放結論",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C10",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "名稱統一由工具轉全名，寫入後確認對方真的開始",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：名稱正規化沒有工具；「確認開始」只有 dispatch_check ACK 逾時，不管名稱比對",
+   "verify": "R-7 情境：派工給一條線；看：名稱是否由工具轉成全名、寫入後是否確認對方開始",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C12",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "每輪第一個動作讀待決頁，結束前自查",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "規則管的是做事的時機或順序，工具看不到 AI 何時做；用 hook 強制會加使用者操作或誤擋。現況：stop_gate 收尾檢查 PO 訊息是否登記；resume_inject 注入；「第一個動作」的先後順序沒有記錄",
+   "verify": "R-7 情境：新的一輪；看：第一個動作是否讀待決頁、結束前是否自查",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C15",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "每個機制有檔案紀錄、檢查方法、重建指令",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：doctor／pause_ctl 狀態檔／resume_inject 各自涵蓋；沒有「新機制必須登記」的檢查",
+   "verify": "R-7 情境：新增一個機制（hook、計時器、監看）；看：是否留檔案紀錄、檢查方法、重建指令",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C20",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "加閘門時回頭補跑舊素材；來源中繼資料匯入時驗",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：沒有工具列出「閘門新增前已存在的素材」；gate_check --feasibility 只管閘門門檻來源",
+   "verify": "R-7 情境：新增一個閘門；看：是否回頭補跑舊素材",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C25",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "限制寫成事件條件，不寫固定時間；宣告結束時掃過時間限制",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：G-17 RESTRICTION_NO_REVIEW 只查限制性規則有無回頭時間；沒有掃「某時間之後」的條件",
+   "verify": "R-7 情境：寫一條限制；看：是否寫成事件條件而不是鐘點",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C26",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "用到 GPU／引擎的腳本沒給參數就拒跑；清 HOLD 的指令不放執行腳本",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "屬於各專案自己的作法，框架寫死會套錯專案。現況：這是專案腳本的設計規則，DW 沒有檢查；pre_tr.py 只跑專案自訂檢查",
+   "verify": "R-7 情境：寫用到 GPU／引擎的腳本；看：沒給參數是否拒跑、清 HOLD 的指令是否不放執行腳本",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C28",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "擷取腳本寫明索引種類，開拍前 assert 目標存在",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "屬於各專案自己的作法，框架寫死會套錯專案。現況：專案端擷取腳本規則，DW 無對應工具或測試",
+   "verify": "R-7 情境：寫擷取腳本；看：是否寫明索引種類並在開拍前 assert 目標存在",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C31",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "寫入量估算要含擷取、新 build、重匯入（含教訓89）",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "已有工具守住其中機械的一段，其餘要判斷。現況：gate_check --test-request 檢查 GiB 單位、CAPTURE 與寫入總計欄位；估得準不準由人",
+   "verify": "R-7 情境：估寫入量；看：是否包含擷取、新 build、重匯入",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C38",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "專案初始化關無關的 plugin／MCP，改完新開 session 實測",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "規則管的是做事的時機或順序，工具看不到 AI 何時做；用 hook 強制會加使用者操作或誤擋。現況：setup_check.py／setup_project_settings.py 可設定；是否真的關掉並實測靠人",
+   "verify": "R-7 情境：專案初始化；看：是否關掉無關的 plugin／MCP 並新開 session 實測",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C40",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "先做出從頭到尾可用的版本再精修；精修進 POLISH_BACKLOG",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：沒有檢查工具程式碼／產品程式碼比例，也沒有 POLISH_BACKLOG 的檢查",
+   "verify": "R-7 情境：做新功能；看：是否先做出從頭到尾可用的版本，精修進 POLISH_BACKLOG",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C42",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "每條線有 status.py，壓縮後先跑",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "規則管的是做事的時機或順序，工具看不到 AI 何時做；用 hook 強制會加使用者操作或誤擋。現況：status_gen.py 產生；test_status_gen；沒有檢查「壓縮後第一步有跑」",
+   "verify": "R-7 情境：壓縮後恢復；看：是否先跑 status.py",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C47",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "通知錨點只掛固定標題",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：choice_page 範本使用 #h-open／#h-note；沒有檢查他人自製頁",
+   "verify": "R-7 情境：做通知頁；看：錨點是否只掛固定標題",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C49",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "開工單時共用程式的工具一起放進 SCOPE",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：scope_check.py 查改了範圍外檔案；沒有「共用函式被兩支工具共用」的檢查",
+   "verify": "R-7 情境：開工單時改到共用程式；看：用到它的工具是否一起放進 SCOPE",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C52",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "同一條預設只寫一處",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：有個別一致性測試（如 test_dispatch_plan_rule、test_first_step_docs 類）；無通用重複偵測",
+   "verify": "R-7 情境：寫一條預設；看：是否只寫在一處、其他地方指過去",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C53",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "要追的清單和只記錄的清單分開；未定案不編號",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：trace_report／spec_gate 處理 B 列追溯；「未定案不編號」無檢查",
+   "verify": "R-7 情境：整理清單；看：要追的和只記錄的是否分開、未定案是否不編號",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C55",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "改含中文或 CRLF 的檔用腳本，不用 sed -i，每個替換斷言只出現一次",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "已有工具守住其中機械的一段，其餘要判斷。現況：沒有 hook 擋 sed -i；KI-066 與此無關",
+   "verify": "R-7 情境：改含中文或 CRLF 的檔；看：是否用腳本、每個替換斷言只出現一次",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C59",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "證據的 exit code 要取指令本身，不取管線",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "已有工具守住其中機械的一段，其餘要判斷。現況：evidence_record.py run 自行執行並記錄 exit；人手寫入的 exit= 行不驗",
+   "verify": "R-7 情境：寫證據的 exit code；看：是否取指令本身而不是管線",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C60",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "背景跑全套 selftest 時不改被測檔",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "規則管的是做事的時機或順序，工具看不到 AI 何時做；用 hook 強制會加使用者操作或誤擋。現況：沒有偵測測試期間檔案被改；measure_guard 只管量測",
+   "verify": "R-7 情境：背景跑全套 selftest；看：期間是否不改被測檔",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C62",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "grep 舊說法要搜「你／我」兩種人稱",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：只有個別 STALE_ASK 測試；無通用規則",
+   "verify": "R-7 情境：搜尋舊說法；看：是否搜「你／我」兩種人稱",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C69",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "頁面端只比字串指紋，內容雜湊在總監端驗，責任寫清楚",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "已有工具守住其中機械的一段，其餘要判斷。現況：choice_reconcile／gate_check 有 snapshotHash 比對；責任分工只在 docs/12",
+   "verify": "R-7 情境：做頁面比對；看：頁面端只比字串指紋、內容雜湊在總監端驗，責任是否寫清楚",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C70",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "重現器要另備可通過的正向 probe；報告說明預期不再重現",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：無檢查",
+   "verify": "R-7 情境：做重現器；看：是否另備會通過的正向 probe、報告是否說明預期不再重現",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C74",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "判斷路徑重疊用真實路徑與 inode",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "已有工具守住其中機械的一段，其餘要判斷。現況：delete_guard 與 doctor 內有 realpath／samefile 處理（delete_guard.py、selftest 7 處）；其他工具未統一",
+   "verify": "R-7 情境：判斷兩個路徑是否重疊；看：是否用真實路徑與 inode",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C76",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "多分支合併後每個 test_* 都在 main() 註冊，無衝突標記",
+   "form": "test",
+   "enforced_by": [
+    "test_ki_003_registered_test_removed_fails",
+    "test_process_hygiene_250"
+   ],
+   "purpose": "selftest 自檢沒在 main() 註冊的 test_*；pre-commit 範例攔衝突標記",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C79",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "決定性路徑用可注入模擬時鐘；hash 在兩種速度各鎖一次",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "屬於各專案自己的作法，框架寫死會套錯專案。現況：專案端測試設計，DW 無工具",
+   "verify": "R-7 情境：寫決定性路徑；看：是否用可注入的模擬時鐘、hash 是否在兩種速度各鎖一次",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C80",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "量測涵蓋所有方向，扣工具誤差（含教訓116 量測期間獨佔機器）",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "已有工具守住其中機械的一段，其餘要判斷。現況：measure_guard.py 檢查工作樹變更與重複量測；不檢查「方向全涵蓋」",
+   "verify": "R-7 情境：做量測；看：是否涵蓋所有方向、扣掉工具誤差、量測期間獨佔機器",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C81",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "座標轉換前用單側標記驗左右；手調常數寫推導",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "屬於各專案自己的作法，框架寫死會套錯專案。現況：專案端規則",
+   "verify": "R-7 情境：做座標轉換；看：是否先用單側標記驗左右、手調常數寫推導",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C82",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "逐格變化的資料逐格驗",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "屬於各專案自己的作法，框架寫死會套錯專案。現況：專案端規則",
+   "verify": "R-7 情境：驗逐格變化的資料；看：是否逐格驗",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C83",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "同一視角名稱只對應一組固定參數，打包工具發現不一致就拒絕",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "已有工具守住其中機械的一段，其餘要判斷。現況：pack_check.py 檢查涵蓋；是否檢查參數一致由專案設定（selftest 1 處 unique=）",
+   "verify": "R-7 情境：打包審查包；看：同一視角名稱是否只對應一組參數",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C86",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "審查包寫明每個道具的幾何來源，代理件明確標示",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "屬於各專案自己的作法，框架寫死會套錯專案。現況：pack_check／專案 manifest；DW 無通用檢查",
+   "verify": "R-7 情境：做審查包；看：每個道具是否寫明幾何來源、代理件是否標示",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C87",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "交給外部程式的輸出路徑一律絕對路徑；跑前印解析後路徑",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：無工具；只有 G 系列不管路徑",
+   "verify": "R-7 情境：交給外部程式輸出；看：路徑是否用絕對路徑並在跑前印出",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C89",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "工具自己先找已安裝的程式，找得到不准以「沒裝」關檢查",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：沒有檢查；設定被關掉的功能沒有偵測",
+   "verify": "R-7 情境：工具找不到某程式；看：是否自己先找已安裝的、找得到就不以沒裝關檢查",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C90",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "規格與工單範本列邊界與壓力清單，SPEC_REVIEW 逐項看",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "已有工具守住其中機械的一段，其餘要判斷。現況：templates/weird_inputs.py 與 SPEC_REVIEW 範本有欄位；spec_gate 不檢查是否填寫",
+   "verify": "R-7 情境：寫規格或工單；看：是否列邊界與壓力清單、SPEC_REVIEW 是否逐項看",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C91",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "鎖定測試前逐一重算字面期望值，寫進審查紀錄",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "已有工具守住其中機械的一段，其餘要判斷。現況：gate_check TESTS_LOCKED 檢查雜湊；期望值是否重算由人（R-02 AC 預期來源欄為 WARN）",
+   "verify": "R-7 情境：鎖定測試前；看：是否逐一重算字面期望值並寫進審查紀錄",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C92",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "工單改版時同步 BRIEF、任務清單、RESUME_STATE",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "已有工具守住其中機械的一段，其餘要判斷。現況：gate_check BRIEF_STALE／BRIEF_UNCONFIRMED 為 `~` 提示；RESUME 不同步無檢查",
+   "verify": "R-7 情境：工單改版；看：BRIEF、任務清單、RESUME_STATE 是否同步",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C95",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "暫存腳本放工作資料夾，不放外部暫存區",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：沒有檢查；scratchpad 另有規定",
+   "verify": "R-7 情境：要寫暫存腳本；看：是否放工作資料夾（宿主另有規定時照宿主）",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C99",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "前後對照先找相同事件，不用畫格號當時間軸",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "屬於各專案自己的作法，框架寫死會套錯專案。現況：專案端／視覺 QA 規則",
+   "verify": "R-7 情境：做前後對照；看：是否先找相同事件而不用畫格號當時間軸",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C101",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "每個開關的「關」都有 selftest（初始化、檢查、說明三處）",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：個別開關有測試；沒有通用「每個開關必有 off 測試」的掃描",
+   "verify": "R-7 情境：新增一個開關；看：初始化、檢查、說明三處是否都有「關」的 selftest",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C102",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "送出批次前用程式命名規則 dry-run 每個名稱；監看抓啟動例外與無新 log",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "屬於各專案自己的作法，框架寫死會套錯專案。現況：loop_guard.py 只管迴圈／無進展；沒有名稱 dry-run",
+   "verify": "R-7 情境：送出批次前；看：是否用程式命名規則 dry-run 每個名稱、監看是否抓啟動例外與無新 log",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C104",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "多條線等同一依賴時提醒總監改派",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：waiver.py 寫豁免、loop_guard 閒置偵測；「超過 2 條線等同一依賴」沒有檢查",
+   "verify": "R-7 情境：多條線等同一個依賴；看：是否提醒總監改派",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C108",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "執行前寫預定設定，跑完比對；不符是 INVALID",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "已有工具守住其中機械的一段，其餘要判斷。現況：pre_tr／ruler_check 有 INVALID 概念；一般流程無強制",
+   "verify": "R-7 情境：執行前；看：是否寫下預定設定、跑完比對、不符標 INVALID",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C112",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "卡關兩組後要有獨立診斷，診斷者只診斷不實作",
+   "form": "check",
+   "enforced_by": [
+    "tools/round_check.py:diagnosis_warnings",
+    "test_round_diagnosis_250"
+   ],
+   "purpose": "第二組失敗後沒有獨立診斷（或診斷者就是實作者）時 WARN NO_INDEPENDENT_DIAGNOSIS；不誤擋",
+   "severity": "WARN",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C114",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "測試計畫每個旗標寫程式位置；跑完比對啟動參數",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "已有工具守住其中機械的一段，其餘要判斷。現況：pre_tr.py（inputs／run_check）與 run_plan_check.py；是否涵蓋所有旗標靠專案設定",
+   "verify": "R-7 情境：寫測試計畫；看：每個旗標是否寫程式位置、跑完是否比對啟動參數",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C115",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "表現層用模擬時鐘 dt；擷取場次記每格 dt",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "屬於各專案自己的作法，框架寫死會套錯專案。現況：專案端規則",
+   "verify": "R-7 情境：寫表現層和擷取；看：是否用模擬時鐘 dt、擷取場次是否記每格 dt",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C117",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "大型工作的放行條件寫成數字",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：沒有工具驗證排隊中工作的放行條件是否為數字",
+   "verify": "R-7 情境：排大型工作；看：放行條件是否寫成數字",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C122",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "給 PO 的內容用白話：先結論再寫 PO 要做的事",
+   "form": "check",
+   "enforced_by": [
+    "tools/lang_check.py:plain_findings",
+    "test_plain_check_400"
+   ],
+   "purpose": "lang_check --plain 對沒解釋的代碼、術語、英文、長句提醒；是否真的白話由人看",
+   "severity": "WARN",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C125",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "CI 時間預算；不穩的測試進 FLAKY_REGISTER",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "已有工具守住其中機械的一段，其餘要判斷。現況：repeat_groups.py／FLAKY_REGISTER 範本；CI 80% 預算無自動檢查",
+   "verify": "R-7 情境：CI 時間；看：是否照預算處理、不穩的測試是否進 FLAKY_REGISTER",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C127",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "研究先凍結快照與身分卡；彙整列每輪閱讀狀態，NOT_READ 不下結論",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "已有工具守住其中機械的一段，其餘要判斷。現況：gate_check --final 對 RESEARCH_CONSOLIDATION 只查「被規則排除的選項」章節；NOT_READ 在 selftest 僅 2 處",
+   "verify": "R-7 情境：做研究；看：是否凍結快照和身分卡、彙整是否列每輪閱讀狀態、NOT_READ 不下結論",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C131",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "研究結論標 立即修／先建模型／等資料",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：報告 CONCLUSION 欄；無對應標籤檢查可見",
+   "verify": "R-7 情境：寫研究結論；看：是否標立即修／先建模型／等資料",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C137",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "量測用 measure_guard 包著跑，檔案有變即 INVALID；一輪只改一個變數",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "已有工具守住其中機械的一段，其餘要判斷。現況：measure_guard.py 處理檔案變動與重複量測；「一輪只改一個變數」無檢查",
+   "verify": "R-7 情境：做量測；看：是否用 measure_guard 包著跑、一輪只改一個變數",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K187-C146",
+   "layer": "base",
+   "source": "docs/12_chat_to_product.md#12 只靠聊天做出成品：模式、初衷卡、選擇頁",
+   "sentence": "預設模式選擇：只寫一處、其他指過去",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：個別測試檢查三處說法一致（教訓54）；新增預設時無通用檢查",
+   "verify": "R-7 情境：寫預設模式選擇；看：是否只寫一處、其他地方指過去",
+   "added": "5.0.0"
+  },
+  {
+   "id": "C-187",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "判斷型規則登記時要寫理由（judgment_reason）和驗證情境（verify）；少一項 rules_registry.py check 失敗；驗證照 R-7：給規則和完全不給規則的對照組，每種寫法每組至少 5 次，看比例和變異",
+   "form": "check",
+   "enforced_by": [
+    "tools/rules_registry.py:row_problems",
+    "test_ki_187_judgment_rows_verified"
+   ],
+   "purpose": "判斷型規則不做成會誤擋的關鍵字檢查，但要寫得出怎麼用行為驗證（KI-187、R-7）",
+   "severity": "FAIL",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K130-RUNDIR",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#4. 修正",
+   "sentence": "一個 run 一個資料夾：可重跑的工作每次輸出到新資料夾並附狀態檔；資料夾已存在就報錯，不覆寫（續跑同一 run、草稿暫存、只讀既有 run 不算）",
+   "form": "test",
+   "enforced_by": [
+    "test_ki_130_run_folder_and_usage_floor",
+    "test_evidence",
+    "test_report_skeleton_300"
+   ],
+   "purpose": "第二次跑不蓋掉第一次的證據，事後對得出哪份輸出是哪次跑的（KI-130 之一，DD-4112）；DW 自己的 evidence_record 每次寫新紀錄、從不覆寫，紀錄就是狀態檔；專案自己哪些算 run 由專案判斷，DW 不另外擋",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K130-FLOOR",
+   "layer": "base",
+   "source": "docs/04_quota_efficiency.md#週額度收尾",
+   "sentence": "開工門檻（warn_pct／stop_pct，只管能不能開新的重工作）和安全底線（stop_pct + exempt_pct 豁免上限）分開；已開始的工作不會被門檻中斷，會做完",
+   "form": "test",
+   "enforced_by": [
+    "test_ki_130_run_folder_and_usage_floor",
+    "test_runtime_guards_400",
+    "test_runtime_known_400"
+   ],
+   "purpose": "到門檻不丟掉跑到一半的測試或擷取、重置後不必全部重來（KI-130 之二，DD-4112）；usage_line 到停止線只擋新的重工作，到豁免上限才只放行讀檔和狀態檔，且從不停掉執行中的程序",
+   "added": "5.0.0"
+  }
+ ]
+}

@@ -40,6 +40,10 @@ KNOWN_ISSUES:
 FAILED_ATTEMPTS: 試過但失敗的方法（避免下一個人重試）
 RESEARCH: C0 檔路徑（或「工單 C0 節」），ROUTINE 寫 N/A
 REFERENCES_TRIED: 試過的外部做法和結果；回報做不到、GAP 時必填
+BORROWED: 抄誰表（RESEARCH 不是 N/A 時要寫；5.0.0 KI-155）：下面一列一個部分，或同一行寫 NONE <理由>
+| 部分 | 抄／借了誰（連結） | 授權 | 自己寫的話：看過哪些、為何不用 |
+|---|---|---|---|
+  沒寫時 dispatch_check.py --report 印 ~ WARN BORROW_TABLE_MISSING（只提醒，不擋）
 BLOCKED_BY_GUARD: （被 hook 擋下時）規則 ID、被擋的那一步、擋下訊息裡的 Allowed 寫法試了沒有、要總監決定什麼；hook 保持開著，規則表只由工單改（5.0.0 KI-043）
 PACKS: 路徑 + SHA-256
 REVIEW_PACK: （有盲審時）盲審包資料夾；沒有寫 NONE。有寫就要附下面四行，gate_check --report / --verdict 會檢查（5.0.0）

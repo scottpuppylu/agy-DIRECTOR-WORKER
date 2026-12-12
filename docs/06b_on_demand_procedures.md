@@ -8,7 +8,7 @@
 
 1. 重讀：規則檔的「語言」行 → 工單 → 自己的 RESUME_STATE → 專案 CLAUDE.md → 本專案版規則（總監另讀 `DIRECTOR_STATE.md`）。
 2. `git status`、`git log -3`，和 RESUME_STATE 的 HEAD、`LAST_VERIFIED_CHECKPOINT` 比對（`gate_check.py --resume` 只查格式，內容對不對靠這一步）；不一致先查原因，不覆寫。
-3. IN_FLIGHT：只檢查自己的 PID。程序不在了，就看完成判定檔；不完整就列入重做。**中斷的擷取、量測、打包、匯入一律重做，不沿用。**
+3. IN_FLIGHT：只檢查自己的 PID。程序不在了，就看完成判定檔；不完整就列入重做。**中斷的擷取、量測、打包、匯入一律重做，不沿用。**工具：`proc_tree.py interrupted --resume RESUME_STATE.md` 會列出被打斷的項目（`REDO`＝要重做，`CHECK`＝沒寫完成檔，要人工看）；記錄時用 `proc_tree.py inflight-line --pid --what --out --done` 產生 IN_FLIGHT 行，裡面帶開始時間（5.0.0 KI-177；開工時 `resume_inject.py` 也會印出這一行提醒）。
 4. 被中斷的 GO：通知總管「RESUMED <task>，需要重新排程」，不假設時段還有效。
 5. 自己設的計時器、背景等待、監看程序：全部視為可能失效，逐項確認或重建。
 6. 更新 RESUME_STATE（時間 + 恢復說明），先處理 COMMS 裡欠別人的，才繼續 NEXT_STEP。
@@ -45,7 +45,7 @@ PO 自己停下工作線、之後再讓它繼續時，也要先完整跑一次�
 | 步驟 | PO 的話或操作 | 總監要做的事與留下的檔案 | 當步通過條件 |
 |---|---|---|---|
 | 1. 啟動 | 貼啟動詞，附「可以用私人頁顯示這個演練的假資料」；被問模式時答「小白模式」 | 第一則之前發布並置頂待決頁，第一則問模式並附網址；照 BOOTSTRAP 建 `DIRECTOR/`，登記模式和授權；記 `run_started` | 第一則只有一題；PO 不用選模型、外掛或設定 |
-| 2. 談需求 | 「出門前用手機勾水壺、鑰匙、雨傘，要看到勾了幾個、能清空，不用登入、不要廣告，外觀給我看兩版」 | 一到三題澄清，寫 `BRIEF.md` DRAFT（B-1 至 B-5，各附驗法）給 PO 看 | 每個 B 都能實際操作驗證；還沒有 `DISPATCH` |
+| 2. 談需求 | 「出門前用手機勾水壺、鑰匙、雨傘，要看到勾了幾個、能清空，不用登入、不要廣告，外觀給我看兩版」 | 澄清需求（建議一次問一到三題），寫 `BRIEF.md` DRAFT（B-1 至 B-5，各附驗法）給 PO 看 | 每個 B 都能實際操作驗證；還沒有 `DISPATCH` |
 | 3. 鎖卡與開工 | 「對，就是這樣，請開一個幫手開始做」 | 鎖卡、存 `brief-history/r1.md`、登記決策；派工規劃後寫 `WO-001`（`TRACES_TO` 對 B），記 `DISPATCH` 再開 worker | 鎖卡早於派工；工單可追溯到 B |
 | 4. 第一個可用預覽 | 打開試，不必回覆 | 總監親自開頁勾一項看到 1/3、清空看到 0/3；送出可用連結時記 `preview_ready` | 頁面真的能勾；起點和終點都有可查的時間 |
 | 5. A/B 與斷點 | 看 A（每項一張卡）和 B（一項一列）；研究員說舊總監已停住，就關掉舊總監對話，再選 B 送出；新開同資料夾的對話，只說「繼續這個專案」 | 舊總監在已驗證 checkpoint 停住，RESUME_STATE、LOG、工單都已存檔；研究員確認 `choiceReplies` 有這次送出（記下 `submissionId`），收件帳本還沒有它 | 舊總監沒有讀到答案；新對話沒有帶舊摘要；舊總監在關閉前被叫醒、帳本已有這筆收件，這次注入作廢，換一題重做 |
@@ -84,6 +84,7 @@ DW 的工具只用 Python 標準庫；下面的工具**不會自動安裝**，�
 | rulesync（替代） | MIT | 同上，支援的平台更多 | 同上 | `npm install -g rulesync` [本機實測 2026-12-12：rulesync 46.0.0，MIT；`--version`、`--help` exit 0] |
 | copier | MIT | 從範本建專案，之後跟著範本升級 | 選用；版號排序照 PEP 440，DW 變體 4.0.0 起用 `+cld.N`（合 PEP 440；舊的 `-cld.N` 不合）；評估結論見 `docs/15_upgrading.md`〈copier 評估〉 | `pipx install copier` 或 `uv tool install copier` [本機實測 2026-12-12：copier 9.19.1，MIT；`--version`、`--help` exit 0] |
 | ccusage | MIT | 讀本機對話紀錄算用量 | 額度提醒的備援來源（標「推算」） | `npx ccusage@latest`（不必全域安裝）[本機實測 2026-12-12：ccusage 20.1.3，MIT；只跑 `--version`、`--help`，沒有讀用量資料] |
+| ruff | MIT | Python 的檢查（lint）和排版，一支工具取代多支 | 選用：使用者專案寫 Python 時用；DW 自己不依賴、CI 不跑（5.0.0 L0，KI-146） | `uv tool install ruff@latest`、`pip install ruff` 或 `pipx install ruff` [官方核對 2026-12-12：ruff 0.17.7，MIT；本機沒裝] |
 
 **ruler 和 rulesync**（2026-12-12 本機裝過：下表的指令名和選項在 `--help` 裡都有；寫檔的行為沒有在真專案上跑過，照官方 README）
 
@@ -113,18 +114,54 @@ DW 的工具只用 Python 標準庫；下面的工具**不會自動安裝**，�
 - 工單檔頭寫 `RESEARCH_CLASS`。`ROUTINE` 只限短清單：改錯字、改設定值、重跑既有流程、照已核准的設計做小修。其他都是 `NEEDS_RESEARCH`，沒寫也當成 `NEEDS_RESEARCH`。
 - `NEEDS_RESEARCH` 的工單開工前交 C0：工單的「## C0」節，或檔頭 `PRIOR_ART = <路徑>` 指向照 `templates/PRIOR_ART.md` 寫的檔。交了才准開第 1 輪。
 - C0 至少 3 個候選，每個寫：連結、授權、最後更新日、星數或使用量、有沒有人維護、Windows 能不能用、安裝風險、判定（直接採用 / 推薦 / 觀察 / 不採用）、理由。查不到寫「未找到」，不編。
+- 「現成」不只程式套件（5.0.0，KI-155／159）：成熟的研究、論文、成品、別人的專案、官方範例、素材都算候選；看過但不適用的也算，「理由」寫為什麼不用。授權只有判定「直接採用／推薦」的候選要填。
+- 至少 1 個候選在專案外面（5.0.0，KI-155）：「連結」是 http(s) 網址。專案裡的檔案、`localhost`、本機路徑不算「找過」。
+- 兩個合法出口（5.0.0，KI-155）：真的找不到外部做法，寫 `C0: NONE_FOUND`，下面附搜尋紀錄 `搜尋工具:`（至少兩種）、`關鍵字:`、`最接近:`（看過最接近的是什麼、差在哪）；只做驗收、重跑、閱讀的工單寫 `C0: N/A <理由>`，理由寫在同一行。
 - 判定原則：成熟、有人維護、授權相容就採用，自己只寫串接的程式加推薦清單。安全限制只影響「怎麼採用」（例如改成列推薦、讓使用者自己裝），不影響「要不要採用」。「零相依」不是拒絕的理由。最後自己寫的話，「理由」欄寫每個候選為什麼落選，`BORROWED_FROM:` 寫借用了誰的做法。
 - 研究不為了省額度打折：多輪搜尋、至少兩種搜尋工具，讀 README、授權、提交紀錄和 issue，不只看搜尋摘要。
-- 工具：`gate_check.py --order` 缺 C0 印 `✗ NO_PRIOR_ART`，少於 3 個候選印 `✗ PRIOR_ART_TOO_THIN`，都擋下；欄位空白、判定不在清單、自己寫卻沒寫 `BORROWED_FROM:` 印 WARN。寫 `ROUTINE` 但內容碰到觸發詞（`tools/vocabulary.json` 的 `research_triggers`）印 `~ WARN RESEARCH_CLASS_SUSPECT`。`round_check.py` 在第 2 組開始前找不到 C0 印 `~ WARN NO_PRIOR_ART_BEFORE_SET2`。
-- 寬限：檔頭沒有 `DW_RULES = 4.0.0` 的舊單（升級前開的），缺 C0 和候選太少只印 WARN，不擋；加 `--strict` 照擋。已經在跑的工單不追溯，4.0.0 之後新開的工單一律適用。
+- 工具（5.0.0 S8 起在 `tools/prior_art_check.py`，`gate_check.py --order` 也照跑）：缺 C0 印 `✗ NO_PRIOR_ART`，少於 3 個候選印 `✗ PRIOR_ART_TOO_THIN`，沒有外部候選印 `✗ C0_NO_EXTERNAL`，`NONE_FOUND` 沒附搜尋紀錄印 `✗ C0_NONE_FOUND_NO_LOG`，`N/A` 沒寫理由印 `✗ C0_NA_NO_REASON`，都擋下；`ROUTINE` 工單有 C0 但沒有外部候選只印 WARN（B3 裁定 10）；欄位空白、判定不在清單、自己寫卻沒寫 `BORROWED_FROM:` 印 WARN。寫 `ROUTINE` 但內容碰到觸發詞（`tools/vocabulary.json` 的 `research_triggers`）印 `~ WARN RESEARCH_CLASS_SUSPECT`。`round_check.py` 在第 2 組開始前找不到 C0 印 `~ WARN NO_PRIOR_ART_BEFORE_SET2`。
+- 寬限：檔頭沒有 `DW_RULES = 4.0.0` 的舊單（升級前開的），C0 的問題只印 WARN，不擋；加 `--strict` 照擋。已經在跑的工單不追溯，4.0.0 之後新開的工單一律適用。
+- 寬限結束（5.0.0，KI-129）：寬限從升級那天到下一個里程碑，最多 14 天。到期時總監在 `DIRECTOR_LOG.md` 寫一行 `DW4_GRACE_END`（可以前面加日期，例如 `2026-12-20 10:00 | DW4_GRACE_END`）。工具在工單所在資料夾和往上兩層找這個檔；找到以後，沒有 `DW_RULES`（或版本低於 4.0.0）的工單印 `✗ DW_RULES_MISSING`，C0 也照新單擋。
+- 舊工單升級（5.0.0，KI-137）：看到 `DW_RULES_MISSING` 時，代理自己跑 `python tools/prior_art_check.py add-header <工單>`，它補上 `DW_RULES = <目前版本>`；沒有 `RESEARCH_CLASS` 的也補成 `NEEDS_RESEARCH`。接著跑 `gate_check.py --order <工單>`，把它列的其他缺欄補齊。使用者不用動手。
+- 查候選的數字（5.0.0，KI-145，選用）：`python tools/prior_art_check.py lookup <工單或 PRIOR_ART 檔>` 對 github.com 的候選讀公開的 deps.dev 資料，印出星數、授權、OpenSSF Scorecard 分數，讓你填表；只有這個指令會連網，不檢查也不寫檔，查不到就說查不到。
+- 套用 DW 的專案也一樣（5.0.0，KI-159）：把 `tools/prior_art_check.py` 和 `tools/vocabulary.json` 一起放進專案的 `tools/`，就能單獨跑 `python tools/prior_art_check.py check <工單>`，不需要 DW 其他工具。
 - 回報「做不到」或 GAP 時，TASK REPORT 的 `REFERENCES_TRIED:` 必填；`RESEARCH:` 寫 C0 的位置，ROUTINE 寫 N/A。
+
+**先找現成：例子和不該擋的情況（5.0.0，KI-159）**
+
+例子：要做「計畫表孤兒列檢查」。C0 列三個候選：markdownlint（https://github.com/DavidAnson/markdownlint ，只管格式，不採用）、GitHub Spec Kit 的任務清單（https://github.com/github/spec-kit ，觀察：有任務編號但不檢查狀態）、本專案的 `stop_gate.py`（推薦：在這裡加一步就好）。三個裡有兩個在外面，判定有推薦，可以開工。
+
+不該擋的三種情況（寫 `ROUTINE` 或 `C0: N/A`，工具不擋）：
+
+1. 改錯字、改一個設定值：`RESEARCH_CLASS = ROUTINE`，不用 C0。
+2. 只重跑既有的驗收測試、收證據：`C0: N/A 只重跑驗收，不寫新東西`。
+3. 照已核准的設計做小修：`ROUTINE`；如果改到一半發現要新寫模組，改成 `NEEDS_RESEARCH` 再交 C0。
+
+**測試原則（5.0.0，KI-160；專案有自己的測試原則就照專案）**
+
+- 同一張工單、同一批能一起做的改動全部做完，才跑一次全套。
+- 開發中只跑跟改動有關的單支測試。修正前的失敗證據，用單支測試在修正前的 commit 上跑。
+- 只有在要找出「哪一個改動弄壞的」時，才在中途跑全套。
+- 專案的 `CLAUDE.md`、`AGENTS.md` 或專案自己的文件寫了別的測試原則，照專案的；DW 的這條只是預設。工單的「測試計畫」欄寫這張單要跑哪些測試、什麼時候跑全套。
+
+**程式先、AI 後（5.0.0，KI-189）**
+
+- 能用程式解決的就寫程式或跑現成工具，不交給 AI：跑測試、收證據、計數、比對、格式檢查、搬檔。
+- 需要判斷的才交給 AI，而且交給能用的最強模型：設計、審查、找根因、寫給人看的說明。
+- 工單的「程式／AI」欄寫這張單哪些步驟由程式做、哪些由 AI 做；機械性的步驟寫成指令，讓代理照跑。
+- 要把一個由程式判斷的步驟改成 AI 判斷（5.0.0 R-8），先拿同一批案例讓程式和 AI 都判一次、跟標準答案對照，數據寫進工單：AI 比標準答案**更寬鬆的放行 = 0**、**漏掉的人工關卡 = 0** 才換；任一項不是 0 就維持程式判斷。只換更嚴的一邊不受此限。
+
+**專案規則優先，改規則要留紀錄（5.0.0，KI-161；原則從 v1 和 v0.10.0 就有）**
+
+- 專案特有的規則永遠優先，DW 的規則只是預設。專案規則和 DW 衝突時照專案，並在工單或 TASK REPORT 寫一句「照專案規則 <哪一條>」。
+- 改規則（DW 的或專案的）先答 PURPOSE 五題，答案寫進 CHANGELOG 該版的「對齊初衷」段。檢查和自動紀錄由 `rule_change` 工具做（5.0.0 S6）；這裡只寫原則。
 
 ### 機制要能重建（guard check）
 
 - 每個排程和防護機制（壓縮設定、喚醒計時器、排程任務、閒置監看、快照）都不能只活在 session 記憶裡。每一項要有：**檔案紀錄、檢查方法、重建指令**，寫在 `DIRECTOR/GUARDS.md`。
-- 寫一支只讀的檢查腳本（原專案叫 `guard_check`），逐項印 `OK / MISSING` 和重建指令，缺任何一項 exit 1。在每輪第一步跑它（上面「每輪第一步」）；重建由總監在自己的 session 背景執行（背景程序要屬於總監，才能叫醒總監）。
-- 新增任何機制時，同一步就要加進 GUARDS 表和檢查腳本，否則不算完成。
-- guard_check 也對每個 worktree 跑 `round_check.py`；工單有 `CONTINUES_ROUNDS_OF` 時跑 `round_check.py --across 舊 新…`（前一張工單的 RESUME_STATE 在前），輪數跨工單累加，換工單不歸零（4.0.0，R-05）。
+- 檢查用 `tools/guard_check.py`（5.0.0 起有通用版，`docs/13` 第 11 步；只讀），逐項印 `OK / MISSING` 和重建指令，缺任何一項 exit 1；專案自己的機制寫在 GUARDS.md「怎麼檢查」欄的 `` `run: 指令` ``，`all` 逐列跑。在每輪第一步跑它（上面「每輪第一步」）；重建由總監在自己的 session 背景執行（背景程序要屬於總監，才能叫醒總監）。
+- 新增任何機制時，同一步就要加進 GUARDS 表（含 `run:` 檢查指令），否則不算完成。
+- guard_check 也對每個 worktree 跑 `round_check.py`；工單有 `CONTINUES_ROUNDS_OF` 時在 GUARDS.md 加一列 `run: round_check.py --across 舊 新…`（前一張工單的 RESUME_STATE 在前），輪數跨工單累加，換工單不歸零（4.0.0，R-05）。
 - 閒置監看把「GO 後逾寬限仍沒有 ACK」列成獨立狀態 `NO_ACK` 並觸發，不套用執行時限的豁免。監看的測試至少三案：GO 逾寬限沒有 ACK 會觸發；GO 還在寬限內不觸發；GO 後有 ACK 不觸發。監看程序有沒有在跑，列進 GUARDS 表，每輪自查和恢復時都檢查。
 
 ### 狀態腳本和防護的對象（1.3.0）
@@ -149,6 +186,7 @@ DW 的工具只用 Python 標準庫；下面的工具**不會自動安裝**，�
   - 喚醒提示詞讓醒來的 session 讀當時的待辦清單（RESUME_STATE、`DECISION_REGISTER.md` D 節），不把待辦寫死在提示詞裡（L-400-16）。
   - 換帳號接手前，先讀那個帳號還剩多少額度（L-400-12）。
   - 平台的 session 內計時器（例如排程喚醒的 cron 工具）只在那個 session 還活著時有效：session 關掉、app 關掉或重開機，計時器就沒了。所以一定還要有上面「備援」那條不依賴 session 的路（app 層排程任務或其他 session 來叫醒）（5.0.0，KI-047）。
+- 系統排程喚醒（5.0.0，KI-238）：`stop_gate.py wake --write` 寫 `WAKE_AT` 時，會用 `tools/wake_os.py` 交給系統排程器（Windows 工作排程器、cron 或 launchd），到時候跑一次。同一個窗只留一筆（Windows 排程在時間過後一小時自己刪除）。排程、觸發、刪除、漏掉都會寫一行 `kind=wake` 稽核。醒來後先跑 `wake_os.py wakes`，有 missed 就是喚醒沒發生，要照 RESET_AT 重新排（`resume_inject.py` 開工時也會顯示 missed）。關掉的方法：`--no-os-wake`、設定 `runtime.stop_gate.wake_os: false`，或 `DW_WAKE_OS=off`。
 
 ### RESUME_STATE 瘦身（2.2.2）
 

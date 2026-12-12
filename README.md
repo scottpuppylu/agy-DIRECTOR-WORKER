@@ -10,7 +10,7 @@
    用 Antigravity 的 ask_question 問我；待決的選擇題和成品截圖都記在 DIRECTOR/PO_PENDING.md。
    選小白模式時，先用 `adapters/antigravity/agy_setup.py --repo <REPO> --init-director --beginner --apply` 裝好規格閘門與工作區規則（CLI 加 `--apply-user-snippet statusline`），
    同一輪就開始問我想做什麼（BOOTSTRAP.md「小白快速路徑」）。
-1. 依序讀 README.md → BOOTSTRAP.md → README 檔案地圖標「每輪必讀」的四份；
+1. 讀 README.md、BOOTSTRAP.md、README 檔案地圖標「每輪必讀」的四份；
    其他文件照地圖的「何時讀」需要時才讀（PURPOSE.md 在談需求前；小白模式另讀 12a）。
 2. 照 BOOTSTRAP.md 與 adapters/antigravity/README.md 在本專案 <REPO>/DIRECTOR/ 建置總監制
    （含 .agent/rules/director-work.md、.agents/hooks.json 與 DIRECTOR/INDEX.md）。
@@ -41,10 +41,11 @@
 | `docs/07_quality_gates.md` | 審查成品時；含常識閘門、修正上限、第 5a 節領域審查 |
 | `docs/04_quota_efficiency.md`、`docs/05_models_effort.md` | 設定、開新工作線時 |
 | `docs/06b_on_demand_procedures.md`、`docs/09_memory.md`、`docs/10_lessons_learned.md` | 恢復、建機制、刪檔時；每週 |
-| `docs/13_bootstrap_details.md`、`docs/14_user_guide.md` | 需要時查 |
+| `docs/13_bootstrap_details.md` | 需要時查 |
+| `docs/14_user_guide.md` | 需要時查 |
 | `docs/15_upgrading.md` | 升級時 |
 | `docs/11_claude_desktop.md` | 對照 Claude 版時 |
-| `adapters/antigravity/`、`tools/`、`templates/` | 安裝、查驗時 |
+| `adapters/`、`tools/`、`templates/` | 安裝、查驗時（Antigravity 的檔案在 adapters/antigravity/） |
 
 ## 所屬系列
 

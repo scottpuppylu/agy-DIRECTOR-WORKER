@@ -10,7 +10,9 @@ longest path, or else of the line, becomes "…", so the status word at the end 
   OUT      the newest --output-count files under each output folder, with size and age
 
 Director sections (any of them, all optional; "Director" status in docs/06b):
-  PO       counts on the PO page: per "counts" item a regex (lines that match) or, for a JSON page, a "list" (dotted
+  PO       (5.0.0 KI-183: also `~ WARN PO_PENDING_SELF` lines of `rule_hints.py po-pending` over the PO_PENDING*.md
+           beside the page: items the Director may decide alone; shown, the exit code does not change)
+           counts on the PO page: per "counts" item a regex (lines that match) or, for a JSON page, a "list" (dotted
            key; "extract" = a regex whose group 1 is the JSON inside an HTML page) counted where "field" == "value";
            a text page also gets a "PO hint" line for items still STATUS open with an ANSWER filled in (2.1.0 shadow);
            `~ PO_PAGE_MISSING` when DIRECTOR_STATE.md (beside the page, or "state") has no PO_PAGE_URL line: the PO
@@ -361,6 +363,17 @@ def director():
         state = page.get("state") or os.path.join(os.path.dirname(page["path"]), "DIRECTOR_STATE.md")
         if not (os.path.isfile(state) and re.search(r"(?m)^PO_PAGE_URL[ \t]*:", read_text(state))):
             say(f"~ PO_PAGE_MISSING: {state} has no PO_PAGE_URL line; publish and pin the PO page (BOOTSTRAP step 6)")
+        hints = CONFIG.get("rule_hints")  # 5.0.0 C3W (L5, KI-183): PO_PENDING items the Director may decide alone
+        pages = sorted(glob.glob(os.path.join(os.path.dirname(page["path"]), "PO_PENDING*.md")))
+        if hints and os.path.isfile(hints) and pages and not page.get("extract"):
+            try:
+                done = subprocess.run([sys.executable, "-I", "-X", "utf8", hints, "po-pending"] + pages,
+                                      capture_output=True, encoding="utf-8", errors="replace", timeout=60)
+                for line in done.stdout.splitlines():
+                    if line.startswith("~ WARN PO_PENDING_SELF"):
+                        say(line)
+            except (OSError, subprocess.SubprocessError):
+                pass
     orders = CONFIG["orders"]
     if orders:
         if not os.path.isdir(orders["dir"]):
@@ -635,6 +648,8 @@ def main(argv=None):
     if out.exists() and not a.force:
         print(f"FAIL {out} exists; pass --force to replace it")
         return 2
+    if conf["po_page"]:  # 5.0.0 C3W: status.py runs this install's rule_hints.py po-pending (shown, never a failure)
+        conf["rule_hints"] = str(pathlib.Path(__file__).resolve().with_name("rule_hints.py"))
     dw_common().write_text_atomic(out, TEMPLATE.format(name=conf["name"], config=json.dumps(conf, ensure_ascii=False),
                                                        director_code=code), exclusive=not a.force)
     sections = sum(1 for k in DIRECTOR_KEYS if conf[k])

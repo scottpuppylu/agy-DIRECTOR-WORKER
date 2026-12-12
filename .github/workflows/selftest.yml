@@ -39,7 +39,11 @@ jobs:
       - name: regression registry
         run: python -I -X utf8 tools/regress_all.py --check
       - name: new tests, 3 runs
-        run: python -I -X utf8 tools/regress_all.py --new --count 3
+        run: python -I -X utf8 tools/regress_all.py --new --count 3 --since previous
+      # 5.0.0 C3L4 (KI-257, from the dsh adapter workflow; KI-040 / KI-038): no sentence of the pack hands the user a
+      # manual step (README, docs, templates, tools/README.md, guard_rules.json).
+      - name: manual_step_scan
+        run: python -I -X utf8 tools/manual_step_scan.py --summary
       # 2.1.0 (report 5): the rules pack must also verify where git is missing (a ZIP on a bare machine).
       # Take every PATH folder holding git off PATH; the git test groups are then skipped by name, the rest must pass.
       - name: selftest without git on PATH
@@ -90,7 +94,7 @@ jobs:
         working-directory: "dw 專案 路徑"
         run: |
           python -I -X utf8 tools/regress_all.py --check
-          python -I -X utf8 tools/regress_all.py --new --count 3
+          python -I -X utf8 tools/regress_all.py --new --count 3 --since previous
       # Same as the Windows no-git run: take every PATH folder holding git off PATH.
       - name: selftest without git on PATH
         shell: bash

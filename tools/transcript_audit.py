@@ -36,11 +36,16 @@ arguments). Reads the transcripts only; writes only --out. Standard library only
 
 Blind audit (5.0.0, KI-172): after a blind review, prove the reviewer stayed blind:
   python -I -X utf8 transcript_audit.py blind --pack PACK --transcript REVIEWER.jsonl [--transcript ...]
+                                         [--reader MODULE]
 Every tool call in the reviewer's transcript must be Read, Glob or Grep, and every path it names (file_path, path,
 notebook_path; a relative one is taken from the line's cwd) must be inside PACK; a Glob / Grep without a path searches
 the reviewer's folder, which must be PACK. One line per call that is not (`OUTSIDE <tool> <what>`), then
 `BLIND_AUDIT: PASS|FAIL calls=n outside=n tools=<names>`; exit 0 PASS, 1 FAIL, 2 no tool call or unreadable. A review
-whose audit is not PASS is REVIEW_INVALID (gate_check --verdict needs this line).
+whose audit is not PASS is REVIEW_INVALID (gate_check --verdict needs this line). 5.0.0 KI-239: the calls are read with
+transcript_reader.py (S4); --reader MODULE (a .py file, or a name looked up as tools/<name>.py) reads another platform's
+transcript: the module's TOOL_MAP turns its tool names into Read / Glob / Grep (the lines name the platform's own tool)
+and its PATH_FIELDS replace file_path / path / notebook_path. A reader that cannot be loaded or has no read_messages:
+`BLIND_AUDIT: NOT_RUN reader ...`, exit 2. A call without an id is counted on its own (before, only the first was).
 
 Limits: the transcript format is Claude Code's own and not documented; when its field names change this finds no tool
 call and exits 2. A rebuilt log shows what the transcript holds; it cannot prove nothing else was done (a transcript
@@ -66,6 +71,15 @@ class CannotRun(Exception):
 
 def load_audit():
     spec = importlib.util.spec_from_file_location("audit_log", pathlib.Path(__file__).with_name("audit_log.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def load_transcript_reader():
+    """5.0.0 S4 (KI-239): transcript_reader.py beside this file."""
+    spec = importlib.util.spec_from_file_location("dw_transcript_reader", pathlib.Path(__file__).with_name(
+        "transcript_reader.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -288,30 +302,36 @@ def inside_pack(value, base, pack):
 
 
 def blind(a):
-    """5.0.0 (KI-172): (exit code) of the blind audit of a reviewer's transcript."""
+    """5.0.0 (KI-172): (exit code) of the blind audit of a reviewer's transcript. KI-239: the tool calls come from
+    transcript_reader (S4), the Claude format by default or a platform reader (--reader): its TOOL_MAP turns its tool
+    names into Read / Glob / Grep, its PATH_FIELDS name the input fields holding a path."""
     pack = pathlib.Path(a.pack).resolve()
-    counts, seen, outside, tools = {"bad_lines": 0}, set(), [], set()
-    for name in a.transcript:
-        with open(name, "rb") as fh:
-            for raw in fh:
-                line = parse(raw, counts)
-                if line is None or line.get("type") != "assistant":
-                    continue
-                base = line.get("cwd") if isinstance(line.get("cwd"), str) else str(pack)
-                for block in blocks(line, "tool_use"):
-                    if block.get("id") in seen:
-                        continue
-                    seen.add(block.get("id"))
-                    tool = str(block.get("name"))
-                    tools.add(tool)
-                    given = block.get("input") if isinstance(block.get("input"), dict) else {}
-                    if tool not in BLIND_TOOLS:
-                        outside.append(f"OUTSIDE {tool} (only Read, Glob and Grep keep a review blind)")
-                        continue
-                    paths = [given[k] for k in ("file_path", "path", "notebook_path") if isinstance(given.get(k), str)]
-                    for value in paths or ([] if tool == "Read" else [base]):
-                        if not inside_pack(value, base, pack):
-                            outside.append(f"OUTSIDE {tool} {pathlib.Path(value).as_posix()}")
+    reader_module = load_transcript_reader()
+    try:
+        reader = reader_module.load_reader(a.reader)
+    except reader_module.ReaderError as error:
+        print(f"BLIND_AUDIT: NOT_RUN {error}")
+        return 2
+    fields = reader_module.path_fields(reader)
+    seen, outside, tools = set(), [], set()
+    for number, name in enumerate(a.transcript):
+        for call in reader_module.tool_calls(pathlib.Path(name), reader):
+            meta = call.get("meta") if isinstance(call.get("meta"), dict) else {}
+            key = meta.get("id") if meta.get("id") is not None else (number, meta.get("seq"), len(seen))
+            if key in seen:
+                continue
+            seen.add(key)
+            tool, shown = str(call.get("name")), str(meta.get("tool") or call.get("name"))
+            tools.add(shown)
+            base = meta.get("cwd") if isinstance(meta.get("cwd"), str) else str(pack)
+            given = call.get("input") if isinstance(call.get("input"), dict) else {}
+            if tool not in BLIND_TOOLS:
+                outside.append(f"OUTSIDE {shown} (only Read, Glob and Grep keep a review blind)")
+                continue
+            paths = [given[k] for k in fields if isinstance(given.get(k), str)]
+            for value in paths or ([] if tool == "Read" else [base]):
+                if not inside_pack(value, base, pack):
+                    outside.append(f"OUTSIDE {shown} {pathlib.Path(value).as_posix()}")
     for line in outside:
         print(line)
     if not seen:
@@ -342,12 +362,14 @@ def main(argv=None):
     b = sub.add_parser("blind", help="5.0.0: check a blind reviewer used only Read / Glob / Grep inside the pack")
     b.add_argument("--pack", required=True, help="the review pack folder the reviewer was given")
     b.add_argument("--transcript", action="append", required=True, help="the reviewer's transcript .jsonl (repeatable)")
+    b.add_argument("--reader", help="5.0.0 KI-239: a platform transcript reader (a .py file or a name, see "
+                                    "transcript_reader.py); default: the Claude Code format")
     a = ap.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
     if a.cmd == "blind":
         try:
             return blind(a)
-        except OSError as error:
+        except (OSError, ValueError) as error:  # KI-239: ValueError: a transcript that is not UTF-8
             print(f"BLIND_AUDIT: NOT_RUN {type(error).__name__}: {error}")
             return 2
     if a.input_limit < 0:

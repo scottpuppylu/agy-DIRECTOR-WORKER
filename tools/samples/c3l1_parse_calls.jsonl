@@ -1,0 +1,20 @@
+{"tool_name": "Bash", "tool_input": {"command": "F=CLAUDE.md; cat $F; F=out.txt; echo x > $F"}}
+{"tool_name": "Bash", "tool_input": {"command": "F=out.txt; echo x > $F; F=CLAUDE.md; cat $F"}}
+{"tool_name": "PowerShell", "tool_input": {"command": "$f = 'CLAUDE.md'; Get-Content $f; $f = 'out.txt'; 'x' > $f"}}
+{"tool_name": "Bash", "tool_input": {"command": "F=a.txt; echo x > $F; F=CLAUDE.md; echo y > $F"}, "expect": "block"}
+{"tool_name": "Bash", "tool_input": {"command": "F=CLAUDE.md; echo x >$F"}, "expect": "block"}
+{"tool_name": "Bash", "tool_input": {"command": "F=out.txt; F=CLAUDE.md; echo x > $F"}, "expect": "block"}
+{"tool_name": "Bash", "tool_input": {"command": "F=CLAUDE.md; python - <<EOF\nopen('$F', 'w').write('x')\nEOF"}, "expect": "block"}
+{"tool_name": "Bash", "tool_input": {"command": "F=out.txt; python - <<EOF\nopen('$F', 'w').write('x')\nEOF"}}
+{"tool_name": "Bash", "tool_input": {"command": "F=CLAUDE.md; python - <<'EOF'\nprint('$F')\nEOF"}}
+{"tool_name": "Bash", "tool_input": {"command": "git branch --lis"}}
+{"tool_name": "Bash", "tool_input": {"command": "git branch --show-cur"}}
+{"tool_name": "Bash", "tool_input": {"command": "git tag --lis"}}
+{"tool_name": "Bash", "tool_input": {"command": "git branch --cont HEAD"}}
+{"tool_name": "Bash", "tool_input": {"command": "git config --get-reg user"}}
+{"tool_name": "Bash", "tool_input": {"command": "python tools/spec_gate.py check --brie"}}
+{"tool_name": "Bash", "tool_input": {"command": "python -I tools/gate_check.py --snap"}}
+{"tool_name": "Bash", "tool_input": {"command": "python -c \"import subprocess; subprocess.run(['git', 'status'])\""}}
+{"tool_name": "Bash", "tool_input": {"command": "python -c \"import os; os.system('ls')\""}}
+{"tool_name": "Bash", "tool_input": {"command": "python -c \"import sys; open(sys.argv[1], 'w').write('x')\" out.txt"}}
+{"tool_name": "Bash", "tool_input": {"command": "node -e \"require('child_process').execSync('git log -1')\""}}

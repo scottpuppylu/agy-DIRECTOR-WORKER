@@ -272,6 +272,7 @@ sequenceDiagram
 - **gate**：工單裡的檢查點。做到這裡就交件，等總監裁決。
 - **裁決**：總監看完交件後的決定。用語固定，由 `tools/vocabulary.json` 統一。
 - 總監最多寫「建議 PO 驗收」。**收不收貨只有你能決定。**
+- 總監自己的成品也要送審：總監自己寫的計畫、規則、彙整，和 worker 的交件一樣交給獨立審查，審的人不歸總監指揮（`docs/07` 第 5b 節）。
 
 ### 總監怎麼問你、你怎麼答
 
@@ -689,8 +690,8 @@ flowchart TD
 
 ### 防護是安全帶，不是剎車
 
-- **使用者在對話裡核准了，就執行。** 推送、合併、打 tag、刪除這類事先問 PO（`docs/08`）；PO 說可以，AI 直接做，不拆設定、不請 PO 自己跑。
-- **已核准的事不重問。** 同一件事 PO 已經說可以，就不再開確認卡、不換個說法再問一次。核准仍是一次一件，不推廣到別的動作。
+- **使用者在對話裡核准了，就執行。**（AI 的行為規則，判斷型：沒有程式擋或檢查，靠 AI 照做；怎麼驗證見 `docs/07` 判斷型規則 R-7。）推送、合併、打 tag、刪除這類事先問 PO（`docs/08`）；PO 說可以，AI 直接做，不拆設定、不請 PO 自己跑。
+- **已核准的事不重問。**（判斷型，同上：沒有程式擋或檢查。）同一件事 PO 已經說可以，就不再開確認卡、不換個說法再問一次。核准仍是一次一件，不推廣到別的動作。
 - **阻擋只留給明確 opt-in。** `tools/hook_guard.py` 預設 `--mode remind`：標出的指令照跑，附一行提醒；`--mode ask` 交給使用者當場決定；只有 `--mode block` 才 exit 2 擋下。不要預設把 block 裝到工作線，工作線的 AI 會因此不敢動手（`docs/10` L-045）。例外：讀機密（G50–G52：`.env`、`~/.ssh`、token）和暫停旗標在每個模式都擋，核准也不放行。
 - 引號裡的字和 here-document 的內容是資料，不是指令，不會被標出（L-044）。
 - 1.3.0 以前裝的 hook 是擋下模式；改成提醒：`setup_project_settings.py --hooks --guard-mode remind --apply`（`CHANGELOG.md` 1.3.1 的遷移）。
@@ -731,11 +732,11 @@ flowchart TD
 
 | 落差 | 現況 |
 |---|---|
-| WSL2 sandbox 範本 | 拿掉。要在 WSL2 裡另裝 bubblewrap 和 socat 才能實測，不裝就永遠是 NOT_VERIFIED；不提供一份沒跑過的範本。隔離改走容器 |
-| 工作目錄外寫入 | 依使用者決定不啟用 `blockWritesOutsideWorkingDirectories`；範本不放，hook_guard 不做替代檢查，doctor 不查 |
+| WSL2 sandbox 範本 | **沒有這項防護**：拿掉。要在 WSL2 裡另裝 bubblewrap 和 socat 才能實測，不裝就永遠是 NOT_VERIFIED；不提供一份沒跑過的範本。隔離改走容器 |
+| 工作目錄外寫入 | **沒有這項防護**：依使用者決定不啟用 `blockWritesOutsideWorkingDirectories`；範本不放，hook_guard 不做替代檢查，doctor 不查 |
 | gh token scope | token scope 維持 repo/read:org/gist/workflow，依使用者決定不縮小；防護改靠擋讀取 token 的指令和容器內不放 token |
 | 子程序憑證清洗 | `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` 依官方設計**保留** `GITHUB_TOKEN`、`GH_TOKEN`、proxy 帳密和 `GIT_CONFIG_*`；原生 Windows 上的行為未證實，`doctor.py --probe` 只列名稱 |
-| OTEL 的 `safety_event` | 2.1.312 起官方不再送，DW 不依賴 |
+| OTEL 的 `safety_event` | **DW 沒有用它做防護**：2.1.312 起官方不再送，DW 不依賴 |
 | 容器隔離 | 只有用 `tools/container/run_worker.sh` 開的 worker 有；Desktop 開的 session 不在容器裡 |
 | 容器裡的 `.git`（舊的 `--git-common`） | 整個可寫（`hooks/`、`config`、`worktrees/` 除外）：worker 能動別的 branch 的 ref 和 tag。仍支援的舊模式，doctor 報 NOT_ENFORCED，最早 3.0（major）才移除；改用 `worker_clone.sh create` + `run_worker.sh --clone` |
 | 容器的 DNS | 白名單名稱的查詢仍會送到上游：上游看得到查了哪個名稱、A 還是 AAAA、什麼時候查。查詢的時間點可以當成很慢的隱密通道。`*.` 開頭的名稱只解析、不開 443 |
@@ -748,6 +749,8 @@ flowchart TD
 </details>
 
 4.0.0 的執行期防護（`docs/06b`〈執行期防護（4.0.0）〉）也是同一類：用量到停止線時**擋**新的重工作、同一呼叫第 5 次**擋**、收尾時還有能做的事**擋一次**；其他（80% 收尾、打轉第 3 次、派工後沒排檢查）只提醒。讀不到用量時只警告、不擋；讀不到待辦清單（沒有 `## TODO` 段）不算做完，收尾**擋一次**並說要補這段（5.0.0）。
+
+這一節的每一條說法都登記在 `tools/GUARD_CLAIMS.json`，對到會實際觸發它的測試檢查；`tools/guard_claims.py` 會比對，這節新加一列或改了字、卻沒更新登記，就會失敗；沒有程式行為可測的說法（總結句、刻意沒做的）照樣登記，寫理由（5.0.0 KI-186）。
 
 ## 已知限制
 

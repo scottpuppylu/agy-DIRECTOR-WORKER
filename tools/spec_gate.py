@@ -4,7 +4,8 @@ them. Only reads, except `approve`, which writes one snapshot file. The same gat
 does not depend on hook_guard (beginner mode installs no hook), gate_check.py --hash and dispatch_check.py --log run it.
 
   spec_gate.py check   [--brief DIRECTOR/BRIEF.md] [--snapshot-dir DIR]
-  spec_gate.py approve [--brief DIRECTOR/BRIEF.md] [--snapshot-dir DIR] [--from-chat [--transcript FILE]]
+  spec_gate.py approve [--brief DIRECTOR/BRIEF.md] [--snapshot-dir DIR] [--from-chat [--transcript FILE
+                       [--reader MODULE]]]
 
 --brief defaults to DIRECTOR/BRIEF.md under the current folder; --snapshot-dir to brief-history/ beside the brief.
 
@@ -33,15 +34,22 @@ approve runs the same content checks and the REAPPROVE check; when they pass it 
 DIRECTOR_LOG.md. The sha256 reads CRLF as LF. These two are the only writers of the snapshot folder (5.0.0 KI-211):
 hook_guard rule G45 stops every other write there (worker deny, Director ask).
 5.0.0 KI-219 (總監 2026-12-12): a write G45 cannot see (a script file that writes there) is found afterwards. approve
-and gate_check --snapshot also write <DIR>/HASHES.json (schema dw-brief-hashes/1: the sha256 of each snapshot and
-approval record they wrote; a folder without the list takes in the snapshots and records already there the first
-time). check reads it: APPROVAL_BROKEN when a listed file changed or is gone, a <版次>-<sha256>.md /
-.approval.json is not listed (something else wrote it), a snapshot's content is not its name's hash, or the list
-cannot be read. approve and gate_check --snapshot refuse to write while one is there, so they cannot take a stray
-file in; only the snapshot and the record of the brief being approved may be written anew. The way out: put the
-folder back as it was approved (git restore, a stray file moved out; G45 asks the user), then the user confirms
-again and it is approved again. A folder with no list (written before 5.0.0) gets only the name check. Not seen: a
-script that also rewrites HASHES.json.
+and gate_check --snapshot also write <DIR>/HASHES/<file>.sha256 (KI-233: one small file per snapshot / approval record,
+so two branches that each approve merge without a conflict; a HASHES.json written before is still read, the HASHES/
+files win). The first time a folder gets a list, the snapshots and records already there are taken in only after each
+record is checked (KI-234: valid dw-approval/1, its 版次 and hash are its name's, its snapshot is there; otherwise
+APPROVAL_BROKEN and nothing written). check reads the list: APPROVAL_BROKEN when a listed file changed or is gone, a
+<版次>-<sha256>.md / .approval.json is not listed (something else wrote it), a snapshot's content is not its name's
+hash, or the list cannot be read; the message names every tool that may write there (KI-247: these two and the
+history_writers of adapters/*/VARIANT.json). approve and gate_check --snapshot refuse to write while one is there, so
+they cannot take a stray file in; only the snapshot and the record of the brief being approved may be written anew.
+The way out: put the folder back as it was approved (git restore, a stray file moved out; G45 asks the user), then the
+user confirms again and it is approved again. A folder with no list (written before 5.0.0) gets only the name check.
+KI-232: one approve at a time per folder (dwlock guard <DIR>.guard beside it, wait 5 s; still busy: INVALID
+HISTORY_BUSY, nothing written). KI-235 (ruling 8: findable, not blocking): in a git repository approve also appends the
+hashes it recorded to <git common dir>/director-audit/brief-history.jsonl (audit_log chain, kind approval, keyed by
+folder and branch); check warns AUDIT_GAP when a file that line lists is gone from HASHES/ (a script that deleted the
+list with the files). Not seen: a script that rewrites HASHES/ and the audit log together.
 
 5.0.0 (KI-031) approve --from-chat: the user says yes in the chat, the agent runs approve; nobody pastes a command.
 The approval is still the user's: the tool checks the evidence before it writes anything.
@@ -68,6 +76,19 @@ The approval is still the user's: the tool checks the evidence before it writes 
                      (a message the user typed: tool output, host blocks such as <system-reminder> or
                      <task-notification> and "[Request interrupted by user]" are none), or the words said after the
                      write; an older yes is STALE_WORDS, nothing written. Not seen: a card written by a shell command.
+                     5.0.0 S4 / KI-253 (總監 ruling 7): the transcript is read by tools/transcript_reader.py, and what
+                     counts as the user's words is its is_user: what the user typed (a line that is only host blocks
+                     is none, and host blocks inside a line are left out of the match), the answer typed in a question
+                     box, and the option the user picked. An option the agent wrote and nobody picked is the agent's
+                     words (SELF_APPROVAL). A picked option approves that option and no more: the card's words must be
+                     the whole option (its label, or label and description; spaces and marks ignored), else
+                     OPTION_SCOPE, nothing written; a match records kind=option_pick and the option, question and
+                     description as "scope", and prints a SCOPE line.
+  --reader MODULE    a platform reader for --transcript (a .py path, tools/<name>.py or a module name; default the
+                     Claude Code reader): its read_messages / tool_calls give the messages and the Write / Edit calls
+                     (TOOL_MAP names, PATH_FIELDS for the path; meta.seq puts them in one order), and its is_user can
+                     only make the base rule stricter. One that cannot be loaded or has no read_messages: usage error
+                     (exit 2). The record notes the reader.
   without it         the honest record: the words written on the card count, marked source=brief verified=false
                      status=UNVERIFIED (C1A ruling 11; the variant hooks give the transcript; base has none):
                      approve and check print a `~ UNVERIFIED` warning line, gate_check a WARN line; never a FAIL.
@@ -94,6 +115,7 @@ Last line `SPEC_GATE: PASS|FAIL|INVALID brief=<path> ...`. Exit 0 PASS, 1 FAIL, 
 empty or not UTF-8: no result is never a pass).
 """
 import argparse
+import contextlib
 import datetime
 import hashlib
 import importlib.util
@@ -101,6 +123,7 @@ import json
 import os
 import pathlib
 import re
+import subprocess
 import sys
 
 PLACEHOLDER = re.compile(r"<(?!!--)[^<>\n]+>")
@@ -149,8 +172,10 @@ def revision(text):
 
 SNAPSHOT_NAME = re.compile(r"(\d+)-([0-9a-f]{64})\.md")
 HISTORY_NAME = re.compile(r"\d+-[0-9a-f]{64}(?:\.md|\.approval\.json)")  # 5.0.0 KI-219: what approve writes
-HASH_LIST = "HASHES.json"
-UNLISTED = "HASHES.json 沒有它：不是 spec_gate approve／gate_check --snapshot 寫的"
+HASH_DIR, HASH_SUFFIX = "HASHES", ".sha256"  # 5.0.0 KI-233: brief-history/HASHES/<name>.sha256
+LEGACY_HASH_LIST = "HASHES.json"  # 5.0.0 KI-219 before KI-233 (one list file): read, never written
+AUDIT_FILE, AUDIT_KIND = "brief-history.jsonl", "approval"  # 5.0.0 KI-235
+UNLISTED = "HASHES/ 沒有它：不是能寫這裡的工具寫的"
 
 
 def snapshots(folder):
@@ -298,33 +323,34 @@ def squash(text):
     return re.sub(r"\s+", "", text or "").strip("「」『』“”\"'")
 
 
-def message_texts(entry):
-    """(role, text, time) of one transcript line, or None. Claude Code JSONL ({"type", "message": {"role",
-    "content"}}) and plain {"role", "content"} lines; only text parts count (a tool_result is tool output, not the
-    user), host-injected <system-reminder> blocks are dropped, and side chains (a subagent's prompt) are skipped."""
-    if not isinstance(entry, dict) or entry.get("isSidechain") or entry.get("isMeta") or "toolUseResult" in entry:
+def load_transcript_reader():
+    """5.0.0 S4 (KI-253): tools/transcript_reader.py beside this file (the one way the tools read a transcript)."""
+    spec = importlib.util.spec_from_file_location("dw_transcript_reader",
+                                                  pathlib.Path(__file__).with_name("transcript_reader.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def plain(text):
+    """5.0.0 KI-253: the text with no spaces and no marks (letters, digits and CJK kept), to match a whole option."""
+    return re.sub(r"[\W_]+", "", text or "")
+
+
+def option_fit(want, message):
+    """5.0.0 KI-253 (ruling 7): "whole" when the card's words are the picked option (its label, or label and
+    description), "part" when they hold it or are a piece of it (the card says more or less than was picked), else
+    None."""
+    meta = message.get("meta") or {}
+    label, description = str(meta.get("option") or message.get("content") or ""), str(meta.get("description") or "")
+    said, whole = plain(want), [plain(label)] + ([plain(label + description)] if description else [])
+    if not said:
         return None
-    message = entry.get("message") if isinstance(entry.get("message"), dict) else entry
-    role, content = message.get("role"), message.get("content")
-    if role not in ("user", "assistant"):
-        return None
-    parts = [content] if isinstance(content, str) else [
-        part.get("text", "") for part in content if isinstance(part, dict) and part.get("type") == "text"
-    ] if isinstance(content, list) else []
-    text = re.sub(r"<system-reminder>.*?</system-reminder>", " ", "\n".join(parts), flags=re.S)
-    return role, text, entry.get("timestamp")
-
-
-# 5.0.0 KI-223: what the host puts in a user line that the user did not type
-HOST_BLOCKS = re.compile(r"<(task-notification|command-name|command-message|command-args|local-command-stdout|"
-                         r"local-command-stderr|local-command-caveat)>.*?</\1>|\[Request interrupted by user[^\]]*\]",
-                         re.S)
-
-
-def user_spoke(entry):
-    """5.0.0 KI-223: True when a transcript line is a message the user typed (message_texts, then host blocks out)."""
-    found = message_texts(entry)
-    return bool(found and found[0] == "user" and HOST_BLOCKS.sub(" ", found[1]).strip())
+    if said in whole:
+        return "whole"
+    if any(said in text or text in said for text in whole if text):
+        return "part"
+    return None
 
 
 # 5.0.0 KI-209: a no right before the words (the no, then only words like 要 / 先 / 再 / 有 up to them), in Chinese or
@@ -385,27 +411,32 @@ def same_file(path, brief):
         return False
 
 
-def brief_steps(entries, brief):
-    """5.0.0 KI-210: [(line index, Write content or None, [(old, new, replace_all)])] of the agent's Write / Edit /
-    MultiEdit calls on this brief in the transcript, in order."""
+def place(item, index):
+    """5.0.0 S4: where a message or tool call stands in the transcript (meta.seq, else its index in its own list)."""
+    seq = (item.get("meta") or {}).get("seq")
+    return seq if isinstance(seq, int) and not isinstance(seq, bool) else index
+
+
+def brief_steps(calls, brief, fields=("file_path",)):
+    """5.0.0 KI-210: [(place, Write content or None, [(old, new, replace_all)])] of the agent's Write / Edit /
+    MultiEdit calls on this brief, in order. calls: transcript_reader.tool_calls (S4: base tool names; fields: the
+    input fields that hold the path)."""
     steps = []
-    for index, entry in enumerate(entries):
-        message = entry.get("message") if isinstance(entry.get("message"), dict) else entry
-        content = message.get("content")
-        for part in content if isinstance(content, list) else []:
-            if not isinstance(part, dict) or part.get("type") != "tool_use" or part.get("name") not in (
-                    "Write", "Edit", "MultiEdit"):
-                continue
-            args = part.get("input") if isinstance(part.get("input"), dict) else {}
-            if not same_file(args.get("file_path"), brief):
-                continue
-            if part["name"] == "Write":
-                steps.append((index, str(args.get("content") or ""), []))
-                continue
-            edits = [args] if part["name"] == "Edit" else args.get("edits") if isinstance(args.get("edits"), list) else []
-            steps.append((index, None, [(str(edit.get("old_string") or ""), str(edit.get("new_string") or ""),
-                                         bool(edit.get("replace_all"))) for edit in edits if isinstance(edit, dict)]))
-    return steps
+    for at, call in enumerate(calls):
+        name = call.get("name")
+        if name not in ("Write", "Edit", "MultiEdit"):
+            continue
+        args = call.get("input") if isinstance(call.get("input"), dict) else {}
+        if not any(same_file(args.get(key), brief) for key in fields):
+            continue
+        index = place(call, at)
+        if name == "Write":
+            steps.append((index, str(args.get("content") or ""), []))
+            continue
+        edits = [args] if name == "Edit" else args.get("edits") if isinstance(args.get("edits"), list) else []
+        steps.append((index, None, [(str(edit.get("old_string") or ""), str(edit.get("new_string") or ""),
+                                     bool(edit.get("replace_all"))) for edit in edits if isinstance(edit, dict)]))
+    return sorted(steps, key=lambda step: step[0])
 
 
 def redo(text, edits, back=False):
@@ -418,11 +449,11 @@ def redo(text, edits, back=False):
     return text
 
 
-def spec_written_at(entries, brief, want):
-    """5.0.0 KI-210: (cut, locked). cut: the transcript line index of the agent's last write of the spec part of this
-    card, or -1. KI-223 locked: the index of a write of a whole card already holding these words over no card the
-    record showed (the card first written LOCKED), or -1; only when no spec change came after it."""
-    steps = brief_steps(entries, brief)
+def spec_written_at(calls, brief, want, fields=("file_path",)):
+    """5.0.0 KI-210: (cut, locked). cut: the place of the agent's last write of the spec part of this card, or -1.
+    KI-223 locked: the place of a write of a whole card already holding these words over no card the record showed
+    (the card first written LOCKED), or -1; only when no spec change came after it."""
+    steps = brief_steps(calls, brief, fields)
     try:
         card = pathlib.Path(brief).read_bytes().decode("utf-8-sig")
     except (OSError, UnicodeDecodeError):
@@ -450,38 +481,42 @@ def spec_written_at(entries, brief, want):
     return cut, (locked if locked > cut else -1)
 
 
-def chat_evidence(words, transcript, brief=None, since=None):
+def chat_evidence(words, transcript, brief=None, since=None, reader=None):
     """5.0.0 KI-031: (evidence dict, None) when the user's own words are in a user message of the host transcript,
     else (None, problem line). The agent's own messages and tool output never count. KI-209: the user's last mention
     decides and must not be a no or a question. KI-210: with brief, only words after the agent last wrote the spec
     part of that card count; with since, only words said after that time (when the message has a time). KI-223: a
-    card first written LOCKED takes only the yes of the user's latest message before that write, or one after it."""
+    card first written LOCKED takes only the yes of the user's latest message before that write, or one after it.
+    S4 / KI-253: read by transcript_reader (reader: a platform reader, default Claude Code); a picked option counts
+    only when the words are that whole option."""
     want = squash(words)
     path = pathlib.Path(transcript)
+    tr = load_transcript_reader()
+    own = tr.load_reader(reader)  # ReaderError goes to the caller (main checks --reader first: exit 2)
     try:
         data = path.read_bytes()
-        lines = data.decode("utf-8-sig").splitlines()
+        data.decode("utf-8-sig")
+        messages, calls = tr.read_messages(path, own), tr.tool_calls(path, own)
     except (OSError, UnicodeDecodeError) as error:
         return None, f"NO_TRANSCRIPT: 讀不到對話紀錄 {path}（{type(error).__name__}）"
-    entries = []
-    for raw in lines:
-        try:
-            entry = json.loads(raw)
-        except ValueError:
-            continue
-        if isinstance(entry, dict):
-            entries.append(entry)
-    cut, locked = spec_written_at(entries, brief, want) if brief is not None else (-1, -1)
-    latest = max((at for at in range(max(locked, 0)) if user_spoke(entries[at])), default=-1)
+    except Exception as error:  # a platform reader that fails on this file: the transcript cannot be read
+        return None, f"NO_TRANSCRIPT: 讀不出對話紀錄 {path}（reader {type(error).__name__}）"
+    order = sorted(((place(m, at), m) for at, m in enumerate(messages) if isinstance(m, dict)), key=lambda p: p[0])
+    cut, locked = spec_written_at(calls, brief, want, tr.path_fields(own)) if brief is not None else (-1, -1)
+    latest = max((at for at, m in order if at < max(locked, 0) and tr.is_user(m, own)), default=-1)
     said_by, stance, stale, earlier = set(), None, False, False
-    for index, entry in enumerate(entries):
-        found = message_texts(entry)
-        said, breaks = flat(found[1]) if found else ("", set())
+    for index, message in order:
+        user = tr.is_user(message, own)
+        text = str(message.get("content") or "")
+        found = (message.get("role"), tr.HOST_BLOCKS.sub(" ", text) if user else text, message.get("timestamp"))
+        said, breaks = flat(found[1])
         start = said.rfind(want) if want else -1
-        if start < 0:
+        pick = option_fit(want, message) if user and message.get("kind") == "option_pick" else None
+        if start < 0 and pick is None:
             continue
-        if found[0] != "user":
-            said_by.add(found[0])
+        if not user:
+            if found[0] == "assistant":
+                said_by.add(found[0])
             continue
         if index < cut or older(found[2], since):
             stale = True
@@ -492,10 +527,21 @@ def chat_evidence(words, transcript, brief=None, since=None):
         end = start + len(want)
         begin = max([0] + [at + 1 for at in range(start) if said[at] in STOPS] + [at for at in breaks if at <= start])
         clause = said[begin:start].rstrip(QUOTES)
-        stance = (bool(NEGATION.search(clause) or asked(said[end:])), found)
-    if stance and not stance[0]:
-        return {"source": "transcript", "verified": True, "transcript": path.as_posix(),
-                "transcript_sha256": hashlib.sha256(data).hexdigest(), "message_time": stance[1][2]}, None
+        stance = (pick or bool(NEGATION.search(clause) or asked(said[end:])), found, message)
+    if stance and stance[0] in (False, "whole"):
+        evidence = {"source": "transcript", "verified": True, "transcript": path.as_posix(),
+                    "transcript_sha256": hashlib.sha256(data).hexdigest(), "message_time": stance[1][2]}
+        if own is not tr.CLAUDE:
+            evidence["reader"] = str(reader)
+        if stance[0] == "whole":  # KI-253: approved is that option and no more
+            meta = stance[2].get("meta") or {}
+            evidence.update(kind="option_pick", scope={key: str(meta.get(key) or "") for key in (
+                "option", "description", "question")})
+        return evidence, None
+    if stance and stance[0] == "part":
+        meta = stance[2].get("meta") or {}
+        return None, (f"OPTION_SCOPE: 使用者選的是選項「{meta.get('option') or stance[1][1]}」，卡上的確認原話卻不是這個"
+                      "選項的全文（多寫或少寫了）；選項只核准它寫明的內容。把確認原話照選項寫，或請使用者用自己的話確認")
     if stance:
         quoted = re.sub(r"\s+", " ", stance[1][1]).strip()
         return None, (f"NEGATED_WORDS: 使用者最後一次提到確認原話是「{quoted[:80]}」，這是否定或問句，不是確認；"
@@ -507,8 +553,8 @@ def chat_evidence(words, transcript, brief=None, since=None):
         return None, ("STALE_WORDS: 初衷卡第一次寫入就是 LOCKED，只認使用者在寫卡前最近一則訊息裡的確認原話（最近一次"
                       "核准）；這句是更早說的，之後使用者又說過別的話。把卡給使用者看，請他再確認一次")
     if said_by:
-        return None, ("SELF_APPROVAL: 使用者確認原話只出現在代理自己的訊息裡，不是使用者說的；代理不能自己核准，"
-                      "要使用者在對話裡親口確認")
+        return None, ("SELF_APPROVAL: 使用者確認原話只出現在代理自己的訊息裡（包括代理寫了、使用者沒選的選項），不是"
+                      "使用者說的；代理不能自己核准，要使用者在對話裡親口確認")
     return None, ("NO_USER_WORDS: 對話紀錄裡找不到使用者說過的這句確認原話（工具輸出、子代理的提示都不算）；"
                   "原話要照使用者說的寫進初衷卡")
 
@@ -560,44 +606,204 @@ def history_files(folder):
 
 
 def file_sha(path):
-    return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
+    """5.0.0 KI-233: line ends do not count (a checkout with core.autocrlf turns LF into CRLF; the content is the same)."""
+    return brief_hash(pathlib.Path(path).read_bytes())
+
+
+def load_sibling(name):
+    spec = importlib.util.spec_from_file_location(f"dw_{name}", pathlib.Path(__file__).with_name(f"{name}.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+HELD = {}  # 5.0.0 KI-232: the folders this process holds the history lock of (the lock is taken once per folder)
+
+
+@contextlib.contextmanager
+def history_lock(folder):
+    """5.0.0 KI-232: one writer of folder at a time. The look at the folder and the writes into it are one step under
+    a guard file beside it, <folder>.guard (dwlock's O_EXCL guard: 5 s wait, a guard older than 30 s is stale).
+    TimeoutError when another writer holds it longer. The same process may take it again (approve, then
+    record_hashes)."""
+    folder = pathlib.Path(folder)
+    key = os.path.normcase(str(folder.resolve()))
+    if HELD.get(key):
+        HELD[key] += 1
+        try:
+            yield
+        finally:
+            HELD[key] -= 1
+        return
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    with load_sibling("dwlock").RegistryGuard(folder):
+        HELD[key] = 1
+        try:
+            yield
+        finally:
+            HELD.pop(key, None)
+
+
+def hash_name(name):
+    return f"{HASH_DIR}/{name}{HASH_SUFFIX}"
+
+
+def has_hash_list(folder):
+    folder = pathlib.Path(folder)
+    return (folder / HASH_DIR).exists() or (folder / LEGACY_HASH_LIST).exists()
 
 
 def read_hash_list(folder):
-    """5.0.0 KI-219: {name: sha256} of folder/HASHES.json; {} when there is none; None when it cannot be read (not
-    JSON, another schema, a name that is no snapshot or record, a value that is no sha256)."""
-    target = pathlib.Path(folder) / HASH_LIST
-    if not target.exists():
-        return {}
-    try:
-        data = json.loads(target.read_text(encoding="utf-8"))
-    except (OSError, ValueError, UnicodeDecodeError):
-        return None
-    files = data.get("files") if isinstance(data, dict) and data.get("schema") == "dw-brief-hashes/1" else None
-    if not isinstance(files, dict) or not all(isinstance(name, str) and HISTORY_NAME.fullmatch(name) and isinstance(sha, str)
-                                              and re.fullmatch(r"[0-9a-f]{64}", sha) for name, sha in files.items()):
+    """5.0.0 KI-219 / KI-233: {name: sha256} from folder/HASHES/<name>.sha256 (one small file per snapshot or record,
+    so two branches that approve never edit the same file and merge without a conflict) and from a HASHES.json that a
+    5.0.0 build before KI-233 wrote (read only; HASHES/ wins). {} when there is neither; None when one cannot be read
+    (not a folder, a file that is no <snapshot or record>.sha256, a value that is no sha256, a HASHES.json that is not
+    dw-brief-hashes/1)."""
+    folder, files = pathlib.Path(folder), {}
+    legacy = folder / LEGACY_HASH_LIST
+    if legacy.exists():
+        try:
+            data = json.loads(legacy.read_text(encoding="utf-8"))
+        except (OSError, ValueError, UnicodeDecodeError):
+            return None
+        listed = data.get("files") if isinstance(data, dict) and data.get("schema") == "dw-brief-hashes/1" else None
+        if not isinstance(listed, dict):
+            return None
+        files.update(listed)
+    own = folder / HASH_DIR
+    if own.exists():
+        if not own.is_dir():
+            return None
+        for path in own.iterdir():
+            if not (path.is_file() and path.name.endswith(HASH_SUFFIX)):
+                return None
+            try:
+                files[path.name[:-len(HASH_SUFFIX)]] = path.read_text(encoding="ascii").strip()
+            except (OSError, UnicodeDecodeError):
+                return None
+    if not all(isinstance(name, str) and HISTORY_NAME.fullmatch(name) and isinstance(sha, str)
+               and re.fullmatch(r"[0-9a-f]{64}", sha) for name, sha in files.items()):
         return None
     return files
 
 
-def record_hashes(folder, names):
-    """5.0.0 KI-219: put these files of folder (with no list yet: every snapshot and record there too) with their
-    sha256 into folder/HASHES.json, atomically. False, and nothing written, when the list cannot be read."""
+def audit_place(folder):
+    """5.0.0 KI-235: (log, branch) for folder: <git common dir>/director-audit/brief-history.jsonl of the repository
+    it is in (outside the working tree, so it is neither deleted nor committed with brief-history; every worktree of
+    the repository shares it) and the branch checked out ("HEAD" when detached). (None, None) outside git."""
+    here = pathlib.Path(folder).resolve()
+    while not here.is_dir() and here.parent != here:
+        here = here.parent
+    try:
+        done = subprocess.run(["git", "rev-parse", "--git-common-dir", "--abbrev-ref", "HEAD"], cwd=str(here),
+                              capture_output=True, encoding="utf-8", timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None, None
+    out = done.stdout.splitlines()
+    if done.returncode or len(out) < 2 or not out[0].strip():
+        return None, None
+    # the folder name comes from audit_log.DEFAULT_LOG: one formula for the action-log folder (pb2 test)
+    return ((here / out[0].strip()).resolve() / load_sibling("audit_log").DEFAULT_LOG[0] / AUDIT_FILE,
+            out[1].strip() or "HEAD")
+
+
+def folder_key(folder):
+    return os.path.normcase(pathlib.Path(folder).resolve().as_posix())
+
+
+def audited_files(folder):
+    """5.0.0 KI-235: (seq, {name: sha256}) of the last approval line for folder on this branch, or (None, {})."""
+    log, branch = audit_place(folder)
+    found = (None, {})
+    try:
+        lines = log.read_text(encoding="utf-8", errors="replace").splitlines() if log else []
+    except OSError:
+        return found
+    for line in lines:
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        result = entry.get("result") if isinstance(entry, dict) and entry.get("kind") == AUDIT_KIND else None
+        if isinstance(result, dict) and isinstance(result.get("files"), dict) and isinstance(result.get("folder"), str)                 and os.path.normcase(result["folder"]) == folder_key(folder) and result.get("branch") == branch:
+            found = (entry.get("seq"), result["files"])
+    return found
+
+
+def audit_gaps(folder):
+    """5.0.0 KI-235 (ruling 8: found, not blocked): warning lines for each file the last approval line of this folder
+    and branch listed that HASHES/ no longer lists (a hash list deleted with the files it held)."""
+    seq, audited = audited_files(folder)
+    listed = (read_hash_list(folder) or {}) if has_hash_list(folder) else {}
+    return [f"  ~ AUDIT_GAP: {name} 的雜湊記在稽核紀錄（seq={seq}），{HASH_DIR}/ 卻沒有了：可能和紀錄一起被刪掉；不擋。"
+            f"查原因看 git log -- {pathlib.Path(folder).as_posix()}，要還原用 git restore（KI-235）"
+            for name in sorted(audited) if name not in listed]
+
+
+def audit_hashes(folder, files):
+    """5.0.0 KI-235: one kind=approval line on the audit chain with every hash folder lists now. None when written or
+    outside git, else why not (the hashes are written all the same)."""
+    log, branch = audit_place(folder)
+    if log is None:
+        return None
+    try:
+        load_sibling("audit_log").append_entry(log, {
+            "session_id": None, "agent_id": None, "tool": None, "tool_use_id": None, "input": "", "kind": AUDIT_KIND,
+            "rule": "KI-235", "reason": f"brief-history hashes {pathlib.Path(folder).name}", "duration_ms": None,
+            "result": {"status": "recorded", "folder": pathlib.Path(folder).resolve().as_posix(), "branch": branch,
+                       "files": dict(sorted(files.items()))}})
+    except Exception as error:  # an audit line that cannot be written never stops the approval (ruling 8: no block)
+        return f"{type(error).__name__}: {error}"
+    return None
+
+
+def record_hashes(folder, names, notes=None):
+    """5.0.0 KI-219 / KI-233: put these files of folder (with no list yet: every snapshot and record there too, which
+    approve_blocked has checked first, KI-234) into folder/HASHES/<name>.sha256 atomically, under the history lock,
+    then one audit line with all the hashes (KI-235). False, and nothing written, when the list cannot be read. NOTES,
+    a list, gets a line when the audit line could not be written."""
     folder = pathlib.Path(folder)
-    listed = read_hash_list(folder)
-    if listed is None:
-        return False
-    files = dict(listed)
-    for name in (list(names) if (folder / HASH_LIST).exists() else history_files(folder) + list(names)):
-        if (folder / name).is_file():
-            files[name] = file_sha(folder / name)
-    body = json.dumps({"schema": "dw-brief-hashes/1", "files": dict(sorted(files.items()))}, ensure_ascii=False, indent=2)
-    load_common().write_bytes_atomic(folder / HASH_LIST, (body + "\n").encode("utf-8"))
+    with history_lock(folder):
+        listed = read_hash_list(folder)
+        if listed is None:
+            return False
+        files = dict(listed)
+        common = load_common()
+        for name in (list(names) if has_hash_list(folder) else history_files(folder) + list(names)):
+            if (folder / name).is_file():
+                files[name] = file_sha(folder / name)
+                (folder / HASH_DIR).mkdir(exist_ok=True)
+                common.write_bytes_atomic(folder / hash_name(name), (files[name] + "\n").encode("ascii"))
+        why = audit_hashes(folder, files)
+        if why and notes is not None:
+            notes.append(f"  ~ AUDIT_NOT_WRITTEN: 核准的雜湊沒寫進稽核紀錄（{why}）；雜湊照寫，不擋（KI-235）")
     return True
 
 
+def intake_problems(folder):
+    """5.0.0 KI-234: {name: why} of the approval records an old folder (no hash list yet) holds that do not check out
+    before they are taken in: not JSON / not dw-approval/1, a 版次 or sha256 that is not the file name's, or no
+    snapshot of that brief beside it."""
+    found = {}
+    for name in history_files(folder):
+        if not name.endswith(".approval.json"):
+            continue
+        rev, sha = name[:-len(".approval.json")].split("-", 1)
+        try:
+            data = json.loads((pathlib.Path(folder) / name).read_text(encoding="utf-8"))
+        except (OSError, ValueError, UnicodeDecodeError):
+            data = None
+        if not isinstance(data, dict) or data.get("schema") != "dw-approval/1":
+            found[name] = "舊核准紀錄讀不出來或不是 dw-approval/1"
+        elif str(data.get("rev")) != rev or data.get("brief_sha256") != sha:
+            found[name] = "舊核准紀錄裡的版次或雜湊和檔名不同"
+        elif not (pathlib.Path(folder) / f"{rev}-{sha}.md").is_file():
+            found[name] = "舊核准紀錄旁邊沒有那一版初衷卡的快照"
+    return found
+
+
 def history_problems(folder):
-    """5.0.0 KI-219: {name: why} of what in folder was changed by anything but approve / gate_check --snapshot."""
+    """5.0.0 KI-219: {name: why} of what in folder was changed by anything but the snapshot writers."""
     folder, found = pathlib.Path(folder), {}
     for name in history_files(folder):
         m = SNAPSHOT_NAME.fullmatch(name)
@@ -606,16 +812,16 @@ def history_problems(folder):
                 found[name] = "內容不是檔名裡的雜湊"
         except OSError as error:
             found[name] = f"讀不出來（{type(error).__name__}）"
-    if not (folder / HASH_LIST).exists():
+    if not has_hash_list(folder):
         return found  # written before 5.0.0 KI-219: only the name check
     listed = read_hash_list(folder)
     if listed is None:
-        found[HASH_LIST] = "讀不出來"
+        found[HASH_DIR] = "讀不出來"
         return found
     for name, sha in sorted(listed.items()):
         try:
             if not (folder / name).is_file():
-                found.setdefault(name, "HASHES.json 列了它，檔案卻不見了")
+                found.setdefault(name, f"{HASH_DIR}/ 列了它，檔案卻不見了")
             elif file_sha(folder / name) != sha:
                 found.setdefault(name, "內容和寫入時記下的雜湊不同")
         except OSError as error:
@@ -626,17 +832,46 @@ def history_problems(folder):
     return found
 
 
+BASE_HISTORY_WRITERS = ("spec_gate approve", "gate_check --snapshot")
+HISTORY_WRITERS = None  # 5.0.0 KI-247: variant code that loads this module: its own writers, added to the base ones
+
+
+def history_writers(tools_dir=None):
+    """5.0.0 KI-247: every tool that may write brief-history: the base two, the ones variant code sets in
+    HISTORY_WRITERS, and the "history_writers" lists of adapters/*/VARIANT.json (a reinstall backup folder, a file that
+    cannot be read and a value that is no non-empty string give nothing)."""
+    found = list(BASE_HISTORY_WRITERS)
+    extra = list(HISTORY_WRITERS) if isinstance(HISTORY_WRITERS, (list, tuple)) else []
+    folder = pathlib.Path(tools_dir) if tools_dir else pathlib.Path(__file__).resolve().parent
+    for path in sorted(folder.parent.glob("adapters/*/VARIANT.json")):
+        if ".bak-" in path.parent.name or path.parent.name.endswith(".bak"):
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, UnicodeError, ValueError):
+            continue
+        value = data.get("history_writers") if isinstance(data, dict) else None
+        extra += value if isinstance(value, list) else []
+    for writer in extra:
+        if isinstance(writer, str) and writer.strip() and writer.strip() not in found:
+            found.append(writer.strip())
+    return found
+
+
 def broken_line(name, why):
-    return (f"APPROVAL_BROKEN: brief-history 被動過：{name}（{why}）；只有 spec_gate approve 和 gate_check --snapshot "
-            "能寫這裡。請使用者決定：把它改回核准時的樣子（git restore，多出來的檔案移走），再重新確認、重新核准（核准方法："
-            f"{approval_how('approve')}）")
+    return (f"APPROVAL_BROKEN: brief-history 被動過：{name}（{why}）；只有這幾個工具能寫這裡："
+            f"{'、'.join(history_writers())}。請使用者決定：把它改回核准時的樣子（git restore，多出來的檔案移走），"
+            f"再重新確認、重新核准（核准方法：{approval_how('approve')}）")
 
 
 def approve_blocked(folder, rev, sha):
     """5.0.0 KI-219: why approve / gate_check --snapshot may not write into folder now, or None. Allowed: the record of
     this brief (written anew) and its snapshot unless something else put it there (an unlisted snapshot would be
-    taken in)."""
-    for name, why in history_problems(folder).items():
+    taken in). KI-234: an old folder's records are checked before they are taken in."""
+    problems = history_problems(folder)
+    if not has_hash_list(folder):
+        problems.update({name: why for name, why in intake_problems(folder).items() if name not in problems})
+    for name, why in problems.items():
         if name == f"{rev}-{sha}.approval.json" or name == f"{rev}-{sha}.md" and why != UNLISTED:
             continue
         return broken_line(name, why)
@@ -658,7 +893,7 @@ def approval_unverified(sha, rev, folder):
         return False  # approval_problem reports a record that cannot be read
 
 
-def check(brief, folder, approve=False, from_chat=False, transcript=None):
+def check(brief, folder, approve=False, from_chat=False, transcript=None, reader=None):
     """(status, lines). status PASS / FAIL / INVALID."""
     brief = pathlib.Path(brief)
     try:
@@ -673,43 +908,11 @@ def check(brief, folder, approve=False, from_chat=False, transcript=None):
     lines = [f"  - {code}: {why}" for code, why in content_problems(text)]
     folder = pathlib.Path(folder)
     if not lines and approve:
-        stale = reapprove_problem(data, folder)
-        if stale:
-            return "FAIL", [f"  - {stale}"]
-        blocked = approve_blocked(folder, rev, sha)  # 5.0.0 KI-219: a folder changed by something else is not taken in
-        if blocked:
-            return "FAIL", [f"  - {blocked}"]
-        evidence, unread = None, None
-        if from_chat:  # 5.0.0 KI-031: check the user's words before anything is written
-            if transcript:
-                evidence, why = chat_evidence(field(strip_comments(text), "使用者確認原話"), transcript, brief,
-                                              approved_since(folder, rev, sha))
-                if why and why.startswith("NO_TRANSCRIPT"):  # KI-223 ruling: cannot be read -> recorded, no block
-                    evidence, unread = {"source": "brief", "verified": False, "status": "UNVERIFIED",
-                                        "why": "NO_TRANSCRIPT", "transcript": pathlib.Path(transcript).as_posix()}, why
-                elif why:
-                    return "FAIL", [f"  - {why}"]
-            else:  # C1A ruling 11: no transcript to check the words against: recorded as UNVERIFIED, a warning
-                evidence = {"source": "brief", "verified": False, "status": "UNVERIFIED"}
-        target, written = write_snapshot(data, folder, f"{rev}-{sha}.md")
-        lines.append(f"  SNAPSHOT {target} ({'written' if written else 'already there, kept'})")
-        names = [target.name]
-        if evidence is not None:
-            record = pathlib.Path(folder) / f"{rev}-{sha}.approval.json"
-            body = json.dumps(approval_record(text, sha, rev, evidence), ensure_ascii=False, indent=2) + "\n"
-            load_common().write_bytes_atomic(record, body.encode("utf-8"))
-            names.append(record.name)
-        if not record_hashes(folder, names):  # 5.0.0 KI-219
-            lines.append(f"  ~ {HASH_LIST} 讀不出來，這次寫的檔案沒有記進去；check 會判 APPROVAL_BROKEN")
-        if evidence is not None:
-            lines.append(f"  APPROVAL {record} source={evidence['source']} verified={str(evidence['verified']).lower()}"
-                         + ("" if evidence["verified"] else " UNVERIFIED"))
-            if unread:
-                lines.append(f"  ~ {unread}；不擋，記成 UNVERIFIED（KI-223）")
-            if not evidence["verified"]:
-                lines.append(f"  ~ {unverified_line(record.name)}")
-        lines.append(f"  BRIEF_LOCKED rev={rev} sha={sha} snapshot={folder.name}/{target.name}")
-        return "PASS", lines
+        try:
+            with history_lock(folder):  # 5.0.0 KI-232: the look and the writes are one step
+                return approve_locked(brief, text, data, folder, sha, rev, lines, from_chat, transcript, reader)
+        except TimeoutError as error:
+            return "INVALID", [f"  - HISTORY_BUSY: 另一個核准正在寫 {folder}（{error}）；等它寫完再跑一次"]
     if not lines:
         target = folder / f"{rev}-{sha}.md"
         found = snapshots(folder)
@@ -728,8 +931,82 @@ def check(brief, folder, approve=False, from_chat=False, transcript=None):
                 lines.append(f"  - {broken}")
         lines += [f"  - {broken_line(name, why)}" for name, why in history_problems(folder).items()]  # 5.0.0 KI-219
         if not lines and approval_unverified(sha, rev, folder):  # C1A ruling 11: a warning, never a failure
-            return "PASS", [f"  ~ {unverified_line(f'{rev}-{sha}.approval.json')}"]
+            return "PASS", [f"  ~ {unverified_line(f'{rev}-{sha}.approval.json')}"] + audit_gaps(folder)
+        return ("FAIL" if lines else "PASS"), lines + audit_gaps(folder)  # 5.0.0 KI-235: warnings, never a failure
     return ("FAIL" if lines else "PASS"), lines
+
+
+def approve_locked(brief, text, data, folder, sha, rev, lines, from_chat, transcript, reader):
+    """check's approve branch, run under history_lock."""
+    stale = reapprove_problem(data, folder)
+    if stale:
+        return "FAIL", [f"  - {stale}"]
+    blocked = approve_blocked(folder, rev, sha)  # 5.0.0 KI-219: a folder changed by something else is not taken in
+    if blocked:
+        return "FAIL", [f"  - {blocked}"]
+    evidence, unread = None, None
+    if from_chat:  # 5.0.0 KI-031: check the user's words before anything is written
+        if transcript:
+            evidence, why = chat_evidence(field(strip_comments(text), "使用者確認原話"), transcript, brief,
+                                          approved_since(folder, rev, sha), reader)
+            if why and why.startswith("NO_TRANSCRIPT"):  # KI-223 ruling: cannot be read -> recorded, no block
+                evidence, unread = {"source": "brief", "verified": False, "status": "UNVERIFIED",
+                                    "why": "NO_TRANSCRIPT", "transcript": pathlib.Path(transcript).as_posix()}, why
+            elif why:
+                return "FAIL", [f"  - {why}"]
+        else:  # C1A ruling 11: no transcript to check the words against: recorded as UNVERIFIED, a warning
+            evidence = {"source": "brief", "verified": False, "status": "UNVERIFIED"}
+    target, written = write_snapshot(data, folder, f"{rev}-{sha}.md")
+    lines.append(f"  SNAPSHOT {target} ({'written' if written else 'already there, kept'})")
+    names = [target.name]
+    if evidence is not None:
+        record = pathlib.Path(folder) / f"{rev}-{sha}.approval.json"
+        body = json.dumps(approval_record(text, sha, rev, evidence), ensure_ascii=False, indent=2) + "\n"
+        load_common().write_bytes_atomic(record, body.encode("utf-8"))
+        names.append(record.name)
+    fresh, notes = not has_hash_list(folder), []
+    if not record_hashes(folder, names, notes):  # 5.0.0 KI-219
+        lines.append(f"  ~ {HASH_DIR}/ 讀不出來，這次寫的檔案沒有記進去；check 會判 APPROVAL_BROKEN")
+    elif fresh and len(history_files(folder)) > len(names):  # 5.0.0 KI-234
+        lines.append(f"  INTAKE brief-history 第一次記雜湊：舊的 {len(history_files(folder)) - len(names)} 個檔核對過才收進來")
+    lines += notes
+    if evidence is not None:
+        lines.append(f"  APPROVAL {record} source={evidence['source']} verified={str(evidence['verified']).lower()}"
+                     + ("" if evidence["verified"] else " UNVERIFIED"))
+        if evidence.get("kind") == "option_pick":  # 5.0.0 KI-253: what the pick approves, and no more
+            scope = evidence["scope"]
+            lines.append(f"  SCOPE option_pick 「{scope['option']}」"
+                         + (f"（{scope['description']}）" if scope["description"] else "")
+                         + f" 問題「{scope['question']}」；核准範圍只到這個選項寫明的內容")
+        if evidence["verified"]:
+            keep_approval(folder, brief, text, rev, sha, evidence, lines)
+        if unread:
+            lines.append(f"  ~ {unread}；不擋，記成 UNVERIFIED（KI-223）")
+        if not evidence["verified"]:
+            lines.append(f"  ~ {unverified_line(record.name)}")
+    lines.append(f"  BRIEF_LOCKED rev={rev} sha={sha} snapshot={folder.name}/{target.name}")
+    return "PASS", lines
+
+
+def keep_approval(folder, brief, text, rev, sha, evidence, lines):
+    """5.0.0 C3W (KI-185, 總監 ruling on L5: approvals are kept in one place): a verified approval is also kept by
+    rule_hints.record_approval in <repo>/.dw_state/approvals.json (repo: the git top of folder, else the brief's
+    folder), so a later H-185 / H-185S reminder cites the user's words. Extra: any failure leaves approve as it was."""
+    try:
+        done = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=str(folder), capture_output=True,
+                              encoding="utf-8", timeout=20)
+        top = done.stdout.strip() if done.returncode == 0 else ""
+        root = pathlib.Path(top) if top else pathlib.Path(brief).resolve().parent
+        scope = (f"BRIEF 版次 {rev}（sha {sha[:12]}）" + (f"；選項「{evidence['scope'].get('option')}」"
+                 if evidence.get("kind") == "option_pick" else ""))
+        load_sibling("rule_hints").record_approval(
+            root / ".dw_state", f"spec_gate approve {pathlib.Path(brief).name} rev={rev}",
+            field(strip_comments(text), "使用者確認原話") or "", scope,
+            f"spec_gate approve --from-chat {evidence.get('message_time') or ''}".strip(),
+            items=[f"{pathlib.Path(brief).name}@rev{rev}"])  # 5.0.0 R-4: the approval names what it settles
+        lines.append(f"  KEPT approval in .dw_state/approvals.json (H-185)")
+    except Exception:  # noqa: BLE001 - the approval record above is what counts
+        pass
 
 
 def write_snapshot(data, folder, name):
@@ -744,10 +1021,10 @@ def default_folder(brief):
     return pathlib.Path(brief).parent / "brief-history"
 
 
-def run(brief, folder=None, approve=False, out=print, from_chat=False, transcript=None):
+def run(brief, folder=None, approve=False, out=print, from_chat=False, transcript=None, reader=None):
     """Print the result lines and the SPEC_GATE line; return the exit code (0 / 1 / 2). For gate_check and
     dispatch_check, which load this file by path."""
-    status, lines = check(brief, folder or default_folder(brief), approve, from_chat, transcript)
+    status, lines = check(brief, folder or default_folder(brief), approve, from_chat, transcript, reader)
     for line in lines:
         out(line)
     out(f"SPEC_GATE: {status} brief={brief}" + ("" if status == "PASS" else " (不准派工：先把需求和規格談完、使用者確認)"))
@@ -764,12 +1041,23 @@ def main(argv=None):
                     "writes <版次>-<sha256>.approval.json beside the snapshot")
     ap.add_argument("--transcript", metavar="FILE", help="5.0.0: the host's chat record (JSONL); the user's words "
                     "must be in a user message there")
+    ap.add_argument("--reader", metavar="MODULE", help="5.0.0 S4: a platform reader for --transcript (.py path, "
+                    "tools/<name>.py or module name; default the Claude Code reader)")
     a = ap.parse_args(argv)
     if (a.from_chat or a.transcript) and a.action != "approve":
         ap.error("--from-chat / --transcript go with approve")
     if a.transcript and not a.from_chat:
         ap.error("--transcript needs --from-chat")
-    return run(a.brief, a.snapshot_dir, a.action == "approve", from_chat=a.from_chat, transcript=a.transcript)
+    if a.reader is not None:  # 5.0.0 S4: a reader that does not load is a usage error, never a silent default
+        if not a.transcript:
+            ap.error("--reader goes with --from-chat --transcript")
+        tr = load_transcript_reader()
+        try:
+            tr.load_reader(a.reader)
+        except tr.ReaderError as error:
+            ap.error(str(error))
+    return run(a.brief, a.snapshot_dir, a.action == "approve", from_chat=a.from_chat, transcript=a.transcript,
+               reader=a.reader)
 
 
 if __name__ == "__main__":

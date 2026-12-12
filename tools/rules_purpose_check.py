@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """No false blocks (5.0.0, KI-156 / KI-188): every check that can stop a call says why, and normal work passes.
 
-  rules_purpose_check.py check [--rules guard_rules.json]
+  rules_purpose_check.py check [--rules guard_rules.json] [--tools-dir DIR]
       Each rule of guard_rules.json that denies or asks needs "purpose", "why_not_remind" and 3 or more example_allow;
       each example_allow must pass every check below under both profiles. Each BLOCK_RULES entry of hook_guard.py,
       stop_gate.py, dispatch_check.py, safety_gate.py and delete_guard.py needs purpose, why_not_remind and (unless it
       only reminds) 3 or more negatives, each run through that file's own probe (hook_guard: its rules, its built-in
-      checks, the runtime danger rules, the pause allow list and the director write check). Prints nothing when all
-      is well; otherwise one `FAIL ...` line per problem and exit 1.
+      checks, the runtime danger rules, the pause allow list and the director write check). 5.0.0 KI-251: so does
+      each module a variant lists in its adapters/<x>/VARIANT.json `block_rule_modules` (paths from the repo root, read
+      with variant_info.variant_values beside --tools-dir, default this folder); a variant entry also names its
+      allowed way (exit, allowed or way_out), a `refines` must name a rule of the rules file (hook_guard.first), and
+      the module needs false_block_probe(rule_id, negative). Prints nothing when all is well; otherwise one
+      `FAIL ...` line per problem and exit 1.
   rules_purpose_check.py replay --calls FILE.jsonl [--rules F] [--profile worker|director] [--summary]
       Every hook input of a normal-work record (one JSON object per line: tool_name, tool_input, optional cwd, and
       "expect": "block" for a call that must be stopped) through every check above. A stop of an unmarked call prints
@@ -117,7 +121,86 @@ def as_list(value):
     return value if isinstance(value, list) else [value]
 
 
-def check(rules_path):
+VARIANT_WAYS = ("exit", "allowed", "way_out")  # the allowed-way field names variants use (agy exit, cdx way_out)
+
+
+def variant_modules(tools_dir=None):
+    """5.0.0 KI-251: ([(label, module)], problems) for every module listed in a variant's VARIANT.json
+    `block_rule_modules` (DISPATCH_BATCH3 3.1), read with variant_info.variant_values beside TOOLS_DIR (default this
+    folder); paths are from the repo root (the folder above TOOLS_DIR). A VARIANT.json that cannot be read, a value
+    that is not a list of paths, a path outside the repo or missing, and a module that cannot be loaded are FAIL."""
+    folder = pathlib.Path(tools_dir) if tools_dir else TOOLS
+    values, read_problems = load("variant_info").variant_values("block_rule_modules", folder)
+    problems = [f"FAIL {line}" for line in read_problems]
+    root = folder.resolve().parent
+    found = []
+    for variant, paths in sorted(values.items()):
+        if not isinstance(paths, list) or not all(isinstance(item, str) and item.strip() for item in paths):
+            problems.append(f"FAIL {variant}: block_rule_modules must be a list of .py paths from the repo root")
+            continue
+        for rel in paths:
+            path = (root / rel).resolve()
+            if root not in path.parents or path.suffix != ".py":
+                problems.append(f"FAIL {variant}: block_rule_modules {rel!r} is not a .py file inside the repo")
+                continue
+            if not path.is_file():
+                problems.append(f"FAIL {variant}: block_rule_modules {rel!r} not found")
+                continue
+            try:
+                spec = importlib.util.spec_from_file_location(f"rpc_variant_{len(found)}_{path.stem}", path)
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+            except Exception as error:  # noqa: BLE001 - any error loading a variant module is that module's FAIL
+                problems.append(f"FAIL {rel}: cannot be loaded ({type(error).__name__})")
+                continue
+            found.append((rel, module))
+    return found, problems
+
+
+def variant_problems(rules, tools_dir=None):
+    """5.0.0 KI-251: the FAIL lines for the variant modules (variant_modules): the base BLOCK_RULES fields, an allowed
+    way, a known `refines` and 3 or more negatives that the module's own false_block_probe lets through."""
+    modules, problems = variant_modules(tools_dir)
+    known = {r.get("id") for r in rules}
+    for rel, module in modules:
+        table = getattr(module, "BLOCK_RULES", None)
+        if not isinstance(table, list):
+            problems.append(f"FAIL {rel}: no BLOCK_RULES table (purpose, why_not_remind, negatives per check)")
+            continue
+        probe = getattr(module, "false_block_probe", None)
+        if not callable(probe):
+            problems.append(f"FAIL {rel}: no false_block_probe(rule_id, negative)")
+        for entry in table:
+            if not isinstance(entry, dict):
+                problems.append(f"FAIL {rel}: a BLOCK_RULES entry is not an object")
+                continue
+            rid = f"{rel}:{entry.get('id')}"
+            for key in ("purpose", "why_not_remind"):
+                if not (isinstance(entry.get(key), str) and entry[key].strip()):
+                    problems.append(f"FAIL {rid}: no {key}")
+            if not any(isinstance(entry.get(key), str) and entry[key].strip() for key in VARIANT_WAYS):
+                problems.append(f"FAIL {rid}: no allowed way ({' / '.join(VARIANT_WAYS)})")
+            if "refines" in entry and entry["refines"] not in known:
+                problems.append(f"FAIL {rid}: refines {entry['refines']!r} is not a rule of the rules file")
+            negatives = entry.get("negatives") or []
+            reminds_only = "never blocks" in str(entry.get("why_not_remind", ""))
+            if len(negatives) < 3 and not reminds_only:
+                problems.append(f"FAIL {rid}: {len(negatives)} negatives; a blocking check needs 3 or more")
+            if not callable(probe):
+                continue
+            for item in negatives:
+                try:
+                    stopped = probe(entry.get("id"), item)
+                except Exception as error:  # noqa: BLE001 - a probe that fails cannot show the negative passes
+                    problems.append(f"FAIL {rid}: false_block_probe failed ({type(error).__name__})")
+                    break
+                if stopped:
+                    shown = item if isinstance(item, str) else " ".join(map(str, item))
+                    problems.append(f"FAIL {rid}: negative {shown[:60]!r} is stopped by {entry.get('id')}")
+    return problems
+
+
+def check(rules_path, tools_dir=None):
     problems = []
     hook = Hook(rules_path)
     for rule in hook.data["rules"]:
@@ -166,6 +249,7 @@ def check(rules_path):
                 if stopped:
                     shown = item if isinstance(item, str) else " ".join(map(str, item))
                     problems.append(f"FAIL {rid}: negative {shown[:60]!r} is stopped by {', '.join(stopped)}")
+    problems += variant_problems(hook.data["rules"], tools_dir)  # 5.0.0 KI-251
     for line in problems:
         print(line)
     return 1 if problems else 0
@@ -191,6 +275,9 @@ def replay(calls, rules_path, profile, summary):
             problems.append(f"MISSED line {n} {call.get('tool_name')}")
     for line in problems:
         print(line)
+    if not count:  # 5.0.0 C3W (R-1, KI-208 widened): a replay of no call is not a pass
+        print("REPLAY: EMPTY calls=0 (no tool call in the log; not a pass)")
+        return 1
     if summary:
         print(f"REPLAY: {'FAIL' if problems else 'OK'} calls={count} must_block={marked} problems={len(problems)}")
     return 1 if problems else 0
@@ -312,6 +399,7 @@ def main(argv=None):
     for name in ("check", "replay", "latency"):
         p = sub.add_parser(name)
         p.add_argument("--rules", default=str(TOOLS / "guard_rules.json"))
+    sub.choices["check"].add_argument("--tools-dir", default=None)  # 5.0.0 KI-251: where adapters/ is looked for
     sub.choices["replay"].add_argument("--calls", required=True)
     sub.choices["replay"].add_argument("--profile", choices=PROFILES, default="worker")
     sub.choices["replay"].add_argument("--summary", action="store_true")
@@ -326,7 +414,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     try:
         if a.mode == "check":
-            return check(a.rules)
+            return check(a.rules, a.tools_dir)
         if a.mode == "replay":
             return replay(a.calls, a.rules, a.profile, a.summary)
         if a.mode == "corpus":

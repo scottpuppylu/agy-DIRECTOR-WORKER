@@ -217,9 +217,12 @@ def main(argv=None):
         if a.check:
             results.append(("TODO", SELF_IGNORE, "write `*` so the folder ignores itself after a fresh clone too"))
         else:
-            try:
-                with own.open("x", encoding="utf-8", newline="\n") as handle:
-                    handle.write("*\n")
+            try:  # 5.0.0 C3W (L4 S9): every install path writes .gitignore lines with _runtime.ensure_gitignore
+                spec = importlib.util.spec_from_file_location("dw_runtime_bootstrap",
+                                                              pathlib.Path(__file__).with_name("_runtime.py"))
+                runtime = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(runtime)
+                runtime.ensure_gitignore(own.parent, ["*"])
             except OSError as error:
                 results.append(("FAIL", SELF_IGNORE, f"not written: {error}"))
             else:

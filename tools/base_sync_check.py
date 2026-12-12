@@ -35,6 +35,14 @@ UPSTREAM / README.
 Last line `BASE_SYNC: PASS|FAIL base=<v> variant=<v> same=N overrides=N added=N problems=N`; exit 0 / 1 / 2 (cannot
 run: no VERSION, no registry, a registry that is not the schema). No release while it fails. Standard library only.
 
+--shared FILE... (5.0.0 C3W, R-10 / KI-254; compound durable-bar-parity, MIT, method only): a FALLBACK for shared text
+that cannot be pulled back into the base (one source in the base is still the first choice). Mark each copy with a line
+`<!-- DW-SHARED <id> -->` (or `# DW-SHARED <id>`) and close it with `<!-- /DW-SHARED <id> -->` (`# /DW-SHARED <id>`);
+every copy of an id across the files named must say the same (CRLF read as LF, end-of-line spaces ignored). Lines:
+`SHARED_DIFFERS <id> <file>:<line>` (a copy unlike the first), `SHARED_UNCLOSED <file>:<line> <id>`, `~ WARN
+SHARED_SINGLE <id>` (one copy only: nothing to compare). Last line `SHARED: PASS|FAIL ids=N copies=N problems=N`; no
+marked block at all is `SHARED: EMPTY` (not a pass, exit 2).
+
 --sync (4.0.0 B8a, L-400-05: variants that keep following an old base): the variant's version sync table, VARIANT_SYNC.md
 in the variant (templates/VARIANT_SYNC.md; another path as the argument), says which base version it follows, how far
 behind it may fall, and which base files it overrides. The tool reads the table's header lines
@@ -389,6 +397,51 @@ def sync_check(variant, table, latest_arg, registry, max_behind=None):
     return lines, warns, summary
 
 
+SHARED_MARK = re.compile(r"^\s*(?:<!--|#)\s*(/?)DW-SHARED\s+([\w.\-]+)\s*(?:-->)?\s*$")
+
+
+def shared_blocks(paths):
+    """5.0.0 C3W (R-10): ({id: [(file, line, text)]}, [problem lines]) of the DW-SHARED marked blocks in paths."""
+    blocks, bad = {}, []
+    for name in paths:
+        try:
+            lines = pathlib.Path(name).read_text(encoding="utf-8-sig").splitlines()
+        except (OSError, UnicodeError) as error:
+            bad.append(f"SHARED_UNREADABLE {name}: {type(error).__name__}")
+            continue
+        open_id, start, body = None, 0, []
+        for n, line in enumerate(lines, 1):
+            m = SHARED_MARK.match(line)
+            if m and not m.group(1) and open_id is None:
+                open_id, start, body = m.group(2), n, []
+            elif m and m.group(1) and m.group(2) == open_id:
+                blocks.setdefault(open_id, []).append((pathlib.Path(name).as_posix(), start,
+                                                       "\n".join(s.rstrip() for s in body).strip("\n")))
+                open_id = None
+            elif open_id is not None:
+                body.append(line)
+        if open_id is not None:
+            bad.append(f"SHARED_UNCLOSED {pathlib.Path(name).as_posix()}:{start} {open_id}")
+    return blocks, bad
+
+
+def shared_check(paths):
+    """5.0.0 C3W (R-10): (lines, exit code) of the parity check over the marked shared blocks."""
+    blocks, bad = shared_blocks(paths)
+    out = []
+    for ident, copies in sorted(blocks.items()):
+        if len(copies) == 1:
+            out.append(f"~ WARN SHARED_SINGLE {ident}: one copy only ({copies[0][0]}:{copies[0][1]}); nothing to compare")
+        for where, n, text in copies[1:]:
+            if text != copies[0][2]:
+                bad.append(f"SHARED_DIFFERS {ident} {where}:{n} is not the same as {copies[0][0]}:{copies[0][1]}")
+    count = sum(len(c) for c in blocks.values())
+    if not blocks and not bad:
+        return out + [f"SHARED: EMPTY ids=0 copies=0 (no DW-SHARED block in {len(paths)} file(s); not a pass)"], 2
+    return out + bad + [f"SHARED: {'FAIL' if bad else 'PASS'} ids={len(blocks)} copies={count} problems={len(bad)}"], \
+        (1 if bad else 0)
+
+
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")  # before parse_args: --help prints during parsing
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -403,7 +456,15 @@ def main(argv=None):
     ap.add_argument("--max-behind", type=int, help="with --sync: MINOR versions behind that are still fine "
                                                    "(default: MAX_BEHIND_MINOR of the table, else 1)")
     ap.add_argument("--strict", action="store_true", help="with --sync: a WARN exits 1")
+    ap.add_argument("--shared", nargs="+", metavar="FILE", help="5.0.0 R-10: parity of the DW-SHARED marked blocks "
+                    "across these files (a fallback for shared text that cannot live in the base)")
     a = ap.parse_args(argv)
+    if a.shared:
+        lines, code = shared_check(a.shared)
+        for line in lines:
+            print(line)
+        if a.base is None and a.sync is None:
+            return code
     if a.base is None and a.sync is None:
         ap.error("give --base (the byte-for-byte check), --sync (the version sync table), or both")
     if a.max_behind is not None and a.max_behind < 0:

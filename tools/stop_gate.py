@@ -76,7 +76,11 @@ reset value, read by the shared R-13 reader tools/reset_time.py (Unix seconds or
 without a zone is this computer's local time). It never infers a reset time: an unreadable value, 0, or a time already
 past (the previous window) gives `RESET_AT: UNKNOWN window=<w>` and `WAKE_AT: <now + 30 min> window=<w> poll=30m`
 (poll every 30 minutes).
---write replaces that window's lines in the wake file.
+--write replaces that window's lines in the wake file. 5.0.0 S3 (KI-238): it also arms a one-time OS task at WAKE_AT
+through tools/wake_os.py (Task Scheduler / cron / launchd; `WAKE_OS: ARMED task=...`; one task per window, a new wake
+replaces it) so the session is woken even when it is closed; `wake_os.py wakes` checks afterwards that it fired. Off:
+runtime.stop_gate.wake_os false, DW_WAKE_OS=off or --no-os-wake; a --now run never arms. No scheduler: `WAKE_OS:
+NOT_RUN ...` and the WAKE_AT line still stands.
 Usage and the stop line come from usage_line.py (runtime.usage, its accounts map included: 4.0.0 B8c); OVER_EXEMPT
 counts as the usage stop line.
 """
@@ -390,8 +394,45 @@ def false_block_probe(rule_id, negative):
     raise KeyError(rule_id)
 
 
-def evaluate(message, settings, base, now, strict=False, transcript=None):
-    """{"state": PASS|BLOCK|REMIND, "why": text, "notes": [lines]} for one closing (no state kept here)."""
+def evaluate(message, settings, base, now, strict=False, transcript=None, config=None):
+    """{"state": PASS|BLOCK|REMIND, "why": text, "notes": [lines]} for one closing (no state kept here).
+    5.0.0 C3W hook #5 (KI-152): with config, the plan table(s) it names in `plan_table` are read too; their problems
+    turn PASS into REMIND and ride along on any other state, never a BLOCK of their own."""
+    result = verdict(message, settings, base, now, strict, transcript)
+    plan = plan_lines(config)
+    if not plan:
+        return result
+    more = f" (+{len(plan) - 3} more: plan_rows_check.py --config)" if len(plan) > 3 else ""
+    why = "PLAN (KI-152, reminder): " + "; ".join(line.lstrip("✗ ") for line in plan[:3]) + more
+    return {**result, "state": "REMIND" if result["state"] == "PASS" else result["state"],
+            "why": result["why"] + " | " + why}
+
+
+def plan_lines(config):
+    """5.0.0 C3W hook #5: the ✗ lines plan_rows_check gives for the `plan_table` of director_work.json; no config, no
+    plan_table or a checker that fails: [] (the closing check never stops on a broken reminder)."""
+    if not config:
+        return []
+    try:
+        plan = sibling("plan_rows_check")
+        paths = plan.configured(config)
+        return [line for found in plan.check_files(paths).values() for line in found] if paths else []
+    except Exception:  # noqa: BLE001 - a reminder source that breaks is silent
+        return []
+
+
+def rule_hint_lines(call, settings, base, now):
+    """5.0.0 C3W hook #1: the rule_hints reminders of this Stop (HINT lines); any failure gives none, so the
+    verdict never depends on them."""
+    try:
+        return sibling("rule_hints").hook_lines("Stop", call, base, now=now,
+                                                state_dir=rt.at(base, settings["stop_gate"]["state_dir"]))
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def verdict(message, settings, base, now, strict=False, transcript=None):
+    """evaluate() without the plan tables: N16 / N17 / N2, the PO source check and N13."""
     result = closing(message, settings, base, now)
     po = po_unsourced(message, settings, base)
     if po is not None:
@@ -481,9 +522,11 @@ def state_path(settings, base, session):
     return rt.at(base, settings["stop_gate"]["state_dir"]) / f"stop_gate-{safe}.json"
 
 
-def hook(call, settings, base, now, fmt):
+def hook(call, settings, base, now, fmt, config=None):
     message = call.get("last_assistant_message") if isinstance(call.get("last_assistant_message"), str) else ""
-    result = evaluate(message, settings, base, now, transcript=call.get("transcript_path"))
+    result = evaluate(message, settings, base, now, transcript=call.get("transcript_path"), config=config)
+    hints = rule_hint_lines(call, settings, base, now)  # 5.0.0 C3W hook #1: after the verdict, never part of it
+    tail = "".join("\n" + line for line in hints)
     for line in result["notes"]:
         print(line)
     path = state_path(settings, base, call.get("session_id") if isinstance(call.get("session_id"), str) else None)
@@ -498,17 +541,17 @@ def hook(call, settings, base, now, fmt):
             state["consecutive"] = 0
             sibling("_common").write_json_atomic(path, state)
         if result["state"] == "REMIND":
-            return rt.hook_remind(f"STOP_GATE: REMIND {result['why']}")
-        print(f"STOP_GATE: PASS {result['why']}")
+            return rt.hook_remind(f"STOP_GATE: REMIND {result['why']}{tail}")
+        print(f"STOP_GATE: PASS {result['why']}{tail}")
         return 0
     max_blocks = settings["stop_gate"]["max_blocks"]
     again = state.get("hash") == digest and state.get("blocks", 0) >= max_blocks
     if call.get("stop_hook_active") is True or again or state.get("consecutive", 0) >= CONSECUTIVE:
-        return rt.hook_remind(f"STOP_GATE: REMIND (already blocked once) {result['why']}")
+        return rt.hook_remind(f"STOP_GATE: REMIND (already blocked once) {result['why']}{tail}")
     state = {"hash": digest, "blocks": (state.get("blocks", 0) + 1) if state.get("hash") == digest else 1,
              "consecutive": state.get("consecutive", 0) + 1, "at": rt.iso(now)}
     sibling("_common").write_json_atomic(path, state)
-    return rt.hook_block(f"STOP_GATE: BLOCK {result['why']}", fmt)
+    return rt.hook_block(f"STOP_GATE: BLOCK {result['why']}{tail}", fmt)
 
 
 def temp_files(base, conf):
@@ -672,6 +715,31 @@ def record_wake(settings, base, window, lines, wake_file, now):
         print(f"~ WARN TIMERS_UNKNOWN {path.name}: {error}; the wake line is written, the timer is not recorded")
 
 
+def os_wake(settings, base, window, lines, a):
+    """5.0.0 S3 (KI-238): wake --write also asks the OS scheduler to run once at WAKE_AT (tools/wake_os.py arm, key =
+    the window, so a new wake replaces this tool's pending one). Off with runtime.stop_gate.wake_os false,
+    DW_WAKE_OS=off or --no-os-wake; never with --now (a pretend clock gets no real task). A wake that cannot be
+    armed prints why and changes nothing else: the WAKE_AT line is written either way."""
+    at = next((line.split()[1] for line in lines if line.startswith("WAKE_AT:")), None)
+    if at is None or a.now:
+        return
+    wo = sibling("wake_os")
+    conf = wo.wake_conf(settings)
+    if not conf.get("arm") or os.environ.get("DW_WAKE_OS", "").lower() in ("0", "off", "no", "false")             or a.no_os_wake:
+        print(f"~ NOTE WAKE_OS off window={window} (runtime.stop_gate.wake_os / DW_WAKE_OS / --no-os-wake): "
+              "nothing wakes the session at WAKE_AT unless it is open")
+        return
+    try:
+        record = wo.record_path(settings, base)
+        audit_file = wo.audit_path(settings, base)
+    except ValueError as error:
+        print(f"WAKE_OS: NOT_RUN {error}")
+        return
+    for line in wo.arm(at, record=record, audit_file=audit_file, reason=f"WAKE_AT window={window}", key=window,
+                       open_target=conf.get("open"))[1]:
+        print(line)
+
+
 def timers_main(a, settings, base, now):
     path = timer_path(settings, base)
     if path is None:
@@ -725,6 +793,7 @@ def main(argv=None):
     ap.add_argument("--usage-file", help="wake --from-usage: the usage JSON (default runtime.usage.file)")
     ap.add_argument("--margin", type=int, default=2, choices=(2, 3), help="minutes after the reset (2 or 3)")
     ap.add_argument("--write", action="store_true", help="wake: replace the window's lines in the wake file")
+    ap.add_argument("--no-os-wake", action="store_true", help="wake --write: do not arm the OS scheduler (wake_os)")
     ap.add_argument("--strict", action="store_true", help="check: a PO instruction cited with no source blocks")
     ap.add_argument("--id", help="timer-add / timer-done: the timer's id")
     ap.add_argument("--at", help="timer-add: when it fires (ISO)")
@@ -740,7 +809,7 @@ def main(argv=None):
         print(f"STOP_GATE: INVALID {error}")
         return 2
     if a.hook:
-        return hook(rt.read_hook_input(), settings, base, now, a.hook_format)
+        return hook(rt.read_hook_input(), settings, base, now, a.hook_format, a.config)
     if a.action in ("timer-add", "timer-done", "timers"):
         return timers_main(a, settings, base, now)
     if a.action == "leftovers":
@@ -778,8 +847,9 @@ def main(argv=None):
                 wake_file = rt.at(base, settings["stop_gate"]["wake_file"])
                 write_wake(wake_file, window, lines)
                 record_wake(settings, base, window, lines, wake_file, now)
+                os_wake(settings, base, window, lines, a)  # 5.0.0 S3 (KI-238)
         return 0
-    result = evaluate(a.message, settings, base, now, a.strict)
+    result = evaluate(a.message, settings, base, now, a.strict, config=a.config)
     for line in result["notes"]:
         print(line)
     print(f"STOP_GATE: {result['state']} {result['why']}")

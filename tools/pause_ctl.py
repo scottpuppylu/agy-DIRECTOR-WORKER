@@ -19,13 +19,18 @@ and exits 1 when any process remains. It never ends a process. Windows reads Win
 reads /proc. A PID the system reused for a new program after the stop shows as remaining: check its command line.
 
 4.0.0 (N1), whole-tree stop and safe restart:
-  pause_ctl.py stop (--root PID ... | --pause) [--config CFG] [--pid-file F] [--match REGEX] [--log F]
+  pause_ctl.py stop (--root PID ... | --pause | --snapshot FILE ... | --worktree DIR) [--config CFG] [--pid-file F]
+                    [--match REGEX] [--log F]
   pause_ctl.py restart [--config CFG] [-- COMMAND ...]
   pause_ctl.py hook pre-tool (--director DIR | --flag F) [--hook-format exit2|json]
 stop ends only this project's processes. The rule: a root PID is the project's when the PID file
 (runtime.stop_tree.pid_file) lists it or its command line matches a signature in runtime.stop_tree.match / --match;
-any other root prints NOT_OURS and is left alone. The root and all its descendants end (psutil when installed, else
-taskkill /T /F on Windows, else SIGKILL per process); then the process table is read again, every 0.2 s until every
+any other root prints NOT_OURS and is left alone. The root and all its descendants end through proc_tree.py (5.0.0
+KI-237): the tree is written down with each member's start time, and each member is ended only while it still has
+that start time (on Windows through one handle), so a reused PID is never hit (`REUSED pid`) and a child whose parent
+ended first is ended too. --snapshot FILE ends a tree written down earlier (proc_tree.py snapshot --out FILE), even
+when its root is gone; --worktree DIR adds the processes of that worktree (proc_tree.select). Then the process table is
+read again, every 0.2 s until every
 member is gone or --settle seconds (default 10) have passed (4.0.0 B8g: a kill does not wait for the process to leave
 the table, and on a busy machine that takes a moment), and every member still there prints REMAINING. One timestamped line goes to the stop log (runtime.stop_tree.log). Last line
 `STOP: DONE|REMAINING stopped=n remaining=n refused=n`; exit 0 all gone, 1 some remain, 2 bad input.
@@ -346,6 +351,15 @@ def reap(children):
             pass
 
 
+def proc_tree():
+    """tools/proc_tree.py (5.0.0 KI-237: snapshot / end_tree with a start-time check per PID), loaded by path."""
+    import importlib.util  # noqa: PLC0415
+    spec = importlib.util.spec_from_file_location("dw_proc_tree", pathlib.Path(__file__).with_name("proc_tree.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def cmd_stop(a):
     rt = runtime()
     try:
@@ -358,44 +372,74 @@ def cmd_stop(a):
     log_path = pathlib.Path(a.log) if a.log else rt.at(base, conf["log"])
     listed = read_pids(pid_file)
     roots = list(a.root) + (listed if a.pause else [])
-    if not roots:
-        print("STOP: INVALID give --root PID or --pause (the PIDs in the project's PID file)")
+    snap_files = list(getattr(a, "snapshot", None) or [])
+    worktree = getattr(a, "worktree", None)
+    if not roots and not snap_files and not worktree:
+        print("STOP: INVALID give --root PID, --pause (the PIDs in the project's PID file), --snapshot FILE or "
+              "--worktree DIR")
+        return 2
+    if worktree and not pathlib.Path(worktree).is_dir():
+        print(f"STOP: INVALID no worktree folder {worktree}")
+        return 2
+    pt = proc_tree()
+    try:
+        loaded = [pt.load(path) for path in snap_files]
+    except (OSError, ValueError) as error:
+        print(f"STOP: INVALID snapshot: {type(error).__name__}: {error}")
         return 2
     before = snapshot()
     read_at = time.time()  # every process the table shows started before this; a PID reused later did not (B9e)
     patterns = list(conf["match"]) + list(a.match)
+    picked = pt.select(worktree, before) if worktree else []  # 5.0.0 KI-237: the worktree's own processes
     own, refused = [], []
-    for pid in dict.fromkeys(roots):
+    for pid in dict.fromkeys(roots + picked):
         if pid == os.getpid():
             refused.append((pid, "this stop command itself"))
         elif pid not in before:
             continue
-        elif ours(pid, before, listed, patterns):
+        elif pid in picked or ours(pid, before, listed, patterns):
             own.append(pid)
         else:
             refused.append((pid, "not this project's (not in the PID file, no command-line signature)"))
-    members = {pid: sorted(tree([pid], before)) for pid in own}
+    # 5.0.0 KI-237: each tree is written down with every member's start time and ended by proc_tree.end_tree, which
+    # re-reads each start time right before it ends a member (a reused PID is left alone) and also ends children
+    # whose parent already ended (taskkill /T missed those). A --snapshot file is a tree written down earlier
+    # (proc_tree.py snapshot), so its members are ended even when its root is gone.
+    snaps, reused = [], []
     for pid in own:
-        kill_tree(pid, [m for m in members[pid] if m != os.getpid()], read_at)
-    everyone = [m for pid in own for m in members[pid] if m != os.getpid()]  # never waits for itself
-    children = [m for m in everyone if before[m][0] == os.getpid()]
+        snap = pt.snapshot(pid)
+        late = [m for m, row in snap["members"].items() if (row.get("created") or 0) > read_at + 0.01]
+        for member in late:  # started after the table was read: not the process the ownership check saw (B9e)
+            del snap["members"][member]
+        reused += [int(m) for m in late]
+        snaps.append(snap)
+    snaps += loaded
+    members = sorted(({int(m) for snap in snaps for m in snap["members"]} | set(reused)) - {os.getpid()})
+    for snap in snaps:
+        snap["members"].pop(str(os.getpid()), None)  # never ends itself
+        outcome = pt.end_tree(snap, settle=a.settle)
+        reused += outcome.get("reused", [])
+    children = [m for m in members if m in before and before[m][0] == os.getpid()]
 
     def table():
         reap(children)
         return snapshot()
 
-    after = wait_gone(everyone, a.settle, table, before)[0]
-    gone = sorted(m for pid in own for m in members[pid] if m not in after)
-    left = sorted(m for pid in own for m in members[pid]
-                  if m in after and after[m][0] == before[m][0])  # same parent: the same process, not a reused PID
+    after = wait_gone([m for m in members if m in before], a.settle, table, before)[0]
+    gone = sorted(m for m in members if m not in after)
+    left = sorted(m for m in members if m in after and m in before
+                  and after[m][0] == before[m][0])  # same parent: the same process, not a reused PID
     for pid, why in refused:
         print(f"NOT_OURS {pid}: {why}; not stopped")
+    for pid in sorted(set(reused) - set(gone)):
+        print(f"REUSED {pid}: the PID now belongs to a process that started at another time; not stopped")
     for pid in gone:
-        print(f"STOPPED {pid} {clean(before[pid][2])}")
+        print(f"STOPPED {pid} {clean(before.get(pid, (0, 0, '?', ''))[2])}")
     for pid in left:
         print(f"REMAINING {pid} {clean(after[pid][2])} {clean(after[pid][3])[:80]}")
     stamp = now()
-    line = (f"{stamp} STOP roots={','.join(map(str, own)) or '-'} stopped={len(gone)} remaining={len(left)} "
+    roots_text = ",".join(map(str, own + [s["root"] for s in loaded])) or "-"
+    line = (f"{stamp} STOP roots={roots_text} stopped={len(gone)} remaining={len(left)} "
             f"refused={len(refused)} pids={','.join(map(str, gone)) or '-'} left={','.join(map(str, left)) or '-'}")
     if log_path is not None:
         log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -517,6 +561,11 @@ def main():
     p.add_argument("--settle", type=float, default=10.0,
                    help="most seconds to wait for the stopped processes to leave the process table (default 10; "
                         "4.0.0 B8g: the check ends as soon as they are gone)")
+    p.add_argument("--snapshot", action="append", default=[], help="5.0.0 KI-237: a tree written down earlier "
+                   "(proc_tree.py snapshot --out FILE); its members are ended while they keep their start time, even "
+                   "when its root is gone")
+    p.add_argument("--worktree", help="5.0.0 KI-237: also stop the processes of this worktree (proc_tree.select: "
+                   "command line names the folder, or psutil sees their working folder in it)")
     p.add_argument("--config", help="director_work.json (runtime block)")
     p = sub.add_parser("restart", help="4.0.0: start again only when nothing is in flight")
     p.add_argument("--config", help="director_work.json (runtime block)")

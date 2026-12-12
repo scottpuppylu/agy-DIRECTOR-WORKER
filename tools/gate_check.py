@@ -25,7 +25,11 @@ evidence and the product is still the Director's job (docs/02, docs/07).
              A NEEDS_RESEARCH order needs its C0 survey: a `## C0` section, or `PRIOR_ART = <file>` (relative to the
              order, from templates/PRIOR_ART.md), with at least 3 candidate rows: `✗ NO_PRIOR_ART` /
              `✗ PRIOR_ART_TOO_THIN`. They fail an order with `DW_RULES = 4.0.0` (or later) and, with --strict, any
-             order; an order without DW_RULES (written before 4.0.0) gets `~ WARN` instead. Empty fields, a 判定 outside
+             order; an order without DW_RULES (written before 4.0.0) gets `~ WARN` instead, until a `DW4_GRACE_END` line
+             in DIRECTOR_LOG.md (5.0.0 KI-129): then it fails `✗ DW_RULES_MISSING` (fix: prior_art_check.py add-header).
+             5.0.0 (S8, KI-155): these checks live in tools/prior_art_check.py (also `prior_art_check.py check`); one
+             candidate at least has an outside http(s) link (`✗ C0_NO_EXTERNAL`), or the C0 says `C0: NONE_FOUND` with
+             its search log or `C0: N/A <reason>`; 授權 is needed only for an adopted / recommended candidate. Empty fields, a 判定 outside
              the vocabulary and a C0 that adopts nothing without `BORROWED_FROM:` are notes (with --strict: problems).
              A ROUTINE order whose text outside C0 holds a word of vocabulary.json research_triggers gets
              `~ WARN RESEARCH_CLASS_SUSPECT`.
@@ -119,7 +123,9 @@ evidence and the product is still the Director's job (docs/02, docs/07).
              with --brief (狀態 LOCKED, 版次 a number): write DIR/<版次>-<sha>.md atomically (temp file in DIR, fsync,
              rename; an identical file is kept) and print the BRIEF_LOCKED line to log. With --hash ORDER: keep the order
              as DIR/<WO-ID>-rev<n>-<sha>.md for --order-history. 5.0.0 KI-219: the brief's snapshot also goes into
-             DIR/HASHES.json, and nothing is written while spec_gate check would say APPROVAL_BROKEN for DIR.
+             DIR/HASHES/ (one <file>.sha256 per file), and nothing is written while spec_gate check would say
+             APPROVAL_BROKEN for DIR. The check, the snapshot and the hash are one step under spec_gate's history lock
+             (HISTORY_BUSY when another approval is writing DIR).
   --order-history DIR
              with --match: evidence carried over by EVIDENCE_EQUIVALENT is compared with the fingerprints the old order
              (found in DIR by its hash) pinned; a changed condition is `~ BRIEF_STALE`, no old order `~ BRIEF_UNCONFIRMED`.
@@ -276,6 +282,7 @@ Bringing in a project that already has files in another format:
 The fixed words come from vocabulary.json next to this file.
 """
 import argparse
+import datetime
 import hashlib
 import json
 import os
@@ -317,15 +324,25 @@ FENCE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)")
 ORDER_ID = re.compile(r"[A-Za-z]+-\d+")
 TOO_BROAD = ("*", "**", "**/*", ".", "./", "/")
 # 4.0.0 (P-RESEARCH, R-04): before new work, a C0 survey of how others do it and what is already built
-RESEARCH_CLASSES = tuple(VOCAB["research_classes"])
-PRIOR_ART_FIELDS = tuple(VOCAB["prior_art_fields"])
-PRIOR_ART_VERDICTS = tuple(VOCAB["prior_art_verdicts"])
-PRIOR_ART_ADOPTED = PRIOR_ART_VERDICTS[:2]  # 直接採用 / 推薦: a candidate is taken, nothing is built from zero
+# 5.0.0 S8: the C0 survey lives in tools/prior_art_check.py (users' projects run it on its own); loaded by path, as
+# -I does not import from the tool's folder. --order still applies it through prior_art_problems() below.
+def _load_prior_art():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("dw_prior_art_check",
+                                                  pathlib.Path(__file__).with_name("prior_art_check.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+PRIOR_ART = _load_prior_art()
+RESEARCH_CLASSES, PRIOR_ART_FIELDS = PRIOR_ART.RESEARCH_CLASSES, PRIOR_ART.PRIOR_ART_FIELDS
+PRIOR_ART_VERDICTS, PRIOR_ART_ADOPTED = PRIOR_ART.PRIOR_ART_VERDICTS, PRIOR_ART.PRIOR_ART_ADOPTED
 PRIOR_ART_MIN = 3  # candidates a C0 lists at least
 RULES_FROM = (4, 0, 0)  # an order with DW_RULES at or above this is held to the C0 rule; an older one only warned
-RESEARCH_TRIGGERS = [(word, re.compile(rf"(?<![\w-]){re.escape(word)}(?![\w-])", re.I) if word.isascii()
-                      else re.compile(re.escape(word))) for word in VOCAB["research_triggers"]]
-C0_HEAD = re.compile(r"^(#{2,3})[ \t]*C0(?![\w-]).*$", re.M)
+RESEARCH_TRIGGERS, C0_HEAD = PRIOR_ART.RESEARCH_TRIGGERS, PRIOR_ART.C0_HEAD
+header_value, rules_version, c0_section = PRIOR_ART.header_value, PRIOR_ART.rules_version, PRIOR_ART.c0_section
+prior_art_table, prior_art_notes, _StrictNotes = PRIOR_ART.prior_art_table, PRIOR_ART.prior_art_notes, PRIOR_ART.StrictNotes
 
 
 def blank(value):
@@ -882,7 +899,7 @@ def spec_gate_failed(order_path, brief=None):
     return bool(code)
 
 
-def print_brief(path, folder=None):
+def print_brief(path, folder=None, spec=None):
     """Print the brief's BRIEF_REVISION and BRIEF_FINGERPRINTS_V1 lines; with folder, write its snapshot and print the
     BRIEF_LOCKED line. True when the brief has no 編號 table."""
     data = pathlib.Path(path).read_bytes()
@@ -901,8 +918,8 @@ def print_brief(path, folder=None):
     if folder:
         target, written = write_snapshot(data, folder, f"{revision}-{sha}.md")
         print(f"  SNAPSHOT {target} ({'written' if written else 'already there, kept'})")
-        if not load_spec_gate().record_hashes(folder, [target.name]):  # 5.0.0 KI-219: brief-history/HASHES.json
-            print("  ~ HASHES.json 讀不出來，這次寫的快照沒有記進去；spec_gate check 會判 APPROVAL_BROKEN")
+        if not (spec or load_spec_gate()).record_hashes(folder, [target.name]):  # 5.0.0 KI-219: brief-history/HASHES/
+            print("  ~ HASHES/ 讀不出來，這次寫的快照沒有記進去；spec_gate check 會判 APPROVAL_BROKEN")
         print(f"  BRIEF_LOCKED rev={revision} sha={sha} snapshot={pathlib.Path(folder).name}/{target.name}")
     return False
 
@@ -1242,137 +1259,15 @@ def check_order(text, notes):
     return problems
 
 
-def header_value(text, key):
-    """The value of a `KEY = value` header line without its ` #` comment, or None when the line is missing."""
-    m = re.search(rf"^[ \t]*{re.escape(key)}[ \t]*=[ \t]*(.*)$", text, re.M)
-    return re.split(r"\s+#", m.group(1))[0].strip() if m else None
-
-
-def rules_version(text):
-    """DW_RULES = <major.minor[.patch]> as a tuple, or None when the order has no such line (written before 4.0.0)."""
-    m = re.match(r"v?(\d+)\.(\d+)(?:\.(\d+))?", header_value(text, "DW_RULES") or "")
-    return tuple(int(n or 0) for n in m.groups()) if m else None
-
-
-def c0_section(text):
-    """The text of the order's `## C0` section (up to the next heading of its level or above), or None."""
-    m = C0_HEAD.search(text)
-    if not m:
-        return None
-    rest = text[m.end():]
-    end = re.search(rf"^#{{1,{len(m.group(1))}}}[ \t]", rest, re.M)
-    return rest[:end.start()] if end else rest
-
-
-def prior_art_table(text):
-    """(header cells, data rows) of the first Markdown table whose header names 連結 (or link); ([], []) if none."""
-    lines = text.splitlines()
-    for n, line in enumerate(lines):
-        if line.strip().startswith("|") and re.search(r"連結|\blinks?\b", line, re.I):
-            rows = []
-            for row in lines[n + 1:]:
-                if not row.strip().startswith("|"):
-                    break
-                cells = split_cells(row)
-                if not all(re.fullmatch(r"[\s:\-]*", c) for c in cells):
-                    rows.append(cells)
-            return split_cells(line), rows
-    return [], []
-
-
-class _StrictNotes:
-    """A notes list that files each `WARN X` as the problem `✗ X` (--strict on the C0 field checks)."""
-
-    def __init__(self, problems):
-        self.problems = problems
-
-    def append(self, message):
-        self.problems.append("✗ " + (message[5:] if message.startswith("WARN ") else message))
-
-
-def prior_art_notes(source, label, notes, problems=None):
-    """Count the C0 candidates in source and note missing columns, empty cells, an unknown 判定, and a C0 that adopts
-    nothing without saying whose method it borrows. Returns the number of candidates. With problems (a list, given
-    under --strict) these become `✗` problems instead of WARN notes."""
-    if problems is not None:
-        notes = _StrictNotes(problems)
-    head, rows = prior_art_table(source)
-    squash = lambda s: re.sub(r"\s+", "", s).lower()
-    where = {f: next((i for i, h in enumerate(head) if squash(f) in squash(h)), None) for f in PRIOR_ART_FIELDS}
-    candidates = [r for r in rows if r and not blank(r[0]) and not PLACEHOLDER.search(CODE.sub("", r[0]))]
-    if candidates and None in where.values():
-        notes.append(f"WARN PRIOR_ART_FIELDS {label}: the candidate table has no column for "
-                     + ", ".join(f for f, i in where.items() if i is None) + " (templates/PRIOR_ART.md)")
-    verdicts = []
-    for row in candidates:
-        empty = [f for f, i in where.items() if i is not None and (i >= len(row) or blank(row[i])
-                                                                   or PLACEHOLDER.search(CODE.sub("", row[i])))]
-        if empty:
-            notes.append(f"WARN PRIOR_ART_FIELDS {label} {row[0]}: {', '.join(empty)} empty; write 未找到 when the "
-                         "search found nothing, never a guess")
-        i = where["判定"]
-        verdict = row[i].strip() if i is not None and i < len(row) else ""
-        verdicts.append(verdict)
-        if i is not None and "判定" not in empty and verdict not in PRIOR_ART_VERDICTS:
-            notes.append(f"WARN PRIOR_ART_VERDICT {label} {row[0]}: 判定 is {verdict}, not one of "
-                         + " / ".join(PRIOR_ART_VERDICTS))
-    if candidates and not any(v in PRIOR_ART_ADOPTED for v in verdicts):
-        borrowed = re.search(r"^[ \t]*(?:[-*][ \t]*)?BORROWED_FROM[ \t]*[:：][ \t]*(.*)$", source, re.M)
-        if not borrowed or blank(borrowed.group(1)) or PLACEHOLDER.search(CODE.sub("", borrowed.group(1))):
-            notes.append(f"WARN PRIOR_ART_NO_BORROW {label}: no candidate is {' / '.join(PRIOR_ART_ADOPTED)}, so the "
-                         "work is built here: give each candidate's reason in 理由 and fill `BORROWED_FROM:` (whose "
-                         "method is borrowed)")
-    return len(candidates)
-
-
 def prior_art_problems(text, order_path, strict, notes):
-    """4.0.0 (P-RESEARCH, R-04): an order that makes something new (RESEARCH_CLASS = NEEDS_RESEARCH, also when the
-    line is missing) needs its C0 survey before round 1: a `## C0` section, or `PRIOR_ART = <file>` written from
-    templates/PRIOR_ART.md, listing at least PRIOR_ART_MIN candidates. Missing: NO_PRIOR_ART; fewer: PRIOR_ART_TOO_THIN.
-    Both are problems for an order with DW_RULES = 4.0.0 or later, or with --strict; an older order only gets WARN
-    notes. A ROUTINE order whose text outside the C0 section holds a research trigger word gets RESEARCH_CLASS_SUSPECT."""
-    enforced = strict or (rules_version(text) or (0,)) >= RULES_FROM
-    legacy = "" if enforced else " (order without DW_RULES = 4.0.0: a warning only; --strict blocks)"
-    problems = []
-
-    def flag(message, mark="✗ "):
-        (problems if enforced else notes).append((mark if enforced else "WARN ") + message + legacy)
-
-    value = header_value(text, "RESEARCH_CLASS")
-    kind = value if value in RESEARCH_CLASSES else "NEEDS_RESEARCH"
-    if value is None:
-        flag("RESEARCH_CLASS: missing; write " + " | ".join(RESEARCH_CLASSES) + " (read as NEEDS_RESEARCH)", "")
-    elif value not in RESEARCH_CLASSES:
-        flag(f"RESEARCH_CLASS: must be one of {', '.join(RESEARCH_CLASSES)}, got: {value or 'empty'} "
-             "(read as NEEDS_RESEARCH)", "")
-    if kind == "ROUTINE":
-        section = c0_section(text)
-        body = text.replace(section, "") if section else text
-        hits = [word for word, pattern in RESEARCH_TRIGGERS if pattern.search(body)]
-        if hits:
-            notes.append(f"WARN RESEARCH_CLASS_SUSPECT: ROUTINE, but the order says {', '.join(hits[:6])}; ROUTINE is "
-                         "only a typo, a setting value, rerunning an existing flow or a small fix to an approved design "
-                         "(words: vocabulary.json research_triggers)")
-        return problems
-    path_value = header_value(text, "PRIOR_ART")
-    if path_value and not blank(path_value) and not PLACEHOLDER.search(CODE.sub("", path_value)):
-        path = pathlib.Path(path_value.strip("`"))
-        path = path if path.is_absolute() else pathlib.Path(order_path).resolve().parent / path
-        if not path.is_file():
-            flag(f"NO_PRIOR_ART: PRIOR_ART = {path_value}: file not found (relative to the order's folder)")
-            return problems
-        source, label = path.read_text(encoding="utf-8-sig", errors="replace"), path.name
-    else:
-        source, label = c0_section(text), "C0"
-        if source is None:
-            flag("NO_PRIOR_ART: a NEEDS_RESEARCH order has no `## C0` section and no `PRIOR_ART = <file>` "
-                 "(templates/PRIOR_ART.md); round 1 starts only after the C0 survey (docs/06b)")
-            return problems
-    count = prior_art_notes(source, label, notes, problems if strict else None)
-    if count < PRIOR_ART_MIN:
-        flag(f"PRIOR_ART_TOO_THIN: {count} candidate(s) in {label}, at least {PRIOR_ART_MIN} (a row each in the "
-             "candidate table; write 未找到 in a field, never leave a candidate out)")
-    return problems
+    """4.0.0 (P-RESEARCH, R-04), 5.0.0 (S8, KI-155, KI-129): the C0 survey of one order, checked by
+    tools/prior_art_check.py (survey: NO_PRIOR_ART, PRIOR_ART_TOO_THIN, C0_NO_EXTERNAL, the NONE_FOUND / N/A outs).
+    Held for an order with DW_RULES = 4.0.0 or later, with --strict, or once DIRECTOR_LOG.md has DW4_GRACE_END
+    (then an order without DW_RULES also fails DW_RULES_MISSING); an older order in the grace only gets WARN notes."""
+    over = PRIOR_ART.grace_over(order_path)
+    enforced = strict or (rules_version(text) or (0,)) >= RULES_FROM or over
+    problems = PRIOR_ART.rules_header_problems(text, order_path, over)
+    return PRIOR_ART.survey(text, order_path, enforced, PRIOR_ART_MIN, problems, notes, problems if strict else None)
 
 
 def report_fields(text):
@@ -2986,6 +2881,7 @@ SKELETON_LEAVES_OUT = {
     "DOWNSTREAM_SYNC": "有 DOWNSTREAMS 清單又修了 P0／P1",
     "RESEARCH_COST": "有外部研究",
     "CONCLUSION_CLASS": "有研究結論",
+    "BORROWED": "RESEARCH 不是 N/A（有 C0）時寫抄誰表（5.0.0 KI-155，只提醒）",
 }
 
 
@@ -3555,6 +3451,18 @@ def sibling_tool(name):
     return module
 
 
+def future_time_problems(text, now=None):
+    """5.0.0 C3W (KI-179 + WO-60 P-20, lessons 16, 93, 120): a record time in a RESUME_STATE later than now (10 minutes
+    slack) fails `FUTURE_TIMESTAMP`: times are read from the clock. What counts as a record time, and the legal exit
+    (a plan word or （未來）/(future) on the line), are check_future_time.py's. DW_NOW (ISO, for tests) sets now."""
+    now = now or os.environ.get("DW_NOW")
+    now = (datetime.datetime.fromisoformat(now) if isinstance(now, str) else now) or datetime.datetime.now()
+    now = now if now.tzinfo else now.astimezone()
+    return [f"FUTURE_TIMESTAMP line {line}: {stamp} is later than now {now.isoformat(timespec='minutes')}; read the "
+            "time from the clock (`date`); a planned time says 預計 / （未來） on its line"
+            for line, stamp, _ in sibling_tool("check_future_time").future_stamps(text, now)]
+
+
 def known_issues_problems(folder, repo, notes):
     """5.0.0 (KI-001): with DIRECTOR/KNOWN_ISSUES.md present, --final runs known_issues_check.py on it (the commits in
     --repo, the owner order's files from DIRECTOR/PLAN.md when present) and its FAIL lines FAIL the final check:
@@ -3635,7 +3543,8 @@ def main():
                     "or marked reference)")
     ap.add_argument("--strict", action="store_true", help="2.2.2: with --resume, RESUME_SIZE fails instead of a shadow note; "
                     "with --after-verdict, the default since 2.2.5 (kept for old commands); 4.0.0 with --order, "
-                    "NO_PRIOR_ART / PRIOR_ART_TOO_THIN fail also for an order without DW_RULES = 4.0.0; 5.0.0 with "
+                    "NO_PRIOR_ART / PRIOR_ART_TOO_THIN fail also for an order without DW_RULES = 4.0.0 (5.0.0: also after the "
+                    "DW4_GRACE_END line of DIRECTOR_LOG.md, without --strict); 5.0.0 with "
                     "--report / --verdict, SELF_ACCEPTANCE and DOWNSTREAM_SYNC fail instead of WARN")
     ap.add_argument("--config", metavar="director_work.json", help="2.2.2: with --resume, read resume.max_bytes / "
                     "resume.max_line_bytes (default: director_work.json beside the RESUME_STATE, else 20480 / 4096); "
@@ -3725,7 +3634,20 @@ def main():
             name = f"{order_key(ids) or pathlib.Path(path).stem}-rev{order_revision(text)}-{digest}.md"
             target, written = write_snapshot(data, a.snapshot, name)
             print(f"  SNAPSHOT {target} ({'written' if written else 'already there, kept'})")
-    brief_failed = print_brief(a.brief, a.snapshot) if a.brief and (a.snapshot or not (jobs or a.preflight)) else False
+    if a.brief and a.snapshot:  # 5.0.0 C3W (L2, KI-232): the approval check, the snapshot and HASHES/ are one step
+        spec = load_spec_gate()
+        try:
+            with spec.history_lock(a.snapshot):
+                blocked = spec.approve_blocked(a.snapshot, brief_revision(brief_text),
+                                               order_hash(pathlib.Path(a.brief).read_bytes()))
+                if blocked:
+                    ap.error("--brief with --snapshot: " + blocked)
+                brief_failed = print_brief(a.brief, a.snapshot, spec)
+        except TimeoutError as error:
+            print(f"FAIL brief {a.brief}\n  - HISTORY_BUSY: 另一個核准正在寫 {a.snapshot}（{error}）；等它寫完再跑一次")
+            brief_failed = True
+    else:
+        brief_failed = print_brief(a.brief) if a.brief and not (jobs or a.preflight) else False
     late_failed = 0
     if a.after_verdict or a.orders:
         if not a.after_verdict:
@@ -3894,6 +3816,7 @@ def main():
                     problems.append(size)
                 elif size:
                     notes.append(f"shadow: {size}")
+                problems += future_time_problems(text)  # 5.0.0 C3W (KI-179 + WO-60 P-20)
             if kind == "order":  # 2.2.2: BASE_REF freshness, WARN unless --strict-base
                 base = base_config(files[0], a.config, notes)
                 base["strict"] = base["strict"] or a.strict_base

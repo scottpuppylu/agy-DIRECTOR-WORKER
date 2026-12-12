@@ -1,0 +1,1 @@
+{"default_strength": "deny", "block_rule_modules": ["adapters/good/good_rules.py"]}

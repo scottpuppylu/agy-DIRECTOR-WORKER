@@ -88,6 +88,19 @@ CONCLUSION = (
     ("a conclusion", r"(?i)\b(?:is fixed|was fixed|now fixed|improved|better than|worse than|no (?:visible )?defects?"
      r"|defect[- ]free|looks good|(?:new|old|previous) version)\b|通過|合格|已修|修好|改善|更好|較好|沒有缺點|無缺陷|新版|舊版|驗收"),
 )
+# 5.0.0 C3W (R-2, KI-172 widened; superpowers task-reviewer-prompt): words that judge for the reviewer before it
+# looks ("do not flag", "at most minor", "that is the plan"). A hint only, never a finding: `~ WARN PREJUDGE`.
+PREJUDGE = (r"(?i)(?:不要|別|不用|不必)標(?![註示題籤準點])"
+            r"|最多(?:只)?(?:算|標)(?:成)?\s*(?:minor|輕微|小問題)|只算\s*(?:minor|輕微)"
+            r"|計畫就是這樣|設計就是這樣|本來就是這樣|預期就是這樣|\bdo(?:n'?t| not) (?:flag|mark|report)\b"
+            r"|\bat most (?:a )?minor\b|\b(?:that'?s|it'?s|this is) (?:by design|the plan|intended|expected)\b")
+
+
+def prejudge_lines(text):
+    """5.0.0 C3W (R-2): [line number] of lines that tell the reviewer what (not) to find. Hint only."""
+    return [n for n, line in enumerate(text.splitlines(), 1) if re.search(PREJUDGE, line)]
+
+
 BLOCK_RULES = [
     {"id": "BLIND_TEXT", "purpose": "the blind layer carries no score, verdict or conclusion a reviewer could copy",
      "why_not_remind": "the reviewer reads the pack, not the reminder; one 'fixed in v3' line makes the review "
@@ -328,6 +341,14 @@ def main(argv=None):
     findings += extra
     for f in findings:
         print(f"FAIL {f}")
+    for name in pack_files(pack):  # 5.0.0 C3W (R-2): a hint only; the verdict below does not change
+        if pathlib.PurePosixPath(name).suffix.lower() in TEXT and name != "manifest.json":
+            try:
+                said = (pack / name).read_text(encoding="utf-8-sig", errors="replace")
+            except OSError:
+                continue
+            for n in prejudge_lines(said):
+                print(f"~ WARN PREJUDGE {name} line {n}: tells the reviewer what (not) to find; let it judge (hint only)")
     print(f"PACK_CHECK: {'FAIL' if findings else 'PASS'} images={len(data['images'])} findings={len(findings)} "
           f"unique={unique}")
     return 1 if findings else 0

@@ -1,0 +1,3 @@
+{"type": "user", "message": {"role": "user", "content": "請把 L5 的提醒做完，需要就開一個新 session 做文件。"}, "timestamp": "2026-12-12T07:00:00.000Z", "uuid": "u-:00.000Z"}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "好，我先看規格。"}, {"type": "tool_use", "id": "t1", "name": "Read", "input": {"file_path": "docs/05.md"}}]}, "timestamp": "2026-12-12T07:00:05.000Z", "uuid": "u-:05.000Z"}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "..."}]}, "timestamp": "2026-12-12T07:00:06.000Z", "uuid": "u-:06.000Z"}

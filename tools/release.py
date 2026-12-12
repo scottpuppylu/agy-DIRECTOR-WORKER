@@ -46,6 +46,18 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
              HEAD has every section of the series (readme_check.py --rev HEAD: 所屬系列 for the base, all of SPEC
              section 1-9 for a variant). Only exit 0 with the line `README_CHECK: PASS` passes: no exit code (it
              could not start, it timed out), another exit code or no PASS line stops. Other repos: SKIP
+  size       5.0.0 C3L4 (KI-170): when HEAD tracks tools/memory_size_check.py, its size_limits() on the checkout:
+             the must-read chain (README.md, BOOTSTRAP.md, the README map's 每輪必讀 docs and the DW section of each
+             platform rule file the checkout holds: CLAUDE.md, AGENTS.md, .agent/rules/*.md) is at most 24 KB, and each
+             such rule file is at most 200 lines. Over, missing or unreadable stops. Other repos: SKIP. doctor.py
+             gets the same function (the memory index, 3k tokens, too)
+  rules      5.0.0 C3W hook #2 (KI-161 ③): when HEAD tracks tools/rule_change.py and the previous release (the next
+             version heading of CHANGELOG.md, as for regress) has a tag v<previous> in the repo, `rule_change.py
+             changelog --since v<previous> --version <version>` must exit 0: every DW rule file changed since then is
+             named in the section, which holds the 對齊初衷 line. Exit 1 stops. No tool or no previous tag: SKIP
+  manual     5.0.0 C3W hook #2 (KI-040): when HEAD tracks tools/manual_step_scan.py, it scans README.md, docs/,
+             templates/, tools/README.md and tools/guard_rules.json of the checkout; any MANUAL_STEP hit (a technical
+             step handed to the user) stops. Other repos: SKIP
   selftest   the selftest command exits 0 (default `python -I -X utf8 tools/selftest.py`)
   regress    5.0.0 C2W (KI-004): when HEAD tracks tools/regress_all.py, `regress_all.py --new --count 3 --since <the
              previous version>` must end `REGRESS: PASS`: every registered test added after the previous release
@@ -59,6 +71,10 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
              key = value secrets with a real-looking value) and commit author / committer emails. A noreply or
              *.invalid address is public by design only in commit messages (Co-Authored-By trailers) and author /
              committer fields. gitleaks runs too when it is on PATH (not required)
+  attribution 5.0.0 C3L4 (KI-128): every non-merge commit going out names its AI tool in a trailer:
+             `Co-Authored-By: <tool> <address>` or `AI-Tool: <tool>`; `AI-Tool: none` for a person alone.
+             Binding from the commit that brought this step into the repo's tools/release.py; older commits
+             (and repos without it) are WARN only. A commit naming none stops
   privacy    3.0.0 (privacy ruling): tools/privacy_scan.py reads every file and path of HEAD, not only the change:
              drive-letter paths, user folders, emails, token formats, the owner's other code names and account name,
              words from privacy_banned.local.txt. An allowed hit needs an entry with its reason in
@@ -127,6 +143,8 @@ PRIVATE_PATHS = [(re.compile(r"(^|/)DIRECTOR/"), "a DIRECTOR/ file (project stat
                  (re.compile(r"(^|/)\.claude/projects/|(^|/)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
                              r"\.jsonl$"), "a Claude session transcript")]
 REAL_VALUE = re.compile(r"^[A-Za-z0-9/+_=.-]{12,}$")
+# 5.0.0 C3L4 (KI-128): a commit trailer that names the AI tool (or `AI-Tool: none`: a person alone)
+ATTRIBUTION = re.compile(r"^(?:Co-Authored-By|AI-Tool)[ \t]*:[ \t]*\S", re.I | re.M)
 
 
 class Stop(Exception):
@@ -630,6 +648,25 @@ class Release:
                        "VARIANT_README.md lists them), commit, run again")
         self.step("readme", "OK", verdict)
 
+    def size(self):
+        """5.0.0 C3L4 (KI-170): memory_size_check.size_limits on the checkout (the worktree step made it equal HEAD):
+        the must-read chain (24 KB) and each platform rule file it holds (200 lines). Anything not OK stops."""
+        if not git(self.repo, "ls-tree", "--name-only", "HEAD", "--", "tools/memory_size_check.py"):
+            self.step("size", "SKIP", "HEAD has no tools/memory_size_check.py: no size limits to measure")
+            return
+        spec = importlib.util.spec_from_file_location("dw_memory_size_check", HERE / "memory_size_check.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        rows = module.size_limits(self.repo)
+        bad = [row for row in rows if row[0] not in ("OK", "SKIP")]
+        if bad:
+            for status, name, detail in bad:
+                print(f"  - {status} {name}: {detail}")
+            raise Stop(f"size limits: {len(bad)} not OK ({', '.join(sorted({name for _, name, _ in bad}))})",
+                       "trim the chain or the rule file (one rule in, one rule out; move detail to an on-demand doc), "
+                       "commit, run again (memory_size_check.py --must-read . --rules-file <rule file> shows the sizes)")
+        self.step("size", "OK", "; ".join(f"{name} {detail}" for _, name, detail in rows))
+
     def selftest(self):
         command = shlex.split(self.config["selftest"], posix=os.name != "nt") if self.config["selftest"] else []
         if command and command[0] in ("python", "python3", "py"):
@@ -665,6 +702,64 @@ class Release:
                        "FLAKY_REGISTER.md and find the cause (docs/07), never rerun until it passes; commit, run again")
         self.step("regress", "OK", f"{verdict} (tests added after {since}, 3 runs each)")
 
+    def previous_version(self, version):
+        """The next version heading of CHANGELOG.md at HEAD under VERSION (the regress step's rule), or None."""
+        heads = [v for v, _ in changelog_dates(self.at_head("CHANGELOG.md") or "") if version_key(v)]
+        older = [v for v in heads[1:] if version_key(v) < version_key(version)]
+        return older[0] if older else None
+
+    def rule_changes(self, version):
+        """5.0.0 C3W hook #2 (KI-161 ③): DW rules changed since the previous release are named in the CHANGELOG
+        section of VERSION with its 對齊初衷 line (rule_change.py changelog). Exit 1 stops; no tool or no previous
+        release tag in the repo: SKIP."""
+        if not git(self.repo, "ls-tree", "--name-only", "HEAD", "--", "tools/rule_change.py"):
+            self.step("rules", "SKIP", "HEAD has no tools/rule_change.py: no rule-change check")
+            return
+        since = self.previous_version(version)
+        rev = next((r for r in (f"v{since}", since) if since and run(["git", "rev-parse", "--verify", "--quiet",
+                                                                      f"{r}^{{commit}}"], self.repo).returncode == 0),
+                   None)
+        if rev is None:
+            self.step("rules", "SKIP", f"no tag of the previous release ({since or 'none'}): nothing to compare with")
+            return
+        command = [sys.executable, "-I", "-X", "utf8", str(HERE / "rule_change.py"), "changelog", "--repo",
+                   str(self.repo), "--since", rev, "--version", version]
+        proc = run(command, self.repo)
+        lines = [l for l in (proc.stdout or "").splitlines() if l.strip()]
+        if proc.returncode != 0:
+            for line in lines[:40]:
+                print(f"  - {line}")
+            raise Stop(f"rule_change changelog --since {rev}: exit {proc.returncode}, "
+                       f"{len(lines) or 'no'} problem line(s) {(proc.stderr or '').strip()[-200:]}".rstrip(),
+                       f"name each changed rule file in the {version} section of CHANGELOG.md and add its 對齊初衷 "
+                       "line (the PURPOSE five questions), commit, run again")
+        self.step("rules", "OK", f"DW rule changes since {rev} are named in the {version} section")
+
+    def manual_steps(self):
+        """5.0.0 C3W hook #2 (KI-040, L4 ruling): manual_step_scan.py on the pack of the checkout (README, docs/,
+        templates/, tools/README.md, guard_rules.json); any hit (a step handed to the user) stops."""
+        if not git(self.repo, "ls-tree", "--name-only", "HEAD", "--", "tools/manual_step_scan.py"):
+            self.step("manual", "SKIP", "HEAD has no tools/manual_step_scan.py: no manual-step scan")
+            return
+        paths = [p for p in ("README.md", "docs", "templates", "tools/README.md", "tools/guard_rules.json")
+                 if (self.repo / p).exists()]
+        if not paths:  # the scan's own default would read the pack beside the tools folder, not this repo
+            self.step("manual", "SKIP", "the checkout has none of README.md, docs/, templates/, tools/README.md")
+            return
+        proc = run([sys.executable, "-I", "-X", "utf8", str(HERE / "manual_step_scan.py"), *paths, "--summary"],
+                   self.repo)
+        lines = [l for l in (proc.stdout or "").splitlines() if l.strip()]
+        verdict = next((l for l in reversed(lines) if l.startswith("MANUAL_SCAN:")), "")
+        if verdict.startswith("MANUAL_SCAN: EMPTY"):  # 5.0.0 R-1: nothing scanned is said as such, not as OK
+            self.step("manual", "SKIP", verdict)
+            return
+        if proc.returncode != 0 or not verdict.startswith("MANUAL_SCAN: OK"):
+            for line in [l for l in lines if l.startswith("MANUAL_STEP ")][:40]:
+                print(f"  - {line}")
+            raise Stop(f"manual_step_scan: exit {proc.returncode}, {verdict or 'no MANUAL_SCAN line'}",
+                       "let a tool or the agent do each step above instead of the user (P-06), commit, run again")
+        self.step("manual", "OK", verdict)
+
     def scan(self):
         base = None if self.first_release else self.upstream
         span = "every commit of HEAD (first release)" if base is None else f"{self.upstream}..HEAD"
@@ -680,6 +775,38 @@ class Release:
                        "remove them from the commits (amend or a new commit that deletes them is not enough for "
                        "history: rewrite the unpushed commits), then run again")
         self.step("scan", "OK", f"{span}: {files} changed file(s), commits, authors: nothing private")
+
+    def attribution(self):
+        """5.0.0 C3L4 (KI-128): every commit going out says which AI tool made it - a trailer
+        `Co-Authored-By: <tool> <address>` or `AI-Tool: <tool>`, or `AI-Tool: none` for a commit a person wrote alone.
+        Binding from the commit that brought this step into the repo (its own tools/release.py) onwards; older commits
+        and repos without such a commit are listed as WARN only, so history made before the rule never stops a
+        release. Merge commits are not checked."""
+        base = self.upstream if not self.first_release else None
+        span = "every commit of HEAD (first release)" if base is None else f"{self.upstream}..HEAD"
+        added = git(self.repo, "log", "--format=%H", "--reverse", "-S", "def attribution(self):", "HEAD", "--",
+                    "tools/release.py").split()
+        bound = set(git(self.repo, "rev-list", "--no-merges", "HEAD", "--not",
+                        *git(self.repo, "rev-list", "--parents", "-n", "1", added[0]).split()[1:]).split()) if added else set()
+        log = git(self.repo, "log", "--no-merges", "--format=%H%x1f%s%x1f%B%x1e", "HEAD" if base is None else f"{base}..HEAD")
+        missing, older, total = [], [], 0
+        for record in [r for r in log.split("\x1e") if r.strip()]:
+            sha, subject, body = (record.strip("\n").split("\x1f") + ["", ""])[:3]
+            total += 1
+            if not ATTRIBUTION.search(body):
+                (missing if sha in bound else older).append(f"{sha[:10]} {subject[:80]}")
+        for line in older[:20]:
+            print(f"  ~ WARN no AI tool named (before this rule): {line}")
+        if missing:
+            for line in missing[:40]:
+                print(f"  - NO_AI_TOOL {line}")
+            raise Stop(f"{len(missing)} commit(s) name no AI tool ({span})",
+                       "add a trailer to each of those unpushed commits: `Co-Authored-By: <tool> <address>` or "
+                       "`AI-Tool: <tool>`; a commit a person wrote alone gets `AI-Tool: none` (the last one: git commit "
+                       "--amend --trailer \"AI-Tool: ...\"; older ones: git rebase <upstream> -x \"git commit --amend "
+                       "--no-edit --trailer 'AI-Tool: ...'\"), then run again")
+        self.step("attribution", "OK", f"{span}: {total - len(older)} of {total} commit(s) name an AI tool"
+                  + (f"; {len(older)} from before this rule: WARN only" if older else ""))
 
     def privacy(self):
         """3.0.0 privacy ruling: the whole tree of HEAD (privacy_scan.py), not only base..HEAD; any hit stops."""
@@ -971,9 +1098,13 @@ def main(argv=None):
         job.ledger(version, a.ledger)  # 5.0.0 (KI-001, KI-006)
         cadence_step(job, a.config, a.reason, a.today)  # 4.0.0 R-07
         job.readme()
+        job.size()  # 5.0.0 C3L4 (KI-170)
+        job.rule_changes(version)  # 5.0.0 C3W hook #2 (KI-161)
+        job.manual_steps()  # 5.0.0 C3W hook #2 (KI-040)
         job.selftest()
         job.regress(version)  # 5.0.0 C2W (KI-004)
         job.scan()
+        job.attribution()  # 5.0.0 C3L4 (KI-128)
         job.privacy()
         job.lang(a.config)  # 4.0.0 (P-LANG): WARN only
         if not a.execute:
@@ -1003,8 +1134,23 @@ def main(argv=None):
             print(f"PLAN {line}")
         print(f"RELEASE: DRY_RUN {len(job.planned)} remote step(s) planned; run with --execute to do them")
         return 0
+    for line in check_at_lines(f"release-v{version}"):  # 5.0.0 C3W (L5, KI-176): review a release after 24 h and 7 d
+        print(f"LOG {line}  (write into DIRECTOR_LOG.md; CHECKED release-v{version} after the review)")
     print(f"RELEASE: DONE v{version} at {job.head()}")
     return 0
+
+
+def check_at_lines(item):
+    """rule_hints.check_at_lines of this install (empty when it is not there or fails: the release is done)."""
+    try:
+        import importlib.util  # noqa: PLC0415
+        spec = importlib.util.spec_from_file_location("dw_rule_hints_release",
+                                                      pathlib.Path(__file__).with_name("rule_hints.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.check_at_lines(item)
+    except Exception:  # noqa: BLE001
+        return []
 
 
 # 4.0.0 R-07 (PO DW4): releases go out by milestone (the order's `RELEASE: milestone | hotfix | none`). Every release

@@ -65,6 +65,14 @@ STALE_LOCK_S = 30.0
 # left by a killed writer, which is only broken after 30 s) failed the append; 4.0.1 passed only on a rerun.
 LOCK_WAIT_S = STALE_LOCK_S + 5.0
 KINDS = {"PostToolUse": "result", "PostToolUseFailure": "failure"}
+# 5.0.0 S10 (DISPATCH_BATCH3 3.3): lines that record an event, not a tool call. verify checks them like any other line
+# (the chain does not depend on the kind). Fields: rule, reason (masked, <= 500), result {status, ...}, session_id.
+#   hint           rule id, the hint text; result {status: shown}                            (hints.py)
+#   rule_override  DW rule that gave way; reason = where the user's / project's words are; result {status: override,
+#                  scope[, safety]}                                                           (rule_change.py, KI-161)
+#   rule_change    rule id or "-"; reason = what changed; result {status: added|changed|removed, file, anchor}
+#   wake           N17; reason; result {status, at, task}                                     (stop_gate, L4)
+EVENT_KINDS = {"hint", "rule_override", "rule_change", "wake"}
 HEAD_LINE = re.compile(r"AUDIT_HEAD file=(.+?) seq=(\d+) sha=([0-9a-f]{64})[ \t]*$", re.M)
 RANGE_LINE = re.compile(r"AUDIT_RANGE file=(.+?) seq=(\d+)\.\.(\d+) first=([0-9a-f]{64}) last=([0-9a-f]{64})\s*$")
 
@@ -152,6 +160,43 @@ def digest(entry):
     return hashlib.sha256(canonical({k: v for k, v in entry.items() if k != "hash"}).encode("utf-8")).hexdigest()
 
 
+SURROGATE = "holds text that is not valid UTF-8 (a lone surrogate); DW writes none since 5.0.0"
+
+
+def has_surrogate(entry):
+    """5.0.0 KI-257: True when ENTRY holds a lone surrogate (\\ud83e: half of a cut emoji), which UTF-8 cannot encode,
+    so the line cannot be hashed: verify reports it as a break instead of stopping with a traceback."""
+    try:
+        canonical(entry).encode("utf-8")
+        return False
+    except UnicodeEncodeError:
+        return True
+
+
+def encodable(value):
+    """5.0.0 KI-257: VALUE with every string encodable as UTF-8, so a hook input that holds a cut emoji is still
+    written: a surrogate pair is joined into its character, a lone surrogate becomes U+FFFD; other text is unchanged.
+    Dict keys too; a changed key that is already taken gets one more U+FFFD, so no value is lost."""
+    if isinstance(value, str):
+        try:
+            value.encode("utf-8")
+            return value
+        except UnicodeEncodeError:
+            return value.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+    if isinstance(value, dict):
+        out = {key: encodable(item) for key, item in value.items() if encodable(key) == key}  # unchanged keys first
+        for key, item in value.items():
+            new = encodable(key)
+            if new != key:
+                while new in out:
+                    new += "\ufffd"
+                out[new] = encodable(item)
+        return out
+    if isinstance(value, (list, tuple)):
+        return [encodable(item) for item in value]
+    return value
+
+
 def text_of(value):
     return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, sort_keys=True)
 
@@ -210,6 +255,22 @@ def decision_entry(call, decision, rule, message=None):
     return entry
 
 
+def event_entry(kind, rule, reason, result, session_id=None):
+    """The fields of one EVENT_KINDS line; reason is masked and cut at INPUT_LIMIT. ValueError for another kind."""
+    if kind not in EVENT_KINDS:
+        raise ValueError(f"{kind}: not an event kind ({', '.join(sorted(EVENT_KINDS))})")
+    masked, _ = MASK(text_of("" if reason is None else reason))
+    return {"session_id": session_id if isinstance(session_id, str) else None, "agent_id": None, "tool": None,
+            "tool_use_id": None, "input": "", "kind": kind, "rule": str(rule or "-"),
+            "reason": masked if len(masked) <= INPUT_LIMIT else masked[:INPUT_LIMIT - 1] + "…",
+            "result": dict(result or {}), "duration_ms": None}
+
+
+def append_event(path, kind, rule, reason, result, session_id=None):
+    """Add one event line (hint / rule_override / rule_change / wake) to the log at PATH (placeholders expanded)."""
+    return append_entry(expand(str(path)), event_entry(kind, rule, reason, result, session_id))
+
+
 @contextlib.contextmanager
 def locked(path):
     lock = f"{path}.lock"
@@ -252,7 +313,8 @@ def last_entry(path):
         entry = json.loads(tail.rstrip(b"\n").rsplit(b"\n", 1)[-1].decode("utf-8"))
     except ValueError:
         raise AuditError("the last line is not JSON; run verify, then recover") from None
-    if not isinstance(entry, dict) or type(entry.get("seq")) is not int or entry.get("hash") != digest(entry):
+    if (not isinstance(entry, dict) or type(entry.get("seq")) is not int or has_surrogate(entry)
+            or entry.get("hash") != digest(entry)):
         raise AuditError("the last line does not check out; run verify, then recover")
     return entry
 
@@ -263,7 +325,7 @@ def append_entry(path, fields):
     path.parent.mkdir(parents=True, exist_ok=True)
     with locked(path):
         last = last_entry(path)
-        entry = {k: v for k, v in fields.items() if k != "hash"}
+        entry = encodable({k: v for k, v in fields.items() if k != "hash"})  # KI-257: a cut emoji is still written
         entry.update(seq=last["seq"] + 1 if last else 1, prev=last["hash"] if last else GENESIS,
                      ts=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds"))
         entry["hash"] = digest(entry)
@@ -286,7 +348,7 @@ def good_prefix(raw):
         except ValueError:
             return pos, last, count
         if (not isinstance(entry, dict) or type(entry.get("seq")) is not int or entry["seq"] != (last["seq"] if last else 0) + 1
-                or entry.get("prev") != (last["hash"] if last else GENESIS) or entry.get("hash") != digest(entry)):
+                or has_surrogate(entry) or entry.get("prev") != (last["hash"] if last else GENESIS) or entry.get("hash") != digest(entry)):
             return pos, last, count
         pos, last, count = end + 1, entry, count + 1
 
@@ -366,6 +428,9 @@ def load(path):
                 return entries, f"line={no}: not JSON"
             if not isinstance(entry, dict):
                 return entries, f"line={no}: not a JSON object"
+            if has_surrogate(entry):  # KI-257: cannot be hashed; a break, not a traceback
+                seq = entry.get("seq")
+                return entries, f"{f'seq={seq}' if type(seq) is int else f'line={no}'}: {SURROGATE}"
             entries.append((no, entry))
     return entries, None
 
@@ -377,6 +442,8 @@ def chain_problem(entries, low=None, high=None):
         seq = entry.get("seq")
         if type(seq) is not int:
             return f"line={no}: no seq"
+        if has_surrogate(entry):
+            return f"seq={seq}: {SURROGATE}"
         if (low is None or seq >= low) and (high is None or seq <= high):
             if seq != prev_seq + 1:
                 return f"seq={seq}: comes after seq={prev_seq}"
@@ -527,6 +594,40 @@ def cmd_recover(a):
     return 0
 
 
+def rule_edit_fields(call):
+    """5.0.0 KI-161 ④: the kind=rule_change fields when CALL wrote one of the project's rule files (CLAUDE.md,
+    AGENTS.md, GEMINI.md, TESTING.md ...), else None. rule_change.py decides; if it is missing or fails, no extra line
+    (the call's own line is already written)."""
+    path = pathlib.Path(__file__).with_name("rule_change.py")
+    if not path.is_file():
+        return None
+    try:
+        spec = importlib.util.spec_from_file_location("dw_audit_rule_change", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.user_rule_edit(call)
+    except Exception:  # noqa: BLE001 - a broken helper never costs the audit line
+        return None
+
+
+def rule_hint_lines(call, log=None):
+    """5.0.0 C3W hook #1: rule_hints reminders of this PostToolUse call (HINT lines), for the project in the call's
+    cwd; a shown hint adds a kind=hint line to LOG. Any failure gives none: the audit line comes first."""
+    if call.get("hook_event_name", "PostToolUse") != "PostToolUse":
+        return []
+    cwd = call.get("cwd")
+    if not isinstance(cwd, str) or not cwd.strip() or not pathlib.Path(cwd).is_dir():
+        return []  # no project folder in the call: no reminder, and no rule_hints state written where we happen to run
+    try:
+        spec = importlib.util.spec_from_file_location("dw_audit_rule_hints",
+                                                      pathlib.Path(__file__).with_name("rule_hints.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.hook_lines("PostToolUse", call, pathlib.Path(cwd), audit=log)
+    except Exception:  # noqa: BLE001 - a reminder never costs the audit line
+        return []
+
+
 def cmd_append(a):
     try:
         call = json.loads(sys.stdin.read())
@@ -537,15 +638,23 @@ def cmd_append(a):
         return 1
     updated = masked_output(call)
     try:
-        append_entry(expand(a.log), hook_entry(call))
+        log = expand(a.log)
+        append_entry(log, hook_entry(call))
         failed = None
+        edit = rule_edit_fields(call)
+        if edit:
+            append_entry(log, event_entry(**edit))
     except (AuditError, OSError, ValueError) as error:
         failed = error
+    hints = rule_hint_lines(call, None if failed else log)
     if updated is not None:
         out = {"hookEventName": "PostToolUse", "updatedToolOutput": updated}
-        if failed:
-            out["additionalContext"] = f"audit_log: output masked, but the audit line was NOT written: {failed}"
+        context = ([f"audit_log: output masked, but the audit line was NOT written: {failed}"] if failed else []) + hints
+        if context:
+            out["additionalContext"] = "\n".join(context)
         print(json.dumps({"hookSpecificOutput": out}, ensure_ascii=False))
+    elif hints:  # 5.0.0 C3W hook #1: plain stdout only when no JSON answer goes out
+        print("\n".join(hints))
     if failed:
         print(f"audit_log: masked={'yes' if updated is not None else 'no'} written=no: {failed}", file=sys.stderr)
         return 0 if updated is not None else 1
@@ -575,7 +684,7 @@ def main():
     p = sub.add_parser("recover", help="keep a copy of a broken log and go on with a recovery line")
     p.add_argument("--log", required=True)
     a = ap.parse_args()
-    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")  # KI-257: odd text never stops the report
     try:
         if a.log and a.cmd != "append":  # append expands it itself, so a masked output still goes back
             a.log = expand(a.log)

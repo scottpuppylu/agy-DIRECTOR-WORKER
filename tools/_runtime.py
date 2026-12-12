@@ -364,6 +364,72 @@ def suggest_wake(reset, margin_min=2):
     return reset + datetime.timedelta(minutes=margin_min)
 
 
+# ---- .gitignore ----
+
+# 5.0.0 C3L4 (KI-257, from the dsh variant's KI-124): the files macOS Finder and Windows Explorer leave in any folder
+OS_JUNK = (".DS_Store", "Thumbs.db")
+
+
+def ensure_gitignore(folder, lines):
+    """5.0.0 C3L4 (S9, KI-256): make <folder>/.gitignore hold each of `lines`, adding only the ones it lacks at its end.
+    Lines already there are never touched or moved: no rewrite, no reorder, the file's own newline (LF or CRLF) and
+    BOM are kept. A line is "there" when a line of the file is the same after stripping blanks. A pattern the file
+    negates (`!<line>`) is a choice someone made and is not added back. No .gitignore: one is made with the lines.
+    Blank lines and repeats in `lines` are dropped. Returns the lines it added (empty: nothing changed, nothing
+    written). Every install path (install, bootstrap, the variants' setup) calls this one, so they all write the same."""
+    path = pathlib.Path(folder) / ".gitignore"
+    raw = path.read_bytes() if path.is_file() else b""
+    bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
+    text = raw[len(bom):].decode("utf-8")
+    have = {line.strip() for line in text.splitlines()}
+    wanted, add = [], []
+    for line in (str(x).strip() for x in lines):
+        if line and line not in wanted:
+            wanted.append(line)
+    for line in wanted:
+        if line not in have and ("!" + line) not in have:
+            add.append(line)
+    if not add:
+        return []
+    newline = "\r\n" if "\r\n" in text else "\n"
+    joint = newline if text and not text.endswith(("\n", "\r")) else ""
+    path.write_bytes(bom + (text + joint + newline.join(add) + newline).encode("utf-8"))
+    return add
+
+
+# ---- a variant's self-test suite ----
+
+class SuiteSkip(Exception):
+    """5.0.0 C3L4 (KI-257): a suite test that cannot run here; the message is the reason (regress_all.py: a SKIP fails)."""
+
+
+def suite_hooks(namespace):
+    """5.0.0 C3L4 (KI-257, from the dsh suite selftest_deepseek.py): give a variant's self-test suite what
+    tools/regress_all.py reads to run one registered test of it, in one line at the top of the suite:
+    `_runtime.suite_hooks(globals())`. Puts in `checks` (checks made so far), `failures` and `skipped` (one line per
+    failed / skipped test), `Skip` (raise it to skip: the message is the reason), `require(condition, message)`
+    (one check: counts it, raises AssertionError when it is false) and `guarded(function, *args)` (runs one test; a
+    raised AssertionError becomes a line in failures, a Skip a line in skipped). A name the suite already defines is
+    kept (its own counter, its own runner), so it can be added to an existing suite. Returns the namespace."""
+    def require(condition, message):
+        namespace["checks"] += 1
+        if not condition:
+            raise AssertionError(message)
+
+    def guarded(function, *args):
+        try:
+            function(*args)
+        except namespace["Skip"] as error:
+            namespace["skipped"].append(f"{function.__name__}: {error}")
+        except AssertionError as error:
+            namespace["failures"].append(f"{function.__name__}: {error}")
+
+    for name, value in (("checks", 0), ("failures", []), ("skipped", []), ("Skip", SuiteSkip), ("require", require),
+                        ("guarded", guarded)):
+        namespace.setdefault(name, value)
+    return namespace
+
+
 # ---- processes ----
 
 def _psutil():

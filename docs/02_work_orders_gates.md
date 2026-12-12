@@ -31,6 +31,7 @@
 - 總監改工單時 `REVISION` 加 1，在 H 節記一列（誰改、原因、影響的 AC）。派工時用 `gate_check.py --hash` 印出工單雜湊，把它印的 `DISPATCH <WO-ID> rev=<n> sha=<雜湊>` 那行原樣寫進 `DIRECTOR_LOG`（同一工單以最新一行為準）；worker 在報告填 `ORDER_SHA256`。審查時 `--match ... --dispatch-log DIRECTOR_LOG.md` 拿派工紀錄比對：工單被改過再重算雜湊也會被查出；DISPATCH 必須獨占一行，引用、縮排或圍欄裡的不算；沒有紀錄時各模式都失敗。這是事後查出，不是事前防止：誰都還是改得動工單。
 - 發工單前想清楚需求、現有結構、相依、邊界條件、測試方法，一次給完整。
 - 先用 DW 現有的工具（2.3.0）：要檢查、計數、比對、等待、整理狀態之前，先查 `tools/README.md` 有沒有現成的；有就用，沒有才自己寫，並在報告寫為什麼現有工具不夠。工單的 D 節列出這次要用的 DW 工具。
+- 工具分工表（5.0.0）：專案有指定或已付費的工具時，在 `DECISION_REGISTER.md` 或專案規則檔寫一張工具分工表（哪類工作用哪個工具、誰決定的）。找現成候選、核准做法前先看這張表；表上有工具的工作不另寫腳本代替（`docs/10` 第 167 條）。操作軟體時，有程式介面（API、命令列、腳本介面）就先用程式介面，不動使用者的桌面；沒有介面才用畫面點擊，並在報告寫為什麼。
 - 製作類工單的第一步固定是「既有資產盤點」：未合併的分支（`git log --all -- <路徑>`）、需求方提供過的檔案、舊報告。盤點結果寫進 gate 報告。盤點不只看專案內：RESEARCH_CLASS = NEEDS_RESEARCH 的工單另外交 C0 既有做法調查（`templates/WORK_ORDER.md`），交了才准開第 1 輪（4.0.0）。
 - 規格審查：Strict 和 Standard 工單放上待決頁前必做（Desktop 的做法見 `docs/11`；2.2.5 起 Standard 也必做），Direct 不做。總監開一個短上下文、只讀的 subagent，照 `templates/SPEC_REVIEW.md` 審工單；結果只給總監參考，不增加 PO 的工作。每次在 `DIRECTOR_LOG` 記下花費（subagent 回報的 token）、抓到的問題和審查者的 `session=`；花費高過它省下的返工時報 PO，要不要降回選用由 PO 決定。
 - 多個 AI 一起做外部研究（4.0.0，R-10）：開始前凍結一份快照（檔名、行數、sha256 列成清單），寫一張專案身分卡（專案做什麼、限制、已決定的事、不要碰的東西），每個 AI 用同一份提示詞（`templates/EXTERNAL_RESEARCH_PROMPT.md`）。每個 AI 先各自獨立回答，之後才互相看對方的答案。
@@ -93,12 +94,19 @@
   - 裁決可以選填 `ORDER_SHA256:` 和 `REPORT_SHA256:`。之後檔案被改，`--match` 會印 `~ VERDICT_RECORD`。
 - 「領域正確」也分開寫（4.0.0）：工程、功能通過不代表領域上算得對。它的證據是 `docs/07` 第 5a 節的 DOMAIN_REVIEW，發版前 `gate_check.py --final` 檢查。TASK REPORT 和 ACCEPTANCE 表裡機器讀的數值寫單位（`200 ms`，不寫 `200`；結束碼和版本號除外）。
 
+### 合併（5.0.0）
+
+- 一個 repo 只有一個合併者：同一個主線只由一條總監線合併，是哪一條寫在 `DIRECTOR_STATE.md` 的 `MERGER:` 行（沒有這行時，`scope_check.py` 會印 `~ WARN MERGER`，只提醒，不改判定；5.0.0 KI-139）。其他總監線（別的變體、別的平台）只交分支，由合併者逐行審查後合併，不自己合進主線。
+- 合併者換人要記進 `DECISION_REGISTER.md`；兩條線同時要合時，由合併者排先後。
+- 為什麼：兩條總監線各自把一批改動合進同一個主線，另一條線事後才發現，只好整批重審。
+
 ### 發版（2.2.2）
 
 - 用 `tools/release.py`：先 dry run，乾淨再加 `--execute`。它從 HEAD 讀 VERSION 和 CHANGELOG，工作樹有沒 commit 的改動就停並印下一步；遠端主線比本機新就停（落後），分岔要 `--merge` 另開 `release/<版本>`；selftest 和公開掃描（金鑰、私人 email、使用者路徑、私人檔案）過了、有 `DIRECTOR/evidence/DELIVERY.json` 時要發的 commit 就是交付驗過的那個（3.0.0），才 push 那個 SHA（遠端在驗證後動了就停）、打 annotated tag、建 GitHub Release（Latest），每步用 ls-remote／`gh release view` 驗。細節見 `tools/README.md`。
 - 有 PR 和 CI 時照順序：PR → CI 全綠 → merge → 在 merge 後的主線 commit（例如 `git switch --detach origin/main`）跑 `release.py`，這時 push 是 SKIP，只打 tag 和建 Release。CI 沒全綠不發版。
 - 有 CI 收據時（`delivery.ci_receipt`，5.0.0 C1C 裁定 2）順序固定：先推分支 → 等 CI 綠 → `delivery.py ci` 取收據 → 打 tag 和建 Release。收據要的是 CI 跑過的 commit，所以 tag 一定在收據之後；不用關掉 `ci_receipt` 來先發（那是繞過）。
 - push、tag、Release 都要 PO 核准（`docs/08`）；release.py 不代替核准。
+- 發版前每個要送出的 commit 都要有 `Co-Authored-By:` 或 `AI-Tool:` 尾行，人自己寫的寫 `AI-Tool: none`；release.py 會量必讀鏈和規則檔大小，超過就停（5.0.0 KI-128）。release.py 也會跑 `manual_step_scan.py`（規則包裡把技術操作丟給使用者的句子，命中就停，KI-040），以及 `rule_change.py changelog --since <上一版 tag>`（DW 自己的規則檔改了，這版 CHANGELOG 段要寫到它和一行「對齊初衷」，沒寫就停，KI-161）。發版完成時印兩行 `CHECK_AT`（24 小時、7 天後複查），寫進 DIRECTOR_LOG。
 - 發版節奏（4.0.0，R-07，PO 決定 DW4）：工單 G 節寫 `RELEASE: milestone | hotfix | none`，沒寫就是 `none`，修改累積到里程碑才一起發。`hotfix` 只給 P0／P1 缺陷。發版會觸發 CI，發太多次會讓 CI 的時間和失敗一起疊上去。同一天第三次發版要在 `DIRECTOR_LOG.md` 寫理由：`release.py` 數當天的版本 tag，到上限（預設 2，`director_work.json` 的 `"release_cadence": {"per_day_warn": 2}`）印 `~ WARN RELEASE_CADENCE`。只有 `--execute` 會擋第 3 次發版：沒給 `--reason "<理由>"` 就停；dry run 不改遠端，只印 `STEP cadence: PLAN`，不擋。
 - 會影響結果的設定改動也算一次發版（L-400-08）：改前改後跑同一組基準，記進 CHANGELOG；上線後 24 小時和 7 天各再比對一次，記在 `DIRECTOR_LOG.md`，變差就退回。
 
@@ -111,11 +119,19 @@
 - 文件、git、打包、輕量 CPU 工作不用申請。
 - 和某個狀態有關的限制，寫成事件條件（「QUIET-END 後」），不寫固定時間。宣告 QUIET-END 的人，同時掃過所有寫成時間的限制，通知受影響的工作線（L-024）。
 - 會用到 GPU 或引擎的執行腳本不能有預設設定檔，沒給參數就拒跑；清 HOLD 的指令裡不放任何執行腳本（L-025）。
-- 停機（QUIET、叫停）的對象是整條程序樹：由上往下，先停批次腳本（父 shell），再停子程序。停完依 CPU 用量列出所有程序，量一段時間內的 CPU 增量，確認沒有殘留，並回報已停的 PID；不能只比對程序名。下令的一方也獨立確認一次。
+- 停機（QUIET、叫停）的對象是整條程序樹：由上往下，先停批次腳本（父 shell），再停子程序。停完依 CPU 用量列出所有程序，量一段時間內的 CPU 增量，確認沒有殘留，並回報已停的 PID；不能只比對程序名。下令的一方也獨立確認一次。工具：`proc_tree.py snapshot` 先記下整棵樹，`pause_ctl.py stop --snapshot` 照快照由上往下結束。PID 已被別的程序重用的不殺，列為 `REUSED`（5.0.0 KI-237）。
+- 暫停令依工作內容下，不依工作線名稱（5.0.0）：寫明要停的是哪一類工作（例如「所有用 GPU 的渲染」「所有付費生成」），收令的一方依手上實際在做的事判斷，不因自己的名稱不在清單上就不停。範圍預設包含背景子代理、計時器、wait 和排程；逐線確認實際狀態，確認前不說「已暫停」（`docs/10` 第 163 條）。
 - 長批次腳本每一步開跑前檢查暫停旗標（看板的 QUIET）；有暫停就自己停下。
 - 收尾範本（2.3.0）：`templates/run_closing.py`。`run` 模式第一行就寫 ACK，跑完不論成敗在 `finally` 自己寫 DONE（含 exit code），不靠人記得；`go` 模式寫 GO 後等 5 分鐘，沒 ACK 先看有沒有 DONE / RESULT 檔（已經跑完就不吵），沒有才補通知一次，再沒有就印 `NO_ACK`。接到專案只改 `signal()` 和 `seen()` 兩個函式（寫看板、送訊息的方式）。
 - 豁免要有期限和觸發條件（2.3.0）：`tools/waiver.py`。`add` 寫 `--until`（解除它的事件）和 `--watch`（那個事件會改到的檔，記內容雜湊），存在 WAIVERS.json，重開也讀得回來；檔案內容變了或 snooze 時間到才 `WAKE`，沒變就不吵醒人。沒寫 until 印 WARN。`block` 記錄卡在整合的分支，超過 N 小時（預設 8）印 `INTEGRATION_BLOCKED`，建議改成「在預設關閉的開關後面先合進去」，不要一直等。閒置監看每次跑 `waiver.py check --wake-only`。
 - 工具：`tools/pause_ctl.py on|off|status` 管暫停旗標，worker 的 `hook_guard.py --pause-flag` 在每個工具呼叫前檢查它；停完用 `pause_ctl.py procs` 依 CPU 增量確認沒有殘留（見 `tools/README.md`）。
+
+### 常駐服務（5.0.0）
+
+- 常駐服務（本機伺服器、監看程式、橋接程式）只經看門狗或系統排程啟動，不從代理的 shell 直接帶起：代理的程序結束時，從它帶起的服務會一起被收掉。
+- 重啟前先確認閒置：沒有進行中的工作（有就排到工作結束後），使用者也沒有正在輸入回覆；要延後時先告訴使用者大約幾分鐘後重啟。
+- 部署清單逐一列出每個要重啟的服務和它的健康檢查；部署跑完逐一核對，漏了哪個就印 WARN，不算部署成功。健康檢查的輸出不截斷：截掉的逾時訊息會被看成成功。
+- 這幾項目前寫在文件，由部署的人照做；程式化檢查排在之後的版本。
 
 ### 測試預算
 

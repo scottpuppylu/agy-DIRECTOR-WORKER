@@ -46,6 +46,11 @@ name whose number is not one of its ki entries is `~ WARN REG_KI_NAME`.
        test counts only after it passed 3 runs in a row. --since VERSION (5.0.0 C2W, KI-004): new means added after
        that version instead; release.py passes the previous release, because at release time VERSION already names
        the version whose tests are new.
+       --since previous (5.0.0 C3L4, KI-242; what CI passes): the release before the version under work, read from
+       the checkout itself: CHANGELOG.md (a variant without one: CHANGELOG-upstream.md) has the version under work as
+       its top `## ` heading. While VERSION is still below that heading (not released yet) VERSION is the previous
+       release; once VERSION reached it (the release commit), the highest heading below it is. No heading: VERSION.
+       So CI keeps running the new tests 3 times on the release commit too, where plain VERSION would find none.
 --ledger: a known-issues ledger (known_issues_check.py's format). Every done row of a held layer needs a registered
        test (FAIL REG_DONE_KI_NO_TEST); a registered ki the ledger does not have is `~ WARN REG_KI_UNKNOWN`.
 
@@ -205,8 +210,37 @@ def ledger_problems(path, entries, layers):
     return problems, warnings
 
 
+CHANGELOG_HEADING = re.compile(r"^##\s+v?(\S+?)(?:[（(\s]|$)", re.M)  # as release.changelog_versions
+
+
+def previous_release(repo):
+    """5.0.0 C3L4 (KI-242): (version, how it was found) of the release before the version under work (--since previous).
+    The top `## ` heading of CHANGELOG.md (else CHANGELOG-upstream.md) is the version under work; VERSION below it
+    means not released yet, so VERSION is the previous release; VERSION at it (bumped on the release commit) means the
+    highest heading below it is. No CHANGELOG heading: VERSION, as without --since."""
+    version = (repo / "VERSION").read_text(encoding="utf-8").strip() if (repo / "VERSION").is_file() else ""
+    for name in ("CHANGELOG.md", "CHANGELOG-upstream.md"):
+        path = repo / name
+        if path.is_file():
+            heads = [v for v in CHANGELOG_HEADING.findall(path.read_text(encoding="utf-8-sig")) if version_key(v)]
+            if heads:
+                break
+    else:
+        return version, "VERSION (no CHANGELOG heading)"
+    top = heads[0]
+    if version_key(version) and version_key(version) < version_key(top):
+        return version, f"VERSION {version}: {name} top {top} is not released yet"
+    older = [v for v in heads[1:] if version_key(v) < version_key(top)]
+    if not older:
+        return "0.0.0", f"{name} has no heading below {top}"
+    return max(older, key=version_key), f"the {name} heading below {top} (VERSION {version or 'missing'})"
+
+
 def run_new(a, repo, registry, entries):
     # 5.0.0 C2W (KI-004): --since names the previous release (release.py: VERSION already says the new one)
+    if a.since == "previous":  # 5.0.0 C3L4 (KI-242): CI, where VERSION alone finds nothing new on a release commit
+        a.since, how = previous_release(repo)
+        print(f"--since previous: {a.since} ({how})")
     released = a.since or ((repo / "VERSION").read_text(encoding="utf-8").strip() if (repo / "VERSION").is_file() else "")
     base = version_key(released)
     if base is None:
@@ -251,7 +285,7 @@ def main(argv=None):
     ap.add_argument("--new", action="store_true", help="run the tests added after VERSION --count times")
     ap.add_argument("--count", type=int, default=3, help="runs for --new (default 3)")
     ap.add_argument("--since", help="with --new: new means added after this version, not after VERSION (release.py "
-                    "passes the previous release)")
+                    "passes the previous release; `previous`: read it from CHANGELOG.md and VERSION, what CI passes)")
     ap.add_argument("--timeout", type=int, default=1800, help="seconds per run for --new (default 1800)")
     ap.add_argument("--ledger", help="a known-issues ledger: each done row needs a registered test")
     a = ap.parse_args(argv)

@@ -12,7 +12,8 @@ Fenced code blocks, inline `code` and HTML comments are not read (they are comma
 
 A line is a hit (MANUAL_STEP) when it has one of:
   ASK_USER   請／叫／要 + 使用者／PO／你／您 + an action verb (跑、執行、貼、輸入、按、點、開、設定、改、刪、裝、置頂、
-             合併、複製、重開、登入), or "ask the user to <verb>" / "have the user <verb>"
+             合併、複製、重開、登入; 5.0.0 KI-258: 儲值、付款, but not 付款方式／付款資訊 and other nouns),
+             or "ask the user to <verb>" / "have the user <verb>" (pay, top up too)
   MANUAL     手動 / by hand within 12 characters of 使用者／用戶／PO／你／您, or "the user ... manually" (手動 alone
              is often the agent's own work, such as 手動輪詢 log: that is not a step for the user)
   TERMINAL   貼到／貼進／貼在終端機 (paste into a terminal)
@@ -47,12 +48,15 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 VERBS = "跑|執行|貼|輸入|按|點|開|設定|改|刪|裝|安裝|置頂|合併|複製|重開|登入|手動"
+# 5.0.0 C3L4 (KI-258): paying is the PO's decision, never a step to hand over; 付款方式 / 付款資訊 and the like
+# name a thing (the payment method in a description), not the act
+VERBS += "|儲值|付款(?!方式|資訊|明細|紀錄|記錄|頁|條件|期限|金額)"
 PERSON = r"(?:使用者|用戶|PO|你|您)"
 NEGATIONS = ("不", "別", "免", "無須", "無需", "沒有", "no need", "never", "not ", "don't", "do not")
 RULES = (
     ("ASK_USER", re.compile(rf"(?:請|叫|要)\s*{PERSON}\s*(?:自己|本人|親自|手動|先|再|去|到|\s)*(?:{VERBS})")),
     ("ASK_USER", re.compile(r"(?i)\b(?:ask|tell|have|get) the (?:user|po|owner) to (?:run|paste|click|type|open|edit|"
-                            r"set|delete|install|pin|merge|copy|restart|log ?in|approve)\b")),
+                            r"set|delete|install|pin|merge|copy|restart|log ?in|approve|pay|top up)\b")),
     ("MANUAL", re.compile(rf"{PERSON}[^。；;.!?！？]{{0,12}}(?:手動|by hand)|(?:手動|by hand)[^。；;.!?！？]{{0,12}}"
                           rf"{PERSON}|(?i:(?:\bthe (?:user|po|owner)\b[^.;!?]{{0,30}}\bmanually\b))")),
     ("TERMINAL", re.compile(r"貼(?:到|進|在)終端機")),
@@ -163,6 +167,9 @@ def main(argv=None):
         for n, kind, line in found:
             total += 1
             print(f"MANUAL_STEP {path.as_posix()}:{n} {kind} {line}")
+    if not files:  # 5.0.0 C3W (R-1, KI-208 widened): nothing scanned is not a pass
+        print(f"MANUAL_SCAN: EMPTY files=0 (no Markdown or rules file under {', '.join(map(str, paths))}; not a pass)")
+        return 2
     if total:
         print(f"MANUAL_SCAN: FAIL files={files} hits={total}")
         return 1

@@ -1470,7 +1470,7 @@
       "name": "test_ki_219_brief_history_hashes",
       "ki": "KI-219",
       "added": "5.0.0",
-      "expect": "總監 2026-12-12 (C2A3): a script file is not read; brief-history/HASHES.json written by approve and gate_check --snapshot lets spec_gate check find a changed, missing or stray file afterwards (APPROVAL_BROKEN)"
+      "expect": "總監 2026-12-12 (C2A3): a script file is not read; brief-history/HASHES/ (one <file>.sha256 each, 5.0.0 KI-233) written by approve and gate_check --snapshot lets spec_gate check find a changed, missing or stray file afterwards (APPROVAL_BROKEN)"
     },
     {
       "name": "test_ki_212_secret_folder_exit",
@@ -1579,6 +1579,938 @@
       "ki": "KI-195",
       "added": "5.0.0",
       "expect": "the 5.0.0 CHANGELOG section is formal: dated top heading, no Unreleased draft, all parts, 延後 generated from the ledger (KI-006)"
+    },
+    {
+      "name": "test_ki_241_encoded_commands_decoded",
+      "ki": "KI-241",
+      "added": "5.0.0",
+      "expect": "B3 ruling 1 (DISPATCH_BATCH3 5.1 S1): a decoded -EncodedCommand is judged like any command, only an undecodable value is denied with an Allowed: way; PowerShell's own -EncodedCommand format (base64 of UTF-16LE) and its option spellings",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_ki_229_names_in_order",
+      "ki": "KI-229",
+      "added": "5.0.0",
+      "expect": "S11: a $NAME after > is the value set before that >, so a name set again on the line is not over-blocked; a guarded value set before the > is still stopped",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_ki_231_open_heredoc_names",
+      "ki": "KI-231",
+      "added": "5.0.0",
+      "expect": "S11: names set earlier on the line are put in an unquoted here-document body (bash does), for the block rules and DW6; a quoted word keeps them as written",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_ki_230_written_once",
+      "ki": "KI-230",
+      "added": "5.0.0",
+      "expect": "S11 (B3 ruling 11): call_facts lists each written word once",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_ki_236_unseen_recorded",
+      "ki": "KI-236",
+      "added": "5.0.0",
+      "expect": "S11 (with KI-257 small item): interpreter code that runs a program or writes a computed path is recorded as unseen in the block log (counts by kind, no content); no new block",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_ki_252_git_option_starts",
+      "ki": "KI-252",
+      "added": "5.0.0",
+      "expect": "S11: git long options written as their start (--lis, --show-cur) are read as the option they stand for; a start of a changing or of more than one option stays a change",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_ki_249_variant_message_first",
+      "ki": "KI-249",
+      "added": "5.0.0",
+      "expect": "a variant rule that stands in for a base rule (refines, e.g. agy AG40 for G40) is shown in that base rule's place, so the user sees the platform's reason and allowed way; a lower base rule and a stronger decision still win; without refines the base order stays",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_ki_251_variant_block_rules",
+      "ki": "KI-251",
+      "added": "5.0.0",
+      "expect": "rules_purpose_check check also checks the modules each variant lists in VARIANT.json block_rule_modules (BLOCK_RULES fields, allowed way, known refines, 3+ negatives through the module's false_block_probe); a missing probe, module or field and an unreadable VARIANT.json are FAIL; backups and variants without the key are skipped",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_ki_239_reader_claude_messages",
+      "ki": "KI-239",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "S4 transcript_reader: typed text is the user; host blocks, reminders, tool output, side chains and isMeta are not; the agent's AskUserQuestion options are the agent's words; a picked option is option_pick, a typed answer question_answer; messages and tool calls share meta.seq; load_reader refuses a module without read_messages"
+    },
+    {
+      "name": "test_ki_239_blind_platform_reader",
+      "ki": "KI-239",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "transcript_audit blind --reader MODULE reads a platform transcript: its TOOL_MAP maps tool names to Read / Glob / Grep and its PATH_FIELDS name the paths; a bad reader is NOT_RUN exit 2; without --reader the Claude format is read"
+    },
+    {
+      "name": "test_ki_253_agent_option_not_approval",
+      "ki": "KI-253",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "spec_gate approve --from-chat: an option the agent wrote and nobody picked (other option picked, no answer, error answer, other words) is SELF_APPROVAL with nothing written; words only in a host-block line are NO_USER_WORDS; a toolUseResult user line is tool output"
+    },
+    {
+      "name": "test_ki_253_option_pick_scope",
+      "ki": "KI-253",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a picked option approves that option only: card words = whole option (label or label+description) -> verified, record kind=option_pick with scope, SCOPE line; more or less than the option -> OPTION_SCOPE, nothing written; a later typed refusal decides; --reader platform picks and Write calls count (TOOL_MAP, PATH_FIELDS), stricter is_user refuses, bad reader or no --transcript is exit 2"
+    },
+    {
+      "name": "test_ki_232_history_lock",
+      "ki": "KI-232",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "approve looks at brief-history and writes into it as one step under dwlock's guard <folder>.guard: another approval waits up to 5 s then stops INVALID HISTORY_BUSY with nothing written; a stale guard (>30 s) is taken over; the same process may take the lock again"
+    },
+    {
+      "name": "test_ki_233_hashes_merge",
+      "ki": "KI-233",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "approve writes brief-history/HASHES/<file>.sha256 per file (no HASHES.json); two branches that each approved merge without a conflict and check clean; a legacy HASHES.json is read, never written; a bad HASHES/ entry is APPROVAL_BROKEN; CRLF line ends are no change"
+    },
+    {
+      "name": "test_ki_234_legacy_intake",
+      "ki": "KI-234",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the first approve into a folder without a hash list checks each old approval record (dw-approval/1 JSON, 版次 and sha256 of its name, its snapshot beside it) and refuses with APPROVAL_BROKEN, nothing written; a clean folder is taken in with an INTAKE line"
+    },
+    {
+      "name": "test_ki_235_audit_hashes",
+      "ki": "KI-235",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "approve appends one kind=approval line (all listed hashes, folder, branch) to <git common dir>/director-audit/brief-history.jsonl on audit_log's chain; with HASHES/ deleted check warns AUDIT_GAP per missing file and still passes; another branch gets no gap; an unwritable audit is a warning; outside git no line"
+    },
+    {
+      "name": "test_ki_247_history_writers",
+      "ki": "KI-247",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "APPROVAL_BROKEN names every brief-history writer: spec_gate approve, gate_check --snapshot, HISTORY_WRITERS set by variant code and adapters/*/VARIANT.json history_writers (backup folders, bad files and values skipped), plus the install's approval way"
+    },
+    {
+      "name": "test_ki_190_quota_report",
+      "ki": "KI-190",
+      "added": "5.0.0",
+      "layer": "base",
+      "expect": "DISPATCH_BATCH3 S12 step 5 and the L0 verdict on KI-143/144 (local --since/--until, no OTel gen_ai names); the fixture totals are counted by hand (input tokens = units, weight 1)"
+    },
+    {
+      "name": "test_ki_237_end_tree_skips_reused_pid",
+      "ki": "KI-237",
+      "added": "5.0.0",
+      "expect": "a live process of the test stands in for a reused PID (recorded start set 5 s early); Windows GetProcessTimes / psutil create_time, 1 s tolerance of _runtime.same_start"
+    },
+    {
+      "name": "test_ki_237_orphan_child_ended_from_snapshot",
+      "ki": "KI-237",
+      "added": "5.0.0",
+      "expect": "a real parent + child python tree; the parent is killed first so the child is an orphan; stop output words of pause_ctl (STOPPED / STOP: DONE)"
+    },
+    {
+      "name": "test_ki_237_spawn_in_job_ends_whole_tree",
+      "ki": "KI-237",
+      "added": "5.0.0",
+      "expect": "Windows job object with KILL_ON_CLOSE (docs: JOBOBJECT_BASIC_LIMIT_INFORMATION), POSIX own session + killpg; a sibling process of the test keeps running"
+    },
+    {
+      "name": "test_ki_237_select_worktree",
+      "ki": "KI-237",
+      "added": "5.0.0",
+      "expect": "hand-written process table (pid -> ppid, start, name, command line) as pause_ctl.snapshot gives it; the dsh_stop selection rules"
+    },
+    {
+      "name": "test_ki_238_wake_os_arm_disarm_own_only",
+      "ki": "KI-238",
+      "added": "5.0.0",
+      "expect": "a stand-in for schtasks.exe records each call (Create /XML, Delete /TN); Task Scheduler XML schema 1.2 (TimeTrigger StartBoundary); kind=wake audit fields of DISPATCH_BATCH3 3.3"
+    },
+    {
+      "name": "test_ki_238_wake_os_cron_launchd_fired",
+      "ki": "KI-238",
+      "added": "5.0.0",
+      "expect": "stand-ins for crontab (-l / -) and launchctl (load / unload); crontab(5) field order minute hour day month weekday; launchd.plist StartCalendarInterval keys"
+    },
+    {
+      "name": "test_ki_238_wakes_reports_missed",
+      "ki": "KI-238",
+      "added": "5.0.0",
+      "expect": "hand-written wake_os.json records (armed in the past, fired, armed in the future); grace 10 min"
+    },
+    {
+      "name": "test_ki_238_stop_gate_wake_write_arms_os",
+      "ki": "KI-238",
+      "added": "5.0.0",
+      "expect": "stop_gate wake with a reset 3 h ahead (real clock) and a stand-in scheduler; config wake_os false; --now run"
+    },
+    {
+      "name": "test_ki_240_doctor_reads_variant_hooks",
+      "ki": "KI-240",
+      "added": "5.0.0",
+      "expect": "DISPATCH_BATCH3 3.1 hooks entry example (agy_guard.py, {director} installed_as, repair); a .bak- folder and a non-object VARIANT.json; doctor CLI with a git fixture"
+    },
+    {
+      "name": "test_ki_177_interrupted_inflight",
+      "ki": "KI-177",
+      "added": "5.0.0",
+      "expect": "hand-written RESUME_STATE IN_FLIGHT rows with a stand-in start-time table (gone / reused / same / done file there / outside IN_FLIGHT); one real own sleeper process ended by the test"
+    },
+    {
+      "name": "test_ki_256_ensure_gitignore",
+      "ki": "KI-256",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "S9 rule in v410/B3_SCOPE.md (keep what is there, add only missing lines) and the cdx KI-095 / dsh KI-124 copies it replaces"
+    },
+    {
+      "name": "test_ki_257_gitignore_os_junk",
+      "ki": "KI-257",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "REPORT_C2E item 6 (dsh .gitignore adds .DS_Store and Thumbs.db)"
+    },
+    {
+      "name": "test_ki_242_since_previous",
+      "ki": "KI-242",
+      "added": "5.0.0",
+      "layer": "base",
+      "expect": "hand-written stand-in checkouts and CHANGELOG headings"
+    },
+    {
+      "name": "test_ki_245_changelog_deferred_masked",
+      "ki": "KI-245",
+      "added": "5.0.0",
+      "layer": "base",
+      "expect": "hand-written ledger rows with private text and counter-examples"
+    },
+    {
+      "name": "test_ki_170_size_limits",
+      "ki": "KI-170",
+      "added": "5.0.0",
+      "layer": "base",
+      "expect": "hand-written chains, rule files and memory indexes at and over the limits"
+    },
+    {
+      "name": "test_ki_128_ai_attribution",
+      "ki": "KI-128",
+      "added": "5.0.0",
+      "layer": "base",
+      "expect": "release fixtures with and without AI tool trailers, before and after the rule commit, a merge and a mid-line mention"
+    },
+    {
+      "name": "test_ki_255_draft_on_top_and_readme_words",
+      "ki": "KI-255",
+      "added": "5.0.0",
+      "layer": "base",
+      "expect": "this checkout's CHANGELOG with a draft on top, in the middle and twice; hand-written VARIANT.json readme_words fixtures"
+    },
+    {
+      "name": "test_ki_257_suite_hooks_and_ci_scan",
+      "ki": "KI-257",
+      "added": "5.0.0",
+      "layer": "base",
+      "expect": "a hand-written suite built on _runtime.suite_hooks run by regress_all; this checkout's setup_check.py and selftest.yml"
+    },
+    {
+      "name": "test_ki_258_pay_is_not_a_step",
+      "ki": "KI-258",
+      "added": "5.0.0",
+      "layer": "base",
+      "expect": "hand-written sentences: asking the user to top up or pay (zh, en) and near misses (付款方式, a decision, a negation)"
+    },
+    {
+      "name": "test_s7_rules_registry_rows",
+      "ki": "KI-162",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 S7 (infrastructure for this KI): v410/DISPATCH_BATCH3.md 3.2 (registry fields, purpose ids, unique ids)"
+    },
+    {
+      "name": "test_s7_unregistered_rule_sentence",
+      "ki": "KI-162",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 S7 (infrastructure for this KI): v410/DISPATCH_BATCH3.md 3.2 (RULE_UNREGISTERED, legal exit 「（說明）」)"
+    },
+    {
+      "name": "test_s6_rule_change_diff",
+      "ki": "KI-161",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 S6 (infrastructure for this KI): v410/B3_SCOPE.md S6 (rule sentence / guard / setting changes between two points)"
+    },
+    {
+      "name": "test_s10_hint_once_per_round",
+      "ki": "KI-176",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 S10 (infrastructure for this KI): v410/DISPATCH_BATCH3.md 3.3 (one line, once a round, never fails)"
+    },
+    {
+      "name": "test_s10_audit_event_kinds",
+      "ki": "KI-161",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 S10 (infrastructure for this KI): v410/DISPATCH_BATCH3.md 3.3 (hint / rule_override / rule_change / wake kinds)"
+    },
+    {
+      "name": "test_ki_161_project_rule_overrides_default",
+      "ki": "KI-161",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-161: 專案自己的規則檔（CLAUDE.md／AGENTS.md／TESTING.md…）有同一件事就照專案，沒有才用 DW 預設"
+    },
+    {
+      "name": "test_ki_161_override_logged_in_audit",
+      "ki": "KI-161",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-161: 照專案規則時寫一行 rule_override（DW 規則 id＋專案檔:行），稽核鏈驗得過，doctor 列得出"
+    },
+    {
+      "name": "test_ki_161_safety_override_flagged_not_blocked",
+      "ki": "KI-161",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-161: 安全類規則讓位時標 safety／SAFETY，但不擋；稽核寫不進去也照專案"
+    },
+    {
+      "name": "test_ki_161_rule_file_change_without_changelog_fails",
+      "ki": "KI-161",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-161: DW 規則檔改了、CHANGELOG 該版沒寫到或沒有對齊初衷 → CHANGELOG_MISSING／CHANGELOG_NO_PURPOSE"
+    },
+    {
+      "name": "test_ki_161_user_rule_edit_auto_logged",
+      "ki": "KI-161",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-161: PostToolUse 稽核 hook 寫入專案規則檔時自動多記一行 rule_change（檔名＋摘要雜湊，不留內容）"
+    },
+    {
+      "name": "test_ki_161_non_rule_file_edit_not_logged",
+      "ki": "KI-161",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-161: 改一般檔、讀 CLAUDE.md、指令裡提到、編輯失敗：不記 rule_change"
+    },
+    {
+      "name": "test_ki_161_typo_fix_with_changelog_passes",
+      "ki": "KI-161",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-161: 改錯字也算改規則；CHANGELOG 該版寫到檔名或規則 id 且有對齊初衷就過"
+    },
+    {
+      "name": "test_ki_171_two_writers_detected",
+      "ki": "KI-171",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-171: 同一檔兩個寫入者會被抓到——稽核鎖被拿著時第二個寫入者放棄、兩個程序同時寫同一份稽核檔不會混行；dwlock 有人拿著 PERF 時第二個拿到 BUSY（只加測試，不改工具）"
+    },
+    {
+      "name": "test_ki_179_future_timestamp_reported",
+      "ki": "KI-179",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-179: 紀錄裡晚於現在的時間（行首、表格、標題、UPDATED:/ts:）會被列出 FUTURE_TIMESTAMP 檔:行；計畫行、句中時間、程式區塊、10 分鐘內不報"
+    },
+    {
+      "name": "test_ki_179_normal_flow_no_reminder",
+      "ki": "KI-179",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-179 反例: 正常的 RESUME_STATE 只印 OK、exit 0；缺檔只是 SKIP"
+    },
+    {
+      "name": "test_p20_future_timestamp_fails",
+      "ki": "KI-179",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "WO-60 P-20: 有未來時間時 FUTURE_TIMESTAMP 檢查 exit 1；沒有可讀的檔是 NOT_RUN exit 2"
+    },
+    {
+      "name": "test_ki_184_inventory_lists_all",
+      "ki": "KI-184",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-184: 接手盤點四項（秘密、可見性、部署快取、凍結清單）逐項列出、缺的說怎麼查；程式裡有、計畫沒寫的開關列成 CODE_ONLY；只報告 exit 0"
+    },
+    {
+      "name": "test_ki_184_normal_flow_no_reminder",
+      "ki": "KI-184",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-184 反例: 四項都有紀錄、計畫寫到所有開關時不出 WARN；沒紀錄可讀是 NOT_RUN exit 2"
+    },
+    {
+      "name": "test_ki_176_config_review_due_reminds",
+      "ki": "KI-176",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-176: 設定改動的 CHECK_AT 複查到期、沒有 CHECKED 行時 Stop 提醒 H-176，一輪一次；沒到期或已複查不提醒"
+    },
+    {
+      "name": "test_ki_178_message_count_reminds",
+      "ki": "KI-178",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-178: 一輪跨 session 訊息超過上限（預設 8）提醒 H-178M，一輪一次、下一輪重算"
+    },
+    {
+      "name": "test_ki_178_start_session_not_po_round_reminds",
+      "ki": "KI-178",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-178: 不是 PO 開口的那輪 start_session 提醒 H-178S；PO 開口或回答問題的輪不提醒；小讀法給 S4 形狀"
+    },
+    {
+      "name": "test_ki_179_record_write_future_reminds",
+      "ki": "KI-179",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-179: 寫進紀錄檔的時間晚於現在提醒 H-179，一輪一次；時鐘時間、非紀錄檔不提醒"
+    },
+    {
+      "name": "test_ki_180_edit_without_dispatch_reminds",
+      "ki": "KI-180",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-180: 總監一輪改檔沒派工提醒 H-180P；寫 DISPATCH 前沒查重提醒 H-180D；工人改檔、有派工、先查重不提醒"
+    },
+    {
+      "name": "test_ki_181_build_without_go_reminds",
+      "ki": "KI-181",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-181: 重度 build／擷取指令、看板沒有有效 GO 時提醒 H-181；GO 時段內、輕指令、沒設看板不提醒"
+    },
+    {
+      "name": "test_ki_182_agent_without_language_reminds",
+      "ki": "KI-182",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-182: Agent 提示詞沒寫專案語言提醒 H-182；有 LANG 行或語言名稱、沒設語言不提醒"
+    },
+    {
+      "name": "test_ki_183_po_pending_in_self_list_warns",
+      "ki": "KI-183",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-183: PO 待決寫進總監可自決的事提醒 H-183、po-pending 列 WARN；刪除／公開／付費類不提醒"
+    },
+    {
+      "name": "test_ki_185_approval_scope_logged",
+      "ki": "KI-185",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-185: 核准原話（遮蔽）與範圍記進 approvals 和稽核 rule_override；同動作引用不重問，同類超出範圍說不推廣"
+    },
+    {
+      "name": "test_ki_17x_normal_flow_no_reminder",
+      "ki": "KI-178",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-178: 所有設定都開的一般流程一行提醒都沒有；CLI 0 輸出；沒觸發不寫狀態檔"
+    },
+    {
+      "name": "test_ki_257_audit_surrogate_reported",
+      "ki": "KI-257",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-257: 含單獨 surrogate 的文字照樣寫進稽核（變 U+FFFD、成對的接回）；手寫含 surrogate 的行 verify／head 報 BROKEN seq=n、exit 1、沒有 Traceback；recover 後可驗；一般文字雜湊不變"
+    },
+    {
+      "name": "test_ki_129_grace_end_blocks",
+      "ki": "KI-129",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-129 + KI-137, B3 ruling 9: once DIRECTOR_LOG.md has a DW4_GRACE_END line, an order without DW_RULES fails"
+    },
+    {
+      "name": "test_ki_145_lookup_offline",
+      "ki": "KI-145",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-145: prior_art_check.py lookup reads stars / license / Scorecard from deps.dev (fake fetcher, offline)"
+    },
+    {
+      "name": "test_ki_152_plan_orphan_row_fails",
+      "ki": "KI-152",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-152 (WO-410-05): a plan row that says ❓ / 狀態不明 / 沒工單 / 沒人追 with no work order, decision or evidence"
+    },
+    {
+      "name": "test_ki_152_row_with_wo_passes",
+      "ki": "KI-152",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-152 negatives (不誤擋): a row with its work order, decision or evidence passes; the words in prose, in the"
+    },
+    {
+      "name": "test_ki_152_wait_owner_needs_reason",
+      "ki": "KI-152",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-152 (WO-410-05): 等 PO is only for what the user alone can give (identity, account, key, payment, a taste"
+    },
+    {
+      "name": "test_ki_155_c0_na_needs_reason",
+      "ki": "KI-155",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-155: `C0: N/A <reason>` is the out for an order that only verifies; without the reason it fails."
+    },
+    {
+      "name": "test_ki_155_c0_needs_external_url",
+      "ki": "KI-155",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-155 (WO-410-06, B3 ruling 10): a NEEDS_RESEARCH order's C0 needs one candidate with an http(s) link; three"
+    },
+    {
+      "name": "test_ki_155_license_only_needed_when_adopted",
+      "ki": "KI-155",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-155: 授權 is needed for a candidate that is taken (直接採用 / 推薦), not for research read or a product"
+    },
+    {
+      "name": "test_ki_155_none_found_needs_search_log",
+      "ki": "KI-155",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-155 (WO-410-06): `C0: NONE_FOUND` is the legal out when nothing outside exists, with its search log: two"
+    },
+    {
+      "name": "test_ki_155_project_files_not_counted",
+      "ki": "KI-155",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-155: localhost, 127.0.0.1, file paths and repo paths are not outside sources; a real host is."
+    },
+    {
+      "name": "test_ki_155_research_and_product_count_as_candidates",
+      "ki": "KI-155",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-155 (PO 2026-12-11): 現成 is not only a package: a paper, a product and an official sample count, and so"
+    },
+    {
+      "name": "test_ki_155_routine_order_checked",
+      "ki": "KI-155",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-155, B3 ruling 10: a ROUTINE order is not held: a C0 it has without an outside source only gets a WARN, and a"
+    },
+    {
+      "name": "test_ki_159_config_change_not_blocked",
+      "ki": "KI-159",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-159 negative: a setting change written ROUTINE passes --order without C0."
+    },
+    {
+      "name": "test_ki_159_scope_covers_research_products_projects",
+      "ki": "KI-159",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-159 / KI-155 (PO 2026-12-11): the docs and both templates say 現成 covers research, products and projects,"
+    },
+    {
+      "name": "test_ki_159_small_edit_not_blocked",
+      "ki": "KI-159",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-159 negative: a typo fix written ROUTINE is not blocked and gets no C0 note."
+    },
+    {
+      "name": "test_ki_159_user_order_without_c0_blocked",
+      "ki": "KI-159",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-159 (WO-410-49): a project using DW gets the same reuse-first check: prior_art_check.py copied alone (with"
+    },
+    {
+      "name": "test_ki_159_verify_only_na_passes",
+      "ki": "KI-159",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-159: an order that only verifies passes with `C0: N/A <reason>` (gate_check --order too)."
+    },
+    {
+      "name": "test_ki_160_order_template_has_test_plan",
+      "ki": "KI-160",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-160 (WO-410-64): the order template has the 測試計畫 field and docs/06b the test principle, with the project's"
+    },
+    {
+      "name": "test_ki_189_order_template_marks_program_or_ai",
+      "ki": "KI-189",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-189 (WO-410-64): the order template has the 程式／AI field and docs/06b the program-first rule."
+    },
+    {
+      "name": "test_s8_prior_art_split",
+      "ki": "KI-155",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 S8: gate_check --order and prior_art_check.py check print the same C0 lines (infrastructure for KI-155)"
+    },
+    {
+      "name": "test_ki_132_lessons_not_new",
+      "ki": "KI-132",
+      "added": "5.0.0",
+      "expect": "DW inbox L-087/L-088/L-093/L-094 rules (LESSONS_INTAKE 516-565); OM A14, D04: each lesson needs an entry of its own",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_ki_133_inbox_089_092",
+      "ki": "KI-133",
+      "added": "5.0.0",
+      "expect": "project inbox L-089..L-092 rules (LESSONS_INTAKE 358-376); OM D03",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_ki_134_service_restart",
+      "ki": "KI-134",
+      "added": "5.0.0",
+      "expect": "proposal P-16 and research XL A8 (two trace rows): watchdog start, idle restart, deploy list WARN",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_ki_135_time_ampm",
+      "ki": "KI-135",
+      "added": "5.0.0",
+      "expect": "times to the PO carry 上午／下午 and how long from now; time read from the clock (N6)",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_ki_136_tool_roles",
+      "ki": "KI-136",
+      "added": "5.0.0",
+      "expect": "three trace rows: tool role table, program interface before GUI, pause by work content",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_ki_138_brief_reply_only",
+      "ki": "KI-138",
+      "added": "5.0.0",
+      "expect": "proposal P-13 and research XL A10: final reply only, absolute paths in a worktree",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_ki_139_single_merger",
+      "ki": "KI-139",
+      "added": "5.0.0",
+      "expect": "proposal P-12 and research XL A11: one merger per repo, other lines hand over branches",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_ki_141_review_owner_line",
+      "ki": "KI-141",
+      "added": "5.0.0",
+      "expect": "OM C35: the docs/14 line removed in B8b; rule text in docs/07 section 5b (L-400-04)",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_ki_194_relaxed_to_hints",
+      "ki": "KI-194",
+      "added": "5.0.0",
+      "expect": "PLAN 14 (2) no-dumber principle + KI-194 ledger row, REPORT_C2D / C2E section 5: fixed order, question count, option limit, report length become hints; PO gates stay",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_ki_256_bootstrap_readme_agree",
+      "ki": "KI-256",
+      "added": "5.0.0",
+      "expect": "REPORT_C2D: BOOTSTRAP line 3 and the README start prompt must agree on step order",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_ki_255_readme_map",
+      "ki": "KI-255",
+      "added": "5.0.0",
+      "expect": "REPORT_C2C / cld 24ff414: the README map names every docs file, PURPOSE and BOOTSTRAP (files may share a row, director 12-12) and every named file exists; mutations: docs/15 dropped is caught, docs/15 sharing the docs/14 row passes, a named file that is gone is caught",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_c3w_hook1_rule_hints_wired",
+      "ki": "KI-176",
+      "added": "5.0.0",
+      "expect": "hook #1: rule_hints reminders reach hook_guard (PreToolUse), audit_log (PostToolUse) and stop_gate (Stop); a decision is the same with hints on and off",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_c3w_hook4_interrupted_hint",
+      "ki": "KI-177",
+      "added": "5.0.0",
+      "expect": "hook #4: a cut-off IN_FLIGHT capture gives HINT H-177 at Stop and at resume, once a session",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_c3w_hook5_plan_rows_at_stop",
+      "ki": "KI-152",
+      "added": "5.0.0",
+      "expect": "hook #5: the closing check reminds PLAN_ORPHAN_ROW for the plan_table rows; never a block for it",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_c3w_hook2_release_rules_manual",
+      "ki": "KI-161",
+      "added": "5.0.0",
+      "expect": "hook #2: release.py stops on a changed DW rule the CHANGELOG section does not name (rule_change changelog) and on a step handed to the user (manual_step_scan)",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_c3w_hook3_doctor_health",
+      "ki": "KI-170",
+      "added": "5.0.0",
+      "expect": "hook #3: doctor shows size limits, rule overrides and future record times as reminders; limits from docs (6144-byte memory index, 200-line rule file)",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_c3w_hook6_transcript_reader_in_hints",
+      "ki": "KI-178",
+      "added": "5.0.0",
+      "expect": "hook #6: rule_hints reads transcripts with transcript_reader; a round a host line opened is not the PO (S4 KI-253, docs/11)",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_c3w_hook7_question_count_is_hint",
+      "ki": "KI-194",
+      "added": "5.0.0",
+      "expect": "hook #7: the question count (一到三題) is a hint in every file of the pack (總監 ruling on the L7 relax list)",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_c3w_hook8_line_requests",
+      "ki": "KI-179",
+      "added": "5.0.0",
+      "expect": "gate_check FUTURE_TIMESTAMP, spec_gate keeps approval, HISTORY_BUSY, handoff --inventory, status PO_PENDING_SELF, scope_check MERGER, resume_inject WAKE_MISSED",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_ki_155_delivery_needs_borrow_table",
+      "ki": "KI-155",
+      "added": "5.0.0",
+      "expect": "5.0.0 KI-155 (WO-410-06): a closing report whose RESEARCH names a C0 survey needs a BORROWED 抄誰表; dispatch_check --report warns BORROW_TABLE_MISSING, never blocks",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_c3w_r1_counts_and_empty",
+      "ki": "KI-208",
+      "added": "5.0.0",
+      "expect": "5.0.0 R-1: checks this version added print how much they read; 0 read is EMPTY, never PASS/OK",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_c3w_r2_prejudge_hint",
+      "ki": "KI-172",
+      "added": "5.0.0",
+      "expect": "5.0.0 R-2: a review request or blind text that judges before the review gets a hint, never a block",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_c3w_r4_approval_items",
+      "ki": "KI-185",
+      "added": "5.0.0",
+      "expect": "5.0.0 R-4: an approval names the items it settles; an unnamed item is not approved; no item = WARN only",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_c3w_r_texts",
+      "ki": "KI-183",
+      "added": "5.0.0",
+      "expect": "5.0.0 R-3/R-5/R-8: 錯了的代價 column, G-22 stop lists, the AI-replaces-program bar",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_c3w_r10_shared_parity",
+      "ki": "KI-254",
+      "added": "5.0.0",
+      "expect": "5.0.0 R-10: base_sync_check --shared keeps DW-SHARED marked copies the same; none = EMPTY",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_c3w_deferred_mention_not_listed",
+      "ki": "KI-006",
+      "added": "5.0.0",
+      "expect": "5.0.0 C3W: --check-changelog lists a row by its bullet head only; an ID named in another row's text is not stale, so the generated 延後 part passes",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_ki_162_guard_check_rules",
+      "ki": "KI-162",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 C3L5B KI-162 + R-6: tools/guard_check.py runs rules_registry.check, lists form-text rows with the R-6 order, asks a repeated AR entry for a regression test (legal exits: judgment row with ar, test in evidence or REGRESSIONS.json); project items and GUARDS.md run: rows; form standard needs a real file"
+    },
+    {
+      "name": "test_ki_192_rule_id_registry",
+      "ki": "KI-192",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 C3L5B KI-192: tools/RULE_IDS.json is the one rule-id registry of base and variants; rules_registry.check fails a variant on a G-number the base does not define, on a listed collision (G12 dsh, G53 agy) and on an own id without its prefix; a base id in a variant prefix and overlapping prefixes fail too; reuse of a base rule, self-test ids and the base checkout pass"
+    },
+    {
+      "name": "test_ki_186_guard_claims_mapped",
+      "ki": "KI-186",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 C3L5B KI-186: every guard claim of docs/14 (防護 section) and lesson 80 maps in tools/GUARD_CLAIMS.json to selftest checks that assert it; guard_claims.py fails on an unmapped row or bold line, a stale entry, a missing / uncalled test or a check name not asserted (a comment does not count), a doc_says phrase gone (L-079), bad entries; unmapped statements are listed, not failing; init_firewall opens 443 only to resolved IPv4 addresses; guard_check runs the claims item"
+    },
+    {
+      "name": "test_ki_187_judgment_rows_verified",
+      "ki": "KI-187",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 C3L5B KI-187 + R-7: the 135 audit rows (text only or half done) are registered: 9 as check / test on an existing tool and test, the rest as judgment with judgment_reason and an R-7 verify scenario; rules_registry check fails a judgment row without verify (a text row needs none; guard_check lists it); no base row is text, so guard_check passes on the base; docs/07 writes the R-7 method (no-rule control group, at least 5 runs per wording, the variance, not run in 5.0.0)"
+    },
+    {
+      "name": "test_ki_130_run_folder_and_usage_floor",
+      "ki": "KI-130",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 C3L5B KI-130 (DD-4112) items 1 + 2: docs/07 writes one run one folder (an existing folder is an error, a status file with it) with purpose, 3 counterexamples and a legal exit; evidence_record keeps two records for two runs with one label, the first unchanged, with exit code, times and git state; docs/04 writes the start threshold apart from the safety floor (started work is not cut off) with purpose, 3 counterexamples and a legal exit; usage_line at the stop line blocks only a new heavy call, light work passes, only stop + exempt blocks it, reading still passes; usage_line never stops a process; both rows registered as test"
+    },
+    {
+      "name": "test_ki_186_claims_say_what_code_does",
+      "ki": "KI-186",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 C3L5B KI-186 gap: of the 7 docs/14 guard claims with no triggered behaviour, GC-01 and GC-07 map to the checks that trigger them; GC-13, 14, 35, 36, 39 are rewritten in docs/14 to say there is no guard and marked rewritten with doc_says; no unmapped claim is left unrewritten; a rewritten entry without doc_says is CLAIM_ENTRY, dropped words are CLAIM_SAYS"
+    },
+    {
+      "name": "test_ki_162_ar_repeat_variant_rows",
+      "ki": "KI-162",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 C3L5B AR-074: in a checkout with no adapters/*/REGRESSIONS.json an AR entry whose done rows are all variant rows is a NOTE (not judged, with how to judge it), not MISSING; a done base or 全部 row is still judged; with the variant registry present a tested entry is OK and an untested one MISSING"
+    },
+    {
+      "name": "test_ki_148_order_template_keeps_condition",
+      "ki": "KI-148",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-148: templates/WORK_ORDER.md has the optional 維持條件 line with its form, says it is optional and that no tool checks it; the registry row is judgment with an R-7 verify; no tool reads the word"
     }
   ]
 }

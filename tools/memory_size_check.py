@@ -381,6 +381,59 @@ def chain(paths, max_bytes, rules=(), min_margin=None):
     return 0 if status == "PASS" else 1
 
 
+RULE_FILE_LINES = 200  # 5.0.0 C3L4 (KI-170): a rule file the platform loads on every turn, read whole
+RULE_FILE_NAMES = ("CLAUDE.md", "AGENTS.md", ".agent/rules/*.md")  # the platform rule files a checkout may hold
+
+
+def size_limits(root, rules_files=None, memory_index=None, beginner=False):
+    """5.0.0 C3L4 (KI-170): the three size limits in one place, for release.py (a step) and doctor.py (an item):
+      chain        README.md, BOOTSTRAP.md, the README map's 每輪必讀 docs under ROOT and the DW section of each rule
+                   file: at most CHAIN_LIMIT bytes (24 KB), as `--must-read ROOT --rules-file ...`
+      rule_lines   each rule file (the platform reads it whole every turn): at most RULE_FILE_LINES lines
+      memory       the memory index, when given: at most LIMITS["memory"] bytes (6144, about 3k tokens)
+    rules_files None: the RULE_FILE_NAMES ROOT holds (none in the base checkout); a path given that is not there is
+    MISSING. memory_index None: not measured; given but not there: SKIP (a project without memory yet).
+    Returns [(status, name, detail)], status OK, OVER, MISSING, INVALID or SKIP. Prints nothing."""
+    import contextlib  # noqa: PLC0415
+    import io  # noqa: PLC0415
+    root = pathlib.Path(root)
+    if rules_files is None:
+        rules_files = sorted({p for name in RULE_FILE_NAMES for p in root.glob(name) if p.is_file()})
+    rules_files = [pathlib.Path(p) for p in rules_files]
+    rows, out = [], io.StringIO()
+    with contextlib.redirect_stdout(out):
+        chain([str(p) for p in must_read_files(root, beginner)], CHAIN_LIMIT, [str(p) for p in rules_files])
+    summary = next((l for l in reversed(out.getvalue().splitlines()) if l.startswith("CHAIN: ")), "CHAIN: INVALID")
+    verdict = summary.split()[1]
+    rows.append(({"PASS": "OK", "FAIL": "OVER"}.get(verdict, verdict), "chain",
+                 summary[len("CHAIN: ") + len(verdict) + 1:] + "".join(
+                     f"; {l.strip()}" for l in out.getvalue().splitlines() if l.startswith(("NOT_FOUND", "INVALID")))))
+    for path in rules_files:
+        if not path.is_file():
+            rows.append(("MISSING", "rule_lines", f"{path}: not there"))
+            continue
+        raw = path.read_bytes()
+        problem = unreadable(raw)
+        if problem:
+            rows.append(("INVALID", "rule_lines", f"{path}: {problem}"))
+            continue
+        lines = measure(raw)["lines"]
+        rows.append(("OVER" if lines > RULE_FILE_LINES else "OK", "rule_lines",
+                     f"{path}: {lines} lines (limit {RULE_FILE_LINES})"))
+    if memory_index is not None:
+        path, limit = pathlib.Path(memory_index), LIMITS["memory"][0]
+        raw = path.read_bytes() if path.is_file() else None
+        problem = None if raw is None else unreadable(raw)
+        if raw is None:
+            rows.append(("SKIP", "memory", f"{path}: not there (nothing to measure yet)"))
+        elif problem:
+            rows.append(("INVALID", "memory", f"{path}: {problem}"))
+        else:
+            rows.append(("OVER" if len(raw) > limit else "OK", "memory",
+                         f"{path}: {len(raw)} bytes, ~{len(raw) // 2} tokens (limit {limit})"))
+    return rows
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--file", action="append", default=[], help="a file to check (may be given more than once)")

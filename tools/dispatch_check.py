@@ -72,6 +72,13 @@ OD- / CH- / ACT-n, or a file that exists) prints `~ WARN PO_UNSOURCED <file> lin
 count in DISPATCH_CHECK's warnings, for --order / --report a line `PO_SOURCE: OK|WARN files=n warnings=n` follows.
 Asking the PO (由 / 請 / 待 PO 決定, ask the PO) is not a citation.
 
+Borrow table (5.0.0 C3W, KI-155, WO-410-06: "worker 交件附抄誰表"). A closing report (`--report`) whose `RESEARCH:`
+line points at a C0 survey (anything but N/A / ROUTINE / NONE) needs a `BORROWED:` line: a table under it (one row per
+part: whose work or method it takes, its licence, or for a part written here which candidates were looked at and why
+they were not used) or `BORROWED: NONE <reason>` on the line. Without one it prints `~ WARN BORROW_TABLE_MISSING
+<file>` and a last line `BORROW_TABLE: OK|WARN reports=n warnings=n`. A warning, never a block (--strict makes it
+exit 1 like every other warning); a report with no RESEARCH line or RESEARCH: N/A is not asked.
+
 Exit 0 (warnings included) unless --strict, then 1 on a warning; 1 on a spec gate failure; 2 on an input error
 (missing, empty or non-UTF-8 --log, bad table, no --log, --dup or --order, a --repo that git cannot read).
 """
@@ -249,6 +256,40 @@ def po_warnings(path, where=None, bases=()):
     found = po_unsourced(text, list(bases) + [path.parent])
     return [f"~ WARN PO_UNSOURCED {where or path} line {n}: cites a PO instruction with no source (add 出處: <PO 原話檔 "
             f"or record line>; a relayed PO instruction is not an authorisation): {snippet}" for n, snippet in found]
+
+
+RESEARCH_LINE = re.compile(r"^[ \t]*(?:[-*][ \t]*)?RESEARCH[ \t]*[:：][ \t]*(.*)$", re.M)
+BORROW_LINE = re.compile(r"^[ \t]*(?:[-*][ \t]*)?BORROWED(?:_FROM)?[ \t]*[:：][ \t]*(.*)$", re.M)
+NOT_ASKED = re.compile(r"(?i)^(?:N/?A|ROUTINE|NONE|無|不適用)(?![A-Za-z])|^[<（(]")
+
+
+def borrow_warning(path):
+    """5.0.0 C3W (KI-155): `~ WARN BORROW_TABLE_MISSING` for a closing report that names a C0 survey in RESEARCH but
+    has no 抄誰表 (`BORROWED:` with a table row under it, an answer on the line, or `BORROWED: NONE <reason>`); None
+    when it has one or is not asked (no RESEARCH line, or RESEARCH: N/A / ROUTINE / NONE). ``` fences are skipped."""
+    path = pathlib.Path(path)
+    try:
+        text = path.read_text(encoding="utf-8-sig", errors="replace")
+    except OSError:
+        return None  # po_warnings already names an unreadable file
+    text = re.sub(r"(?ms)^[ \t]*```.*?^[ \t]*```[^\n]*$", "", text)
+    research = RESEARCH_LINE.search(text)
+    value = research.group(1).strip() if research else ""
+    if not value or NOT_ASKED.match(value):
+        return None
+    borrowed = BORROW_LINE.search(text)
+    if borrowed:
+        rest = borrowed.group(1).strip()
+        if rest and not re.match(r"(?i)NONE\s*$", rest) and not rest.startswith(("<", "（", "(", "抄誰表")):
+            return None  # an answer on the line, or NONE with its reason
+        if not rest:
+            rows = [l for l in text[borrowed.end():].lstrip("\n").splitlines()[:12] if l.strip().startswith("|")]
+            body = [r for r in rows[1:] if not re.fullmatch(r"\s*\|[\s:|-]*\|?\s*", r)]
+            if any(re.sub(r"[|\s]", "", r) for r in body):
+                return None
+    return (f"~ WARN BORROW_TABLE_MISSING {path.as_posix()}: RESEARCH names a C0 survey ({value[:40]}) but the report "
+            "has no 抄誰表: add `BORROWED:` with one row per part (whose work it takes and its licence; for a part "
+            "written here, which candidates were looked at and why not), or `BORROWED: NONE <reason>`")
 
 
 def log_po_warnings(records, log):
@@ -474,6 +515,9 @@ def review_request_warnings(paths):
             continue
         out += [f"~ WARN REVIEW_REQUEST {path} line {n} holds {kind}; a reviewer must not be told the answer"
                 for n, kind in pack_check.conclusion_kinds(text)]
+        out += [f"~ WARN REVIEW_REQUEST {path} line {n} judges before the review (do not flag / at most minor / that "
+                "is the plan); give the reviewer the work, not the verdict (5.0.0 R-2)"
+                for n in pack_check.prejudge_lines(text)]
     return out
 
 
@@ -566,6 +610,12 @@ def main(argv=None):
             print(w)
         print(f"PO_SOURCE: {'WARN' if po_said else 'OK'} files={len(files)} warnings={len(po_said)}")
         warned = warned or bool(po_said)
+    if a.report:  # 5.0.0 C3W (KI-155): the delivery names whose work it borrows; a warning, never a block
+        borrow = [w for w in map(borrow_warning, a.report) if w]
+        for w in borrow:
+            print(w)
+        print(f"BORROW_TABLE: {'WARN' if borrow else 'OK'} reports={len(a.report)} warnings={len(borrow)}")
+        warned = warned or bool(borrow)
     if a.review_request:  # 5.0.0 (KI-172): hint only
         hints = review_request_warnings(a.review_request)
         for w in hints:

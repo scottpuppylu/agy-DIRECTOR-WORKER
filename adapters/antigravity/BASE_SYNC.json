@@ -1,30 +1,30 @@
 {
   "schema": "dw-base-sync/1",
   "adapter": "adapters/antigravity/",
-  "base_commit": "196a5f4bdef59cb2bcc0d220be62fee5cc8b91fe",
+  "base_commit": "41446308dbe913d753585bb3f7c4a6e0ddc3f9e1",
   "overrides": {
     "README.md": {
-      "why": "Antigravity variant landing page (4.0.1+agy.9, reviewed against base v410-c1int 196a5f4: from 6d4730d the base README only slimmed its own must-read wording (KI-066), nothing this landing page carries; B8a/B8d must-read slimming + 24,576 B CRLF chain budget with adapters/antigravity/rules/director-work.md; 5.0.0 KI-066: at least 2,048 B free in CRLF, details moved to adapters/antigravity/README.md section 6)",
-      "base_sha256": "2a7df61ad9a3e0f7231c87b121e884399201d8d5840662ab3cbfcad0d4e9cc07"
+      "why": "Antigravity variant landing page (4.0.1+agy.9, reviewed against base v410-b3w 4144630: the base README's must-read line dropped the strict reading order (C3L7 KI-194/255), ported to step 1 here; earlier (6d4730d) the base only slimmed its own must-read wording (KI-066); B8a/B8d must-read slimming + 24,576 B CRLF chain budget with adapters/antigravity/rules/director-work.md; 5.0.0 KI-066: at least 2,048 B free in CRLF, details moved to adapters/antigravity/README.md section 6)",
+      "base_sha256": "218896d22a2cfc95cc72a45edae836686f457480a1a4a1f1a93b6c5dfc25cd70"
     },
     "CHANGELOG.md": {
-      "why": "Variant release history (4.0.1+agy.9; the 5.0.0 section is written by the Director at merge time), upstream handling tables, SPEC_VARIANTS_400 mapping, NOT_PORTED/NOT_VERIFIED, and preserved 3.0.0-agy.7 & 2.6.0-agy.* history; base CHANGELOG.md (v410-c1int 196a5f4) kept byte-for-byte in CHANGELOG-upstream.md",
-      "base_sha256": "6e7aa1543079e8f5e11fe18519479b1ed22559bbe923e53c066e234cd5dbd673"
+      "why": "Variant release history (4.0.1+agy.9; the 5.0.0 section is written by the Director at merge time), upstream handling tables, SPEC_VARIANTS_400 mapping, NOT_PORTED/NOT_VERIFIED, and preserved 3.0.0-agy.7 & 2.6.0-agy.* history; base CHANGELOG.md (v410-b3w 4144630) kept byte-for-byte in CHANGELOG-upstream.md",
+      "base_sha256": "920031e6bcff7defb11fc9fe882fdbf1c99e0536b5c3e864f7aabde845de0f32"
     },
     "VERSION": {
       "why": "Antigravity variant version identifier in PEP 440 +agy.N continuing monotonic serial from 3.0.0-agy.7 (4.0.1+agy.9)",
       "base_sha256": "cd6321af37482f49efc326524a9fcd7fc86902a48da8d4bbd3dc718d290c3fea"
     },
     "tools/selftest.py": {
-      "why": "Only adapts the 2 Claude-Desktop-only README needles in test_onboarding_v210 and PO_PAGE_WANTED to Antigravity's ask_question + PO_PENDING.md wording (no docs/11); re-applied on base v410-c1int 196a5f4, otherwise byte-synced",
-      "base_sha256": "fa70a1378f6b9b52a903c0479d7d7659bf0ba05c11f3ec0f19029dd73f525ebb"
+      "why": "Only adapts the 2 Claude-Desktop-only README needles in test_onboarding_v210 and PO_PAGE_WANTED to Antigravity's ask_question + PO_PENDING.md wording (no docs/11); re-applied on base v410-b3w 4144630, otherwise byte-synced",
+      "base_sha256": "e0c81bfd4b4b0ebbc297cb78e0587beaec3ee72082ae72dc6d39b06a1ff17bfd"
     }
   },
   "not_ported": {},
   "variant_files": {
     "BASE_VERSION": "Frozen base release version checked by tools/base_sync_check.py",
-    "VARIANT_SYNC.md": "Variant version sync ledger (BASE_VERSION=4.0.1, BASE_COMMIT=6d4730d v410-c1int, MAX_BEHIND_MINOR=1) checked by base_sync_check.py --sync",
-    "CHANGELOG-upstream.md": "Verbatim byte copy of base CHANGELOG.md (v410-c1int 6d4730d) inspected by base tools/selftest.py",
+    "VARIANT_SYNC.md": "Variant version sync ledger (BASE_VERSION=4.0.1, BASE_COMMIT=4144630 v410-b3w, MAX_BEHIND_MINOR=1) checked by base_sync_check.py --sync",
+    "CHANGELOG-upstream.md": "Verbatim byte copy of base CHANGELOG.md (v410-b3w 4144630) inspected by base tools/selftest.py",
     ".github/workflows/antigravity-adapter.yml": "CI workflow testing adapters/antigravity, N10 rules sync, B8a VARIANT_SYNC, B19 rules-included 24 KB chain, readme_check, privacy_scan, and python3-only PATH"
   },
   "variant_rules": {

@@ -170,6 +170,8 @@ config file stays exit 1 with its own message (a setup error, shown by doctor / 
 loop reminder, which runs after every rule passed the call, is ignored.
 """
 import argparse
+import base64
+import binascii
 import datetime
 import glob
 import importlib.util
@@ -203,7 +205,8 @@ BLOCK_RULES = [
                    ["Bash", "echo \"git push\""], ["Bash", "git log -S push --oneline"], ["Bash", "git clean -n"]]},
     {"id": "INDIRECT", "purpose": "stop a command whose name is only known when it runs ($(...) or backticks as the "
      "command, $'...', $1 / $@ as the command, eval of an expansion, iex of a variable, a (...) or the pipe, text "
-     "piped into bash / sh, powershell -EncodedCommand), 5.0.0 KI-054 / KI-055; a $NAME this line does not set and "
+     "piped into bash / sh, a powershell -EncodedCommand value that does not decode to text: a decoded one is checked "
+     "like any command, 5.0.0 KI-241), 5.0.0 KI-054 / KI-055; a $NAME this line does not set and "
      "that is no known interpreter variable is asked, not denied (C1A ruling 6)",
      "why_not_remind": "no rule can see what such a line runs, so it gets past every other rule, deny ones included",
      "allowed": "write the commands to a script file and run that file (bash x.sh, python x.py, pwsh -File x.ps1); "
@@ -212,7 +215,9 @@ BLOCK_RULES = [
                    ["Bash", "echo \"total: $(ls | wc -l)\""], ["PowerShell", "Invoke-Expression 'Get-Date'"],
                    ["PowerShell", "& 'Git Portable/bin/git.exe' status"], ["Bash", "PY=python; $PY -V"],
                    ["Bash", "$PYTHON tools/selftest.py"], ["PowerShell", "$py = 'python'; & $py -V"],
-                   ["Bash", "echo y | bash scripts/setup.sh"], ["Bash", "eval ls"]]},
+                   ["Bash", "echo y | bash scripts/setup.sh"], ["Bash", "eval ls"],
+                   ["Bash", "powershell -NoProfile -EncodedCommand RwBlAHQALQBEAGEAdABlAA=="],
+                   ["PowerShell", "pwsh -File scripts/run.ps1 -e prod"]]},
     {"id": "HOOK_ERROR", "purpose": "5.0.0 KI-228: a call the checks fail on (an error inside hook_guard) is not let "
      "through unchecked: a worker is denied, the Director is asked",
      "why_not_remind": "no rule looked at such a call, so it may be any call, a secret read or a guarded-file write "
@@ -913,8 +918,8 @@ def string_run(name, args):
         flag = next((k for k, a in enumerate(low) if a in ("/c", "/k", "/r")), None)
         return None if flag is None else (" ".join(args[flag + 1:]), "cmd")
     if name in ("powershell", "pwsh"):
-        flag = next((k for k, a in enumerate(low) if len(a) > 1 and "-command".startswith(a)), None)
-        return None if flag is None else (" ".join(args[flag + 1:]), "powershell")
+        found = powershell_run(args)
+        return None if found is None or found[1] is None else (found[1], "powershell")
     if name == "eval":
         return " ".join(args), "bash"
     if name in ("invoke-expression", "iex"):
@@ -1128,8 +1133,87 @@ def resolve_names(command, shell="bash"):
 
 
 SHELL_NAMES = ("bash", "sh", "zsh", "dash", "ksh")
-ENCODED = re.compile(r"(?i)-(?:e|ec|en|enc|enco|encod|encode|encoded|encodedc|encodedco|encodedcom|encodedcomm|"
-                     r"encodedcomma|encodedcomman|encodedcommand)")
+# 5.0.0 KI-241: powershell / pwsh options that take a value (their value is never an option of its own); -File ends
+# the options (the rest goes to the script)
+PS_VALUE_OPTS = ("executionpolicy", "workingdirectory", "windowstyle", "outputformat", "inputformat",
+                 "configurationname", "configurationfile", "psconsolefile", "version", "settingsfile", "custompipename",
+                 "encodedarguments")
+PS_VALUE_SHORT = {"ep", "ex", "wd", "w", "o", "of", "if", "inp", "v", "ea", "config"}
+
+
+def ps_option(word):
+    """5.0.0 KI-241: (the long powershell.exe / pwsh option a word names, the value after a colon or None), or None for
+    a word that is no option. -, -- and / start an option; -e / -ec / -en... name -EncodedCommand."""
+    m = re.fullmatch(r"(?:--?|/)([A-Za-z]+)(?::(.*))?", word, re.S)
+    if not m:
+        return None
+    key, value = m.group(1).lower(), m.group(2)
+    if key in ("e", "ec") or len(key) > 1 and "encodedcommand".startswith(key):
+        return "encodedcommand", value
+    if "command".startswith(key):
+        return "command", value
+    if key in ("f", "fi") or len(key) > 2 and "file".startswith(key):
+        return "file", value
+    if key in PS_VALUE_SHORT or len(key) > 2 and any(o.startswith(key) for o in PS_VALUE_OPTS):
+        return "value", value
+    return "flag", value
+
+
+def decode_encoded(value):
+    """5.0.0 KI-241: the text of a -EncodedCommand value (base64 of UTF-16LE), or None when it is not that: not strict
+    base64, an odd byte count, not UTF-16LE, or text with control characters (garbled)."""
+    value = str(value).strip().strip("'\"")
+    try:
+        raw = base64.b64decode(value, validate=True)
+        text = raw.decode("utf-16-le") if raw and len(raw) % 2 == 0 else None
+    except (binascii.Error, ValueError, UnicodeDecodeError):
+        return None
+    text = text.lstrip(chr(0xFEFF)) if text else text
+    if not text or any(not (c.isprintable() or c in "\t\r\n") for c in text):
+        return None
+    return text
+
+
+def powershell_run(args):
+    """5.0.0 KI-241: what a powershell / pwsh call runs from its options: ("command", text) for -Command,
+    ("encoded", decoded text or None when it does not decode) for -EncodedCommand, None for neither (-File, no
+    option). The first of them counts; the value of a value option is skipped."""
+    k = 0
+    while k < len(args):
+        found = ps_option(args[k])
+        if found is None:
+            return None  # a script path or a command without -Command: not text this hook reads
+        kind, value = found
+        if kind == "command":
+            return "command", " ".join(([value] if value else []) + list(args[k + 1:]))
+        if kind == "encodedcommand":
+            if value is not None:
+                texts = [value]
+            elif k + 1 < len(args):
+                texts = [] if getattr(args[k + 1], "unknown", False) else word_alts(args[k + 1])
+            else:
+                return "encoded", ""  # no value: powershell stops with an error, nothing runs
+            decoded = [decode_encoded(t) for t in texts]
+            return "encoded", "\n".join(decoded) if decoded and None not in decoded else None
+        if kind == "file":
+            return None
+        k += 2 if kind == "value" and value is None else 1
+    return None
+
+
+def encoded_commands(line, shell="bash"):
+    """5.0.0 KI-241: the decoded text of every powershell / pwsh -EncodedCommand on a line (also inside bash -c and
+    other wrappers); a value that does not decode gives nothing here (hidden_script stops it)."""
+    out = []
+    for name, rest in simple_commands(line, shell):
+        found = powershell_run(rest) if name in ("powershell", "pwsh") else None
+        if found and found[0] == "encoded" and found[1] is not None:
+            out.append(found[1])
+    return out
+
+
+ENCODED_WAY = ("write the command in plain text (pwsh -Command \"...\") or in a script file run as pwsh -File x.ps1, so "
+               "every rule reads it")
 
 
 def hidden_script(command, shell="bash", depth=0):
@@ -1151,8 +1235,8 @@ def hidden_script(command, shell="bash", depth=0):
             return f"| {name} -"
         if name == "eval" and shell == "bash" and any("$" in a or "`" in a for a in rest):
             return "eval of an expansion"
-        if name in ("powershell", "pwsh") and any(ENCODED.fullmatch(a) for a in rest):
-            return f"{name} -EncodedCommand"
+        if name in ("powershell", "pwsh") and powershell_run(rest) == ("encoded", None):
+            return f"{name} -EncodedCommand"  # 5.0.0 KI-241: only a value that does not decode; a decoded one is checked
         inner = string_run(name, rest)
         found = inner and depth < 8 and hidden_script(*inner, depth + 1)
         if found:
@@ -1163,6 +1247,9 @@ def hidden_script(command, shell="bash", depth=0):
 def reason(command, shell="bash"):
     command = resolve_names(command, shell)[0]
     hidden = hidden_script(command, shell)
+    if hidden and hidden.endswith("-EncodedCommand"):
+        return join_allowed(f"the `{hidden}` value is no readable base64 of UTF-16LE text (or is only known when the "
+                            "line runs), so no rule can read what it runs (5.0.0 KI-241)", ENCODED_WAY)
     if hidden:
         return (f"`{hidden}` runs a script no rule can read; Allowed: write the commands to a script file and run "
                 "that file (bash x.sh, python x.py, pwsh -File x.ps1), so every rule checks it (5.0.0 C1A ruling 6)")
@@ -1733,6 +1820,9 @@ def target_word(command, i, shell):
     return word, i
 
 
+REDIRECT_OP = re.compile(r"[0-9&]*>>?[|&]?")  # 5.0.0 KI-229: >, >>, 2>, &>, >|, >& as a word of their own
+
+
 def put_in_targets(targets, commands):
     """5.0.0 KI-227: the > targets of the raw line, plus, for a target that holds a $NAME, each text the parse put in
     for it (F=CLAUDE.md; echo x > $F writes CLAUDE.md; the raw line keeps $F). A name the line never set adds nothing.
@@ -1741,14 +1831,33 @@ def put_in_targets(targets, commands):
     for target in targets:
         if "$" not in target and "`" not in target:
             continue
+        found, anywhere = [], []
         for name, rest in commands:
-            for word in [name] + list(rest):
+            words = [name] + list(rest)
+            for k, word in enumerate(words):
                 text = str(word)
                 for alt in getattr(word, "alts", ()) or ():
                     if text == target:
-                        out.append(alt)
+                        anywhere.append(alt)
+                        # 5.0.0 KI-229: the value the name holds where the > is, not each value the line sets
+                        # (F=CLAUDE.md; cat $F; F=out.txt; echo x > $F writes out.txt only)
+                        if k and REDIRECT_OP.fullmatch(str(words[k - 1])):
+                            found.append(alt)
                     elif text.endswith(">" + target) and ">" in alt:  # >$F, x>>"$F": one word with its >
-                        out.append(alt.rsplit(">", 1)[1])
+                        found.append(alt.rsplit(">", 1)[1])
+        out += found or anywhere  # no word after a > holds it (a form the parse splits otherwise): every value
+    return out
+
+
+def script_redirects(commands):
+    """5.0.0 KI-241: the > targets of each script a command of the line runs (bash -c "... > f", pwsh -Command, the
+    decoded text of pwsh -EncodedCommand, cmd /c, eval; commands: simple_commands of the line, which holds the
+    wrappers at every depth). The raw line's own targets (redirect_targets) keep a > inside a quoted script out of
+    sight."""
+    out = []
+    for name, rest in commands:
+        for text, inner in run_scripts(name, rest):
+            out += redirect_targets(text, inner)
     return out
 
 
@@ -2019,7 +2128,7 @@ def shell_write_match(m, commands, targets, cwd, home, line=""):
 # director's DW6 counts it. A write whose path the code computes (a variable, sys.argv[1]) counts, for the block rules
 # only, as a write of each path the code or its arguments name; the message says so, and the way out is to write the
 # path as a quoted literal. A script file (python x.py) is not read: what it does to brief-history is found afterwards
-# by spec_gate.py check (brief-history/HASHES.json); its other writes, and what code runs (subprocess, os.system),
+# by spec_gate.py check (brief-history/HASHES/); its other writes, and what code runs (subprocess, os.system),
 # stay unseen.
 INTERPRETERS = (("py", re.compile(r"pyw?|pythonw?[0-9.]*|pypy[0-9.]*")), ("js", re.compile(r"node(?:js)?|bun")),
                 ("deno", re.compile(r"deno")), ("perl", re.compile(r"perl[0-9.]*")),
@@ -2211,6 +2320,16 @@ def inline_code(kind, rest):
     return (None if from_file else "stdin"), [], list(words[k + 1:])
 
 
+class OpenBody(str):
+    """5.0.0 KI-231: the body of a here-document whose word is not quoted (<<EOF): bash puts $NAME in it."""
+
+
+def put_names(body, values):
+    """5.0.0 KI-231: an unquoted here-document body with each $NAME / ${NAME} the line set before it put in (a name it
+    never set, or set at run time, stays as written)."""
+    return BASH_INNER_VAR.sub(lambda m: values.get(m.group(1) or m.group(2)) or m.group(0), body)
+
+
 def line_segments(command, shell="bash"):
     """(text, here-document bodies) of each piece of a line, split at ; && || & and new lines outside quotes, (...)
     and backticks; not at | (a pipe feeds the next command, so it stays in the piece). A PowerShell here-string
@@ -2252,18 +2371,20 @@ def line_segments(command, shell="bash"):
         elif shell == "bash" and command.startswith("<<", i) and not command.startswith("<<<", i) and command[i - 1:i] != "<":
             m = HEREDOC.match(command, i)
             if m:
-                pending.append((next(g for g in m.groups()[1:] if g is not None), m.group(1) == "-"))
+                pending.append((next(g for g in m.groups()[1:] if g is not None), m.group(1) == "-",
+                                m.group(5) is not None))
                 i = m.end()
                 continue
         if c == "\n" and pending:
             at = i + 1
-            for delim, tabs in pending:
+            for delim, tabs, open_body in pending:
+                kind = OpenBody if open_body else str
                 found = heredoc_end(command, at, delim, tabs)
                 if found is None:
-                    bodies.append(command[at:])
+                    bodies.append(kind(command[at:]))
                     at = n
                     break
-                bodies.append(command[at:found[0]])
+                bodies.append(kind(command[at:found[0]]))
                 at = found[1]
             pending = []
             if depth == 0:
@@ -2649,25 +2770,48 @@ def code_guesses(code, kind):
     return out
 
 
-def inline_writes(command, shell="bash", commands=None, cwd=None):
+# 5.0.0 KI-236: calls in interpreter code that run another program (subprocess, os.system, child_process, system,
+# backticks ...): what that program writes is not in the line, so it is counted as unseen (no rule can read it)
+CODE_RUNS = {"py": re.compile(r"(?<![\w.])(?:subprocess\s*\.\s*\w+|os\s*\.\s*(?:system|popen|exec\w*|spawn\w*|posix_spawn\w*)|"
+                              r"(?:check_call|check_output|Popen|getoutput|getstatusoutput))\s*\("),
+             "js": re.compile(r"(?<![\w$])(?:child_process|execSync|execFileSync|spawnSync|execa|\$`|Bun\s*\.\s*(?:spawn\w*|\$))"
+                              r"|(?<![\w$.])(?:exec|execFile|spawn|fork)\s*\("),
+             "deno": re.compile(r"Deno\s*\.\s*(?:Command|run)\b"),
+             "perl": re.compile(r"(?<![\w$])(?:system|exec|qx)\b|`"),
+             "ruby": re.compile(r"(?<![\w$.])(?:system|exec|spawn|%x)\b|`|(?<![\w])(?:Open3|IO\s*\.\s*popen|Process\s*\.\s*spawn)"),
+             "php": re.compile(r"(?<![\w$])(?:shell_exec|exec|system|passthru|proc_open|popen|pcntl_exec)\s*\(|`")}
+
+
+def inline_writes(command, shell="bash", commands=None, cwd=None, unseen=None):
     """(paths, guesses) of the code a shell line runs in an interpreter (KI-219): the paths its write calls name, and,
     when a write's path is computed or only partly known, every path the code and its arguments name (guesses, for the
-    block rules only). Code this reader trips over counts as a computed write: every word of the line is a guess."""
+    block rules only). Code this reader trips over counts as a computed write: every word of the line is a guess.
+    unseen: a list that gets one entry per piece of code whose effect the line does not show (5.0.0 KI-236 / KI-257):
+    "run" when it starts another program, "path" when it writes to a path it computes, "unread" when this reader
+    trips over it."""
     commands = list(simple_commands(FD_DUP.sub(" ", command), shell)) if commands is None else commands
     try:
-        exact, guessed = read_inline(command, shell, commands, cwd)
+        exact, guessed = read_inline(command, shell, commands, cwd, unseen)
     except (RecursionError, ValueError, IndexError, KeyError, TypeError, AttributeError, re.error):
         exact, guessed = [], [str(a) for n, r in commands if interpreter(n, r)[0] for w in r for a in word_alts(w)]
+        if unseen is not None:
+            unseen.append("unread")
     return [p for p in exact if p], [p for p in guessed if p]
 
 
-def read_inline(command, shell, commands, cwd):
-    exact, guessed, stdin, dynamic = [], [], {}, {}
+def read_inline(command, shell, commands, cwd, unseen=None):
+    exact, guessed, stdin, dynamic, counted = [], [], {}, {}, set()
 
     def scan(kind, code, args):
         paths, partial, unknown = code_writes(code, kind, cwd)
         exact.extend(paths)
         guessed.extend(partial)
+        if unseen is not None:  # 5.0.0 KI-236 / KI-257: once per piece of code (it may be read in more than one view)
+            runs = CODE_RUNS.get(kind)
+            for what, hit in (("run", runs and runs.search(code_views(code, kind)[1])), ("path", unknown or partial)):
+                if hit and (what, kind, code) not in counted:
+                    counted.add((what, kind, code))
+                    unseen.append(what)
         if unknown or partial:
             guessed.extend(code_guesses(code, kind) + [a for a in args if a and not a.startswith("-")])
 
@@ -2688,7 +2832,15 @@ def read_inline(command, shell, commands, cwd):
         if any(getattr(c, "dynamic", False) for c in codes):
             dynamic.setdefault(kind, []).extend(args)
     if stdin:  # the code comes from a here-document, a here-string or a pipe (echo CODE | python) of the same piece
+        values = {}
         for text, bodies in line_segments(command, shell):
+            bodies = [put_names(b, values) if isinstance(b, OpenBody) else b for b in bodies]  # 5.0.0 KI-231
+            for piece in (t for _, t in top_segments(text, shell)) if shell == "bash" else ():
+                m, any_set = BASH_ASSIGN.fullmatch(piece), ANY_ASSIGN["bash"].match(piece)
+                if m:
+                    values[m.group(1)] = bash_value(m.group(2), values)
+                elif any_set:
+                    values[any_set.group(1)] = None
             inner = strip_heredocs(text) if shell == "bash" else text
             parts = list(simple_commands(FD_DUP.sub(" ", inner), shell))
             kinds = {k for n, r in parts for k in [interpreter(n, r)[0]] if k in stdin}
@@ -3627,6 +3779,7 @@ def decide(data, profile, call, rules_path, full=None):
     # 2>&1 is dropped first: its & would otherwise split the line and leave "2>" looking like a redirect
     commands = list(simple_commands(FD_DUP.sub(" ", command), shell)) if shell_call else []
     line_targets = put_in_targets(redirect_targets(command, shell), commands) if shell_call else []  # 5.0.0 KI-227
+    line_targets += put_in_targets(script_redirects(commands), commands) if shell_call else []  # 5.0.0 KI-241
     value = next((tool_input[f] for f in PATH_FIELDS if isinstance(tool_input.get(f), str) and tool_input[f]), None)
     target = rule_path(value, cwd) if value else None
     pattern = tool_input.get(PATTERN_FIELDS.get(tool, ""))
@@ -3683,11 +3836,26 @@ def decide(data, profile, call, rules_path, full=None):
     return delete_check(data, hits, commands, cwd, home) if shell_call else mcp_delete_check(data, hits, call, cwd)
 
 
-def first(hits, decision):
-    """The hit with the lowest id among those with this decision, or None."""
-    found = sorted((h for h in hits if h[0] == decision),
-                   key=lambda h: (0, int(h[1][1:])) if h[1][1:].isdigit() else (1, 0))  # G.. first, then INDIRECT
+def first(hits, decision, refines=None):
+    """The hit with the lowest id among those with this decision, or None. 5.0.0 KI-249: REFINES maps a variant rule id
+    to the base rule it stands in for on its platform at the same strength (agy AG40 and cdx CDX_AGENTS_MD for G40; see
+    refines_of): the variant hit takes the base rule's place and is shown before it, so the user reads the platform's
+    own reason and allowed way. Without REFINES the order is the base one (G.. by number, then the others)."""
+    refines = refines or {}
+
+    def place(rule_id):
+        base = refines.get(rule_id, rule_id)
+        return ((0, int(base[1:])) if base[1:].isdigit() else (1, 0)) + (0 if rule_id in refines else 1,)
+    found = sorted((h for h in hits if h[0] == decision), key=lambda h: place(h[1]))  # G.. first, then INDIRECT
     return found[0] if found else None
+
+
+def refines_of(block_rules):
+    """5.0.0 KI-249: {variant rule id: base rule id} from a variant's BLOCK_RULES entries that carry `refines` (the base
+    rule the entry stands in for on its platform), for first(); entries without it, or with a value that is not a
+    rule id string, are left out."""
+    return {r["id"]: r["refines"] for r in block_rules or []
+            if isinstance(r, dict) and isinstance(r.get("id"), str) and isinstance(r.get("refines"), str)}
 
 
 def audit(log, call, decision, rule, message=None):
@@ -3762,15 +3930,18 @@ def block_type(rule, data=None):
     return category if isinstance(category, str) else "rule"
 
 
-def block_log(path, call, decision, rule, data=None):
+def block_log(path, call, decision, rule, data=None, unseen=None):
     """5.0.0 (KI-156): one line per stop or reminder, with no content (no command, path or text): time, rule id, type,
-    decision, tool name and tool_use_id. Any failure is ignored: the log never changes a decision."""
+    decision, tool name and tool_use_id. Any failure is ignored: the log never changes a decision. 5.0.0 KI-236: a
+    call that runs with effects no rule could read gets decision "unseen" and unseen: {kind: count}."""
     if not path:
         return
     word = lambda key: call.get(key) if isinstance(call.get(key), str) else None
     entry = {"at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
              "rule": str(rule or "").split()[0] if str(rule or "").strip() else "", "type": block_type(rule, data),
              "decision": decision, "tool": word("tool_name"), "tool_use_id": word("tool_use_id")}
+    if unseen:
+        entry["unseen"] = unseen
     try:
         target = pathlib.Path(os.path.expanduser(path))
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -3868,6 +4039,33 @@ def danger_line(name, rest):
     return " ".join(["git", sub] + keep).rstrip()
 
 
+# 5.0.0 KI-252: git takes any unambiguous start of a long option (--lis is --list, --show-cur is --show-current). The
+# long options of each subcommand DW6 reads a listing from, the changing ones too: a start that fits more than one
+# of them is ambiguous (git stops with an error), and one that fits a changing option stays a change.
+GIT_LONG = {"branch": {o for o in LIST_FLAGS | LIST_VALUE if o.startswith("--")} | {
+                "--delete", "--move", "--copy", "--force", "--set-upstream-to", "--unset-upstream", "--track", "--no-track",
+                "--edit-description", "--recurse-submodules", "--create-reflog", "--quiet", "--no-color", "--points-at"},
+            "tag": {o for o in LIST_FLAGS | LIST_VALUE if o.startswith("--")} | {
+                "--delete", "--verify", "--annotate", "--sign", "--no-sign", "--local-user", "--force", "--message",
+                "--file", "--edit", "--no-edit", "--cleanup", "--trailer", "--create-reflog", "--no-create-reflog", "-n"},
+            "config": {o for o in CONFIG_READ | CONFIG_WRITE if o.startswith("--")} | {
+                "--global", "--system", "--local", "--worktree", "--file", "--blob", "--name-only", "--show-origin",
+                "--show-scope", "--null", "--type", "--no-type", "--bool", "--int", "--bool-or-int", "--path",
+                "--expiry-date", "--default", "--includes", "--no-includes", "--fixed-value"}}
+
+
+def git_long(word, known):
+    """5.0.0 KI-252: a git long option written as the start of one (--lis, --get-reg=x) as the option it stands for,
+    when exactly one of known starts so; any other word as written."""
+    if not word.startswith("--") or word == "--":
+        return word
+    key, eq, value = word.partition("=")
+    if key in known:
+        return word
+    hits = [k for k in known if k.startswith(key)]
+    return hits[0] + eq + value if len(hits) == 1 else word
+
+
 def list_only(args, positional_ok):
     """True when every word is a listing option (or its value), and a pattern word only when positional_ok."""
     i = 0
@@ -3888,7 +4086,9 @@ def list_only(args, positional_ok):
 def git_change(sub, args):
     """True when git SUB ARGS changes the repository (DW6). Read-only forms pass: branch / tag listing, stash list /
     show, worktree list, config --get / --list / one key, notes list / show, remote -v / show / get-url, reflog show,
-    log / diff / show without --output, and every subcommand not in GIT_CHANGES (status, show-ref, rev-parse ...)."""
+    log / diff / show without --output, and every subcommand not in GIT_CHANGES (status, show-ref, rev-parse ...).
+    5.0.0 KI-252: a long option may be written as its start (git branch --lis)."""
+    args = [git_long(a, GIT_LONG[sub]) for a in args] if sub in GIT_LONG else args
     words = [a for a in args if not a.startswith("-")]
     first = words[0].lower() if words else ""
     flags = {a.split("=", 1)[0] for a in args if a.startswith("-")}
@@ -3987,8 +4187,9 @@ def tool_is_write(tool, write_tools):
     return False
 
 
-def call_facts(call, write_tools):
-    """(command lines the danger rules read, written words, cwd, changing git commands) of one hook input."""
+def call_facts(call, write_tools, unseen=None):
+    """(command lines the danger rules read, written words, cwd, changing git commands) of one hook input. Each written
+    word is listed once (5.0.0 KI-230). unseen: a list that gets what inline_writes could not see (KI-236)."""
     tool = call.get("tool_name") if isinstance(call.get("tool_name"), str) else ""
     tool_input = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
     cwd = call.get("cwd") if isinstance(call.get("cwd"), str) else None
@@ -4000,14 +4201,17 @@ def call_facts(call, write_tools):
         commands = list(simple_commands(FD_DUP.sub(" ", text), shell))
         lines = [danger_line(n, r) for n, r in commands]
         written = [t for t in put_in_targets(redirect_targets(text, shell), commands) if t and t.lower() not in NULL_SINKS]
+        written += [t for t in put_in_targets(script_redirects(commands), commands) if t and t.lower() not in NULL_SINKS]
         written += [w for n, r in commands if writes_file(n, r) for w in written_words(n, r, cwd)]
         written += [w for n, r in commands if n in MAKE_DIRS or n == "patch" for w in made_words(n, r)]
         written += [w for w in inline_writes(command, shell, commands, cwd)[0] if w and w.lower() not in NULL_SINKS]
+        if unseen is not None and any(interpreter(n, r)[0] for n, r in commands):  # 5.0.0 KI-236: what it cannot see
+            inline_writes(command, shell, commands, cwd, unseen)
         gits = [git_split(r)[0] for n, r in commands if n == "git" and git_change(*git_split(r))]
     if tool_is_write(tool, write_tools):
         written += [tool_input[f] for f in PATH_FIELDS if isinstance(tool_input.get(f), str) and tool_input[f]]
         written += [] if any(isinstance(tool_input.get(f), str) for f in PATH_FIELDS) else [tool]
-    return lines, written, cwd, gits
+    return lines, list(dict.fromkeys(written)), cwd, gits
 
 
 def danger_hit(rules, lines, written, cwd, home):
@@ -4051,15 +4255,16 @@ def pre_tool_hook(config, fmt, block_path=None, seen=None):
     rt = load_runtime()
     note = ""
     try:
-        settings, _ = rt.load_runtime(config)
+        settings, base = rt.load_runtime(config)
     except ValueError as error:
-        settings, note = rt.load_runtime(None)[0], f"~ WARN DANGER_CONFIG_UNREADABLE {error}; the default rules apply"
+        (settings, base), note = rt.load_runtime(None), f"~ WARN DANGER_CONFIG_UNREADABLE {error}; the default rules apply"
     call = rt.read_hook_input()
     seen["call"] = call
     rules, problems = danger_rules(settings.get("danger") or {})
     roles = settings.get("roles") or {}
     seen["director"] = is_director(call, roles)
-    lines, written, cwd, gits = call_facts(call, roles.get("write_tools") or [])
+    unseen = []
+    lines, written, cwd, gits = call_facts(call, roles.get("write_tools") or [], unseen)
     home = rule_path(str(pathlib.Path.home()), None)
     if seen["director"]:
         what = director_write(roles, written, gits, cwd, home)
@@ -4071,9 +4276,26 @@ def pre_tool_hook(config, fmt, block_path=None, seen=None):
     if hit:
         block_log(block_path, call, "deny", hit["id"])
         return rt.hook_block(f"DANGER_BLOCKED [{hit['id']}] {hit['what']}: {hit['reason']}", fmt)
+    if unseen:  # 5.0.0 KI-236 / KI-257: a record, not a stop (the call runs); its kinds, never its text
+        block_log(block_path, call, "unseen", "DW6", unseen={k: unseen.count(k) for k in sorted(set(unseen))})
     warn = [note] if note else []
     warn += [f"~ WARN DANGER_RULES_INVALID {p}; this rule is not checked" for p in problems]
+    warn += rule_hint_lines(call, settings, base)  # 5.0.0 C3W hook #1: only on a call that goes ahead
     return rt.hook_remind("\n".join(warn)) if warn else 0
+
+
+def rule_hint_lines(call, settings, base):
+    """5.0.0 C3W hook #1: rule_hints reminders of this PreToolUse call (HINT lines). Reminders only: they come after
+    every block check, and any failure gives none, never HOOK_ERROR (a broken reminder must not block)."""
+    try:
+        spec = importlib.util.spec_from_file_location("dw_guard_rule_hints",
+                                                      pathlib.Path(__file__).with_name("rule_hints.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        state = pathlib.Path((settings.get("stop_gate") or {}).get("state_dir") or ".dw_state")
+        return module.hook_lines("PreToolUse", call, base, state_dir=state if state.is_absolute() else base / state)
+    except Exception:  # noqa: BLE001 - see the docstring
+        return []
 
 
 HOOK_ERROR_ALLOWED = next(r["allowed"] for r in BLOCK_RULES if r["id"] == "HOOK_ERROR")
