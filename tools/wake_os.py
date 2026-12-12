@@ -174,7 +174,7 @@ def read_record(path):
 
 
 def write_record(path, data):
-    path.parent.mkdir(parents=True, exist_ok=True)
+    _load("_runtime").ready_state_dir(path.parent)  # 5.0.0 C4B B3: a .dw_state folder ignores itself
     temp = path.with_name(path.name + ".tmp")
     temp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     os.replace(temp, path)

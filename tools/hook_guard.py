@@ -120,7 +120,9 @@ never held by --pause-flag and never auto-pauses. A sessions file that cannot be
 Without --rules, --mode block gives the output of 1.3.0 and before, byte for byte.
 
 4.0.0 B7 (N7, DW6): the platform-neutral pre-tool hook, for every variant (the hook contract of tools/_runtime.py):
-  python -I -X utf8 tools/hook_guard.py --hook pre-tool [--config director_work.json] [--hook-format exit2|json]
+  python -I -X utf8 tools/hook_guard.py --hook pre-tool [--config director_work.json] [--hook-format exit2|json|pretool-json]
+  (5.0.0 C4B B4: pretool-json answers in the PreToolUse JSON of Claude Code: a block is permissionDecision deny, a
+  reminder additionalContext; a rule_hints reminder is marked shown only after it was printed)
 It reads one tool call on stdin and checks two tables of the config's runtime block (defaults in _runtime.py):
   runtime.danger  rules D01-D06: force push, git reset --hard, git clean (not -n), recursive delete, disk format,
                   user-level settings (commands, and Write / Edit or a shell write to a user-level file). A hit is
@@ -3871,8 +3873,12 @@ def audit(log, call, decision, rule, message=None):
         pass
 
 
+# 5.0.0 C4B B7 (KI-254): a shared block; the agy standalone seatbelt_hook.py keeps a copy, base_sync_check.py --shared
+# compares the two (keep the lines between the marks the same in both)
+# DW-SHARED dw-builtin-allowed
 BUILTIN_ALLOWED = ("report the step and why to the Director; once the PO said yes in the conversation it is run then "
                    "(the hook stays on)")
+# /DW-SHARED dw-builtin-allowed
 
 
 def allowed_of(data, rule, text):
@@ -4280,22 +4286,31 @@ def pre_tool_hook(config, fmt, block_path=None, seen=None):
         block_log(block_path, call, "unseen", "DW6", unseen={k: unseen.count(k) for k in sorted(set(unseen))})
     warn = [note] if note else []
     warn += [f"~ WARN DANGER_RULES_INVALID {p}; this rule is not checked" for p in problems]
-    warn += rule_hint_lines(call, settings, base)  # 5.0.0 C3W hook #1: only on a call that goes ahead
-    return rt.hook_remind("\n".join(warn)) if warn else 0
+    hinted, mark = rule_hint_lines(call, settings, base)  # 5.0.0 C3W hook #1: only on a call that goes ahead
+    warn += hinted
+    if not warn:
+        return 0
+    code = rt.hook_remind("\n".join(warn), fmt)
+    mark()  # 5.0.0 C4B B4: a reminder counts as shown once it was printed, not before
+    return code
 
 
 def rule_hint_lines(call, settings, base):
     """5.0.0 C3W hook #1: rule_hints reminders of this PreToolUse call (HINT lines). Reminders only: they come after
-    every block check, and any failure gives none, never HOOK_ERROR (a broken reminder must not block)."""
+    every block check, and any failure gives none, never HOOK_ERROR (a broken reminder must not block).
+    5.0.0 C4B B4: returns (lines, mark): the lines are not marked shown yet; mark() does it after they were printed."""
     try:
         spec = importlib.util.spec_from_file_location("dw_guard_rule_hints",
                                                       pathlib.Path(__file__).with_name("rule_hints.py"))
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         state = pathlib.Path((settings.get("stop_gate") or {}).get("state_dir") or ".dw_state")
-        return module.hook_lines("PreToolUse", call, base, state_dir=state if state.is_absolute() else base / state)
+        state = state if state.is_absolute() else base / state
+        pending = []
+        lines = module.hook_lines("PreToolUse", call, base, state_dir=state, pending=pending)
+        return lines, lambda: module.delivered(pending, state)
     except Exception:  # noqa: BLE001 - see the docstring
-        return []
+        return [], lambda: None
 
 
 HOOK_ERROR_ALLOWED = next(r["allowed"] for r in BLOCK_RULES if r["id"] == "HOOK_ERROR")
@@ -4329,7 +4344,8 @@ def hook_error(a, seen, error):
         text = (f"[HOOK_ERROR] hook_guard could not check this call ({what}), so no rule looked at it; you decide "
                 f"whether it runs. Allowed: {HOOK_ERROR_ALLOWED}")
         if a.hook:  # the platform-neutral hook has no ask: the Director sees the text and the call runs
-            print(text)
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": text}})
+                  if a.hook_format == "pretool-json" else text)  # 5.0.0 C4B B4
             decision = "remind"
         else:
             print(json.dumps(decision_output("ask", text)))
@@ -4339,7 +4355,11 @@ def hook_error(a, seen, error):
         text = (f"BLOCKED by hook_guard [HOOK_ERROR]: hook_guard could not check this call ({what}), and a call no "
                 f"rule looked at is not run. Allowed: {HOOK_ERROR_ALLOWED}")
         decision = "deny"
-        if a.hook and a.hook_format == "json":
+        if a.hook and a.hook_format == "pretool-json":  # 5.0.0 C4B B4
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                                     "permissionDecisionReason": text}}))
+            code = 0
+        elif a.hook and a.hook_format == "json":
             print(json.dumps({"decision": "block", "reason": text}))
             code = 0
         else:
@@ -4374,7 +4394,9 @@ def main():
     ap.add_argument("--hook", choices=("pre-tool",), help="4.0.0 B7: the platform-neutral hook (runtime.danger, "
                     "runtime.roles); the other options do not apply")
     ap.add_argument("--config", help="4.0.0 B7: director_work.json whose runtime block gives the danger rules and roles")
-    ap.add_argument("--hook-format", choices=("exit2", "json"), default="exit2", help="4.0.0 B7: how --hook blocks")
+    ap.add_argument("--hook-format", choices=("exit2", "json", "pretool-json"), default="exit2",
+                    help="4.0.0 B7: how --hook blocks; 5.0.0 C4B B4: pretool-json also turns reminders into the "
+                    "PreToolUse JSON (additionalContext) a platform that drops plain PreToolUse stdout reads")
     ap.add_argument("--block-log", help="5.0.0: add one line per deny / ask / remind / pause to FILE (rule id, type, "
                     "decision, tool name; never the command or a path)")
     ap.add_argument("--only", help="5.0.0 (C2W): comma list of rule ids; only these rules of --rules count and the "

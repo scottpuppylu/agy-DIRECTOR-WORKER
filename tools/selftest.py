@@ -2,6 +2,11 @@
 in a temporary folder, and check that the fixed words, the size of the must-read docs, PURPOSE.md and the CHANGELOG have
 not drifted.
 Prints one line per failed case and a summary; exit 1 when anything fails. Writes only to the temporary folder.
+
+5.0.0 C4B B6: --only NAME[,NAME] (may be given more than once) runs only those test groups of main(), each once, as
+adapters/deepseek/selftest_deepseek.py --only does; the summary then ends `; only=<n> group(s)`. A name main() does
+not run (a typo, a helper, a group of another suite) or an empty list is an error, exit 2: it never runs 0 groups
+and passes.
 """
 import base64
 import datetime
@@ -141,6 +146,7 @@ NO MERGE / NO PUSH
 """
 
 failures, total = [], 0
+ONLY = None  # 5.0.0 C4B B6: the set of group names --only asked for (None: every group)
 LAST_RUN = {"stderr": ""}  # 4.0.0 B9e: run() keeps the stderr of its last call, so a failure can show it
 
 
@@ -10842,6 +10848,8 @@ def guarded(test, *args):
     """Run one test group. Without git on PATH, a group that dies on a missing git program is a named skip, not a crash.
     3.0.0 B11: a group that names an optional tool this variant left out is a named skip too."""
     global total
+    if ONLY is not None and test.__name__ not in ONLY:  # 5.0.0 C4B B6: --only
+        return None
     if GIT is None and test.__name__ in GIT_GROUPS:
         return skip(test.__name__)
     import inspect
@@ -23684,7 +23692,8 @@ def test_ki_001_require_clear_fails_on_open(tmp):
     ki410_cases("ki 5.0.0 require-clear", f, cases)
     expect("ki 5.0.0 require-clear: a done row is not listed", f, 1, ledger, "--require-clear", lacks="KI_NOT_CLEAR KI-002")
     ki410_mutants("ki 5.0.0 require-clear", TOOLS / f, cases, (
-        ("the option ignored", [("        clear, more = require_clear(rows, parse_repos(a.repo))\n",
+        ("the option ignored", [("        clear, more = require_clear(rows, parse_repos(a.repo), decisions, "
+                                 "a.decision_pattern)\n",
                                  "        clear, more = [], []\n")]),
         ("only open rows counted", [("            for r in rows if r[\"kind\"] != \"done\"]",
                                      "            for r in rows if r[\"kind\"] == \"open\"]")])))
@@ -23746,7 +23755,7 @@ def test_ki_001_require_clear_passes_all_done(tmp):
            g2_main(module, "--repo", work, *cfg) != 0)
 
 
-RELEASE_CLEAR = "            clear, _ = tool.require_clear(rows, {\"base\": str(self.repo)})  # --require-clear (KI-001, KI-158)\n"
+RELEASE_CLEAR = "            clear, _ = tool.require_clear(rows, repos, known)  # --require-clear (KI-001, KI-158)\n"
 
 
 def ki500_mutant_out(path, swaps, name, *args):
@@ -30693,8 +30702,12 @@ def test_ki_219_brief_history_hashes(tmp):
     check("ki219 the story through spec_gate.py", story == KI219_WANT, story)
     history = d / "story" / "brief-history"
     code, out = run("spec_gate.py", "check", "--brief", d / "story" / "BRIEF.md")
+    # 5.0.0 C4B B8: the way out is this install's approval way (spec_gate.approval_how: a variant's VARIANT.json
+    # approval_how, else the base `approve --from-chat`), not a fixed base command
+    way = c3l5_mod("spec_gate").approval_how("approve")
     check("ki219 a stray snapshot: APPROVAL_BROKEN names it and the way out", code == 1 and "APPROVAL_BROKEN" in out
-          and "2-" in out and "HASHES/ 沒有它" in out and "git restore" in out and "approve --from-chat" in out, out)
+          and "2-" in out and "HASHES/ 沒有它" in out and "git restore" in out and f"核准方法：{way}" in out,
+          (way, out))
     code, out = run("gate_check.py", "--brief", d / "story" / "BRIEF.md", "--snapshot", history)
     out += LAST_RUN["stderr"]  # argparse's error
     check("ki219 gate_check --snapshot refuses to take a stray snapshot in", code == 2 and "APPROVAL_BROKEN" in out, out)
@@ -36769,8 +36782,632 @@ def test_ki_162_guard_check_rules(tmp):
            says="GUARD_CHECK: FAIL (cannot run)")
 
 
-def main():
+# ---- 5.0.0 C4B (base asks of the four variant lines, v410/C4V_BASE_ASKS.md) ----
+
+SELFTEST_FILE = pathlib.Path(__file__).resolve()  # C4B B6: the suite file whose --only is tested
+C4B_ONLY_TIMEOUT = 90  # seconds; a suite without --only runs everything and is stopped then
+
+
+def c4b_selftest(*args, timeout=None):
+    """(exit code, stdout + stderr) of this suite run with args; a run that does not end in time is exit None."""
+    timeout = timeout or C4B_ONLY_TIMEOUT
+    try:
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(SELFTEST_FILE), *args], capture_output=True,
+                              encoding="utf-8", errors="replace", timeout=timeout, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return None, f"no end within {timeout}s (the whole suite ran?)"
+    return done.returncode, done.stdout + done.stderr
+
+
+def test_ki_264_only_probe(tmp=None):
+    """C4B B6: one cheap check, the target of the --only test below."""
+    check("c4b b6 probe", True)
+
+
+def test_ki_264_selftest_only(tmp=None):
+    """C4B B6 (cdx / dsh ask): tools/selftest.py --only name[,name] runs only those groups, as selftest_deepseek.py
+    --only does; a name main() does not run (a typo, a helper) is an error (exit 2), never a quiet run of 0 groups."""
+    code, out = c4b_selftest("--only", "test_ki_264_only_probe")
+    check("c4b b6 one group runs alone", code == 0 and "selftest: 1/1 passed; skipped=0" in out
+          and "only=1 group" in out, f"{code}: {out[-300:]}")
+    code, out = c4b_selftest("--only", "test_ki_264_only_probe,test_ki_264_only_probe", "--only",
+                             "test_ki_264_only_probe")
+    check("c4b b6 a comma list and a repeated --only; a name twice runs once",
+          code == 0 and "selftest: 1/1 passed" in out, f"{code}: {out[-300:]}")
+    code, out = c4b_selftest("--only", "test_ki_264_only_prob")
+    check("c4b b6 a typo is an error, not 0 groups", code == 2 and "no such test group: test_ki_264_only_prob" in out
+          and "passed" not in out, f"{code}: {out[-300:]}")
+    code, out = c4b_selftest("--only", "c4b_selftest")
+    check("c4b b6 a helper that main() does not run is an error", code == 2 and "no such test group" in out,
+          f"{code}: {out[-300:]}")
+    code, out = c4b_selftest("--only", ",")
+    check("c4b b6 an empty list is an error", code == 2 and "names no test group" in out, f"{code}: {out[-300:]}")
+
+
+def only_groups(argv):
+    """5.0.0 C4B B6: the group names of --only (None: no --only). argparse ends the run with exit 2 on a name main()
+    does not run or an empty list, so a typo never becomes a pass of 0 groups."""
+    import argparse
+    import inspect
+    ap = argparse.ArgumentParser(prog="selftest.py", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--only", action="append", metavar="NAME[,NAME]", help="only these test groups of main()")
+    a = ap.parse_args(argv)
+    if a.only is None:
+        return None
+    wanted = {name.strip() for item in a.only for name in item.split(",") if name.strip()}
+    if not wanted:
+        ap.error("--only names no test group")
+    known = set(re.findall(r"^\s*guarded\((test_\w+)", inspect.getsource(main), re.M))
+    unknown = sorted(wanted - known)
+    if unknown:
+        ap.error("no such test group: " + ", ".join(unknown) + " (main() does not run it)")
+    return wanted
+
+
+C4B_VARIANT_HOOK = '''BLOCK_RULES = [
+    {"id": "CDX_FULL", "purpose": "p", "why_not_remind": "w", "exit": "ask", "negatives": ["a", "b", "c"]},
+    {"id": "CDX_NO_EXIT", "purpose": "p", "why_not_remind": "w", "negatives": ["a", "b"]},
+    {"id": "CDX_NO_PURPOSE", "why_not_remind": "w", "allowed": "ask", "negatives": ["a", "b", "c"]},
+    {"id": "CDX_REMIND", "purpose": "p", "why_not_remind": "never blocks: a reminder", "way_out": "none needed"},
+]
+
+
+def false_block_probe(rule_id, negative):
+    return False
+
+
+def fn():
+    pass
+'''
+
+
+def test_ki_259_variant_block_rows_have_purpose(tmp):
+    """C4B B1 (cdx / cld ask): rules_registry's purpose tables also come from the modules a variant lists in its
+    VARIANT.json block_rule_modules, so a variant's block row of its own rule is no longer RULE_NO_PURPOSE. The table
+    still must be whole: purpose, why not only remind, an allowed way out and 3 counter-examples (a check that never
+    blocks needs none); a row of a rule whose table lacks one is RULE_NO_PURPOSE naming what is missing."""
+    repo = c3l5_dir(tmp, "c4b_b1")
+    row = lambda rid, form="block": c3l5_row(rid, form, layer="codex", enforced_by=["adapters/codex/cdx_hook.py:fn"])
+    c3l5_write(repo, dict(C3L5_PURPOSE_FILES, **{
+        "tools/RULES_REGISTRY.json": c3l5_registry([c3l5_row("R-1")]),
+        "adapters/codex/VARIANT.json": json.dumps({"block_rule_modules": ["adapters/codex/cdx_hook.py"]}),
+        "adapters/codex/cdx_hook.py": C4B_VARIANT_HOOK,
+        "adapters/codex/RULES_REGISTRY.json": c3l5_registry([row("CDX_FULL"), row("CDX_REMIND", "ask"),
+                                                             row("adapters/codex/cdx_hook.py:CDX_FULL")])}))
+    expect("c4b b1 a variant block row of a whole BLOCK_RULES table passes", "rules_registry.py", 0, "check",
+           "--repo", repo, says="RULES_REGISTRY: PASS", lacks="RULE_NO_PURPOSE")
+    for rid, says in (("CDX_NO_EXIT", ["RULE_NO_PURPOSE", "CDX_NO_EXIT", "lacks an allowed way",
+                                       "3 counter-examples (has 2)"]),
+                      ("CDX_NO_PURPOSE", ["RULE_NO_PURPOSE", "CDX_NO_PURPOSE", "lacks purpose"]),
+                      ("CDX_NOT_THERE", ["RULE_NO_PURPOSE", "CDX_NOT_THERE", "in no purpose table"])):
+        c3l5_write(repo, {"adapters/codex/RULES_REGISTRY.json": c3l5_registry([row("CDX_FULL"), row(rid)])})
+        expect(f"c4b b1 {rid} is RULE_NO_PURPOSE", "rules_registry.py", 1, "check", "--repo", repo, says=says,
+               lacks="CDX_FULL:")
+    c3l5_write(repo, {"adapters/codex/VARIANT.json": json.dumps({"block_rule_modules": []}),
+                      "adapters/codex/RULES_REGISTRY.json": c3l5_registry([row("CDX_FULL")])})
+    expect("c4b b1 a module not listed in VARIANT.json gives no purpose", "rules_registry.py", 1, "check", "--repo",
+           repo, says=["RULE_NO_PURPOSE", "CDX_FULL"])
+
+
+def c4b_checkout(tmp, name, variants):
+    """A DW checkout copy: tools/*.py of this one and adapters/<x>/VARIANT.json from variants {folder: {key: value}}."""
+    root = c3l5_dir(tmp, name)
+    (root / "tools").mkdir(exist_ok=True)
+    for path in TOOLS.glob("*.py"):
+        shutil.copyfile(path, root / "tools" / path.name)
+    for folder, data in variants.items():
+        (root / "adapters" / folder).mkdir(parents=True, exist_ok=True)
+        (root / "adapters" / folder / "VARIANT.json").write_text(json.dumps(data), encoding="utf-8")
+    return root
+
+
+def test_ki_260_variant_agent_tools(tmp):
+    """C4B B2 (cdx ask): H-182 (a subagent prompt without the project's language) also reads the subagent tools a
+    variant registers in VARIANT.json agent_tools ({"tool", "prompt_field"}: Codex spawn_agent reads `message`);
+    Agent / Task reading `prompt` stay the default. Not registered: no reminder for that tool; a bad entry is named
+    by agent_tools(problems)."""
+    dw = c4b_checkout(tmp, "c4b_b2_dw", {"codex": {"agent_tools": [{"tool": "spawn_agent", "prompt_field": "message"},
+                                                                  {"tool": "", "prompt_field": "x"}]}})
+    repo = c3l5_hint_repo(tmp, "c4b_b2", language={"user": "zh-TW"})
+    mod = c3l5_mod("rule_hints", dw / "tools")
+    state = pathlib.Path(repo) / ".dw_state"
+    now = datetime.datetime.fromisoformat(C3L5_HINT_NOW)
+    hint = lambda event, **payload: mod.for_event(event, dict(payload, session_id="s-1"), repo, state_dir=state,
+                                                  now=now)
+    spawn = lambda message: hint("PreToolUse", tool_name="spawn_agent", tool_input={"message": message, "items": []})
+    first, second = spawn("Review the pack in out/ and list defects."), spawn("Review again.")
+    check("c4b b2 spawn_agent message without language reminds", any("H-182" in x for x in first), first)
+    check("c4b b2 once a round", not any("H-182" in x for x in second), second)
+    hint("Stop")
+    check("c4b b2 spawn_agent message with LANG: quiet", spawn("LANG = zh-TW\nReview the pack.") == [])
+    check("c4b b2 spawn_agent message naming the language: quiet", spawn("請用繁體中文回報。") == [])
+    out = hint("PreToolUse", tool_name="Agent", tool_input={"prompt": "Review the pack."})
+    check("c4b b2 Agent prompt is still the default", any("H-182" in x for x in out), out)
+    hint("Stop")
+    out = hint("PreToolUse", tool_name="Agent", tool_input={"message": "LANG = zh-TW", "prompt": "Review."})
+    check("c4b b2 Agent reads prompt, not message", any("H-182" in x for x in out), out)
+    hint("Stop")
+    plain = c3l5_mod("rule_hints", c4b_checkout(tmp, "c4b_b2_plain", {"codex": {}}) / "tools")
+    out = plain.for_event("PreToolUse", {"session_id": "s-2", "tool_name": "spawn_agent",
+                                         "tool_input": {"message": "Review."}}, repo, state_dir=state, now=now)
+    check("c4b b2 spawn_agent not registered: no reminder", out == [], out)
+    problems = []
+    table = mod.agent_tools(problems) if callable(getattr(mod, "agent_tools", None)) else {}
+    check("c4b b2 the table: Agent, Task, spawn_agent",
+          table.get("spawn_agent") == ("message",) and table.get("Agent") == ("prompt",), table)
+    check("c4b b2 a bad entry is named", any("agent_tools entry" in p and "codex" in p for p in problems), problems)
+
+
+def test_ki_261_state_dir_ignores_itself(tmp):
+    """C4B B3 (cdx ask 3, agy 0231e34): DW's own runtime state folder <project>/.dw_state (rule_hints rounds and
+    approvals, hints rounds, wake timers, the wake_os record, loop_guard rings) is written by the hooks themselves, so it
+    must never show as work: every writer makes it ignore itself with a `.dw_state/.gitignore` of `*`, written by
+    _runtime.ensure_gitignore (the one .gitignore writer). Then git status, worktree.uncommitted, handoff and
+    scope_check (all of them read git) see a clean checkout. A state folder with another name is left alone; a
+    .gitignore already there keeps its lines."""
+    repo = git_fixture(c3l5_hint_repo(tmp, "c4b_b3", language={"user": "zh-TW"}))
+    state = repo / ".dw_state"
+    status = lambda: subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=repo,
+                                    capture_output=True, encoding="utf-8").stdout
+    ignore = lambda folder=state: (folder / ".gitignore").read_text(encoding="utf-8") \
+        if (folder / ".gitignore").is_file() else None
+    rt = c3l5_mod("_runtime")
+    check("c4b b3 _runtime.ready_state_dir exists", callable(getattr(rt, "ready_state_dir", None)))
+    c3l5_hint(repo, "PreToolUse", tool_name="Agent", tool_input={"prompt": "Review the pack."})
+    check("c4b b3 rule_hints wrote its state", state.is_dir() and any(state.glob("*.json")), sorted(os.listdir(repo)))
+    check("c4b b3 rule_hints: .dw_state/.gitignore is `*`", ignore() == "*\n", ignore())
+    check("c4b b3 rule_hints: git status is clean", status() == "", status())
+    worktree = c3l5_mod("worktree")
+    check("c4b b3 worktree.uncommitted sees no work", worktree.uncommitted(repo) == [], worktree.uncommitted(repo))
+    writers = {
+        "record_approval": lambda d: c3l5_mod("rule_hints").record_approval(d, "push", "可以 push", "push", "chat"),
+        "hints.first_in_round": lambda d: c3l5_mod("hints").first_in_round("H-1", "round-1", d),
+        "stop_gate.set_timer": lambda d: c3l5_mod("stop_gate").set_timer(d / "wake_timers.json", "t1",
+                                                                          lambda old: {"id": "t1"}),
+        "wake_os.write_record": lambda d: c3l5_mod("wake_os").write_record(d / "wake_os.json", {"tasks": []}),
+    }
+    for name, write in writers.items():
+        folder = c3l5_dir(tmp, f"c4b_b3_{name}") / ".dw_state"
+        try:
+            write(folder)
+        except Exception as error:  # noqa: BLE001 - the check names it
+            check(f"c4b b3 {name} writes", False, f"{type(error).__name__}: {error}")
+            continue
+        check(f"c4b b3 {name}: the state folder ignores itself", ignore(folder) == "*\n", ignore(folder))
+    loop = c3l5_dir(tmp, "c4b_b3_loop")
+    cfg = loop / "director_work.json"
+    cfg.write_text(json.dumps({"schema_version": 1}), encoding="utf-8")
+    rg_hook_400("loop_guard.py", ["hook", "--config", cfg, "--now", 1000],
+                {"session_id": "c4b-b3", "tool_name": "Read", "tool_input": {"file_path": str(cfg)}, "cwd": str(loop)})
+    check("c4b b3 loop_guard: the state folder ignores itself", ignore(loop / ".dw_state") == "*\n",
+          sorted(os.listdir(loop)))
+    own = c3l5_dir(tmp, "c4b_b3_own") / ".dw_state"
+    own.mkdir()
+    (own / ".gitignore").write_text("keep.json\n", encoding="utf-8")
+    c3l5_mod("hints").first_in_round("H-1", "round-1", own)
+    check("c4b b3 a .gitignore already there keeps its lines (and gets `*`)",
+          (ignore(own) or "").splitlines() == ["keep.json", "*"], ignore(own))
+    other = c3l5_dir(tmp, "c4b_b3_other") / "state"
+    c3l5_mod("hints").first_in_round("H-1", "round-1", other)
+    check("c4b b3 a state folder with another name is left alone", ignore(other) is None and other.is_dir(),
+          ignore(other))
+
+
+def test_ki_266_variant_rule_files(tmp):
+    """C4B B9 (agy ask 3): rule_change.is_project_rule_file also reads the variants' VARIANT.json `rule_files`
+    patterns (by path parts, `**` any number of parts, `~/` the home folder), so an edit of Antigravity's
+    .agent/rules/*.md is a project rule file (KI-161 ④ logs it); the PROJECT_RULE_NAMES names stay; not registered,
+    the folder is no rule file; a bad entry is named."""
+    dw = c4b_checkout(tmp, "c4b_b9_dw", {
+        "antigravity": {"rule_files": ["AGENTS.md", ".agent/rules/*.md", ".agents/rules/*.md"]},
+        "claude": {"rule_files": [".claude/rules/**/*.md", "~/.dw-c4b-b9/RULES.md", 7]}})
+    mod = c3l5_mod("rule_change", dw / "tools")
+    plain = c3l5_mod("rule_change", c4b_checkout(tmp, "c4b_b9_plain", {"antigravity": {}}) / "tools")
+    home = pathlib.Path.home()
+    cases = [(".agent/rules/style.md", True), ("/work/p/.agents/rules/a.md", True), ("\\work\\p\\.Agent\\Rules\\B.MD", True),
+             (".claude/rules/a.md", True), ("/work/p/.claude/rules/deep/er/x.md", True),
+             (str(home / ".dw-c4b-b9" / "RULES.md"), True), ("/work/.dw-c4b-b9/RULES.md", False),
+             (".agent/rules/x.txt", False), ("docs/rules/x.md", False), (".agent/rules/sub/x.md", False),
+             ("/work/p/CLAUDE.md", True), ("/work/p/notes.md", False)]
+    for path, want in cases:
+        check(f"c4b b9 {path} is {'a' if want else 'no'} project rule file", mod.is_project_rule_file(path) is want,
+              mod.is_project_rule_file(path))
+    check("c4b b9 not registered: .agent/rules/x.md is no rule file", plain.is_project_rule_file(".agent/rules/x.md")
+          is False)
+    check("c4b b9 not registered: CLAUDE.md still is", plain.is_project_rule_file("/work/p/CLAUDE.md") is True)
+    call = {"tool_name": "Write", "hook_event_name": "PostToolUse", "session_id": "s",
+            "tool_input": {"file_path": "/work/p/.agents/rules/team.md", "content": "必須用繁中。"}}
+    fields = mod.user_rule_edit(call)
+    check("c4b b9 KI-161: a write of .agents/rules/team.md is a rule_change", isinstance(fields, dict)
+          and fields.get("kind") == "rule_change" and fields["result"]["file"].endswith(".agents/rules/team.md"), fields)
+    problems = []
+    got = mod.rule_files(problems) if callable(getattr(mod, "rule_files", None)) else []
+    check("c4b b9 rule_files lists each pattern once", got.count("AGENTS.md") == 1 and ".claude/rules/**/*.md" in got,
+          got)
+    check("c4b b9 a bad entry is named", any("rule_files entry 7" in p and "claude" in p for p in problems), problems)
+
+
+def test_ki_269_unittest_method_names(tmp):
+    """C4B T3 (B3W_TODO line 13): known_issues_check.test_names also reads unittest methods (an indented
+    `def test_...(self)` in a class, also `async def`) of tools/selftest.py and adapters/*/selftest*.py, so a variant
+    whose self-test is a unittest suite (cdx selftest_cdx.py: KI-198 / 199 / 218) is not KI_EVIDENCE_NOT_FOUND.
+    A name that is only in a string or a comment still is not a test."""
+    repo = c3l5_dir(tmp, "c4b_t3_cdx")
+    (repo / "adapters" / "codex").mkdir(parents=True)
+    (repo / "adapters" / "codex" / "selftest_cdx.py").write_text("\n".join([
+        "import unittest", "", "", "class Cdx(unittest.TestCase):", "    def test_ki_901_indented(self):",
+        "        pass", "", "    async def test_ki_902_async(self):", "        pass", "", "",
+        "def test_ki_903_top(tmp):", "    pass", "", "NOTE = 'def test_ki_904_in_a_string(self):'",
+        "# def test_ki_905_comment(self):", ""]), encoding="utf-8")
+    mod = c3l5_mod("known_issues_check")
+    names, given = mod.test_names(None, [repo])
+    check("c4b t3 indented, async and top-level test methods are names",
+          given and {"test_ki_901_indented", "test_ki_902_async", "test_ki_903_top"} <= names, sorted(names))
+    check("c4b t3 a name in a string or a comment is not", not {"test_ki_904_in_a_string", "test_ki_905_comment"} & names,
+          sorted(names))
+    ledger = c3l5_dir(tmp, "c4b_t3") / "KI.md"
+    ledger.write_text(c3l5b_ledger([("KI-901", "done-with-evidence", "`test_ki_901_indented`", "AR-001"),
+                                    ("KI-902", "done-with-evidence", "`test_ki_902_async`", "AR-001")]).replace(
+        "| base |", "| cdx |"), encoding="utf-8")
+    expect("c4b t3 strict with the cdx repo: the unittest names are found", "known_issues_check.py", 0, ledger,
+           "--repo", f"cdx={repo}", "--strict", lacks=["KI_EVIDENCE_NOT_FOUND", "KI_TEST_UNVERIFIED"])
+    ledger.write_text(c3l5b_ledger([("KI-904", "done-with-evidence", "`test_ki_904_in_a_string`", "AR-001")]).replace(
+        "| base |", "| cdx |"), encoding="utf-8")
+    expect("c4b t3 a name only in a string: still NOT_FOUND", "known_issues_check.py", 1, ledger, "--repo",
+           f"cdx={repo}", "--strict", says="KI_EVIDENCE_NOT_FOUND KI-904")
+
+
+C4B_T1_PLAN = ("# 計畫\n\n## 決定編號\n\n| 編號 | 內容 | 狀態 |\n|---|---|---|\n"
+               "| DD-1 | 不做 X | 有效 |\n| DD-2 | 延後 Y | 已由 DD-3 撤銷 |\n| DD-3 | 撤銷 DD-2 | 有效 |\n"
+               "\n## 另一段裁定\n\n| 編號 | 內容 | 狀態 |\n|---|---|---|\n| DD-5 | 延後 Z 到下週（PO） | 有效 |\n"
+               "\n## 工單表（有負責工單欄，不是決定表）\n\n| ID | 負責工單 | 狀態 |\n|---|---|---|\n| DD-9 | WO-1 | 有效 |\n")
+C4B_T1_EXIT = "                if ok:\n                    continue\n"
+C4B_T1_RELEASE = "            known = tool.read_decisions(files) if files else None  # C4B T1: the legal exit\n"
+
+
+def test_ki_267_require_clear_decisions(tmp):
+    """5.0.0 C4B T1 (KI-267, B3W_TODO line 11): the legal exit of --require-clear. A row whose status is 不做 / 延後
+    and whose evidence names a decision ID that is 有效 in the decision table (RULING_410_PLAN.md: any table with 編號
+    and 狀態 columns and no owner column) is decided and passes, through known_issues_check.py --decisions and
+    release.py --decisions / "decisions" in the config. Red, all stopped: a decision that is not in the table, a revoked
+    one (已由 DD-3 撤銷), no decision ID; also 等資料 (waiting is not a decision) and a decision ID found only in an
+    owner table. Without --decisions nothing changes (every closed row stops). Mutation tested."""
+    d = tmp / "c4b_t1"
+    d.mkdir(parents=True)
+    plan = _write_text(d / "PLAN.md", C4B_T1_PLAN)
+    nothing = _write_text(d / "NOTES.md", "# 筆記\n\n| ID | 內容 |\n|---|---|\n| DD-1 | x |\n")
+    good = [ki410_row("KI-101", status="不做", evidence="DD-1（L0-1）：依 DD-0 不做，總監裁定"),
+            ki410_row("KI-102", status="延後", evidence="延到下週（WO-1），DD-5")]
+    bad = [ki410_row("KI-103", status="不做", evidence="DD-7（沒登記）"),
+           ki410_row("KI-104", status="延後", evidence="DD-2"),
+           ki410_row("KI-105", status="不做", evidence="總監說不做"),
+           ki410_row("KI-106", status="等資料", evidence="DD-1"),
+           ki410_row("KI-107", status="不做", evidence="DD-9"),
+           ki410_row("KI-108")]
+    decided_only = ki410_ledger(d, "decided", good)
+    mixed = ki410_ledger(d, "mixed", good + bad)
+    f = "known_issues_check.py"
+    cases = [
+        ("不做 / 延後 with a 有效 decision passes", [decided_only, "--require-clear", "--decisions", plan], 0,
+         ["NOTE KI_DECIDED KI-101: 不做, DD-1 有效 in the decision table", "NOTE KI_DECIDED KI-102: 延後, DD-5 有效",
+          "KNOWN_ISSUES: PASS rows=2 open=0 done=0 reset=0 closed=2"]),
+        ("without --decisions the same rows stop (unchanged)", [decided_only, "--require-clear"], 1,
+         ["KI_NOT_CLEAR KI-101: 不做, owner WO-1", "KI_NOT_CLEAR KI-102: 延後, owner WO-1"]),
+        ("red: unregistered, revoked, no DD, waiting, owner table, open", [mixed, "--require-clear", "--decisions", plan],
+         1, ["KI_NOT_CLEAR KI-103: 不做, owner WO-1 (DD-7 is not in the decision table)",
+             "KI_NOT_CLEAR KI-104: 延後, owner WO-1 (DD-2 is 已由 DD-3 撤銷, not 有效)",
+             "KI_NOT_CLEAR KI-105: 不做, owner WO-1 (no decision ID in the evidence cell)",
+             "KI_NOT_CLEAR KI-106: 等資料, owner WO-1 (only 不做 / 延後 with a valid decision is decided)",
+             "KI_NOT_CLEAR KI-107: 不做, owner WO-1 (DD-9 is not in the decision table)",
+             "KI_NOT_CLEAR KI-108: open, owner WO-1", "NOTE KI_DECIDED KI-101", "NOTE KI_DECIDED KI-102"]),
+        ("a file with no decision table cannot be read as one", [decided_only, "--require-clear", "--decisions", nothing],
+         2, ["FAIL --decisions: NOTES.md has no decision table"]),
+        ("a missing decision file", [decided_only, "--require-clear", "--decisions", d / "missing.md"], 2,
+         ["FAIL --decisions: FileNotFoundError"]),
+    ]
+    ki410_cases("c4b t1 decisions", f, cases)
+    expect("c4b t1 decisions: a decided row is not KI_NOT_CLEAR", f, 1, mixed, "--require-clear", "--decisions", plan,
+           lacks=["KI_NOT_CLEAR KI-101", "KI_NOT_CLEAR KI-102"])
+    ki410_mutants("c4b t1 decisions", TOOLS / f, cases, (
+        ("the legal exit ignored", [(C4B_T1_EXIT, "                if False:\n                    continue\n")]),
+        ("--decisions not passed on", [("        clear, more = require_clear(rows, parse_repos(a.repo), decisions, "
+                                        "a.decision_pattern)\n", "        clear, more = require_clear(rows, "
+                                        "parse_repos(a.repo))\n")]),
+        ("a revoked decision counts", [("        if states and all(plain_word(s) in VALID_WORDS for s in states):\n",
+                                        "        if states:\n")]),
+        ("an unregistered decision counts", [("        states = decisions.get(ident) or []\n",
+                                              "        states = decisions.get(ident) or [\"有效\"]\n")]),
+        ("等資料 counts as decided", [("    if row[\"kind\"] != \"closed\" or not any(w in plain_word(row[\"status\"]) "
+                                     "for w in DECIDED_WORDS):\n", "    if row[\"kind\"] != \"closed\":\n")]),
+        ("an owner table read as decisions", [("            if {\"id\", \"status\"} - set(cols) or \"owner\" in "
+                                               "column_map(head):\n", "            if {\"id\", \"status\"} - set(cols):\n")]),
+    ))
+
+    # release.py: --decisions and "decisions" in the config reach the ledger step
+    origin, base, config = rel_origin(tmp, "c4b_t1_release")
+    cfg = ("--config", config)
+    r = "release.py"
+    none_left = f"# CHANGELOG\n\n## 1.1.0（{rel_today()}）\n\n- notes\n\n### 延後\n\n- 沒有（已知問題總表沒有未結的列）。\n\n## 1.0.0\n\n- first\n"
+    work = rel_clone(origin, base / "work")
+    rel_commit(work, "1.1.0")
+    (work / "DIRECTOR").mkdir()
+    rel_write(work / "DIRECTOR" / "KNOWN_ISSUES.md", "# 已知問題總表\n\n" + KI410_HEAD + "".join(good))
+    rel_write(work / "DIRECTOR" / "PLAN.md", C4B_T1_PLAN)
+    rel_write(work / "CHANGELOG.md", none_left)
+    rel_git(work, "commit", "-q", "-am", "deferred part")
+    passed = ("STEP ledger: OK KNOWN_ISSUES: PASS rows=2 open=0 reset=0 (every row done or decided: 2 by a valid "
+              "decision, KI-101 DD-1, KI-102 DD-5); 延後 matches (0 open)")
+    expect("c4b t1 release: --decisions lets decided rows pass", r, 0, "--repo", work, *cfg, "--decisions", plan,
+           says=passed)
+    expect("c4b t1 release: without --decisions they stop (unchanged)", r, 1, "--repo", work, *cfg,
+           says=["KI_NOT_CLEAR KI-101: 不做, owner WO-1", "STEP FAIL: known_issues_check: 2 problem(s)"])
+    named = json.loads(pathlib.Path(config).read_text(encoding="utf-8"))
+    named["release"]["decisions"] = ["DIRECTOR/PLAN.md"]
+    named_config = _write_text(base / "decisions.json", json.dumps(named))
+    expect("c4b t1 release: \"decisions\" in the config, relative to the repo", r, 0, "--repo", work, "--config",
+           named_config, says=passed)
+    expect("c4b t1 release: a missing decision file stops", r, 1, "--repo", work, *cfg, "--decisions",
+           d / "missing.md", says="the known-issues ledger KNOWN_ISSUES.md cannot be checked")
+    revoked = rel_clone(origin, base / "revoked")
+    rel_commit(revoked, "1.1.0")
+    (revoked / "DIRECTOR").mkdir()
+    rel_write(revoked / "DIRECTOR" / "KNOWN_ISSUES.md", "# 已知問題總表\n\n" + KI410_HEAD + "".join(good) + bad[1])
+    rel_write(revoked / "CHANGELOG.md", none_left)
+    rel_git(revoked, "commit", "-q", "-am", "deferred part")
+    expect("c4b t1 release: a revoked decision still stops", r, 1, "--repo", revoked, *cfg, "--decisions", plan,
+           says=["KI_NOT_CLEAR KI-104: 延後, owner WO-1 (DD-2 is 已由 DD-3 撤銷, not 有效)",
+                 "STEP FAIL: known_issues_check: 1 problem(s)"], lacks="KI_NOT_CLEAR KI-101")
+    module = mutant(TOOLS / r, [(C4B_T1_RELEASE, "            known = None\n")], "release_c4b_t1_mutant")
+    killed("c4b t1 release: the decisions not read", module is None or
+           g2_main(module, "--repo", work, *cfg, "--decisions", plan) != 0)
+
+
+C4B_T2_CHECK = ("            problems, _, counts, rows = tool.check_ledger(path, repos, [path.parent.parent], "
+                "registry=registry)\n")
+
+
+def test_ki_268_release_ledger_variant_repos(tmp):
+    """5.0.0 C4B T2 (KI-268, B3W_TODO line 12): release.py's ledger step looked evidence up in the base repo
+    only, so a variant row's self-test name (adapters/<x>/selftest_<x>.py) was KI_EVIDENCE_NOT_FOUND and its red/green
+    commits were never checked. Now --ledger-repo LAYER=DIR (or "ledger_repos" in the config, relative to the repo)
+    passes each variant checkout to known_issues_check as that layer, and --ledger-registry (or "ledger_registry")
+    passes a REGRESSIONS.json. A value without LAYER=, the base layer again, or a folder / registry that is not there
+    stops. Mutation tested."""
+    origin, base, config = rel_origin(tmp, "c4b_t2_release")
+    r = "release.py"
+    cdx = base / "cdx"
+    rel_git(base, "init", "-q", "-b", "main", "cdx")
+    for key, value in (("user.email", "selftest@example.invalid"), ("user.name", "selftest"),
+                       ("commit.gpgsign", "false"), ("core.autocrlf", "false")):
+        rel_git(cdx, "config", key, value)
+    (cdx / "adapters" / "cdx").mkdir(parents=True)
+    rel_write(cdx / "adapters" / "cdx" / "selftest_cdx.py", "import unittest\n\n\nclass CdxTests(unittest.TestCase):\n"
+              "    def test_ki_301_cdx_thing(self):\n        self.assertTrue(True)\n")
+    rel_git(cdx, "add", "-A")
+    rel_git(cdx, "commit", "-q", "-m", "test first")
+    red = rel_git(cdx, "rev-parse", "HEAD")
+    (cdx / "tools").mkdir()
+    rel_write(cdx / "tools" / "ki_301.py", "fixed = True\n")
+    rel_git(cdx, "add", "-A")
+    rel_git(cdx, "commit", "-q", "-m", "fix")
+    green = rel_git(cdx, "rev-parse", "HEAD")
+    work = rel_clone(origin, base / "work")
+    rel_commit(work, "1.1.0", {"tools/selftest.py": "def test_base_only(tmp):\n    pass\n"})
+    (work / "DIRECTOR").mkdir()
+    na = "red:N/A（只登記，沒有改程式） green:N/A（只登記，沒有改程式）"
+    rows = [ki410_row("KI-301", layer="cdx", status="done",
+                      evidence=f"test_ki_301_cdx_thing red:{red[:10]} green:{green[:10]}"),
+            ki410_row("KI-302", status="done", evidence=f"test_ki_302_only_registered {na}")]
+    rel_write(work / "DIRECTOR" / "KNOWN_ISSUES.md", "# 已知問題總表\n\n" + KI410_HEAD + "".join(rows))
+    registry = work / "DIRECTOR" / "REG.json"
+    rel_write(registry, json.dumps({"schema": "dw-regressions/1", "tests": [
+        {"name": "test_ki_302_only_registered", "ki": "KI-302", "added": "1.1.0", "expect": "fixture"}]}))
+    rel_write(work / "CHANGELOG.md", f"# CHANGELOG\n\n## 1.1.0（{rel_today()}）\n\n- notes\n\n### 延後\n\n"
+              "- 沒有（已知問題總表沒有未結的列）。\n\n## 1.0.0\n\n- first\n")
+    rel_git(work, "commit", "-q", "-am", "deferred part")
+    cfg = ("--config", config)
+    cdx_missing = "KI_EVIDENCE_NOT_FOUND KI-301: test test_ki_301_cdx_thing is in no registry or self-test"
+    reg_missing = "KI_EVIDENCE_NOT_FOUND KI-302: test test_ki_302_only_registered is in no registry or self-test"
+    passed = ("STEP ledger: OK KNOWN_ISSUES: PASS rows=2 open=0 reset=0 (every row done); 延後 matches (0 open); "
+              "repos base, cdx; registry REG.json")
+    expect("c4b t2 release: the base repo alone does not find a variant test (before)", r, 1, "--repo", work, *cfg,
+           says=[cdx_missing, reg_missing])
+    expect("c4b t2 release: --ledger-repo cdx=DIR finds the cdx unittest method", r, 1, "--repo", work, *cfg,
+           "--ledger-repo", f"cdx={cdx}", says=reg_missing, lacks=cdx_missing)
+    expect("c4b t2 release: --ledger-repo and --ledger-registry pass", r, 0, "--repo", work, *cfg,
+           "--ledger-repo", f"cdx={cdx}", "--ledger-registry", registry, says=passed)
+    bogus = ki410_row("KI-301", layer="cdx", status="done",
+                      evidence=f"test_ki_301_cdx_thing red:{red[:10]} green:{'ab12' * 3}")
+    rel_write(work / "DIRECTOR" / "KNOWN_ISSUES.md", "# 已知問題總表\n\n" + KI410_HEAD + bogus + rows[1])
+    expect("c4b t2 release: a variant row's green commit is checked in its repo", r, 1, "--repo", work, *cfg,
+           "--ledger-repo", f"cdx={cdx}", "--ledger-registry", registry,
+           says=f"KI_RED_GREEN_NOT_FOUND KI-301: green:{'ab12' * 3} is in no repo of layer cdx")
+    rel_write(work / "DIRECTOR" / "KNOWN_ISSUES.md", "# 已知問題總表\n\n" + KI410_HEAD + "".join(rows))
+    named = json.loads(pathlib.Path(config).read_text(encoding="utf-8"))
+    named["release"]["ledger_repos"] = {"cdx": "../cdx"}
+    named["release"]["ledger_registry"] = "DIRECTOR/REG.json"
+    named_config = _write_text(base / "ledger_repos.json", json.dumps(named))
+    expect("c4b t2 release: \"ledger_repos\" / \"ledger_registry\" in the config, relative to the repo", r, 0,
+           "--repo", work, "--config", named_config, says=passed)
+    listed = dict(named)
+    listed["release"] = dict(named["release"], ledger_repos=["cdx=../cdx"])
+    expect("c4b t2 release: \"ledger_repos\" as a LAYER=DIR list", r, 0, "--repo", work, "--config",
+           _write_text(base / "ledger_list.json", json.dumps(listed)), says=passed)
+    for label, args, mark in (
+            ("a folder that is not there stops", ("--ledger-repo", f"cdx={base / 'nowhere'}"), "is not a folder"),
+            ("a value without LAYER= stops", ("--ledger-repo", str(cdx)), "give it as LAYER=DIR"),
+            ("the base layer named again stops", ("--ledger-repo", f"base={cdx}"), "give it as LAYER=DIR"),
+            ("a registry that is not there stops", ("--ledger-registry", base / "no.json"), "is not a file")):
+        expect(f"c4b t2 release: {label}", r, 1, "--repo", work, *cfg, *args, says=[mark, "RELEASE: FAIL"])
+    full = ("--repo", work, *cfg, "--ledger-repo", f"cdx={cdx}", "--ledger-registry", registry)
+    for label, swaps in (
+            ("the repos not passed on", [(C4B_T2_CHECK, "            problems, _, counts, rows = tool.check_ledger("
+                                                        "path, {\"base\": str(self.repo)}, [path.parent.parent], "
+                                                        "registry=registry)\n")]),
+            ("the registry not passed on", [(C4B_T2_CHECK, "            problems, _, counts, rows = tool.check_ledger("
+                                                           "path, repos, [path.parent.parent])\n")]),
+            ("--ledger-repo not read", [("    job.ledger_repo_args, job.ledger_registry_arg = a.ledger_repo, "
+                                         "a.ledger_registry  # 5.0.0 C4B T2\n",
+                                         "    job.ledger_registry_arg = a.ledger_registry\n")])):
+        module = mutant(TOOLS / r, swaps, "release_c4b_t2_mutant")
+        killed(f"c4b t2 release: {label}", module is None or g2_main(module, *full) != 0)
+
+
+def test_ki_265_ki219_follows_variant_approval(tmp):
+    """C4B B8 (agy ask 2): test_ki_219_brief_history_hashes reads the way out from spec_gate.approval_how, so it
+    passes in a checkout whose variant registers its own approval way (VARIANT.json approval_how, as agy does) and
+    still names `approve --from-chat` in the base. Runs that test in a copy of this checkout with such a variant."""
+    way = "ask the user in chat to confirm the spec (C4B B8 test variant); the hook approves by itself"
+    dw = c3l5_dir(tmp, "c4b_b8")
+    shutil.copytree(TOOLS, dw / "tools", ignore=shutil.ignore_patterns("__pycache__"))
+    for folder in ("templates", "docs"):
+        if (TOOLS.parent / folder).is_dir():
+            shutil.copytree(TOOLS.parent / folder, dw / folder)
+    (dw / "adapters" / "testvariant").mkdir(parents=True)
+    (dw / "adapters" / "testvariant" / "VARIANT.json").write_text(json.dumps({"approval_how": way}), encoding="utf-8")
+    check("c4b b8 the copy reads the variant way", c3l5_mod("spec_gate", dw / "tools").approval_how("approve") == way)
+    check("c4b b8 the base way is still approve --from-chat",
+          "approve --from-chat" in c3l5_mod("spec_gate").approval_how("approve"))
+    try:
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(dw / "tools" / "selftest.py"), "--only",
+                               "test_ki_219_brief_history_hashes"], capture_output=True, encoding="utf-8",
+                              errors="replace", timeout=600, stdin=subprocess.DEVNULL)
+        code, out = done.returncode, done.stdout + done.stderr
+    except subprocess.TimeoutExpired:
+        code, out = None, "timeout"
+    check("c4b b8 test_ki_219 passes under a variant approval way", code == 0 and "skipped=0" in out, out[-600:])
+
+
+def test_ki_254_builtin_allowed_shared_block(tmp):
+    """C4B B7 (agy ask 1, KI-254): tools/hook_guard.py marks BUILTIN_ALLOWED as the shared block dw-builtin-allowed
+    (# DW-SHARED dw-builtin-allowed ... # /DW-SHARED dw-builtin-allowed), so base_sync_check.py --shared compares the
+    agy standalone copy (seatbelt_hook.py) with it: the same text is PASS with two copies and no SHARED_SINGLE, a copy
+    that drifted is SHARED_DIFFERS. The value itself does not change."""
+    agy = c3l5_dir(tmp, "c4b_b7") / "seatbelt_hook.py"
+    block = ("# DW-SHARED dw-builtin-allowed\n"
+             "BUILTIN_ALLOWED = (\"report the step and why to the Director; once the PO said yes in the conversation it "
+             "is run then \"\n"
+             "                   \"(the hook stays on)\")\n"
+             "# /DW-SHARED dw-builtin-allowed\n")
+    agy.write_text("import sys\n" + block + "_REPORT_PO = BUILTIN_ALLOWED\n", encoding="utf-8")
+    expect("c4b b7 hook_guard and the agy copy: one block, two copies, compared", "base_sync_check.py", 0, "--shared",
+           TOOLS / "hook_guard.py", agy, says=["SHARED: PASS ids=1 copies=2 problems=0"], lacks="SHARED_SINGLE")
+    agy.write_text(block.replace("stays on", "stays ON"), encoding="utf-8")
+    expect("c4b b7 a drifted copy is SHARED_DIFFERS", "base_sync_check.py", 1, "--shared", TOOLS / "hook_guard.py", agy,
+           says=["SHARED_DIFFERS dw-builtin-allowed", "SHARED: FAIL"])
+    check("c4b b7 the value is the same", c3l5_mod("hook_guard").BUILTIN_ALLOWED ==
+          "report the step and why to the Director; once the PO said yes in the conversation it is run then "
+          "(the hook stays on)")
+
+
+def test_ki_263_variant_settings_replaced(tmp):
+    """C4B B5 (cld ask 3): guard_check's settings item reads VARIANT.json settings_replaced, a list of {"item": the
+    setup_project_settings MISSING item a variant replaced (also every "ITEM <script>" item under it), "by": the file
+    that does its job, relative to that VARIANT.json's folder}. A declared item whose file is there is not missing;
+    undeclared, or declared with the file not there: MISSING as before (red). A bad entry is a NOTE and replaces
+    nothing; any other line of the setup report (FAIL, a MISSING item nobody replaced) still counts."""
+    wt = "/w/proj"
+    report = ("MISSING     " + wt + " (hooks.PostToolUse, hooks.PostToolUseFailure, hooks.PostToolUse inject_scan.py)\n"
+              "RESULT 1 worktree(s) need attention\n")
+
+    def checkout(name, variant, files=None, out=report, code=1):
+        dw = c4b_checkout(tmp, name, {"claude": variant} if variant is not None else {})
+        c3l5_write(dw, dict(C3L5_PURPOSE_FILES, **{"tools/RULES_REGISTRY.json": c3l5_registry([c3l5_row("R-1")])},
+                            **(files or {})))
+        (dw / "tools" / "setup_project_settings.py").write_text(
+            "import sys\nsys.stdout.write(" + repr(out) + ")\nsys.exit(" + str(code) + ")\n", encoding="utf-8")
+        director = dw / "DIRECTOR"
+        director.mkdir(exist_ok=True)
+        return dw, director
+
+    g3 = {"settings_replaced": [{"item": "hooks.PostToolUse", "by": "post_tool_hook.py"},
+                                {"item": "hooks.PostToolUseFailure", "by": "post_tool_hook.py"}]}
+    hook = {"adapters/claude/post_tool_hook.py": "# the cld G3 post dispatcher\n"}
+    dw, director = checkout("c4b_b5_ok", g3, hook)
+    expect("c4b b5 declared and the file is there: not missing", "guard_check.py", 1, "--rules", dw, "--director",
+           director, "--repo", dw, says=["OK      settings", "hooks.PostToolUse"], lacks="MISSING settings")
+    dw, director = checkout("c4b_b5_nofile", g3)
+    expect("c4b b5 declared, the file is not there: MISSING", "guard_check.py", 1, "--rules", dw, "--director",
+           director, "--repo", dw, says=["MISSING settings", "post_tool_hook.py"], lacks="OK      settings")
+    dw, director = checkout("c4b_b5_none", None, hook)
+    expect("c4b b5 undeclared: MISSING as before", "guard_check.py", 1, "--rules", dw, "--director", director,
+           "--repo", dw, says="MISSING settings", lacks="OK      settings")
+    dw, director = checkout("c4b_b5_part", {"settings_replaced": [{"item": "hooks.PostToolUse", "by": "post_tool_hook.py"}]},
+                            hook)
+    expect("c4b b5 only part declared: the rest still MISSING (hooks.PostToolUse does not cover PostToolUseFailure)",
+           "guard_check.py", 1, "--rules", dw, "--director", director, "--repo", dw,
+           says=["MISSING settings", "hooks.PostToolUseFailure"], lacks="OK      settings")
+    dw, director = checkout("c4b_b5_fail", g3, hook, out=report + "FAIL        /w/other (still missing: x)\n")
+    expect("c4b b5 another problem line still counts", "guard_check.py", 1, "--rules", dw, "--director", director,
+           "--repo", dw, says=["MISSING settings", "FAIL"], lacks="OK      settings")
+    dw, director = checkout("c4b_b5_bad", {"settings_replaced": [{"item": "hooks.PostToolUse"}, "hooks.PostToolUseFailure"]},
+                            hook)
+    expect("c4b b5 a bad entry is a NOTE and replaces nothing", "guard_check.py", 1, "--rules", dw, "--director",
+           director, "--repo", dw, says=["NOTE    settings: adapters/claude/VARIANT.json settings_replaced entry",
+                                         "MISSING settings"], lacks="OK      settings")
+    dw, director = checkout("c4b_b5_clean", g3, hook, out="OK          " + wt + "\nRESULT OK\n", code=0)
+    expect("c4b b5 a clean report stays OK", "guard_check.py", 1, "--rules", dw, "--director", director, "--repo", dw,
+           says="OK      settings", lacks="MISSING settings")
+
+
+def test_ki_262_pretool_json_delivered_once(tmp):
+    """C4B B4 (cld ask 2): hook_guard --hook pre-tool --hook-format pretool-json answers in the PreToolUse JSON a
+    platform that drops a PreToolUse hook's plain stdout reads (Claude Code): a reminder (rule_hints HINT lines) is
+    hookSpecificOutput.additionalContext, a block is permissionDecision deny. A rule_hints reminder is marked shown
+    (once a round) only after it was handed out: rule_hints.for_event(..., pending=[]) gives the lines without marking,
+    rule_hints.delivered(pending, state_dir) marks them, and hook_guard marks only after it printed them. So a second
+    hook of the same event (cld spec_gate_hook) gets nothing once one hook delivered it, and an entry that did not
+    deliver does not use it up. exit2 / json stay as they were."""
+    import inspect
+    repo = c3l5_hint_repo(tmp, "c4b_b4", language={"user": "zh-TW"})
+    cfg = repo / "director_work.json"
+    state = repo / ".dw_state"
+    agent = {"hook_event_name": "PreToolUse", "session_id": "s-b4", "tool_name": "Agent",
+             "tool_input": {"prompt": "Review the pack."}}
+    code, out, err = rg_hook_400("hook_guard.py", ["--hook", "pre-tool", "--config", cfg, "--hook-format",
+                                                   "pretool-json"], agent, cwd=repo)
+    answer = ki213_try(lambda: json.loads(out)["hookSpecificOutput"])
+    check("c4b b4 pretool-json: the reminder is PreToolUse additionalContext", code == 0 and isinstance(answer, dict)
+          and answer.get("hookEventName") == "PreToolUse" and "H-182" in str(answer.get("additionalContext")),
+          (code, out[-300:], err[-300:]))
+    rh = c3l5_mod("rule_hints")
+    again = rh.hook_lines("PreToolUse", agent, repo, state_dir=state)
+    check("c4b b4 delivered once: a second hook of the same round gets nothing", again == [], again)
+    code, out, err = rg_hook_400("hook_guard.py", ["--hook", "pre-tool", "--config", cfg, "--hook-format",
+                                                   "pretool-json"], dict(agent, tool_name="Bash",
+                                                                         tool_input={"command": "git reset --hard"}),
+                                 cwd=repo)
+    deny = ki213_try(lambda: json.loads(out)["hookSpecificOutput"])
+    check("c4b b4 pretool-json: a block is permissionDecision deny", code == 0 and isinstance(deny, dict)
+          and deny.get("permissionDecision") == "deny" and "DANGER_BLOCKED [D02]" in
+          str(deny.get("permissionDecisionReason")), (code, out[-300:]))
+    rh.hook_lines("Stop", dict(agent, hook_event_name="Stop"), repo, state_dir=state)
+    pending = []
+    first = rh.for_event("PreToolUse", agent, repo, state_dir=state, pending=pending) \
+        if "pending" in inspect.signature(rh.for_event).parameters else []
+    second = rh.for_event("PreToolUse", agent, repo, state_dir=state, pending=[]) \
+        if "pending" in inspect.signature(rh.for_event).parameters else []
+    check("c4b b4 pending: the line comes back while not delivered", any("H-182" in x for x in first)
+          and any("H-182" in x for x in second), (first, second))
+    if callable(getattr(rh, "delivered", None)):
+        rh.delivered(pending, state)
+    check("c4b b4 delivered(): marked, the next ask is quiet",
+          rh.hook_lines("PreToolUse", agent, repo, state_dir=state) == [] and len(pending) == 1, pending)
+    rh.hook_lines("Stop", dict(agent, hook_event_name="Stop"), repo, state_dir=state)
+    code, out, err = rg_hook_400("hook_guard.py", ["--hook", "pre-tool", "--config", cfg], agent, cwd=repo)
+    check("c4b b4 exit2 (default): the plain HINT line as before", code == 0 and out.startswith("HINT H-182"),
+          (code, out[-200:]))
+    code, out, err = rg_hook_400("hook_guard.py", ["--hook", "pre-tool", "--config", cfg, "--hook-format", "json"],
+                                 dict(agent, tool_name="Bash", tool_input={"command": "git reset --hard"}), cwd=repo)
+    check("c4b b4 json (as before): {decision: block}", code == 0 and json.loads(out or "{}").get("decision") == "block",
+          out[-200:])
+
+
+def main(argv=None):
+    global ONLY
     sys.stdout.reconfigure(encoding="utf-8")
+    ONLY = only_groups(sys.argv[1:] if argv is None else argv)
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
     try:
         guarded(test_gate, tmp)
@@ -37351,11 +37988,27 @@ def main():
         guarded(test_ki_186_claims_say_what_code_does, tmp)  # 5.0.0 C3L5B KI-186 gap
         guarded(test_ki_148_order_template_keeps_condition, tmp)  # 5.0.0 C3L5B KI-148
         # ---- C3L5B end ----
+        # ---- C4B begin ----
+        guarded(test_ki_264_only_probe)  # 5.0.0 C4B B6
+        guarded(test_ki_264_selftest_only)  # 5.0.0 C4B B6
+        guarded(test_ki_259_variant_block_rows_have_purpose, tmp)  # 5.0.0 C4B B1
+        guarded(test_ki_260_variant_agent_tools, tmp)  # 5.0.0 C4B B2
+        guarded(test_ki_261_state_dir_ignores_itself, tmp)  # 5.0.0 C4B B3
+        guarded(test_ki_266_variant_rule_files, tmp)  # 5.0.0 C4B B9
+        guarded(test_ki_262_pretool_json_delivered_once, tmp)  # 5.0.0 C4B B4
+        guarded(test_ki_263_variant_settings_replaced, tmp)  # 5.0.0 C4B B5
+        guarded(test_ki_254_builtin_allowed_shared_block, tmp)  # 5.0.0 C4B B7
+        guarded(test_ki_265_ki219_follows_variant_approval, tmp)  # 5.0.0 C4B B8
+        guarded(test_ki_269_unittest_method_names, tmp)  # 5.0.0 C4B T3 (KI-269)
+        guarded(test_ki_267_require_clear_decisions, tmp)  # 5.0.0 C4B T1 (KI-267)
+        guarded(test_ki_268_release_ledger_variant_repos, tmp)  # 5.0.0 C4B T2 (KI-268)
+        # ---- C4B end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:
         print(f"FAIL {failure}")
     note = ", see SKIP lines" if skipped else ""  # 2.2.4: every SKIP counted on its own, never inside passed
+    note += f"; only={len(ONLY)} group(s)" if ONLY is not None else ""  # 5.0.0 C4B B6
     print(f"selftest: {total - len(failures)}/{total} passed; skipped={len(skipped)}{note}")
     return 1 if failures else 0
 

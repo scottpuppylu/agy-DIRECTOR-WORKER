@@ -32,6 +32,15 @@ Library (other tools call these):
   log_override(audit, rule, source, scope, session_id=None, safety=None)                 audit kind=rule_override
   user_rule_edit(call) -> fields | None   PostToolUse: the rule_change line for an edit of the project's rule file
   is_setting(path, extra=()) -> bool      a result-affecting setting file (KI-176)
+  is_project_rule_file(path) -> bool      a project rule file: a PROJECT_RULE_NAMES name, or (5.0.0 C4B B9) a path
+                                          a variant names in adapters/<x>/VARIANT.json `rule_files`
+  rule_files(problems=None) -> [pattern]  those VARIANT.json patterns (a bad entry is left out, named in problems)
+
+5.0.0 C4B B9 (agy ask 3): `rule_files` patterns are matched by path parts, case ignored: `*` / `?` / `[..]` stay in
+one part, `**` is any number of parts (none too: `.claude/rules/**/*.md` also covers `.claude/rules/a.md`). A pattern
+is read from the project root, and since a tool call names an absolute path, a path matches when its last parts match
+the whole pattern (`.agent/rules/*.md` covers `/work/p/.agent/rules/x.md`). A pattern starting with `~/` is the
+user's home folder: the whole path must match it.
 
 A normative sentence holds 必須 / 不准 / 不得 / 不能 / 不可 / 禁止 / 一律 / 永遠 / 務必 / 只能 / 只准 / 一定要 /
 must / never / shall / always / do not / required. Code blocks are skipped, and a sentence ending in 「（說明）」
@@ -95,10 +104,65 @@ def is_dw_rule_file(path):
     return _match(path, DW_RULE_GLOBS)
 
 
+_RULE_FILES = {}  # tools folder -> the VARIANT.json rule_files patterns, read once a process
+
+
+def rule_files(problems=None, tools_dir=None):
+    """5.0.0 C4B B9: the `rule_files` patterns of every adapters/<x>/VARIANT.json beside the tools folder (read with
+    variant_info.variant_values), in file order, each once. An entry that is not a non-empty string (or a value that
+    is not a list) is left out and, with problems (a list), named there."""
+    folder = pathlib.Path(tools_dir) if tools_dir else TOOLS
+    key = str(folder)
+    if key in _RULE_FILES and problems is None:
+        return _RULE_FILES[key]
+    patterns, notes = [], []
+    try:
+        spec = importlib.util.spec_from_file_location("dw_rc_variant_info", folder / "variant_info.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        values, notes = module.variant_values("rule_files", folder)
+    except (OSError, ImportError, SyntaxError) as error:
+        values, notes = {}, [f"variant_info.py cannot be read ({type(error).__name__})"]
+    for name, value in sorted(values.items()):
+        for entry in value if isinstance(value, list) else [value]:
+            if isinstance(entry, str) and entry.strip() and entry.strip() not in patterns:
+                patterns.append(entry.strip())
+            elif not (isinstance(entry, str) and entry.strip()):
+                notes.append(f"{name}: rule_files entry {entry!r} is not a path pattern (a non-empty string)")
+    _RULE_FILES[key] = patterns
+    if problems is not None:
+        problems.extend(notes)
+    return patterns
+
+
+def _parts_match(parts, pattern):
+    """True when the path parts match the pattern parts (fnmatch per part, `**` any number of parts)."""
+    if not pattern:
+        return not parts
+    if pattern[0] == "**":
+        return any(_parts_match(parts[i:], pattern[1:]) for i in range(len(parts) + 1))
+    return bool(parts) and fnmatch.fnmatchcase(parts[0], pattern[0]) and _parts_match(parts[1:], pattern[1:])
+
+
+def rule_file_match(path, pattern, home=None):
+    """5.0.0 C4B B9: True when PATH is a file the rule_files PATTERN names (see the module text), case ignored."""
+    parts = [x for x in str(path).replace("\\", "/").lower().split("/") if x not in ("", ".")]
+    text = str(pattern).replace("\\", "/").strip().lower()
+    if text.startswith("~/"):
+        root = str(home if home is not None else pathlib.Path.home()).replace("\\", "/").lower()
+        want = [x for x in root.split("/") if x] + [x for x in text[2:].split("/") if x not in ("", ".")]
+        return _parts_match(parts, want)
+    want = [x for x in text.split("/") if x not in ("", ".")]
+    return bool(want) and any(_parts_match(parts[i:], want) for i in range(len(parts)))
+
+
 def is_project_rule_file(path):
-    """A project rule file by name (CLAUDE.md, AGENTS.md ...); case ignored, as Windows and macOS find claude.md too."""
+    """A project rule file by name (CLAUDE.md, AGENTS.md ...); case ignored, as Windows and macOS find claude.md too.
+    5.0.0 C4B B9: also a path one of the variants' VARIANT.json rule_files patterns names (.agent/rules/*.md ...)."""
     name = pathlib.PurePath(str(path).replace("\\", "/")).name.lower()
-    return name in {n.lower() for n in PROJECT_RULE_NAMES}
+    if name in {n.lower() for n in PROJECT_RULE_NAMES}:
+        return True
+    return any(rule_file_match(path, pattern) for pattern in rule_files())
 
 
 # ---- normative sentences ----

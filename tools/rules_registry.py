@@ -22,7 +22,11 @@ else a standard, else judgment; text is what is left over, and guard_check.py li
 
 A block / ask row keeps its purpose, why-not-only-remind, three counter-examples and legal exit where they already are
 (guard_rules.json, a module's BLOCK_RULES); the row only names the same id, and that id must be found there
-(rules_purpose_check.py reads the same tables), else RULE_NO_PURPOSE. An enforced_by `file:function` must name a file
+(rules_purpose_check.py reads the same tables), else RULE_NO_PURPOSE. 5.0.0 C4B B1: the tables also include the
+BLOCK_RULES of the modules each adapters/<x>/VARIANT.json lists in block_rule_modules (as id, as path:id and as
+module-name:id), so a variant registers its own block rows; such a table must be whole (purpose, why_not_remind, an
+allowed way: exit / allowed / way_out, and 3 or more negatives unless it never blocks), else the row is
+RULE_NO_PURPOSE naming what the table lacks. An enforced_by `file:function` must name a file
 of the checkout that defines that function, and a test name a function of a self-test suite (tools/selftest.py,
 adapters/*/selftest*.py), else RULE_FIELD.
 
@@ -124,9 +128,39 @@ def _text(value):
     return isinstance(value, str) and value.strip() != ""
 
 
+def variant_purposes(repo):
+    """5.0.0 C4B B1: {id: [what its table lacks]} for the BLOCK_RULES of the modules in adapters/<x>/VARIANT.json
+    block_rule_modules, read the way rules_purpose_check.py reads them (that tool, beside this one, loads them); each
+    entry as id, as <path>:id and as <module name>:id. A module that cannot be read gives no ids (its rows are then
+    RULE_NO_PURPOSE; rules_purpose_check.py check names the module)."""
+    try:
+        checker = _load("rules_purpose_check")
+        modules, _ = checker.variant_modules(pathlib.Path(repo) / "tools")
+        ways = tuple(getattr(checker, "VARIANT_WAYS", ("exit", "allowed", "way_out")))
+    except Exception:  # noqa: BLE001 - no variant table read: the rows say RULE_NO_PURPOSE
+        return {}
+    found = {}
+    for rel, module in modules:
+        table = getattr(module, "BLOCK_RULES", None)
+        for entry in table if isinstance(table, list) else []:
+            if not isinstance(entry, dict) or not _text(entry.get("id")):
+                continue
+            lacks = [key for key in ("purpose", "why_not_remind") if not _text(entry.get(key))]
+            if not any(_text(entry.get(key)) for key in ways):
+                lacks.append(f"an allowed way ({' / '.join(ways)})")
+            negatives = entry.get("negatives") if isinstance(entry.get("negatives"), list) else []
+            if len(negatives) < 3 and "never blocks" not in str(entry.get("why_not_remind", "")):
+                lacks.append(f"3 counter-examples (has {len(negatives)})")
+            rid = str(entry["id"])
+            for key in (rid, f"{rel}:{rid}", f"{pathlib.PurePath(rel).stem}:{rid}"):
+                found[key] = [f"the purpose table of {rel}"] + lacks if lacks else []
+    return found
+
+
 def purpose_ids(repo):
     """Every id whose purpose table rules_purpose_check.py reads: guard_rules.json rules and each module's BLOCK_RULES
-    (as id and as module:id)."""
+    (as id and as module:id), and since 5.0.0 C4B B1 the variants' block_rule_modules (variant_purposes). A dict:
+    id -> what its table lacks (empty: whole); the base tables are checked by rules_purpose_check.py itself."""
     tools = pathlib.Path(repo) / "tools"
     ids = set()
     try:
@@ -147,7 +181,9 @@ def purpose_ids(repo):
         block = re.search(r"^BLOCK_RULES\s*=\s*\[(.*?)^\]", text, re.M | re.S)
         for rid in re.findall(r"[\"']id[\"']\s*:\s*[\"']([^\"']+)[\"']", block.group(1) if block else ""):
             ids |= {rid, f"{name}:{rid}"}
-    return ids
+    found = variant_purposes(repo)
+    found.update({rid: [] for rid in ids})  # a base id keeps its base table
+    return found
 
 
 def _defined(repo, rel, func):
@@ -223,7 +259,12 @@ def row_problems(row, repo, purposes, tests):
         out.append(f"RULE_FIELD {where}: severity {row['severity']!r} is not FAIL or WARN")
     if form in ("block", "ask") and _text(rid) and rid not in purposes:
         out.append(f"RULE_NO_PURPOSE {where}: a {form} row whose id is in no purpose table (guard_rules.json, "
-                   "BLOCK_RULES); write the purpose, why not only remind, 3 counter-examples and the exit there")
+                   "BLOCK_RULES, a VARIANT.json block_rule_modules module); write the purpose, why not only remind, "
+                   "3 counter-examples and the exit there")
+    elif form in ("block", "ask") and _text(rid) and purposes.get(rid):  # 5.0.0 C4B B1: a variant table not whole
+        table, *lacks = purposes[rid]
+        out.append(f"RULE_NO_PURPOSE {where}: {table} lacks {', '.join(lacks)}; a {form} rule needs its purpose, "
+                   "why not only remind, 3 counter-examples and the exit")
     return out
 
 

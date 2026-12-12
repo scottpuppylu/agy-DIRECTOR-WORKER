@@ -21,7 +21,8 @@ is a note: `open（waiting for a decision）` is open.
                 the repo of the row's layer (--repo DIR for the base layer, --repo LAYER=DIR for others; layer base,
                 基板, 全部 or all is the base repo). No repo for the layer: counted, `~ WARN KI_COMMIT_UNVERIFIED`.
               a test name `test_...`: it must be in --registry (REGRESSIONS.json) or defined in a repo's
-                tools/selftest.py or adapters/*/selftest*.py; with neither given it is counted with
+                tools/selftest.py or adapters/*/selftest*.py (5.0.0 C4B T3: also an indented unittest method
+                `def test_...(self)` or `async def`); with neither given it is counted with
                 `~ WARN KI_TEST_UNVERIFIED`.
                 All digits (5354888) is tried as a commit too (5.0.0, KI-224): found in a repo of the layer it counts
                 and is compared like any commit; a number that is no commit there (a date, a count) is skipped, and
@@ -46,6 +47,13 @@ Also FAIL: a repeated ID, an empty ID, a row with fewer cells than its header (a
 --require-clear (5.0.0: a release carries no known problem forward): every row must be done with evidence. Each
 row that is not (open, reset-to-open, and also won't do / waiting / deferred, even with a decision ID) is FAIL
 `KI_NOT_CLEAR <ID>: <status>, owner <order>`. release.py's ledger step always checks this way.
+5.0.0 C4B T1, the legal exit: with --decisions FILE (repeatable; release.py --decisions or "decisions" in its config)
+a row whose status is won't do or deferred (不做, 延後, won't do, wontfix, deferred; not 等資料 / waiting) and whose
+evidence cell names a decision ID that is 有效 (valid, active) in a decision table of FILE is decided: it is not
+KI_NOT_CLEAR, and `~ NOTE KI_DECIDED <ID>: <status>, <decision> 有效` says so. A decision table is any table of FILE
+with an ID (編號) and a status (狀態) column, and no owner column, whose ID cells are decision IDs (RULING_410_PLAN.md's
+決定表). A decision that is not in it, or whose status is anything else (`已由 DD-4107 撤銷`, revoked), or a closed row
+without a decision ID stays KI_NOT_CLEAR, the reason in brackets. A FILE with no decision table: exit 2.
 With --require-clear each done row must also prove that its regression test went from red to green (5.0.0, KI-158):
 the evidence cell names `red:<commit>` (the test fails on that commit, before the fix) and `green:<commit>` (it passes
 there, after the fix). A side missing: FAIL KI_NO_RED_GREEN. A side that cannot apply (a done row that fixed no code,
@@ -72,7 +80,7 @@ CHANGELOG 延後 (deferred) part, generated from the ledger so it cannot quietly
                                  Last line `CHANGELOG_DEFERRED: PASS|FAIL version=X open=n listed=n`.
 
   known_issues_check.py LEDGER.md [--repo DIR] [--repo LAYER=DIR ...] [--plan PLAN.md] [--registry REGRESSIONS.json]
-                        [--root DIR ...] [--owner-pattern RE] [--decision-pattern RE] [--strict] [--require-clear]
+                        [--root DIR ...] [--owner-pattern RE] [--decision-pattern RE] [--strict] [--require-clear [--decisions FILE ...]]
                         [--changelog-deferred] [--check-changelog CHANGELOG.md [--version X.Y.Z]]
 """
 import argparse
@@ -92,6 +100,10 @@ OPEN_WORDS = ("open",)
 DONE_WORDS = ("done", "done-with-evidence")
 RESET_WORDS = ("reset-to-open",)
 CLOSE_WORDS = ("不做", "等資料", "延後", "won't do", "wont do", "wontfix", "won't fix", "waiting", "deferred")
+# 5.0.0 C4B T1: the closures --require-clear --decisions accepts as decided (not 等資料 / waiting: that waits for data)
+DECIDED_WORDS = ("不做", "延後", "won't do", "wont do", "wontfix", "won't fix", "deferred")
+VALID_WORDS = ("有效", "valid", "active", "in force")  # the status of a decision that still holds
+DECISION_COLUMNS = {"id": ("編號", "id", "decision", "決定"), "status": ("狀態", "status")}
 BASE_LAYERS = ("base", "基板", "全部", "all")
 NONE_WORDS = ("", "—", "-", "–", "n/a", "none", "無", "沒有")
 EVIDENCE_EXT = r"(?:md|txt|log|json|jsonl|py|sh|yml|yaml|csv|toml|ps1)"
@@ -306,6 +318,10 @@ def plan_files(text):
     return found
 
 
+# 5.0.0 C4B T3: a test function or a unittest method (indented, `async def` too) at the start of a line
+TEST_DEF = re.compile(r"^[ \t]*(?:async[ \t]+)?def (test_\w+)\(", re.M)
+
+
 def test_names(registry, repos):
     """(set of known test names, whether any source was given). Sources: the registry and the repos' self-tests."""
     names, given = set(), False
@@ -318,7 +334,7 @@ def test_names(registry, repos):
         for path in files:
             if path.is_file():
                 given = True
-                names |= set(re.findall(r"^def (test_\w+)\(", path.read_text(encoding="utf-8", errors="replace"), re.M))
+                names |= set(TEST_DEF.findall(path.read_text(encoding="utf-8", errors="replace")))
     return names, given
 
 
@@ -460,9 +476,75 @@ def check_ledger(path, repos=None, roots=(), plan=None, registry=None, owner_pat
     return problems, warnings, counts, rows
 
 
-def not_clear(rows):
-    """--require-clear: one KI_NOT_CLEAR line per row that is not done (open, reset, closed by a decision, no status)."""
+def read_decisions(paths, decision_pattern=DECISION):
+    """5.0.0 C4B T1: {decision ID: [status cells]} from the decision tables of PATHS: tables with an ID (編號) and a
+    status (狀態) column and no owner column, rows whose ID cell is one decision ID. ValueError: a file has no such
+    row; OSError / UnicodeDecodeError: it cannot be read."""
+    decision_re, found = re.compile(decision_pattern), {}
+    for path in paths:
+        got = 0
+        for head, rows in tables(pathlib.Path(path).read_text(encoding="utf-8")):
+            cols = column_map(head, DECISION_COLUMNS)
+            if {"id", "status"} - set(cols) or "owner" in column_map(head):
+                continue
+            for _, cell in rows:
+                ident = cell[cols["id"]].strip().strip("`*") if len(cell) > max(cols.values()) else ""
+                if decision_re.fullmatch(ident):
+                    found.setdefault(ident, []).append(cell[cols["status"]].strip())
+                    got += 1
+        if not got:
+            raise ValueError(f"{pathlib.Path(path).name} has no decision table (a table with an ID (編號) and a status "
+                             "(狀態) column whose rows are decision IDs)")
+    return found
+
+
+def plain_word(cell):
+    return re.sub(r"[（(][^）)]*[）)]", "", cell).strip().strip("`*").strip().lower()
+
+
+def decided(row, decisions, decision_pattern=DECISION):
+    """5.0.0 C4B T1: (True, decision ID) when ROW is won't do / deferred (不做, 延後) and its evidence names a decision
+    that is 有效 in DECISIONS (read_decisions); else (False, why)."""
+    if row["kind"] != "closed" or not any(w in plain_word(row["status"]) for w in DECIDED_WORDS):
+        return False, "only 不做 / 延後 with a valid decision is decided"
+    ids = list(dict.fromkeys(m.group(0) for m in re.finditer(decision_pattern, row["evidence"])))
+    if not ids:
+        return False, "no decision ID in the evidence cell"
+    for ident in ids:
+        states = decisions.get(ident) or []
+        if states and all(plain_word(s) in VALID_WORDS for s in states):
+            return True, ident
+    return False, "; ".join(f"{i} is not in the decision table" if i not in decisions else
+                            f"{i} is {' / '.join(decisions[i])}, not 有效" for i in ids)
+
+
+def decided_rows(rows, decisions, decision_pattern=DECISION):
+    """5.0.0 C4B T1: [(ID, status, decision ID)] of the rows --decisions accepts as decided."""
+    out = []
+    for r in rows:
+        ok, ident = decided(r, decisions, decision_pattern) if decisions is not None else (False, "")
+        if ok:
+            out.append((r["id"] or f"(line {r['line']})", r["status"], ident))
+    return out
+
+
+def not_clear(rows, decisions=None, decision_pattern=DECISION):
+    """--require-clear: one KI_NOT_CLEAR line per row that is not done (open, reset, closed by a decision, no status).
+    5.0.0 C4B T1: with DECISIONS (read_decisions) a row decided() is left out, and a closed row that is not decided
+    gets the reason in brackets."""
+    why = {}
+    if decisions is not None:
+        kept = []
+        for r in rows:
+            if r["kind"] == "closed":
+                ok, reason = decided(r, decisions, decision_pattern)
+                if ok:
+                    continue
+                why[id(r)] = f" ({reason})"
+            kept.append(r)
+        rows = kept
     return [f"KI_NOT_CLEAR {r['id'] or '(no ID)'}: {r['status'] or 'no status'}, owner {r['owner'] or 'none'}"
+            f"{why.get(id(r), '')}"
             for r in rows if r["kind"] != "done"]
 
 
@@ -504,11 +586,14 @@ def red_green(rows, repos=None):
     return problems, warnings
 
 
-def require_clear(rows, repos=None):
+def require_clear(rows, repos=None, decisions=None, decision_pattern=DECISION):
     """--require-clear: (problems, warnings): KI_NOT_CLEAR for each row that is not done, and the red/green proof
-    of each done row (KI-158). release.py's ledger step calls this."""
+    of each done row (KI-158). release.py's ledger step calls this. 5.0.0 C4B T1: DECISIONS (read_decisions of
+    --decisions) lets a row closed by a valid decision pass, with a NOTE KI_DECIDED line among the warnings."""
     problems, warnings = red_green(rows, repos)
-    return not_clear(rows) + problems, warnings
+    notes = [f"NOTE KI_DECIDED {ident}: {status}, {decision} 有效 in the decision table"
+             for ident, status, decision in decided_rows(rows, decisions, decision_pattern)]
+    return not_clear(rows, decisions, decision_pattern) + problems, warnings + notes
 
 
 def open_rows(rows):
@@ -627,6 +712,9 @@ def main(argv=None):
     ap.add_argument("--strict", action="store_true", help="a done row without a test name FAILs")
     ap.add_argument("--require-clear", action="store_true",
                     help="every row must be done: an open, reset or closed row FAILs (KI_NOT_CLEAR)")
+    ap.add_argument("--decisions", action="append", default=[], metavar="FILE",
+                    help="5.0.0 C4B T1: with --require-clear, a 不做 / 延後 row whose decision is 有效 in a decision "
+                         "table of FILE (RULING_410_PLAN.md) is decided, not KI_NOT_CLEAR")
     ap.add_argument("--changelog-deferred", action="store_true", help="print the CHANGELOG 延後 part from the ledger")
     ap.add_argument("--check-changelog", metavar="CHANGELOG", help="compare its 延後 part with the ledger")
     ap.add_argument("--version", help="with --check-changelog: the section to check (default: the top one)")
@@ -652,7 +740,13 @@ def main(argv=None):
                   file=sys.stderr)
         return 0
     if a.require_clear:
-        clear, more = require_clear(rows, parse_repos(a.repo))
+        try:
+            decisions = read_decisions(a.decisions, a.decision_pattern) if a.decisions else None
+        except (OSError, UnicodeDecodeError, ValueError) as error:
+            print(f"FAIL --decisions: {error if type(error) is ValueError else type(error).__name__ + ': ' + str(error)}")
+            print("KNOWN_ISSUES: FAIL rows=0 open=0 done=0 reset=0 closed=0")
+            return 2
+        clear, more = require_clear(rows, parse_repos(a.repo), decisions, a.decision_pattern)
         problems, warnings = problems + clear, warnings + more
     print(f"{'FAIL' if problems else 'OK  '} {path.name}")
     for p in problems:

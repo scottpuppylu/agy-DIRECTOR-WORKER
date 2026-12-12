@@ -94,6 +94,17 @@ MAJOR：部分舊設定和舊工單會變成不通過，見「遷移」和「從
 
 - 第 1 批補記（C3W 對 `rule_change.py changelog --since v4.0.1` 時發現漏記）：`tools/guard_rules.json` 每條規則加上 `purpose` 目的句，G01、G02、G10、G12、G20、G21、G30、G41、G42、G51、G52 是既有規則補目的；新增 G55（專案初衷只由 PO 定，不由代理改，KI-167）、G56（記憶檔封存不刪，錯的那份使用者同意後仍可刪，KI-167）。`docs/11_claude_desktop.md`「開 worker 的限制」改成「開不開由 PO 決定」，「結束工作線」說明確認視窗是使用者自己選的權限模式，不是 DW 加的步驟（KI-036）。
 
+- C4B（第 4 批基板：四條變體線提出的基板要求，v410/C4V_BASE_ASKS.md）：
+  - C4B B6（KI-264）：基板 `tools/selftest.py` 加 `--only NAME[,NAME]`（可重複），只跑 main() 裡這幾組，摘要尾端多 `; only=<n> group(s)`；名字打錯、不是 main() 會跑的組、或清單是空的，結束碼 2，不會安靜地跑 0 組算通過（和 `selftest_deepseek.py --only` 同一做法）。
+  - C4B B1（KI-259）：`rules_registry.py` 的目的表也讀各變體 `adapters/<x>/VARIANT.json` 的 `block_rule_modules` 列出的模組（BLOCK_RULES 的 id、`路徑:id`、`模組名:id` 都算），變體可以在自己的 `RULES_REGISTRY.json` 登記自己的 block／ask 列。那份表要完整：目的、為什麼只提醒不夠、合法出口（exit／allowed／way_out）、3 個以上反例（從不擋的除外）；缺一項，該列判 RULE_NO_PURPOSE 並寫出缺什麼。
+  - C4B B2（KI-260）：`rule_hints.py` 的 H-182（子代理提示詞沒寫專案語言）可由變體登記自己的子代理工具：`adapters/<x>/VARIANT.json` 的 `agent_tools`，每筆 `{"tool": 工具名, "prompt_field": 欄位或欄位清單}`（例如 Codex 的 `spawn_agent` 讀 `message`）。預設照舊是 `Agent`／`Task` 讀 `prompt`；格式不對的條目不採用，`agent_tools(problems)` 會列出來。
+  - C4B B9（KI-266）：`rule_change.is_project_rule_file` 除了原本的檔名清單（PROJECT_RULE_NAMES），也讀變體在 `adapters/<x>/VARIANT.json` 的 `rule_files` 路徑樣式（依路徑段比對、不分大小寫；`**` 可跨任意層，也可以是 0 層；`~/` 是使用者家目錄）。Antigravity 的 `.agent/rules/*.md`、`.agents/rules/*.md` 等改了也會記成 rule_change（KI-161 ④）。新函式 `rule_files(problems)`、`rule_file_match(path, pattern)`；格式不對的條目不採用並列出。
+  - C4B B5（KI-263）：`guard_check.py` 的 settings 項讀變體 VARIANT.json `settings_replaced`（`[{"item": "hooks.PostToolUse", "by": "post_tool_hook.py"}]`；item 也涵蓋「ITEM <腳本>」項，by 相對於該 VARIANT.json 所在資料夾）。宣告了且檔案在：不判缺；沒宣告、或檔案不在：照舊 MISSING。格式錯的項目印 NOTE、不取代任何東西；設定報告其他問題行照算。
+  - C4B B7（KI-254）：`tools/hook_guard.py` 的 `BUILTIN_ALLOWED` 用 `# DW-SHARED dw-builtin-allowed` … `# /DW-SHARED dw-builtin-allowed` 標成共用區塊（值不變），`base_sync_check.py --shared` 會拿 agy 的 seatbelt_hook.py 副本來比：不再 SHARED_SINGLE，內容不同時 SHARED_DIFFERS。
+  - C4B B8（KI-265）：`test_ki_219_brief_history_hashes` 不再寫死 `approve --from-chat`，改讀 `spec_gate.approval_how("approve")`（變體 VARIANT.json approval_how，否則基板方式）；新測試在帶變體核准方式的副本裡跑它。只改測試。
+  - C4B T1（KI-267）：`known_issues_check.py --require-clear --decisions FILE` 與 `release.py --decisions FILE`（或設定檔 `"decisions"`）給「不做／延後」一條合法出口：證據欄寫的決定編號（DD-x）在決定表裡狀態是「有效」，這列就不擋，印 `NOTE KI_DECIDED`；決定表沒有這個編號、狀態不是有效（例如已撤銷）、證據欄沒寫編號、「等資料」或未結，照舊 KI_NOT_CLEAR 並寫出原因。決定檔不存在或沒有決定表 → 停（exit 2）。不帶 --decisions 時行為不變。真實總表：KI-131、144（DD-4111）、149～151（DD-4113）都是 KI_DECIDED。
+  - C4B T2（KI-268）：`release.py` 的帳本步驟可帶變體 repo 與 registry：`--ledger-repo LAYER=DIR`（可重複；或設定檔 `"ledger_repos"`：`{"cld": "../cld"}` 或 `["cld=../cld"]`，相對 repo）讓變體列的 commit、紅綠 commit、`adapters/<x>/selftest*.py` 測試名在那個變體的 checkout 裡查；`--ledger-registry FILE`（或 `"ledger_registry"`）把 REGRESSIONS.json 的測試名也算找到。沒寫 LAYER=、又寫一次 base、資料夾或 registry 不存在 → 停。不帶時行為不變。真實總表帶 4 個變體＋registry：KI_EVIDENCE_NOT_FOUND 24→8、KI_COMMIT_UNVERIFIED 24→0（剩下 8 條是示範時總表不在 repo/DIRECTOR/ 的檔案路徑，加 repo 當 root 後 0）。
+
 ### 行為改變
 
 - 新的詢問：本機 `git tag -d／-f`（G53）、印出環境變數值（G57；PATH、TEMP、USERPROFILE 等一般設定照樣放行）。
@@ -168,6 +179,12 @@ MAJOR：部分舊設定和舊工單會變成不通過，見「遷移」和「從
   - `guard_check.py` 多一項 `claims`：docs/14 防護一節多了沒登記的說法、登記的測試不再驗它，就失敗（KI-186）。
   - `rules_registry.py check` 新的失敗：`RULE_ID_COLLISION`（變體用了基板沒定義的 G 編號、登記過的撞號，或基板用了變體前綴）、`RULE_ID_PREFIX`（變體自己的擋下規則編號沒帶前綴）（KI-192）。
   - `rules_registry.py check` 新的失敗：判斷型（judgment）列沒有 `verify` 判 RULE_FIELD（KI-187）。text 列不受影響，仍由 guard_check 列出。
+
+- C4B（第 4 批基板：四條變體線提出的基板要求，v410/C4V_BASE_ASKS.md）：
+  - C4B B1（KI-259）：變體 `RULES_REGISTRY.json` 裡自己規則的 block／ask 列，表完整時不再判 RULE_NO_PURPOSE（以前一律判）；表不完整的，RULE_NO_PURPOSE 的訊息改成寫出缺哪幾項。
+  - C4B B3（KI-261）：DW 自己的執行狀態資料夾 `<專案>/.dw_state/`（rule_hints 每輪狀態與核准紀錄、hints 每輪狀態、喚醒計時、wake_os 紀錄、loop_guard）現在會自己忽略自己：寫狀態的地方都先經 `_runtime.ready_state_dir`，它用 `_runtime.ensure_gitignore` 在 `.dw_state/.gitignore` 加一行 `*`。所以 `git status`、`worktree.uncommitted`、`handoff`、`scope_check` 不再把 Hook 自己寫的狀態算成工作檔，不必另外安裝，每個 worktree、重新 clone 後都一樣。原本就有的 `.gitignore` 行保留；名稱不是 `.dw_state` 的狀態資料夾（專案自己設定的 state_dir）不動。新常數 `_runtime.STATE_IGNORE_LINE`（`.dw_state/`）給變體的 setup 寫進專案 .gitignore 用。
+  - C4B B4（KI-262）：`hook_guard.py --hook pre-tool --hook-format pretool-json` 以 Claude Code 的 PreToolUse JSON 回答（擋下 = permissionDecision deny，提醒 = additionalContext；平台會丟掉 PreToolUse 純文字 stdout）。rule_hints 的「一輪一次」提醒改成**真的印出後才記為已顯示**：`rule_hints.for_event(..., pending=[])` 只給不記、`rule_hints.delivered(pending, state_dir)` 再記；hook_guard 印出後才記，所以同一事件的第二個 hook（cld spec_gate_hook）不會搶先用掉、也不會被沒送達的項目用掉。exit2／json 不變。cld 同步時把 `--danger-guard` 項目加上 `--hook-format pretool-json`。
+  - C4B T3（KI-269）：`known_issues_check.py` 的 test_names 也認 unittest 類別方法（縮排的 `def test_...(self)`、`async def`），變體的 unittest 自測（cdx selftest_cdx.py）裡的測試名不再是 KI_EVIDENCE_NOT_FOUND；只出現在字串或註解裡的名字照舊不算。
 
 ### 從 4.x 升級
 

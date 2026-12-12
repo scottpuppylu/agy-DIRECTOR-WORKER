@@ -11,6 +11,10 @@ Hook contract (platform-neutral; each variant wires it to its own events):
           {"decision": "block", "reason": "..."} on stdout
   remind  exit 0 with the text on stdout
   pass    exit 0, nothing printed
+  5.0.0 C4B B4: --hook-format pretool-json (hook_guard --hook pre-tool) answers in the PreToolUse JSON of platforms
+          that drop a PreToolUse hook's plain stdout (Claude Code): block = exit 0 and {"hookSpecificOutput":
+          {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "..."}}, remind =
+          exit 0 and {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": "..."}}
 Paths in the runtime block are relative to the folder of the config file (without --config: the current folder).
 
 Reset time (R-13): this file does not read reset times. stop_gate.py wake uses the shared reader
@@ -194,8 +198,20 @@ def read_hook_input(stream=None):
     return data if isinstance(data, dict) else {}
 
 
+PRETOOL_JSON = "pretool-json"  # 5.0.0 C4B B4
+
+
+def pretool_answer(**fields):
+    """5.0.0 C4B B4: the PreToolUse JSON answer {"hookSpecificOutput": {"hookEventName": "PreToolUse", **fields}}."""
+    return json.dumps({"hookSpecificOutput": dict({"hookEventName": "PreToolUse"}, **fields)}, ensure_ascii=False)
+
+
 def hook_block(reason, fmt="exit2"):
-    """Block: exit 2 with the reason on stderr, or (fmt json) exit 0 with a decision object on stdout."""
+    """Block: exit 2 with the reason on stderr, or (fmt json) exit 0 with a decision object on stdout, or (fmt
+    pretool-json, 5.0.0 C4B B4) exit 0 with the PreToolUse permissionDecision deny answer."""
+    if fmt == PRETOOL_JSON:
+        print(pretool_answer(permissionDecision="deny", permissionDecisionReason=reason.rstrip()))
+        return 0
     if fmt == "json":
         print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
         return 0
@@ -203,9 +219,14 @@ def hook_block(reason, fmt="exit2"):
     return 2
 
 
-def hook_remind(text):
-    """Remind only: exit 0 with the text on stdout."""
-    print(text.rstrip())
+def hook_remind(text, fmt="exit2"):
+    """Remind only: exit 0 with the text on stdout; (fmt pretool-json, 5.0.0 C4B B4) the PreToolUse additionalContext
+    answer instead. stdout is flushed, so a caller that marks a reminder as shown afterwards knows it went out."""
+    if fmt == PRETOOL_JSON:
+        print(pretool_answer(additionalContext=text.rstrip()))
+    else:
+        print(text.rstrip())
+    sys.stdout.flush()
     return 0
 
 
@@ -395,6 +416,30 @@ def ensure_gitignore(folder, lines):
     joint = newline if text and not text.endswith(("\n", "\r")) else ""
     path.write_bytes(bom + (text + joint + newline.join(add) + newline).encode("utf-8"))
     return add
+
+
+# 5.0.0 C4B B3 (cdx ask 3, agy 0231e34): DW's own runtime state folder (stop_gate.state_dir and loop_guard.state_dir
+# default) and the line a project .gitignore uses for it
+STATE_DIR_NAME = ".dw_state"
+STATE_IGNORE_LINE = ".dw_state/"
+
+
+def ready_state_dir(folder):
+    """5.0.0 C4B B3: make the state folder (mkdir -p) before a state file is written into it. A folder named .dw_state
+    (DW's own runtime state: rule_hints rounds and approvals, hints rounds, wake timers, the wake_os record, loop_guard
+    rings) also ignores itself: ensure_gitignore(folder, ["*"]) adds `*` to its .gitignore (lines already there are
+    kept; a `!*` there is someone's choice and stays). So git status, worktree.uncommitted, handoff and scope_check
+    never count the hooks' own writes as work, in every worktree and after a fresh clone, with no install step. A state
+    folder with another name (a project's own state_dir setting) is only made. Returns the folder; an OSError while
+    making the folder is raised, one while writing the .gitignore is not (the state write goes on)."""
+    folder = pathlib.Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    if folder.name == STATE_DIR_NAME:
+        try:
+            ensure_gitignore(folder, ["*"])
+        except (OSError, UnicodeDecodeError):
+            pass
+    return folder
 
 
 # ---- a variant's self-test suite ----

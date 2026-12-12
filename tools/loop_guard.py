@@ -694,7 +694,7 @@ def hook_run(a):
     now = float(a.now) if a.now else datetime.datetime.now().timestamp()
     verdict, count = hook_decide(ring, fp, is_write, is_poll, now, conf)
     ring = (ring + [[fp, now, bool(is_write)]])[-int(conf["keep"]):]
-    state.parent.mkdir(parents=True, exist_ok=True)
+    rt.ready_state_dir(state.parent)  # 5.0.0 C4B B3: a .dw_state folder ignores itself
     load_sibling("_common").write_json_atomic(state, {"ring": ring})
     if verdict == "poll":
         return rt.hook_block(f"LOOP_BLOCK poll: the same poll again within {conf['poll_window_s'] // 60} min and "

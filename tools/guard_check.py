@@ -27,7 +27,11 @@ Rule items (always):
               entry whose done rows are all variant rows (變體層 not base / 全部) is a NOTE there, not MISSING;
               run it with --rules on a checkout that holds the variants to judge it.
 Project items (only with --director D; REPO defaults to the folder above D):
-  settings    setup_project_settings.py --repo REPO report mode exit 0
+  settings    setup_project_settings.py --repo REPO report mode exit 0. 5.0.0 C4B B5: a MISSING item a variant
+              replaced is not missing when it is declared in adapters/<x>/VARIANT.json `settings_replaced`
+              ([{"item": "hooks.PostToolUse", "by": "post_tool_hook.py"}, ...]: `item` also covers "ITEM <script>"
+              items, `by` is the file doing its job, relative to that VARIANT.json's folder) and that file is there;
+              undeclared, or the file not there: MISSING as before. A bad entry is a NOTE and replaces nothing.
   ignored     git -C REPO check-ignore -q .claude/settings.local.json
   setup       setup_check.py D exit 0
   rounds      round_check.py --dir for D and every worktree of REPO that has a RESUME_STATE*.md
@@ -105,6 +109,66 @@ def ar_repeats(ledger_text, regressions, rows, test_token):
         out.append((ar, [r["id"] for r in citing], [r.get("kind") for r in citing], tested,
                     [r.get("layer") for r in citing if r.get("kind") == "done"]))
     return out
+
+
+def settings_replaced(tools):
+    """5.0.0 C4B B5: ([(item, by file, file there)], [problem]) from adapters/*/VARIANT.json settings_replaced."""
+    try:
+        values, problems = _load("variant_info", tools).variant_values("settings_replaced", tools)
+    except (OSError, ImportError, AttributeError, SyntaxError) as error:
+        return [], [f"variant_info cannot be read ({type(error).__name__})"]
+    out = []
+    for name, entries in values.items():
+        for entry in entries if isinstance(entries, list) else [entries]:
+            item, by = (entry.get("item"), entry.get("by")) if isinstance(entry, dict) else (None, None)
+            if not (isinstance(item, str) and item.strip() and isinstance(by, str) and by.strip()):
+                problems.append(f"{name} settings_replaced entry {json.dumps(entry, ensure_ascii=False)} is not "
+                                '{"item": SETTINGS ITEM, "by": FILE}, it replaces nothing')
+                continue
+            path = pathlib.Path(by).expanduser()
+            path = path if path.is_absolute() else tools.parent / pathlib.Path(name).parent / path
+            out.append((item.strip(), path, path.is_file()))
+    return out, problems
+
+
+def split_items(inside):
+    """'a, b (x, y), c' -> ['a', 'b (x, y)', 'c']."""
+    out, depth, cur = [], 0, ""
+    for ch in inside:
+        depth += ch == "("
+        depth -= ch == ")"
+        if ch == "," and depth == 0:
+            out.append(cur.strip())
+            cur = ""
+        else:
+            cur += ch
+    return [x for x in out + [cur.strip()] if x]
+
+
+def settings_left(report, replaced):
+    """5.0.0 C4B B5: (the setup report's problem lines once the replaced items are taken out, [(item, file)] taken
+    out). An item is taken out when a declared item is it or its head ("hooks.PostToolUse" covers
+    "hooks.PostToolUse inject_scan.py", not "hooks.PostToolUseFailure") and the declared file is there."""
+    bad, used = [], []
+    for line in report.splitlines():
+        word = line.split(" ", 1)[0]
+        if word in ("OK", "SET", "GONE", "RESULT", "STATUSLINE", "USER_LEVEL", "") or line.startswith(" "):
+            continue
+        found = re.match(r"MISSING\s+(.*?)\s+\((.*)\)\s*$", line) if word == "MISSING" else None
+        if not found:
+            bad.append(line.strip())
+            continue
+        left = []
+        for name in split_items(found.group(2)):
+            hit = next(((item, path, there) for item, path, there in replaced
+                        if name == item or name.startswith(item + " ")), None)
+            if hit and hit[2]:
+                used.append((name, hit[1]))
+            else:
+                left.append(name + (f" (replaced by {hit[1].as_posix()}, not there)" if hit else ""))
+        if left:
+            bad.append(f"MISSING {found.group(1)} ({', '.join(left)})")
+    return bad, used
 
 
 def guard_rows(path):
@@ -209,7 +273,19 @@ def main(argv=None):
     if director is not None:
         repo = pathlib.Path(a.repo).resolve() if a.repo else director.parent
         code, out = run([*PY, str(tools / "setup_project_settings.py"), "--repo", str(repo)])
-        item("settings", code == 0, tail(out, 2), f"python -I -X utf8 {tools.as_posix()}/setup_project_settings.py "
+        replaced, notes = settings_replaced(tools)  # 5.0.0 C4B B5
+        for note in notes:
+            print(f"NOTE    settings: {note}")
+        bad, used = settings_left(out, replaced) if code == 1 and replaced else ([], [])
+        done = code == 0 or (code == 1 and bool(used) and not bad)
+        if code == 1 and replaced and not done:
+            detail = "; ".join(bad)[:400]
+        elif code == 1 and done:
+            detail = ("replaced by a variant (VARIANT.json settings_replaced): "
+                      + ", ".join(sorted({f"{n} -> {p.name}" for n, p in used})))[:400]
+        else:
+            detail = tail(out, 2)
+        item("settings", done, detail, f"python -I -X utf8 {tools.as_posix()}/setup_project_settings.py "
              f"--repo {repo.as_posix()} --apply (with the options the project uses)")
         code, out = run(["git", "-C", str(repo), "check-ignore", "-q", ".claude/settings.local.json"])
         item("ignored", code == 0, f"git check-ignore exit {code}",

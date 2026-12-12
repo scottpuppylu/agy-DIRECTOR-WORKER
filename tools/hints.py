@@ -39,6 +39,23 @@ def _load(name):
     return module
 
 
+def _ready_state_dir(folder):
+    """5.0.0 C4B B3: _runtime.ready_state_dir (a .dw_state folder ignores itself); a .gitignore there that already
+    holds `*` (or `!*`) needs no _runtime load (hooks run this on every write)."""
+    folder = pathlib.Path(folder)
+    try:
+        lines = {x.strip() for x in (folder / ".gitignore").read_text(encoding="utf-8-sig").splitlines()}
+    except (OSError, UnicodeDecodeError):
+        lines = set()
+    if folder.name == ".dw_state" and not lines & {"*", "!*"}:
+        try:
+            _load("_runtime").ready_state_dir(folder)
+            return
+        except Exception:  # noqa: BLE001 - the state write goes on; only the folder is needed
+            pass
+    folder.mkdir(parents=True, exist_ok=True)
+
+
 def line_of(rule_id, text):
     """`HINT <rule_id>: <first line of text>`, at most LINE_LIMIT characters."""
     first = str(text or "").strip().splitlines()[0].strip() if str(text or "").strip() else ""
@@ -77,7 +94,7 @@ def first_in_round(rule_id, round_key, state_dir):
     while len(seen) > KEEP_ROUNDS:
         seen.pop(next(iter(seen)))
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
+        _ready_state_dir(path.parent)  # 5.0.0 C4B B3
         temp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
         temp.write_text(json.dumps(seen, ensure_ascii=False), encoding="utf-8")
         os.replace(temp, path)
@@ -95,8 +112,29 @@ def _audit(audit, rule_id, text, round_key):
         pass
 
 
-def hint(rule_id, text, *, round_key=None, state_dir=None, audit=None):
+def shown(rule_id, round_key, state_dir):
+    """5.0.0 C4B B4: True when RULE_ID was already shown in ROUND_KEY (read only: nothing is marked)."""
+    return str(rule_id) in _read_seen(pathlib.Path(state_dir) / STATE_NAME).get(str(round_key), [])
+
+
+def mark_shown(rule_id, text, *, round_key, state_dir=None, audit=None):
+    """5.0.0 C4B B4: mark a line that hint(..., mark=False) gave as shown in ROUND_KEY, once it was handed out (and add
+    its audit line). True when this call marked it, False when it was marked already."""
+    first = first_in_round(str(rule_id), str(round_key), state_dir or default_state_dir())
+    if first and audit:
+        _audit(audit, rule_id, text, round_key)
+    return first
+
+
+def hint(rule_id, text, *, round_key=None, state_dir=None, audit=None, mark=True):
+    """The HINT line, or None when ROUND_KEY already showed RULE_ID. mark=False (5.0.0 C4B B4): only look, mark
+    nothing and write no audit line; the caller marks it with mark_shown once the line was really handed out."""
     line = line_of(rule_id, text)
+    if round_key is not None and not mark:
+        try:
+            return None if shown(rule_id, round_key, state_dir or default_state_dir()) else line
+        except Exception:  # noqa: BLE001 - when in doubt, remind
+            return line
     if round_key is not None:
         try:
             first = first_in_round(str(rule_id), str(round_key), state_dir or default_state_dir())

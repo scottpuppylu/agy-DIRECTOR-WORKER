@@ -625,7 +625,7 @@ def set_timer(path, timer_id, change):
     old = next((t for t in timers if t.get("id") == timer_id), None)
     new = change(old)
     timers = [t for t in timers if t.get("id") != timer_id] + ([new] if new else [])
-    path.parent.mkdir(parents=True, exist_ok=True)
+    rt.ready_state_dir(path.parent)  # 5.0.0 C4B B3: a .dw_state folder ignores itself
     sibling("_common").write_json_atomic(path, {"timers": timers})
     return new
 
