@@ -1,19 +1,19 @@
 {
   "schema": "dw-base-sync/1",
   "adapter": "adapters/antigravity/",
-  "base_commit": "392fbedc45a1487dc2df22a88ebf2386cce07859",
+  "base_commit": "955c64c805c486ddb953080364a447a7ab482e02",
   "overrides": {
     "README.md": {
-      "why": "Antigravity variant landing page (4.0.1+agy.9, reviewed against base v410-b3w a9fb599: the base README's must-read line dropped the strict reading order (C3L7 KI-194/255), ported to step 1 here; earlier (6d4730d) the base only slimmed its own must-read wording (KI-066); B8a/B8d must-read slimming + 24,576 B CRLF chain budget with adapters/antigravity/rules/director-work.md; 5.0.0 KI-066: at least 2,048 B free in CRLF, details moved to adapters/antigravity/README.md section 6); 5.0.0 release: the base README only moved the series table to 5.0.0 / cld.5 / ds.11 / cdx.17 / agy.10, which this README's series table has too",
-      "base_sha256": "0d88d049bcc9d86b1aa4fa4d3397b47ef6804fb5369d42fc8381227cdfb5d5e3"
+      "why": "Antigravity variant landing page (4.0.1+agy.9, reviewed against base v410-b3w a9fb599: the base README's must-read line dropped the strict reading order (C3L7 KI-194/255), ported to step 1 here; earlier (6d4730d) the base only slimmed its own must-read wording (KI-066); B8a/B8d must-read slimming + 24,576 B CRLF chain budget with adapters/antigravity/rules/director-work.md; 5.0.0 KI-066: at least 2,048 B free in CRLF, details moved to adapters/antigravity/README.md section 6); 5.0.0 release: the base README only moved the series table to 5.0.0 / cld.5 / ds.11 / cdx.17 / agy.10, which this README's series table has too; 5.0.1: the base README only moved the series table to 5.0.1 / cld.6 / ds.12 / cdx.18 / agy.11, which this README's series table has too",
+      "base_sha256": "81c9508ddc36ade344d135a23412f5cde728e4d1e36ceae6a30e07c53f2a7cba"
     },
     "CHANGELOG.md": {
       "why": "Variant release history (4.0.1+agy.9; the 5.0.0 section is written by the Director at merge time), upstream handling tables, SPEC_VARIANTS_400 mapping, NOT_PORTED/NOT_VERIFIED, and preserved 3.0.0-agy.7 & 2.6.0-agy.* history; base CHANGELOG.md (v410-b3w a9fb599) kept byte-for-byte in CHANGELOG-upstream.md",
-      "base_sha256": "4eb0aabdebb927822c361a3c3dc7fed305a9b177c0df9936f8d32739f8f611b4"
+      "base_sha256": "6b826239049b28d08f9c31744a8a531d0818343e4a0840ed94f3d1519c143e86"
     },
     "VERSION": {
       "why": "Antigravity variant version identifier in PEP 440 +agy.N continuing monotonic serial from 3.0.0-agy.7 (4.0.1+agy.9)",
-      "base_sha256": "1cc3d76ac7c21a664e79848fd481e9791016451b244e7de5feeeb9bea5fd2184"
+      "base_sha256": "23b6867924dfeb9cf532753438dc919669bf93ad88215e11c15630a4acbf4299"
     }
   },
   "not_ported": {},

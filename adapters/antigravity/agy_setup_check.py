@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify that an Antigravity DIRECTOR folder, `.agent/rules/`, and `.agents/` setup are valid (5.0.0+agy.10)."""
+"""Verify that an Antigravity DIRECTOR folder, `.agent/rules/`, and `.agents/` setup are valid (5.0.1+agy.11)."""
 import argparse
 import hashlib
 import json

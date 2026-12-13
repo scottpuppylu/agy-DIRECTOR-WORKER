@@ -1,7 +1,7 @@
 {
   "name": "director-work",
   "displayName": "DIRECTOR-WORK (agydw)",
-  "version": "5.0.0+agy.10",
+  "version": "5.0.1+agy.11",
   "description": "Antigravity governance adapter for DIRECTOR-WORK 4.0.0: strict BRIEF spec_gate, in-project DIRECTOR/, .agent/rules/ single-source sync, P-LANG/DW6/B7 hooks, blind review, hash-chained audit, and cross-variant lossless handoff.",
   "author": "DIRECTOR-WORK",
   "license": "MIT",

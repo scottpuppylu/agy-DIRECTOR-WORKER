@@ -295,9 +295,12 @@ BLIND_TOOLS = ("Read", "Glob", "Grep")
 
 
 def inside_pack(value, base, pack):
+    """5.0.1 (KI-280): both sides through realpath, so a Windows short name (RUNNER~1) and its long name
+    (runneradmin) are one folder; abspath kept the short name while the pack was resolved to the long
+    one, so every read inside the pack was called OUTSIDE."""
     path = pathlib.Path(value)
-    full = os.path.normcase(os.path.abspath(path if path.is_absolute() else pathlib.Path(base) / path))
-    root = os.path.normcase(str(pack))
+    full = os.path.normcase(os.path.realpath(path if path.is_absolute() else pathlib.Path(base) / path))
+    root = os.path.normcase(os.path.realpath(str(pack)))
     return full == root or full.startswith(root.rstrip("\\/") + os.sep)
 
 

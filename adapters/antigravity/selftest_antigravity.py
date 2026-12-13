@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-test suite for adapters/antigravity (agy-DIRECTOR-WORKER 5.0.0+agy.10).
+"""Self-test suite for adapters/antigravity (agy-DIRECTOR-WORKER 5.0.1+agy.11).
 
 Exercises R6 (`spec_gate_hook.py`), `agy_guard.py` (fail-closed, G00/G01/G02/AG43/G50/AG53,
 PowerShell `-Path:`, `find_by_name`, `--protect`, MCP mapping, `--pause-flag`, `--overwrite-utf8`),
@@ -790,7 +790,7 @@ def test_version_and_base_sync(tmp):
     bs_py = HERE / "base_sync_check.py"
 
     rc, out, err = run_py(ver_py, ["--root", str(ROOT)])
-    check("agy_version PASS on current checkout", rc == 0 and "AGY_VERSION: PASS" in out and "serial=10" in out, out + err)
+    check("agy_version PASS on current checkout", rc == 0 and "AGY_VERSION: PASS" in out and "serial=11" in out, out + err)
 
     # Synthetic downgrade reset-to-.1 failure (3.x series)
     vrepo = init_git_repo(tmp / "vrepo", {"BASE_VERSION": "2.6.0\n", "VERSION": "2.6.0-agy.6\n", "CHANGELOG.md": "## 2.6.0-agy.6\n"})
@@ -2308,7 +2308,8 @@ def test_ki_058_git_grep_open(tmp):
     """KI-058 (AR-037, AR-038): `git grep --open=sh` and its abbreviations run a program, so they wait for LOCK;
     `git grep` that only searches (a pattern that looks like the option, `-e`, `--`) passes."""
     sgh, repo, director, brief, sg_args, outside, stops = _ki057_env(tmp, "ki058")
-    run_git_ok = shutil.which("git")
+    # 5.0.1 (KI-279): the program run is echo, so both must be on PATH (the CI python3-only step has git, not echo)
+    run_git_ok = shutil.which("git") and shutil.which("echo")
     if run_git_ok:  # the threat is real: the installed git expands `--op` to `--open-files-in-pager` and runs it
         (repo / "a.txt").write_text("needle\n", encoding="utf-8")
         run_git(repo, "add", "a.txt")
@@ -3046,7 +3047,7 @@ def test_ki_062_agy_git_sealed(tmp):
              "if sys.argv[1] != '-':\n"
              "    spec = importlib.util.spec_from_file_location('st062agy', sys.argv[1])\n"
              "    spec.loader.exec_module(importlib.util.module_from_spec(spec))\n"
-             "seal = re.compile(r'GIT_CONFIG_(?:COUNT|PARAMETERS|KEY_\d+|VALUE_\d+|GLOBAL|SYSTEM|NOSYSTEM)', re.I)\n"
+             "seal = re.compile(r'GIT_CONFIG_(?:COUNT|PARAMETERS|KEY_\\d+|VALUE_\\d+|GLOBAL|SYSTEM|NOSYSTEM)', re.I)\n"
              "print('KEYS', sorted(k.upper() for k in os.environ if seal.fullmatch(k)))\n"
              "print('GLOBAL_IS_DEVNULL', os.environ.get('GIT_CONFIG_GLOBAL') == os.devnull)\n"
              "for key in ('alias.hostonly', 'alias.hostlist'):\n"
@@ -3470,8 +3471,9 @@ def test_agy_doctor_setup_check_c1b_sync(tmp):
 
     user_hooks = home / ".gemini" / "config" / "hooks.json"
     user_hooks.parent.mkdir(parents=True)
+    # 5.0.1 (KI-279): the long name; a Windows short name (RUNNER~1) holds `~`, which the base doctor leaves alone
     user_hooks.write_text(json.dumps({"mine": {"PreToolUse": [{"matcher": "*", "hooks": [
-        {"type": "command", "command": f"python {(home / 'gone_user.py').as_posix()}"}]}]}}), encoding="utf-8")
+        {"type": "command", "command": f"python {(home.resolve() / 'gone_user.py').as_posix()}"}]}]}}), encoding="utf-8")
     rc4, items4, raw4 = doc()
     check("C1B KI-044 agy doctor: the user-level ~/.gemini/config/hooks.json is read (read only) and its gone script named",
           rc4 == 1 and any(c["detail"].startswith("user PreToolUse runs gone_user.py") for c in items4 if c["name"] == "hook script"), raw4)
@@ -4117,7 +4119,7 @@ def test_c4v_a4_gitignore_one_writer(tmp):
         rc = mod.main(["--repo", str(repo), "--rules", str(ROOT), "--init-director", "--apply"])
     own = repo / "DIRECTOR" / ".gitignore"
     check("C4V A4 --init-director writes DIRECTOR/.gitignore through ensure_gitignore, exactly `*`",
-          rc == 0 and calls == [(repo / "DIRECTOR", ["*"])] and own.read_bytes() == b"*\n",
+          rc == 0 and [(f.resolve(), l) for f, l in calls] == [((repo / "DIRECTOR").resolve(), ["*"])] and own.read_bytes() == b"*\n",
           f"{rc} {calls} {own.read_bytes() if own.is_file() else None} {out.getvalue()[-300:]} {err.getvalue()[-300:]}")
     old = init_git_repo(tmp / "c4v_a4_old", {"README.md": "# x\n"})
     (old / "DIRECTOR").mkdir()
@@ -4126,7 +4128,7 @@ def test_c4v_a4_gitignore_one_writer(tmp):
     with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
         rc = mod.main(["--repo", str(old), "--rules", str(ROOT), "--apply"])
     check("C4V A4 a DIRECTOR/ without .gitignore: the next setup writes it through ensure_gitignore too",
-          rc == 0 and calls == [(old / "DIRECTOR", ["*"])] and (old / "DIRECTOR" / ".gitignore").read_bytes() == b"*\n",
+          rc == 0 and [(f.resolve(), l) for f, l in calls] == [((old / "DIRECTOR").resolve(), ["*"])] and (old / "DIRECTOR" / ".gitignore").read_bytes() == b"*\n",
           f"{rc} {calls} {out.getvalue()[-300:]}")
     rc, out, err = run_py(setup, ["--repo", str(old), "--rules", str(ROOT), "--apply"])
     check("C4V A4 an existing DIRECTOR/.gitignore is left as it is (second run)",

@@ -2647,6 +2647,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "5.0.0 C4B T2: release.py's ledger step passes --ledger-repo LAYER=DIR / config ledger_repos and --ledger-registry / ledger_registry to known_issues_check, so a variant row's self-test name and red/green commits are found in that variant's checkout"
+    },
+    {
+      "name": "test_ki_280_blind_short_name",
+      "ki": "KI-280",
+      "added": "5.0.1",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.1: transcript_audit.inside_pack resolves both the read path and the pack folder, so a read named by the pack's Windows 8.3 short name (the CI runner's RUNNER~1) or by its long name counts as inside the pack, not BLIND_OUTSIDE_PACK"
     }
   ]
 }
