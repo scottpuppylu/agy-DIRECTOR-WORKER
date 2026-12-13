@@ -17,6 +17,7 @@
 - `selftest_antigravity.py`（KI-279）：比較資料夾時兩邊都先換成實際路徑，GitHub Windows 測試機的短檔名 `RUNNER~1` 和長檔名算同一個資料夾；一段內嵌程式的反斜線改成正確跳脫。
 - 基板 5.0.1 帶進來的：盲審檢查在 Windows 短檔名下不再把包裡的讀取判成包外（KI-280）；CI 時限 Windows 120 分鐘、Linux 60 分鐘；共用測試在 UTC 時區和沒有 git 的步驟也成立（KI-279）。
 - 版號、說明頁系列表、`VARIANT_SYNC.md`、`BASE_SYNC.json` 換成這一批：基板 `5.0.1`、本變體 `5.0.1+agy.11`。
+- 規則檔 `adapters/antigravity/plugin/director-work/rules/AGENTS.md`：只有兩個標題裡的版號換成 `5.0.1+agy.11`，規則內容不變。
 
 ### 從 5.0.0 升級
 
