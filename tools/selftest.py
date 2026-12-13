@@ -27626,6 +27626,8 @@ def test_ki_113_release_commit_note(tmp):
     section = text.split("\n## 4.0.0 ", 1)[1].split("\n## ", 1)[0] if "\n## 4.0.0 " in text else ""
     check("KI-113: CHANGELOG 4.0.0 names a046408, 80942a9 and the shared tree",
           all(word in section for word in ("a046408", "80942a9", "0f9a0ae", "KI-113")), section[:200])
+    if shutil.which("git") is None:  # 5.0.1 (KI-279): the CI step without git on PATH; skips are allowed there
+        return skip("KI-113 tree check (no git)", "git not found")
     trees = [subprocess.run(["git", "-C", str(TOOLS.parent), "rev-parse", "-q", "--verify", f"{c}^{{tree}}"],
                             capture_output=True, encoding="utf-8").stdout.strip() for c in ("a046408", "80942a9")]
     # 5.0.1 (KI-279): a variant repository holds the frozen base 80942a9 but never the public base commit a046408, so
@@ -27683,6 +27685,8 @@ def test_ki_062_git_config_sealed(tmp):
     when selftest starts, like the GIT_CONFIG_COUNT list (B8g only dropped the list), so a host that points git at
     another config file no longer changes what the test repositories do. Checked in a child that imports selftest
     with such a host environment and asks git for an alias that only the host's file has."""
+    if shutil.which("git") is None:  # 5.0.1 (KI-279): the child asks git; the CI step without git skips, as C2A does
+        return skip("KI-062 sealed host config", "git not found")
     folder = tmp / "ki062"
     folder.mkdir()
     leak = folder / "host.cfg"
