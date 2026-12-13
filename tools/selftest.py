@@ -27824,14 +27824,17 @@ def test_ki_014_b8g_mutation_detected(tmp):
         with env_patch({"PATH": str(empty)}):
             code = posix_start(module).execute(["python3", "-c", "print(1)"], str(work), 5, 60, None)[0]
         killed("KI-014: without the fallback python3 is not found (the B8g mutation is caught)", code != 0)
+    check("KI-014: posix_lookup looks in PATH only, never in this Python's own folder",
+          posix_lookup("python", str(empty)) is None, str(posix_lookup("python", str(empty))))
     if os.name != "nt":
-        return skip("KI-014 runner case", "Windows only: CreateProcess also looks in the starting program's folder")
+        # 5.0.1 (KI-279): no SKIP here. The runner case below is a Windows CreateProcess rule (it also looks in the
+        # starting program's folder); POSIX has no such rule, and the checks above already ran here. A SKIP made
+        # regress_all --new fail every Linux CI job (regress counts a skip as a failure).
+        return None
     own = pathlib.Path(sys.executable).parent / "python.exe"
     base = getattr(sys, "_base_executable", sys.executable) or sys.executable
     if not own.is_file() or os.path.normcase(base) != os.path.normcase(sys.executable):
         return skip("KI-014 runner case", "this Python is a launcher or a venv (the started program is another one)")
-    check("KI-014: posix_lookup looks in PATH only, never in this Python's own folder",
-          posix_lookup("python", str(empty)) is None, str(posix_lookup("python", str(empty))))
     module = mutant(TOOLS / "evidence_record.py", swap, "ki014_runner_plain")
     if module is not None:
         with env_patch({"PATH": str(empty)}):
@@ -27847,27 +27850,40 @@ def test_ki_014_short_path_local_repro(tmp):
     TEMP and TMP are the short name of a long folder and TMPDIR is unset (Git Bash), and worker_clone import must
     still put its quarantine there, keep the commit and leave nothing behind. The short and the long name are the
     same folder but not the same text, which is why path checks compare folders (os.path.samefile), not strings."""
-    if os.name != "nt":
-        return skip("KI-014 8.3 case", "not Windows")
-    import ctypes
     folder = tmp / "ki014s"
     longdir = folder / "Long Temp Folder KI014"
     longdir.mkdir(parents=True)
-    buf = ctypes.create_unicode_buffer(32768)
-    n = ctypes.windll.kernel32.GetShortPathNameW(str(longdir), buf, len(buf))
-    short = buf.value if n else str(longdir)
-    if os.path.normcase(short) == os.path.normcase(str(longdir)):
-        return skip("KI-014 8.3 case", "no short name on this volume (8.3 names are off)")
-    check("KI-014: the short and the long name are one folder but not the same text",
-          os.path.samefile(short, longdir) and "~" in short, f"{short} vs {longdir}")
+    env = {k: v for k, v in os.environ.items() if k.upper() not in ("TMPDIR", "TEMP", "TMP")}
+    if os.name != "nt":
+        # 5.0.1 (KI-279): the POSIX form of the same case, in place of a SKIP (regress counts a skip as a failure, so
+        # every Linux CI job failed): TMPDIR is a symbolic link to the long folder, one folder under two texts.
+        link = folder / "tmp link"
+        try:
+            link.symlink_to(longdir, target_is_directory=True)
+        except OSError as error:
+            return skip("KI-014 temp-link case", f"cannot make a symbolic link here: {error}")
+        short = str(link)
+        check("KI-014: the link and the long name are one folder but not the same text",
+              os.path.samefile(short, longdir) and short != str(longdir), f"{short} vs {longdir}")
+        env["TMPDIR"] = short
+        how = "TMPDIR as a symbolic link to the folder"
+    else:
+        import ctypes
+        buf = ctypes.create_unicode_buffer(32768)
+        n = ctypes.windll.kernel32.GetShortPathNameW(str(longdir), buf, len(buf))
+        short = buf.value if n else str(longdir)
+        if os.path.normcase(short) == os.path.normcase(str(longdir)):
+            return skip("KI-014 8.3 case", "no short name on this volume (8.3 names are off)")
+        check("KI-014: the short and the long name are one folder but not the same text",
+              os.path.samefile(short, longdir) and "~" in short, f"{short} vs {longdir}")
+        env.update({"TEMP": short, "TMP": short})
+        how = "TEMP as an 8.3 short path and no TMPDIR"
     bash, script, make = ki_clone_kit(folder / "kit")
     if not bash:
         return skip("KI-014 8.3 import", "no Git Bash")
     repo, bundle, tip = make("s")
-    env = {k: v for k, v in os.environ.items() if k.upper() not in ("TMPDIR", "TEMP", "TMP")}
-    env.update({"TEMP": short, "TMP": short})
     done = ki_import(bash, script, repo, bundle, env)
-    check("KI-014: worker_clone import with TEMP as an 8.3 short path and no TMPDIR keeps the commit",
+    check(f"KI-014: worker_clone import with {how} keeps the commit",
           done.returncode == 0 and done.stdout.startswith(f"COLLECTED refs/dw-workers/n1/wb {tip}"),
           f"rc={done.returncode} {done.stdout} {done.stderr}")
     left = sorted(os.listdir(longdir))
