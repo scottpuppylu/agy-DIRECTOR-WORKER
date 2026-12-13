@@ -14698,16 +14698,21 @@ def test_version_500(tmp):
     從 4.x 升級 part (MAJOR, KI-157) and one 對齊初衷 line, no 草稿 in its intro; 延後 is the ledger's generated part
     (KI-006), not 「沒有」. VERSION stays 4.0.1 until the release bumps it (then the section must be the top one with
     VERSION 5.0.0); the date is checked against the release day by release.py (test_ki_195_...). Read through
-    upstream_300, so a variant runs it unchanged. Counterexamples: each broken copy is caught."""
+    upstream_300, so a variant runs it unchanged. Counterexamples: each broken copy is caught.
+    5.0.1 (KI-281): a later 5.0.x PATCH stands on top, as test_version_401 lets 5.0.0 stand above 4.0.1: then the
+    5.0.0 section only has to be still there, dated and complete, and the first heading is that PATCH's, dated."""
     version, text = upstream_300(TOOLS.parent)
-    check("5.0.0: VERSION is 4.0.1 (before the release) or 5.0.0", version in ("4.0.1", "5.0.0"), version)
+    later = bool(re.fullmatch(r"5\.0\.[1-9]\d*", version))
+    check("5.0.0: VERSION is 4.0.1 (before the release), 5.0.0 or a later 5.0.x PATCH",
+          version in ("4.0.1", "5.0.0") or later, version)
+    first = version if later else "5.0.0"
     bad = version_problems(version, text, "5.0.0", top=version == "5.0.0")
     heads = re.findall(r"^## ([^\n]*)", text, re.M)
-    if not (heads and re.fullmatch(r"5\.0\.0 — \d{4}-\d{2}-\d{2}", heads[0])):
-        bad.append(("the first CHANGELOG heading is 5.0.0 with a date", heads[0] if heads else ""))
+    if not (heads and re.fullmatch(re.escape(first) + r" — \d{4}-\d{2}-\d{2}", heads[0])):
+        bad.append((f"the first CHANGELOG heading is {first} with a date", heads[0] if heads else ""))
     for name, detail in bad:
         check(f"5.0.0: {name}", False, detail)
-    check("5.0.0: the top CHANGELOG section is 5.0.0, dated and complete", not bad, str(bad))
+    check("5.0.0: the 5.0.0 section is dated and complete (the top one, or under a later 5.0.x)", not bad, str(bad))
     body = changelog_section(text, "5.0.0") or ""
     check("5.0.0: the section says MAJOR", "MAJOR" in body.split("\n### ")[0])
     check("5.0.0: the section has 從 4.x 升級", "\n### 從 4.x 升級\n" in "\n" + body)
@@ -14719,8 +14724,9 @@ def test_version_500(tmp):
         check(f"5.0.0: the section names {word}", word in body)
     check("5.0.0: 對齊初衷 is one line", len([l for l in body.splitlines() if l.startswith("對齊初衷")]) == 1)
     at = text.find("\n## 5.0.0")
+    on_top = text.find("\n## ") if later else at
     cases = {
-        "4.0.1 still on top": text[:at] + "\n## 4.0.1 — 2026-12-05\n\n- x\n" + text[at:],
+        "4.0.1 still on top": text[:on_top] + "\n## 4.0.1 — 2026-12-05\n\n- x\n" + text[on_top:],
         "an Unreleased draft above": text.replace("\n## 5.0.0", "\n## Unreleased\n\n- x\n\n## 5.0.0", 1),
         "no 遷移 part": text[:at] + text[at:].replace("\n### 遷移\n", "\n### later\n", 1),
         "a draft section": text.replace("## 5.0.0 — ", "## 5.0.0 — 草稿 ", 1),
@@ -14729,7 +14735,7 @@ def test_version_500(tmp):
     for name, t in cases.items():
         h = re.findall(r"^## ([^\n]*)", t, re.M)
         killed(f"version 5.0.0 counterexample: {name}", bool(version_problems(version, t, "5.0.0", top=version == "5.0.0"))
-               or not (h and re.fullmatch(r"5\.0\.0 — \d{4}-\d{2}-\d{2}", h[0])))
+               or not (h and re.fullmatch(re.escape(first) + r" — \d{4}-\d{2}-\d{2}", h[0])))
 
 
 def own_changelog_197(root):
