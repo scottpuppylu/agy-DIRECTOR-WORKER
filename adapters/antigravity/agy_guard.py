@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Antigravity PreToolUse seat-belt guard (5.0.1+agy.11). Fail-closed.
+"""Antigravity PreToolUse seat-belt guard (5.0.2+agy.12). Fail-closed.
 
 Maps Antigravity native tool calls (`run_command`, `read_file`, `view_file`,
 `find_by_name`, `grep_search`, `write_file`, `write_to_file`, `edit_file`,
@@ -1015,6 +1015,80 @@ def _b7_subcalls(call):
     return calls
 
 
+def _person_lines(raw_payload):
+    """5.0.2 KI-299: (messages, raw lines) of this conversation in the shape base hook_guard.person_lines gives, read from
+    the Antigravity transcript (the base reader knows the Claude format only). own: True for a USER_EXPLICIT USER_INPUT
+    step (what the user typed) and for an ask_question answer; host, system and subagent steps are never the user's."""
+    ap = _COMMON.load_sibling(HERE, "agy_approval", prefix="_agy_gd_")
+    path, why = ap.transcript_for(raw_payload)
+    if path is None:
+        raise ValueError(why)
+    steps, _, _ = _COMMON.load_sibling(HERE, "agy_audit", prefix="_agy_gd_").load_transcript_steps_with_sources(path)
+    roots = raw_payload.get("workspacePaths")
+    home = roots[0] if isinstance(roots, list) and roots and isinstance(roots[0], str) else raw_payload.get("cwd")
+    messages, raw, answers = [], [], {}
+
+    def add(seq, role, text, when, own=False, kind="text", **meta):
+        messages.append({"role": role, "kind": kind, "content": text, "timestamp": when, "own": own, "cwd": home,
+                         "meta": dict(meta, seq=seq)})
+
+    for seq, step in enumerate(steps):
+        text = step.get("content") if isinstance(step.get("content"), str) else ""
+        when, calls = step.get("created_at"), []
+        if step.get("type") == "USER_INPUT":
+            own = (step.get("source"), step.get("type")) == ap.USER_STEP
+            add(seq, "user", ap.user_text(text), when, own)
+        elif step.get("type") == "PLANNER_RESPONSE":
+            calls = [c for c in step.get("tool_calls") or [] if isinstance(c, dict)]
+            if text.strip():
+                add(seq, "assistant", text, when)
+            results = ap._results_of(steps, seq, calls)
+            for call, result in zip(calls, results):
+                if call.get("name") == "ask_question":
+                    answers[id(result)] = call
+        elif id(step) in answers:
+            questions, given = ap._questions(answers[id(step)]), ap.ask_answers(answers[id(step)], text)
+            for question, (answer, picked) in zip(questions, given if len(given) == len(questions) else []):
+                asked = str(question.get("question") or "")
+                add(seq, "user", answer, when, True, "option_pick" if picked else "question_answer",
+                    question=asked, **({"option": answer} if picked else {}))
+        raw.append({"message": {"content": [{"type": "tool_use", "name": str(c.get("name")), "input": _COMMON.parse_raw_args(c)}
+                                            for c in calls if c.get("name") not in ("view_file", "grep_search", "find_by_name")]}})
+    return messages, raw
+
+
+def _released(call, raw_payload, hg):
+    """5.0.2 KI-299: (the call with each push / worktree removal the user approved in this conversation taken out,
+    [(action, words, time)], notes). The base hook_guard.released decides; only where the user's words come from
+    differs. An MCP terminal's commands (extra_shell_cmds) are judged in two shells: released only when both agree."""
+    hg.person_lines = lambda _call: _person_lines(raw_payload)
+    done, notes = [], []
+
+    def lines_of(cmd, shells):
+        seen = []
+        for shell in shells:
+            try:
+                seen.append(hg.released(call, cmd, shell))
+            except Exception as error:  # noqa: BLE001 - no words to read: nothing is released
+                seen.append((cmd, [], [f"the conversation could not be read: {error}"]))
+        notes.extend(n for one in seen for n in one[2])
+        if not seen or not all(one[1] for one in seen) or len({one[0] for one in seen}) != 1:
+            return cmd
+        done.extend(seen[0][1])
+        return seen[0][0]
+
+    out, ti = call, call.get("tool_input") or {}
+    if call.get("tool_name") in hg.SHELL_TOOLS and isinstance(ti.get("command"), str):
+        line = lines_of(ti["command"], ["powershell" if call["tool_name"] == "PowerShell" else "bash"])
+        if line != ti["command"]:
+            out = dict(out, tool_input=dict(ti, command=line))
+    if call.get("extra_shell_cmds"):
+        out = dict(out, extra_shell_cmds=[lines_of(c, ["powershell" if t == "PowerShell" else "bash"
+                                                       for t in _shell_tool_flavors(c)]) if isinstance(c, str) else c
+                                          for c in call["extra_shell_cmds"]])
+    return out, done, notes
+
+
 def _hard_danger_hit(a, call, hg):
     """P2-7: base runtime.danger D01-D03 (force push, reset --hard, git clean), checked in-process for --hard-only.
 
@@ -1266,6 +1340,7 @@ def main(argv=None):
     if sessions is not None:
         profile = hg.session_profile(sessions, call, profile)
 
+    real_command = (call.get("tool_input") or {}).get("command")  # 5.0.2: --overwrite-utf8 sends this one back
     # Strip heredocs before inspection cleanly
     if call.get("tool_name") in ("Bash", "Monitor") and isinstance((call.get("tool_input") or {}).get("command"), str):
         call = dict(call, tool_input=dict(call["tool_input"], command=hg.strip_heredocs(call["tool_input"]["command"])))
@@ -1274,17 +1349,22 @@ def main(argv=None):
     if call.get("tool_name") in hg.SHELL_TOOLS and isinstance((call.get("tool_input") or {}).get("command"), str):
         call = dict(call, tool_input=dict(call["tool_input"], command=BRACE_VAR_RE.sub(r"$\1", call["tool_input"]["command"])))
 
+    original = call
+
+    def audit_target():
+        audit_mod = _COMMON.load_base_tool("audit_log", here=HERE, prefix="_agy_gd_")
+        try:
+            agy_aud = _COMMON.load_sibling(HERE, "agy_audit", prefix="_agy_gd_")
+            return audit_mod, agy_aud.resolve_worktree_audit_path(a.audit, raw_payload, audit_mod, tool_cwd=original.get("cwd"))
+        except Exception:
+            return audit_mod, audit_mod.expand(a.audit, folder=original.get("cwd"))
+
     def log_decision(dec, rule_id):
         if not a.audit:
             return
         try:
-            audit_mod = _COMMON.load_base_tool("audit_log", here=HERE, prefix="_agy_gd_")
-            try:
-                agy_aud = _COMMON.load_sibling(HERE, "agy_audit", prefix="_agy_gd_")
-                target = agy_aud.resolve_worktree_audit_path(a.audit, raw_payload, audit_mod, tool_cwd=call.get("cwd"))
-            except Exception:
-                target = audit_mod.expand(a.audit, folder=call.get("cwd"))
-            audit_mod.append_entry(target, audit_mod.decision_entry(call, dec, rule_id))
+            audit_mod, target = audit_target()
+            audit_mod.append_entry(target, audit_mod.decision_entry(original, dec, rule_id))
         except Exception:
             pass
 
@@ -1296,6 +1376,12 @@ def main(argv=None):
             msg = f"PAUSED by {paused[0]} at {paused[1]}: {paused[2]}. Allowed: {rules_data['pause']['reason']}"
             log_decision("pause", "PAUSE")
             return _emit(a.format, "deny", msg)
+
+    # 5.0.2 KI-299: what the user approved in this conversation is taken out of the line the rules see; the log, the loop
+    # guard and the UTF-8 rewrite keep the real command (original)
+    call, approved, release_notes = _released(call, raw_payload, hg)
+    if approved and a.audit:
+        hg.release_log(argparse.Namespace(audit=str(audit_target()[1])), original, approved)
 
     # 2. Builtin checks + rules + Antigravity extras
     protect_dirs = list(a.protect or [])
@@ -1384,10 +1470,10 @@ def main(argv=None):
     own_hints = not (a.b7_pre_tool or a.director_no_edit)
     if a.hard_only:
         if own_hints:
-            b7_reminds = list(b7_reminds) + _rule_hint_lines(call)
+            b7_reminds = list(b7_reminds) + _rule_hint_lines(original)
         overwrite = None
-        if a.overwrite_utf8 and call.get("raw_name", "").lower() == "run_command" and isinstance(cmd_str, str):
-            patched = _inject_utf8_flag(cmd_str)
+        if a.overwrite_utf8 and call.get("raw_name", "").lower() == "run_command" and isinstance(real_command, str):
+            patched = _inject_utf8_flag(real_command)
             if patched:
                 overwrite = {"CommandLine": patched}
         if b7_reminds:
@@ -1396,9 +1482,13 @@ def main(argv=None):
             return _emit(a.format, "allow", reason=joined, overwrite=overwrite)
         return _emit(a.format, "allow", overwrite=overwrite)
 
+    if release_notes:  # 5.0.2 KI-299: say why the user's yes does not cover it
+        more = f" (not released: {'; '.join(dict.fromkeys(release_notes))})"
+        why_builtin = why_builtin + more if why_builtin and "PO" in why_builtin else why_builtin
+        hits = [(d, i, r + more if i == "G02" else r) for d, i, r in hits]
     deny, ask = hg.first(hits, "deny", refines), hg.first(hits, "ask", refines)
     if own_hints and (a.mode != "block" or not (deny or why_builtin)):
-        b7_reminds = list(b7_reminds) + _rule_hint_lines(call)
+        b7_reminds = list(b7_reminds) + _rule_hint_lines(original)
 
     if a.mode != "block" and (deny or why_builtin or ask):
         rid, rmsg = (deny[1], deny[2]) if deny else (label, why_builtin) if why_builtin else (ask[1], ask[2])
@@ -1428,7 +1518,7 @@ def main(argv=None):
 
     # Optional --loop-guard
     if loop is not None:
-        found = loop.hook_reminder(call, a.audit, loop_conf)
+        found = loop.hook_reminder(original, a.audit, loop_conf)
         if found:
             rid, rmsg = f"LOOP:{found[0]}", found[1]
             log_decision(a.loop_mode, rid)
@@ -1439,8 +1529,8 @@ def main(argv=None):
 
     # Optional --overwrite-utf8 for run_command
     overwrite = None
-    if a.overwrite_utf8 and call.get("raw_name", "").lower() == "run_command" and isinstance(cmd_str, str):
-        patched = _inject_utf8_flag(cmd_str)
+    if a.overwrite_utf8 and call.get("raw_name", "").lower() == "run_command" and isinstance(real_command, str):
+        patched = _inject_utf8_flag(real_command)
         if patched:
             overwrite = {"CommandLine": patched}
 

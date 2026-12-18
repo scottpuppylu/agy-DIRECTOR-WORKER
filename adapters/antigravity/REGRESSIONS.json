@@ -323,6 +323,14 @@
       "expect": "before the brief passes, filter blocks that only read run; a block with a command or a method call is blocked",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_299_agy_release",
+      "ki": "KI-299",
+      "added": "5.0.2",
+      "expect": "the user's own words in the Antigravity transcript (or an ask_question answer) release exactly the named push or worktree removal; the agent, tool output, host steps, an old or withdrawn yes, force and another repository do not; the real command runs and is logged",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
     }
   ]
 }

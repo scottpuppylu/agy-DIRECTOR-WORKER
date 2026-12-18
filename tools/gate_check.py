@@ -99,7 +99,7 @@ evidence and the product is still the Director's job (docs/02, docs/07).
   --hash FILE  print the SHA-256 that ORDER_SHA256 compares (line endings counted as LF) and the DISPATCH line to log.
              3.0.0 (R6, hard line): for a work order the DISPATCH line comes only when tools/spec_gate.py passes for
              its brief (--brief, else BRIEF.md in the order's folder, its DIRECTOR/, or above an orders/ folder); else
-             `FAIL SPEC_GATE`, exit 1
+             `FAIL SPEC_GATE`, exit 1 (5.0.2, KI-313: one `SPEC_GATE: OFF` line when the user switched the gate off)
   --preflight REPORT ORDER
              before moving a review made with an older version to this one: list, one `LACKS` line each, what the
              report, order, evidence and dispatch log lack for a Strict review now (a HEAD that is not 40 hex digits, a
@@ -887,9 +887,14 @@ def load_spec_gate():
 
 def spec_gate_failed(order_path, brief=None):
     """3.0.0 (R6, C1): True when the spec gate does not pass for the order's brief; prints why, indented. A hard line:
-    --warn does not soften it, and no brief at all fails."""
-    lines = []
-    code = load_spec_gate().run(find_brief(order_path, brief), out=lines.append)
+    --warn does not soften it, and no brief at all fails. 5.0.2 (KI-313): when the user switched the gate off, one
+    SPEC_GATE: OFF line instead (spec_gate.switched_off)."""
+    lines, spec, card = [], load_spec_gate(), find_brief(order_path, brief)
+    code = spec.run(card, out=lines.append)
+    off = spec.switched_off(card, lines, [director_of(order_path)[0]]) if code else None
+    if off:
+        print(f"  {off}")
+        return False
     if code:
         print("  FAIL SPEC_GATE: no DISPATCH line until the spec passes (tools/spec_gate.py)")
         print("\n".join("  " + line for line in lines))
@@ -1431,7 +1436,7 @@ def required_changes(text, problems):
     scope = [scope_check.glob_regex(g) for g in parse_list(text, "SCOPE") or [] if g != "NONE"]
     forbidden = [(g, scope_check.glob_regex(g)) for g in parse_list(text, "FORBIDDEN") or [] if g != "NONE"]
     for item in required:
-        path = item.replace("\\", "/").lstrip("/")
+        path = scope_check.without_note(item).lstrip("/")
         rule = next((g for g, rx in forbidden if rx.fullmatch(path)), None)
         if rule:
             problems.append(f"REQUIRED_CHANGES: {item} is FORBIDDEN ({rule}); the order cannot be done")

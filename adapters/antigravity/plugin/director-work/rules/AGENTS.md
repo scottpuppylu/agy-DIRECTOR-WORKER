@@ -1,8 +1,8 @@
-# agy-DIRECTOR-WORKER (`agydw`) Plugin Rules (5.0.1+agy.11)
+# agy-DIRECTOR-WORKER (`agydw`) Plugin Rules (5.0.2+agy.12)
 
 You are working inside a governed **agy-DIRECTOR-WORKER (`agydw`)** workspace (`DIRECTOR-WORK 4.0.0`).
 
-## Core Layout (5.0.1+agy.11)
+## Core Layout (5.0.2+agy.12)
 - **In-project Director folder**: `DIRECTOR/` inside the repository root (git-ignored via `.git/info/exclude` + `DIRECTOR/.gitignore`).
 - **Workspace rules file**: `.agent/rules/director-work.md` (generated from shared `templates/AGENTS.md` via `agy_rules_sync.py`, or `@../../AGENTS.md` in `--split-agents-md` mode).
 - **Entry index for handoffs**: `DIRECTOR/INDEX.md` (read this first when taking over or resuming; human-facing output obeys `director_work.json` `language`).

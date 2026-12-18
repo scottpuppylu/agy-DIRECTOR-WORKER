@@ -299,22 +299,37 @@ def dw_section(raw):
 
 def must_read_files(root, beginner=False):
     """5.0.0 C2W (KI-066): the must-read chain start prompt point 1 names, as paths under root: README.md, BOOTSTRAP.md,
-    the docs the README map marks 每輪必讀, and docs/12a in beginner mode. No map (or no README): README.md alone, so
-    the chain is short and the missing docs show as NOT_FOUND / a wrong files= count, never as a pass by default."""
+    the docs the README map marks 每輪必讀, and docs/12a in beginner mode. No map (or no README): README.md alone;
+    no_map() then says so, and the chain is MISSING, never a pass by default."""
     root = pathlib.Path(root)
     try:
         resident = MUST_READ_ROW.findall((root / "README.md").read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError):
         resident = []
-    names = ["README.md", "BOOTSTRAP.md", *resident] if resident else ["README.md", "docs/(every-round must-read map)"]
+    names = ["README.md", "BOOTSTRAP.md", *resident] if resident else ["README.md"]
     return [root / name for name in names + ([BEGINNER_DOC] if beginner else [])]
 
 
-def chain(paths, max_bytes, rules=(), min_margin=None):
+def no_map(root):
+    """5.0.2 (KI-307): what is wrong when ROOT has a README.md that marks no doc 每輪必讀; "" otherwise. It used to show
+    as a file that was not found, under a name nobody wrote."""
+    try:
+        text = (pathlib.Path(root) / "README.md").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return ""  # the chain itself says NOT_FOUND / INVALID
+    return "" if MUST_READ_ROW.search(text) else \
+        f"{pathlib.Path(root) / 'README.md'} has no must-read map (no table row marks a doc 每輪必讀): only README.md is measured"
+
+
+def chain(paths, max_bytes, rules=(), min_margin=None, mapless=""):
     """The --chain report (3.0.0, D4): CHAIN lines, DUP lines, the summary; returns the exit code. rules (3.0.0 B19):
     platform rule files whose DW section is part of the chain. 5.0.0 KI-066: margin = limit - CRLF bytes; under
-    CHAIN_MARGIN a warning line, under min_margin (when given) FAIL."""
+    CHAIN_MARGIN a warning line, under min_margin (when given) FAIL. mapless (5.0.2): what no_map() said; counts as
+    missing."""
     files, missing, invalid, total, lf_total, crlf_total = [], [], [], 0, 0, 0
+    if mapless:
+        missing.append(mapless)
+        print(f"NO_MAP {mapless}")
     queue = [(p, False, None, 0) for p in paths] + [(p, True, None, 0) for p in rules]
     seen, imported = set(), 0
     while queue:
@@ -402,12 +417,13 @@ def size_limits(root, rules_files=None, memory_index=None, beginner=False):
     rules_files = [pathlib.Path(p) for p in rules_files]
     rows, out = [], io.StringIO()
     with contextlib.redirect_stdout(out):
-        chain([str(p) for p in must_read_files(root, beginner)], CHAIN_LIMIT, [str(p) for p in rules_files])
+        chain([str(p) for p in must_read_files(root, beginner)], CHAIN_LIMIT, [str(p) for p in rules_files],
+              mapless=no_map(root))
     summary = next((l for l in reversed(out.getvalue().splitlines()) if l.startswith("CHAIN: ")), "CHAIN: INVALID")
     verdict = summary.split()[1]
     rows.append(({"PASS": "OK", "FAIL": "OVER"}.get(verdict, verdict), "chain",
                  summary[len("CHAIN: ") + len(verdict) + 1:] + "".join(
-                     f"; {l.strip()}" for l in out.getvalue().splitlines() if l.startswith(("NOT_FOUND", "INVALID")))))
+                     f"; {l.strip()}" for l in out.getvalue().splitlines() if l.startswith(("NO_MAP", "NOT_FOUND", "INVALID")))))
     for path in rules_files:
         if not path.is_file():
             rows.append(("MISSING", "rule_lines", f"{path}: not there"))
@@ -474,7 +490,8 @@ def main(argv=None):
     if a.chain:
         if a.file or a.glob or a.workstreams or a.kind or a.config or a.max_line_bytes is not None:
             ap.error("--chain takes only --max-bytes, --rules-file and --min-margin")
-        return chain(a.chain, a.max_bytes if a.max_bytes is not None else CHAIN_LIMIT, a.rules_file, a.min_margin)
+        return chain(a.chain, a.max_bytes if a.max_bytes is not None else CHAIN_LIMIT, a.rules_file, a.min_margin,
+                     no_map(a.must_read) if a.must_read else "")
     settings = resume_settings(read_config(a.config, notes) if a.config else {}, notes)
     max_bytes, max_line_bytes = (settings["max_bytes"], settings["max_line_bytes"]) if kind == "resume" else LIMITS[kind]
     max_bytes = a.max_bytes if a.max_bytes is not None else max_bytes

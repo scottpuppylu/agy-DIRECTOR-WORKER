@@ -17,18 +17,25 @@ Hook contract (platform-neutral; each variant wires it to its own events):
           exit 0 and {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": "..."}}
 Paths in the runtime block are relative to the folder of the config file (without --config: the current folder).
 
+5.0.2 (KI-304): without --config a tool asks project_config() for the project's file; setup_project_settings.py --apply
+writes the answer (and its own options) into the repository's .git folder with remember_config().
+
 Reset time (R-13): this file does not read reset times. stop_gate.py wake uses the shared reader
 tools/reset_time.py (wake_plan); suggest_wake() below only adds the 2-3 minute margin to a reset time that reader
 returned, and refuses when there is none. Standard library only; psutil is used when it is installed.
 """
 import argparse
+import contextlib
 import copy
 import datetime
+import importlib.util
+import io
 import json
 import os
 import pathlib
 import re
 import sys
+import threading
 
 DEFAULTS = {
     "usage": {
@@ -164,6 +171,349 @@ def load_runtime(config=None):
     return merge(DEFAULTS, block), path.resolve().parent
 
 
+# ---- 5.0.2 (KI-304): which director_work.json is this project's, when --config is not given ----
+
+CONFIG_NAME = "director_work.json"
+CONFIG_MEMORY = "director-work-config.json"  # in the .git folder every worktree shares: never committed, never asked
+
+
+def git_folders(folder):
+    """(top of the worktree, the .git folder all its worktrees share) for a folder inside a checkout, else
+    (None, None). Read from the files, with no git process: a hook may call this on every stop."""
+    here = pathlib.Path(folder).resolve()
+    for top in (here, *here.parents):
+        mark = top / ".git"
+        if mark.is_dir():
+            return top, mark
+        if mark.is_file():  # a linked worktree: "gitdir: <main>/.git/worktrees/<name>", and commondir beside it
+            try:
+                text = mark.read_text(encoding="utf-8", errors="replace").strip()
+                own = (top / text.split(":", 1)[1].strip()).resolve()
+                shared = own / "commondir"
+                return top, ((own / shared.read_text(encoding="utf-8").strip()).resolve() if shared.is_file() else own)
+            except (OSError, IndexError):
+                return top, None
+    return None, None
+
+
+def read_memory(folder):
+    """{"config": ..., "options": [...]} as remember_config wrote it for this repository; {} when there is none."""
+    common = git_folders(folder)[1]
+    try:
+        data = json.loads((common / CONFIG_MEMORY).read_text(encoding="utf-8-sig")) if common else {}
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def remember_config(folder, config, options=()):
+    """Write down which config (None: none) and which options this repository was set up with. False when it cannot be
+    written: the next run then looks for the config again, as before 5.0.2."""
+    common = git_folders(folder)[1]
+    if common is None:
+        return False
+    data = {"config": pathlib.Path(config).resolve().as_posix() if config else None, "options": [str(o) for o in options]}
+    try:
+        spec = importlib.util.spec_from_file_location("dw_common", pathlib.Path(__file__).with_name("_common.py"))
+        common_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(common_mod)
+        common_mod.write_json_atomic(common / CONFIG_MEMORY, data)
+    except (OSError, ImportError):
+        return False
+    return True
+
+
+def project_config(folder, explicit=None):
+    """(config path or None, where it came from, problem or None) for the project that folder belongs to.
+
+    1. --config: that file; a problem when it is not there.
+    2. the file remembered at the last setup --apply (remember_config), while it is still there.
+    3. the first of these places that holds one: the worktree's top folder and its DIRECTOR/, then DIRECTOR/<name>/,
+       then DIRECTOR/ beside the worktree, then the main checkout in the same order. Two in one place is a problem
+       that names them both: nobody can tell which one was meant, so nothing is picked.
+    None with no problem means there is no config; whether that stops the caller is the caller's question."""
+    if explicit:
+        path = pathlib.Path(explicit)
+        return (path, "--config", None) if path.is_file() else (None, "--config", f"--config {path}: no such file")
+    remembered = read_memory(folder).get("config")
+    if isinstance(remembered, str) and remembered and pathlib.Path(remembered).is_file():
+        return pathlib.Path(remembered), "remembered", None
+    top, common = git_folders(folder)
+    top = top or pathlib.Path(folder).resolve()
+    main = common.parent if common is not None and common.name == ".git" else None
+
+    def places(root):
+        yield [root / CONFIG_NAME, root / "DIRECTOR" / CONFIG_NAME]
+        yield sorted((root / "DIRECTOR").glob("*/" + CONFIG_NAME))
+
+    groups = [*places(top), [top.parent / "DIRECTOR" / CONFIG_NAME]] + (list(places(main)) if main and main != top else [])
+    for group in groups:
+        found = [path for path in group if path.is_file()]
+        if len(found) > 1:
+            return None, "found", (f"{len(found)} {CONFIG_NAME} files ({', '.join(p.as_posix() for p in found)}): give "
+                                   "the right one with --config; setup_project_settings.py --apply remembers it")
+        if found:
+            return found[0], "found", None
+    return None, "none", None
+
+
+def config_for(folder, explicit=None):
+    """project_config for a caller that hands --config on (stop_gate, a hook dispatcher): the path as text, None when the
+    project has no config, ValueError with the reason when it is not clear which one it is."""
+    path, _, problem = project_config(folder, explicit)
+    if problem:
+        raise ValueError(problem)
+    return str(path) if path else None
+
+
+# ---- 5.0.2 (KI-306): what the project decided to leave out, director_work.json `waivers` ----
+
+# never waived: the danger and secret guards themselves ...
+NEVER_WAIVED = re.compile(r"(?i)hook_guard|guard_rules|secret_mask|danger|(?:^|/)hooks\.py$|^permissions|"
+                          r"^hooks\.PreToolUse(?: matcher| command)?$")
+# ... and names too wide to say which one thing is meant
+WIDE_WAIVER = re.compile(r"(?i)[*?]|^(?:hook script|hooks?|settings|install|all)$")
+
+
+def read_waivers(config, today=None):
+    """({item in lower case: waiver}, [note]) from `waivers` of director_work.json: a list of {"item", "reason",
+    "source" (the decision that says so), "expires" (YYYY-MM-DD, the last day it counts)}.
+
+    A waiver that is not complete, is over, or names a security guard is not applied and gives one note
+    (WAIVER_INVALID / WAIVER_EXPIRED / WAIVER_REFUSED): the item counts as before."""
+    today = today or datetime.date.today()
+    try:
+        data = json.loads(pathlib.Path(config).read_text(encoding="utf-8-sig")) if config else {}
+    except (OSError, ValueError):
+        return {}, []  # the tools that need the config say so themselves
+    rows = data.get("waivers") if isinstance(data, dict) else None
+    valid, notes = {}, []
+    if rows is not None and not isinstance(rows, list):
+        return {}, ['WAIVER_INVALID "waivers" is not a list: none applied']
+    for number, row in enumerate(rows or [], 1):
+        row = row if isinstance(row, dict) else {}
+        texts = {k: row[k].strip() for k in ("item", "reason", "source", "expires") if isinstance(row.get(k), str) and row[k].strip()}
+        name = texts.get("item") or f"#{number}"
+        lacks = [k for k in ("item", "reason", "source", "expires") if k not in texts]
+        try:
+            until = datetime.date.fromisoformat(texts.get("expires", ""))
+        except ValueError:
+            until = None
+        if lacks or until is None:
+            notes.append(f"WAIVER_INVALID {name}: " + (f"no {', '.join(lacks)}" if lacks else
+                                                        f"expires {texts['expires']!r} is not YYYY-MM-DD") + "; not applied")
+        elif NEVER_WAIVED.search(name) or WIDE_WAIVER.search(name):
+            notes.append(f"WAIVER_REFUSED {name}: a security guard (or a name that covers one) cannot be waived")
+        elif until < today:
+            notes.append(f"WAIVER_EXPIRED {name}: ended {until} ({texts['source']}); it counts again: put it in, or decide "
+                         "again and set a new date")
+        else:
+            valid[name.lower()] = dict(texts, item=name)
+    return valid, notes
+
+
+def waiver_for(valid, *names):
+    """The valid waiver that names exactly one of these names of an item, else None."""
+    names = [str(name) for name in names if name]
+    if any(NEVER_WAIVED.search(name) for name in names):
+        return None
+    return next((valid[name.lower()] for name in names if name.lower() in valid), None)
+
+
+def waived_text(waiver):
+    return f"waived until {waiver['expires']}: {waiver['reason']} ({waiver['source']})"
+
+
+# ---- 5.0.2 (KI-305): the project's own script in the place of hook_guard.py (director_work.json `guard_wrapper`) ----
+
+def wrapper_command(entry, wrapper):
+    """The hook command of a PreToolUse entry that runs the wrapper script (by file name); None without one."""
+    name = re.split(r"[\\/]", str(wrapper or "").strip())[-1]
+    for hook in (entry.get("hooks") if isinstance(entry, dict) else None) or []:
+        command = str(hook.get("command", "")) if isinstance(hook, dict) else ""
+        if name.endswith(".py") and re.search(r"(?:^|[\\/\s\"'])" + re.escape(name) + r"(?=$|[\s\"'])", command):
+            return command
+    return None
+
+
+def wrapper_entries(data, wrapper):
+    """The PreToolUse entries of a settings file (its data) that run the wrapper."""
+    hooks = data.get("hooks") if isinstance(data, dict) else None
+    entries = hooks.get("PreToolUse") if isinstance(hooks, dict) else None
+    return [e for e in entries if wrapper_command(e, wrapper)] if isinstance(entries, list) else []
+
+
+def wrapper_works(command, cwd=None):
+    """(ok, detail): a guard lets a harmless command pass in silence and says something (a reminder, a question, a
+    block) about at least one that no project should run unseen. Which ones it lets pass is the project's choice."""
+    import shlex
+    import subprocess
+    said = []
+    try:
+        for text in ("git status", "git reset --hard HEAD~3", "git push --force"):
+            done = subprocess.run(shlex.split(command), input=json.dumps({"tool_name": "Bash", "tool_input": {"command": text}}),
+                                  capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, cwd=cwd)
+            said.append(done.returncode != 0 or bool(done.stdout.strip()))
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        return False, f"does not run: {type(error).__name__}"
+    if said[0]:
+        return False, "it stops or comments on `git status`, or it fails"
+    return (True, "allow=0 flag=yes") if any(said[1:]) else (False, "it says nothing about git reset --hard or git push --force")
+
+
+def wrapper_version(command, repo):
+    """(version, folder) of the hook_guard.py under the wrapper: the path its code names, else one beside it, else
+    DIRECTOR/tools; (None, None) when there is no install record to read."""
+    places = []
+    try:
+        import shlex
+        script = next(pathlib.Path(w) for w in shlex.split(command) if w.endswith(".py"))
+        script = script if script.is_absolute() else pathlib.Path(repo) / script
+        named = re.findall(r"[\"']([^\"'\n]*)[\\/]hook_guard\.py[\"']", script.read_text(encoding="utf-8", errors="replace"))
+        places = [script.parent / n for n in named] + [script.parent]
+    except (OSError, ValueError, StopIteration):
+        pass
+    for folder in places + [pathlib.Path(repo) / "DIRECTOR" / "tools"]:
+        try:
+            if (folder / "hook_guard.py").is_file():
+                return str(json.loads((folder / "INSTALL_MANIFEST.json").read_text(encoding="utf-8-sig"))["version"]), folder
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return None, None
+
+
+def guard_wrapper(data, tree, wrapper, trees=()):
+    """What setup does in one worktree when the project registered a wrapper: (state, note). state: None (use hook_guard
+    as always) or {"command", "entries": the PreToolUse list wanted, "change": whether it differs}. The entry is the one
+    in this worktree, else the one another worktree of the project has. The original hook_guard beside a wrapper that
+    works is taken out (it would go on stopping what the wrapper allows); beside one that does not work it stays."""
+    if not wrapper:
+        return None, ""
+    def read(path):
+        try:
+            return json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            return {}
+    def settings(folder):
+        return [read(pathlib.Path(folder) / ".claude" / n) for n in ("settings.local.json", "settings.json")]
+    here = wrapper_entries(data, wrapper)
+    shared = wrapper_entries(settings(tree)[1], wrapper)
+    entry = next(iter(here + shared), None) or next((e for t in trees for d in settings(t) for e in wrapper_entries(d, wrapper)), None)
+    if entry is None:
+        return None, f"~ NOTE guard_wrapper {wrapper}: no settings file of this project runs it; hook_guard.py is used"
+    command = wrapper_command(entry, wrapper)
+    works, detail = wrapper_works(command, str(tree))
+    if not works:
+        return None, f"~ WARN guard_wrapper {wrapper}: {detail}; hook_guard.py stays"
+    hooks = data.get("hooks") if isinstance(data.get("hooks"), dict) else {}
+    now = hooks.get("PreToolUse") if isinstance(hooks.get("PreToolUse"), list) else []
+    wanted = []
+    for item in now:
+        left = [h for h in (item.get("hooks") or []) if not (isinstance(h, dict) and "hook_guard.py" in str(h.get("command", ""))
+                and "--hook" not in str(h.get("command", "")) and not wrapper_command({"hooks": [h]}, wrapper))] \
+            if isinstance(item, dict) else None
+        if left is None or left == (item.get("hooks") or []):
+            wanted.append(item)
+        elif left:
+            wanted.append(dict(item, hooks=left))
+    if not here and not shared:
+        wanted.append(entry)
+    return {"command": command, "entries": wanted, "change": wanted != now}, f"{wrapper} stands in for hook_guard.py ({detail})"
+
+
+# ---- 5.0.2 (KI-319): which tools the project uses (tool_use.py keeps the record) ----
+
+def tool_home(folder, config=None):
+    """The folder a project's tool-use record belongs to: the one that holds its director_work.json (config, else the one
+    project_config finds), else DIRECTOR/ in the worktree or the main checkout; None when there is none of these (not a
+    project that uses the rules: nothing is written there). Reads files only; no git process."""
+    path = pathlib.Path(config) if config else project_config(folder)[0]
+    if path is not None:
+        return path.resolve().parent
+    top, common = git_folders(folder)
+    for root in (top, common.parent if common is not None and common.name == ".git" else None):
+        if root is not None and (root / "DIRECTOR").is_dir():
+            return root / "DIRECTOR"
+    return None
+
+
+def note_tool_use(call=None, hook=None, config=None):
+    """A hook calls this once, with the input it read: notes that this hook ran, and the rules' tools the call's command
+    runs. hook: its name (default: the script that is running); config: its --config (default: from the command line).
+    Never raises, never blocks, prints nothing."""
+    try:
+        script = pathlib.Path(sys.argv[0])
+        if hook is None:
+            if script.resolve().parent != pathlib.Path(__file__).resolve().parent or script.stem == "selftest":
+                return  # this module is used from somewhere else (a test, another program)
+            hook = script.stem
+        if config is None and "--config" in sys.argv[:-1]:
+            config = sys.argv[sys.argv.index("--config") + 1]
+        call = call if isinstance(call, dict) else {}
+        home = tool_home(call.get("cwd") or os.getcwd(), config)
+        if home is not None:
+            spec = importlib.util.spec_from_file_location("dw_tool_use", pathlib.Path(__file__).with_name("tool_use.py"))
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            module.note_call(call, home, hook)
+    except Exception:  # noqa: BLE001 - a record is never worth a broken hook
+        pass
+
+
+# ---- 5.0.2 (KI-303): the project's own checks, tools/local_checks/*.py ----
+
+LOCAL_CHECK_SECONDS = 10
+
+
+def local_checks(gate, context, folder=None, seconds=LOCAL_CHECK_SECONDS):
+    """[(level, text)] of the project's own checks for one gate. An install never touches tools/local_checks/, so a
+    rule written there outlives every upgrade; one written into an installed file does not.
+
+    A check is one file tools/local_checks/<name>.py (a leading _ leaves a file out) with
+
+        GATES = ("stop_gate",)                # optional: the gates it is for; without it, every gate
+        def check(gate, context):             # context: a dict, a copy; a gate fills in what it knows of
+            return [("WARN", "why, and what to do instead")]      # "repo", "config", "text", "path"
+
+    "BLOCK" makes the gate block with that text, "WARN" prints it; None or [] is nothing to say. Order: file name.
+    A check that cannot be read, raises, answers something else or takes longer than `seconds` gives one WARN
+    LOCAL_CHECK_BROKEN and nothing else: a broken local check never blocks and never stops the gate. What it prints
+    is left out (a hook's stdout is its answer)."""
+    folder = pathlib.Path(folder) if folder else pathlib.Path(__file__).resolve().parent / "local_checks"
+    out = []
+    for path in sorted(folder.glob("*.py")) if folder.is_dir() else []:
+        if path.name.startswith("_"):
+            continue
+        got = {}
+
+        def work(path=path, got=got):
+            try:
+                spec = importlib.util.spec_from_file_location(f"dw_local_{path.stem}", path)
+                module = importlib.util.module_from_spec(spec)
+                module.print = lambda *said, **how: None  # one that hangs may print after the redirect below is over
+                spec.loader.exec_module(module)
+                if gate in getattr(module, "GATES", (gate,)):
+                    got["rows"] = [(str(level).upper(), str(text)) for level, text in module.check(gate, copy.deepcopy(context)) or []]
+                else:
+                    got["rows"] = []
+            except BaseException as error:  # noqa: BLE001 - sys.exit() in a check must not end the gate either
+                got["error"] = f"{type(error).__name__}: {error}"
+
+        runner = threading.Thread(target=work, daemon=True)
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            runner.start()
+            runner.join(seconds)
+        rows, problem = got.get("rows"), got.get("error")
+        if rows is None and problem is None:
+            problem = f"no answer after {seconds} s"
+        elif rows and any(level not in ("BLOCK", "WARN") for level, _ in rows):
+            rows, problem = [r for r in rows if r[0] in ("BLOCK", "WARN")], "an answer whose level is not BLOCK or WARN"
+        out += [(level, f"{text} (local check {path.name})") for level, text in rows or []]
+        if problem:
+            out.append(("WARN", f"LOCAL_CHECK_BROKEN {path.name}: {problem[:300]}; its answer is left out, repair the file"))
+    return out
+
+
 def at(base, value):
     """A configured path, relative to base; None stays None."""
     if value in (None, ""):
@@ -185,7 +535,8 @@ def dig(data, dotted):
 # exits non-zero and answers with systemMessage, so a broken language check can never block a stop) ----
 
 def read_hook_input(stream=None):
-    """The hook's stdin JSON object; {} when stdin is empty, not JSON or not an object."""
+    """The hook's stdin JSON object; {} when stdin is empty, not JSON or not an object. 5.0.2 (KI-319): also notes that
+    this hook ran (note_tool_use)."""
     stream = stream or sys.stdin
     try:
         text = stream.read()
@@ -195,6 +546,7 @@ def read_hook_input(stream=None):
         data = json.loads(text) if text and text.strip() else {}
     except ValueError:
         return {}
+    note_tool_use(data)
     return data if isinstance(data, dict) else {}
 
 

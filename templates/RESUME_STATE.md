@@ -24,6 +24,8 @@ DO_NOT_REPEAT: <已失敗的方法，不要重試> 或 NONE
 
 ## TODO
 <!-- 5.0.0：tools/stop_gate.py 收尾時讀這一段（runtime.stop_gate.todo_heading）。沒有這段，收尾會被擋一次（TODO_UNKNOWN）。
-每列一件事，寫負責的工單和期限；做完改 `- [x]`；卡在別人身上的寫 BLOCKED（卡在誰、等什麼）。等使用者開 session 或操作不算卡住。 -->
+每列一件事，寫負責的工單和期限；做完改 `- [x]`；卡在別人身上的寫 BLOCKED（卡在誰、等什麼），
+知道何時可以再看就加 UNBLOCK_AT: <ISO 時間帶時差>（時間到了變回要做的事）；取消的改 `- [-]` 並寫原因；一行只放一件；
+已派出去等交件的加 WAITING_ON: <工單或 worker> CHECK_BY: <ISO 時間>（到時間前收尾不擋，到了要去查）。等使用者開 session 或操作不算卡住。 -->
 - [ ] <待辦> owner=<工單 ID> due=<YYYY-MM-DD>
 <!-- 整份 ≤ 20 KiB、單行 ≤ 4 KiB；超過用 tools/resume_archive.py 把舊段落原文搬到 RESUME_HISTORY_<YYYYMMDD>.md（docs/06）。Before: 舊紀錄用 (MM-DD HH:MM) 開頭。 -->

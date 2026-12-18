@@ -15,7 +15,8 @@ The built-in reader reads Claude Code JSONL ({"type", "message": {"role", "conte
   - a user line's typed text -> user / text. <system-reminder> blocks are dropped. A line whose text is only what the
     host put there (<task-notification>, <command-name> and the other slash-command blocks, "[Request interrupted by
     user]") stays user / text with meta.host = true, so is_user says no;
-  - isMeta lines and side chains (a subagent's prompt and its turns, meta.sidechain) -> system / system;
+  - isMeta lines and side chains (a subagent's prompt and its turns, meta.sidechain) -> system / system; so is the
+    summary the host writes when it compacts a conversation (isCompactSummary, KI-320): the agent wrote it, not the user;
   - a tool_result -> tool / tool_result (meta.tool_use_id, meta.is_error); so is the text of a user line that carries
     toolUseResult (tool output the host wrote as a user line);
   - an assistant line's text -> assistant / text; an AskUserQuestion tool_use -> assistant / text holding the question
@@ -163,7 +164,7 @@ def claude_messages(source):
     for seq, entry in enumerate(lines_of(source)):
         message = message_of(entry)
         role = message.get("role") or entry.get("type")
-        if entry.get("isMeta") or entry.get("isSidechain"):
+        if entry.get("isMeta") or entry.get("isSidechain") or entry.get("isCompactSummary"):  # KI-320
             text = result_text(message.get("content"))
             out.append(msg("system", text, entry, "system", seq=seq, sidechain=bool(entry.get("isSidechain")),
                            was=role))

@@ -179,6 +179,14 @@ def main(argv=None):
         return 2
     sources = tuple(s.strip() for s in a.sources.split(",") if s.strip())
     stdin_text = "" if sys.stdin is None or sys.stdin.isatty() else sys.stdin.read()
+    if stdin_text.strip():  # 5.0.2 (KI-319): tool_use.py's record; a person running it by hand is no hook run
+        try:
+            spec = importlib.util.spec_from_file_location("dw_resume_note", pathlib.Path(__file__).with_name("_runtime.py"))
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            module.note_tool_use(json.loads(stdin_text), "resume_inject", a.config)
+        except Exception:  # noqa: BLE001 - a hook never fails
+            pass
     if not wanted_source(stdin_text, sources):
         return 0
     settings = None

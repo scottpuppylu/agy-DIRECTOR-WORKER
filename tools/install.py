@@ -31,6 +31,10 @@ install   a dry run by default: ADD / UPDATE / REMOVE / SAME per file, `~ EDITED
           The install list is tools/ only (KI-097, P2-15): docs/ and templates/ are not installed into a project, and
           base_sync_check compares every file of the base checkout (docs/ and templates/ too), with tools/ read
           from this same list.
+          5.0.2 (KI-303): `~ EDITED` also says how the edited file differs from the new version, and --execute
+          prints where the backup keeps it and the command that compares the two. tools/local_checks/ is the project's
+          own folder (its checks, read by _runtime.local_checks): never in DW's list, kept by every install, also with
+          --clean-stale. A project's own rule goes there, not into an installed file the next install replaces.
 check     every file INSTALL_MANIFEST.json lists is there with its size and SHA-256 (MISSING / CHANGED); files the
           project added are notes. NOT_INSTALLED (exit 2) without an install record.
 
@@ -40,12 +44,14 @@ Last line INSTALL: DRY_RUN|DONE|OK|BUSY|FAIL or INSTALL_CHECK: PASS|FAIL|NOT_INS
 Standard library only.
 """
 import argparse
+import collections
 import datetime
 import hashlib
 import importlib.util
 import json
 import os
 import pathlib
+import re
 import shutil
 import sys
 
@@ -56,6 +62,7 @@ _spec.loader.exec_module(common)
 SCHEMA = "dw-install/1"
 RECORD = "INSTALL_MANIFEST.json"
 SKIP_DIRS = {"__pycache__", ".pytest_cache"}
+LOCAL_DIR = "local_checks/"  # 5.0.2 (KI-303): the project's own checks; no install touches them
 SKIP_SUFFIXES = (".pyc", ".pyo")
 # 3.0.0 B11 (audit CROSS_VARIANT_AUDIT_300 B11, plan W3): tools/ files only one platform uses. They stay in the base
 # (byte for byte where a variant carries them); a variant that does not use them may leave them out: install
@@ -105,7 +112,7 @@ def manifest(rules):
         raise CannotRun(f"no VERSION in {rules}: --rules must be a rules checkout")
     if not (rules / "tools").is_dir():
         raise CannotRun(f"no tools/ folder in {rules}")
-    files = files_of(rules / "tools")
+    files = [f for f in files_of(rules / "tools") if not f["path"].startswith(LOCAL_DIR)]
     for item in files:  # 3.0.0 B11
         if item["path"] in OPTIONAL:
             item["optional"] = OPTIONAL[item["path"]]
@@ -120,6 +127,27 @@ def read_record(to):
     except (OSError, ValueError):
         return None
     return data if isinstance(data, dict) and data.get("schema") == SCHEMA else None
+
+
+def local_edits(to):
+    """5.0.2 (KI-303): the installed files somebody changed since the last install (their hash is not the recorded
+    one), sorted; [] without an install record."""
+    to = pathlib.Path(to)
+    listed = {f["path"]: f.get("sha256") for f in (read_record(to) or {}).get("files", [])}
+    return sorted(p for p, sha in listed.items() if (to / p).is_file() and digest(to / p) != sha)
+
+
+def difference(mine, theirs):
+    """One phrase: how many lines only the one or the other file has (line ends do not count)."""
+    try:
+        a, b = (collections.Counter(pathlib.Path(p).read_text(encoding="utf-8", errors="replace").splitlines())
+                for p in (mine, theirs))
+    except OSError as error:
+        return f"not compared: {error}"
+    only_mine, only_theirs = sum((a - b).values()), sum((b - a).values())
+    if not only_mine and not only_theirs:
+        return "same lines as the new version" if a == b else "same lines, another order"
+    return f"against the new version: {only_mine} line(s) only in yours, {only_theirs} only in the new one"
 
 
 def plan(new, to):
@@ -181,6 +209,15 @@ def install(rules, to, execute=False, skip_optional=False, adopt=False, clean_st
     first = old is None and bool(local)  # 5.0.0 KI-097: files no install record explains
     if first:
         notes = [n for n in notes if not n.startswith("~ LOCAL ")] + [f"~ PREEXISTING {p}" for p in local]
+    edited = local_edits(to)  # 5.0.2 (KI-303)
+    replaced = {f["path"] for f in new["files"]}
+    for path in edited:
+        if path in replaced:
+            notes = [f"{n[:-1]}; {difference(to / path, rules / 'tools' / path)})"
+                     if n.startswith(f"~ EDITED {path} (") else n for n in notes]
+    if edited:
+        notes.append(f"~ LOCAL_EDITS {len(edited)} installed file(s) were changed by hand: the new version replaces them; "
+                     f"a rule of your own belongs in {LOCAL_DIR}*.py, which every install keeps (tools/README.md)")
     lines = [f"{tag} {path}" for tag, path in rows] + notes
     summary = " ".join(f"{k}={v}" for k, v in counts.items())
     changed = counts["add"] + counts["update"] + counts["remove"]
@@ -197,7 +234,8 @@ def install(rules, to, execute=False, skip_optional=False, adopt=False, clean_st
                            "the files); nothing changed"]
     found = len(local) if first else 0
     if first and clean_stale:
-        local = []  # not carried into the new folder; the backup folder keeps them
+        # not carried into the new folder; the backup folder keeps them (5.0.2: the project's own checks stay)
+        local = [p for p in local if p.startswith(LOCAL_DIR)]
     lock = to.parent / (to.name + ".install.lock")
     to.parent.mkdir(parents=True, exist_ok=True)
     if not take_lock(lock):
@@ -205,6 +243,12 @@ def install(rules, to, execute=False, skip_optional=False, adopt=False, clean_st
                            "(remove the folder only when no install is running)"]
     try:
         code, out = _install_locked(new, rules, to, lines, local)
+        if code == 0:  # 5.0.2 (KI-303): where each edited file is now, and how to compare it
+            kept_in = next((line[len("BACKUP: "):].rsplit(" files=", 1)[0] for line in out if line.startswith("BACKUP: ")), "")
+            for path in edited if kept_in else []:
+                mine = (pathlib.Path(kept_in) / path).as_posix()
+                out.insert(-1, f"~ EDITED_KEPT {path}: {mine}" + (f"; compare: git diff --no-index \"{mine}\" "
+                                                                  f"\"{(to / path).as_posix()}\"" if path in replaced else ""))
         if code == 0 and found:  # 5.0.0 batch 2: say where the files that were already there are
             backup = next((line[len("BACKUP: "):].rsplit(" files=", 1)[0] for line in out if line.startswith("BACKUP: ")),
                           "?")
@@ -284,6 +328,49 @@ def check(to):
                                        + (f" problems={bad}" if bad else "")]
 
 
+def used_yet(to):
+    """5.0.2 (KI-319): files in place are not tools in use: what tool_use.py prints about the project of --to."""
+    try:
+        import importlib.util
+        def load(name):
+            spec = importlib.util.spec_from_file_location(f"dw_install_{name}", pathlib.Path(__file__).with_name(name + ".py"))
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module
+        director = pathlib.Path(to).resolve().parent
+        config = director / "director_work.json"
+        if not config.is_file():
+            config = load("_runtime").project_config(director)[0]
+        return load("tool_use").after_install(config.parent if config else director, config, to)
+    except Exception as error:  # noqa: BLE001 - the install is done; this is only a note
+        return [f"~ NOTE tool use not checked ({type(error).__name__})"]
+
+
+RULE_DOCS = ("DIRECTOR_OPERATING_RULES.md", "INDEX.md", "DIRECTOR_STATE.md", "CLAUDE.md", "CLAUDE.local.md", "AGENTS.md",
+             "AGENTS.override.md", "GEMINI.md")
+VERSION_WORD = re.compile(r"(?<![\w.])\d+\.\d+\.\d+(?:[+-][a-z]+\.\d+)?(?![\w.]*\d)")
+PACK_WORD = re.compile(r"DIRECTOR-WORK|DW_RULES|\bDW\b|規則包|規則版本|rules? pack|rules version", re.I)
+SINCE = re.compile(r"(?:>=|≥|\bsince|\bfrom)\s*\d+\.\d+\.\d+\S*|\d+\.\d+\.\d+(?:[+-][a-z]+\.\d+)?\s*(?:起|以後|之後|以上|前|or later)")
+
+
+def old_versions(to, version, before=None):
+    """5.0.2 (KI-308): lines of the project's rule files that still name another version of the rule pack than `version`:
+    ["~ OLD_VERSION <file>:<line> <what it names>"]. Read: RULE_DOCS beside --to and one folder up. A line counts when it
+    names the version installed before, or names the pack and only versions other than `version`; `5.0.0 起` (since when a
+    rule holds) is no such statement. Facts only: the project's files are the project's to edit."""
+    folder, found = pathlib.Path(to).resolve().parent, []
+    for path in [base / name for base in (folder, folder.parent) for name in RULE_DOCS]:
+        try:
+            text = path.read_text(encoding="utf-8-sig", errors="replace") if path.is_file() else ""
+        except OSError:
+            continue
+        for n, line in enumerate(text.splitlines(), 1):
+            named = VERSION_WORD.findall(SINCE.sub(" ", line))
+            if named and version not in named and (before in named or PACK_WORD.search(line)):
+                found.append(f"~ OLD_VERSION {path.as_posix()}:{n} says {', '.join(dict.fromkeys(named))}, the tools are {version}")
+    return found[:20] + ([f"~ OLD_VERSION {len(found) - 20} more line(s)"] if len(found) > 20 else [])
+
+
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -306,6 +393,7 @@ def main(argv=None):
     c.add_argument("--to", required=True)
     a = ap.parse_args(argv)
     try:
+        before = (read_record(pathlib.Path(a.to)) or {}).get("version") if a.cmd == "install" else None
         if a.cmd == "manifest":
             data = manifest(a.rules)
             if a.json:
@@ -320,6 +408,11 @@ def main(argv=None):
     except CannotRun as error:
         print(f"INSTALL: FAIL {error}")
         return 2
+    if code == 0 and lines and lines[-1].startswith(("INSTALL: DONE", "INSTALL: OK", "INSTALL_CHECK: PASS")):  # 5.0.2 (KI-319)
+        lines[-1:-1] = used_yet(a.to)
+    named = re.search(r" version=(\S+)", lines[-1]) if code == 0 and lines else None
+    if named:  # 5.0.2 (KI-308)
+        lines[-1:-1] = old_versions(a.to, named.group(1), before)
     print("\n".join(lines))
     return code
 

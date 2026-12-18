@@ -46,7 +46,8 @@ Prints `~ WARN DUP <score> <source>: <text>` for each line at or above the thres
 Spec gate (3.0.0, R6 hard line): when --log has a DISPATCH line, tools/spec_gate.py must pass for the brief (--brief,
 default BRIEF.md beside the log): requirements LOCKED with the user's words and time, open items cleared or put off by
 the user, the prior-art survey filled in, the brief unchanged since it was approved. Otherwise `FAIL SPEC_GATE` and
-`DISPATCH_CHECK: FAIL`, exit 1 with or without --strict.
+`DISPATCH_CHECK: FAIL`, exit 1 with or without --strict. 5.0.2 (KI-313): when the user switched the gate off, one line
+`SPEC_GATE: OFF 使用者已關閉規格閘門（原話：…，<date>）` and no FAIL.
 
 Language line (4.0.0, P-LANG): when the project has a language (the `language` block of --config, else of the
 director_work.json beside --log, one folder up or in their DIRECTOR/), a DISPATCH line without `lang=<language.user>`
@@ -376,14 +377,48 @@ def dup_warnings(task, candidates, threshold):
     return [f"~ WARN DUP {score:.2f} {source}: {text[:120]}" for score, source, text in scored if score >= threshold]
 
 
-def spec_gate_failed(brief):
-    """3.0.0 (R6, C1): run tools/spec_gate.py on the brief; print its lines and return True when it does not pass."""
+def neighbour(name):
+    """A tool module beside this one, loaded by path (the tools run under python -I)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("dw_" + name.strip("_"), pathlib.Path(__file__).with_name(name + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def project_says(log, config=None):
+    """5.0.2: (rows of the project's own checks for a dispatch (KI-303), the open-issues note or None (KI-319))."""
+    director = pathlib.Path(log).resolve().parent
+    try:
+        text = pathlib.Path(log).read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeError):
+        text = ""
+    try:
+        rows = neighbour("_runtime").local_checks(
+            "dispatch_check", {"repo": str(director.parent), "config": config, "path": str(log), "text": text})
+    except Exception as error:  # noqa: BLE001 - said, never a stop: the check itself is not the dispatch
+        rows = [("WARN", f"LOCAL_CHECK_BROKEN local checks not run ({type(error).__name__})")]
+    try:
+        note = neighbour("tool_use").ledger_note(director, "dispatch", config)
+    except Exception:  # noqa: BLE001 - a reminder that cannot be made never stops a dispatch
+        note = None
+    return rows, note
+
+
+def spec_gate_failed(brief, folders=()):
+    """3.0.0 (R6, C1): run tools/spec_gate.py on the brief; print its lines and return True when it does not pass.
+    5.0.2 (KI-313): when the user switched the gate off (spec_gate.switched_off; folders: DIRECTOR folders to look in
+    beside the brief's), print that one line instead."""
     import importlib.util
     spec = importlib.util.spec_from_file_location("dw_spec_gate", pathlib.Path(__file__).with_name("spec_gate.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     lines = []
     code = module.run(brief, out=lines.append)
+    off = module.switched_off(brief, lines, folders) if code else None
+    if off:
+        print(off)
+        return False
     if code:
         print("FAIL SPEC_GATE: the log has DISPATCH lines but the spec gate does not pass")
         for line in lines:
@@ -581,12 +616,20 @@ def main(argv=None):
         if language:  # 4.0.0 (P-LANG)
             warns += lang_warnings(records, language, a.log)
         warns += log_po_warnings(records, a.log)  # 4.0.0 B8c
+        own, note = project_says(a.log, a.config)  # 5.0.2 (KI-303, KI-319)
+        warns += [f"WARN LOCAL_CHECK {text}" for level, text in own if level != "BLOCK"]
+        stops = [text for level, text in own if level == "BLOCK"]
         for w in warns:
             print(w)
-        spec_failed = bool(records) and spec_gate_failed(a.brief or pathlib.Path(a.log).parent / "BRIEF.md")
-        state = "FAIL" if spec_failed else "WARN" if warns else "OK"
+        for text in stops:
+            print(f"FAIL LOCAL_CHECK {text}")
+        if note:  # about the project, not about these records: no warning of theirs, --strict stays as it was
+            print(note)
+        spec_failed = bool(records) and spec_gate_failed(
+            a.brief or pathlib.Path(a.log).parent / "BRIEF.md", [pathlib.Path(a.log).parent])
+        state = "FAIL" if spec_failed or stops else "WARN" if warns else "OK"
         print(f"DISPATCH_CHECK: {state} records={len(records)} warnings={len(warns)}")
-        if spec_failed:  # 3.0.0 (R6): a hard line, exit 1 with or without --strict
+        if spec_failed or stops:  # 3.0.0 (R6): a hard line, exit 1 with or without --strict
             return 1
         warned = bool(warns)
     if a.order:  # 4.0.0 (P-LANG): order files given by hand

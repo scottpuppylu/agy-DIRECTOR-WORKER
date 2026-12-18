@@ -628,6 +628,17 @@ def rule_hint_lines(call, log=None):
         return []
 
 
+def note_use(call, hook):
+    """5.0.2 (KI-319): tool_use.py's record of this run. Never raises, prints nothing."""
+    try:
+        spec = importlib.util.spec_from_file_location("dw_audit_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.note_tool_use(call, hook)
+    except Exception:  # noqa: BLE001 - a record is never worth a broken hook
+        pass
+
+
 def cmd_append(a):
     try:
         call = json.loads(sys.stdin.read())
@@ -636,6 +647,7 @@ def cmd_append(a):
     if not isinstance(call, dict):
         print("audit_log: hook input is not a JSON object; nothing written", file=sys.stderr)
         return 1
+    note_use(call, "audit_log")
     updated = masked_output(call)
     try:
         log = expand(a.log)

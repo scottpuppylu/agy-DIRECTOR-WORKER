@@ -27,6 +27,13 @@ exit codes: exit 0 must meet a "result" line with status ok, another exit a "fai
 matching line must lie within --tolerance-min minutes of it. A log rebuilt from a transcript (first line
 kind=rebuild, written by transcript_audit.py or a variant's rebuilder such as dshdw's dsh_audit.py build, named in its
 source.by) is read the same way; a note says so and names the rebuilder (transcript_audit.py when source.by is missing).
+5.0.2 (KI-302): a log word that is only a variable whose value the log does not hold ($x, $_) proves nothing: the claim's
+program and at least 2 of its words must be written in the log. A claim that only fits through such variables is
+UNVERIFIED ("in log variables"), or FAIL when no word of it is written there.
+5.0.2 (KI-317): text a call only writes out (a here-document for cat, a here-string for Set-Content, a report's own
+`commands`, ran_line.py --cmd) is left out of the comparison, so the call that wrote the report proves nothing in it. When
+the log has agent ids, an OK line shows agent=<id> or agent=main. A report with no RAN line gets a WARN when its order
+(--order, or the file its ORDER: line names) asks for tests or its TESTS: / EVIDENCE: says a pass; the exit code stays.
 
 2.2.3: a new line, ;, && and || split a command into statements on both sides (the launcher is dropped in each), so a
 claim of several statements matches a multi-line script (heredoc, multi-line python -c, PowerShell here-string) that
@@ -97,6 +104,7 @@ STARTUP = frozenset(("-i", "-x", "-u", "-b", "-e", "-s", "-o", "-oo", "-v", "-q"
                      "-outputformat", "-windowstyle", "-version"))
 WILDCARD = re.compile(r"^(?:\.{2,}|…|<[^<>]+>)$")
 MIN_WORDS = 2  # a word match needs this many claim words that are not wildcards
+MIN_LITERAL = 3  # 5.0.2 (KI-302): a word holding a variable or "..." counts with this many written characters
 CUT_WORDS = 3  # 2.2.3: a cut log line matches when this many claim words reach its end
 PLACEHOLDER = re.compile(r"^[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef\u3000-\u303f]+$")  # a CJK-only word (同上) stands for words left out
 ELLIPSIS_END = re.compile(r"^(.{2,}?)(?:\.{3,}|…)$")  # 427fcef... : a word given by its start
@@ -153,6 +161,16 @@ STAMP = re.compile(r"^[ \t]*(?:[-*][ \t]+)?(\d{4}-\d{2}-\d{2})[ T](\d{1,2}:\d{2}
 STAMP_AHEAD_MIN = 1  # 2.2.5: a stamp may be this many minutes after the call that wrote it (minute rounding)
 STAMP_COMMIT = re.compile(r"[A-Z_]*COMMIT")
 STAMP_HEX = re.compile(r"\b[0-9a-f]{7,40}\b")
+
+
+HEREDOC = re.compile(r"(?<!<)<<(?!<)-?[ \t]*(['\"]?)([A-Za-z_]\w*)\1")
+PS_HERE = re.compile(r"@(['\"])[ \t]*\r?\n.*?(?:\n\1@|\Z)", re.S)
+# 5.0.2 (KI-317): a program that runs the text of a here-document or here-string it is given
+RUNS_TEXT = re.compile(r"(?:^|[\s/\\&|;(])(?:bash|sh|zsh|dash|ksh|ssh|cmd|pwsh|powershell|python[\d.]*|py|node|ruby|perl|php|"
+                       r"deno|bun|iex|invoke-expression|scriptblock|invoke-command|wsl|docker|psql|sqlite3|mysql)(?:\.exe)?\b", re.I)
+PS_WRITES = re.compile(r"(?i)\b(?:set-content|add-content|out-file|tee-object|writealltext|appendalltext|new-item)\b|>")
+REPORT_LINE = re.compile(r"^.*?(?:\b(?:RAN|TESTS|EVIDENCE|DONE)[ \t]*[:：]|^[ \t]*-[ \t]+\\?`|['\"]-[ \t]+\\?`).*$", re.M)
+TOLD_CMD = re.compile(r"""(\s--cmd(?:=|\s+))("(?:\\.|[^"\\])*"|'[^']*'|\S+)""")
 
 
 def load_audit():
@@ -444,6 +462,35 @@ def command_of(entry):
     return expand_line(command, cut)[0], cut
 
 
+def run_part(command, cut=False):
+    """5.0.2 (KI-317): a call's command without the text it only writes out, so a report cannot prove itself: the body
+    of a here-document whose reader does not run it (cat, tee, git commit -F -), a PowerShell here-string that is
+    written to a file, the `commands` of a report line (RAN: / TESTS: / - `x` exit=0) inside any other script, and the
+    --cmd text of ran_line.py, which notes a command and does not run it."""
+    out, ends = [], []  # ends: [(closing word, body is kept)]
+    for line in command.split("\n"):
+        if ends:
+            word, kept = ends[0]
+            if line.strip() == word:
+                ends.pop(0)
+            elif kept:
+                out.append(line)
+            continue
+        out.append(line)
+        for found in HEREDOC.finditer(line):
+            statement = re.split(r"&&|\|\||;", line[:found.start()])[-1] + re.split(r"&&|\|\||;", line[found.end():])[0]
+            if f"\n{found.group(2)}" in command or cut:
+                ends.append((found.group(2), RUNS_TEXT.search(statement) is not None))
+    text = "\n".join(out)
+    if PS_HERE.search(text) and PS_WRITES.search(PS_HERE.sub("", text)) and not RUNS_TEXT.search(PS_HERE.sub("", text)):
+        text = PS_HERE.sub("@text@", text)
+    if "`" in text:
+        text = REPORT_LINE.sub(lambda line: re.sub(r"\\?`[^`\n]*`", "@noted@", line.group(0)), text)
+    if "ran_line" in text:
+        text = TOLD_CMD.sub(r"\1@noted@", text)
+    return text
+
+
 def prepare(mine):
     """2.2.4: put back the variables of every shell line of the session, carrying assignments from call to call of
     the same agent (in seq order)."""
@@ -451,6 +498,7 @@ def prepare(mine):
     for entry in sorted(mine, key=lambda e: (e.get("seq") is None, e.get("seq") or 0)):
         if str(entry.get("tool") or "").lower() in SHELL_TOOLS:
             command, cut = shell_command(entry)
+            command = run_part(command, cut)  # 5.0.2 (KI-317)
             agent = entry.get("agent_id")
             expanded, envs[agent] = expand_line(command, cut, envs.get(agent))
             entry["_command"] = (expanded, cut)
@@ -588,6 +636,23 @@ def same_word(claim_word, log_word):
     return claim_word == log_word or log_word.endswith("/" + claim_word.lstrip("/"))
 
 
+def literal(word):
+    """5.0.2 (KI-302): the longest part of a word that was really written: without the parts that stand for any text
+    ("...", "…", MARK) and without a bare file extension ($x.py says no more than "some .py")."""
+    parts = [re.sub(r"^\.[a-z0-9]{1,5}$", "", part).strip("/.") for part in INNER_GAP.split(word)]
+    return max(parts, key=len)
+
+
+def evidence(claim_word, log_word):
+    """5.0.2 (KI-302): whether a matched pair of words shows anything. A log word that is only a variable ($x, value
+    unknown) matches every claim word, so it may fill a place but is no evidence that this word was run."""
+    for word in (claim_word, log_word):
+        text = literal(word) if INNER_GAP.search(word) else word
+        if not re.search(r"\w", text) or (INNER_GAP.search(word) and len(text) < MIN_LITERAL):
+            return False
+    return True
+
+
 def loose_word(claim_word, log_word):
     """2.2.4 part of same_word()."""
     pattern = word_pattern(claim_word)
@@ -632,22 +697,47 @@ def fold(claim):
                     and not skips(word) and word != ";")]
 
 
-def word_match(claim, log, cut=False, short=None, least=MIN_WORDS):
+def program_words(claim):
+    """5.0.2 (KI-302): the indexes of the claim words that name a program: the first word of each statement that is not
+    "..." / <name> (a statement that starts with one says nothing about its program, so its first real word counts)."""
+    out, open_ = set(), True
+    for i, word in enumerate(claim):
+        if word == ";":
+            open_ = True
+        elif open_ and not skips(word):
+            out.add(i)
+            open_ = False
+    return out
+
+
+def proved(claim, statement, short):
+    """5.0.2 (KI-302): for a match made by parts (any_order, omitted_options): at least MIN_WORDS claim words, the
+    program among them, sit on a statement word that shows them."""
+    shown = {i for i, word in enumerate(claim) if not skips(word) and word != ";" and any(
+        evidence(word, other) and (same_word(word, other) or (short and short_word(word, other))) for other in statement)}
+    return len(shown) >= MIN_WORDS and program_words(claim) <= shown
+
+
+def word_match(claim, log, cut=False, short=None, least=MIN_WORDS, need=None):
     """True when the claim words sit, in order, on a run of the log words; "..." / "<name>" skip any number of words.
     Needs MIN_WORDS claim words that are not wildcards, so a claim made mostly of wildcards proves nothing.
     2.2.3: a claim ";" skips to the end of a log statement; a claim that leaves parts out may skip log options and
     match short words (short_word); a cut log line (cut=True) matches when CUT_WORDS claim words reach its end (its
     last word may be cut short). 2.2.4: short=True / False says whether the claim leaves parts out (default: from
-    its words); least is the number of claim words needed (MIN_WORDS)."""
+    its words); least is the number of claim words needed (MIN_WORDS).
+    5.0.2 (KI-302): need is the number of pairs that must show something (evidence(); default least), and unless need is
+    given the first word of each claim statement (the program) must be one of them: a variable in its place proves nothing."""
     if sum(1 for word in claim if not skips(word) and word != ";") < least or not log:
         return False
     short = leaves_out(claim) if short is None else short
     long_enough = len(" ".join(log)) >= 40
+    heads = program_words(claim) if need is None else ()
+    need = least if need is None else need
     cache = {}
 
     def walk(ci, li, n):
         if ci == len(claim):
-            return True
+            return n >= need
         key = (ci, li, n)
         if key in cache:
             return cache[key]
@@ -660,8 +750,10 @@ def word_match(claim, log, cut=False, short=None, least=MIN_WORDS):
             found = (any(walk(ci + 1, k + 1, n) for k in range(li, len(log)) if log[k] == ";")
                      or (cut and walk(ci + 1, len(log), n)))
         else:
-            up = min(n + 1, CUT_WORDS)
-            found = (same_word(word, log[li]) or (short and short_word(word, log[li]))) and walk(ci + 1, li + 1, up)
+            shown = evidence(word, log[li])
+            up = min(n + 1, CUT_WORDS) if shown else n
+            found = ((shown or ci not in heads) and (same_word(word, log[li]) or (short and short_word(word, log[li])))
+                     and walk(ci + 1, li + 1, up))
             if not found and cut and long_enough and n >= CUT_WORDS and li == len(log) - 1 and word.startswith(log[li]):
                 found = walk(ci + 1, li + 1, up)  # the last word of a cut line, cut short (does not count as a word)
             if not found and short and log[li].startswith("-"):
@@ -672,9 +764,11 @@ def word_match(claim, log, cut=False, short=None, least=MIN_WORDS):
     return any(walk(0, start, 0) for start in range(len(log)))
 
 
-def matches(claim, entry, short=None, subset=True):
+def matches(claim, entry, short=None, subset=True, loose=False):
     """2.2.5: also against the log command with its relative paths resolved (log_forms), and (subset=True) a claim
-    that leaves out options the log statement has that cannot weaken the run (left_out)."""
+    that leaves out options the log statement has that cannot weaken the run (left_out).
+    5.0.2 (KI-302): loose=True also takes a match that leans on variables with no value found, as long as one word
+    shows something; that is never a proof (variable_cover() reports it as UNVERIFIED)."""
     if claim["command"].startswith("mcp__"):
         return entry.get("tool") == claim["command"].split()[0]
     if str(entry.get("tool") or "").lower() not in SHELL_TOOLS:
@@ -683,22 +777,32 @@ def matches(claim, entry, short=None, subset=True):
     want, have = canonical_command(claim["command"]), canonical_command(command)
     if not want:
         return False
-    if any(matches_form(claim, want, form, command, cut, short) for form in log_forms(entry, command, have)):
+    if any(matches_form(claim, want, form, command, cut, short, loose) for form in log_forms(entry, command, have)):
         return True
+    if VAR_REF.search(claim["command"]) and held(want, canonical_command(run_part(*shell_command(entry)))):
+        return True  # 5.0.2 (KI-302): the claim names the variables as the call was written
+    if HEREDOC.search(claim["command"]) and held(want, canonical_command(shell_command(entry)[0])):
+        return True  # 5.0.2 (KI-317): the claim is the whole call, its here-document included
     return subset and left_out(claim, entry, short) is not None
 
 
-def matches_form(claim, want, have, command, cut, short):
+def held(want, have):
+    """5.0.2 (KI-302): the claim text is in the log command as whole words (ls is not in tools/x.py)."""
+    return re.search(r"(?<![\w.-])" + re.escape(want) + r"(?![\w-])", have) is not None
+
+
+def matches_form(claim, want, have, command, cut, short, loose=False):
     """The 2.2.4 match of the canonical claim (want) against one form of the canonical log command (have)."""
-    if want in have or (cut and len(have) >= 40 and want.startswith(have)):
+    need = 1 if loose else None
+    if held(want, have) or (cut and len(have) >= 40 and want.startswith(have)):
         return True
     words = fold(want.split(" "))
     if sum(1 for word in words if not skips(word) and word != ";") < MIN_WORDS:
         # 2.2.4: too short without its launcher (python -c "..."): compare with the launcher kept
         launched = norm(GIT_C.sub(lambda found: f"cd {found.group(1)} ; git ", claim["command"])).split(" ")
-        return word_match(fold(launched), norm(command).split(" "), cut, short)
-    return (word_match(words, have.split(" "), cut, short)
-            or any_order(words, have.split(" "), leaves_out(words) if short is None else short))
+        return word_match(fold(launched), norm(command).split(" "), cut, short, need=need)
+    return (word_match(words, have.split(" "), cut, short, need=need)
+            or any_order(words, have.split(" "), leaves_out(words) if short is None else short, loose))
 
 
 def left_out(claim, entry, short=None):
@@ -746,6 +850,8 @@ def omitted_options(claim, log, short):
             if used != sorted(used):
                 continue
             left = [log_options[k][0] for k in range(len(log_options)) if k not in used]
+            if not proved(claim, log_head + sum(log_options, []) + log_tail, short):  # 5.0.2 (KI-302)
+                continue
             if left and not any(RISKY_OPTION.match(name) for name in left):
                 return left
     return None
@@ -771,10 +877,10 @@ def same_run(claim, log, short):
         return not log or short
     if len(claim) == len(log) and all(same_word(a, b) or (short and short_word(a, b)) for a, b in zip(claim, log)):
         return True
-    return bool(short) and word_match(claim, log, short=True, least=1)
+    return bool(short) and word_match(claim, log, short=True, least=1, need=0)
 
 
-def any_order(claim, log, short):
+def any_order(claim, log, short, loose=False):
     """2.2.4: a one-statement claim whose options (each with its values) are those of one log statement in another
     order: the same words before the first option and after --, every claimed option in the statement; a claim that
     does not leave parts out must name all of the statement's options. Only for options in another order."""
@@ -800,7 +906,8 @@ def any_order(claim, log, short):
                 break
             used.append(hit)
         else:
-            if used != sorted(used) and (short or len(used) == len(log_options)):
+            if (used != sorted(used) and (short or len(used) == len(log_options))
+                    and (loose or proved(claim, log_head + sum(log_options, []) + log_tail, short))):
                 return True  # options in log order are word_match()'s (2.2.3)
     return False
 
@@ -1010,6 +1117,26 @@ def cut_cover(claim, mine, offset, tolerance, anchors):
     return pool[-1] if pool else None
 
 
+def variable_cover(claim, mine, offset, tolerance):
+    """5.0.2 (KI-302): the call that may be a claim nothing proves: its words fit only through variables whose value
+    the log does not hold (a loop variable, a parameter), within at= and with the claimed exit when given. The call or
+    None. It is reported as UNVERIFIED, never as OK."""
+    at, extra = None, 0
+    if claim["at"]:
+        try:
+            at, extra = parse_at(claim["at"], offset)
+        except ValueError:
+            return None
+    want = None if claim["exit"] is None else "ok" if claim["exit"] == 0 else "error"
+    pool = [e for e in mine if e.get("kind") in ("result", "failure") and matches(claim, e, loose=True)
+            and (at is None or near(str(e.get("ts")), at, offset, tolerance + extra))
+            and (want in (None, (e.get("result") or {}).get("status")) or e.get("tool_raw")
+                 or runs_more(claim["command"], e))]
+    if at is not None:
+        pool.sort(key=lambda e: gap(str(e.get("ts")), at, offset, True), reverse=True)
+    return pool[-1] if pool else None
+
+
 def when(entry):
     try:
         return datetime.datetime.fromisoformat(str(entry.get("ts")).replace("Z", "+00:00"))
@@ -1046,6 +1173,63 @@ def scope_warning(text, mine, backing):
               else "; it ran no scope_check.py at all")
     return (f"the report says SCOPE_CHECK PASS, but {who} committed last at seq {last.get('seq')} ({last.get('ts')}) "
             f"and ran no scope_check.py after it{before} (shadow, exit code unchanged)")
+
+
+def find_order(report, text):
+    """5.0.2 (KI-317): the order file the report's ORDER: line names, next to the report or in an orders/ folder above
+    it. Its path or None."""
+    found = re.search(r"^[ \t]*ORDER[ \t]*[:：][ \t]*`?([^\s`]+)", text, re.M)
+    if not found:
+        return None
+    given = pathlib.Path(found.group(1).replace("\\", "/"))
+    folder = pathlib.Path(report).resolve().parent
+    places = [folder, *list(folder.parents)[:3]]
+    for path in [given] * given.is_absolute() + [base / part / name for base in places for part in ("", "orders",
+                 "DIRECTOR/orders") for name in {str(given), given.name}]:
+        if path.is_file():
+            return path
+    return None
+
+
+def wants_tests(text):
+    """5.0.2 (KI-317): the line of an order that asks for a test run, or None: an entry of its TESTS_LOCKED: or CHECKS:
+    list, an acceptance row of kind AUTO, or a line that starts by saying to run tests. A template's <...> is no entry."""
+    listed = False
+    for line in text.splitlines():
+        field = re.match(r"^[ \t]*[A-Z][A-Z_]+[ \t]*[:：]", line)
+        if field:
+            listed = re.match(r"[ \t]*(?:TESTS?|TESTS_LOCKED|CHECKS)[ \t]*[:：]", line) is not None
+        elif line.strip() and not line.lstrip().startswith("-"):
+            listed = False
+        entry = re.sub(r"^[ \t]*(?:-[ \t]+)?", "", line[field.end():] if field else line).strip(" \t`")
+        if ((listed and entry and not re.match(r"(?i)(?:none\b|n/?a\b|無|沒有|<)|.*<--lock-tests", entry))
+                or re.match(r"^[ \t]*\|[^|]+\|[ \t]*AUTO[ \t]*\|", line)
+                or re.match(r"(?i)^[\W\d_]*(?:(?:run|execute)\b[^.\n]{0,40}\b(?:tests?|selftest|pytest)\b"
+                            r"|(?:跑|執行)[^。\n]{0,20}(?:測試|selftest|pytest))", line)):
+            return line.strip()
+    return None
+
+
+def no_run_warning(text, found_claims, order):
+    """5.0.2 (KI-317): what to print when the report has no RAN line: a WARN when tests were asked for (by the order) or
+    are said to have passed (TESTS: / EVIDENCE:), a note when nothing at all was checked, else None."""
+    if any(claim["explicit"] for claim in found_claims):
+        return None
+    if order is not None:
+        try:
+            line = wants_tests(pathlib.Path(order).read_text(encoding="utf-8-sig"))
+        except (OSError, UnicodeDecodeError) as error:
+            return f"WARN no_ran: the order {order} cannot be read ({type(error).__name__}), so whether it asks for tests is unknown"
+        if line:
+            return (f"WARN no_ran: the order asks for tests ({shorten(line, 80)}) and the report has no RAN line, so no run "
+                    "was checked; write it with ran_line.py (exit code unchanged)")
+    if found_claims:
+        return None
+    for field, value in re.findall(r"^[ \t]*(TESTS|EVIDENCE)[ \t]*[:：][ \t]*(.+)$", text, re.M):
+        if PASS_WORD.search(value):
+            return (f"WARN no_ran: {field}: says a pass ({shorten(value.strip(), 80)}) but names no command, so no run was "
+                    "checked; add a RAN line with ran_line.py (exit code unchanged)")
+    return "  ~ note: the report has no RAN line and no command to check, so NONE means nothing was checked, not a pass"
 
 
 def fail_classes(problems):
@@ -1164,6 +1348,8 @@ def main(argv=None):
     ap.add_argument("--log", action="append", required=True, help="action log (repeatable)")
     ap.add_argument("--session", help="session_id (default: the report's SESSION_ID: line, else the logs' only one)")
     ap.add_argument("--tolerance-min", type=int, default=10, help="at= may differ this many minutes (default 10)")
+    ap.add_argument("--order", help="5.0.2: the order of this report; when it asks for tests and the report has no RAN line "
+                                     "a WARN says so (default: the file the report's ORDER: line names, when found)")
     ap.add_argument("--utc-offset", help="offset for at= without one and for HH:MM, e.g. +08:00 (default: local)")
     ap.add_argument("--repo", help="2.2.5, with --lead: the repo whose commit times a stamped COMMIT line is compared with")
     a = ap.parse_args(argv)
@@ -1233,7 +1419,7 @@ def main(argv=None):
         results.append([[form, *check(dict(claim, command=form), mine, offset, a.tolerance_min, session)]
                         for form in forms])
     anchors = {last.get("seq") for rows in results for _, wrong, last, _ in rows if last is not None and not wrong}
-    in_cut = set()
+    in_cut, by_variable = set(), set()
     for index, (rows, claim) in enumerate(zip(results, found_claims)):
         for row in rows:
             if row[2] is None:
@@ -1243,7 +1429,15 @@ def main(argv=None):
                                            f"limit and another command of this report matched it, so it may be in the "
                                            f"cut part; not verified")]
                     in_cut.add(index)
+                    continue
+            if row[2] is None or (row[1] and set(fail_classes(row[1])) <= {"時間不符", "結束碼不符"}):
+                cover = variable_cover(dict(claim, command=row[0]), mine, offset, a.tolerance_min)  # 5.0.2 (KI-302)
+                if cover is not None and (row[2] is None or cover.get("seq") != row[2].get("seq")):
+                    row[1:] = [[], cover, (f"seq {cover.get('seq')} fits only through variables whose value the log "
+                                           f"does not hold; not verified")]
+                    by_variable.add(index)
     unverified = 0
+    agents = any(e.get("agent_id") for e in mine)  # 5.0.2 (KI-317): older logs have no agent ids, then none is shown
     for index, (rows, claim) in enumerate(zip(results, found_claims)):
         label = f"{claim['kind']}: `{claim['command']}`".replace("\n", "; ")
         if not mine:
@@ -1265,19 +1459,24 @@ def main(argv=None):
             classes.update(names)
             print(f"FAIL {label}: " + "; ".join(problems) + f" (類別：{'、'.join(names)})")
             continue
-        if index in in_cut:
+        if index in in_cut or index in by_variable:
             unverified += 1
-            print(f"UNVERIFIED {label}: in log cut part: " + "; ".join(notes) + " (exit code unchanged)")
+            where = "in log cut part" if index in in_cut else "in log variables"
+            print(f"UNVERIFIED {label}: {where}: " + "; ".join(notes) + " (exit code unchanged)")
             continue
         backing += shown
         last = shown[-1]
         print(f"OK   {label}: seq {', '.join(str(e.get('seq')) for e in shown)} at {last.get('ts')} "
               f"status={(last.get('result') or {}).get('status')}"
+              + (f" agent={','.join(sorted({str(e.get('agent_id') or 'main') for e in shown}))}" if agents else "")
               + ("" if claim["exit"] is not None else " (exit not claimed)")
               + "".join(f" (~ {note})" for note in notes))
     for line in loose:
         print(f"WARN ran: a RAN line with no `command`, so nothing to check: {line} (shadow, exit code unchanged)")
     report_text = texts[0][1] if a.report else ""
+    no_run = no_run_warning(report_text, found_claims, a.order or find_order(a.report, report_text)) if a.report else None
+    if no_run:
+        print(no_run)
     warning = scope_warning(report_text, mine, backing) if mine and a.report else None
     if warning:
         print(f"WARN scope_check: {warning}")

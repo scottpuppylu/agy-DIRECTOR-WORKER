@@ -17,6 +17,8 @@ that changed is a WARN. All there: no line.
 overrides of --audit-log (rule_change, KI-161; a safety rule is a WARN) and record times later than now in each
 --time-file (check_future_time, KI-179) are shown too, WARN or INFO, never counted as a failure;
 `doctor.py --health [--repo R] [--memory-index F] [--audit-log LOG] [--time-file F ...]` shows only those (exit 0).
+WAIVED (5.0.2, KI-306): an item director_work.json `waivers` names, with its reason, decision and last day; it does not
+count as missing. A waiver that ended, is not complete or names a security guard is a WARN and changes nothing.
 Last line: DOCTOR: enforced=n not_verified=m not_enforced=k missing=j warn=w; exit 1 when not_enforced or missing.
 
 4.0.0 B7 (N11) were the rules really loaded:
@@ -181,32 +183,42 @@ def variant_hook_gaps(repo, variant=None, director=None, home=None):
                                     "{director}, {home}): not checked", None))
                 continue
             if not pathlib.Path(where).exists():
+                # 5.0.2 (KI-306): "always_on": true marks a hook no project may waive
+                names = () if entry.get("always_on") is True else (entry["path"], entry["path"].rsplit("/", 1)[-1])
                 out.append(("NOT_ENFORCED", f"{entry['event']} hook {entry['path']} ({name}) is not at {where}: that "
-                                            "protection is off", expand(entry["repair"])))
+                                            "protection is off", expand(entry["repair"]), names))
     return out
 
 
 def install_gaps(repo, variant=None, director=None, home=None):
     """5.0.0 (KI-044): [(status, detail)] from the DIRECTOR/tools install record, when there is one; 5.0.0 S5 (KI-240):
     plus [(status, detail, repair)] for the variant's hooks (variant_hook_gaps)."""
-    folder = repo / "DIRECTOR" / "tools"
+    folders = [repo / "DIRECTOR" / "tools"] + ([pathlib.Path(director) / "tools"] if director else []) + [HERE]
     try:
         hook_gaps = variant_hook_gaps(repo, variant, director, home)
     except Exception as error:  # noqa: BLE001 - never stops doctor
         hook_gaps = [("WARN", f"the variant hooks cannot be checked ({type(error).__name__}: {error})", None)]
-    if not (folder / "INSTALL_MANIFEST.json").is_file():
-        return hook_gaps
-    try:
-        _, lines = load("install").check(folder)
-    except Exception as error:  # noqa: BLE001 - never stops doctor
-        return [("WARN", f"{folder.as_posix()}: the install record cannot be checked ({error})")] + hook_gaps
-    out = []
-    for word, status, what in (("MISSING", "NOT_ENFORCED", "missing: the protections they give are off"),
-                               ("CHANGED", "WARN", "changed since the install")):
-        names = [line.split(" ", 1)[1] for line in lines if line.startswith(word + " ")]
-        if names:
-            out.append((status, f"{len(names)} file(s) of {folder.as_posix()} {what} ({', '.join(names[:5])}"
-                                f"{' ...' if len(names) > 5 else ''}); install.py install --execute, then doctor again"))
+    out, seen = [], set()
+    for folder in folders:  # 5.0.2 (KI-303): also the tools of --director and the ones doctor itself runs from
+        if folder.resolve() in seen or not (folder / "INSTALL_MANIFEST.json").is_file():
+            continue
+        seen.add(folder.resolve())
+        try:
+            _, lines = load("install").check(folder)
+        except Exception as error:  # noqa: BLE001 - never stops doctor
+            out.append(("WARN", f"{folder.as_posix()}: the install record cannot be checked ({error})"))
+            continue
+        missing = [line.split(" ", 1)[1] for line in lines if line.startswith("MISSING ")]
+        if missing:
+            out.append(("NOT_ENFORCED", f"{len(missing)} file(s) of {folder.as_posix()} missing: the protections they give "
+                                        f"are off ({', '.join(missing[:5])}{' ...' if len(missing) > 5 else ''}); "
+                                        "install.py install --execute, then doctor again"))
+        changed = [line.split(" ", 1)[1] for line in lines if line.startswith("CHANGED ")]
+        if changed:  # every name: an old copy put back over a fixed tool must not hide behind "..."
+            out.append(("WARN", f"LOCAL_MODIFIED {', '.join(changed)}: {len(changed)} file(s) of {folder.as_posix()} changed "
+                                "since the install, so a fix of this version may not be in them; a rule of your own "
+                                "belongs in tools/local_checks/*.py, install.py install --execute puts DW's files back "
+                                "(the backup keeps yours)"))
     return out + hook_gaps
 
 
@@ -229,6 +241,55 @@ def runtime_keys(config):
         return set()
     block = data.get("runtime") if isinstance(data, dict) else None
     return set(block) if isinstance(block, dict) else set()
+
+
+def matches(matcher, tool):
+    """Whether a hook matcher takes a tool name, as Claude Code reads it: none, "" and * take all; only letters, digits,
+    _ - space , | is a list of exact names; anything else is a regular expression that may match anywhere in the name."""
+    if matcher in (None, "", "*"):
+        return True
+    if re.fullmatch(r"[\w\- ,|]+", str(matcher)):
+        return tool in re.split(r"\s*[|,]\s*", str(matcher).strip())
+    try:
+        return re.search(str(matcher), tool) is not None
+    except re.error:
+        return False
+
+
+def mcp_terminals(layers, setup):
+    """5.0.2 (KI-312): names of MCP tools that run commands and that this project uses: those the action log shows with a
+    `command` input or a terminal-like name, and those its settings allow by name."""
+    names, logs = set(), set()
+    for _, layer in layers:
+        hooks = layer.get("hooks") if isinstance(layer.get("hooks"), dict) else {}
+        for event in setup.POST_EVENTS:
+            for entry in hooks.get(event) or []:
+                for hook in (entry.get("hooks") if isinstance(entry, dict) else None) or []:
+                    if isinstance(hook, dict) and "audit_log.py" in str(hook.get("command", "")):
+                        logs.add(setup.hook_option(hook["command"], "--log"))
+        allow = layer.get("permissions") if isinstance(layer.get("permissions"), dict) else {}
+        names |= {r for r in allow.get("allow") or [] if isinstance(r, str) and re.fullmatch(r"mcp__[\w-]+__[\w-]+", r)}
+    with_command = set()
+    for log in logs - {None}:
+        try:
+            with open(log, encoding="utf-8", errors="replace") as rows:
+                for row in rows:
+                    tool = re.search(r'"tool"\s*:\s*"(mcp__[^"]+)"', row)
+                    if tool:
+                        (with_command if re.search(r'\\?"command\\?"\s*:', row) else names).add(tool.group(1))
+        except OSError:
+            continue
+    likely = re.compile(r"(?i)terminal|process|shell|command|exec")
+    return sorted(with_command | {n for n in names if likely.search(n.split("__", 2)[-1])})
+
+
+def config_value(config, key):
+    """One value of director_work.json; None without it or when the file cannot be read."""
+    try:
+        data = json.loads(pathlib.Path(config).read_text(encoding="utf-8-sig")) if config else None
+    except (OSError, ValueError):
+        return None
+    return data.get(key) if isinstance(data, dict) else None
 
 
 def lang_mismatches(config, director, repo):
@@ -672,7 +733,13 @@ def main():
     setup = load("setup_project_settings")
     counts = {"ENFORCED": 0, "CONFIGURED_NOT_VERIFIED": 0, "NOT_ENFORCED": 0, "MISSING": 0, "WARN": 0}
 
-    def item(status, name, detail):
+    waivers = {}  # 5.0.2 (KI-306): filled once the config is known
+
+    def item(status, name, detail, *names):
+        """names: other names a waiver may use for this item (a hook's path, its file name)."""
+        waiver = load("_runtime").waiver_for(waivers, name, *names) if status in ("NOT_ENFORCED", "MISSING") and waivers else None
+        if waiver:
+            status, detail = "WAIVED", f"{load('_runtime').waived_text(waiver)}; {detail}"
         counts[status] = counts.get(status, 0) + 1
         print(f"{status:24} {name}: {detail}")
 
@@ -689,11 +756,21 @@ def main():
     data = [(name, read_layer(path)) for name, path in layers]
     print(f"repo={repo.as_posix()} layers={' '.join(f'{n}={p.as_posix()}' for n, p in layers if p.exists()) or 'none'}")
     try:  # the project's director_work.json (rules-load, runtime settings and the pre-tool WARN read it)
-        project_config = pathlib.Path(a.config) if a.config else load("lang_check").find_config(
-            *(p for p in (a.director, repo) if p))
         config_error = None
+        project_config = pathlib.Path(a.config) if a.config else load("lang_check").find_config(a.director) if a.director else None
+        if project_config is None:  # 5.0.2 (KI-304): the one the last setup --apply used, else the only one there
+            project_config, how, problem = load("_runtime").project_config(repo)
+            if problem:
+                config_error = ValueError(problem)
+                item("WARN", "config", problem)
+            elif how == "remembered":
+                print(f"INFO                     config: {project_config.as_posix()} (remembered from the last setup --apply)")
     except Exception as error:  # noqa: BLE001 - never stops doctor
         project_config, config_error = None, error
+    valid_waivers, notes = load("_runtime").read_waivers(project_config, today)
+    waivers.update(valid_waivers)
+    for note in notes:
+        item("WARN", "waivers", note)
 
     # versions
     effective, via = None, "none"
@@ -724,15 +801,32 @@ def main():
     pre_tool = [e for e in found if is_pre_tool(e)]  # 4.0.0 (cld ruling 4): the B7 hook is its own item
     guards = [e for e in found if not is_pre_tool(e)]
     command = setup.hook_command(guards[0]) if guards else None
+    wrapper, own = config_value(project_config, "guard_wrapper"), None  # 5.0.2 (KI-305): the project's own guard script
+    if isinstance(wrapper, str) and wrapper.strip():
+        own = next(iter(load("_runtime").wrapper_entries({"hooks": {"PreToolUse": hooks["PreToolUse"]}}, wrapper)), None)
     for layer, event, name, path in missing_hook_scripts(data, repo):  # 5.0.0 KI-044: never silent
         item("NOT_ENFORCED", "hook script", f"{layer} {event} runs {name}, but {path.as_posix()} does not exist: that "
              "protection is off (a partial install?)")
     for gap in install_gaps(repo, variant=a.variant_tools, director=a.director, home=home):
-        item(gap[0], "install", gap[1])
-        if len(gap) > 2 and gap[2]:  # 5.0.0 S5 (KI-240): the variant's own rebuild command
+        waived = len(gap) > 3 and load("_runtime").waiver_for(waivers, *gap[3])
+        item(gap[0], "install", gap[1], *(gap[3] if len(gap) > 3 else ()))
+        if len(gap) > 2 and gap[2] and not waived:  # 5.0.0 S5 (KI-240): the variant's own rebuild command
             print(f"{'':24} 重建: {gap[2]}")
     if disabled:
         item("NOT_ENFORCED", "hook_guard", f"disableAllHooks is true in the {', '.join(disabled)} settings")
+    elif own:
+        own_command = load("_runtime").wrapper_command(own, wrapper)
+        works, detail = load("_runtime").wrapper_works(own_command, str(repo))
+        under, _ = load("_runtime").wrapper_version(own_command, repo)
+        ours = next((v for v in (local_rules_version(HERE.parent)[0], local_rules_version(HERE)[0]) if v), None)
+        item("ENFORCED" if works else "NOT_ENFORCED", "hook_guard", f"{wrapper} stands in for hook_guard.py (director_work.json "
+             f"guard_wrapper), matcher {own.get('matcher')!r}: {detail}; DIRECTOR-WORK under it: {under or 'version unknown'}")
+        if under and ours and parse_rules_version(under) and parse_rules_version(ours) \
+                and compare_rules_versions(parse_rules_version(under), parse_rules_version(ours)) == -1:
+            item("WARN", "hook_guard", f"{wrapper} runs on DIRECTOR-WORK {under}, this doctor is {ours}: update the tools under it")
+        if guards and works:
+            item("WARN", "hook_guard", f"hook_guard.py runs beside {wrapper}, so what the wrapper allows is still stopped; "
+                 "setup_project_settings.py --apply takes it out")
     elif not guards or not command:
         item("MISSING", "hook_guard", "no PreToolUse entry runs hook_guard.py (setup_project_settings.py --runtime-guard)")
     elif guards[0].get("matcher") != "*" or setup.guard_hook(guards[0]).get("onFailure") != "block" or not setup.profile_arg(command):
@@ -768,7 +862,7 @@ def main():
         else:
             print("INFO                     hook_guard pre-tool: no PreToolUse entry runs hook_guard.py --hook pre-tool "
                   "(danger rules and DW6 not in force; docs/15)")
-    if os.name == "nt" and (guards or pre_tool) and not disabled:
+    if os.name == "nt" and (guards or pre_tool or own) and not disabled:
         bash = git_bash()
         if version and version >= GIT_BASH_FIX:
             item("ENFORCED", "hook without Git Bash", f"claude {show(version)} >= 2.1.310")
@@ -776,13 +870,26 @@ def main():
             item("ENFORCED", "hook without Git Bash", f"Git Bash found at {pathlib.Path(bash).as_posix()}")
         else:
             item("NOT_ENFORCED", "hook without Git Bash", f"claude {show(version)} < 2.1.310 and no Git Bash: some hook commands are skipped")
-    if guards and not disabled:
-        if guards[0].get("matcher") not in ("*", "Bash") and "Bash" not in str(guards[0].get("matcher")).split("|"):
+    if (guards or own) and not disabled:
+        covers = (own or guards[0]).get("matcher")
+        if not matches(covers, "Bash"):
             item("NOT_ENFORCED", "Monitor commands", "the hook_guard matcher does not cover Bash")
         elif version and version >= MONITOR:
             item("ENFORCED", "Monitor commands", f"claude {show(version)} >= 2.1.314 sends them through the hook")
         else:
             item("NOT_ENFORCED", "Monitor commands", f"claude {show(version)} < 2.1.314: Monitor commands skip the hook")
+
+    # 5.0.2 (KI-312): terminal tools of MCP servers: what the matcher covers, against the ones this project was seen to use
+    guarding = [e.get("matcher") for e in found + ([own] if own else [])]
+    mcp_seen = mcp_terminals(data, setup)
+    open_mcp = [t for t in mcp_seen if not any(matches(m, t) for m in guarding)]
+    if guarding and not disabled:
+        if open_mcp:
+            item("WARN", "MCP terminals", f"the hook_guard matcher does not cover {', '.join(open_mcp[:8])}"
+                 f"{f' and {len(open_mcp) - 8} more' if len(open_mcp) > 8 else ''}: a command stopped in Bash runs there "
+                 "(setup_project_settings.py --apply renews the matcher)")
+        elif not any(matches(m, "mcp__x__start_process") for m in guarding):
+            print("INFO                     MCP terminals: the hook_guard matcher covers none; setup_project_settings.py --apply renews it")
 
     # action log
     posts = {event: [setup.hook_command({"hooks": [h]}) or h.get("command", "") for e in hooks[event]
@@ -790,6 +897,7 @@ def main():
              for event in setup.POST_EVENTS}
     # 5.0.0 (KI-206): read --log as the hook shell does ("double", 'single', '\'' alike; the cld variant, KI-205)
     logs = {p for cmds in posts.values() for c in cmds for p in [setup.hook_option(c, "--log")] if p is not None}
+    used_log = None  # 5.0.2 (KI-319): the log tool_use.py reads older runs from
     if disabled:
         item("NOT_ENFORCED", "audit_log", f"disableAllHooks is true in the {', '.join(disabled)} settings")
     elif not all(posts.values()):
@@ -806,6 +914,7 @@ def main():
         elif not log.exists() or (log.is_file() and log.stat().st_size == 0):  # 3.0.0 (G2): verify calls an empty log EMPTY
             item("CONFIGURED_NOT_VERIFIED", "audit_log", f"hooks set; {log.as_posix()} has no entries yet")
         else:
+            used_log = log
             done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(HERE / "audit_log.py"), "verify", "--log", str(log)],
                                   capture_output=True, encoding="utf-8", errors="replace")
             last = (done.stdout.strip().splitlines() or [""])[-1]
@@ -921,18 +1030,20 @@ def main():
         for tree in trees:
             local = read_layer(tree / ".claude" / "settings.local.json")
             shared = read_layer(tree / ".claude" / "settings.json")
-            guarded[tree] = bool(setup.guard_entries(local) or setup.guard_entries(shared))
+            guarded[tree] = bool(setup.guard_entries(local) or setup.guard_entries(shared) or isinstance(wrapper, str) and any(
+                load("_runtime").wrapper_entries(layer, wrapper) for layer in (local, shared)))
             n, last = counts_by.get(tree, [0, ""])
             print(f"INFO                     launch: {tree.as_posix()} sessions={n}{f' last={last}' if last else ''} "
                   f"hook_guard={'yes' if guarded[tree] else 'no'}")
         started = [t.as_posix() for t in trees if counts_by.get(t, [0])[0]] or ["none"]
+        idle = [t.as_posix() for t in trees if guarded[t] and not counts_by.get(t, [0])[0]]
+        if idle:  # 5.0.2 (KI-316): one line, however many old worktrees there are
+            item("WARN", "settings unread", f"{', '.join(idle[:3])}{f' and {len(idle) - 3} more' if len(idle) > 3 else ''} "
+                 f"({len(idle)} worktree(s)): a hook_guard entry, but no session started there in {a.launch_days} days; "
+                 f"settings are read only from the launch folder (sessions start in: {', '.join(started)})")
         for tree in trees:
             n = counts_by.get(tree, [0])[0]
-            if guarded[tree] and not n:
-                item("WARN", "settings unread", f"{tree.as_posix()} has a hook_guard entry, but no session started there in "
-                     f"{a.launch_days} days; settings are read only from the launch folder (sessions start in: "
-                     f"{', '.join(started)})")
-            elif n and not guarded[tree] and any(guarded.values()):
+            if n and not guarded[tree] and any(guarded.values()):
                 item("WARN", "launch folder unguarded", f"{n} session(s) started in {tree.as_posix()}, whose settings have "
                      "no hook_guard entry, while another worktree has one (setup_project_settings.py --session-map)")
     if a.licenses:
@@ -1002,9 +1113,21 @@ def main():
             item("WARN", name, detail)
         else:
             print(f"INFO                     {name}: {detail}")
+    try:  # 5.0.2 (KI-319): tools that are in place but nobody runs: a note, never counted
+        tool_use = load("tool_use")
+        director = load("_runtime").tool_home(repo, project_config) or (pathlib.Path(a.director) if a.director else None)
+        if director is None:
+            print("INFO                     tool use: no director_work.json and no DIRECTOR folder, not checked")
+        else:
+            places = [p / "tools" for p in (a.director and pathlib.Path(a.director), director, repo / "DIRECTOR") if p]
+            print("\n".join(tool_use.lines(director, project_config, tool_use.tools_folder(*places), used_log,
+                                           [layer for _, layer in data]))
+                  or "INFO                     tool use: every tool that belongs to a step was run in this project")
+    except Exception as error:  # noqa: BLE001 - never stops doctor
+        print(f"INFO                     tool use: not checked ({type(error).__name__})")
     c = counts
     print(f"DOCTOR: enforced={c['ENFORCED']} not_verified={c['CONFIGURED_NOT_VERIFIED']} not_enforced={c['NOT_ENFORCED']} "
-          f"missing={c['MISSING']} warn={c['WARN']}")
+          f"missing={c['MISSING']} warn={c['WARN']}" + (f" waived={c['WAIVED']}" if c.get("WAIVED") else ""))
     return 1 if c["NOT_ENFORCED"] or c["MISSING"] else 0
 
 

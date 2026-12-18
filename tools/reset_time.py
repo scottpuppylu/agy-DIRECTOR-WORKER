@@ -12,9 +12,10 @@ None of them gives a future time: RESET_AT: UNKNOWN, and the waker polls every 3
 A reset time already in the past is never reused (it is the previous window): that source is skipped.
 
 Output, one line:
-  RESET_AT: <ISO UTC> source=official|message wake_at=<ISO UTC> (reset + 3 minutes)
-  RESET_AT: <ISO UTC> (推算) source=estimate wake_at=<ISO UTC>
+  RESET_AT: <ISO UTC> source=official|message wake_at=<ISO UTC> local=<ISO with offset>   (wake: reset + 3 minutes)
+  RESET_AT: <ISO UTC> (推算) source=estimate wake_at=<ISO UTC> local=<ISO with offset>
   RESET_AT: UNKNOWN poll_every=1800s
+5.0.2 (KI-291): local= is the same reset moment in this computer's time, so 10:00Z is not read as 10:00 local.
 --json prints the plan as JSON instead. Always exit 0: an unreadable value is the same as no value.
 Read the value again on every wake and set one one-shot timer; never carry the last value forward.
 
@@ -81,6 +82,11 @@ def iso(moment):
     return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def local_iso(moment):
+    """5.0.2 (KI-291): the moment in this computer's time, with its offset (2026-12-08T17:00+08:00)."""
+    return moment.astimezone().isoformat(timespec="minutes")
+
+
 # 5.0.0 (KI-046): the quota windows a usage record can hold, with the runtime.usage.fields keys that read them
 WINDOWS = (("5h", "five_hour_pct", "five_hour_reset"), ("week", "week_pct", "week_reset"))
 
@@ -116,7 +122,8 @@ def wake_plan(official=None, message=None, estimate=None, now=None, margin=WAKE_
             continue
         estimated = source == "estimate"
         wake = moment + datetime.timedelta(seconds=margin)
-        line = (f"RESET_AT: {iso(moment)}" + (" (推算)" if estimated else "") + f" source={source} wake_at={iso(wake)}")
+        line = (f"RESET_AT: {iso(moment)}" + (" (推算)" if estimated else "") + f" source={source} wake_at={iso(wake)}"
+                f" local={local_iso(moment)}")
         return {"reset_at": iso(moment), "source": source, "estimated": estimated, "wake_at": iso(wake),
                 "poll_seconds": None, "line": line}
     return {"reset_at": "UNKNOWN", "source": None, "estimated": False, "wake_at": None, "poll_seconds": POLL_SECONDS,

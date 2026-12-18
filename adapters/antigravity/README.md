@@ -1,6 +1,6 @@
 # Antigravity 轉接層（`adapters/antigravity/`）
 
-本目錄是 `DIRECTOR-WORK 5.0.1`（公開發版 commit `14483cb`，標籤 `v5.0.1`）的 Antigravity（App 2.0 / IDE / CLI）變體轉接層（版本 `5.0.1+agy.11`），與上游純規則／治理基底分工：**基底 `tools/` 原樣保留，平台適配、Hook 與外掛全部集中於 `adapters/antigravity/`**。
+本目錄是 `DIRECTOR-WORK 5.0.2`（公開發版 commit `ad8ebdd`，標籤 `v5.0.2`）的 Antigravity（App 2.0 / IDE / CLI）變體轉接層（版本 `5.0.2+agy.12`），與上游純規則／治理基底分工：**基底 `tools/` 原樣保留，平台適配、Hook 與外掛全部集中於 `adapters/antigravity/`**。
 
 ## 無頭 CLI（`agy -p`）實跑注意（5.0.0 實跑發現）
 
@@ -20,8 +20,8 @@
 | **新增** | `agy_rules_sync.py`、`rules/director-work.md` | **N10** 單一來源規則產生器：由純 Python stdlib 從基板 `templates/AGENTS.md` 加上 `trigger: always_on` YAML frontmatter 與短附註產生工作區規則，另支援 `--split-agents-md` 多平台拆分 |
 | **新增** | `agy_audit.py`、`agy_usage.py` | `transcript.jsonl`／`transcript_full.jsonl` 雜湊鏈與單遍串流 Token 統計（**G7**／**D7**）；4.0.0 新增 `--record-statusline`（Antigravity CLI `statusLine` 官方額度寫入 `usage.json`）與 `--reset-plan`（委派 `tools/reset_time.py`，App/IDE 無官方檔時 `--pacific-fallback` 推算太平洋午夜標 `(推算)`） |
 | **新增** | `agy_setup.py`、`agy_setup_check.py`、`agy_doctor.py` | 一鍵在 `<REPO>/DIRECTOR/`（**R3**）初始化／升級、`--runtime-guard` 一鍵開啟 4.0.0 護欄、`--split-agents-md`、`--user-snippet` 僅印不寫、`--apply-user-snippet`（PO 在對話同意後寫使用者層，寫前備份）、`agy_rules_sync` YAML 標頭驗證、`agy_doctor.py --probe-hooks` 實跑探針 |
-| **新增** | `hooks.antigravity.json`、`plugin/director-work/`、`workflows/`、`fixtures/` | Hook 範本、精簡外掛（`5.0.1+agy.11`，內建 `seatbelt_hook.py` fallback）、並行 `gate_verify_workflow.py`（保留 `af0e859` 單一 exit code 檢查） |
-| **新增** | `agy_version.py`、`base_sync_check.py`、`VARIANT.json`、`BASE_SYNC.json`、`selftest_antigravity.py` | PEP 440 `+agy.N` 單調序號檢查（銜接 `3.0.0-agy.7` → `4.0.0+agy.8` → `5.0.1+agy.11`，永不歸 `1`）、委派基板 `tools/base_sync_check.py`、變體強度/必讀鏈宣告與轉接層全套自檢 |
+| **新增** | `hooks.antigravity.json`、`plugin/director-work/`、`workflows/`、`fixtures/` | Hook 範本、精簡外掛（`5.0.2+agy.12`，內建 `seatbelt_hook.py` fallback）、並行 `gate_verify_workflow.py`（保留 `af0e859` 單一 exit code 檢查） |
+| **新增** | `agy_version.py`、`base_sync_check.py`、`VARIANT.json`、`BASE_SYNC.json`、`selftest_antigravity.py` | PEP 440 `+agy.N` 單調序號檢查（銜接 `3.0.0-agy.7` → `4.0.0+agy.8` → `5.0.2+agy.12`，永不歸 `1`）、委派基板 `tools/base_sync_check.py`、變體強度/必讀鏈宣告與轉接層全套自檢 |
 | **沿用上游** | `tools/_common.py`、`_runtime.py`、`spec_gate.py`、`safety_gate.py`、`gate_check.py`、`scope_check.py`、`hook_guard.py`、`lang_check.py`、`stop_gate.py`、`round_check.py`、`usage_line.py`、`reset_time.py`、`pause_ctl.py`、`dwlock.py`、`doctor.py`（`--rules-load*`）、`base_sync_check.py`、`readme_check.py`、`privacy_scan.py` 等 | 全部與 `4.0.1`（`6ed4b2d`）逐位元組相同（僅 `tools/selftest.py` 調整 2 處非 Claude README 問句） |
 | **平台取代（未單獨使用 CLI 入口）** | `setup_project_settings.py`、`poll_hint.py`、`transcript_audit.py`、`usage_report.py`、`browser_check.py`、`context_probe.py`、`choice_reconcile.py` | 檔案留在 `tools/` 以保持基底同步；Antigravity 由 `agy_setup.py`、`agy_hook_bridge.py`、`agy_audit.py`（盲審稽核是 `agy_audit.py blind`，5.0.0 KI-172）、`agy_usage.py`、`agy_doctor.py` 承接 |
 
@@ -76,7 +76,7 @@
 
 - `adapters/antigravity/base_sync_check.py --base <BASE_DIR>`（及 `--sync VARIANT_SYNC.md --latest <BASE>`）核對 `BASE_VERSION`、`CHANGELOG-upstream.md`、4 份覆寫 `base_sha256` 與版本同步表 `VARIANT_SYNC.md`。
 - `adapters/antigravity/agy_rules_sync.py --check` 確認 `rules/director-work.md` 與 `templates/AGENTS.md` 同步且 `.agent/rules/director-work.md` + `README.md` + `BOOTSTRAP.md` + 四份必讀（+ 小白 `12a`）維持 `<= 24,576 B`。
-- `agy_version.py` 強制 PEP 440 `+agy.N` 接續歷史 `-agy.K` 遞增序號（`3.0.0-agy.7` → `4.0.0+agy.8` → **`5.0.1+agy.11`**，不歸 `1`，不退回 `-agy.`）。
+- `agy_version.py` 強制 PEP 440 `+agy.N` 接續歷史 `-agy.K` 遞增序號（`3.0.0-agy.7` → `4.0.0+agy.8` → **`5.0.2+agy.12`**，不歸 `1`，不退回 `-agy.`）。
 - 完整轉接層測試：`python -B -I -X utf8 adapters/antigravity/selftest_antigravity.py`。
 - 只跑其中幾組（5.0.0 C4S，KI-264）：`python -B -I -X utf8 adapters/antigravity/selftest_antigravity.py --only 組名[,組名]`，跟基板 `tools/selftest.py --only` 一樣；打錯組名或空清單直接 exit 2，不會「跑 0 組也算過」。
 

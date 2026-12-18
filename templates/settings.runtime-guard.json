@@ -61,7 +61,8 @@
       "Read(~/AppData/Roaming/GitHub CLI/hosts.yml)",
       "Read(~/.git-credentials)",
       "Read(~/.netrc)",
-      "Read(~/.claude/.credentials.json)"
+      "Read(~/.claude/.credentials.json)",
+      "Read(//**/*.clixml)"
     ]
   },
   "env": {

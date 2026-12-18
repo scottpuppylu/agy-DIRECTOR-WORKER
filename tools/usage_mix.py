@@ -106,7 +106,7 @@ IMAGE = re.compile(r"\.(png|jpe?g|webp|gif|bmp)$", re.I)
 CODE_EXT = (".cs", ".shader", ".js", ".ts", ".tsx", ".jsx", ".go", ".rs", ".java", ".kt", ".swift", ".c", ".cc",
             ".cpp", ".h", ".hpp", ".gd", ".lua", ".rb")
 BUCKETS = (("<60K", 60e3), ("60-120K", 120e3), ("120-170K", 170e3), (">=170K", float("inf")))
-RESET = 0.6       # a call whose context is below 60% of the previous one follows a compaction
+RESET = 0.6       # a transcript without compact_boundary records: a call below 60% of the context before it follows a compaction
 ORIENT_CAP = 400  # calls looked at after a start before giving up on finding a 實際動手 call
 MIN_CASES = 5     # 2.5.0: a break-even from fewer cases than this is NOT_ENOUGH_DATA (--min-cases)
 
@@ -271,10 +271,11 @@ def load_common():
     return module
 
 
-def read_calls(path, pats, since=None, until=None, seen=None, invalid=None):
+def read_calls(path, pats, since=None, until=None, seen=None, invalid=None, compacts=None):
     """The model calls of one transcript in order, fragments merged: dicts with id, ctx, eq, cats, time.
     Also returns the session title and whether a call before --since was dropped. invalid (3.0.0 D7): a list that
-    gets (field, value) for each usage value of a counted call that is not a non-negative number (counted as 0)."""
+    gets (field, value) for each usage value of a counted call that is not a non-negative number (counted as 0). compacts (5.0.2 KI-307): a list that gets
+    the time of each compact_boundary record in the range."""
     seen = set() if seen is None else seen
     common = load_common()
     calls, by_id, title, dropped = [], {}, None, False
@@ -285,13 +286,20 @@ def read_calls(path, pats, since=None, until=None, seen=None, invalid=None):
                     title = json.loads(line).get("customTitle") or title
                 except ValueError:
                     pass
-            if '"assistant"' not in line:
+            if '"assistant"' not in line and "compact_boundary" not in line:
                 continue
             try:
                 o = json.loads(line)
             except ValueError:
                 continue
-            if o.get("type") != "assistant":
+            if compacts is not None and isinstance(o, dict) and o.get("subtype") == "compact_boundary":
+                ts, key = stamp(o), ("compact", o.get("uuid") or len(compacts))
+                if ts and not (since and ts < since) and not (until and ts >= until) and key not in seen:
+                    compacts.append(ts)
+                    if o.get("uuid"):
+                        seen.add(key)  # a forked session copies the records before it
+                continue
+            if not isinstance(o, dict) or o.get("type") != "assistant":
                 continue
             m = o.get("message") if isinstance(o.get("message"), dict) else {}
             mid = m.get("id") or o.get("requestId") or o.get("uuid")
@@ -351,9 +359,12 @@ def median(values):
 
 
 def restart_numbers(sessions, groups, min_cases=MIN_CASES):
-    """Orientation cost after a new session or a compaction, first-call context and cost per call by context."""
+    """Orientation cost after a new session or a compaction, first-call context and cost per call by context.
+    5.0.2 (KI-307): compactions are the compact_boundary records, those of subagents too; only a transcript without one
+    (older versions, other platforms) is read by its context dropping under RESET."""
     per_bucket = C.defaultdict(C.Counter)
     first_ctx, post_ctx = [], []
+    compacted = C.Counter()
     orient = {"session": [], "compaction": []}
     for s in sessions:
         calls = s["calls"]
@@ -361,15 +372,18 @@ def restart_numbers(sessions, groups, min_cases=MIN_CASES):
             b = per_bucket[bucket(c["ctx"])]
             b["calls"] += 1
             b["eq"] += c["eq"]
+        marks = s.get("compacts") or []
+        after = sorted({next((i for i, c in enumerate(calls) if c["time"] >= t), 0) for t in marks} - {0}) if marks else \
+            [i for i in range(1, len(calls)) if calls[i]["ctx"] < calls[i - 1]["ctx"] * RESET]
+        compacted["sub" if s["sub"] else "main"] += len(marks) or len(after)
         if s["sub"] or not calls:
             continue
         starts = [] if s["dropped"] else [(0, "session")]
         if not s["dropped"]:
             first_ctx.append(calls[0]["ctx"])
-        for i in range(1, len(calls)):
-            if calls[i]["ctx"] < calls[i - 1]["ctx"] * RESET:
-                starts.append((i, "compaction"))
-                post_ctx.append(calls[i]["ctx"])
+        for i in after:
+            starts.append((i, "compaction"))
+            post_ctx.append(calls[i]["ctx"])
         for i, kind in starts:
             n = eq = 0
             for c in calls[i:i + ORIENT_CAP]:
@@ -381,7 +395,8 @@ def restart_numbers(sessions, groups, min_cases=MIN_CASES):
     cost = {name: round(per_bucket[name]["eq"] / per_bucket[name]["calls"]) if per_bucket[name]["calls"] else None
             for name, _ in BUCKETS}
     res = {"main_sessions_started": len(first_ctx), "first_call_ctx_median": median(first_ctx),
-           "compactions": len(post_ctx), "post_compaction_ctx_median": median(post_ctx),
+           "compactions": sum(compacted.values()), "compactions_in_subagents": compacted["sub"],
+           "post_compaction_ctx_median": median(post_ctx),
            "calls_by_ctx": {name: per_bucket[name]["calls"] for name, _ in BUCKETS}, "eq_per_call_by_ctx": cost}
     for kind, pairs in orient.items():
         res[f"after_{kind}"] = {"reached": len(pairs), "calls_to_first_make_median": median([n for n, _ in pairs]),
@@ -464,11 +479,12 @@ def collect(root, project_dirs, pats, since=None, until=None, session=None):
         if since and os.path.getmtime(path) < since.timestamp():
             continue
         files += 1
-        invalid = []
-        calls, title, dropped = read_calls(path, pats, since, until, seen, invalid)
+        invalid, compacts = [], []
+        calls, title, dropped = read_calls(path, pats, since, until, seen, invalid, compacts)
         if title:
             titles[sid] = title
-        sessions.append({"sid": sid, "sub": sub, "calls": calls, "title": title, "dropped": dropped, "invalid": invalid})
+        sessions.append({"sid": sid, "sub": sub, "calls": calls, "title": title, "dropped": dropped, "invalid": invalid,
+                         "compacts": compacts})
     for s in sessions:
         s["title"] = s["title"] or titles.get(s["sid"])
     if session:
@@ -503,7 +519,8 @@ def render(res):
                      + " | top: " + ", ".join(f"{k} {v * 100:.0f}%" for k, v in s["fine"].items()))
     r = res["restart"]
     lines.append(f"RESTART new main sessions {r['main_sessions_started']}, first-call context median "
-                 f"{kfmt(r['first_call_ctx_median'])}; compactions {r['compactions']}, after it "
+                 f"{kfmt(r['first_call_ctx_median'])}; compactions {r['compactions']}"
+                 + (f" ({r['compactions_in_subagents']} in subagents)" if r["compactions_in_subagents"] else "") + f", after it "
                  f"{kfmt(r['post_compaction_ctx_median'])}")
     for kind, label in (("session", "a new session"), ("compaction", "a compaction")):
         o = r[f"after_{kind}"]

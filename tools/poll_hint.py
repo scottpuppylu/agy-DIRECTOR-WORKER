@@ -1,8 +1,10 @@
 """PostToolUse hook: when one session reads the same log file again and again while background work runs, remind it
 to wait for the completion notice instead (lesson L-041). It only adds a hint; it never blocks and always exits 0.
 
-A read is a Bash / PowerShell command that runs `tail` or `Get-Content` (`gc`, `cat` and `type` count too, and
-`head` / `less`, when the file ends in .log, .out, .err or .txt). The third read of one file by one session within
+A read is a Bash / PowerShell command that runs `tail` on any file, `Get-Content` / `gc` with -Tail or -Wait, or one of
+`Get-Content`, `gc`, `cat`, `type`, `head`, `less`, `more` on a file that ends in .log, .out, .err or .txt. 5.0.2
+(KI-301): the value of an option (-Encoding utf8, -n +200), a word with $ or a backtick, a redirect target and the body
+of a here-document are not files, and `tail -n +200 a.py` pages through a file, it does not wait for one. The third read of one file by one session within
 --window seconds (default 600) prints, as hook output for Claude Code:
 
   {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "等完成通知 ..."}}
@@ -26,6 +28,7 @@ import argparse
 import datetime
 import glob
 import hashlib
+import importlib.util
 import json
 import os
 import pathlib
@@ -46,15 +49,28 @@ def dw_common():
     return module
 
 READERS = re.compile(r"(?:^|[\s;|&(])(tail|get-content|gc|cat|type|head|less|more)(?=\s)", re.I)
-ALWAYS = ("tail", "get-content", "gc")  # these count on any file; the others only on log-like files
+FOLLOWS = ("get-content", "gc")  # 5.0.2 KI-301: on a file not named like a log only with -Tail / -Wait
 LOG_LIKE = re.compile(r"\.(log|out|err|txt)$", re.I)
-SEPARATORS = re.compile(r"\s*(?:\|\||&&|[;|&])\s*")
+SEPARATORS = re.compile(r"\s*(?:\|\||&&|[;|&\n])\s*")
+# 5.0.2 KI-301: text that is no command (a here-document / here-string body), a redirect with its target (2>&1, > out.log,
+# 2>/dev/null; not < run.log, which is read), a line that goes on
+HERE_DOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1(?P<rest>[^\n]*)\n.*?(?:\n\s*\2(?=\s|$)|\Z)", re.S)
+HERE_STRING = re.compile(r"@(['\"])\r?\n.*?(?:\n\1@|\Z)", re.S)
+REDIRECT = re.compile(r"""(?<![\w$])(?:\d|\*|&)?>>?\s*(?:&\d|"[^"\n]*"|'[^'\n]*'|[^\s;|&<>()]+)""")
+CONTINUED = re.compile(r"[\\`]\r?\n")
+PS_VALUE = re.compile(r"-(?:encoding|en\w*|tail|last|totalcount|head|first|readcount|delimiter|filter|include|exclude|stream|"
+                      r"erroraction|ea|errorvariable|ev|outvariable|ov|warningaction|wa)", re.I)
+SH_VALUE = {"tail": re.compile(r"-[a-zA-Z]*[ncs]|--(?:lines|bytes|sleep-interval|pid|max-unchanged-stats)"),
+            "head": re.compile(r"-[a-zA-Z]*[nc]|--(?:lines|bytes)")}
+FOLLOW_FLAG = re.compile(r"-(?:ta\w*|last|w\w*)(?::.*)?", re.I)
 
 
 def read_targets(command):
     """The files a command reads with a reader verb, lower-cased with forward slashes."""
     targets = set()
-    for part in SEPARATORS.split(command or ""):
+    text = HERE_DOC.sub(lambda m: " " + m.group("rest") + "\n", command or "")
+    text = REDIRECT.sub(" ", CONTINUED.sub(" ", HERE_STRING.sub(" ", text)))
+    for part in SEPARATORS.split(text):
         m = READERS.search(" " + part)
         if not m:
             continue
@@ -64,11 +80,18 @@ def read_targets(command):
             words = shlex.split(rest, posix=False)  # posix=True would eat the backslashes of Windows paths
         except ValueError:
             words = rest.split()
+        value = SH_VALUE.get(verb, PS_VALUE)
+        follows = verb in FOLLOWS and any(FOLLOW_FLAG.fullmatch(w) for w in words)
+        follows |= verb == "tail" and not re.search(r"(?:^|\s)(?:-n\s*|--lines[= ]|-c\s*)?\+\d", rest)
+        skip = False
         for w in words:
-            w = w.strip("'\"")
-            if not w or w.startswith("-") or w.isdigit() or w in ("<", ">", "2>&1"):
+            if skip or w.startswith("-"):
+                skip = not skip and bool(value.fullmatch(w))
                 continue
-            if verb in ALWAYS or LOG_LIKE.search(w):
+            w = w.strip("'\"<(){}")
+            if not re.search(r"\w", w) or re.fullmatch(r"\+?\d+", w) or "$" in w or "`" in w:
+                continue
+            if follows or LOG_LIKE.search(w):
                 targets.add(w.replace("\\", "/").lower())
     return targets
 
@@ -81,7 +104,11 @@ def audit_command(entry):
         return str(value.get("command", "")) if isinstance(value, dict) else ""
     except ValueError:
         found = re.match(r'\{"command":\s*"(.*)', raw, re.S)
-        return found.group(1).rstrip("\u2026") if found else ""
+        text = found.group(1).rstrip("\u2026") if found else ""
+        try:
+            return json.loads('"' + re.sub(r"(?<!\\)((?:\\\\)*)\\(?:u[0-9a-fA-F]{0,3})?$", r"\1", text) + '"', strict=False)
+        except ValueError:
+            return text
 
 
 def report(argv):
@@ -169,6 +196,17 @@ def report(argv):
     return 0
 
 
+def note_run(event):
+    """5.0.2 (KI-319): keep that this hook did run (tools/_runtime.py note_tool_use); never raises."""
+    try:
+        spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.note_tool_use(event)
+    except Exception:  # noqa: BLE001 - a record that cannot be kept never stops the hint
+        pass
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["report"]:
@@ -181,6 +219,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     try:
         event = json.loads(sys.stdin.buffer.read().decode("utf-8", errors="replace") or "{}")
+        note_run(event)  # 5.0.2 (KI-319)
         if event.get("tool_name") not in ("Bash", "PowerShell"):
             return 0
         targets = read_targets(str((event.get("tool_input") or {}).get("command", "")))

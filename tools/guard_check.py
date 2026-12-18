@@ -2,7 +2,7 @@
 """Guard check (5.0.0, KI-162): are the rules and the mechanisms really in place, or only written down?
 
   python -I -X utf8 tools/guard_check.py [fixed|all] [--rules DIR] [--ledger KNOWN_ISSUES.md]
-                                         [--changed-since REV] [--director D] [--repo REPO]
+                                         [--changed-since REV] [--director D] [--repo REPO] [--config FILE]
 
 It replaces the hand-written DIRECTOR/tools/guard_check.py of BOOTSTRAP step 11 (docs/13 section 11): one tool for
 every project, the variants add their own items on top (a variant's guard_check calls this one first).
@@ -27,7 +27,8 @@ Rule items (always):
               entry whose done rows are all variant rows (變體層 not base / 全部) is a NOTE there, not MISSING;
               run it with --rules on a checkout that holds the variants to judge it.
 Project items (only with --director D; REPO defaults to the folder above D):
-  settings    setup_project_settings.py --repo REPO report mode exit 0. 5.0.0 C4B B5: a MISSING item a variant
+  settings    setup_project_settings.py --repo REPO report mode exit 0, with the config and options its last --apply
+              remembered (5.0.2, KI-304; --config FILE names another). 5.0.0 C4B B5: a MISSING item a variant
               replaced is not missing when it is declared in adapters/<x>/VARIANT.json `settings_replaced`
               ([{"item": "hooks.PostToolUse", "by": "post_tool_hook.py"}, ...]: `item` also covers "ITEM <script>"
               items, `by` is the file doing its job, relative to that VARIANT.json's folder) and that file is there;
@@ -38,6 +39,9 @@ Project items (only with --director D; REPO defaults to the folder above D):
   guard NAME  (all only) every row of D/GUARDS.md whose 怎麼檢查 cell holds `run: COMMAND` (shell, cwd D, 300 s);
               a row without one prints a NOTE (checked by hand)
 
+`WAIVED  name (...)` (5.0.2, KI-306): an item (or one item of the setup report) director_work.json `waivers` names, with
+its reason, decision and last day; it is not missing. `WARN    WAIVER_EXPIRED|INVALID|REFUSED ...`: not applied.
+`WARN    LOCAL_MODIFIED <file>` (5.0.2, KI-303): an installed tool changed since the last install; not an item.
 Each item prints `OK      name (detail)` or `MISSING name (detail)` with a `  重建:` line; NOTE lines are not items.
 Last line `GUARD_CHECK: PASS|FAIL items=N missing=M`; exit 0 PASS, 1 a missing item, 2 cannot run. Standard library.
 """
@@ -153,7 +157,7 @@ def settings_left(report, replaced):
     for line in report.splitlines():
         word = line.split(" ", 1)[0]
         # KI-270: the report's `repo=... mode=REPORT` header and a SKIP worktree are not problem lines
-        if word in ("OK", "SET", "GONE", "SKIP", "RESULT", "STATUSLINE", "USER_LEVEL", "") or line.startswith(" ") \
+        if word in ("OK", "SET", "GONE", "SKIP", "RESULT", "CONFIG", "~", "STATUSLINE", "USER_LEVEL", "") or line.startswith(" ") \
                 or line.startswith("repo=") or line.startswith("CI_TIMEOUT NONE"):
             continue
         found = re.match(r"MISSING\s+(.*?)\s+\((.*)\)\s*$", line) if word == "MISSING" else None
@@ -171,6 +175,26 @@ def settings_left(report, replaced):
         if left:
             bad.append(f"MISSING {found.group(1)} ({', '.join(left)})")
     return bad, used
+
+
+def drop_waived(report, waiver_of):
+    """5.0.2 (KI-306): (the setup report without the MISSING items a waiver names, [(item, waiver)]). An item is named
+    by its whole text or by the script in it ("inject_scan.py" of "hooks.PostToolUse inject_scan.py")."""
+    out, waived = [], []
+    for line in report.splitlines():
+        found = re.match(r"MISSING\s+(.*?)\s+\((.*)\)\s*$", line)
+        left = []
+        for name in split_items(found.group(2)) if found else []:
+            waiver = waiver_of(name, *re.findall(r"[\w-]+\.py", name))
+            if waiver:
+                waived.append((name, waiver))
+            else:
+                left.append(name)
+        if not found:
+            out.append(line)
+        elif left:
+            out.append(f"MISSING     {found.group(1)} ({', '.join(left)})")
+    return "\n".join(out), waived
 
 
 def guard_rows(path):
@@ -197,6 +221,7 @@ def main(argv=None):
     ap.add_argument("--changed-since", metavar="REV", help="also require a registry row for each rule sentence since REV")
     ap.add_argument("--director", help="the DIRECTOR folder: adds the project items")
     ap.add_argument("--repo", help="the project's git checkout (default: the folder above --director)")
+    ap.add_argument("--config", help="5.0.2: director_work.json (default: the one the last setup --apply used)")
     a = ap.parse_args(argv)
     rules = pathlib.Path(a.rules).resolve() if a.rules else HERE.parent
     tools = rules / "tools" if (rules / "tools" / "rules_registry.py").is_file() else HERE
@@ -215,9 +240,21 @@ def main(argv=None):
         return 2
     print(f"GUARD_CHECK {a.scope} rules={rules.as_posix()}" + (f" director={director.as_posix()}" if director else ""))
     results = []
+    runtime = _load("_runtime")  # 5.0.2 (KI-306): what the project decided to leave out
+    config = a.config
+    if director is not None and not config:
+        own = director / "director_work.json"
+        config = own if own.is_file() else runtime.project_config(pathlib.Path(a.repo) if a.repo else director.parent)[0]
+    waivers, waiver_notes = runtime.read_waivers(config)
+    for note in waiver_notes:
+        print(f"WARN    {note}")
 
     def item(name, ok, detail, rebuild):
-        results.append(ok)
+        waiver = None if ok else runtime.waiver_for(waivers, name)
+        results.append(ok or bool(waiver))
+        if waiver:
+            print(f"WAIVED  {name} ({runtime.waived_text(waiver)}; {detail})")
+            return
         print(f"{'OK     ' if ok else 'MISSING'} {name} ({detail})")
         if not ok:
             print(f"  重建: {rebuild}")
@@ -272,15 +309,32 @@ def main(argv=None):
              "add a regression test for one citing row (REGRESSIONS.json `ki`, or its test_ name in the 證據 cell); "
              "a lesson no program can see: a registry row of form judgment whose `ar` lists the entry")
 
+    seen = set()
+    for folder in [tools] + ([director / "tools"] if director else []):  # 5.0.2 (KI-303): a warning, not an item
+        if folder.resolve() not in seen and (folder / "INSTALL_MANIFEST.json").is_file():
+            seen.add(folder.resolve())
+            for name in _load("install").local_edits(folder):
+                print(f"WARN    LOCAL_MODIFIED {name} (in {folder.as_posix()}, not the file the last install put there)")
+
     if director is not None:
         repo = pathlib.Path(a.repo).resolve() if a.repo else director.parent
-        code, out = run([*PY, str(tools / "setup_project_settings.py"), "--repo", str(repo)])
+        # 5.0.2 (KI-304): the config and the options of the last --apply, else the report asks for the defaults and calls
+        # what the project chose itself MISSING
+        options = _load("_runtime").read_memory(repo).get("options")
+        options = [o for o in options if isinstance(o, str)] if isinstance(options, list) else []
+        options += ["--config", a.config] if a.config else []
+        code, out = run([*PY, str(tools / "setup_project_settings.py"), "--repo", str(repo), *options])
         replaced, notes = settings_replaced(tools)  # 5.0.0 C4B B5
         for note in notes:
             print(f"NOTE    settings: {note}")
-        bad, used = settings_left(out, replaced) if code == 1 and replaced else ([], [])
-        done = code == 0 or (code == 1 and bool(used) and not bad)
-        if code == 1 and replaced and not done:
+        out, waived = drop_waived(out, lambda *names: runtime.waiver_for(waivers, *names)) if code == 1 and waivers else (out, [])
+        for name, waiver in waived:
+            print(f"WAIVED  settings {name} ({runtime.waived_text(waiver)})")
+        bad, used = settings_left(out, replaced) if code == 1 and (replaced or waived) else ([], [])
+        done = code == 0 or (code == 1 and bool(used or waived) and not bad)
+        if code == 1 and done and not used:
+            detail = f"{len(waived)} item(s) waived, nothing else missing"
+        elif code == 1 and (replaced or waived) and not done:
             detail = "; ".join(bad)[:400]
         elif code == 1 and done:
             detail = ("replaced by a variant (VARIANT.json settings_replaced): "
@@ -288,7 +342,7 @@ def main(argv=None):
         else:
             detail = tail(out, 2)
         item("settings", done, detail, f"python -I -X utf8 {tools.as_posix()}/setup_project_settings.py "
-             f"--repo {repo.as_posix()} --apply (with the options the project uses)")
+             f"--repo {repo.as_posix()} {' '.join([*options, '--apply'])}" + ("" if options else " (with the options the project uses)"))
         code, out = run(["git", "-C", str(repo), "check-ignore", "-q", ".claude/settings.local.json"])
         item("ignored", code == 0, f"git check-ignore exit {code}",
              f"python -I -X utf8 {tools.as_posix()}/bootstrap_repo.py --repo {repo.as_posix()}")

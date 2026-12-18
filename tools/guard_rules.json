@@ -40,14 +40,20 @@
       "example_allow": [{"tool_name": "Bash", "tool_input": {"command": "git log --oneline -3"}},
                         {"tool_name": "Bash", "tool_input": {"command": "git fetch --prune origin"}},
                         {"tool_name": "Bash", "tool_input": {"command": "git remote -v"}},
-                        {"tool_name": "Bash", "tool_input": {"command": "git log --grep=push --oneline"}}]
+                        {"tool_name": "Bash", "tool_input": {"command": "git log --grep=push --oneline"}}],
+      "permissions": ["Bash(git push --force*)", "Bash(git push * --force*)", "Bash(git push -f*)", "Bash(git push * -f*)",
+                      "Bash(git push --mirror*)", "Bash(git push * --mirror*)", "Bash(git push --delete*)", "Bash(git push * --delete*)",
+                      "Bash(git push -d *)", "Bash(git push * -d *)", "PowerShell(git push --force*)", "PowerShell(git push * --force*)",
+                      "PowerShell(git push -f*)", "PowerShell(git push * -f*)", "PowerShell(git push --mirror*)", "PowerShell(git push * --mirror*)",
+                      "PowerShell(git push --delete*)", "PowerShell(git push * --delete*)", "PowerShell(git push -d *)", "PowerShell(git push * -d *)",
+                      "Bash(git push * +*)", "PowerShell(git push * +*)"]
     },
     {
       "id": "G02",
       "category": "push",
       "decision": {"worker": "deny", "director": "deny"},
-      "reason": "pushing needs the PO's approval (docs/08); once the PO approved it in the conversation, run it",
-      "allowed": "commit locally and report the branch to the Director; once the PO said yes in the conversation, git push without force",
+      "reason": "pushing needs the PO's approval (docs/08); the hook reads the PO's yes in the conversation and then lets that push through",
+      "allowed": "commit locally and report the branch to the Director; once the PO said yes in the conversation to this remote and branch, git push without force, written as `git push REMOTE BRANCH` (12 hours)",
       "purpose": "nothing leaves this machine through git without the PO",
       "why_not_remind": "a push is public and cannot be called back; the PO approves it in the conversation, then it runs",
       "match": [
@@ -66,7 +72,8 @@
       "example_allow": [{"tool_name": "Bash", "tool_input": {"command": "git status"}},
                         {"tool_name": "Bash", "tool_input": {"command": "git config --get alias.p"}},
                         {"tool_name": "Bash", "tool_input": {"command": "git -c core.autocrlf=false status"}}],
-      "permissions": ["Bash(git push *)", "PowerShell(git push *)", "Bash(git send-pack *)", "PowerShell(git send-pack *)",
+      "retired_permissions": ["Bash(git push *)", "PowerShell(git push *)"],
+      "permissions": ["Bash(git send-pack *)", "PowerShell(git send-pack *)",
                       "Bash(git http-push *)", "PowerShell(git http-push *)", "Bash(gh repo sync *)", "PowerShell(gh repo sync *)"]
     },
     {
@@ -273,17 +280,22 @@
       "id": "G45",
       "category": "approval",
       "decision": {"worker": "deny", "director": "ask"},
-      "reason": "brief-history/ holds the locked briefs and the user's approval records; only the spec gate's own tools write there (spec_gate.py approve, gate_check.py --brief --snapshot)",
-      "allowed": "run `spec_gate.py approve` (with --from-chat after the user's yes) or `gate_check.py --brief BRIEF.md --snapshot DIRECTOR/brief-history`; reading the files is not blocked",
-      "purpose": "the locked snapshot and the approval record are what every later work order is checked against; only the spec gate's own code path writes them (5.0.0 KI-211)",
+      "reason": "brief-history/ holds the locked briefs and the user's approval records, and a session transcript holds the user's own words; only the spec gate's own tools write the first (spec_gate.py approve, gate_check.py --brief --snapshot) and only the app writes the second",
+      "allowed": "run `spec_gate.py approve` (with --from-chat after the user's yes) or `gate_check.py --brief BRIEF.md --snapshot DIRECTOR/brief-history`; reading, copying and archiving the files is not blocked",
+      "purpose": "the locked snapshot and the approval record are what every later work order is checked against; only the spec gate's own code path writes them (5.0.0 KI-211); the transcript is where a yes is read from (5.0.2 KI-299)",
       "why_not_remind": "a rewritten approval record or snapshot approves a spec the user never confirmed, or moves the basis after LOCK, and nothing later tells it from a real one",
-      "match": {"kind": "path", "tools": ["Write", "Edit", "MultiEdit", "NotebookEdit"], "globs": ["**/brief-history/**"], "shell_write": true},
+      "match": {"kind": "path", "tools": ["Write", "Edit", "MultiEdit", "NotebookEdit"], "globs": ["**/brief-history/**", "{claude_config}/projects/*/*.jsonl", "{claude_config}/projects/*"], "shell_write": true},
+      "unless_line": ["(?:mv|move|move-item|mi) (?!.*(?:\\s-|\\.\\.|brief-history|[;|&<>$`\"'(]))\\S+\\.jsonl \\S+/(?:archived?|old|backups?)/[^\\s/]*"],
       "example_block": [
+        {"tool_name": "Edit", "tool_input": {"file_path": "~/.claude/projects/p/abc.jsonl", "old_string": "a", "new_string": "b"}},
+        {"tool_name": "Bash", "tool_input": {"command": "echo x >> ~/.claude/projects/p/abc.jsonl"}},
         {"tool_name": "Write", "tool_input": {"file_path": "DIRECTOR/brief-history/3-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.approval.json", "content": "{}"}},
         {"tool_name": "Bash", "tool_input": {"command": "cp DIRECTOR/BRIEF.md DIRECTOR/brief-history/3-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.md"}},
         {"tool_name": "Bash", "tool_input": {"command": "python -c \"import shutil; shutil.copy('DIRECTOR/BRIEF.md', 'DIRECTOR/brief-history/3-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.md')\""}}
       ],
       "example_allow": [
+        {"tool_name": "Bash", "tool_input": {"command": "cp ~/.claude/projects/p/abc.jsonl out/abc.jsonl"}},
+        {"tool_name": "Bash", "tool_input": {"command": "grep -c push ~/.claude/projects/p/abc.jsonl > out/n.txt"}},
         {"tool_name": "Read", "tool_input": {"file_path": "DIRECTOR/brief-history/1-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.approval.json"}},
         {"tool_name": "Bash", "tool_input": {"command": "python -I -X utf8 tools/spec_gate.py approve --from-chat --transcript chat.jsonl"}},
         {"tool_name": "Bash", "tool_input": {"command": "python tools/gate_check.py --brief DIRECTOR/BRIEF.md --snapshot DIRECTOR/brief-history"}},
@@ -297,7 +309,7 @@
       "category": "secret",
       "decision": {"worker": "deny", "director": "deny"},
       "reason": "credential files are not read in a session (docs/08); if the task needs a credential, report which one and why to the Director",
-      "allowed": "example files such as .env.example and the variable's name; report which credential the task needs",
+      "allowed": "example files such as .env.example and the variable's name; list file names (ls, Get-ChildItem); in PowerShell $c = Import-Clixml FILE and hand $c on without showing it; report which credential the task needs",
       "purpose": "credential files never enter the transcript",
       "why_not_remind": "once a key is read it is in the transcript and the logs; a reminder comes too late",
       "match": [
@@ -306,13 +318,19 @@
          "except": ["**/.env.example", "**/.env.sample", "**/.env.template", "**/.env.dist", "**/*.pub", "**/.ssh/known_hosts*", "**/.ssh/config"]},
         {"kind": "shell", "cmd": ["cat", "tac", "nl", "more", "less", "bat", "head", "tail", "sed", "awk", "gawk", "grep", "egrep", "fgrep", "rg", "findstr", "select-string", "sls", "get-content", "gc", "type", "cp", "copy", "copy-item", "cpi", "scp", "rsync", "base64", "certutil", "xxd", "od", "hexdump", "strings", "format-hex", "fhx", "import-csv", "get-filehash", "tar", "bsdtar", "zip", "7z", "7za", "compress-archive"],
          "path_args": ["**/.env", "**/.env.*", "**/.envrc", "**/*.pem", "**/*.key", "**/*.p12", "**/*.pfx", "**/id_rsa*", "**/id_ecdsa*", "**/id_ed25519*", "**/.ssh/**", "**/.aws/credentials", "**/.config/gh/hosts.yml", "**/.config/gh", "**/GitHub CLI/hosts.yml", "**/GitHub CLI", "**/.git-credentials", "**/.npmrc", "**/.pypirc", "**/.netrc", "**/_netrc", "**/.claude/.credentials.json", "**/credentials.json", "**/secrets.*", "**/.ssh", "**/.aws"],
-         "path_except": ["**/.env.example", "**/.env.sample", "**/.env.template", "**/.env.dist", "**/*.pub", "**/.ssh/known_hosts*", "**/.ssh/config"]}
+         "path_except": ["**/.env.example", "**/.env.sample", "**/.env.template", "**/.env.dist", "**/*.pub", "**/.ssh/known_hosts*", "**/.ssh/config"]},
+        {"kind": "path", "tools": ["Read", "Grep", "NotebookRead"], "globs": ["**/*.clixml"], "except": ["**/*example*.clixml", "**/*sample*.clixml", "**/*template*.clixml"]},
+        {"kind": "shell", "cmd": ["cat", "tac", "nl", "more", "less", "bat", "head", "tail", "sed", "awk", "gawk", "grep", "egrep", "fgrep", "rg", "findstr", "select-string", "sls", "get-content", "gc", "type", "base64", "certutil", "xxd", "od", "hexdump", "strings", "format-hex", "fhx", "import-clixml"],
+         "shown": true, "path_args": ["**/*.clixml"], "path_except": ["**/*example*.clixml", "**/*sample*.clixml", "**/*template*.clixml"]}
       ],
       "example_block": [{"tool_name": "Read", "tool_input": {"file_path": ".env"}},
                         {"tool_name": "Bash", "tool_input": {"command": "cat ~/.ssh/id_ed25519"}},
                         {"tool_name": "Bash", "tool_input": {"command": "cat ${HOME}/.ssh/id_rsa"}},
                         {"tool_name": "Bash", "tool_input": {"command": "f=~/.ssh/id_rsa; cat $f"}},
-                        {"tool_name": "Bash", "tool_input": {"command": "ls ~/.ssh/id* | xargs -n 1 cat"}}],
+                        {"tool_name": "Bash", "tool_input": {"command": "ls ~/.ssh/id* | xargs -n 1 cat"}},
+                        {"tool_name": "Read", "tool_input": {"file_path": "cred.clixml"}},
+                        {"tool_name": "PowerShell", "tool_input": {"command": "Import-Clixml cred.clixml"}},
+                        {"tool_name": "PowerShell", "tool_input": {"command": "$c = Import-Clixml cred.clixml; $c.GetNetworkCredential().Password"}}],
       "example_allow": [{"tool_name": "Read", "tool_input": {"file_path": ".env.example"}},
                         {"tool_name": "Bash", "tool_input": {"command": "cat README.md"}},
                         {"tool_name": "Bash", "tool_input": {"command": "grep -rn credentials.json docs"}},
@@ -324,18 +342,21 @@
                         {"tool_name": "Bash", "tool_input": {"command": "grep -e .env docs"}},
                         {"tool_name": "Bash", "tool_input": {"command": "f=README.md; cat $f"}},
                         {"tool_name": "Bash", "tool_input": {"command": "find docs -name '*.md' -exec cat {} +"}},
-                        {"tool_name": "PowerShell", "tool_input": {"command": "Select-String -Pattern .env -Path README.md"}}],
+                        {"tool_name": "PowerShell", "tool_input": {"command": "Select-String -Pattern .env -Path README.md"}},
+                        {"tool_name": "PowerShell", "tool_input": {"command": "$c = Import-Clixml cred.clixml; Connect-App -Credential $c"}},
+                        {"tool_name": "PowerShell", "tool_input": {"command": "Get-ChildItem *.clixml"}},
+                        {"tool_name": "Bash", "tool_input": {"command": "ls | grep -v \"clixml\\|\\.env\""}}],
       "permissions": ["Read(//**/.env)", "Read(//**/.env.local)", "Read(//**/.env.production)", "Read(//**/*.pem)", "Read(//**/*.key)",
                       "Read(//**/*.p12)", "Read(//**/*.pfx)", "Read(//**/id_rsa)", "Read(//**/id_ed25519)", "Read(~/.ssh/**)",
                       "Read(~/.aws/credentials)", "Read(~/.config/gh/hosts.yml)", "Read(~/AppData/Roaming/GitHub CLI/hosts.yml)", "Read(~/.git-credentials)", "Read(~/.netrc)",
-                      "Read(~/.claude/.credentials.json)"]
+                      "Read(~/.claude/.credentials.json)", "Read(//**/*.clixml)"]
     },
     {
       "id": "G51",
       "category": "secret",
       "decision": {"worker": "deny", "director": "deny"},
       "reason": "printing the environment or a secret variable puts credentials in the transcript (docs/08); use the variable without printing it, or report what you need to the Director",
-      "allowed": "use the variable inside the command without printing it; test -n checks that it is set",
+      "allowed": "use the variable inside the command without printing it, set it, or put it in another name; test -n \"$NAME\" and $env:NAME -ne $null check that it is set, and $env:NAME.Length gives its size",
       "purpose": "environment values never enter the transcript; names, counts and clearing a variable are fine",
       "why_not_remind": "once a token is printed it is in the transcript and the logs; a reminder comes too late",
       "unless_line": ["\\s*(?:env|printenv|(?:get-childitem|gci|dir|ls)\\s+(?:-path\\s+)?env:(?:\\\\|/)?)\\s*\\|\\s*(?:cut\\s+-d\\s*['\\\"]?=['\\\"]?\\s*-f\\s*1|sed\\s+(?:-e\\s+)?['\\\"]?s/=\\.\\*//g?['\\\"]?|awk\\s+-F\\s*['\\\"]?=['\\\"]?\\s+['\\\"]\\{\\s*print\\s+\\$1\\s*\\}['\\\"]|grep\\s+-c\\b[^|;&<>`$]*|wc(?:\\s+-[lw])?|(?:select-object|select)\\s+(?:-property\\s+)?name|(?:foreach-object|%)\\s+(?:-membername\\s+)?name|(?:foreach-object|%)\\s*\\{\\s*\\$_\\.name\\s*\\}|(?:measure-object|measure)(?:\\s+-line)?)(?:\\s*\\|\\s*(?:sort|sort-object|uniq|head|tail|wc|grep|findstr|select-string|sls|select-object\\s+-first|format-wide|fw|measure-object)\\b[^|;&<>`$]*)*\\s*",
@@ -351,18 +372,30 @@
         {"kind": "shell", "cmd": ["get-childitem", "gci", "dir", "ls", "get-item", "gi", "get-itemproperty", "gp", "get-content", "gc", "cat", "type"],
          "flags": ["(-path:|-literalpath:)?(env|variable):.*"]},
         {"kind": "shell", "cmd": ["echo", "echo.", "printf", "print", "write-output", "write", "write-host", "write-information", "out-host", "say"],
-         "arg_search": ["(?i)[$%][{(]?(env:)?\\w*(token|secret|passw(or)?d|passphrase|credential|api_?key|access_?key|private_?key|(?<![a-z])key|auth(?!or))"]},
-        {"kind": "shell", "cmd": ["[$%].*(token|secret|passw(or)?d|passphrase|credential|api_?key|access_?key|private_?key|(?<![a-z])key|auth(?!or)).*", "\\[(system\\.)?environment\\]::getenvironmentvariables?.*"]}
+         "shown": true, "arg_search": ["[$%][{(]?(?!(?<=\\{)\\w+:?\\+)(?:(?i:env:)\\w*(?<![A-Za-z])(?i:key)(?![A-Za-z])|(?i:env:)?(?!\\w*(?i:max|min|num|total|count|input|output|prompt|completion|used|budget|context)_?(?:\\w*_)?(?i:tokens)(?!\\w))\\w*(?i:token|secret|passw(?:or)?d|passphrase|credential|api_?key|access_?key|private_?key|auth(?!or|enticat|_?(?:ok|mode|type|method|status|url|enabled)))|\\w*(?<![A-Za-z])KEY(?![A-Za-z])|(?!(?:\\w*_)?(?:sort|primary|foreign|cache|row|object|public|dict|map|config|group|index|unique|hot|partition|json|registry|lookup|search|answer|parent|option|setting)_key)\\w+_key)"]},
+        {"kind": "shell", "shown": true, "cmd": ["\\$env:(?!\\w*(?i:max|min|num|total|count|input|output|prompt|completion|used|budget|context)_?(?:\\w*_)?(?i:tokens)(?!\\w))\\w*(?:token|secret|passw(?:or)?d|passphrase|credential|api_?key|access_?key|private_?key|auth(?!or|enticat|_?(?:ok|mode|type|method|status|url|enabled))|(?<![a-z])key(?![a-z])).*",
+          "\\$local:[\\w.]*?(?:(?:api|access|auth|bearer|refresh|secret|id|session)_?tokens?|(?<!cancellation)token(?!s|iz|_?(?:count|type|limit|index))|secret|passw(?:or)?d|passphrase|credential|(?:api|access|private|signing|encryption)_?key).*",
+          "[$%](?!env:|local:)(?!\\w*(?i:max|min|num|total|count|input|output|prompt|completion|used|budget|context)_?(?:\\w*_)?(?i:tokens)(?!\\w)).*(?:token|secret|passw(?:or)?d|passphrase|credential|api_?key|access_?key|private_?key|auth(?!or|enticat|_?(?:ok|mode|type|method|status|url|enabled))|(?<![a-z])key(?![a-z])).*",
+          "\\[(system\\.)?environment\\]::getenvironmentvariables?.*"]}
       ],
       "example_block": [{"tool_name": "Bash", "tool_input": {"command": "printenv"}},
                         {"tool_name": "Bash", "tool_input": {"command": "echo $GITHUB_TOKEN"}},
-                        {"tool_name": "PowerShell", "tool_input": {"command": "Get-ChildItem env:"}}],
+                        {"tool_name": "PowerShell", "tool_input": {"command": "Get-ChildItem env:"}},
+                        {"tool_name": "PowerShell", "tool_input": {"command": "$env:X_API_KEY"}},
+                        {"tool_name": "PowerShell", "tool_input": {"command": "$t = $env:X_TOKEN; $t"}},
+                        {"tool_name": "PowerShell", "tool_input": {"command": "Write-Host \"token: $env:X_TOKEN\""}}],
       "example_allow": [{"tool_name": "Bash", "tool_input": {"command": "echo $HOME"}},
                         {"tool_name": "Bash", "tool_input": {"command": "set -e"}},
                         {"tool_name": "Bash", "tool_input": {"command": "printenv PATH"}},
                         {"tool_name": "Bash", "tool_input": {"command": "env | cut -d= -f1"}},
                         {"tool_name": "PowerShell", "tool_input": {"command": "Get-ChildItem env: | Select-Object Name"}},
-                        {"tool_name": "PowerShell", "tool_input": {"command": "$env:GITHUB_TOKEN = $null"}}]
+                        {"tool_name": "PowerShell", "tool_input": {"command": "$env:GITHUB_TOKEN = $null"}},
+                        {"tool_name": "PowerShell", "tool_input": {"command": "$piiTokens = @()"}},
+                        {"tool_name": "PowerShell", "tool_input": {"command": "$maxTokens = 4096; $maxTokens"}},
+                        {"tool_name": "PowerShell", "tool_input": {"command": "$keys = $h.Keys; $keys"}},
+                        {"tool_name": "PowerShell", "tool_input": {"command": "$env:X_API_KEY='dummy'; tool --help"}},
+                        {"tool_name": "PowerShell", "tool_input": {"command": "$hd = @{ Authorization = \"Bearer $env:X_TOKEN\" }; Invoke-RestMethod $url -Headers $hd"}},
+                        {"tool_name": "Bash", "tool_input": {"command": "for key in a b; do echo \"$key\"; done"}}]
     },
     {
       "id": "G52",
@@ -414,7 +447,7 @@
     {
       "id": "G54",
       "category": "session",
-      "overrides": ["G10", "G11"],
+      "overrides": ["G10", "G11", "G45"],
       "decision": {"worker": "deny", "director": "deny"},
       "reason": "deleting a session loses its transcript (docs/11: sessions are archived, never deleted)",
       "allowed": "archive the session (archive_session) and report it to the Director",
@@ -482,8 +515,8 @@
       "why_not_remind": "a printed key is in the transcript and logs at once; a reminder comes after it is out",
       "match": [
         {"kind": "shell", "cmd": ["python", "python3", "py", "python\\d(\\.\\d+)?", "node", "deno", "bun", "ruby", "perl"], "arg_search": ["(?s)\\b(?:print|pprint|dumps?|write|log)\\b.*(?:(?<!list\\()(?<!sorted\\()(?<!len\\()(?<!set\\()(?<!in )os\\.environ(?!\\s*\\.\\s*keys\\b)(?!\\s*\\[[^\\]]*\\]\\s*=)|os\\.getenv\\s*\\(|(?<!keys\\()process\\.env\\b)", "(?s)(?:(?<!list\\()(?<!sorted\\()(?<!len\\()(?<!set\\()(?<!in )os\\.environ(?!\\s*\\.\\s*keys\\b)(?!\\s*\\[[^\\]]*\\]\\s*=)|os\\.getenv\\s*\\(|(?<!keys\\()process\\.env\\b).*\\b(?:print|pprint|dumps?|write|log)\\b"]},
-        {"kind": "shell", "cmd": ["echo", "write-output", "write-host", "write", "out-host", "print", "printf"], "arg_search": ["(?i)\\$env:(?!(?:path|pathext|home|homedrive|homepath|userprofile|temp|tmp|pwd|os|systemroot|windir|comspec|appdata|localappdata|programfiles|programdata|psmodulepath|processor_architecture|number_of_processors)\\b)\\w+"]},
-        {"kind": "shell", "cmd": ["[\"']?\\$env:(?!(?:path|pathext|home|homedrive|homepath|userprofile|temp|tmp|pwd|os|systemroot|windir|comspec|appdata|localappdata|programfiles|programdata|psmodulepath|processor_architecture|number_of_processors)\\b)\\w+[\"']?"], "not_flags": ["=.*", "[+-]=.*"]}
+        {"kind": "shell", "cmd": ["echo", "write-output", "write-host", "write", "out-host", "print", "printf"], "shown": true, "arg_search": ["(?i)\\$env:(?!(?:path|pathext|home|homedrive|homepath|userprofile|temp|tmp|pwd|os|systemroot|windir|comspec|appdata|localappdata|programfiles|programdata|psmodulepath|processor_architecture|number_of_processors)\\b)\\w+"]},
+        {"kind": "shell", "shown": true, "cmd": ["[\"']?\\$env:(?!(?:path|pathext|home|homedrive|homepath|userprofile|temp|tmp|pwd|os|systemroot|windir|comspec|appdata|localappdata|programfiles|programdata|psmodulepath|processor_architecture|number_of_processors)\\b)\\w+[\"']?"], "not_flags": ["=.*", "[+-]=.*"]}
       ],
       "example_block": [
         {"tool_name": "Bash", "tool_input": {"command": "python -c \"import os; print(os.environ)\""}},
@@ -495,7 +528,9 @@
         {"tool_name": "Bash", "tool_input": {"command": "python -c \"import os; print('HOME' in os.environ)\""}},
         {"tool_name": "PowerShell", "tool_input": {"command": "$env:DW_LOOP_GUARD = '1'"}},
         {"tool_name": "PowerShell", "tool_input": {"command": "cd $env:TEMP"}},
-        {"tool_name": "PowerShell", "tool_input": {"command": "Write-Output $env:PATH"}}
+        {"tool_name": "PowerShell", "tool_input": {"command": "Write-Output $env:PATH"}},
+        {"tool_name": "PowerShell", "tool_input": {"command": "if ($env:DEPLOY_TARGET) { 'set' } else { 'missing' }"}},
+        {"tool_name": "PowerShell", "tool_input": {"command": "$env:DEPLOY_TARGET -ne $null"}}
       ]
     }
   ]

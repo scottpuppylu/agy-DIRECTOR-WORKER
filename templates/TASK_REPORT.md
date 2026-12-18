@@ -26,6 +26,7 @@ AUDIT_RANGE: （選用）audit_log.py cite 印出的那一行；有裝動作紀�
 SESSION_ID: （選用）本 session 的 session_id；有裝動作紀錄才寫
 RAN: （選用）一行一個實際跑過的指令：- `指令` exit=N at=HH:MM
   2.2.5 起用 ran_line.py 產生，不手打：ran_line.py --to 報告 -- 指令（代跑）或 --exit N --cmd "指令"（剛跑完補記）
+  工單要求跑測試就要有 RAN 行；沒有的話 report_vs_audit.py 印 WARN no_ran（5.0.2 KI-317）
   總監用 report_vs_audit.py 拿 RAN 和 TESTS / EVIDENCE / DONE 裡的 selftest、Unity、Blender、雜湊指令對動作紀錄
   自寫腳本和暫存輸出放 WORK_DIR，不放 scratchpad 或系統暫存資料夾（算工作區外，總監重跑不到；docs/02）
 ACCEPTANCE: 工單 E 節每條一列，不增不減。狀態：AUTO 填 PASS / FAIL / BLOCKED / UNVERIFIED；

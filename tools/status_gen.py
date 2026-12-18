@@ -461,16 +461,11 @@ def director():
 def director_code():
     """The status.py functions of the Director sections, with poll_hint.py's log-read rules copied in as they are."""
     source = pathlib.Path(__file__).with_name("poll_hint.py").read_text(encoding="utf-8")
-    parts = []
-    for name in ("READERS", "ALWAYS", "LOG_LIKE", "SEPARATORS"):
-        found = re.search(rf"^{name} = .*$", source, re.M)
-        if not found:
-            raise ValueError(f"poll_hint.py has no {name}")
-        parts.append(found.group())
-    found = re.search(r"^def read_targets.*?(?=^\S)", source, re.M | re.S)
+    # 5.0.2 (KI-301): all its constants, from READERS on, not a fixed list of names
+    found = re.search(r"^READERS = .*?^def read_targets.*?(?=^\S)", source, re.M | re.S)
     if not found:
-        raise ValueError("poll_hint.py has no read_targets")
-    return "\n".join(parts) + "\n\n\n" + found.group().rstrip() + "\n\n" + DIRECTOR_CODE
+        raise ValueError("poll_hint.py has no READERS ... read_targets")
+    return found.group().rstrip() + "\n\n" + DIRECTOR_CODE
 
 
 def director_settings(conf, base):

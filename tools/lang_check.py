@@ -541,12 +541,24 @@ def what_off(result, label):
     return "、".join(parts)
 
 
+def note_use(call, hook):
+    """5.0.2 (KI-319): tool_use.py's record of this run. Never raises, prints nothing."""
+    try:
+        spec = importlib.util.spec_from_file_location("dw_lang_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.note_tool_use(call, hook)
+    except Exception:  # noqa: BLE001 - a record is never worth a broken hook
+        pass
+
+
 def hook(kind, settings, state, raw):
     """Run one hook. Prints what the hook returns; always exit 0 (a broken input is ignored, never blocks)."""
     try:
         data = json.loads(raw.decode("utf-8-sig")) if raw.strip() else {}
     except (ValueError, UnicodeDecodeError):
         return 0
+    note_use(data, "lang_check")
     if not isinstance(data, dict) or settings["check"] == "off":
         return 0
     text = data.get("last_assistant_message") if kind == "stop" else None

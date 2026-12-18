@@ -13,6 +13,14 @@ dispatch with no check scheduled.
 The todo list comes from runtime.stop_gate: todo_json (a platform task list: a list, or {"todos"|"tasks": [...]},
 items with status pending / in_progress / completed / blocked) or else the todo_heading section of todo_file
 (RESUME_STATE.md): `- [ ] item` open, `- [x] item` done; an open item that says BLOCKED or 卡住 is blocked.
+5.0.2 (KI-288): an item already handed to someone else is not work this session can do. `WAITING_ON: <order, worker or
+job> CHECK_BY: <ISO time>` in its text makes it waiting: N16 does not name it until CHECK_BY; from then on it is open
+again (go and check that worker). No CHECK_BY, an unreadable one, or WAITING_ON naming the user keeps it open. A time
+without a zone is this computer's local time.
+5.0.2 (KI-292): a BLOCKED item may say when to look again, `UNBLOCK_AT: <ISO time or date>`: from then on it is open
+again, and all such items (a passed CHECK_BY too) are named in one line. With no readable time it stays blocked; those
+are listed in one `~ NOTE` line. `- [-] item` is cancelled: not open, counted on its own, and one with no reason in its
+text is a REMIND. A `- [ ]` in the middle of a line is an item nobody sees: `TODO_INLINE line <n>`, a REMIND.
 5.0.0 (KI-045): a todo source that cannot be read (no file, no `TODO` heading, a broken task list) is not "all
 done": the stop is BLOCKed once (`TODO_UNKNOWN`, saying to add the heading), unless a legal stop below applies; a guard
 that cannot see the list must not wave the stop through. templates/RESUME_STATE.md has the `## TODO` section.
@@ -23,12 +31,18 @@ act, is not one):
   2. usage stop line    usage at or over runtime.usage.stop_pct (usage_line.py reads it)
   3. all done           no open item
 Rules, in order:
-  N16  open items that are not blocked and none of the legal stops: BLOCK, naming the next doable item
+  N16  open items that are not blocked or waiting and none of the legal stops: BLOCK, naming the next doable item
   N17  any open item (a legal stop too): the wake file must hold a future `WAKE_AT: <ISO> window=<name>` for every
        window in wake_windows; missing: BLOCK. Nothing is needed when all is done. 5.0.0 (KI-046): the default
        "auto" asks only for the windows the platform's usage record reports (reset_time.reported_windows: a plan
        with no 5-hour window is not asked for one); a usage record that cannot be read, or reports no window, makes
        any one future WAKE_AT enough, with `~ WARN WAKE_WINDOWS_UNKNOWN`. A list (["5h", "week"]) is used as written.
+       5.0.2 (KI-290): the week window only: when the RESET_AT (or WAKE_AT, not a poll= one) on record has passed, the
+       next reset is worked out as that time + 7 days and this is a REMIND, labelled inferred (推算): it is not an
+       official value and is never written to the file. Only a week with no readable reset time blocks.
+       5.0.2 (KI-291): an item that waits for a quota reset (it names 額度 / 重置 / quota, or its time is the reset's
+       UTC digits with the local offset) with UNBLOCK_AT / CHECK_BY before that window's recorded reset: one merged
+       REMIND line for all such items.
   N2   the last message sent a request or dispatch (DISPATCH / SendMessage / 派工 / TEST REQUEST ...) and names no
        next check and no wake is recorded: REMIND (never blocks); dispatch records past ACK_BY are listed too
        (runtime.stop_gate.dispatch_log, read by dispatch_check.py --overdue).
@@ -37,7 +51,10 @@ Rules, in order:
        runtime.stop_gate.po_source_strict (a relayed PO instruction is not an authorisation).
   N13  (4.0.0 B7, BREAKING) the last message says the work is done (runtime.stop_gate.done_claim; default: done,
        finished, completed, RESULT: PASS, 完成, 做完 and the like, not after a "not" / 未 / 沒) and shows no real
-       output: BLOCK. runtime.stop_gate.done_needs_output false turns it off. 4.0.0 B9a: a claim word in a question
+       output: BLOCK. 5.0.2 (KI-289): only "this work is finished now" counts: a part (只做完盤點), a plan (做完再報),
+       a condition (等…做完, once it is done), a name for something (做完的樣子), quoted words, inline code and a table
+       header are not claims; the way out of a block is the output, or saying what is still to do.
+       runtime.stop_gate.done_needs_output false turns it off. 4.0.0 B9a: a claim word in a question
        ("Is it done?") or one that says part of the work ("half done", 完成一半, "completed; next ...") is not a
        claim. Real output is a ``` block (not a RESULT line) one of whose lines is in a tool result of the
        transcript (transcript_path in the hook input; with no transcript any such block counts), or a file the
@@ -57,10 +74,13 @@ read only (it never deletes, frees or stops anything):
                          own reader (dwlock.snapshot, 4.0.0 B8c); alive = still held (free it with dwlock.py
                          release), dead = a stale file (dwlock.py status reclaims it)
   TIMER <id> at=<ISO> ...   (4.0.0 B8c) a wake timer in runtime.stop_gate.timer_registry not marked done: cancel the
-                         platform timer when the work is over and run timer-done; TIMER_PAST: its time has passed.
+                         platform timer when the work is over and run timer-done; TIMER_PAST: its time has passed;
+                         TIMER_OVERDUE (5.0.2, KI-294): by more than a day, also a REMIND of check / the hook.
                          stop_gate.py wake --write records its WAKE_AT there as id wake-<window> (a past one of those
                          is not listed); other wake tools add theirs with timer-add. Registry unset: a NOT_AVAILABLE
                          note; unreadable: a WARN note (notes are not counted).
+  TIMER_FILE <folder> ... (5.0.2, KI-294) a second registry of the workspace (written by a run without --config) with
+                         timers still open, also a REMIND; a folder with its own director_work.json is left alone
   PROC <pid> alive       a PID in runtime.stop_tree.pid_file that still runs (stop it with pause_ctl.py stop, or drop
                          the line when it is meant to keep running)
   DUP_HEADING <heading> x<n>   the same heading twice in runtime.leftovers.resume_file (merge them)
@@ -76,6 +96,7 @@ reset value, read by the shared R-13 reader tools/reset_time.py (Unix seconds or
 without a zone is this computer's local time). It never infers a reset time: an unreadable value, 0, or a time already
 past (the previous window) gives `RESET_AT: UNKNOWN window=<w>` and `WAKE_AT: <now + 30 min> window=<w> poll=30m`
 (poll every 30 minutes).
+5.0.2 (KI-291): both lines end with ` local=<the same moment, this computer's time and offset>`.
 --write replaces that window's lines in the wake file. 5.0.0 S3 (KI-238): it also arms a one-time OS task at WAKE_AT
 through tools/wake_os.py (Task Scheduler / cron / launchd; `WAKE_OS: ARMED task=...`; one task per window, a new wake
 replaces it) so the session is woken even when it is closed; `wake_os.py wakes` checks afterwards that it fired. Off:
@@ -104,7 +125,19 @@ def sibling(name):
 
 rt = sibling("_runtime")
 BLOCKED_WORDS = re.compile(r"\bBLOCKED\b|卡住")
+WAITING = re.compile(r"WAITING_ON\s*[:：]\s*(?P<who>\S.*?)[\s,，;；]+CHECK_BY\s*[:：]\s*"
+                     r"(?P<at>\d{4}-\d\d-\d\d[T ]\d\d:\d\d[0-9:.]*(?:Z|[+-]\d\d:?\d\d)?)", re.I)
+WAITING_USER = re.compile(r"^(?:the\s+)?(?:user|po|owner|product owner|使用者|用戶|你|產品負責人)$", re.I)
 CHECKBOX = re.compile(r"^\s*[-*]\s+\[(?P<mark>[ xX~-])\]\s+(?P<text>.+?)\s*$")
+# 5.0.2 (KI-291, KI-292): when a blocked or waiting item is to be looked at again
+TIME_MARK = re.compile(r"\b(?:UNBLOCK_AT|CHECK_BY)\s*[:：=]\s*(?P<at>\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d[0-9:.]*"
+                       r"(?:Z|[+-]\d\d:?\d\d)?)?)", re.I)
+CANCEL_REASON = re.compile(r"理由|原因|因為?|改(?:由|成|用|為)|併入|取代|不需要|不必|不用|不再|重複|撤回|撤銷|作廢|"
+                           r"\b(?:reason|because|since|superseded|replaced|duplicate|no longer|not needed|merged into)\b",
+                           re.I)
+INLINE_BOX = re.compile(r"\S\s*[-*]\s+\[ \]\s+(?P<text>\S.*)$")
+QUOTA_ITEM = re.compile(r"額度|重置|用量|\bquota\b|\bresets?\b|\busage (?:limit|window)", re.I)
+RESET_OR_WAKE = re.compile(r"^\s*(?:[-*]\s+)?(?P<kind>RESET_AT|WAKE_AT):\s*(?P<at>\S+)\s+window=(?P<window>\S+)")
 WAKE_LINE = re.compile(r"^\s*(?:[-*]\s+)?WAKE_AT:\s*(?P<at>\S+)\s+window=(?P<window>\S+)")
 SENT = re.compile(r"\bDISPATCH\s+\S|\bSendMessage\b|\bTEST REQUEST\b|\bsent (?:the )?(?:order|request|dispatch)|"
                   r"派工|已派|送出(?:工單|請求)|發出(?:工單|請求)", re.I)
@@ -121,17 +154,87 @@ PART_BEFORE = re.compile(r"(?:\bhalf|\bpartly|\bpartially|\bmostly|\balmost|\bne
 PART_AFTER = re.compile(r"^\s*(?:了?一半|一部分|部分|大半|[;；,，:：]\s*(?:next|then|now|after that|接下來|下一步|"
                         r"然後|再來)|[.。]\s*(?:next|then)\b)", re.I)
 SENTENCE_END = re.compile(r"[.!?。！？\n]")
+# 5.0.2 (KI-289): only "this work is finished now" is a claim. Words that are not the writer's own statement (quotes,
+# inline code, a table header) are taken out first (own_words); these say the claim word is about a part, a plan, a
+# condition, or names a thing.
+QUOTED = re.compile(r"`[^`\n]+`|「[^「」\n]*」|『[^『』\n]*』|“[^“”\n]*”|\"[^\"\n]*\"")
+QUOTE_LABEL = re.compile(r"(?:結果|結論|狀態|總結|進度|status|result|summary|state)\s*[:：]\s*$", re.I)
+TABLE_RULE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$")
+CLAUSE_END = re.compile(r"[,，;；:：、()（）|]|\s[-–—]+\s|——")
+CLAIM_BEFORE = re.compile(  # right before the word: only a part / still to do / named as a word
+    r"(?:(?<!不)[只僅光]|(?:(?<![重主首次緊])要|(?<![員大社協機])會|必須|應該|需要|打算|準備|預計|可以|(?<![功性職智效技才可])能|將|希望)"
+    r"(?:[先再去全都]|一起|儘快|盡快|一次|全部|[再先去]?把[^,，。]{1,20})*|亂說|宣稱|聲稱|謊稱|假裝|[記標寫算當]成|標為|(?<!總)算|"
+    r"(?:沒有?|未|別|不要)[先能]?把[^,，。]{1,20}|"
+    r"\b(?:only|be|will|can|a|the|an|must|should|may|could|would|please|getting?|definition of))\s*$", re.I)
+CLAIM_CONDITION = re.compile(
+    r"(?:^\s*|[我先再還在要就請])等(?![級同於])|直到|如果|倘若|^\s*若|要是|一旦|除非|假如|是否|有沒有|"
+    r"\b(?:until|once|when|if|unless|whether|as soon as)\b", re.I)
+CLAIM_AFTER = re.compile(  # the word names a thing or a moment: 做完的樣子, 做完兩個字, 做完之前, done means
+    r"^\s*(?:[嗎呢]|了?的(?!(?:項目|工作|部分|事項|事情|內容|有)?(?:如下)?\s*(?:[:：]|$))|這?[兩二三幾]個字|一詞|字樣|"
+    r"不(?:是|等於|算|代表)|(?:[之以]前|前(?![端台面半後一二三四五六七八九十兩幾\s\d]))|時(?![間程鐘區段刻])|"
+    r"(?:if|once|when|means|criteria|unless)\b)", re.I)
+CLAIM_LATER = re.compile(  # what happens once it is done: 做完再報, 做完會附, 全部做完後，跑比較輪
+    r"^\s*(?:再(?![訓生製現])|會(?![議話員計場])|就(?![緒地業])|才|要(?![件點求素])|可以|即可|卻|"
+    r"[之以]?後(?![端台續製備勤])(?!.*(?:已|了|通過)))")
+PLAN_LEAD = re.compile(r"會(?![議話員計場])|就做|接下來|下一步|之後|明天|打算|計畫|預計")
+PAST = re.compile(r"已經?\s*$")
+
+
+def own_words(text):
+    """5.0.2 (KI-289): the message with what is not the writer's own statement blanked out (same length): inline code
+    and quoted words (kept when they are the whole line or follow a label such as 狀態：/ Status:), and the header row
+    of a table. A ``` block and the body of a table stay as they are."""
+    lines = text.replace("**", "").replace("~~", "").split("\n")
+    for n, line in enumerate(lines):
+        below = lines[n + 1] if n + 1 < len(lines) and "|" in line else ""
+        if TABLE_RULE.match(below):
+            lines[n] = ""
+            continue
+
+        def blank(hit):
+            alone = not line[:hit.start()].strip(" \t-*#>") and not line[hit.end():].strip(" \t.。!！")
+            return hit.group(0) if alone or QUOTE_LABEL.search(line[:hit.start()]) else "＿" * len(hit.group(0))
+
+        for _ in range(4):  # quotes inside quotes
+            line, old = QUOTED.sub(blank, line), line
+            if line == old:
+                break
+        lines[n] = line
+    return "\n".join(lines)
+
+
+def claims_now(text, hit):
+    """5.0.2 (KI-289): False when the sentence around the claim word says a part, a plan or a condition, or uses the
+    word to name a thing; the judgement is made in the word's own clause and sentence only."""
+    starts = [m.end() for m in SENTENCE_END.finditer(text, 0, hit.start())]
+    lead = text[starts[-1] if starts else 0:hit.start()]
+    end = SENTENCE_END.search(text, hit.end())
+    rest = text[hit.end():end.start() if end else len(text)]
+    clause = lead[max([m.end() for m in CLAUSE_END.finditer(lead)], default=0):]
+    past = hit.group(0).startswith("已") or PAST.search(clause) is not None
+    if hit.group(0).lower() == "complete" and re.search(r"\bto\s+$", clause, re.I):  # "two steps to complete"
+        return False
+    if CLAIM_BEFORE.search(clause) and not past or CLAIM_CONDITION.search(clause) or CLAIM_AFTER.match(rest):
+        return False
+    if past:
+        return True
+    if CLAIM_LATER.match(rest):
+        return False
+    # "... I will do it first, 做完用新會話問": a bare 做完 that opens the next step of a plan
+    bare = hit.group(0) == "做完" and not clause.strip() and re.match(r"\s*\w(?![^,，、]*了)", rest) is not None
+    return not (bare and PLAN_LEAD.search(lead))
 
 
 def done_claim(message, pattern=None):
     """4.0.0 B7 (N13): the first done-claim word in the message that no "not" / 未 / 沒 comes right before, or None.
     4.0.0 B9a: a word in a question (its sentence ends with ? / ？) or one that says part of the work ("half done",
-    完成一半, "completed; next ...") is not a claim either."""
+    完成一半, "completed; next ...") is not a claim either. 5.0.2 (KI-289): nor is one that is quoted, a plan, a
+    condition or a name for something (own_words, claims_now)."""
     try:
         claim = re.compile(pattern or DONE_CLAIM, re.I)
     except re.error:
         claim = re.compile(DONE_CLAIM, re.I)
-    text = message or ""
+    text = own_words(message or "")
     for hit in claim.finditer(text):
         before, after = text[max(0, hit.start() - 12):hit.start()], text[hit.end():hit.end() + 24]
         if NOT_BEFORE.search(before[-8:]) or PART_BEFORE.search(before) or PART_AFTER.search(after):
@@ -139,7 +242,8 @@ def done_claim(message, pattern=None):
         end = SENTENCE_END.search(text, hit.end())
         if end and end.group(0) in "?？":
             continue
-        return hit.group(0)
+        if claims_now(text, hit):
+            return hit.group(0)
     return None
 
 
@@ -266,8 +370,75 @@ def output_missing(message, settings, base, now=None, transcript=None):
     return None if real_output(message, settings, base, now, transcript) else claim
 
 
-def todo_items(settings, base):
-    """(items, why): items [(text, state)] with state open / blocked / done, or (None, why) when unreadable."""
+def waiting_state(text, now):
+    """5.0.2 (KI-288): "waiting" for an item handed to a worker or a background job whose CHECK_BY is still ahead,
+    "due" once it has passed, None when the item does not say so (no CHECK_BY, unreadable, or it waits for the user)."""
+    hit = WAITING.search(text)
+    stamp = rt.parse_iso(hit["at"], local=True) if hit else None
+    if stamp is None or WAITING_USER.match(hit["who"].strip()):
+        return None
+    return "waiting" if stamp > now else "due"
+
+
+def item_time(text):
+    """5.0.2 (KI-291, KI-292): the UNBLOCK_AT / CHECK_BY time of an item (no zone = local), or None."""
+    mark = TIME_MARK.search(text)
+    return rt.parse_iso(re.sub(r"(:\d\d[+-]\d\d)(\d\d)$", r"\1:\2", mark["at"]), local=True) if mark else None
+
+
+def item_state(text, state, now):
+    """The state of an unfinished item with its marks read in: a passed CHECK_BY makes a waiting item open again, a
+    passed UNBLOCK_AT a blocked one (5.0.2, KI-292)."""
+    waits = waiting_state(text, now)
+    if waits is not None:
+        return {"waiting": "waiting", "due": "open"}[waits]
+    at = item_time(text) if state == "blocked" else None
+    if at is not None:
+        return "open" if at <= now else state
+    return state
+
+
+def inline_boxes(text, heading):
+    """5.0.2 (KI-292): ["line <n>: <item>"] of every `- [ ]` in the middle of a line of the todo section (inline code,
+    ``` blocks and comments left out): the reader takes one item per line, so nobody sees that one."""
+    blank = lambda hit: re.sub(r"[^\n]", " ", hit.group(0))
+    text = re.sub(r"<!--.*?(?:-->|\Z)|^[ \t]*```.*?(?:^[ \t]*```|\Z)", blank, text, flags=re.S | re.M)
+    inside, out = False, []
+    for n, line in enumerate(text.splitlines(), 1):
+        if line.startswith("#"):
+            inside = heading.lower() in line.lower()
+            continue
+        line = re.sub(r"`[^`]*`", blank, line)
+        hit = INLINE_BOX.search(line) if inside else None
+        if hit:
+            out.append(f"line {n}: {hit['text'].strip()}")
+    return out
+
+
+def item_reminders(items, gate, now, todo_text):
+    """5.0.2 (KI-292): (REMIND lines, notes) about how the items are written; one merged line per kind, none blocks."""
+    remind, notes = [], []
+    passed = [t for t, s in items if s == "open" and (item_time(t) or now) < now]
+    if passed:
+        remind.append(f"TIME: {len(passed)} item(s) whose UNBLOCK_AT / CHECK_BY has passed can be worked on again (do "
+                      f"them, or write the new time): {short_list(passed)}")
+    bare = [] if gate.get("todo_json") else [t for t, s in items if s == "cancelled" and not CANCEL_REASON.search(t)]
+    if bare:
+        remind.append(f"TODO: {len(bare)} cancelled item(s) give no reason (write it on the line): {short_list(bare)}")
+    inline = inline_boxes(todo_text, gate.get("todo_heading") or "TODO")
+    if inline:
+        remind.append(f"TODO_INLINE: `- [ ]` in the middle of a line is not read as an item; give each its own line: "
+                      f"{short_list(inline)}")
+    timeless = [t for t, s in items if s == "blocked" and item_time(t) is None]
+    if timeless:
+        notes.append(f"~ NOTE {len(timeless)} blocked item(s) with no UNBLOCK_AT (they stay blocked until someone "
+                     f"changes them; `UNBLOCK_AT: <ISO time>` says when to look again): {short_list(timeless)}")
+    return remind, notes
+
+
+def todo_items(settings, base, now=None):
+    """(items, why): items [(text, state)] with state open / blocked / waiting / done / cancelled, or (None, why) when unreadable."""
+    now = now or rt.now_utc()
     gate = settings["stop_gate"]
     if gate.get("todo_json"):
         path = rt.at(base, gate["todo_json"])
@@ -285,9 +456,10 @@ def todo_items(settings, base):
                 continue
             text = next((item[k] for k in ("content", "subject", "title", "description") if isinstance(item.get(k), str)), "?")
             status = str(item.get("status", "pending")).lower()
-            state = "done" if status in ("completed", "done", "deleted", "cancelled") else \
+            state = "done" if status in ("completed", "done", "deleted") else \
+                "cancelled" if status in ("cancelled", "canceled") else \
                 "blocked" if status == "blocked" or item.get("blocked") or item.get("blockedBy") else "open"
-            items.append((text, state))
+            items.append((text, state if state in ("done", "cancelled") else item_state(text, state, now)))
         return items, None
     path = rt.at(base, gate["todo_file"])
     try:
@@ -303,7 +475,8 @@ def todo_items(settings, base):
         hit = CHECKBOX.match(line) if inside else None
         if hit:
             body = hit["text"]
-            state = "done" if hit["mark"] in "xX-" else "blocked" if BLOCKED_WORDS.search(body) else "open"
+            state = {"-": "cancelled"}.get(hit["mark"]) or "done" if hit["mark"] in "xX-" else \
+                item_state(body, "blocked" if BLOCKED_WORDS.search(body) else "open", now)
             items.append((body, state))
     if not seen:
         return None, f"todo_file {path.name}: no `{heading}` heading"
@@ -324,6 +497,80 @@ def wake_windows(settings, base, now):
         if stamp is not None and stamp > now:
             out[hit["window"]] = stamp
     return out
+
+
+def last_reset(settings, base, window, now):
+    """5.0.2 (KI-290): the latest RESET_AT of the window in the wake file (else the latest WAKE_AT that is not a 30-minute
+    poll) when it has passed; None when there is none, it cannot be read or it is still ahead."""
+    try:
+        text = rt.at(base, settings["stop_gate"]["wake_file"]).read_text(encoding="utf-8-sig")
+    except OSError:
+        return None
+    found = {"RESET_AT": [], "WAKE_AT": []}
+    for line in text.splitlines():
+        hit = RESET_OR_WAKE.match(line)
+        if hit is None or "poll=" in line:
+            continue
+        stamp = rt.parse_iso(hit["at"])
+        if stamp is not None and hit["window"] == window:
+            found[hit["kind"]].append(stamp)
+    last = max(found["RESET_AT"] or found["WAKE_AT"], default=None)
+    return last if last is not None and last <= now else None
+
+
+def both(stamp):
+    """5.0.2 (KI-291): a time for people: UTC, then the same moment in this computer's time."""
+    return f"{rt.iso(stamp)} (local {sibling('reset_time').local_iso(stamp)})"
+
+
+def next_resets(settings, base, now):
+    """5.0.2 (KI-291): {window: the recorded reset still ahead}, from the RESET_AT lines of the wake file."""
+    try:
+        text = rt.at(base, settings["stop_gate"]["wake_file"]).read_text(encoding="utf-8-sig")
+    except OSError:
+        return {}
+    hits = [m for m in map(RESET_OR_WAKE.match, text.splitlines()) if m and m["kind"] == "RESET_AT"]
+    stamps = [(m["window"], rt.parse_iso(m["at"])) for m in hits]
+    return {window: at for window, at in stamps if at is not None and at > now}
+
+
+def early_items(items, resets):
+    """5.0.2 (KI-291): {window: [item text]} of unfinished items that wait for a quota reset but are due before it: the
+    item names the quota, or its time has the reset's UTC digits and another offset (10:00Z written as 10:00+08:00)."""
+    out = {}
+    for text, state in items:
+        stamp = item_time(text) if state in ("open", "blocked", "waiting") else None
+        if stamp is None:
+            continue
+        named = "5h" if re.search(r"\b5\s*h\b|5\s*小時", text, re.I) else \
+            "week" if re.search(r"每週|週|\bweek", text, re.I) else None
+        # an item that names no window waits for the nearest reset: a right 5h time is not "before the week reset"
+        nearest = min(resets, key=resets.get, default=None)
+        for window, reset in sorted(resets.items(), key=lambda pair: pair[1]):
+            quota = QUOTA_ITEM.search(text) and window == (named or nearest)
+            digits = stamp.replace(tzinfo=datetime.timezone.utc)
+            misread = bool(stamp.utcoffset()) and datetime.timedelta(0) <= digits - reset <= datetime.timedelta(hours=2)
+            if stamp < reset:
+                if quota or misread:
+                    out.setdefault(window, []).append(text)
+                    break
+    return out
+
+
+def short_list(texts, most=3):
+    """Item texts for one merged line: each cut to 60 characters, at most MOST of them, then a count."""
+    more = f" (+{len(texts) - most} more)" if len(texts) > most else ""
+    return "; ".join(t if len(t) <= 60 else t[:59] + "…" for t in texts[:most]) + more
+
+
+def inferred_week(settings, base, now):
+    """5.0.2 (KI-290): (last weekly reset, the next one worked out as last + 7 days, or more weeks on), or None. A
+    worked-out time, never the platform's: every line that shows it says so."""
+    last = last_reset(settings, base, "week", now)
+    if last is None:
+        return None
+    week = datetime.timedelta(days=7)
+    return last, last + week * ((now - last) // week + 1)
 
 
 def needed_windows(settings, base):
@@ -362,9 +609,44 @@ def overdue_lines(settings, base, now):
     return [f"OVERDUE {wo} ack_by={rt.iso(at)}" for wo, at in sibling("dispatch_check").overdue(text, now)]
 
 
+PO_WORD = r"(?:(?<![A-Za-z0-9_])PO(?![A-Za-z0-9_]|-\d)|(?i:product owner)|產品負責人)"
+PO_PAUSE = re.compile("|".join((  # 5.0.2 (KI-293): why the work stopped, not what to do next
+    PO_WORD + r"[ \t]*(?:指示|要求|決定|交代|吩咐|說)的[ \t]*(?:暫停|停止|停工|收尾)(?!條件|規則|標準|使用|支援)",
+    r"(?:(?:依照?|照|按照?|根據|遵照)[ \t]*)?" + PO_WORD + r"[ \t]*的?[ \t]*(?:指示|要求|決定)[ \t]*(?:暫停|停止|停工|收尾)(?:中|了)?"
+    r"(?=[ \t]*(?:$|[。；;）)」』]|[，,、][ \t]*(?:等|沒有|目前|待)))",
+    r"\b(?i:paused|stopped|on hold)[ \t]+(?i:by|per|at)[ \t]+(?:(?i:the)[ \t]+)?" + PO_WORD +
+    r"(?i:'s[ \t]+(?:order|request|instruction|decision))?(?=[ \t]*(?:$|[.;)]))")))
+RELAY_LEAD = re.compile(  # another session and a word for saying, right before its quoted words
+    r"(?:總監|總管|協調者|會話|工作線|\b(?:session|worker|director|coordinator)\b)[^\n。；;「『“\"]{0,30}?"
+    r"(?:說|回報|回覆|表示|寫道?|轉述|來訊|通知|\b(?:said|says|reported|wrote|replied|relayed)\b)[ \t]*[:：,，]?[ \t]*$", re.I)
+PO_GRANT = re.compile(r"同意|核准|批准|准了|授權|\b(?:approv|agree|authori[sz])", re.I)
+
+
+def po_flagged(message, bases):
+    """5.0.2 (KI-293): dispatch_check.po_unsourced without what is no instruction of the writer's: a sentence naming
+    the pause the PO ordered, and the words of another session in quotes (or a `>` block under "<session> wrote:"). An
+    authorisation stays in: relayed or not, it needs its source. Line numbers and snippets are those of the message."""
+    check, lines, relayed = sibling("dispatch_check").po_unsourced, (message or "").splitlines(), False
+    blank = lambda hit: "＿" * len(hit.group(0))
+    out = []
+    for line in lines:
+        if line.lstrip().startswith(">"):
+            out.append("" if relayed and not PO_GRANT.search(line) else line)
+            continue
+        relayed = bool(RELAY_LEAD.search(line)) or (relayed and not line.strip())
+
+        def quoted(hit):
+            skip = RELAY_LEAD.search(line[:hit.start()]) and not PO_GRANT.search(hit.group(0))
+            return blank(hit) if skip else hit.group(0)
+
+        line = QUOTED.sub(quoted, line)
+        out.append(PO_PAUSE.sub(blank, line))
+    return [(n, lines[n - 1].strip()[:80]) for n, _ in check("\n".join(out), bases)]
+
+
 def po_unsourced(message, settings, base):
     """4.0.0 B8c: the reason text when the message cites a PO instruction with no source, else None."""
-    found = sibling("dispatch_check").po_unsourced(message or "", [base, pathlib.Path.cwd()])
+    found = po_flagged(message, [base, pathlib.Path.cwd()])
     if not found:
         return None
     line, snippet = found[0]
@@ -378,10 +660,18 @@ BLOCK_RULES = [
     {"id": "N13", "purpose": "a closing that says done must show the real output (a command block, a file or an "
      "evidence record)", "why_not_remind": "a done claim with nothing to check is what made the PO redo work; the "
      "turn can still add the output", "negatives": ["做到一半，下一步是跑測試", "Is it done?", "沒有完成，卡在登入",
-                                                  "the build is half done; next I add the tests"]},
+                                                  "the build is half done; next I add the tests",
+                                                  # 5.0.2 (KI-289): a plan, a part, quoted words, a name for something
+                                                  "另外兩件做完再一起跟你報。", "只做完盤點，歸檔還沒開始",
+                                                  "檢查只看到「做完」兩個字", "規則裡有一條「gate 做完不是停點」",
+                                                  "每個「已完成」都重驗", "做完會附成本表給你看",
+                                                  "| 階段 | 做完的樣子 |\n|---|---|\n| B1 | 每列有出處 |",
+                                                  "I will report once it is done."]},
     {"id": "PO", "purpose": "a relayed PO instruction names its source", "why_not_remind": "it only blocks with "
      "--strict or po_source_strict; by default it is a reminder", "negatives": [
-         "PO 說要先做 UI（出處：DD-016）", "下一步：跑 selftest", "the Director asked for a short report"]},
+         "PO 說要先做 UI（出處：DD-016）", "下一步：跑 selftest", "the Director asked for a short report",
+         # 5.0.2 (KI-293): why the work stopped, and what another session wrote
+         "合法停止（PO 指示的暫停），沒有任何 WARN", "依 PO 指示暫停中，等下一個指令。", "總監回報：「PO 說先做 UI」，我這邊沒有動作。"]},
 ]
 
 
@@ -390,15 +680,29 @@ def false_block_probe(rule_id, negative):
     if rule_id == "N13":
         return done_claim(negative) is not None
     if rule_id == "PO":
-        return bool(sibling("dispatch_check").po_unsourced(negative, []))
+        return bool(po_flagged(negative, []))
     raise KeyError(rule_id)
+
+
+def with_local(result, message, base, config=None):
+    """5.0.2 (KI-303): the verdict with what the project's own checks say about this closing."""
+    base = pathlib.Path(base)  # the config's folder: DIRECTOR/ in most projects, and a check is told the repository
+    repo = base.parent if base.name.upper() == "DIRECTOR" else base
+    rows = rt.local_checks("stop_gate", {"repo": str(repo), "config": config, "text": message or ""})
+    if not rows:
+        return result
+    state = "BLOCK" if any(level == "BLOCK" for level, _ in rows) else \
+        "REMIND" if result["state"] == "PASS" else result["state"]
+    said = "; ".join(f"{level} {text}" for level, text in rows)
+    return {**result, "state": state, "why": f"{result['why']} | LOCAL_CHECKS: {said}"}
 
 
 def evaluate(message, settings, base, now, strict=False, transcript=None, config=None):
     """{"state": PASS|BLOCK|REMIND, "why": text, "notes": [lines]} for one closing (no state kept here).
     5.0.0 C3W hook #5 (KI-152): with config, the plan table(s) it names in `plan_table` are read too; their problems
-    turn PASS into REMIND and ride along on any other state, never a BLOCK of their own."""
-    result = verdict(message, settings, base, now, strict, transcript)
+    turn PASS into REMIND and ride along on any other state, never a BLOCK of their own.
+    5.0.2 (KI-303): then the project's own checks, tools/local_checks/: their BLOCK blocks, their WARN reminds."""
+    result = with_local(verdict(message, settings, base, now, strict, transcript), message, base, config)
     plan = plan_lines(config)
     if not plan:
         return result
@@ -447,7 +751,8 @@ def verdict(message, settings, base, now, strict=False, transcript=None):
     if claim is None:
         return result
     why = (f"N13: the last message says done ({claim!r}) and shows no real output; paste the command output in a "
-           "``` block, or name a file written in this turn (log, screenshot) or an evidence record")
+           "``` block, or name a file written in this turn (log, screenshot) or an evidence record; when it is not "
+           "finished, say what is still to do instead (a plan, a part or a quoted word is not stopped)")
     if result["state"] == "BLOCK":
         return {**result, "why": result["why"] + " | " + why}
     return {**result, "state": "BLOCK", "why": why + " | " + result["why"]}
@@ -456,7 +761,7 @@ def verdict(message, settings, base, now, strict=False, transcript=None):
 def closing(message, settings, base, now):
     """The N16 / N17 / N2 part of evaluate()."""
     gate, notes = settings["stop_gate"], []
-    items, why = todo_items(settings, base)
+    items, why = todo_items(settings, base, now)
     sent = bool(SENT.search(message or "")) and not SCHEDULED.search(message or "")
     wakes = wake_windows(settings, base, now)
     remind = []
@@ -466,6 +771,7 @@ def closing(message, settings, base, now):
     overdue = overdue_lines(settings, base, now)
     if overdue:
         remind.append("N2: dispatch records past ACK_BY with no ACK: " + "; ".join(overdue))
+    remind += timer_reminders(settings, base, now)
     marker = gate["legal_marker"]
     todo_text = ""
     if not gate.get("todo_json"):
@@ -485,27 +791,46 @@ def closing(message, settings, base, now):
             f"section to {gate.get('todo_file')} (`- [ ] item owner=<order> due=<date>`, `- [x]` when done; "
             "templates/RESUME_STATE.md has it) or set runtime.stop_gate.todo_json, then stop again"] + remind)}
     open_items = [t for t, s in items if s == "open"]
-    blocked = [t for t, s in items if s == "blocked"]
+    blocked = [t for t, s in items if s in ("blocked", "waiting")]
+    waiting = sum(s == "waiting" for _, s in items)
+    dropped = sum(s == "cancelled" for _, s in items)  # 5.0.2 (KI-292): not done, said on its own
+    said, listed = item_reminders(items, gate, now, todo_text)
+    remind += said
+    notes += listed
     if not open_items and not blocked:
-        return {"state": "REMIND" if remind else "PASS", "why": " | ".join(["legal stop: all done"] + remind),
+        return {"state": "REMIND" if remind else "PASS", "why": " | ".join(
+            ["legal stop: all done" + (f" ({dropped} cancelled)" if dropped else "")] + remind),
                 "notes": notes}
     legal = legal_stop(message, settings, base, now, marker, todo_text)
     problems = []
     if open_items and legal is None:
         problems.append(f"N16: open work left and no legal stop; next doable item: {open_items[0]} (the only legal "
                         f"stops: {marker}, usage stop line, all done; waiting for background work, or for the user "
-                        "to open a session or act, is not one)")
+                        "to open a session or act, is not one). If that item is already with a worker or a running "
+                        "job, add `WAITING_ON: <order or job> CHECK_BY: <ISO time>` to its todo line")
     need, note = needed_windows(settings, base)
     if note:
         notes.append(note)
     missing = [w for w in need if w not in wakes] if need is not None else [] if wakes else ["any one (5h or week)"]
+    guess = inferred_week(settings, base, now) if any("week" in w for w in missing) else None
+    if guess is not None:  # 5.0.2 (KI-290): the weekly reset comes every 7 days; say so, do not stop for it
+        missing = [w for w in missing if "week" not in w]
+        remind.append(f"N17: the weekly reset on record ({both(guess[0])}) has passed; the next one is inferred (推算: "
+                      f"last + 7 days) as {both(guess[1])}, not an official value; when the platform shows it, run "
+                      "stop_gate.py wake --window week --reset <official reset> --write")
+    resets = next_resets(settings, base, now)
+    for window, texts in early_items(items, resets).items():
+        remind.append(f"TIME: {len(texts)} item(s) are set before the {window} quota reset they wait for "
+                      f"({both(resets[window])}); UTC read as local time? {short_list(texts)}")
     if missing:
         problems.append(f"N17: work is open and no future WAKE_AT for window(s) {', '.join(missing)}; run "
                         "stop_gate.py wake --window W --reset <official reset> --write (unreadable reset: RESET_AT: "
                         "UNKNOWN, poll every 30 min)")
     if problems:
         return {"state": "BLOCK", "why": " | ".join(problems + remind), "notes": notes}
-    return {"state": "REMIND" if remind else "PASS", "why": " | ".join([legal or "wake recorded"] + remind),
+    held = f"wake recorded; {waiting} item(s) waiting on dispatched work" if waiting else "wake recorded"
+    held += f"; {dropped} cancelled" if dropped else ""
+    return {"state": "REMIND" if remind else "PASS", "why": " | ".join([legal or held] + remind),
             "notes": notes}
 
 
@@ -527,6 +852,14 @@ def hook(call, settings, base, now, fmt, config=None):
     result = evaluate(message, settings, base, now, transcript=call.get("transcript_path"), config=config)
     hints = rule_hint_lines(call, settings, base, now)  # 5.0.0 C3W hook #1: after the verdict, never part of it
     tail = "".join("\n" + line for line in hints)
+    try:
+        note = sibling("tool_use").ledger_note(base, "stop", config)  # 5.0.2 (KI-319): said once per change, never a block
+    except Exception:  # noqa: BLE001 - a reminder that cannot be made never stops the gate
+        note = None
+    if note and result["state"] == "PASS":
+        result = {**result, "state": "REMIND", "why": f"{result['why']} | {note}"}
+    elif note:
+        tail += "\n" + note
     for line in result["notes"]:
         print(line)
     path = state_path(settings, base, call.get("session_id") if isinstance(call.get("session_id"), str) else None)
@@ -630,6 +963,55 @@ def set_timer(path, timer_id, change):
     return new
 
 
+def overdue_timer(timer, now):
+    """5.0.2 (KI-294): True for a timer not done whose time passed more than a day ago. A wake-<window> record of
+    stop_gate wake is left out: N17 asks for the next wake, and the next wake --write replaces the record."""
+    at = rt.parse_iso(timer.get("at"))
+    return not timer.get("done") and timer.get("by") != "stop_gate.py wake" and at is not None \
+        and now - at > datetime.timedelta(days=1)
+
+
+def other_registries(settings, base):
+    """5.0.2 (KI-294): timer registries of this workspace that are not the configured one: in the folders from base up
+    to the one that holds DIRECTOR, and in the current folder when it lies in the workspace."""
+    mine = timer_path(settings, base)
+    if mine is None:
+        return []
+    top = pathlib.Path(base).resolve()
+    chain = [top, *top.parents]
+    holds = [n for n, p in enumerate(chain[:4]) if os.path.normcase(p.name) == os.path.normcase("DIRECTOR")]
+    folders = (chain[:holds[0] + 2] if holds else [top]) + output_roots(base)[1:]
+    key = lambda p: os.path.normcase(str(p.resolve()))
+    found = {key(mine): None}
+    for folder in folders:
+        path = folder / ".dw_state" / "wake_timers.json"
+        if path.is_file() and key(path) not in found and (
+                folder == top or not (folder / "director_work.json").is_file()):
+            found[key(path)] = path
+    return [p for p in found.values() if p is not None]
+
+
+def second_registry_lines(settings, base):
+    lines = []
+    for path in other_registries(settings, base):
+        waiting = [f"{t.get('id')} at={t.get('at')}" for t in read_timers(path)[0] or [] if not t.get("done")]
+        if waiting:
+            lines.append(f"TIMER_FILE {path.parent.parent.as_posix()} has a second timer registry (a run without "
+                         f"--config) with {len(waiting)} open: {short_list(waiting)}; in that folder run stop_gate.py "
+                         "timer-done --id <id>, and add the ones still needed with timer-add --config <your config>")
+    return lines
+
+
+def timer_reminders(settings, base, now):
+    """5.0.2 (KI-294): the REMIND lines of a closing about timers nobody closed; never a block."""
+    path = timer_path(settings, base)
+    late = [f"{t.get('id')} at={t.get('at')}" for t in (read_timers(path)[0] or [] if path is not None else [])
+            if overdue_timer(t, now)]
+    lines = [f"TIMER_OVERDUE: {len(late)} timer(s) are more than a day past and not closed: {short_list(late)}; done: "
+             "stop_gate.py timer-done --id <id>, still needed: timer-add --id <id> --at <new time>"] if late else []
+    return lines + second_registry_lines(settings, base)
+
+
 def timer_lines(settings, base, now):
     """(leftover lines, notes): timers not marked done; a past wake-<window> record of stop_gate wake is skipped."""
     path = timer_path(settings, base)
@@ -646,10 +1028,10 @@ def timer_lines(settings, base, now):
         past = at is not None and at <= now
         if past and t.get("by") == "stop_gate.py wake":
             continue
-        word = "TIMER_PAST" if past else "TIMER"
+        word = "TIMER_OVERDUE" if overdue_timer(t, now) else "TIMER_PAST" if past else "TIMER"
         lines.append(f"{word} {t.get('id')} at={t.get('at')} by={t.get('by')} what={t.get('what')} (cancel the "
                      "platform timer when it is no longer needed, then stop_gate.py timer-done --id)")
-    return lines, []
+    return lines + second_registry_lines(settings, base), []
 
 
 def leftovers(settings, base, now=None, notes=None):
@@ -682,9 +1064,11 @@ def wake_lines(window, reset_value, now, margin):
     reset = None if plan["source"] != "official" else reader.parse_reset(plan["reset_at"])
     if reset is None:
         wake = now + datetime.timedelta(minutes=UNKNOWN_POLL_MIN)
-        return [f"RESET_AT: UNKNOWN window={window}", f"WAKE_AT: {rt.iso(wake)} window={window} poll=30m"]
-    return [f"RESET_AT: {rt.iso(reset)} window={window}",
-            f"WAKE_AT: {rt.iso(rt.suggest_wake(reset, margin))} window={window}"]
+        return [f"RESET_AT: UNKNOWN window={window}", f"WAKE_AT: {rt.iso(wake)} window={window} poll=30m "
+                f"local={reader.local_iso(wake)}"]
+    wake = rt.suggest_wake(reset, margin)
+    return [f"RESET_AT: {rt.iso(reset)} window={window} local={reader.local_iso(reset)}",
+            f"WAKE_AT: {rt.iso(wake)} window={window} local={reader.local_iso(wake)}"]
 
 
 def write_wake(path, window, lines):
@@ -801,6 +1185,7 @@ def main(argv=None):
     ap.add_argument("--by", default="", help="timer-add: the tool or session that set it")
     a = ap.parse_args(argv)
     try:
+        a.config = rt.config_for(os.getcwd(), a.config)  # 5.0.2 (KI-304): the project's config without --config too
         settings, base = rt.load_runtime(a.config)
         now = rt.now_utc(a.now)
     except ValueError as error:

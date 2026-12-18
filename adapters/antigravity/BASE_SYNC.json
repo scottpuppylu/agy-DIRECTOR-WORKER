@@ -1,19 +1,19 @@
 {
   "schema": "dw-base-sync/1",
   "adapter": "adapters/antigravity/",
-  "base_commit": "14483cbe9997ff1d35ec5f60902eb9c68304ebef",
+  "base_commit": "ad8ebdd34a6580aa288f736e4af07f4f7929a91a",
   "overrides": {
     "README.md": {
-      "why": "Antigravity variant landing page (4.0.1+agy.9, reviewed against base v410-b3w a9fb599: the base README's must-read line dropped the strict reading order (C3L7 KI-194/255), ported to step 1 here; earlier (6d4730d) the base only slimmed its own must-read wording (KI-066); B8a/B8d must-read slimming + 24,576 B CRLF chain budget with adapters/antigravity/rules/director-work.md; 5.0.0 KI-066: at least 2,048 B free in CRLF, details moved to adapters/antigravity/README.md section 6); 5.0.0 release: the base README only moved the series table to 5.0.0 / cld.5 / ds.11 / cdx.17 / agy.10, which this README's series table has too; 5.0.1: the base README only moved the series table to 5.0.1 / cld.6 / ds.12 / cdx.18 / agy.11; this README's series table has the serials that were released, cld.5 / ds.11 (KI-282: 5.0.0+cld.5 and 5.0.0+ds.11 never went out)",
-      "base_sha256": "81c9508ddc36ade344d135a23412f5cde728e4d1e36ceae6a30e07c53f2a7cba"
+      "why": "Antigravity variant landing page (4.0.1+agy.9, reviewed against base v410-b3w a9fb599: the base README's must-read line dropped the strict reading order (C3L7 KI-194/255), ported to step 1 here; earlier (6d4730d) the base only slimmed its own must-read wording (KI-066); B8a/B8d must-read slimming + 24,576 B CRLF chain budget with adapters/antigravity/rules/director-work.md; 5.0.0 KI-066: at least 2,048 B free in CRLF, details moved to adapters/antigravity/README.md section 6); 5.0.0 release: the base README only moved the series table to 5.0.0 / cld.5 / ds.11 / cdx.17 / agy.10, which this README's series table has too; 5.0.1: the base README only moved the series table to 5.0.1 / cld.6 / ds.12 / cdx.18 / agy.11; this README's series table has the serials that were released, cld.5 / ds.11 (KI-282: 5.0.0+cld.5 and 5.0.0+ds.11 never went out); 5.0.2: the base README only moved the series table to 5.0.2 / cld.6 / ds.12 / cdx.19 / agy.12, which this README's series table has too",
+      "base_sha256": "fa8c92bc809c27e82917dfde09d926bd4f6af1876a529a9abc23fec6504c3208"
     },
     "CHANGELOG.md": {
       "why": "Variant release history (4.0.1+agy.9; the 5.0.0 section is written by the Director at merge time), upstream handling tables, SPEC_VARIANTS_400 mapping, NOT_PORTED/NOT_VERIFIED, and preserved 3.0.0-agy.7 & 2.6.0-agy.* history; base CHANGELOG.md (v410-b3w a9fb599) kept byte-for-byte in CHANGELOG-upstream.md",
-      "base_sha256": "8136a4310b144a07c9df2952230fa0ae666a19a3327a95d8753ae295f54c0605"
+      "base_sha256": "e9f1494b737b8d7c11ffe932123053d1eeb9bc61b1fe35a7dd26cf39c370c9b3"
     },
     "VERSION": {
-      "why": "Antigravity variant version identifier in PEP 440 +agy.N continuing monotonic serial from 3.0.0-agy.7 (4.0.1+agy.9)",
-      "base_sha256": "23b6867924dfeb9cf532753438dc919669bf93ad88215e11c15630a4acbf4299"
+      "why": "Antigravity variant version identifier in PEP 440 +agy.N continuing monotonic serial from 3.0.0-agy.7 (5.0.2+agy.12)",
+      "base_sha256": "b0030f953c21ed54bbf3c25cc17f3556f6b618eec0d3365867464a69a2abe3ff"
     }
   },
   "not_ported": {},

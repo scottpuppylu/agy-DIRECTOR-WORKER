@@ -111,6 +111,13 @@ whole (the two are not mixed). A value that is not a non-empty string, a VARIANT
 that disagree, or a reinstall backup folder (.bak) leave the base way; gate_check and dispatch_check load this
 file and print the same way.
 
+5.0.2 (KI-313) the gate switched off by the user: a platform hook that heard the user say so keeps
+DIRECTOR/adapters/<name>/SPEC_GATE_SWITCH.json (kind `...-spec-gate-switch`, want off|on, verified, prompt,
+recorded_at). switched_off() reads it for gate_check --hash and dispatch_check --log: they then print one
+`SPEC_GATE: OFF` line instead of a FAIL for a card that is not settled or not approved (UNAPPROVED). The newest record
+counts; one that is broken, unverified or without the user's words is no switch, and an approval record or history
+that was tampered with stays a FAIL. This file's own check / approve answer about the card as before.
+
 Last line `SPEC_GATE: PASS|FAIL|INVALID brief=<path> ...`. Exit 0 PASS, 1 FAIL, 2 INVALID (the brief is missing,
 empty or not UTF-8: no result is never a pass).
 """
@@ -1029,6 +1036,39 @@ def run(brief, folder=None, approve=False, out=print, from_chat=False, transcrip
         out(line)
     out(f"SPEC_GATE: {status} brief={brief}" + ("" if status == "PASS" else " (不准派工：先把需求和規格談完、使用者確認)"))
     return {"PASS": 0, "FAIL": 1}.get(status, 2)
+
+
+UNAPPROVED = {"NO_BRIEF", "NOT_LOCKED", "NO_CONFIRM_TIME", "NO_CONFIRM_WORDS", "OPEN_ITEMS", "INCOMPLETE_SPEC",
+              "NO_PRIOR_ART", "NOT_APPROVED", "CHANGED"}
+
+
+def switched_off(brief, lines, folders=()):
+    """5.0.2 (KI-313): the `SPEC_GATE: OFF ...` line when the user switched the gate off and every reason in lines
+    (what run printed) is in UNAPPROVED, else None. folders: more DIRECTOR folders to look in beside the brief's."""
+    codes = set(re.findall(r"^\s*- ([A-Z_]+):", "\n".join(lines), re.M))
+    if not codes or not codes <= UNAPPROVED or history_problems(default_folder(brief)):
+        return None
+    newest = None
+    for folder in {pathlib.Path(p).resolve() for p in (pathlib.Path(brief).parent, *folders)}:
+        for path in folder.glob("adapters/*/SPEC_GATE_SWITCH.json"):
+            if ".bak" in path.parent.name:
+                continue
+            try:
+                data = json.loads(path.read_text(encoding="utf-8-sig"))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(data, dict) or not str(data.get("kind")).endswith("-spec-gate-switch"):
+                continue
+            words, stamp = " ".join(str(data.get("prompt") or "").split()), str(data.get("recorded_at") or data.get("ts") or "")
+            off = data.get("want") == "off" and data.get("verified") is True and bool(words)
+            if not off and data.get("want") != "on":
+                continue
+            when = load_runtime().parse_iso(stamp) or datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
+            if newest is None or (when, not off) > newest[:2]:  # on and off at the same time: on
+                newest = (when, not off, words, stamp)
+    if newest is None or newest[1]:
+        return None
+    return f"SPEC_GATE: OFF 使用者已關閉規格閘門（原話：{newest[2][:80]}，{newest[3][:10] or '沒有日期'}）"
 
 
 def main(argv=None):

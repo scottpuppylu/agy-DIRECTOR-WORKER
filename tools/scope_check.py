@@ -10,7 +10,9 @@ The line above the last one counts each state. FORBIDDEN wins over SCOPE. A path
 
 List items follow gate_check: ` #` starts a comment, and an item in backticks is taken as written.
 Globs are relative to the repo root: `*` stays inside one folder, `**` crosses folders, a name without a wildcard also
-covers everything below it. A leading `/` is ignored. Case is ignored on Windows.
+covers everything below it. 5.0.2 (KI-314): as in gitignore, an entry with no slash (`*.js`, `setup.py`) matches in any
+folder; with a slash it is relative to the repo root, and a leading `/` says the root itself (`/*.js`). A full-width
+note after the path (`src/new.js（新）`) is not part of it. Case is ignored on Windows.
 Not seen: ignored files, files outside the repo. Only reads.
 
 An optional `REQUIRED_CHANGES:` list in the order names globs the work must change: each one that no changed path
@@ -89,8 +91,26 @@ def parse_list(text, key):
     return None
 
 
-def glob_regex(glob):
+NOTE = re.compile(r"(?<=[^/\s])\s*（[^（）/]*）\s*$")
+
+
+def without_note(glob):
+    """5.0.2 (KI-314): the entry with forward slashes and without a full-width note after the path (（新）)."""
     g = glob.replace("\\", "/")
+    return NOTE.sub("", g)
+
+
+def glob_regex(glob):
+    """The entry as a regex for fullmatch. A name that really ends in （…） still matches as written."""
+    written, bare = glob.replace("\\", "/"), without_note(glob)
+    body = "|".join(f"(?:{glob_body(g)})" for g in dict.fromkeys((bare, written)))
+    return re.compile(body, re.I if os.name == "nt" else 0)
+
+
+def glob_body(g):
+    named = not re.search(r"[*?]", g)
+    if "/" not in g:  # 5.0.2 (KI-314): as in gitignore and hook_guard
+        g = "**/" + g
     g = g[2:] if g.startswith("./") else g.lstrip("/")
     g = g + "**" if g.endswith("/") else g
     out, i = "", 0
@@ -105,9 +125,9 @@ def glob_regex(glob):
             out, i = out + "[^/]", i + 1
         else:
             out, i = out + re.escape(g[i]), i + 1
-    if not re.search(r"[*?]", g):
+    if named:
         out += "(?:/.*)?"
-    return re.compile(out, re.I if os.name == "nt" else 0)
+    return out
 
 
 def matches(path, patterns):

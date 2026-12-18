@@ -2,6 +2,32 @@
 
 版本號在 `VERSION`（`5.0.0+agy.10`，依 4.0.0 變體規格 `SPEC_VARIANTS_400`（建置文件，不隨本 repo 發佈）採用 PEP 440 `+agy.N` 格式接續 `3.0.0-agy.7`、`4.0.0+agy.8`、`4.0.1+agy.9` 遞增，永不歸 `1`）。基板 `5.0.0` 原文完整保留於 `CHANGELOG-upstream.md`。
 
+## 5.0.2+agy.12 — 2026-12-18
+
+跟上基板 DIRECTOR-WORK 5.0.2（標籤 `v5.0.2`，commit `ad8ebdd`）。PATCH：修實際專案用 5.0.1 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 5.0.2 段；這裡只寫 agy 自己的部分。
+
+| 上游項目 | 怎麼處理（沿用／改寫／不做） | 理由 |
+|---|---|---|
+| 基板 5.0.2 的檔案（KI-288～320） | 沿用 | 逐位元組相同，`base_sync_check --strict` 是 PASS |
+| KI-299（同意過的 push 由代理執行） | 改寫 | Antigravity 的對話紀錄格式不同，`agy_guard.py` 自己讀使用者的話和選項卡的答案，再交給基板判斷 |
+
+### 行為改變
+
+- `agy_guard.py`（KI-299）：使用者在對話裡打字、或在選項卡上同意過的 `git push 遠端 分支` 和 `git worktree remove 路徑`，代理可以直接執行，12 小時內有效，並留下紀錄。MCP 終端工具送出的指令也一樣。子代理的對話裡沒有使用者的話，所以不放行。強制 push、`git reset --hard`、`git clean` 照擋。
+- `agy_guard.py`（KI-311）：規格還沒核准時，接在後面的唯讀過濾指令不再被擋。
+- 新增測試組 `test_ki_299_agy_release`（28 項）。
+
+### 從 5.0.1 升級
+
+- 先照 `CHANGELOG-upstream.md` 5.0.2 段的「遷移」做：沒有斜線的路徑範圍變大（只指根目錄就寫 `/src`、`/README.md`），`setup_project_settings.py` 的參數沒作用時結束碼是 1。
+- 重跑一次 `agy_setup.py --apply`，外掛和規則檔才會換成這一版。
+
+### 延後
+
+- 基板延後的項目見 `CHANGELOG-upstream.md`；agy 自己沒有新的延後。
+
+對齊初衷：初衷 5（成品要真的對：沒有跑過的不能說跑過，裝了沒用的會被指出）；不誤擋；使用者不用多做事。
+
 ## 5.0.1+agy.11 — 2026-12-13
 
 跟上基板 DIRECTOR-WORK 5.0.1（標籤 `v5.0.1`，commit `14483cb`）。PATCH：只修 bug，規則不變，舊檔案和舊設定照樣通過。5.0.0 在 GitHub 的自動測試（CI）上有測試失敗或跑到一半被切斷（本機全過），原因是 GitHub 測試機和本機的環境不同。基板的改動見 `CHANGELOG-upstream.md` 的 5.0.1 段；這裡只寫 agy 自己的部分。

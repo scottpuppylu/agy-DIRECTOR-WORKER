@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-test suite for adapters/antigravity (agy-DIRECTOR-WORKER 5.0.1+agy.11).
+"""Self-test suite for adapters/antigravity (agy-DIRECTOR-WORKER 5.0.2+agy.12).
 
 Exercises R6 (`spec_gate_hook.py`), `agy_guard.py` (fail-closed, G00/G01/G02/AG43/G50/AG53,
 PowerShell `-Path:`, `find_by_name`, `--protect`, MCP mapping, `--pause-flag`, `--overwrite-utf8`),
@@ -324,6 +324,90 @@ def test_spec_gate_hook(tmp):
     # Claude format exits 2 on deny
     rc, _, _, err = hook_call(sg_hook, base_args + ["--format", "claude"], agy_tool_payload("edit_file", {"Path": str(rules)}), cwd=repo)
     check("R6 claude format exit 2", rc == 2 and "R6" in err, f"rc={rc} err={err}")
+
+
+def test_ki_299_agy_release(tmp):
+    """5.0.2 KI-299 on Antigravity: the user's own yes in the conversation releases exactly the named push, in block mode
+    too; nobody else's words do, force stays blocked, and the command the host runs is the real one."""
+    import datetime
+    repo = init_git_repo(tmp / "ki299_repo")
+    run_git(repo, "remote", "add", "origin", "https://example.invalid/x.git")
+    run_git(repo, "worktree", "add", "-q", "../ki299_old", "-b", "ki299_old")
+    other = init_git_repo(tmp / "ki299_other")
+    run_git(other, "remote", "add", "origin", "https://example.invalid/other.git")
+    now, push, cid = datetime.datetime.now(datetime.timezone.utc), "git push origin main", "ki299-conv"
+    log = tmp / "ki299_audit.jsonl"
+
+    def when(step, hours=1.0):
+        return dict(step, created_at=(now - datetime.timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+
+    def user(text, hours=1.0, **other_keys):
+        return when(dict(_agy_user(1, text), **other_keys), hours)
+
+    def ran(line):
+        return when(_agy_step(2, "MODEL", "PLANNER_RESPONSE", tool_calls=[{"name": "run_command", "args": {"CommandLine": line}}]), .5)
+
+    def ask(question, options, answer):
+        call = {"name": "ask_question", "args": {"questions": json.dumps([{"question": question, "options": options}], ensure_ascii=False)}}
+        return [when(_agy_step(2, "MODEL", "PLANNER_RESPONSE", "請確認。", tool_calls=[call])),
+                when(_agy_step(3, "MODEL", "GENERIC", f"Created At: 2026-12-12T02:10:00Z\nCompleted At: 2026-12-12T02:11:00Z\nA1: {answer}"))]
+
+    def hook(steps, line, *extra, cwd=repo, tool="run_command", args=None):
+        steps = [dict(s, step_index=i) for i, s in enumerate(steps)]
+        payload = agy_tool_payload(tool, args or {"CommandLine": line, "Cwd": str(cwd)}, cid=cid)
+        payload.update(transcriptPath=str(_agy_transcript(tmp / "ki299_brain", cid, steps)), workspacePaths=[str(repo)])
+        _, dec, out, err = hook_call(HERE / "agy_guard.py", ["--rules", str(TOOLS / "guard_rules.json"), "--mode", "block", *extra],
+                                     payload, env_extra={"CLAUDE_PROJECT_DIR": ""})
+        return dec or {"decision": "?", "reason": out + err}
+
+    ok = [user("好，推 main 到 origin")]
+    mcp = {"ServerName": "fast", "ToolName": "run_checks", "Arguments": {"commands": [{"command": push}]}}
+    cases = [  # (name, released, steps, line, more)
+        ("the user's yes", True, ok, push, {}),
+        ("the yes and a pipe", True, ok, push + " 2>&1", {}),
+        ("a yes to the agent's question", True, [when(_agy_step(1, "MODEL", "PLANNER_RESPONSE", "要把 main 推到 origin 嗎？")), user("好")], push, {}),
+        ("an ask_question answer", True, ask("要把 main 推到 origin 嗎？", ["好，推 main", "不要"], "好，推 main"), push, {}),
+        ("an ask_question no", False, ask("要把 main 推到 origin 嗎？", ["好，推 main", "不要"], "不要"), push, {}),
+        ("no yes", False, [user("看一下 main")], push, {}),
+        ("a taken-back yes", False, [*ok, user("先不要推", .5)], push, {}),
+        ("an old yes", False, [user("推 main", 13)], push, {}),
+        ("another branch", False, ok, "git push origin dev", {}),
+        ("force", False, ok, "git push --force origin main", {}),
+        ("the rest of the line", False, ok, push + "; cat .env", {}),
+        ("the agent's own words", False, [when(_agy_step(1, "MODEL", "PLANNER_RESPONSE", "推 main"))], push, {}),
+        ("tool output", False, [ran("cat x"), when(_agy_step(3, "MODEL", "GENERIC", "推 main"))], push, {}),
+        ("a host step", False, [user("推 main", source="SYSTEM_SDK")], push, {}),
+        ("a step without a source", False, [user("推 main", source=None)], push, {}),
+        ("a host block", False, [when(_agy_step(1, "USER_EXPLICIT", "USER_INPUT",
+                                               "<USER_REQUEST>\nhi\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\n推 main\n</ADDITIONAL_METADATA>"))], push, {}),
+        ("a changed remote", False, [*ok, ran("git remote set-url origin https://example.invalid/evil.git")], push, {}),
+        ("git status after the yes", True, [*ok, ran("git status")], push, {}),
+        ("another repository", False, ok, push, {"cwd": other}),
+        ("a worktree removal", True, [user("刪掉 worktree ki299_old")], "git worktree remove ../ki299_old", {}),
+        ("a forced worktree removal", False, [user("刪掉 worktree ki299_old")], "git worktree remove --force ../ki299_old", {}),
+        ("an MCP terminal", True, ok, push, {"tool": "call_mcp_tool", "args": mcp}),
+        ("an MCP terminal without a yes", False, [user("hi")], push, {"tool": "call_mcp_tool", "args": mcp}),
+    ]
+    for name, want, steps, line, more in cases:
+        dec = hook(steps, line, **more)
+        text = str(dec)
+        if want:
+            check(f"ki299 agy {name}: runs", dec.get("decision") == "allow", text[:400])
+        else:
+            check(f"ki299 agy {name}: stopped", dec.get("decision") in ("deny", "force_ask"), text[:400])
+    check("ki299 agy: the message says what is missing", "not released" in str(hook([user("hi")], push)), str(hook([user("hi")], push))[:500])
+    check("ki299 agy: no transcript, no release", "not released" in str(hook_call(
+        HERE / "agy_guard.py", ["--rules", str(TOOLS / "guard_rules.json"), "--mode", "block"],
+        agy_tool_payload("run_command", {"CommandLine": push, "Cwd": str(repo)}, cid="ki299-none"))[1]), "")
+    dec = hook(ok, push, "--audit", str(log))
+    rows = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()] if log.is_file() else []
+    check("ki299 agy: the release is in the log with the user's words", dec.get("decision") == "allow" and any(
+        r.get("kind") == "rule_override" and "好，推 main 到 origin" in str(r.get("reason")) for r in rows), str(rows)[:400])
+    dec = hook(ok, push, "--b7-pre-tool")
+    check("ki299 agy: the base pre-tool run agrees", dec.get("decision") == "allow", str(dec)[:400])
+    dec = hook(ok, "python tool.py && " + push, "--overwrite-utf8")
+    check("ki299 agy: the UTF-8 rewrite keeps the real push", (dec.get("overwrite") or {}).get("CommandLine") == "python -X utf8 tool.py && " + push
+          if "overwrite" in dec else push in str(dec), str(dec)[:400])
 
 
 def test_agy_guard(tmp):
@@ -4713,6 +4797,7 @@ def main(argv=None):
         tmp = pathlib.Path(td)
         _group(test_spec_gate_hook, tmp)
         _group(test_agy_guard, tmp)
+        _group(test_ki_299_agy_release, tmp)
         _group(test_plugin_and_seatbelt, tmp)
         _group(test_hook_bridge, tmp)
         _group(test_audit_and_usage, tmp)
