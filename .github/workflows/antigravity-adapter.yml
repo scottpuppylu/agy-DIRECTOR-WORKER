@@ -2,7 +2,7 @@ name: Antigravity Adapter & Base Checks
 
 on:
   push:
-    branches: [main, v4-agy]
+    branches: [main, v4-agy, "candidate/**"]
   pull_request:
 
 jobs:

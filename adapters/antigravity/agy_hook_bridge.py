@@ -509,9 +509,10 @@ def cmd_post_tool(args):
                 body = find_step_text(tp, step_idx)
             if body:
                 scanner = load_sibling("inject_scan")
-                findings = scanner.scan_text(body)
-                if findings:
-                    queue_alert(args.state_dir, conv_id, scanner.warning(tool_name or "a tool", findings))
+                spans = scanner.scan_spans(body)
+                if spans:  # 5.1.0: warning() takes the located() entries since KI-300
+                    entries = scanner.located([("output", body)], spans)
+                    queue_alert(args.state_dir, conv_id, scanner.warning(tool_name or "a tool", entries))
 
         repo = _event_repo(payload)  # 5.0.0 C4V A8: rule_hints reminders, shown at the next PreInvocation
         hint_call = _post_tool_hint_call(payload) if repo else None

@@ -592,7 +592,7 @@ def test_hook_bridge(tmp):
         "toolCall": {"name": "read_file", "args": {"Path": "/workspace/u.html"}},
     }
     rc, dec, out, _ = hook_call(bridge, ["post-tool", "--state-dir", str(state_dir), "--audit-log", str(audit_log), "--inject-scan"], post_payload, cwd=repo)
-    check("bridge post-tool ok", rc == 0 and audit_log.is_file(), out)
+    check("bridge post-tool ok", rc == 0 and audit_log.is_file(), out + _)
     rc_v, out_v, _ = run_py(HERE / "agy_audit.py", ["verify", "--log", str(audit_log)])
     check("bridge post-tool audit verify", rc_v == 0 and "AUDIT_VERIFY" in out_v and "chain=OK" in out_v, out_v)
 
@@ -601,7 +601,8 @@ def test_hook_bridge(tmp):
         fh.write(json.dumps({"step_index": 3, "source": "SYSTEM", "type": "CHECKPOINT", "content": "Compacted"}) + "\n")
     rc, dec, out, _ = hook_call(bridge, ["pre-invocation", "--state-dir", str(state_dir), "--resume", str(resume)], {"conversationId": "c1", "transcriptPath": str(tp)}, cwd=repo)
     joined_steps = json.dumps(dec, ensure_ascii=False)
-    check("bridge pre-invocation alert + checkpoint reinject", rc == 0 and "injectSteps" in dec and "DOING: bridge test" in joined_steps, out)
+    check("bridge pre-invocation alert + checkpoint reinject", rc == 0 and "injectSteps" in dec and "DOING: bridge test" in joined_steps
+          and "inject_scan warning: the output of " in joined_steps and " in output: " in joined_steps, out)
 
     # stop-check: make RESUME_STATE older than new commit -> blocks once, then allows (no infinite loop)
     resume.write_text("PROGRESS: 20%\nDOING: x\nNEXT_STEP: y\nCOMMS: z\n", encoding="utf-8")
@@ -899,8 +900,9 @@ def test_version_and_base_sync(tmp):
     ver_py = HERE / "agy_version.py"
     bs_py = HERE / "base_sync_check.py"
 
+    serial = (ROOT / "VERSION").read_text(encoding="utf-8").strip().rsplit(".", 1)[1]
     rc, out, err = run_py(ver_py, ["--root", str(ROOT)])
-    check("agy_version PASS on current checkout", rc == 0 and "AGY_VERSION: PASS" in out and "serial=11" in out, out + err)
+    check("agy_version PASS on current checkout", rc == 0 and "AGY_VERSION: PASS" in out and f"serial={serial}" in out, out + err)
 
     # Synthetic downgrade reset-to-.1 failure (3.x series)
     vrepo = init_git_repo(tmp / "vrepo", {"BASE_VERSION": "2.6.0\n", "VERSION": "2.6.0-agy.6\n", "CHANGELOG.md": "## 2.6.0-agy.6\n"})
@@ -4289,10 +4291,10 @@ def test_c4v_a2_variant_hooks(tmp):
     check("C4V A2 base doctor: every agy hook installed -> no gap", gaps == [], str(gaps))
     (adir / "agy_hook_bridge.py").unlink()
     gaps = doc.variant_hook_gaps(repo, variant=TOOLS)
-    events = sorted(detail.split(" hook ")[0] for status, detail, _ in gaps if status == "NOT_ENFORCED")
+    events = sorted(detail.split(" hook ")[0] for status, detail, *_ in gaps if status == "NOT_ENFORCED")
     check("C4V A2 base doctor: agy_hook_bridge missing -> NOT_ENFORCED for its 4 events, repair names this project",
           events == ["PostToolUse", "PreInvocation", "SessionStart", "Stop"] and len(gaps) == 4
-          and all(fix and repo.as_posix() in fix and "{" not in fix for _, _, fix in gaps), str(gaps))
+          and all(fix and repo.as_posix() in fix and "{" not in fix for _, _, fix, *_ in gaps), str(gaps))
 
 
 def test_c4v_a7_rule_files(tmp):
