@@ -315,6 +315,14 @@
       "expect": "agy AG40 covers AGENTS.md at any level (the repo root, templates/, plugin rules/, ~/.gemini/) at the GEMINI.md strength: writes and deletes by file tools or the shell are denied for a worker in block mode, asked in ask mode and for the director, reminded in remind mode, the same decisions as G40 on CLAUDE.md and templates/CLAUDE.md; reading AGENTS.md, grep AGENTS.md, copying it out and writing docs/AGENTS-notes.md stay allowed; the plugin seatbelt fallback does the same",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_spec_gate_hook",
+      "ki": "KI-311",
+      "added": "5.0.2",
+      "expect": "before the brief passes, filter blocks that only read run; a block with a command or a method call is blocked",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
     }
   ]
 }
