@@ -32,7 +32,7 @@ has the same four lines, (c) putting the moved texts back in place of their inde
 byte. Any failure restores the file from the .bak and the history file to what it was, exit 1. No other file is touched.
 If the file is still over resume.max_bytes / max_line_bytes after the move, it prints
 `~ shadow: RESUME_SIZE protected part over limit`: protected parts are never moved; the Director decides by hand.
-5.0.2 (KI-324): under it, how many bytes over, and the kept parts largest first (lines, bytes, why each one stays).
+5.1.0 (KI-324): under it, how many bytes over, and the kept parts largest first (lines, bytes, why each one stays).
 Settings: --config director_work.json (else the one beside the file, if any) `resume` key; --keep-recent wins. Exit 0 dry-run or done, 1 a check failed (restored), 2 cannot run (not found, not UTF-8, backup name taken).
 """
 import argparse
@@ -325,7 +325,7 @@ def verify(raw, new_raw, old_history, history_raw, result):
 
 
 def kept_lines(units, after, settings, most=5):
-    """5.0.2 (KI-324): what keeps the file over the limit: the excess, then the kept parts, largest first. Line numbers
+    """5.1.0 (KI-324): what keeps the file over the limit: the excess, then the kept parts, largest first. Line numbers
     are the original file's (the part the reader has open)."""
     over = [f"{what} over by {have - limit} bytes" for what, have, limit in (
         ("file", after["bytes"], settings["max_bytes"]), ("longest line", after["longest_bytes"], settings["max_line_bytes"]))

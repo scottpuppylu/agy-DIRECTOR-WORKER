@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""migrate_check.py - 5.0.2 (KI-332): what an older project still writes in a form the installed tools read differently.
+"""migrate_check.py - 5.1.0 (KI-332): what an older project still writes in a form the installed tools read differently.
 
   python -I -X utf8 tools/migrate_check.py --project <folder>            # reads only: every item and how to change it
   python -I -X utf8 tools/migrate_check.py --project <folder> --write    # backs up, then changes the `auto` items
@@ -7,7 +7,7 @@
 Read: the project's director folder (the folder of director_work.json, else <project>/DIRECTOR), its rule files and
 orders/. One line per item, `~ <KIND> [auto|manual] <file>:<line> <what>` and `  -> <how to change it>`:
 
-  SCOPE_BARE     an entry of an order's SCOPE / FORBIDDEN / REQUIRED_CHANGES with no slash. Before 5.0.2 it meant the top
+  SCOPE_BARE     an entry of an order's SCOPE / FORBIDDEN / REQUIRED_CHANGES with no slash. Before 5.1.0 it meant the top
                  folder only, now any folder, as in gitignore (KI-314). auto: `x.py` becomes `/x.py`, the old meaning;
                  write `**/x.py` yourself where any folder is right. manual: an order that was dispatched (its hash is in
                  DIRECTOR_LOG.md: a change is a new REVISION); protected_tests in director_work.json

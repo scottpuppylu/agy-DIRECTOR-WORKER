@@ -28,7 +28,7 @@ Rule items (always):
               run it with --rules on a checkout that holds the variants to judge it.
 Project items (only with --director D; REPO defaults to the folder above D):
   settings    setup_project_settings.py --repo REPO report mode exit 0, with the config and options its last --apply
-              remembered (5.0.2, KI-304; --config FILE names another). 5.0.0 C4B B5: a MISSING item a variant
+              remembered (5.1.0, KI-304; --config FILE names another). 5.0.0 C4B B5: a MISSING item a variant
               replaced is not missing when it is declared in adapters/<x>/VARIANT.json `settings_replaced`
               ([{"item": "hooks.PostToolUse", "by": "post_tool_hook.py"}, ...]: `item` also covers "ITEM <script>"
               items, `by` is the file doing its job, relative to that VARIANT.json's folder) and that file is there;
@@ -39,9 +39,9 @@ Project items (only with --director D; REPO defaults to the folder above D):
   guard NAME  (all only) every row of D/GUARDS.md whose 怎麼檢查 cell holds `run: COMMAND` (shell, cwd D, 300 s);
               a row without one prints a NOTE (checked by hand)
 
-`WAIVED  name (...)` (5.0.2, KI-306): an item (or one item of the setup report) director_work.json `waivers` names, with
+`WAIVED  name (...)` (5.1.0, KI-306): an item (or one item of the setup report) director_work.json `waivers` names, with
 its reason, decision and last day; it is not missing. `WARN    WAIVER_EXPIRED|INVALID|REFUSED ...`: not applied.
-`WARN    LOCAL_MODIFIED <file>` (5.0.2, KI-303): an installed tool changed since the last install; not an item.
+`WARN    LOCAL_MODIFIED <file>` (5.1.0, KI-303): an installed tool changed since the last install; not an item.
 Each item prints `OK      name (detail)` or `MISSING name (detail)` with a `  重建:` line; NOTE lines are not items.
 Last line `GUARD_CHECK: PASS|FAIL items=N missing=M`; exit 0 PASS, 1 a missing item, 2 cannot run. Standard library.
 """
@@ -178,7 +178,7 @@ def settings_left(report, replaced):
 
 
 def drop_waived(report, waiver_of):
-    """5.0.2 (KI-306): (the setup report without the MISSING items a waiver names, [(item, waiver)]). An item is named
+    """5.1.0 (KI-306): (the setup report without the MISSING items a waiver names, [(item, waiver)]). An item is named
     by its whole text or by the script in it ("inject_scan.py" of "hooks.PostToolUse inject_scan.py")."""
     out, waived = [], []
     for line in report.splitlines():
@@ -221,7 +221,7 @@ def main(argv=None):
     ap.add_argument("--changed-since", metavar="REV", help="also require a registry row for each rule sentence since REV")
     ap.add_argument("--director", help="the DIRECTOR folder: adds the project items")
     ap.add_argument("--repo", help="the project's git checkout (default: the folder above --director)")
-    ap.add_argument("--config", help="5.0.2: director_work.json (default: the one the last setup --apply used)")
+    ap.add_argument("--config", help="5.1.0: director_work.json (default: the one the last setup --apply used)")
     a = ap.parse_args(argv)
     rules = pathlib.Path(a.rules).resolve() if a.rules else HERE.parent
     tools = rules / "tools" if (rules / "tools" / "rules_registry.py").is_file() else HERE
@@ -240,7 +240,7 @@ def main(argv=None):
         return 2
     print(f"GUARD_CHECK {a.scope} rules={rules.as_posix()}" + (f" director={director.as_posix()}" if director else ""))
     results = []
-    runtime = _load("_runtime")  # 5.0.2 (KI-306): what the project decided to leave out
+    runtime = _load("_runtime")  # 5.1.0 (KI-306): what the project decided to leave out
     config = a.config
     if director is not None and not config:
         own = director / "director_work.json"
@@ -310,7 +310,7 @@ def main(argv=None):
              "a lesson no program can see: a registry row of form judgment whose `ar` lists the entry")
 
     seen = set()
-    for folder in [tools] + ([director / "tools"] if director else []):  # 5.0.2 (KI-303): a warning, not an item
+    for folder in [tools] + ([director / "tools"] if director else []):  # 5.1.0 (KI-303): a warning, not an item
         if folder.resolve() not in seen and (folder / "INSTALL_MANIFEST.json").is_file():
             seen.add(folder.resolve())
             for name in _load("install").local_edits(folder):
@@ -318,7 +318,7 @@ def main(argv=None):
 
     if director is not None:
         repo = pathlib.Path(a.repo).resolve() if a.repo else director.parent
-        # 5.0.2 (KI-304): the config and the options of the last --apply, else the report asks for the defaults and calls
+        # 5.1.0 (KI-304): the config and the options of the last --apply, else the report asks for the defaults and calls
         # what the project chose itself MISSING
         options = _load("_runtime").read_memory(repo).get("options")
         options = [o for o in options if isinstance(o, str)] if isinstance(options, list) else []

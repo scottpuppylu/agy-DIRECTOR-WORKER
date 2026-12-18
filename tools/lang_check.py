@@ -61,7 +61,7 @@ Thresholds: language.plain {"long_sentence": 60, "english_ratio": 0.4, "english_
 alerts of other Vale rules are merged in as PLAIN_VALE. What counts as explained, and what was checked against a real
 Vale: tools/README.md.
 
-5.0.2 (KI-334), the project's own words: "terms_ok" in the `language` block, a list of words (["Scheduler", "軟件X"]) or a
+5.1.0 (KI-334), the project's own words: "terms_ok" in the `language` block, a list of words (["Scheduler", "軟件X"]) or a
 file beside director_work.json (one word a line, or the first column of a Markdown table). They are never named by
 LANG_TERMS, LANG_SCRIPT, PLAIN_CODE and PLAIN_TERM, and one in another language counts neither for nor against the
 target language (LANG_DRIFT, PLAIN_ENGLISH). Not set: nothing changes. A file that cannot be read is one `~ NOTE` line
@@ -127,7 +127,7 @@ def settings_from(data):
         elif key == "check" and value not in CHECKS:
             problems.append(f"language.check: {' / '.join(CHECKS)}, got {value!r}")
         elif key == "terms_ok" and not (isinstance(value, str) and value.strip() or isinstance(value, list)
-                                        and all(isinstance(v, str) and v.strip() for v in value)):  # 5.0.2 (KI-334)
+                                        and all(isinstance(v, str) and v.strip() for v in value)):  # 5.1.0 (KI-334)
             problems.append(f"language.terms_ok: a list of words, or the path of a file that lists them, got {value!r}")
         elif key == "min_ratio" and not (isinstance(value, (int, float)) and not isinstance(value, bool)
                                          and 0 < value <= 1):
@@ -163,7 +163,7 @@ def load_config(path):
     except (OSError, ValueError) as error:
         return None, [f"{path.name}: cannot read ({error.__class__.__name__})"]
     settings, problems = settings_from(data)
-    if settings and isinstance(settings["terms_ok"], str):  # 5.0.2 (KI-334): a file, relative to the config
+    if settings and isinstance(settings["terms_ok"], str):  # 5.1.0 (KI-334): a file, relative to the config
         listed = path.parent / settings["terms_ok"]
         try:
             settings["terms_ok"] = words_of(listed.read_text(encoding="utf-8-sig"))
@@ -175,7 +175,7 @@ def load_config(path):
 
 
 def words_of(text):
-    """5.0.2 (KI-334): the words of a terms_ok file: one a line (a list mark and # headings left out), or the first
+    """5.1.0 (KI-334): the words of a terms_ok file: one a line (a list mark and # headings left out), or the first
     column of a Markdown table without its header."""
     out, lines = [], text.splitlines()
     for n, line in enumerate(lines):
@@ -190,7 +190,7 @@ def words_of(text):
 
 
 def without_ok(text, settings, scripts=None):
-    """5.0.2 (KI-334): TEXT with the project's own words blanked; with SCRIPTS only the words that hold none of them (a
+    """5.1.0 (KI-334): TEXT with the project's own words blanked; with SCRIPTS only the words that hold none of them (a
     word in the target language keeps counting for it). A one-character word is ignored: it would blank ordinary text."""
     words = settings.get("terms_ok")
     for word in sorted(words if isinstance(words, list) else [], key=len, reverse=True):
@@ -587,7 +587,7 @@ def what_off(result, label):
 
 
 def note_use(call, hook):
-    """5.0.2 (KI-319): tool_use.py's record of this run. Never raises, prints nothing."""
+    """5.1.0 (KI-319): tool_use.py's record of this run. Never raises, prints nothing."""
     try:
         spec = importlib.util.spec_from_file_location("dw_lang_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
         module = importlib.util.module_from_spec(spec)
@@ -781,7 +781,7 @@ def plain_findings(text, settings, glossary=None):
     found, seen = [], set()
     patterns = [(term, plain, term_pattern(term)) for term, plain in glossary or []]
     words = settings.get("terms_ok")
-    seen |= {w.lower() for w in words} | set(words) if isinstance(words, list) else set()  # 5.0.2 (KI-334)
+    seen |= {w.lower() for w in words} | set(words) if isinstance(words, list) else set()  # 5.1.0 (KI-334)
     for n, sentence in sentences(text):
         for m in CODE.finditer(sentence):
             code = m.group(1)
@@ -802,7 +802,7 @@ def plain_findings(text, settings, glossary=None):
         kinds, _ = counts(sentence)
         target, total = units(kinds, scripts)
         latin = kinds.get("latin", 0)
-        if latin and settings.get("terms_ok"):  # 5.0.2 (KI-334)
+        if latin and settings.get("terms_ok"):  # 5.1.0 (KI-334)
             outside, _ = counts(without_ok(sentence, settings, scripts))
             (_, total), latin = units(outside, scripts), outside.get("latin", 0)
         if total >= limits["english_min_units"] and latin / total >= limits["english_ratio"]:

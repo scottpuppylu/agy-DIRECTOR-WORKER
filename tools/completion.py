@@ -10,7 +10,7 @@ TABLE is a Markdown file with a table whose header has an ID column and a score 
 optionally item / 項目, evidence / 證據, critical / 關鍵, weight / 權重; or a JSON file: a list of items, or
 {"items": [...]}, each {"id", "item", "score", "evidence", "critical", "weight"}.
   evidence  one or more paths (separated by `;` or `,`), relative to --root (default: the table's folder); each must be
-            a non-empty file or a folder holding a file. 5.0.2 (KI-333): a path that is not there is reported with
+            a non-empty file or a folder holding a file. 5.1.0 (KI-333): a path that is not there is reported with
             the folder it was looked for in
   critical  yes / true / x / ✓ / 是 marks the item as on the critical path; the critical items not at 100 are listed
             after the table, so the next step is the one that unblocks the most
@@ -58,7 +58,7 @@ HEADERS = {"id": ("id", "編號", "#"), "item": ("item", "項目", "內容", "na
            "depends_on": ("depends_on", "depends on", "depends", "dependencies", "依賴", "前置")}
 VISIBILITY = {"high": "high", "medium": "medium", "low": "low", "高": "high", "中": "medium", "低": "low", "": ""}
 DEFERRED = re.compile(r"after\s*-?\s*alpha|post\s*-?\s*alpha|alpha\s*(?:後|之後)|延後|deferred|later", re.I)
-SEVERITY = re.compile(r"^(?:P[0-4]|S[0-4]|critical|major|minor|blocker|嚴重|重大|輕微)\b", re.I)  # 5.0.2 (KI-333)
+SEVERITY = re.compile(r"^(?:P[0-4]|S[0-4]|critical|major|minor|blocker|嚴重|重大|輕微)\b", re.I)  # 5.1.0 (KI-333)
 YES = {"yes", "y", "true", "x", "✓", "✔", "是", "1", "critical"}
 SCHEMA = "completion-v1"
 
@@ -173,7 +173,7 @@ def score_items(items, root, base="the table's folder (--root DIR changes it)"):
             continue
         paths = evidence_paths(item.get("evidence"))
         missing = [p for p in paths if not present(root / p if not pathlib.Path(p).is_absolute() else pathlib.Path(p))]
-        # 5.0.2 (KI-333): the message says where a relative path starts, so nobody has to look it up
+        # 5.1.0 (KI-333): the message says where a relative path starts, so nobody has to look it up
         where = f"; looked under {root.as_posix()}: a relative path starts at {base}" if missing else ""
         counted, note = written, ""
         if written == 100 and (not paths or missing):
@@ -189,7 +189,7 @@ def score_items(items, root, base="the table's folder (--root DIR changes it)"):
         if seen_by is None:
             wrong = str(item.get("visibility")).strip()
             problems.append(f"{ident}: visibility {item.get('visibility')!r} is not high / medium / low (高 / 中 / 低; "
-                            "leave it empty when it is not known)"  # 5.0.2 (KI-333)
+                            "leave it empty when it is not known)"  # 5.1.0 (KI-333)
                             + (f"; {wrong} is a severity (P0 / P1 / P2), not a visibility: this table has no severity "
                                "column, write `yes` in critical / 關鍵 for the item that blocks the rest" if SEVERITY.match(wrong) else ""))
             continue

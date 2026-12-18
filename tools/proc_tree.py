@@ -8,7 +8,7 @@ tree down with each process's start time, end exactly that tree, and pick the pr
   python -I -X utf8 proc_tree.py interrupted [--resume RESUME_STATE.md]
 
 PID is the number the system knows. In Git Bash on Windows $$, $! and $PPID are the shell's own numbers, which Windows
-does not know (5.0.2 KI-330): take the Windows number from /proc, `cat /proc/$$/winpid` (the shell itself),
+does not know (5.1.0 KI-330): take the Windows number from /proc, `cat /proc/$$/winpid` (the shell itself),
 `cat /proc/$PPID/winpid` (its parent) or `cat /proc/$!/winpid` (a command started with &).
 
 Why one shared tool: the variants each had their own (cdx_rpc: start suspended, put into a job, then let it run;
@@ -665,7 +665,7 @@ def interrupted_hint(resume_path, created=None):
 
 # ---- command line ----
 
-# 5.0.2 (KI-330): the usual reason why a number is not found on Windows
+# 5.1.0 (KI-330): the usual reason why a number is not found on Windows
 WINPID_HINT = ("in Git Bash $$, $! and $PPID are not Windows process numbers: use $(cat /proc/$$/winpid), or "
                "/proc/$PPID/winpid for the parent and /proc/$!/winpid for a command started with &")
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Antigravity PreToolUse seat-belt guard (5.0.2+agy.12). Fail-closed.
+"""Antigravity PreToolUse seat-belt guard (5.1.0+agy.12). Fail-closed.
 
 Maps Antigravity native tool calls (`run_command`, `read_file`, `view_file`,
 `find_by_name`, `grep_search`, `write_file`, `write_to_file`, `edit_file`,
@@ -1016,7 +1016,7 @@ def _b7_subcalls(call):
 
 
 def _person_lines(raw_payload):
-    """5.0.2 KI-299: (messages, raw lines) of this conversation in the shape base hook_guard.person_lines gives, read from
+    """5.1.0 KI-299: (messages, raw lines) of this conversation in the shape base hook_guard.person_lines gives, read from
     the Antigravity transcript (the base reader knows the Claude format only). own: True for a USER_EXPLICIT USER_INPUT
     step (what the user typed) and for an ask_question answer; host, system and subagent steps are never the user's."""
     ap = _COMMON.load_sibling(HERE, "agy_approval", prefix="_agy_gd_")
@@ -1058,7 +1058,7 @@ def _person_lines(raw_payload):
 
 
 def _released(call, raw_payload, hg):
-    """5.0.2 KI-299: (the call with each push / worktree removal the user approved in this conversation taken out,
+    """5.1.0 KI-299: (the call with each push / worktree removal the user approved in this conversation taken out,
     [(action, words, time)], notes). The base hook_guard.released decides; only where the user's words come from
     differs. An MCP terminal's commands (extra_shell_cmds) are judged in two shells: released only when both agree."""
     hg.person_lines = lambda _call: _person_lines(raw_payload)
@@ -1340,7 +1340,7 @@ def main(argv=None):
     if sessions is not None:
         profile = hg.session_profile(sessions, call, profile)
 
-    real_command = (call.get("tool_input") or {}).get("command")  # 5.0.2: --overwrite-utf8 sends this one back
+    real_command = (call.get("tool_input") or {}).get("command")  # 5.1.0: --overwrite-utf8 sends this one back
     # Strip heredocs before inspection cleanly
     if call.get("tool_name") in ("Bash", "Monitor") and isinstance((call.get("tool_input") or {}).get("command"), str):
         call = dict(call, tool_input=dict(call["tool_input"], command=hg.strip_heredocs(call["tool_input"]["command"])))
@@ -1377,7 +1377,7 @@ def main(argv=None):
             log_decision("pause", "PAUSE")
             return _emit(a.format, "deny", msg)
 
-    # 5.0.2 KI-299: what the user approved in this conversation is taken out of the line the rules see; the log, the loop
+    # 5.1.0 KI-299: what the user approved in this conversation is taken out of the line the rules see; the log, the loop
     # guard and the UTF-8 rewrite keep the real command (original)
     call, approved, release_notes = _released(call, raw_payload, hg)
     if approved and a.audit:
@@ -1482,7 +1482,7 @@ def main(argv=None):
             return _emit(a.format, "allow", reason=joined, overwrite=overwrite)
         return _emit(a.format, "allow", overwrite=overwrite)
 
-    if release_notes:  # 5.0.2 KI-299: say why the user's yes does not cover it
+    if release_notes:  # 5.1.0 KI-299: say why the user's yes does not cover it
         more = f" (not released: {'; '.join(dict.fromkeys(release_notes))})"
         why_builtin = why_builtin + more if why_builtin and "PO" in why_builtin else why_builtin
         hits = [(d, i, r + more if i == "G02" else r) for d, i, r in hits]

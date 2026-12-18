@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Antigravity PreToolUse Spec Gate hook (5.0.2+agy.12, item R6; WO-410-10 KI-015/KI-016). Fail-closed.
+"""Antigravity PreToolUse Spec Gate hook (5.1.0+agy.12, item R6; WO-410-10 KI-015/KI-016). Fail-closed.
 
 Before `DIRECTOR/BRIEF.md` passes `spec_gate.py` (LOCKED) it gates only the KNOWN dangerous
 tool classes listed in GATE_RULES.json: file writes (`write_tools`), shell (`shell_tools`),
@@ -56,7 +56,7 @@ READONLY_SHELL_CMDS = {
     "sort-object", "sort", "where-object", "measure-object", "format-table",
     "ft", "format-list", "fl", "findstr", "type", "tree", "stat", "file",
     "readlink", "realpath", "basename", "dirname",
-    # 5.0.2 KI-311: the same read-only PowerShell commands as the cld gate
+    # 5.1.0 KI-311: the same read-only PowerShell commands as the cld gate
     "?", "test-path", "get-item", "gi", "resolve-path", "get-date", "get-command", "get-filehash", "get-process",
     "write-host", "split-path", "join-path", "group-object", "group",
     "compare-object", "format-wide", "fw", "out-string", "convertto-json", "convertfrom-json", "cut", "tr", "diff", "cmp",
@@ -574,7 +574,7 @@ def _shell_always_blocked(cmd_str, flavor, rules, director_p, cwd, hg):
     return None
 
 
-# 5.0.2 KI-311: what a PowerShell script block may hold and still only read: variables and their properties (no method
+# 5.1.0 KI-311: what a PowerShell script block may hold and still only read: variables and their properties (no method
 # call), comparisons, plain strings, numbers, arithmetic, [math] / [datetime] and the like, (Get-Date).AddDays(...).
 READ_WORD = "DW_READ_BLOCK"
 READ_TOKEN = (r"""(?:[ \t]|'[^']*'|"[^"$`]*"|\$\w+(?:\.\w+)*(?![\w.(:\[])|\(Get-Date\)(?:\.\w+\(?)?"""
@@ -586,7 +586,7 @@ READ_BLOCKS = re.compile(rf"@\{{\s*(?:\w+\s*=\s*(?:'[^']*'|\"[^\"$`]*\"|\w+|{REA
 
 
 def read_blocks(command):
-    """5.0.2 KI-311: the PowerShell line with every script block that only reads ({ $_.Length -gt 5 }, and the calculated
+    """5.1.0 KI-311: the PowerShell line with every script block that only reads ({ $_.Length -gt 5 }, and the calculated
     column @{n='MB';e={$_.Length/1MB}}) as one word, so a filter does not look like a command named $_.Length. A block
     with anything else in it (a command, a method call, an assignment, | ; &) stays and is judged part by part. A line
     this cannot follow for certain (comments, here-strings, backticks, curly quotes) comes back as it was.

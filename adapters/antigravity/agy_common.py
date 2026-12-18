@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Shared stdlib helpers for the Antigravity adapter (5.0.2+agy.12).
+"""Shared stdlib helpers for the Antigravity adapter (5.1.0+agy.12).
 
 Delegates atomic writes, git folder/worktree/common-dir discovery, JSONL tail
 reading, G2 exit-code parsing, and D7 usage number validation to the frozen

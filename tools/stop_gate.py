@@ -13,11 +13,11 @@ dispatch with no check scheduled.
 The todo list comes from runtime.stop_gate: todo_json (a platform task list: a list, or {"todos"|"tasks": [...]},
 items with status pending / in_progress / completed / blocked) or else the todo_heading section of todo_file
 (RESUME_STATE.md): `- [ ] item` open, `- [x] item` done; an open item that says BLOCKED or 卡住 is blocked.
-5.0.2 (KI-288): an item already handed to someone else is not work this session can do. `WAITING_ON: <order, worker or
+5.1.0 (KI-288): an item already handed to someone else is not work this session can do. `WAITING_ON: <order, worker or
 job> CHECK_BY: <ISO time>` in its text makes it waiting: N16 does not name it until CHECK_BY; from then on it is open
 again (go and check that worker). No CHECK_BY, an unreadable one, or WAITING_ON naming the user keeps it open. A time
 without a zone is this computer's local time.
-5.0.2 (KI-292): a BLOCKED item may say when to look again, `UNBLOCK_AT: <ISO time or date>`: from then on it is open
+5.1.0 (KI-292): a BLOCKED item may say when to look again, `UNBLOCK_AT: <ISO time or date>`: from then on it is open
 again, and all such items (a passed CHECK_BY too) are named in one line. With no readable time it stays blocked; those
 are listed in one `~ NOTE` line. `- [-] item` is cancelled: not open, counted on its own, and one with no reason in its
 text is a REMIND. A `- [ ]` in the middle of a line is an item nobody sees: `TODO_INLINE line <n>`, a REMIND.
@@ -37,10 +37,10 @@ Rules, in order:
        "auto" asks only for the windows the platform's usage record reports (reset_time.reported_windows: a plan
        with no 5-hour window is not asked for one); a usage record that cannot be read, or reports no window, makes
        any one future WAKE_AT enough, with `~ WARN WAKE_WINDOWS_UNKNOWN`. A list (["5h", "week"]) is used as written.
-       5.0.2 (KI-290): the week window only: when the RESET_AT (or WAKE_AT, not a poll= one) on record has passed, the
+       5.1.0 (KI-290): the week window only: when the RESET_AT (or WAKE_AT, not a poll= one) on record has passed, the
        next reset is worked out as that time + 7 days and this is a REMIND, labelled inferred (推算): it is not an
        official value and is never written to the file. Only a week with no readable reset time blocks.
-       5.0.2 (KI-291): an item that waits for a quota reset (it names 額度 / 重置 / quota, or its time is the reset's
+       5.1.0 (KI-291): an item that waits for a quota reset (it names 額度 / 重置 / quota, or its time is the reset's
        UTC digits with the local offset) with UNBLOCK_AT / CHECK_BY before that window's recorded reset: one merged
        REMIND line for all such items.
   N2   the last message sent a request or dispatch (DISPATCH / SendMessage / 派工 / TEST REQUEST ...) and names no
@@ -49,16 +49,16 @@ Rules, in order:
   PO   (4.0.0 B8c) the last message cites a PO instruction with no source (dispatch_check.po_unsourced: PO 說 /
        PO 12-05：「...」 / per the PO ... and no 出處 / record id / existing file): REMIND; BLOCK with check --strict or
        runtime.stop_gate.po_source_strict (a relayed PO instruction is not an authorisation).
-  LOG_TIME  (5.0.2, KI-322) a record time among the last lines of the project's log (dispatch_log) or state files
+  LOG_TIME  (5.1.0, KI-322) a record time among the last lines of the project's log (dispatch_log) or state files
        (todo_file, wake_file, runtime.leftovers.resume_file) is later than the clock, or a log line is more than an
        hour earlier than the line before it: REMIND, never a block. Ten minutes of slack; times with an offset are
        compared as moments; a plan, a deadline, a quoted line, code and a time inside the sentence are not record
        times (check_future_time.py). Fix the time, or write （更正） / （補記） on the line when it is meant.
   N13  (4.0.0 B7, BREAKING) the last message says the work is done (runtime.stop_gate.done_claim; default: done,
        finished, completed, RESULT: PASS, 完成, 做完 and the like, not after a "not" / 未 / 沒) and shows no real
-       output: BLOCK. 5.0.2 (KI-289): only "this work is finished now" counts: a part (只做完盤點), a plan (做完再報),
+       output: BLOCK. 5.1.0 (KI-289): only "this work is finished now" counts: a part (只做完盤點), a plan (做完再報),
        a condition (等…做完, once it is done), a name for something (做完的樣子), quoted words, inline code and a table
-       header are not claims (5.0.2, KI-326: nor are 不能說已完成, 預計三點全部完成, 完成了 40%, "step 1 is done; steps 2
+       header are not claims (5.1.0, KI-326: nor are 不能說已完成, 預計三點全部完成, 完成了 40%, "step 1 is done; steps 2
        to 4 are still open", another team's work, or a worker's claim you say is not checked yet); the way out of a block is the output, or saying what is still to do.
        runtime.stop_gate.done_needs_output false turns it off. 4.0.0 B9a: a claim word in a question
        ("Is it done?") or one that says part of the work ("half done", 完成一半, "completed; next ...") is not a
@@ -81,11 +81,11 @@ read only (it never deletes, frees or stops anything):
                          release), dead = a stale file (dwlock.py status reclaims it)
   TIMER <id> at=<ISO> ...   (4.0.0 B8c) a wake timer in runtime.stop_gate.timer_registry not marked done: cancel the
                          platform timer when the work is over and run timer-done; TIMER_PAST: its time has passed;
-                         TIMER_OVERDUE (5.0.2, KI-294): by more than a day, also a REMIND of check / the hook.
+                         TIMER_OVERDUE (5.1.0, KI-294): by more than a day, also a REMIND of check / the hook.
                          stop_gate.py wake --write records its WAKE_AT there as id wake-<window> (a past one of those
                          is not listed); other wake tools add theirs with timer-add. Registry unset: a NOT_AVAILABLE
                          note; unreadable: a WARN note (notes are not counted).
-  TIMER_FILE <folder> ... (5.0.2, KI-294) a second registry of the workspace (written by a run without --config) with
+  TIMER_FILE <folder> ... (5.1.0, KI-294) a second registry of the workspace (written by a run without --config) with
                          timers still open, also a REMIND; a folder with its own director_work.json is left alone
   PROC <pid> alive       a PID in runtime.stop_tree.pid_file that still runs (stop it with pause_ctl.py stop, or drop
                          the line when it is meant to keep running)
@@ -102,7 +102,7 @@ reset value, read by the shared R-13 reader tools/reset_time.py (Unix seconds or
 without a zone is this computer's local time). It never infers a reset time: an unreadable value, 0, or a time already
 past (the previous window) gives `RESET_AT: UNKNOWN window=<w>` and `WAKE_AT: <now + 30 min> window=<w> poll=30m`
 (poll every 30 minutes).
-5.0.2 (KI-291): both lines end with ` local=<the same moment, this computer's time and offset>`.
+5.1.0 (KI-291): both lines end with ` local=<the same moment, this computer's time and offset>`.
 --write replaces that window's lines in the wake file. 5.0.0 S3 (KI-238): it also arms a one-time OS task at WAKE_AT
 through tools/wake_os.py (Task Scheduler / cron / launchd; `WAKE_OS: ARMED task=...`; one task per window, a new wake
 replaces it) so the session is woken even when it is closed; `wake_os.py wakes` checks afterwards that it fired. Off:
@@ -135,7 +135,7 @@ WAITING = re.compile(r"WAITING_ON\s*[:：]\s*(?P<who>\S.*?)[\s,，;；]+CHECK_BY
                      r"(?P<at>\d{4}-\d\d-\d\d[T ]\d\d:\d\d[0-9:.]*(?:Z|[+-]\d\d:?\d\d)?)", re.I)
 WAITING_USER = re.compile(r"^(?:the\s+)?(?:user|po|owner|product owner|使用者|用戶|你|產品負責人)$", re.I)
 CHECKBOX = re.compile(r"^\s*[-*]\s+\[(?P<mark>[ xX~-])\]\s+(?P<text>.+?)\s*$")
-# 5.0.2 (KI-291, KI-292): when a blocked or waiting item is to be looked at again
+# 5.1.0 (KI-291, KI-292): when a blocked or waiting item is to be looked at again
 TIME_MARK = re.compile(r"\b(?:UNBLOCK_AT|CHECK_BY)\s*[:：=]\s*(?P<at>\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d[0-9:.]*"
                        r"(?:Z|[+-]\d\d:?\d\d)?)?)", re.I)
 CANCEL_REASON = re.compile(r"理由|原因|因為?|改(?:由|成|用|為)|併入|取代|不需要|不必|不用|不再|重複|撤回|撤銷|作廢|"
@@ -160,7 +160,7 @@ PART_BEFORE = re.compile(r"(?:\bhalf|\bpartly|\bpartially|\bmostly|\balmost|\bne
 PART_AFTER = re.compile(r"^\s*(?:了?一半|一部分|部分|大半|[;；,，:：]\s*(?:next|then|now|after that|接下來|下一步|"
                         r"然後|再來)|[.。]\s*(?:next|then)\b)", re.I)
 SENTENCE_END = re.compile(r"[.!?。！？\n]")
-# 5.0.2 (KI-289): only "this work is finished now" is a claim. Words that are not the writer's own statement (quotes,
+# 5.1.0 (KI-289): only "this work is finished now" is a claim. Words that are not the writer's own statement (quotes,
 # inline code, a table header) are taken out first (own_words); these say the claim word is about a part, a plan, a
 # condition, or names a thing.
 QUOTED = re.compile(r"`[^`\n]+`|「[^「」\n]*」|『[^『』\n]*』|“[^“”\n]*”|\"[^\"\n]*\"")
@@ -184,7 +184,7 @@ CLAIM_LATER = re.compile(  # what happens once it is done: 做完再報, 做完�
     r"[之以]?後(?![端台續製備勤])(?!.*(?:已|了|通過)))")
 PLAN_LEAD = re.compile(r"會(?![議話員計場])|就做|接下來|下一步|之後|明天|打算|計畫|預計")
 PAST = re.compile(r"已經?\s*$")
-# 5.0.2 (KI-326): five more ways a sentence with a claim word does not say "my work is finished now". Each is judged
+# 5.1.0 (KI-326): five more ways a sentence with a claim word does not say "my work is finished now". Each is judged
 # with the claim word in place, and says no more than it names: a relayed "done" is let go only when the writer also
 # says it is not checked yet, and someone else's work only when the words say it is someone else.
 CLAIM_DENIED = re.compile(  # 不能說已完成, 沒有一項是做完了的, nothing is finished, can't say it's complete
@@ -218,7 +218,7 @@ CLAIM_UNCHECKED = re.compile(
 
 
 def own_words(text):
-    """5.0.2 (KI-289): the message with what is not the writer's own statement blanked out (same length): inline code
+    """5.1.0 (KI-289): the message with what is not the writer's own statement blanked out (same length): inline code
     and quoted words (kept when they are the whole line or follow a label such as 狀態：/ Status:), and the header row
     of a table. A ``` block and the body of a table stay as they are."""
     lines = text.replace("**", "").replace("~~", "").replace("\u2019", "'").split("\n")
@@ -241,7 +241,7 @@ def own_words(text):
 
 
 def other_meaning(text, hit, lead, clause, rest):
-    """5.0.2 (KI-326): True when the sentence denies the claim, sets it as a target, gives an amount below the whole,
+    """5.1.0 (KI-326): True when the sentence denies the claim, sets it as a target, gives an amount below the whole,
     names what is still open, tells of someone else's work, or relays a claim the writer says is not checked."""
     if CLAIM_DENIED.search(clause) or CLAIM_TARGET.search(clause) or CLAIM_AMOUNT.match(rest) or \
             CLAIM_SHARE.search(clause):
@@ -254,7 +254,7 @@ def other_meaning(text, hit, lead, clause, rest):
 
 
 def claims_now(text, hit):
-    """5.0.2 (KI-289): False when the sentence around the claim word says a part, a plan or a condition, or uses the
+    """5.1.0 (KI-289): False when the sentence around the claim word says a part, a plan or a condition, or uses the
     word to name a thing; the judgement is made in the word's own clause and sentence only."""
     starts = [m.end() for m in SENTENCE_END.finditer(text, 0, hit.start())]
     lead = text[starts[-1] if starts else 0:hit.start()]
@@ -280,7 +280,7 @@ def claims_now(text, hit):
 def done_claim(message, pattern=None):
     """4.0.0 B7 (N13): the first done-claim word in the message that no "not" / 未 / 沒 comes right before, or None.
     4.0.0 B9a: a word in a question (its sentence ends with ? / ？) or one that says part of the work ("half done",
-    完成一半, "completed; next ...") is not a claim either. 5.0.2 (KI-289): nor is one that is quoted, a plan, a
+    完成一半, "completed; next ...") is not a claim either. 5.1.0 (KI-289): nor is one that is quoted, a plan, a
     condition or a name for something (own_words, claims_now)."""
     try:
         claim = re.compile(pattern or DONE_CLAIM, re.I)
@@ -423,7 +423,7 @@ def output_missing(message, settings, base, now=None, transcript=None):
 
 
 def waiting_state(text, now):
-    """5.0.2 (KI-288): "waiting" for an item handed to a worker or a background job whose CHECK_BY is still ahead,
+    """5.1.0 (KI-288): "waiting" for an item handed to a worker or a background job whose CHECK_BY is still ahead,
     "due" once it has passed, None when the item does not say so (no CHECK_BY, unreadable, or it waits for the user)."""
     hit = WAITING.search(text)
     stamp = rt.parse_iso(hit["at"], local=True) if hit else None
@@ -433,14 +433,14 @@ def waiting_state(text, now):
 
 
 def item_time(text):
-    """5.0.2 (KI-291, KI-292): the UNBLOCK_AT / CHECK_BY time of an item (no zone = local), or None."""
+    """5.1.0 (KI-291, KI-292): the UNBLOCK_AT / CHECK_BY time of an item (no zone = local), or None."""
     mark = TIME_MARK.search(text)
     return rt.parse_iso(re.sub(r"(:\d\d[+-]\d\d)(\d\d)$", r"\1:\2", mark["at"]), local=True) if mark else None
 
 
 def item_state(text, state, now):
     """The state of an unfinished item with its marks read in: a passed CHECK_BY makes a waiting item open again, a
-    passed UNBLOCK_AT a blocked one (5.0.2, KI-292)."""
+    passed UNBLOCK_AT a blocked one (5.1.0, KI-292)."""
     waits = waiting_state(text, now)
     if waits is not None:
         return {"waiting": "waiting", "due": "open"}[waits]
@@ -451,7 +451,7 @@ def item_state(text, state, now):
 
 
 def inline_boxes(text, heading):
-    """5.0.2 (KI-292): ["line <n>: <item>"] of every `- [ ]` in the middle of a line of the todo section (inline code,
+    """5.1.0 (KI-292): ["line <n>: <item>"] of every `- [ ]` in the middle of a line of the todo section (inline code,
     ``` blocks and comments left out): the reader takes one item per line, so nobody sees that one."""
     blank = lambda hit: re.sub(r"[^\n]", " ", hit.group(0))
     text = re.sub(r"<!--.*?(?:-->|\Z)|^[ \t]*```.*?(?:^[ \t]*```|\Z)", blank, text, flags=re.S | re.M)
@@ -468,7 +468,7 @@ def inline_boxes(text, heading):
 
 
 def item_reminders(items, gate, now, todo_text):
-    """5.0.2 (KI-292): (REMIND lines, notes) about how the items are written; one merged line per kind, none blocks."""
+    """5.1.0 (KI-292): (REMIND lines, notes) about how the items are written; one merged line per kind, none blocks."""
     remind, notes = [], []
     passed = [t for t, s in items if s == "open" and (item_time(t) or now) < now]
     if passed:
@@ -552,7 +552,7 @@ def wake_windows(settings, base, now):
 
 
 def last_reset(settings, base, window, now):
-    """5.0.2 (KI-290): the latest RESET_AT of the window in the wake file (else the latest WAKE_AT that is not a 30-minute
+    """5.1.0 (KI-290): the latest RESET_AT of the window in the wake file (else the latest WAKE_AT that is not a 30-minute
     poll) when it has passed; None when there is none, it cannot be read or it is still ahead."""
     try:
         text = rt.at(base, settings["stop_gate"]["wake_file"]).read_text(encoding="utf-8-sig")
@@ -571,12 +571,12 @@ def last_reset(settings, base, window, now):
 
 
 def both(stamp):
-    """5.0.2 (KI-291): a time for people: UTC, then the same moment in this computer's time."""
+    """5.1.0 (KI-291): a time for people: UTC, then the same moment in this computer's time."""
     return f"{rt.iso(stamp)} (local {sibling('reset_time').local_iso(stamp)})"
 
 
 def next_resets(settings, base, now):
-    """5.0.2 (KI-291): {window: the recorded reset still ahead}, from the RESET_AT lines of the wake file."""
+    """5.1.0 (KI-291): {window: the recorded reset still ahead}, from the RESET_AT lines of the wake file."""
     try:
         text = rt.at(base, settings["stop_gate"]["wake_file"]).read_text(encoding="utf-8-sig")
     except OSError:
@@ -587,7 +587,7 @@ def next_resets(settings, base, now):
 
 
 def early_items(items, resets):
-    """5.0.2 (KI-291): {window: [item text]} of unfinished items that wait for a quota reset but are due before it: the
+    """5.1.0 (KI-291): {window: [item text]} of unfinished items that wait for a quota reset but are due before it: the
     item names the quota, or its time has the reset's UTC digits and another offset (10:00Z written as 10:00+08:00)."""
     out = {}
     for text, state in items:
@@ -616,7 +616,7 @@ def short_list(texts, most=3):
 
 
 def inferred_week(settings, base, now):
-    """5.0.2 (KI-290): (last weekly reset, the next one worked out as last + 7 days, or more weeks on), or None. A
+    """5.1.0 (KI-290): (last weekly reset, the next one worked out as last + 7 days, or more weeks on), or None. A
     worked-out time, never the platform's: every line that shows it says so."""
     last = last_reset(settings, base, "week", now)
     if last is None:
@@ -662,7 +662,7 @@ def overdue_lines(settings, base, now):
 
 
 PO_WORD = r"(?:(?<![A-Za-z0-9_])PO(?![A-Za-z0-9_]|-\d)|(?i:product owner)|產品負責人)"
-PO_PAUSE = re.compile("|".join((  # 5.0.2 (KI-293): why the work stopped, not what to do next
+PO_PAUSE = re.compile("|".join((  # 5.1.0 (KI-293): why the work stopped, not what to do next
     PO_WORD + r"[ \t]*(?:指示|要求|決定|交代|吩咐|說)的[ \t]*(?:暫停|停止|停工|收尾)(?!條件|規則|標準|使用|支援)",
     r"(?:(?:依照?|照|按照?|根據|遵照)[ \t]*)?" + PO_WORD + r"[ \t]*的?[ \t]*(?:指示|要求|決定)[ \t]*(?:暫停|停止|停工|收尾)(?:中|了)?"
     r"(?=[ \t]*(?:$|[。；;）)」』]|[，,、][ \t]*(?:等|沒有|目前|待)))",
@@ -675,7 +675,7 @@ PO_GRANT = re.compile(r"同意|核准|批准|准了|授權|\b(?:approv|agree|aut
 
 
 def po_flagged(message, bases):
-    """5.0.2 (KI-293): dispatch_check.po_unsourced without what is no instruction of the writer's: a sentence naming
+    """5.1.0 (KI-293): dispatch_check.po_unsourced without what is no instruction of the writer's: a sentence naming
     the pause the PO ordered, and the words of another session in quotes (or a `>` block under "<session> wrote:"). An
     authorisation stays in: relayed or not, it needs its source. Line numbers and snippets are those of the message."""
     check, lines, relayed = sibling("dispatch_check").po_unsourced, (message or "").splitlines(), False
@@ -713,20 +713,20 @@ BLOCK_RULES = [
      "evidence record)", "why_not_remind": "a done claim with nothing to check is what made the PO redo work; the "
      "turn can still add the output", "negatives": ["做到一半，下一步是跑測試", "Is it done?", "沒有完成，卡在登入",
                                                   "the build is half done; next I add the tests",
-                                                  # 5.0.2 (KI-289): a plan, a part, quoted words, a name for something
+                                                  # 5.1.0 (KI-289): a plan, a part, quoted words, a name for something
                                                   "另外兩件做完再一起跟你報。", "只做完盤點，歸檔還沒開始",
                                                   "檢查只看到「做完」兩個字", "規則裡有一條「gate 做完不是停點」",
                                                   "每個「已完成」都重驗", "做完會附成本表給你看",
                                                   "| 階段 | 做完的樣子 |\n|---|---|\n| B1 | 每列有出處 |",
                                                   "I will report once it is done.",
-                                                  # 5.0.2 (KI-326): denied, a target, a share, someone else, unchecked
+                                                  # 5.1.0 (KI-326): denied, a target, a share, someone else, unchecked
                                                   "不能說已完成，因為測試還沒跑。", "預計下午三點全部完成。", "下載完成了 40%，繼續等。",
                                                   "工人說做完了，我正在驗收。", "The other team finished their API last week, so I "
                                                   "can start now."]},
     {"id": "PO", "purpose": "a relayed PO instruction names its source", "why_not_remind": "it only blocks with "
      "--strict or po_source_strict; by default it is a reminder", "negatives": [
          "PO 說要先做 UI（出處：DD-016）", "下一步：跑 selftest", "the Director asked for a short report",
-         # 5.0.2 (KI-293): why the work stopped, and what another session wrote
+         # 5.1.0 (KI-293): why the work stopped, and what another session wrote
          "合法停止（PO 指示的暫停），沒有任何 WARN", "依 PO 指示暫停中，等下一個指令。", "總監回報：「PO 說先做 UI」，我這邊沒有動作。"]},
 ]
 
@@ -741,7 +741,7 @@ def false_block_probe(rule_id, negative):
 
 
 def with_local(result, message, base, config=None):
-    """5.0.2 (KI-303): the verdict with what the project's own checks say about this closing."""
+    """5.1.0 (KI-303): the verdict with what the project's own checks say about this closing."""
     base = pathlib.Path(base)  # the config's folder: DIRECTOR/ in most projects, and a check is told the repository
     repo = base.parent if base.name.upper() == "DIRECTOR" else base
     rows = rt.local_checks("stop_gate", {"repo": str(repo), "config": config, "text": message or ""})
@@ -757,7 +757,7 @@ def evaluate(message, settings, base, now, strict=False, transcript=None, config
     """{"state": PASS|BLOCK|REMIND, "why": text, "notes": [lines]} for one closing (no state kept here).
     5.0.0 C3W hook #5 (KI-152): with config, the plan table(s) it names in `plan_table` are read too; their problems
     turn PASS into REMIND and ride along on any other state, never a BLOCK of their own.
-    5.0.2 (KI-303): then the project's own checks, tools/local_checks/: their BLOCK blocks, their WARN reminds."""
+    5.1.0 (KI-303): then the project's own checks, tools/local_checks/: their BLOCK blocks, their WARN reminds."""
     result = with_local(verdict(message, settings, base, now, strict, transcript), message, base, config)
     plan = plan_lines(config)
     if not plan:
@@ -828,7 +828,7 @@ def closing(message, settings, base, now):
     if overdue:
         remind.append("N2: dispatch records past ACK_BY with no ACK: " + "; ".join(overdue))
     remind += timer_reminders(settings, base, now)
-    remind += log_time_reminders(settings, base, now)  # 5.0.2 (KI-322)
+    remind += log_time_reminders(settings, base, now)  # 5.1.0 (KI-322)
     marker = gate["legal_marker"]
     todo_text = ""
     if not gate.get("todo_json"):
@@ -850,7 +850,7 @@ def closing(message, settings, base, now):
     open_items = [t for t, s in items if s == "open"]
     blocked = [t for t, s in items if s in ("blocked", "waiting")]
     waiting = sum(s == "waiting" for _, s in items)
-    dropped = sum(s == "cancelled" for _, s in items)  # 5.0.2 (KI-292): not done, said on its own
+    dropped = sum(s == "cancelled" for _, s in items)  # 5.1.0 (KI-292): not done, said on its own
     said, listed = item_reminders(items, gate, now, todo_text)
     remind += said
     notes += listed
@@ -870,7 +870,7 @@ def closing(message, settings, base, now):
         notes.append(note)
     missing = [w for w in need if w not in wakes] if need is not None else [] if wakes else ["any one (5h or week)"]
     guess = inferred_week(settings, base, now) if any("week" in w for w in missing) else None
-    if guess is not None:  # 5.0.2 (KI-290): the weekly reset comes every 7 days; say so, do not stop for it
+    if guess is not None:  # 5.1.0 (KI-290): the weekly reset comes every 7 days; say so, do not stop for it
         missing = [w for w in missing if "week" not in w]
         remind.append(f"N17: the weekly reset on record ({both(guess[0])}) has passed; the next one is inferred (推算: "
                       f"last + 7 days) as {both(guess[1])}, not an official value; when the platform shows it, run "
@@ -910,7 +910,7 @@ def hook(call, settings, base, now, fmt, config=None):
     hints = rule_hint_lines(call, settings, base, now)  # 5.0.0 C3W hook #1: after the verdict, never part of it
     tail = "".join("\n" + line for line in hints)
     try:
-        note = sibling("tool_use").ledger_note(base, "stop", config)  # 5.0.2 (KI-319): said once per change, never a block
+        note = sibling("tool_use").ledger_note(base, "stop", config)  # 5.1.0 (KI-319): said once per change, never a block
     except Exception:  # noqa: BLE001 - a reminder that cannot be made never stops the gate
         note = None
     if note and result["state"] == "PASS":
@@ -1021,7 +1021,7 @@ def set_timer(path, timer_id, change):
 
 
 def overdue_timer(timer, now):
-    """5.0.2 (KI-294): True for a timer not done whose time passed more than a day ago. A wake-<window> record of
+    """5.1.0 (KI-294): True for a timer not done whose time passed more than a day ago. A wake-<window> record of
     stop_gate wake is left out: N17 asks for the next wake, and the next wake --write replaces the record."""
     at = rt.parse_iso(timer.get("at"))
     return not timer.get("done") and timer.get("by") != "stop_gate.py wake" and at is not None \
@@ -1029,7 +1029,7 @@ def overdue_timer(timer, now):
 
 
 def other_registries(settings, base):
-    """5.0.2 (KI-294): timer registries of this workspace that are not the configured one: in the folders from base up
+    """5.1.0 (KI-294): timer registries of this workspace that are not the configured one: in the folders from base up
     to the one that holds DIRECTOR, and in the current folder when it lies in the workspace."""
     mine = timer_path(settings, base)
     if mine is None:
@@ -1060,7 +1060,7 @@ def second_registry_lines(settings, base):
 
 
 def timer_reminders(settings, base, now):
-    """5.0.2 (KI-294): the REMIND lines of a closing about timers nobody closed; never a block."""
+    """5.1.0 (KI-294): the REMIND lines of a closing about timers nobody closed; never a block."""
     path = timer_path(settings, base)
     late = [f"{t.get('id')} at={t.get('at')}" for t in (read_timers(path)[0] or [] if path is not None else [])
             if overdue_timer(t, now)]
@@ -1123,7 +1123,7 @@ def backward_times(times):
 
 
 def log_time_reminders(settings, base, now):
-    """5.0.2 (KI-322): one merged REMIND line per file whose last record times cannot be right; never a block, and a
+    """5.1.0 (KI-322): one merged REMIND line per file whose last record times cannot be right; never a block, and a
     file that cannot be read says nothing here."""
     gate, lines, seen = settings["stop_gate"], [], set()
     logs = (gate.get("dispatch_log"), settings["restart"].get("dispatch_log"))
@@ -1216,7 +1216,7 @@ def wake_lines(window, reset_value, now, margin):
 
 
 def wake_margin(settings, given=None):
-    """5.0.2 (KI-323): (minutes after the reset to wake, note or None): --margin, else runtime.stop_gate.wake_margin_min
+    """5.1.0 (KI-323): (minutes after the reset to wake, note or None): --margin, else runtime.stop_gate.wake_margin_min
     (a whole number of minutes, 2 to reset_time.MARGIN_MAX), else 2. A value that cannot be used is said, not applied."""
     if given is not None:
         return given, None
@@ -1339,7 +1339,7 @@ def main(argv=None):
     ap.add_argument("--by", default="", help="timer-add: the tool or session that set it")
     a = ap.parse_args(argv)
     try:
-        a.config = rt.config_for(os.getcwd(), a.config)  # 5.0.2 (KI-304): the project's config without --config too
+        a.config = rt.config_for(os.getcwd(), a.config)  # 5.1.0 (KI-304): the project's config without --config too
         settings, base = rt.load_runtime(a.config)
         now = rt.now_utc(a.now)
     except ValueError as error:

@@ -283,7 +283,7 @@
       "decision": {"worker": "deny", "director": "ask"},
       "reason": "brief-history/ holds the locked briefs and the user's approval records, and a session transcript holds the user's own words; only the spec gate's own tools write the first (spec_gate.py approve, gate_check.py --brief --snapshot) and only the app writes the second",
       "allowed": "run `spec_gate.py approve` (with --from-chat after the user's yes) or `gate_check.py --brief BRIEF.md --snapshot DIRECTOR/brief-history`; reading, copying and archiving the files is not blocked",
-      "purpose": "the locked snapshot and the approval record are what every later work order is checked against; only the spec gate's own code path writes them (5.0.0 KI-211); the transcript is where a yes is read from (5.0.2 KI-299)",
+      "purpose": "the locked snapshot and the approval record are what every later work order is checked against; only the spec gate's own code path writes them (5.0.0 KI-211); the transcript is where a yes is read from (5.1.0 KI-299)",
       "why_not_remind": "a rewritten approval record or snapshot approves a spec the user never confirmed, or moves the basis after LOCK, and nothing later tells it from a real one",
       "match": {"kind": "path", "tools": ["Write", "Edit", "MultiEdit", "NotebookEdit"], "globs": ["**/brief-history/**", "{claude_config}/projects/*/*.jsonl", "{claude_config}/projects/*"], "shell_write": true},
       "unless_line": ["(?:mv|move|move-item|mi) (?!.*(?:\\s-|\\.\\.|brief-history|[;|&<>$`\"'(]))\\S+\\.jsonl \\S+/(?:archived?|old|backups?)/[^\\s/]*"],

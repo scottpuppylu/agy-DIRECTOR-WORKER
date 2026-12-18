@@ -182,11 +182,11 @@ DW 的工具只用 Python 標準庫；下面的工具**不會自動安裝**，�
 - 各 worker 收到 RESUME 後自己讀檔接續；總監不替別人讀它的檔案。
 - 有限額度時唯一的取捨是**順序**：重置後先恢復 P0 和 gate 收尾的工作線。
 - 重置時間（4.0.0，R-13，取代上面「主要機制」裡的「下一次重置」）：在真正的重置時間 + 2～3 分鐘醒來。重置時間從平台的欄位讀，不估、不沿用上次的值；每次醒來重讀一次，只設一次性的計時器。讀的順序：平台官方欄位 → 額度訊息裡寫的時間 → 用量工具算出來的值（標「推算」）→ 都讀不到就記 `RESET_AT: UNKNOWN`，改成每 30 分鐘看一次。工具：`tools/reset_time.py`（其他工具 import `wake_plan()`）。讀法只有這一套：Unix 秒或毫秒、ISO 時間；**ISO 沒寫時區就當本機時間**；0 或已經過去的時間是上一個週期的，當成讀不到。
-  - 喚醒紀錄（4.0.0 執行期防護 N17）：還有未完成的工作就停，要先有喚醒紀錄：平台用量紀錄裡有的每個窗（5 小時、每週；5.0.0 起沒有的窗不用寫）各一行 `WAKE_AT`，時間是官方重置時間加 2–3 分鐘（`stop_gate.py wake --window 5h --reset <官方值> --write`，或 `--from-usage`；它用上面同一個 `reset_time.py` 讀）。讀不到重置時間就寫 `RESET_AT: UNKNOWN`，每 30 分鐘看一次；5.0.2 起每行最後加 `local=<本機時間帶時差>`，看時間時看這個，不要把 `10:00Z` 當成當地 10 點；等額度的待辦時間早於重置，收尾檢查會提醒；工具只換算，不自己猜重置時間。
+  - 喚醒紀錄（4.0.0 執行期防護 N17）：還有未完成的工作就停，要先有喚醒紀錄：平台用量紀錄裡有的每個窗（5 小時、每週；5.0.0 起沒有的窗不用寫）各一行 `WAKE_AT`，時間是官方重置時間加 2–3 分鐘（`stop_gate.py wake --window 5h --reset <官方值> --write`，或 `--from-usage`；它用上面同一個 `reset_time.py` 讀）。讀不到重置時間就寫 `RESET_AT: UNKNOWN`，每 30 分鐘看一次；5.1.0 起每行最後加 `local=<本機時間帶時差>`，看時間時看這個，不要把 `10:00Z` 當成當地 10 點；等額度的待辦時間早於重置，收尾檢查會提醒；工具只換算，不自己猜重置時間。
   - 喚醒提示詞讓醒來的 session 讀當時的待辦清單（RESUME_STATE、`DECISION_REGISTER.md` D 節），不把待辦寫死在提示詞裡（L-400-16）。
   - 換帳號接手前，先讀那個帳號還剩多少額度（L-400-12）。
   - 平台的 session 內計時器（例如排程喚醒的 cron 工具）只在那個 session 還活著時有效：session 關掉、app 關掉或重開機，計時器就沒了。所以一定還要有上面「備援」那條不依賴 session 的路（app 層排程任務或其他 session 來叫醒）（5.0.0，KI-047）。
-- 系統排程喚醒（5.0.0，KI-238）：`stop_gate.py wake --write` 寫 `WAKE_AT` 時，會用 `tools/wake_os.py` 交給系統排程器（Windows 工作排程器、cron 或 launchd），到時候跑一次。同一個窗只留一筆（Windows 排程在時間過後一小時自己刪除）。排程、觸發、刪除、漏掉都會寫一行 `kind=wake` 稽核。醒來後先跑 `wake_os.py wakes`，有 missed 就是喚醒沒發生，要照 RESET_AT 重新排（`resume_inject.py` 開工時也會顯示 missed）。關掉的方法：`--no-os-wake`、設定 `runtime.stop_gate.wake_os: false`，或 `DW_WAKE_OS=off`。重置後要多等幾分鐘可設 `runtime.stop_gate.wake_margin_min`（2–60，沒設照舊）。5.0.2 起建立排程時會印怎麼取消；`.dw_state/wake_os.json` 被刪掉也不用慌：跑 `wake_os.py list` 會從系統排程讀回，讀不到就重跑 `stop_gate.py wake --write`。
+- 系統排程喚醒（5.0.0，KI-238）：`stop_gate.py wake --write` 寫 `WAKE_AT` 時，會用 `tools/wake_os.py` 交給系統排程器（Windows 工作排程器、cron 或 launchd），到時候跑一次。同一個窗只留一筆（Windows 排程在時間過後一小時自己刪除）。排程、觸發、刪除、漏掉都會寫一行 `kind=wake` 稽核。醒來後先跑 `wake_os.py wakes`，有 missed 就是喚醒沒發生，要照 RESET_AT 重新排（`resume_inject.py` 開工時也會顯示 missed）。關掉的方法：`--no-os-wake`、設定 `runtime.stop_gate.wake_os: false`，或 `DW_WAKE_OS=off`。重置後要多等幾分鐘可設 `runtime.stop_gate.wake_margin_min`（2–60，沒設照舊）。5.1.0 起建立排程時會印怎麼取消；`.dw_state/wake_os.json` 被刪掉也不用慌：跑 `wake_os.py list` 會從系統排程讀回，讀不到就重跑 `stop_gate.py wake --write`。
 
 ### RESUME_STATE 瘦身（2.2.2）
 
@@ -196,7 +196,7 @@ RESUME_STATE 每次續接都整份讀進 context，太大就是每輪多花額�
 - **永遠不動**：四行表頭（仍是四行）、有 `UPDATED:` 的現況段、標題或開頭含 `resume.protect_headings` 的段落（預設 現況／未結／OPEN／BLOCKED／TODO／待辦／IN_FLIGHT／DO_NOT_REPEAT）、最近 `resume.keep_recent` 筆紀錄（預設 10）。**近期只用筆數算，不用日期算**（PO 2026-11-14）：一般段落用裡面的完整日期排先後，最新 10 筆不動，和第 10 筆同一天的也不動（同一天分不出先後）。沒有完整日期的段落排不出先後，不動並印 `~ shadow: RESUME_ORDER`。
 - 表頭的 `Before:` 鏈：`Before:` 本身就是新到舊的順序，每行保留現況文字和最新 10 筆，更舊的原文搬走，行尾留 `[RESUME_ARCHIVED: ...]`，表頭仍是四行。某一筆是空的（筆數不明），或 `(MM-DD HH:MM)` 開頭顯示後面的比前面的新（順序不明），整行不動並印 `~ shadow: RESUME_HEADER`。新寫的 `Before:` 請用 `(MM-DD HH:MM)` 開頭，順序才查得到。
 - 做法（工作線自己做）：先 `tools/resume_archive.py <RESUME_STATE.md>`（dry-run，只列可搬 / 保護的段落和搬後 bytes / token），看過再加 `--execute`。`--execute` 先寫 `.bak`，搬完驗證 (a) 歷史檔逐字含搬走的內容 (b) 留下的部分 sha256 不變、表頭仍是四行 (c) 搬走＋留下＝原檔；任何一項不過就從 `.bak` 還原並 exit 1。`.bak` 不刪。
-- 全部可搬的都搬完仍超過上限時，工具印 `~ shadow: RESUME_SIZE protected part over limit`，保護段落不動，交總監人工判斷；5.0.2 起會列出超過多少、是哪幾段、各多少 bytes（例如請工作線把已結案的現況文字改寫短，那是工作線自己的編輯，不是工具做的）。
+- 全部可搬的都搬完仍超過上限時，工具印 `~ shadow: RESUME_SIZE protected part over limit`，保護段落不動，交總監人工判斷；5.1.0 起會列出超過多少、是哪幾段、各多少 bytes（例如請工作線把已結案的現況文字改寫短，那是工作線自己的編輯，不是工具做的）。
 - 舊的 RESUME_STATE 照樣能讀：沒有超過上限的不用改；歷史檔是一般 Markdown，需要時再讀。
 
 ### 刪檔之前
@@ -215,7 +215,7 @@ RESUME_STATE 每次續接都整份讀進 context，太大就是每輪多花額�
 - **批次前先用程式自己的規則驗名稱。** 由參數組出來的名稱（輸出檔名、資產名、分支名），在批次開始前用目標程式自己的命名規則全部驗一次，不合的先改；監看程式除了看完成檔，也要在「N 分鐘沒有新 log」時停下回報，不無限等。（收件匣 L-062）
 - **commit 不用 `;` 接。** 檢查步驟和 commit 用 `&&` 串，檢查失敗 commit 就不會跑；commit 前先 `git diff --cached --check`（會報殘留的衝突標記和空白錯誤）。要自動擋，`templates/.pre-commit-config.yaml` 的 `dw-conflict-markers` hook 在暫存檔有 `<<<<<<<` / `>>>>>>>` 行時停下 commit（選用，要自己裝 pre-commit）。（收件匣 L-065）
 - **JSON 用 JSON parser 讀，不用 grep。** 多行或縮排不同的 JSON，grep 一行一行比會永遠對不上；閘門要讀 JSON 欄位就用 `python -c "import json,sys; print(json.load(open(sys.argv[1]))['key'])" 檔名` 或工具本身的 `--json`。（收件匣 L-075）
-- **時間取時鐘，不手打。** 紀錄、報告、標頭裡的時間用 `tools/ran_line.py --stamp` 或系統時鐘印，不憑記憶打；手打的時間曾經寫成未來時間。（收件匣 L-070）5.0.2 起收尾檢查會看派工紀錄和續接檔最後幾行，時間晚於現在、或比上一行早超過一小時就提醒 `LOG_TIME`（不擋）。
+- **時間取時鐘，不手打。** 紀錄、報告、標頭裡的時間用 `tools/ran_line.py --stamp` 或系統時鐘印，不憑記憶打；手打的時間曾經寫成未來時間。（收件匣 L-070）5.1.0 起收尾檢查會看派工紀錄和續接檔最後幾行，時間晚於現在、或比上一行早超過一小時就提醒 `LOG_TIME`（不擋）。
 - **CRLF 檔不用 `sed -i`。** Git Bash 的 `sed -i` 會把整個 CRLF 檔改成 LF，而且含 `\r` 的比對常常沒套上。改檔前後各看一次 `file <檔>` 或 `git ls-files --eol <檔>`，換行不能變；改檔用會保留原換行的方式（編輯器工具、或讀 bytes 改完原樣寫回的小腳本）。（收件匣 L-069；換行規則見 git〈gitattributes〉）
 - **改 RESUME 標頭要安全重寫。** 先把整份讀進來、只換四行表頭、寫到暫存檔，比對「新檔行數 = 舊檔行數」和表頭以外的內容不變，才換掉原檔；不用會先清空檔案的重導向（`> 檔`）邊讀邊寫。（收件匣 L-068）
 - **量測跑次要獨佔機器。** 排了量測（效能、時間、GPU）的時段，自己也不在同一台機器跑別的工作；同時有別的工作，這次量測作廢重跑，不拿來比。（收件匣 L-066；Google SRE workbook〈Canarying Releases〉：指標要能歸因於變更本身）
@@ -274,9 +274,9 @@ RESUME_STATE 每次續接都整份讀進 context，太大就是每輪多花額�
 - **鎖要寫主人。** `dwlock.py` 的鎖記 PID、程式名、啟動時間和用途；主人死了才回收，主人還活著不論多舊都只警告 `LOCK_OLD`：不碰別人的程序和工作，比逾時強制回收安全。舊的 mkdir 鎖資料夾（`locks.legacy_mkdir`）照樣算「有人在用」，取代原本只靠 mkdir 的做法。開跑前 `dwlock.py precheck` 看磁碟和記憶體，太少只警告並建議先小量試跑。
 - **測試分兩類。** PERF（量測）獨佔：有別的測試在跑就等。FUNC（功能）只在 PERF 跑時等，最多同時 `locks.func_max_parallel` 個（預設 CPU 核心數的一半，至少 1）。**不是量測的測試建議一起跑**：`run_groups.py <repo> --parallel N <組...>` 的輸出和依組名順序一個一個跑完全相同；每組各拿一個 FUNC 位子，PERF 在跑就等。整套 selftest 是 FUNC：`dwlock.py run --class FUNC --purpose selftest -- python -I -X utf8 tools/selftest.py`。
 - **打轉要擋。** `loop_guard.py hook`：記最近 64 次呼叫，中間沒有寫入、檔案也沒變才算重複；第 3 次提醒，第 5 次擋。30 分鐘內同一個輪詢再來一次直接擋，請改用事件觸發（完成檔、背景等待）。
-- **收尾檢查（三個合法停止）。** `stop_gate.py --hook stop` 讀待辦清單。只有三種情況可以停：`BLOCKED_ON_PO`（卡在 PO）、用量到停止線、全部做完。**在等背景工作、等使用者開 session 或操作都不算理由**：等的時候去做下一項。已經派出去、自己現在沒有事可做的項目不算「能做的」（5.0.2，KI-288）：在那一列寫 `WAITING_ON: <工單、worker 或背景工作> CHECK_BY: <ISO 時間>`，時間到之前不擋，時間一到就變回要做的事（去查那個 worker）；只有清單裡每一項都是這樣或卡住，才可以排好喚醒停下。等使用者不能這樣寫。卡在外部的項目寫 `BLOCKED <等什麼> UNBLOCK_AT: <ISO 時間帶時差>`（5.0.2，KI-292）：時間一到變回要做的事；沒寫時間的照舊算卡住，收尾時合併列一行。取消的改成 `- [-]` 並在同一列寫原因，收尾時另計、不算做完。一列只放一件：行中間的 `- [ ]` 讀不到，會提醒是第幾行。讀不到待辦清單（RESUME_STATE 沒有 `## TODO` 段）不算全部做完：擋一次，補上這段再停（5.0.0；範本 `templates/RESUME_STATE.md` 有這段，每列寫負責工單和期限）。清單還有能做的項目又不是這三種，擋一次並寫出下一項；同一則訊息再停或平台說已擋過（`stop_hook_active`），只提醒。
-- **說完成要附實際輸出（4.0.0 N13）。** 回覆或報告說「完成／PASS」，要貼指令輸出（``` 段）或寫出真的存在的檔案（log、證據紀錄、截圖）；分頁內容讀到最後一頁並寫 `PAGES: n/n`。沒附：`gate_check.py --report` 不過，`stop_gate.py --hook stop` 擋一次再提醒。5.0.2 起收尾檢查只擋「現在宣稱這件事做完了」：「只做完盤點」「做完再一起報」「等三條線都做完」「做完的樣子」、引號或行內碼裡的字、表格標題列都不算；還沒做完就寫清楚還剩什麼，不用避開這兩個字。
-- **喚醒紀錄。** 還有未完成的工作就停，要先寫 `WAKE_AT`：預設（`wake_windows: "auto"`，5.0.0）只要平台用量紀錄裡有的窗（沒有 5 小時窗的方案只寫每週）；讀不到用量紀錄時有一個未來的 `WAKE_AT` 就算，`doctor.py` 會報告；每週重置剛過、還沒寫下一次時，收尾檢查用「上次 + 7 天」推算並標「推算」，只提醒、不擋、也不替你寫進檔案（5.0.2，KI-290），完全讀不到重置時間才擋；寫法和重置時間的讀法只寫在一處：〈額度重置後的喚醒〉的「重置時間」。
+- **收尾檢查（三個合法停止）。** `stop_gate.py --hook stop` 讀待辦清單。只有三種情況可以停：`BLOCKED_ON_PO`（卡在 PO）、用量到停止線、全部做完。**在等背景工作、等使用者開 session 或操作都不算理由**：等的時候去做下一項。已經派出去、自己現在沒有事可做的項目不算「能做的」（5.1.0，KI-288）：在那一列寫 `WAITING_ON: <工單、worker 或背景工作> CHECK_BY: <ISO 時間>`，時間到之前不擋，時間一到就變回要做的事（去查那個 worker）；只有清單裡每一項都是這樣或卡住，才可以排好喚醒停下。等使用者不能這樣寫。卡在外部的項目寫 `BLOCKED <等什麼> UNBLOCK_AT: <ISO 時間帶時差>`（5.1.0，KI-292）：時間一到變回要做的事；沒寫時間的照舊算卡住，收尾時合併列一行。取消的改成 `- [-]` 並在同一列寫原因，收尾時另計、不算做完。一列只放一件：行中間的 `- [ ]` 讀不到，會提醒是第幾行。讀不到待辦清單（RESUME_STATE 沒有 `## TODO` 段）不算全部做完：擋一次，補上這段再停（5.0.0；範本 `templates/RESUME_STATE.md` 有這段，每列寫負責工單和期限）。清單還有能做的項目又不是這三種，擋一次並寫出下一項；同一則訊息再停或平台說已擋過（`stop_hook_active`），只提醒。
+- **說完成要附實際輸出（4.0.0 N13）。** 回覆或報告說「完成／PASS」，要貼指令輸出（``` 段）或寫出真的存在的檔案（log、證據紀錄、截圖）；分頁內容讀到最後一頁並寫 `PAGES: n/n`。沒附：`gate_check.py --report` 不過，`stop_gate.py --hook stop` 擋一次再提醒。5.1.0 起收尾檢查只擋「現在宣稱這件事做完了」：「只做完盤點」「做完再一起報」「等三條線都做完」「做完的樣子」、引號或行內碼裡的字、表格標題列都不算；還沒做完就寫清楚還剩什麼，不用避開這兩個字。
+- **喚醒紀錄。** 還有未完成的工作就停，要先寫 `WAKE_AT`：預設（`wake_windows: "auto"`，5.0.0）只要平台用量紀錄裡有的窗（沒有 5 小時窗的方案只寫每週）；讀不到用量紀錄時有一個未來的 `WAKE_AT` 就算，`doctor.py` 會報告；每週重置剛過、還沒寫下一次時，收尾檢查用「上次 + 7 天」推算並標「推算」，只提醒、不擋、也不替你寫進檔案（5.1.0，KI-290），完全讀不到重置時間才擋；寫法和重置時間的讀法只寫在一處：〈額度重置後的喚醒〉的「重置時間」。
 - **時間照工具給的（4.0.0 N6）。** AI 不自己寫時間：狀態檔、日誌、報告要寫時間，抄工具印的 `NOW: <時間> (clock)` 那一行（`resume_inject.py` 注入時帶、`stop_gate.py leftovers` 開頭印、`_common.py --now` 單獨印）。
 - **寫檔不寫一半（N6）。** DW 工具寫狀態檔和日誌一律先寫同資料夾的暫存檔再取代（`_common.py` 的原子寫入），當掉時舊檔不變。
 - **收尾清單（N6）。** 一段工作結束前跑 `stop_gate.py leftovers`：列出暫存檔、還拿著的鎖、還活著的程序、重複標題、沒有負責人的 FAIL、太大的 RESUME_STATE；`LEFTOVERS: FOUND n` 先收乾淨再結束。它只列，不刪也不停。
@@ -287,11 +287,11 @@ RESUME_STATE 每次續接都整份讀進 context，太大就是每輪多花額�
 - **規則真的有載入（4.0.0 N11）。** 平台說它載入了哪些規則檔時（Claude Code 的 InstructionsLoaded 類事件，欄位 NOT_VERIFIED），把那個事件接到 `doctor.py --rules-load-record <LOG>`，在 `runtime.rules_load` 寫 `log`、`sessions_log` 和欄位名。`doctor.py --rules-load` 列出沒有載入紀錄的 session 或子代理（`RULES_NOT_LOADED`，exit 1）；沒設來源印 `~ WARN RULES_LOAD_UNKNOWN`，不當成通過。
 
 - **收尾要留暫存提交和 PO 指示（4.0.0 B8c）。** 到收尾線（`usage.warn_pct`）後跑 `usage_line.py wrap-up --po-note "<PO 說的話>" --po-source <PO 原話檔或紀錄編號>`：PO 指示寫進狀態檔的「PO 臨時指示」段，再把自己工作樹已追蹤的變更做一個暫存提交（不推送；未追蹤檔預設不收，`wrap_up.add` 改 `all` 才收）。合併、rebase 還沒做完或 detached HEAD 不提交，印 `REFUSED`，自己收或在 RESUME_STATE 寫原因。先加 `--dry-run` 看它會做什麼。
-- **轉述 PO 要附出處（B8c）。** 工單、收尾報告、最後一則訊息寫「PO 說／PO 12-05：／依 PO 指示」，同一行或下一行 `出處:` 要寫 PO 原話檔或紀錄編號（DD-／PO-／OD-／CH-／ACT-）。沒寫：`dispatch_check.py --order／--report／--log` 印 `~ WARN PO_UNSOURCED`，`stop_gate.py check` 和收尾 hook 提醒；加 `--strict` 或設 `stop_gate.po_source_strict: true` 才擋。轉述不是授權。偵測只看字面，問 PO（由／請／待 PO 決定、ask the PO）不算轉述。收尾檢查另外放過兩種（5.0.2，KI-293）：只說明停下的原因（「PO 指示的暫停」「依 PO 指示暫停中」），和用引號或 `>` 引別的會話說的話；裡面提到 PO 核准、同意的仍要出處，工單和報告照舊全查。
+- **轉述 PO 要附出處（B8c）。** 工單、收尾報告、最後一則訊息寫「PO 說／PO 12-05：／依 PO 指示」，同一行或下一行 `出處:` 要寫 PO 原話檔或紀錄編號（DD-／PO-／OD-／CH-／ACT-）。沒寫：`dispatch_check.py --order／--report／--log` 印 `~ WARN PO_UNSOURCED`，`stop_gate.py check` 和收尾 hook 提醒；加 `--strict` 或設 `stop_gate.po_source_strict: true` 才擋。轉述不是授權。偵測只看字面，問 PO（由／請／待 PO 決定、ask the PO）不算轉述。收尾檢查另外放過兩種（5.1.0，KI-293）：只說明停下的原因（「PO 指示的暫停」「依 PO 指示暫停中」），和用引號或 `>` 引別的會話說的話；裡面提到 PO 核准、同意的仍要出處，工單和報告照舊全查。
 - **跨專案鎖登記（B8c）。** `locks.registry` 指到同一台機器各專案共用的一個檔案，`dwlock.py` 拿鎖、還鎖時順便登記；`dwlock.py registry` 列出所有專案的鎖。別的專案拿著 PERF 時再拿 PERF，只警告 `LOCK_OTHER_PROJECT`，不等。登記檔壞了只警告，本專案的鎖照常。
 - **帳號對用量檔（B8c）。** 有兩個以上帳號時，`usage.accounts` 寫「帳號名 → 用量檔」，`account_file`（第一行是帳號名）或 `account_env` 說現在用哪個帳號。查不到帳號印 `NOT_AVAILABLE`，不拿別的帳號的檔來猜。`usage_line.py account` 印現在對到哪個檔。
 - **收尾豁免上限（B8c）。** `usage.exempt_pct`（例如 5）：過了停止線，收尾工作最多再用這麼多點；到 `stop_pct + exempt_pct` 只放行讀檔、寫狀態檔和 `usage.final_allow` 列的指令，其他都擋（`USAGE_EXEMPT_SPENT`）。不設就沒有上限，和以前一樣。
-- **喚醒計時要登記（B8c）。** 自己排的喚醒或檢查用 `stop_gate.py timer-add --id <名> --at <ISO 時間> --what <做什麼>` 登記，做完跑 `timer-done --id <名>`；`wake --write` 會自動登記。`stop_gate.py leftovers` 列出還沒做完的計時（時間已過的印 `TIMER_PAST`），結束前收乾淨。過期超過一天還沒結案的印 `TIMER_OVERDUE`，收尾檢查也會合併提醒一行（不擋）；漏帶 `--config` 而在工作區另外寫出的第二份登記檔，裡面還有沒結案的計時就印 `TIMER_FILE <資料夾>`（5.0.2，KI-294）。
+- **喚醒計時要登記（B8c）。** 自己排的喚醒或檢查用 `stop_gate.py timer-add --id <名> --at <ISO 時間> --what <做什麼>` 登記，做完跑 `timer-done --id <名>`；`wake --write` 會自動登記。`stop_gate.py leftovers` 列出還沒做完的計時（時間已過的印 `TIMER_PAST`），結束前收乾淨。過期超過一天還沒結案的印 `TIMER_OVERDUE`，收尾檢查也會合併提醒一行（不擋）；漏帶 `--config` 而在工作區另外寫出的第二份登記檔，裡面還有沒結案的計時就印 `TIMER_FILE <資料夾>`（5.1.0，KI-294）。
 - **平台設定有沒有填（B8c）。** `_runtime.py --config director_work.json --check` 列出只有平台知道的設定（打字紀錄、用量檔、帳號、豁免、鎖登記、計時登記）哪些沒填；沒填的功能印 `NOT_AVAILABLE`，不當成通過。
 - **並行上限只管 dwlock 的工作（設計限制）。** `func_max_parallel` 只數經過 `dwlock.py`（或 `run_groups.py`）拿位子的工作；平台自己開的子代理、背景指令、別的工具開的程序它看不到，也不擋。要算進去就用 `dwlock.py run` 包起來。原因：DW 看不到也不該去管平台的排程，猜別人的程序會誤擋或誤停。
 

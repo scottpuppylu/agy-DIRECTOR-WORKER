@@ -13,7 +13,7 @@ The field names are not fixed: runtime.usage.fields maps five_hour_pct / week_pc
 to dotted paths in that JSON; the defaults are the Claude statusline names (rate_limits.five_hour.used_percentage ...).
 A variant whose platform writes other names changes the map, not the code. The highest mapped percent counts.
 `record` stores a platform's stdin JSON (for example from a statusline command) in the usage file, atomically.
-5.0.2 (KI-337): `record --status-settings FILE` (repeatable) then runs the statusLine command of the first FILE that has
+5.1.0 (KI-337): `record --status-settings FILE` (repeatable) then runs the statusLine command of the first FILE that has
 one (a settings JSON of the user), with the same stdin, and prints what it prints, so a project status line does not hide
 the user's own. A command that runs this tool again is skipped; without a command, or when it fails or takes over 5 s, the
 USAGE_RECORDED line is printed as before.

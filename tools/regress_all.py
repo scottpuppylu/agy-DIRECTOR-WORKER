@@ -35,7 +35,7 @@ Registry problems: REG_SCHEMA (not dw-regressions/1, no tests list), REG_FIELD (
 REG_DUPLICATE (a name listed twice), REG_UNKNOWN_ONLY (--only names a test the registry does not have). A test of a
 layer this checkout does not hold whose suite is absent is `~ WARN REG_OTHER_LAYER` and is not run. A `test_ki_<n>_`
 name whose number is not one of its ki entries is `~ WARN REG_KI_NAME`.
-5.0.2 (KI-336), "not in this layer" and "does not exist" are told apart:
+5.1.0 (KI-336), "not in this layer" and "does not exist" are told apart:
   --layer-repo LAYER=DIR  (repeatable) the checkout of another layer: its tests are looked up there by name (read, not
                           run). Found: OK; not defined in its suite: FAIL REG_MISSING; no such suite: REG_SUITE_MISSING.
                           Without it REG_OTHER_LAYER only says that nobody looked.
@@ -87,7 +87,7 @@ VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
 KI_RE = re.compile(r"^KI-\d+$")
 BASE_LAYERS = ("base", "基板")
 LAYER_FOLDERS = {"cld": "adapters/claude", "agy": "adapters/antigravity", "cdx": "adapters/codex",
-                 "dsh": "adapters/deepseek"}  # 5.0.2 (KI-336): where each variant keeps its suite
+                 "dsh": "adapters/deepseek"}  # 5.1.0 (KI-336): where each variant keeps its suite
 
 
 def layer_of(entry):
@@ -135,13 +135,13 @@ def load_registry(path):
 
 
 def suite_layer(suite):
-    """5.0.2 (KI-336): the layer a suite path belongs to, None when it is no known place."""
+    """5.1.0 (KI-336): the layer a suite path belongs to, None when it is no known place."""
     folder = suite.replace("\\", "/").rpartition("/")[0]
     return "base" if folder == "tools" else next((k for k, v in LAYER_FOLDERS.items() if v == folder), None)
 
 
 def defines(path, name):
-    """5.0.2 (KI-336): the file has a function of that name (read, never loaded: another checkout's code)."""
+    """5.1.0 (KI-336): the file has a function of that name (read, never loaded: another checkout's code)."""
     try:
         text = path.read_text(encoding="utf-8-sig", errors="replace")
     except OSError:
@@ -150,7 +150,7 @@ def defines(path, name):
 
 
 def layer_notes(entry, held):
-    """5.0.2 (KI-336): warnings about a row whose layer is unknown or is not the layer of its suite."""
+    """5.1.0 (KI-336): warnings about a row whose layer is unknown or is not the layer of its suite."""
     name, layer, suite = entry["name"], layer_of(entry), str(entry.get("suite") or DEFAULT_SUITE)
     owner = suite_layer(suite)
     if layer != "base" and layer not in LAYER_FOLDERS and layer not in held:
@@ -163,14 +163,14 @@ def layer_notes(entry, held):
 
 
 def elsewhere(repo, suite, name):
-    """5.0.2 (KI-336): where a name that its suite lacks is: another self-test of this checkout, or nowhere."""
+    """5.1.0 (KI-336): where a name that its suite lacks is: another self-test of this checkout, or nowhere."""
     files = [repo / "tools" / "selftest.py", *sorted((repo / "adapters").glob("*/selftest*.py"))]
     found = [f.relative_to(repo).as_posix() for f in files if f != suite and defines(f, name)]
     return f"it is in {', '.join(found)}: fix the row's layer / suite" if found else "in no self-test of this checkout"
 
 
 def layer_dirs(values):
-    """5.0.2 (KI-336): {layer: checkout} of --layer-repo LAYER=DIR."""
+    """5.1.0 (KI-336): {layer: checkout} of --layer-repo LAYER=DIR."""
     out = {}
     for value in values:
         layer, sep, folder = value.partition("=")
@@ -370,7 +370,7 @@ def main(argv=None):
                     "passes the previous release; `previous`: read it from CHANGELOG.md and VERSION, what CI passes)")
     ap.add_argument("--timeout", type=int, default=1800, help="seconds per run for --new (default 1800)")
     ap.add_argument("--ledger", help="a known-issues ledger: each done row needs a registered test")
-    ap.add_argument("--layer-repo", action="append", default=[], metavar="LAYER=DIR", help="5.0.2 (KI-336): the checkout "
+    ap.add_argument("--layer-repo", action="append", default=[], metavar="LAYER=DIR", help="5.1.0 (KI-336): the checkout "
                     "of another layer; the tests registered for it must exist there (looked up, not run)")
     a = ap.parse_args(argv)
     a.layer = sorted({"base" if x.lower() in BASE_LAYERS else x.lower() for x in a.layer} or {"base"})
@@ -437,7 +437,7 @@ def main(argv=None):
                 warnings.append(f"WARN REG_KI_NAME {name}: name says KI-{number.group(1)}, ki is {entry.get('ki')}")
             warnings += layer_notes(entry, set(a.layer) | set(others))
             suite_path = repo / str(entry.get("suite") or DEFAULT_SUITE)
-            if layer in others and layer not in a.layer:  # 5.0.2 (KI-336)
+            if layer in others and layer not in a.layer:  # 5.1.0 (KI-336)
                 other += 1
                 there = others[layer] / str(entry.get("suite") or DEFAULT_SUITE)
                 got = [] if defines(there, name) else [

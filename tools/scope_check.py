@@ -10,7 +10,7 @@ The line above the last one counts each state. FORBIDDEN wins over SCOPE. A path
 
 List items follow gate_check: ` #` starts a comment, and an item in backticks is taken as written.
 Globs are relative to the repo root: `*` stays inside one folder, `**` crosses folders, a name without a wildcard also
-covers everything below it. 5.0.2 (KI-314): as in gitignore, an entry with no slash (`*.js`, `setup.py`) matches in any
+covers everything below it. 5.1.0 (KI-314): as in gitignore, an entry with no slash (`*.js`, `setup.py`) matches in any
 folder; with a slash it is relative to the repo root, and a leading `/` says the root itself (`/*.js`). A full-width
 note after the path (`src/new.js（新）`) is not part of it. Case is ignored on Windows.
 Not seen: ignored files, files outside the repo. Only reads.
@@ -95,7 +95,7 @@ NOTE = re.compile(r"(?<=[^/\s])\s*（[^（）/]*）\s*$")
 
 
 def without_note(glob):
-    """5.0.2 (KI-314): the entry with forward slashes and without a full-width note after the path (（新）)."""
+    """5.1.0 (KI-314): the entry with forward slashes and without a full-width note after the path (（新）)."""
     g = glob.replace("\\", "/")
     return NOTE.sub("", g)
 
@@ -109,7 +109,7 @@ def glob_regex(glob):
 
 def glob_body(g):
     named = not re.search(r"[*?]", g)
-    if "/" not in g:  # 5.0.2 (KI-314): as in gitignore and hook_guard
+    if "/" not in g:  # 5.1.0 (KI-314): as in gitignore and hook_guard
         g = "**/" + g
     g = g[2:] if g.startswith("./") else g.lstrip("/")
     g = g + "**" if g.endswith("/") else g

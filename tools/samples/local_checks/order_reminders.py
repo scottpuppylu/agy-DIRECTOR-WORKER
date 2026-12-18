@@ -1,4 +1,4 @@
-"""An optional sample for tools/local_checks/ (5.0.2, KI-335): two reminders about orders not dispatched yet.
+"""An optional sample for tools/local_checks/ (5.1.0, KI-335): two reminders about orders not dispatched yet.
 
 Off until the project copies it: samples/local_checks/order_reminders.py -> local_checks/order_reminders.py, both in the
 tools/ folder of the project (DIRECTOR/tools/). No install ever touches local_checks/. To leave one rule out, delete its

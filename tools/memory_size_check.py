@@ -311,7 +311,7 @@ def must_read_files(root, beginner=False):
 
 
 def no_map(root):
-    """5.0.2 (KI-307): what is wrong when ROOT has a README.md that marks no doc 每輪必讀; "" otherwise. It used to show
+    """5.1.0 (KI-307): what is wrong when ROOT has a README.md that marks no doc 每輪必讀; "" otherwise. It used to show
     as a file that was not found, under a name nobody wrote."""
     try:
         text = (pathlib.Path(root) / "README.md").read_text(encoding="utf-8")
@@ -324,7 +324,7 @@ def no_map(root):
 def chain(paths, max_bytes, rules=(), min_margin=None, mapless=""):
     """The --chain report (3.0.0, D4): CHAIN lines, DUP lines, the summary; returns the exit code. rules (3.0.0 B19):
     platform rule files whose DW section is part of the chain. 5.0.0 KI-066: margin = limit - CRLF bytes; under
-    CHAIN_MARGIN a warning line, under min_margin (when given) FAIL. mapless (5.0.2): what no_map() said; counts as
+    CHAIN_MARGIN a warning line, under min_margin (when given) FAIL. mapless (5.1.0): what no_map() said; counts as
     missing."""
     files, missing, invalid, total, lf_total, crlf_total = [], [], [], 0, 0, 0
     if mapless:

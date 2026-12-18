@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "about": "5.0.2 (KI-319): when each tool of tools/*.py is meant to run, so that a tool nobody runs is seen. One row per tool file; selftest fails when a file has no row. when: hook = a hook or the status line runs it by itself; dispatch = before work is handed out; stop = before work is called done; release = before a version goes out; resume = after a restart or a compaction; setup = when the rules are put in place or checked; maintainer = only in the rule pack's own repository; on_demand = when the case comes up; library = another tool loads it, nobody runs it. via: tools that run this one themselves, so a run of one of them counts. tools/tool_use.py reads this file; doctor.py lists what was never run.",
+  "about": "5.1.0 (KI-319): when each tool of tools/*.py is meant to run, so that a tool nobody runs is seen. One row per tool file; selftest fails when a file has no row. when: hook = a hook or the status line runs it by itself; dispatch = before work is handed out; stop = before work is called done; release = before a version goes out; resume = after a restart or a compaction; setup = when the rules are put in place or checked; maintainer = only in the rule pack's own repository; on_demand = when the case comes up; library = another tool loads it, nobody runs it. via: tools that run this one themselves, so a run of one of them counts. tools/tool_use.py reads this file; doctor.py lists what was never run.",
   "tools": {
     "_common": {"when": "library"},
     "_runtime": {"when": "library"},

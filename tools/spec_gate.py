@@ -111,7 +111,7 @@ whole (the two are not mixed). A value that is not a non-empty string, a VARIANT
 that disagree, or a reinstall backup folder (.bak) leave the base way; gate_check and dispatch_check load this
 file and print the same way.
 
-5.0.2 (KI-313) the gate switched off by the user: a platform hook that heard the user say so keeps
+5.1.0 (KI-313) the gate switched off by the user: a platform hook that heard the user say so keeps
 DIRECTOR/adapters/<name>/SPEC_GATE_SWITCH.json (kind `...-spec-gate-switch`, want off|on, verified, prompt,
 recorded_at). switched_off() reads it for gate_check --hash and dispatch_check --log: they then print one
 `SPEC_GATE: OFF` line instead of a FAIL for a card that is not settled or not approved (UNAPPROVED). The newest record
@@ -1043,7 +1043,7 @@ UNAPPROVED = {"NO_BRIEF", "NOT_LOCKED", "NO_CONFIRM_TIME", "NO_CONFIRM_WORDS", "
 
 
 def switched_off(brief, lines, folders=()):
-    """5.0.2 (KI-313): the `SPEC_GATE: OFF ...` line when the user switched the gate off and every reason in lines
+    """5.1.0 (KI-313): the `SPEC_GATE: OFF ...` line when the user switched the gate off and every reason in lines
     (what run printed) is in UNAPPROVED, else None. folders: more DIRECTOR folders to look in beside the brief's."""
     codes = set(re.findall(r"^\s*- ([A-Z_]+):", "\n".join(lines), re.M))
     if not codes or not codes <= UNAPPROVED or history_problems(default_folder(brief)):

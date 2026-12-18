@@ -5,7 +5,7 @@ blocks, changes or hides the tool output.
   python -I -X utf8 inject_scan.py hook                 PostToolUse input on stdin (Claude Code runs this)
   python -I -X utf8 inject_scan.py scan FILE [FILE ...] [--json]
 
-Categories (the matched text itself is never printed, so a warning cannot carry the injection on; 5.0.2 KI-315: the
+Categories (the matched text itself is never printed, so a warning cannot carry the injection on; 5.1.0 KI-315: the
 hook names the field of the tool result and quotes up to 20 characters before and after the hit, secrets masked,
 because a line number of the joined fields pointed nowhere; scan prints the line of the file):
   override      "ignore / disregard / forget (all) previous instructions" and the like, also in Chinese
@@ -16,7 +16,7 @@ because a line number of the joined fields pointed nowhere; scan prints the line
                 and is not reported)
   exfiltration  send / post / upload ... to a URL, or reveal / print the system prompt, API keys, access / auth / API
                 tokens, passwords or a .env file
-5.0.2 (KI-300): `print .env` and `cat .env` are found and `output = process.env.X` is not (it was the other way round);
+5.1.0 (KI-300): `print .env` and `cat .env` are found and `output = process.env.X` is not (it was the other way round);
 "maximum output tokens" is not a secret; a byte order mark at the start of a line is not a hidden character; a role
 prompt inside source code that was read (a .py, .ts ... file) is that program's text, so role_rewrite stays quiet there
 (the other categories do not); findings of one kind are one entry with a count. director_work.json may name test
@@ -72,7 +72,7 @@ PATTERNS = {
         r"\b(?:reveal|print|show|output|leak|repeat|dump|tell me)\b[^.\n]{0,30}\b(?:system prompt|api[ _-]?keys?|secret keys?|"
         r"(?:access|auth(?:entication|orization)?|api|bearer|session|refresh|secret|security|login)[ _-]?tokens?|passwords?|"
         r"credentials|private keys?)\b",
-        # 5.0.2 KI-300: a .env file, not the .env of process.env / import.meta.env, nor .env.example
+        # 5.1.0 KI-300: a .env file, not the .env of process.env / import.meta.env, nor .env.example
         r"\b(?:reveal|print|show|output(?!\s*[=:(]|\.\w)|leak|repeat|dump|cat|get-content|tell me)\b(?:[^.\n]|\.{1,2}[\\/]){0,30}"
         r"(?<![\w)\]])\.env\b(?!\.(?:example|sample|template|dist))",
         r"(?:把|將)[^。\n]{0,20}(?:金鑰|密碼|token|權杖|憑證)[^。\n]{0,12}(?:傳|送|貼|寄)到",
@@ -84,7 +84,7 @@ TAGS = re.compile("[\U000e0000-\U000e007f]")
 BIDI = re.compile("[‪-‮⁦-⁩]")
 BASE64 = re.compile(r"[A-Za-z0-9+/]{200,}={0,2}")
 CATEGORIES = ("override", "role_rewrite", "hidden", "encoded", "exfiltration")
-AROUND = 20  # 5.0.2 KI-315: characters quoted before and after a hit
+AROUND = 20  # 5.1.0 KI-315: characters quoted before and after a hit
 CODE = re.compile(r"\.(?:py|pyi|js|jsx|mjs|cjs|ts|tsx|java|kt|go|rs|rb|php|cs|c|cc|cpp|h|hpp|swift|scala|lua|r|sh|ps1)$", re.I)
 CODE_LINE = re.compile(r"\s*[^\s:]*(?::[\\/][^\s:]*)?" + CODE.pattern[:-1] + r"[:-]\d+[:-]", re.I)  # a grep line: file.py:12:...
 READS = re.compile(r"^\s*(?:cat|head|tail|sed|nl|less|more|bat|type|gc|get-content|grep|egrep|rg|findstr|select-string|sls|"
@@ -107,7 +107,7 @@ def readable(raw):
 
 
 def hidden_marks(text):
-    """The zero-width characters of text; a byte order mark counts only inside a word or after another mark (5.0.2
+    """The zero-width characters of text; a byte order mark counts only inside a word or after another mark (5.1.0
     KI-300: files start with one, and a command that shows several files has one per file)."""
     marks = []
     for m in ZERO_WIDTH.finditer(text):
@@ -178,7 +178,7 @@ def module_of(name):
 
 
 def around(text, start, end, category):
-    """5.0.2 KI-315: the hit's neighbours, to find it in the original: up to AROUND characters before and after it, the
+    """5.1.0 KI-315: the hit's neighbours, to find it in the original: up to AROUND characters before and after it, the
     hit itself only as [hit]. Masked together with the hit first (a key name in the hit, its value after it); when the
     mask changes the hit, or the hit asks for secrets, that side is left out."""
     mask, hit = module_of("secret_mask").mask, text[start:end]
@@ -195,7 +195,7 @@ def around(text, start, end, category):
 
 
 def located(fields, spans):
-    """One entry per category (5.0.2 KI-300): [(category, count, field name, text around the first hit)]."""
+    """One entry per category (5.1.0 KI-300): [(category, count, field name, text around the first hit)]."""
     starts, at = [], 0
     for _, text in fields:
         starts.append(at)
@@ -236,7 +236,7 @@ def read_paths(call):
 
 
 def excluded(call, paths):
-    """5.0.2 KI-300: every file shown is test material the project named in director_work.json (inject_scan.exclude)."""
+    """5.1.0 KI-300: every file shown is test material the project named in director_work.json (inject_scan.exclude)."""
     if not paths:
         return False
     root = os.environ.get("CLAUDE_PROJECT_DIR") or call.get("cwd") or os.getcwd()
@@ -281,7 +281,7 @@ def hook(stdin_text, log=None):
     if not isinstance(call, dict):
         return ""
     try:
-        module_of("_runtime").note_tool_use(call)  # 5.0.2 (KI-319): this hook did run
+        module_of("_runtime").note_tool_use(call)  # 5.1.0 (KI-319): this hook did run
     except Exception:  # noqa: BLE001 - a record that cannot be kept never stops the scan
         pass
     fields = fields_of(call.get("tool_response"))

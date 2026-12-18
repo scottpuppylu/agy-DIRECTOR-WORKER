@@ -2659,183 +2659,183 @@
     {
       "name": "test_ki_296_secret_variable_shown_not_named",
       "ki": "KI-296",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "5.0.2: G51 blocks a secret variable only when it is shown (alone on a line, an output command, in a shown string, through another name), in every mode; assignments, dummy values, $maxTokens, $keys, Python in a PowerShell here-string and checks such as $env:X -ne $null pass; the message names the matched part with a value after = masked"
+      "expect": "5.1.0: G51 blocks a secret variable only when it is shown (alone on a line, an output command, in a shown string, through another name), in every mode; assignments, dummy values, $maxTokens, $keys, Python in a PowerShell here-string and checks such as $env:X -ne $null pass; the message names the matched part with a value after = masked"
     },
     {
       "name": "test_ki_297_clixml_is_a_credential_file",
       "ki": "KI-297",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "5.0.2: *.clixml (Export-Clixml credentials) is in G50: showing one is blocked in every mode (Import-Clixml x | Format-List, a later $c, a pipe from Get-ChildItem, Read, Bash cat); $c = Import-Clixml x handed on without showing it, and listing file names, pass"
+      "expect": "5.1.0: *.clixml (Export-Clixml credentials) is in G50: showing one is blocked in every mode (Import-Clixml x | Format-List, a later $c, a pipe from Get-ChildItem, Read, Bash cat); $c = Import-Clixml x handed on without showing it, and listing file names, pass"
     },
     {
       "name": "test_ki_295_search_pattern_is_not_a_path",
       "ki": "KI-295",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "5.0.2: the pattern of grep / rg / findstr / Select-String is text, never a G50 path (ls | grep -v \"clixml\\|\\.env\" passes); the file a search reads is still blocked (grep x .env, grep -f .env x)"
+      "expect": "5.1.0: the pattern of grep / rg / findstr / Select-String is text, never a G50 path (ls | grep -v \"clixml\\|\\.env\" passes); the file a search reads is still blocked (grep x .env, grep -f .env x)"
     },
     {
       "name": "test_ki_299_approved_push_runs_in_block_mode",
       "ki": "KI-299",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "5.0.2 KI-299: in block mode an approved `git push REMOTE BRANCH` or `git worktree remove PATH` runs: the yes is read from the PO's own lines of the transcript the host names, covers that remote + branch or path only, ends after 12 hours or with a later no, and is written to the log; force, other targets, reset --hard, a summary, another agent's message or a condition release nothing"
+      "expect": "5.1.0 KI-299: in block mode an approved `git push REMOTE BRANCH` or `git worktree remove PATH` runs: the yes is read from the PO's own lines of the transcript the host names, covers that remote + branch or path only, ends after 12 hours or with a later no, and is written to the log; force, other targets, reset --hard, a summary, another agent's message or a condition release nothing"
     },
     {
       "name": "test_ki_299_plain_push_leaves_the_deny_list",
       "ki": "KI-299",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "5.0.2 KI-299: block / ask mode writes only the force, delete and mirror forms of git push into permissions.deny / ask; setup takes out the plain `git push *` an earlier version wrote (it stopped an approved push before the hook ran) and keeps the user's own rules"
+      "expect": "5.1.0 KI-299: block / ask mode writes only the force, delete and mirror forms of git push into permissions.deny / ask; setup takes out the plain `git push *` an earlier version wrote (it stopped an approved push before the hook ran) and keeps the user's own rules"
     },
     {
       "name": "test_ki_312_mcp_terminal_is_a_shell",
       "ki": "KI-312",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "5.0.2 KI-312: an mcp__ tool whose input has a command text is checked like Bash / PowerShell (all rules, the approved push passes too); other MCP tools are judged as before"
+      "expect": "5.1.0 KI-312: an mcp__ tool whose input has a command text is checked like Bash / PowerShell (all rules, the approved push passes too); other MCP tools are judged as before"
     },
     {
       "name": "test_ki_300_inject_scan_env_and_tokens",
       "ki": "KI-300",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "5.0.2 KI-300: inject_scan finds `print .env` / `cat .env` and not `output = process.env.X`; tokens need access / auth / API ...; a byte order mark at a line start is not hidden text; role prompts in source code that was read stay quiet; one entry per kind; director_work.json inject_scan.exclude names test material"
+      "expect": "5.1.0 KI-300: inject_scan finds `print .env` / `cat .env` and not `output = process.env.X`; tokens need access / auth / API ...; a byte order mark at a line start is not hidden text; role prompts in source code that was read stay quiet; one entry per kind; director_work.json inject_scan.exclude names test material"
     },
     {
       "name": "test_ki_315_inject_scan_names_the_field",
       "ki": "KI-315",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "5.0.2 KI-315: the inject_scan warning names the field of the tool result and up to 20 characters before and after the hit (the hit as [hit], secrets masked) instead of a line number of the joined fields"
+      "expect": "5.1.0 KI-315: the inject_scan warning names the field of the tool result and up to 20 characters before and after the hit (the hit as [hit], secrets masked) instead of a line number of the joined fields"
     },
     {
       "name": "test_ki_301_poll_hint_counts_only_files",
       "ki": "KI-301",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "5.0.2 KI-301: poll_hint counts only files that are read: not option values (-Encoding utf8), variables, `n, +N, redirect targets or here-document text; Get-Content counts on a log-like name or with -Tail / -Wait"
+      "expect": "5.1.0 KI-301: poll_hint counts only files that are read: not option values (-Encoding utf8), variables, `n, +N, redirect targets or here-document text; Get-Content counts on a log-like name or with -Tail / -Wait"
     },
     {
       "name": "test_ki_298_own_files_quiet_others_listed",
       "ki": "KI-298",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "5.0.2: deleting files the agent itself made (shown by the host's conversation file of that agent) is not reported; a wildcard or a whole folder that takes files of others is, with their names, also in a shared scratchpad; overwritten, failed, later changed or unproven files are reported as before"
+      "expect": "5.1.0: deleting files the agent itself made (shown by the host's conversation file of that agent) is not reported; a wildcard or a whole folder that takes files of others is, with their names, also in a shared scratchpad; overwritten, failed, later changed or unproven files are reported as before"
     },
     {
       "name": "test_ki_296_secret_file_read_back",
       "ki": "KI-296",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "5.0.2: a secret written to a file (>, >>, tee, Out-File, Set-Content, File.WriteAllText, a copy) and printed from it on the same line is blocked as shown; only writing it to a file, printing another file or handing the file's text to a program passes"
+      "expect": "5.1.0: a secret written to a file (>, >>, tee, Out-File, Set-Content, File.WriteAllText, a copy) and printed from it on the same line is blocked as shown; only writing it to a file, printing another file or handing the file's text to a program passes"
     },
     {
       "name": "test_ki_288_dispatched_items_are_waiting",
       "ki": "KI-288",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "5.0.2: a todo item with WAITING_ON: <who> CHECK_BY: <future ISO time> is waiting, not open doable work (N16), and the stop still needs a wake record (N17); a passed, missing or unreadable CHECK_BY, or waiting for the user, keeps it open"
+      "expect": "5.1.0: a todo item with WAITING_ON: <who> CHECK_BY: <future ISO time> is waiting, not open doable work (N16), and the stop still needs a wake record (N17); a passed, missing or unreadable CHECK_BY, or waiting for the user, keeps it open"
     },
     {
       "name": "test_ki_289_done_claim_means_now",
       "ki": "KI-289",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "5.0.2: N13 stops only a claim that the work is finished now with no real output; a part, a plan, a condition, an attributive, quoted words, inline code and a table header are not claims; a claim after a label, in a table body, or followed by a problem list still blocks"
+      "expect": "5.1.0: N13 stops only a claim that the work is finished now with no real output; a part, a plan, a condition, an attributive, quoted words, inline code and a table header are not claims; a claim after a label, in a table body, or followed by a problem list still blocks"
     },
     {
       "name": "test_ki_290_week_reset_inferred",
       "ki": "KI-290",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "5.0.2: once the recorded weekly reset has passed, N17 works out the next one as last + 7 days, labels it inferred (推算, not official) and only reminds; it blocks only when no weekly reset time can be read; the 5h window is unchanged"
+      "expect": "5.1.0: once the recorded weekly reset has passed, N17 works out the next one as last + 7 days, labels it inferred (推算, not official) and only reminds; it blocks only when no weekly reset time can be read; the 5h window is unchanged"
     },
     {
       "name": "test_ki_291_reset_times_local_too",
       "ki": "KI-291",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "5.0.2: RESET_AT / WAKE_AT lines of stop_gate wake and reset_time end with the local time (local=<ISO with offset>); an item that waits for a quota reset with an UNBLOCK_AT / CHECK_BY before that window's recorded reset is one merged reminder, never a block"
+      "expect": "5.1.0: RESET_AT / WAKE_AT lines of stop_gate wake and reset_time end with the local time (local=<ISO with offset>); an item that waits for a quota reset with an UNBLOCK_AT / CHECK_BY before that window's recorded reset is one merged reminder, never a block"
     },
     {
       "name": "test_ki_292_blocked_expires_cancelled_inline",
       "ki": "KI-292",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "5.0.2: BLOCKED with UNBLOCK_AT is doable again after that time (all such items in one line), with no time it stays blocked and is listed; - [-] counts as cancelled and a missing reason reminds; a - [ ] in the middle of a line reminds with its line number"
+      "expect": "5.1.0: BLOCKED with UNBLOCK_AT is doable again after that time (all such items in one line), with no time it stays blocked and is listed; - [-] counts as cancelled and a missing reason reminds; a - [ ] in the middle of a line reminds with its line number"
     },
     {
       "name": "test_ki_293_po_status_is_not_an_instruction",
       "ki": "KI-293",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "5.0.2: the PO source reminder of the closing check skips a sentence that only names the pause the PO ordered and the quoted words of another session; a new instruction, an authorisation and the PO's own words still need a source"
+      "expect": "5.1.0: the PO source reminder of the closing check skips a sentence that only names the pause the PO ordered and the quoted words of another session; a new instruction, an authorisation and the PO's own words still need a source"
     },
     {
       "name": "test_ki_294_overdue_timers_and_second_file",
       "ki": "KI-294",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "5.0.2: a timer more than a day past and not done is named at the closing (REMIND, never a block) and as TIMER_OVERDUE in leftovers; open timers in a second registry of the same workspace are named with the way to close them"
+      "expect": "5.1.0: a timer more than a day past and not done is named at the closing (REMIND, never a block) and as TIMER_OVERDUE in leftovers; open timers in a second registry of the same workspace are named with the way to close them"
     },
     {
       "name": "test_ki_313_spec_gate_switched_off",
       "ki": "KI-313",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "5.0.2: with a verified record that the user switched the spec gate off, gate_check --hash and dispatch_check --log print one SPEC_GATE: OFF line with the user's words and date instead of FAIL; a broken, unverified or switched-on record and a tampered approval history still fail"
+      "expect": "5.1.0: with a verified record that the user switched the spec gate off, gate_check --hash and dispatch_check --log print one SPEC_GATE: OFF line with the user's words and date instead of FAIL; a broken, unverified or switched-on record and a tampered approval history still fail"
     },
     {
       "name": "test_ki_314_scope_bare_glob_any_folder",
       "ki": "KI-314",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "5.0.2: a SCOPE / FORBIDDEN pattern with no slash matches in any folder and a full-width note after a path is dropped; a pattern with a slash, also a leading one, matches exactly what it did"
+      "expect": "5.1.0: a SCOPE / FORBIDDEN pattern with no slash matches in any folder and a full-width note after a path is dropped; a pattern with a slash, also a leading one, matches exactly what it did"
     },
     {
       "name": "test_ki_302_variable_is_no_proof",
       "ki": "KI-302",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "5.0.2: report_vs_audit takes a log word that is only a variable with no known value as no evidence: a claim needs its program and 2 words written in the log, else UNVERIFIED (in log variables) or FAIL; a run through a known variable, a part-variable path or an exact quote stays OK"
+      "expect": "5.1.0: report_vs_audit takes a log word that is only a variable with no known value as no evidence: a claim needs its program and 2 words written in the log, else UNVERIFIED (in log variables) or FAIL; a run through a known variable, a part-variable path or an exact quote stays OK"
     },
     {
       "name": "test_ki_317_report_is_not_its_own_proof",
       "ki": "KI-317",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "5.0.2: report_vs_audit leaves out text a call only writes (here-document for cat, here-string for Set-Content, report lines, ran_line --cmd), names the agent on OK lines when the log has agent ids, and prints WARN no_ran when tests were ordered or claimed passed with no RAN line; scripts given to bash/python still count"
+      "expect": "5.1.0: report_vs_audit leaves out text a call only writes (here-document for cat, here-string for Set-Content, report lines, ran_line --cmd), names the agent on OK lines when the log has agent ids, and prints WARN no_ran when tests were ordered or claimed passed with no RAN line; scripts given to bash/python still count"
     },
     {
       "name": "test_ki_304_config_is_remembered",
       "ki": "KI-304",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "without --config the tools use the config remembered at the last setup --apply or the only one found; several or a missing one is a clear error; setup never says OK for an option that set nothing"
@@ -2843,7 +2843,7 @@
     {
       "name": "test_ki_303_local_changes_shown",
       "ki": "KI-303",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "install, doctor and guard_check name every installed tool changed by hand (a warning); tools/local_checks/*.py is the project's own place no install touches, and a broken check there only warns"
@@ -2851,7 +2851,7 @@
     {
       "name": "test_ki_303_local_checks_reach_the_gates",
       "ki": ["KI-303", "KI-319"],
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "tools/local_checks/*.py is really asked by stop_gate and dispatch_check: WARN reminds and lets pass, BLOCK stops with the project's words, a broken check only warns, what a check prints stays out of the answer, `repo` is the repository; hook_guard, inject_scan and poll_hint note that they ran"
@@ -2859,7 +2859,7 @@
     {
       "name": "test_ki_320_summary_is_not_the_user",
       "ki": "KI-320",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "the summary a host writes when it compacts a conversation is not the user's words: it approves no brief and releases no push; what the user types after it counts"
@@ -2867,7 +2867,7 @@
     {
       "name": "test_ki_306_waivers",
       "ki": "KI-306",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "an item named in director_work.json waivers (item, reason, source, expires) prints WAIVED and is not counted; an ended or incomplete waiver warns and counts again; security guards cannot be waived"
@@ -2875,7 +2875,7 @@
     {
       "name": "test_ki_319_tool_use",
       "ki": ["KI-319", "KI-318"],
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "every tool has a `when` row; hooks record which tools run; doctor / setup / install name (never fail on) the step tools nobody ran; a fresh install says no record yet; a reader command is no run; a decision is respected; a hook that is wired and has no run noted is named as a fact"
@@ -2883,7 +2883,7 @@
     {
       "name": "test_ki_305_guard_wrapper",
       "ki": "KI-305",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a registered guard_wrapper is the guard: setup adds no hook_guard.py beside it and takes a put-back one out, doctor tests it and shows the version under it; a script that guards nothing does not count"
@@ -2891,7 +2891,7 @@
     {
       "name": "test_ki_312_mcp_terminals",
       "ki": "KI-312",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "the default hook_guard matcher takes MCP tools that run commands and no other MCP call; an old matcher is renewed in place once; doctor names the uncovered terminal tools in use"
@@ -2899,7 +2899,7 @@
     {
       "name": "test_ki_307_three_small_reports",
       "ki": "KI-307",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "memory_size_check says the README has no must-read map instead of naming a file nobody wrote; usage_mix counts compact_boundary records, subagents too; selftest in an installed copy checks the installation and skips groups that need the repo"
@@ -2907,7 +2907,7 @@
     {
       "name": "test_ki_308_old_version_lines",
       "ki": "KI-308",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "install and check list the project's rule-file lines that still name another version of the rule pack, as file:line, never a failure"
@@ -2915,7 +2915,7 @@
     {
       "name": "test_ki_316_missing_file_and_one_line",
       "ki": "KI-316",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "waiver.py check / lift / unblock on a file that is not there is NOT_FOUND with exit 2; doctor prints one settings-unread line with the number of worktrees"
@@ -2923,7 +2923,7 @@
     {
       "name": "test_ki_321_found_by_name_only",
       "ki": "KI-321",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "delete_guard notes that only the last name was found and names --no-basename; found by its path or given as a bare name, no note"
@@ -2931,7 +2931,7 @@
     {
       "name": "test_ki_337_own_status_line_stays",
       "ki": "KI-337",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "usage_line record --status-settings shows what the user's own statusLine prints and saves the usage; none, ours, failing or slow: the record line"
@@ -2939,7 +2939,7 @@
     {
       "name": "test_ki_322_log_times_checked_at_closing",
       "ki": "KI-322",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "the stop hook reminds (LOG_TIME, never a block) when one of the last record times of the dispatch log or a state file is later than the clock or more than an hour before the line above; offsets, quoted or planned times, marked corrections and newest-first logs are left alone"
@@ -2947,7 +2947,7 @@
     {
       "name": "test_ki_323_wake_margin_from_config",
       "ki": "KI-323",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "runtime.stop_gate.wake_margin_min sets the wake margin of stop_gate.py wake and reset_time.py; --margin wins; nothing set keeps 2 minutes and 180 seconds; a bad value is said and not used"
@@ -2955,7 +2955,7 @@
     {
       "name": "test_ki_324_over_limit_names_the_parts",
       "ki": "KI-324",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "resume_archive names the kept parts that keep the file over the limit and by how many bytes; resume_inject says only the top goes in and --max-bytes changes it"
@@ -2963,7 +2963,7 @@
     {
       "name": "test_ki_325_wake_says_cancel_and_reads_back",
       "ki": "KI-325",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "making a system wake prints how to cancel it; a deleted wake_os.json is read back from the scheduler, this project's wakes only, or the tool says how to recover"
@@ -2971,7 +2971,7 @@
     {
       "name": "test_ki_326_done_claim_sentences",
       "ki": "KI-326",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "every sentence of samples/done_claim_sentences.json is judged as labelled: a claim that the work is done blocks, a denied, planned, partial, relayed or conditional one does not"
@@ -2979,71 +2979,71 @@
     {
       "name": "test_ki_331_partial_runs_say_what_they_leave_out",
       "ki": "KI-331",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "5.0.2: --quick runs the groups of QUICK, --changed the groups that name a changed file (every group, and why, when that cannot be told); both end with how many groups ran, how many did not, what was not tested and NOT_RELEASE_EVIDENCE; a run without them is unchanged"
+      "expect": "5.1.0: --quick runs the groups of QUICK, --changed the groups that name a changed file (every group, and why, when that cannot be told); both end with how many groups ran, how many did not, what was not tested and NOT_RELEASE_EVIDENCE; a run without them is unchanged"
     },
     {
       "name": "test_ki_331_partial_run_is_no_release_evidence",
       "ki": "KI-331",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "5.0.2: release.py stops at the selftest step for --quick, --changed, --only or --install-only, also behind a wrapper; a full run and a project's own test command pass"
+      "expect": "5.1.0: release.py stops at the selftest step for --quick, --changed, --only or --install-only, also behind a wrapper; a full run and a project's own test command pass"
     },
     {
       "name": "test_ki_332_migrate_check_lists_then_writes",
       "ki": "KI-332",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "5.0.2: migrate_check.py lists four old forms and writes nothing; --write backs the files up first, keeps line endings, leaves dispatched orders alone; a second --write changes nothing and makes no backup"
+      "expect": "5.1.0: migrate_check.py lists four old forms and writes nothing; --write backs the files up first, keeps line endings, leaves dispatched orders alone; a second --write changes nothing and makes no backup"
     },
     {
       "name": "test_ki_333_messages_say_what_to_write",
       "ki": "KI-333",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "5.0.2: completion.py names the visibility words, says P1 is a severity, and names the folder a relative evidence path was looked for in"
+      "expect": "5.1.0: completion.py names the visibility words, says P1 is a severity, and names the folder a relative evidence path was looked for in"
     },
     {
       "name": "test_ki_333_records_before_adoption",
       "ki": "KI-333",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "5.0.2: rows dated before 導入日期 (or --adopted) are one KI_LEGACY line with a count; later and undated rows are checked; a placeholder is ignored, an unreadable or future date is said; a release ignores it"
+      "expect": "5.1.0: rows dated before 導入日期 (or --adopted) are one KI_LEGACY line with a count; later and undated rows are checked; a placeholder is ignored, an unreadable or future date is said; a release ignores it"
     },
     {
       "name": "test_ki_334_project_word_list",
       "ki": "KI-334",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "5.0.2: a word of language.terms_ok (a list or a file) is not in LANG_TERMS, others are; without it the output is the old one; an unreadable list is said and changes nothing"
+      "expect": "5.1.0: a word of language.terms_ok (a list or a file) is not in LANG_TERMS, others are; without it the output is the old one; an unreadable list is said and changes nothing"
     },
     {
       "name": "test_ki_335_sample_local_checks",
       "ki": "KI-335",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "5.0.2: samples/local_checks/order_reminders.py is off until copied; copied, it only warns, for the two cases KI-155 and KI-156 leave out, and says nothing about orders that are sent, old or answered"
+      "expect": "5.1.0: samples/local_checks/order_reminders.py is off until copied; copied, it only warns, for the two cases KI-155 and KI-156 leave out, and says nothing about orders that are sent, old or answered"
     },
     {
       "name": "test_ki_336_registered_test_exists_in_its_layer",
       "ki": "KI-336",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "5.0.2: regress_all.py --check: a registered test must be in the suite of its layer; a layer this checkout lacks is named as not checked; --layer-repo LAYER=DIR looks there; a test in another layer's suite is named with that suite"
+      "expect": "5.1.0: regress_all.py --check: a registered test must be in the suite of its layer; a layer this checkout lacks is named as not checked; --layer-repo LAYER=DIR looks there; a test in another layer's suite is named with that suite"
     },
     {
       "name": "test_ki_327_secret_in_two_calls",
       "ki": "KI-327",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a file a secret was written to in one call cannot be shown by a later call of the same conversation (cat, Get-Content, Read, Grep content); use, move, count, delete, a file written anew, another conversation and every other file pass; the record holds no text, at most 200 files, 24 hours"
@@ -3051,7 +3051,7 @@
     {
       "name": "test_ki_328_approved_delete_and_tag_push",
       "ki": "KI-328",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "the PO's own words release exactly the named branch delete (local, remote) or tag push for 12 hours and log it; a no, a question, no name, part of a name, agent text, force, a published tag, main / the default branch, reset --hard and git clean stay stopped"
@@ -3059,7 +3059,7 @@
     {
       "name": "test_ki_329_linked_transcript_folder",
       "ki": "KI-329",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a transcript folder that is a junction / symlink is protected at the link and at the real place (G45, G54, G56); doctor and usage_report find it by both names and count it once; an ordinary file causes no look at the links"
@@ -3067,7 +3067,7 @@
     {
       "name": "test_ki_330_proc_tree_git_bash_pid",
       "ki": "KI-330",
-      "added": "5.0.2",
+      "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "proc_tree says NOT_FOUND for a number that is no process, on Windows with /proc/$$/winpid; that number works from Git Bash"

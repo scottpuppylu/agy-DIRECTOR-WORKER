@@ -17,7 +17,7 @@ resumed. It prints, as plain text (SessionStart adds a hook's stdout to the cont
   - each open-items section: a markdown heading or a `KEY:` line whose name is one of --section (default OPEN ITEMS,
     OPEN_ITEMS, OPEN_DECISIONS, IN_FLIGHT, 未完成, 待辦), with the lines under it up to the next heading or KEY: line,
 all cut at --max-bytes (default 2048, UTF-8 bytes; whole lines; a note says where it was cut and that the full file is
-FILE). Only those first bytes are ever put in front of the agent, in the order above (5.0.2, KI-324): keep the four
+FILE). Only those first bytes are ever put in front of the agent, in the order above (5.1.0, KI-324): keep the four
 header lines short, put the open item that matters most at the top of the first open-items section, and raise
 --max-bytes (up to 10000) when the cut note shows up. Nothing else of the file goes in: the agent reads the rest itself when it needs it. A missing or unreadable
 FILE prints the LANG line and one line saying so. The exit code is always 0 for a hook run (SessionStart cannot block anyway) and 2 for
@@ -182,7 +182,7 @@ def main(argv=None):
         return 2
     sources = tuple(s.strip() for s in a.sources.split(",") if s.strip())
     stdin_text = "" if sys.stdin is None or sys.stdin.isatty() else sys.stdin.read()
-    if stdin_text.strip():  # 5.0.2 (KI-319): tool_use.py's record; a person running it by hand is no hook run
+    if stdin_text.strip():  # 5.1.0 (KI-319): tool_use.py's record; a person running it by hand is no hook run
         try:
             spec = importlib.util.spec_from_file_location("dw_resume_note", pathlib.Path(__file__).with_name("_runtime.py"))
             module = importlib.util.module_from_spec(spec)

@@ -6,7 +6,7 @@ large cache rebuilds, compactions, tool-result size per tool, images per tool, m
 
 <project-dir> is the folder name Claude Code uses for a project: the start folder's path with every
 character that is not a letter or digit replaced by '-'. Without --project-dir the current folder is used.
-5.0.2 (KI-329): a project folder that is a link (a junction or a symlink) is found by the link's name and by the name of
+5.1.0 (KI-329): a project folder that is a link (a junction or a symlink) is found by the link's name and by the name of
 the real folder, and is counted once; a current folder reached through a link counts by both of its names.
 
 3.0.0 (D7): a usage value that is not a non-negative number (a bool, text, a negative number) counts as 0, the

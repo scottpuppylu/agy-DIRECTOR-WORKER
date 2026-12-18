@@ -274,7 +274,7 @@ def load_common():
 def read_calls(path, pats, since=None, until=None, seen=None, invalid=None, compacts=None):
     """The model calls of one transcript in order, fragments merged: dicts with id, ctx, eq, cats, time.
     Also returns the session title and whether a call before --since was dropped. invalid (3.0.0 D7): a list that
-    gets (field, value) for each usage value of a counted call that is not a non-negative number (counted as 0). compacts (5.0.2 KI-307): a list that gets
+    gets (field, value) for each usage value of a counted call that is not a non-negative number (counted as 0). compacts (5.1.0 KI-307): a list that gets
     the time of each compact_boundary record in the range."""
     seen = set() if seen is None else seen
     common = load_common()
@@ -360,7 +360,7 @@ def median(values):
 
 def restart_numbers(sessions, groups, min_cases=MIN_CASES):
     """Orientation cost after a new session or a compaction, first-call context and cost per call by context.
-    5.0.2 (KI-307): compactions are the compact_boundary records, those of subagents too; only a transcript without one
+    5.1.0 (KI-307): compactions are the compact_boundary records, those of subagents too; only a transcript without one
     (older versions, other platforms) is read by its context dropping under RESET."""
     per_bucket = C.defaultdict(C.Counter)
     first_ctx, post_ctx = [], []

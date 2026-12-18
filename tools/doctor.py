@@ -17,7 +17,7 @@ that changed is a WARN. All there: no line.
 overrides of --audit-log (rule_change, KI-161; a safety rule is a WARN) and record times later than now in each
 --time-file (check_future_time, KI-179) are shown too, WARN or INFO, never counted as a failure;
 `doctor.py --health [--repo R] [--memory-index F] [--audit-log LOG] [--time-file F ...]` shows only those (exit 0).
-WAIVED (5.0.2, KI-306): an item director_work.json `waivers` names, with its reason, decision and last day; it does not
+WAIVED (5.1.0, KI-306): an item director_work.json `waivers` names, with its reason, decision and last day; it does not
 count as missing. A waiver that ended, is not complete or names a security guard is a WARN and changes nothing.
 Last line: DOCTOR: enforced=n not_verified=m not_enforced=k missing=j warn=w; exit 1 when not_enforced or missing.
 
@@ -183,7 +183,7 @@ def variant_hook_gaps(repo, variant=None, director=None, home=None):
                                     "{director}, {home}): not checked", None))
                 continue
             if not pathlib.Path(where).exists():
-                # 5.0.2 (KI-306): "always_on": true marks a hook no project may waive
+                # 5.1.0 (KI-306): "always_on": true marks a hook no project may waive
                 names = () if entry.get("always_on") is True else (entry["path"], entry["path"].rsplit("/", 1)[-1])
                 out.append(("NOT_ENFORCED", f"{entry['event']} hook {entry['path']} ({name}) is not at {where}: that "
                                             "protection is off", expand(entry["repair"]), names))
@@ -199,7 +199,7 @@ def install_gaps(repo, variant=None, director=None, home=None):
     except Exception as error:  # noqa: BLE001 - never stops doctor
         hook_gaps = [("WARN", f"the variant hooks cannot be checked ({type(error).__name__}: {error})", None)]
     out, seen = [], set()
-    for folder in folders:  # 5.0.2 (KI-303): also the tools of --director and the ones doctor itself runs from
+    for folder in folders:  # 5.1.0 (KI-303): also the tools of --director and the ones doctor itself runs from
         if folder.resolve() in seen or not (folder / "INSTALL_MANIFEST.json").is_file():
             continue
         seen.add(folder.resolve())
@@ -257,7 +257,7 @@ def matches(matcher, tool):
 
 
 def mcp_terminals(layers, setup):
-    """5.0.2 (KI-312): names of MCP tools that run commands and that this project uses: those the action log shows with a
+    """5.1.0 (KI-312): names of MCP tools that run commands and that this project uses: those the action log shows with a
     `command` input or a terminal-like name, and those its settings allow by name."""
     names, logs = set(), set()
     for _, layer in layers:
@@ -496,7 +496,7 @@ def project_folder_name(path):
 
 def launch_counts(home, folders, days):
     """{folder: [sessions, last start date]} for sessions whose transcript says they started in that folder or below it
-    (the deepest folder wins); None when HOME/.claude/projects does not exist. 5.0.2 (KI-329): a project folder that is a
+    (the deepest folder wins); None when HOME/.claude/projects does not exist. 5.1.0 (KI-329): a project folder that is a
     link counts once, under the link's name and the real one; the launch folder too counts as written and as resolved."""
     root = home / ".claude" / "projects"
     if not root.is_dir():
@@ -737,7 +737,7 @@ def main():
     setup = load("setup_project_settings")
     counts = {"ENFORCED": 0, "CONFIGURED_NOT_VERIFIED": 0, "NOT_ENFORCED": 0, "MISSING": 0, "WARN": 0}
 
-    waivers = {}  # 5.0.2 (KI-306): filled once the config is known
+    waivers = {}  # 5.1.0 (KI-306): filled once the config is known
 
     def item(status, name, detail, *names):
         """names: other names a waiver may use for this item (a hook's path, its file name)."""
@@ -762,7 +762,7 @@ def main():
     try:  # the project's director_work.json (rules-load, runtime settings and the pre-tool WARN read it)
         config_error = None
         project_config = pathlib.Path(a.config) if a.config else load("lang_check").find_config(a.director) if a.director else None
-        if project_config is None:  # 5.0.2 (KI-304): the one the last setup --apply used, else the only one there
+        if project_config is None:  # 5.1.0 (KI-304): the one the last setup --apply used, else the only one there
             project_config, how, problem = load("_runtime").project_config(repo)
             if problem:
                 config_error = ValueError(problem)
@@ -805,7 +805,7 @@ def main():
     pre_tool = [e for e in found if is_pre_tool(e)]  # 4.0.0 (cld ruling 4): the B7 hook is its own item
     guards = [e for e in found if not is_pre_tool(e)]
     command = setup.hook_command(guards[0]) if guards else None
-    wrapper, own = config_value(project_config, "guard_wrapper"), None  # 5.0.2 (KI-305): the project's own guard script
+    wrapper, own = config_value(project_config, "guard_wrapper"), None  # 5.1.0 (KI-305): the project's own guard script
     if isinstance(wrapper, str) and wrapper.strip():
         own = next(iter(load("_runtime").wrapper_entries({"hooks": {"PreToolUse": hooks["PreToolUse"]}}, wrapper)), None)
     for layer, event, name, path in missing_hook_scripts(data, repo):  # 5.0.0 KI-044: never silent
@@ -883,7 +883,7 @@ def main():
         else:
             item("NOT_ENFORCED", "Monitor commands", f"claude {show(version)} < 2.1.314: Monitor commands skip the hook")
 
-    # 5.0.2 (KI-312): terminal tools of MCP servers: what the matcher covers, against the ones this project was seen to use
+    # 5.1.0 (KI-312): terminal tools of MCP servers: what the matcher covers, against the ones this project was seen to use
     guarding = [e.get("matcher") for e in found + ([own] if own else [])]
     mcp_seen = mcp_terminals(data, setup)
     open_mcp = [t for t in mcp_seen if not any(matches(m, t) for m in guarding)]
@@ -901,7 +901,7 @@ def main():
              for event in setup.POST_EVENTS}
     # 5.0.0 (KI-206): read --log as the hook shell does ("double", 'single', '\'' alike; the cld variant, KI-205)
     logs = {p for cmds in posts.values() for c in cmds for p in [setup.hook_option(c, "--log")] if p is not None}
-    used_log = None  # 5.0.2 (KI-319): the log tool_use.py reads older runs from
+    used_log = None  # 5.1.0 (KI-319): the log tool_use.py reads older runs from
     if disabled:
         item("NOT_ENFORCED", "audit_log", f"disableAllHooks is true in the {', '.join(disabled)} settings")
     elif not all(posts.values()):
@@ -1041,7 +1041,7 @@ def main():
                   f"hook_guard={'yes' if guarded[tree] else 'no'}")
         started = [t.as_posix() for t in trees if counts_by.get(t, [0])[0]] or ["none"]
         idle = [t.as_posix() for t in trees if guarded[t] and not counts_by.get(t, [0])[0]]
-        if idle:  # 5.0.2 (KI-316): one line, however many old worktrees there are
+        if idle:  # 5.1.0 (KI-316): one line, however many old worktrees there are
             item("WARN", "settings unread", f"{', '.join(idle[:3])}{f' and {len(idle) - 3} more' if len(idle) > 3 else ''} "
                  f"({len(idle)} worktree(s)): a hook_guard entry, but no session started there in {a.launch_days} days; "
                  f"settings are read only from the launch folder (sessions start in: {', '.join(started)})")
@@ -1117,7 +1117,7 @@ def main():
             item("WARN", name, detail)
         else:
             print(f"INFO                     {name}: {detail}")
-    try:  # 5.0.2 (KI-319): tools that are in place but nobody runs: a note, never counted
+    try:  # 5.1.0 (KI-319): tools that are in place but nobody runs: a note, never counted
         tool_use = load("tool_use")
         director = load("_runtime").tool_home(repo, project_config) or (pathlib.Path(a.director) if a.director else None)
         if director is None:

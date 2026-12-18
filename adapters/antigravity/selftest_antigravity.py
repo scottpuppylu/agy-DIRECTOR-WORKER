@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-test suite for adapters/antigravity (agy-DIRECTOR-WORKER 5.0.2+agy.12).
+"""Self-test suite for adapters/antigravity (agy-DIRECTOR-WORKER 5.1.0+agy.12).
 
 Exercises R6 (`spec_gate_hook.py`), `agy_guard.py` (fail-closed, G00/G01/G02/AG43/G50/AG53,
 PowerShell `-Path:`, `find_by_name`, `--protect`, MCP mapping, `--pause-flag`, `--overwrite-utf8`),
@@ -275,7 +275,7 @@ def test_spec_gate_hook(tmp):
         rc, dec, _, _ = hook_call(sg_hook, base_args, payload, cwd=repo)
         check(f"R6 pre-brief allow {label}", rc == 0 and dec.get("decision") == "allow", str(dec))
 
-    # 5.0.2 KI-311: PowerShell filters that only read run; a block with a command or a method call does not. On other
+    # 5.1.0 KI-311: PowerShell filters that only read run; a block with a command or a method call does not. On other
     # systems run_command is a bash line, so there the PowerShell line goes through pwsh -Command.
     for want, line in (
         ("allow", "Get-ChildItem | Where-Object { $_.Length -gt 5 } | Select-Object Name"),
@@ -327,7 +327,7 @@ def test_spec_gate_hook(tmp):
 
 
 def test_ki_299_agy_release(tmp):
-    """5.0.2 KI-299 on Antigravity: the user's own yes in the conversation releases exactly the named push, in block mode
+    """5.1.0 KI-299 on Antigravity: the user's own yes in the conversation releases exactly the named push, in block mode
     too; nobody else's words do, force stays blocked, and the command the host runs is the real one."""
     import datetime
     repo = init_git_repo(tmp / "ki299_repo")

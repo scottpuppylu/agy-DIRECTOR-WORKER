@@ -45,7 +45,7 @@ is a note: `open（waiting for a decision）` is open.
 
 Also FAIL: a repeated ID, an empty ID, a row with fewer cells than its header (a cell was deleted).
 
-Old records (5.0.2, KI-333): a project that started to use this table with a list it already had. The ledger says when,
+Old records (5.1.0, KI-333): a project that started to use this table with a list it already had. The ledger says when,
 in a line of its own outside the table: `導入日期: 2026-11-01` (or `ADOPTED: 2026-11-01`; --adopted DATE overrides it).
 A row dated before that day (the first YYYY-MM-DD of its 日期 / date column, else of its 來源 cell) is not judged line
 by line: all of them are one line `~ NOTE KI_LEGACY n row(s) ...`, and the last line ends with ` legacy=n`. They stay in
@@ -104,7 +104,7 @@ COLUMNS = {"id": ("id",), "issue": ("問題", "issue", "problem"), "layer": ("�
            "source": ("來源", "source"), "severity": ("嚴重度", "severity"), "owner": ("負責工單", "owner"),
            "status": ("狀態", "status"), "evidence": ("證據", "evidence"),
            "ar": ("相關防重犯條目", "anti-repeat", "anti-repeat entries"),
-           "date": ("日期", "建立日期", "發現日期", "date", "added", "found")}  # 5.0.2 (KI-333), optional
+           "date": ("日期", "建立日期", "發現日期", "date", "added", "found")}  # 5.1.0 (KI-333), optional
 DATE = re.compile(r"(?<!\d)(\d{4}-\d{2}-\d{2})(?!\d)")
 ADOPTED = re.compile(r"^(?!\s*\|)[\s>*-]*(?:導入日期|ADOPTED)[*`_]*\s*[:：][\s*`_]*(\S+)", re.I | re.M)
 OWNER = r"WO-\d+(?:-\d+)*"
@@ -367,7 +367,7 @@ def row_layers(cell):
 
 
 def adoption(text, given=None):
-    """5.0.2 (KI-333): (date or None, warnings): GIVEN (--adopted), else the ledger's own 導入日期 / ADOPTED line."""
+    """5.1.0 (KI-333): (date or None, warnings): GIVEN (--adopted), else the ledger's own 導入日期 / ADOPTED line."""
     found = ADOPTED.search(re.sub(r"<!--.*?-->", " ", text, flags=re.S))
     written = given or (found.group(1).strip("`*") if found else "")
     if not written or written.startswith("<"):
@@ -382,7 +382,7 @@ def adoption(text, given=None):
 
 
 def row_date(row):
-    """5.0.2 (KI-333): the row's own date: its date column, else the first date of its source cell."""
+    """5.1.0 (KI-333): the row's own date: its date column, else the first date of its source cell."""
     found = DATE.search(row.get("date") or "") or DATE.search(row.get("source") or "")
     return found.group(1) if found else None
 
@@ -390,7 +390,7 @@ def row_date(row):
 def check_ledger(path, repos=None, roots=(), plan=None, registry=None, owner_pattern=OWNER,
                  decision_pattern=DECISION, strict=False, adopted=None):
     """(problems, warnings, counts, rows) for one ledger. Raises ValueError when it has no ledger table.
-    ADOPTED (5.0.2, KI-333): the adoption date; None reads the ledger's own line, "" judges every row."""
+    ADOPTED (5.1.0, KI-333): the adoption date; None reads the ledger's own line, "" judges every row."""
     path = pathlib.Path(path)
     text = path.read_text(encoding="utf-8")
     if not ledger_tables(text):
@@ -403,7 +403,7 @@ def check_ledger(path, repos=None, roots=(), plan=None, registry=None, owner_pat
     bases = [path.parent] + [pathlib.Path(r) for r in roots]
     counts = {"rows": len(rows), "open": 0, "done": 0, "reset": 0, "closed": 0}
     since, notes = (None, []) if adopted == "" else adoption(text, adopted)
-    legacy, failing = [], 0  # 5.0.2 (KI-333)
+    legacy, failing = [], 0  # 5.1.0 (KI-333)
     if since:
         legacy = [r for r in rows if (row_date(r) or since) < since]
         for at, row in enumerate(legacy):
@@ -774,7 +774,7 @@ def main(argv=None):
     ap.add_argument("--decisions", action="append", default=[], metavar="FILE",
                     help="5.0.0 C4B T1: with --require-clear, a 不做 / 延後 row whose decision is 有效 in a decision "
                          "table of FILE (RULING_410_PLAN.md) is decided, not KI_NOT_CLEAR")
-    ap.add_argument("--adopted", metavar="YYYY-MM-DD", help="5.0.2 (KI-333): rows dated before this day are one NOTE "
+    ap.add_argument("--adopted", metavar="YYYY-MM-DD", help="5.1.0 (KI-333): rows dated before this day are one NOTE "
                     "line, not judged one by one (default: the ledger's own 導入日期 / ADOPTED line)")
     ap.add_argument("--changelog-deferred", action="store_true", help="print the CHANGELOG 延後 part from the ledger")
     ap.add_argument("--check-changelog", metavar="CHANGELOG", help="compare its 延後 part with the ledger")

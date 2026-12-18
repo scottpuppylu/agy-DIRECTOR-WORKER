@@ -659,7 +659,7 @@ worker 的分支、交件檢查都靠它；改壞了也能回到之前的存檔�
 | 總監開了暫停開關 | **一定擋** Claude 發起的新動作 |
 | 其他被標出的指令（預設） | **照跑，附一行提醒** |
 | 你選了 ask 模式 | 停下來**等你當場決定** |
-| 你選了 block 模式 | **擋下**；你在對話裡核准過的那一次 push 或刪 worktree 會放行（5.0.2） |
+| 你選了 block 模式 | **擋下**；你在對話裡核准過的那一次 push 或刪 worktree 會放行（5.1.0） |
 
 ```mermaid
 flowchart TD
@@ -692,7 +692,7 @@ flowchart TD
 
 - **使用者在對話裡核准了，就執行。**（AI 的行為規則，判斷型：沒有程式擋或檢查，靠 AI 照做；怎麼驗證見 `docs/07` 判斷型規則 R-7。）推送、合併、打 tag、刪除這類事先問 PO（`docs/08`）；PO 說可以，AI 直接做，不拆設定、不請 PO 自己跑。
 - **已核准的事不重問。**（判斷型，同上：沒有程式擋或檢查。）同一件事 PO 已經說可以，就不再開確認卡、不換個說法再問一次。核准仍是一次一件，不推廣到別的動作。
-- **阻擋只留給明確 opt-in。** `tools/hook_guard.py` 預設 `--mode remind`：標出的指令照跑，附一行提醒；`--mode ask` 交給使用者當場決定；只有 `--mode block` 才 exit 2 擋下；5.0.2 起 hook 會讀你在對話裡打的字，你核准過的那一次 push（遠端＋分支）或刪 worktree（路徑）在 block 模式也直接跑，12 小時內有效，你說「先不要」就收回（`tools/README.md`「PO 核准後的放行」）。不要預設把 block 裝到工作線，工作線的 AI 會因此不敢動手（`docs/10` L-045）。例外：讀機密（G50–G52：`.env`、`~/.ssh`、token）和暫停旗標在每個模式都擋，核准也不放行。
+- **阻擋只留給明確 opt-in。** `tools/hook_guard.py` 預設 `--mode remind`：標出的指令照跑，附一行提醒；`--mode ask` 交給使用者當場決定；只有 `--mode block` 才 exit 2 擋下；5.1.0 起 hook 會讀你在對話裡打的字，你核准過的那一次 push（遠端＋分支）或刪 worktree（路徑）在 block 模式也直接跑，12 小時內有效，你說「先不要」就收回（`tools/README.md`「PO 核准後的放行」）。不要預設把 block 裝到工作線，工作線的 AI 會因此不敢動手（`docs/10` L-045）。例外：讀機密（G50–G52：`.env`、`~/.ssh`、token）和暫停旗標在每個模式都擋，核准也不放行。
 - 引號裡的字和 here-document 的內容是資料，不是指令，不會被標出（L-044）。
 - 1.3.0 以前裝的 hook 是擋下模式；改成提醒：`setup_project_settings.py --hooks --guard-mode remind --apply`（`CHANGELOG.md` 1.3.1 的遷移）。
 

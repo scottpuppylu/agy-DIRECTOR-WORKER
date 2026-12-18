@@ -15,8 +15,8 @@
 1. 一次只升一個版本，不跳版：照 CHANGELOG 由舊到新，一版做完、檢查過，再做下一版。
 2. 每一版先讀 CHANGELOG 的「行為改變」和「遷移」，和 `docs/10` 這一版新增的教訓；照「遷移」一步一步做。
 3. MAJOR 升級：「遷移」寫的步驟全部做完才算升級；做不到的列進 `DECISION_REGISTER.md` D 節，標 PO 要不要接受。
-4. 換成新版檔案後先跑 `python -I -X utf8 tools/migrate_check.py --project <專案>`（5.0.2，KI-332）：只讀，列出總監檔、工單、設定裡還用舊寫法的地方和每一項怎麼改。看過沒問題再加 `--write`，它先備份再改標 `auto` 的項目；標 `manual` 的自己改。
-5. 每一版做完跑：`tools/doctor.py`、`tools/selftest.py`（5.0.2 起在專案裡只驗安裝，一分鐘內；加 `--quick` 再跑基本測試，一兩分鐘；兩種都不能當發版證據）、專案的 guard_check。都過了，在 `DIRECTOR_OPERATING_RULES.md` 改版本號和 commit（5.0.2 起 `install.py` 以 `~ OLD_VERSION <檔>:<行>` 列出還寫著舊版號的規則檔，照單改完），在 `DECISION_REGISTER.md` B 節記一列。
+4. 換成新版檔案後先跑 `python -I -X utf8 tools/migrate_check.py --project <專案>`（5.1.0，KI-332）：只讀，列出總監檔、工單、設定裡還用舊寫法的地方和每一項怎麼改。看過沒問題再加 `--write`，它先備份再改標 `auto` 的項目；標 `manual` 的自己改。
+5. 每一版做完跑：`tools/doctor.py`、`tools/selftest.py`（5.1.0 起在專案裡只驗安裝，一分鐘內；加 `--quick` 再跑基本測試，一兩分鐘；兩種都不能當發版證據）、專案的 guard_check。都過了，在 `DIRECTOR_OPERATING_RULES.md` 改版本號和 commit（5.1.0 起 `install.py` 以 `~ OLD_VERSION <檔>:<行>` 列出還寫著舊版號的規則檔，照單改完），在 `DECISION_REGISTER.md` B 節記一列。
 
 ### 升級後檢查
 
@@ -24,7 +24,7 @@
 - 必讀鏈大小還在上限內：`tools/memory_size_check.py --chain`。
 - 專案自己的覆寫（改過規則包的地方）還有效，沒有被新版蓋掉；變體用 `tools/base_sync_check.py` 看 `OVERRIDE_STALE`。
 - 舊的用語、舊的欄位名稱沒留在專案的規則檔和範本裡（照 CHANGELOG「行為改變」逐項搜尋）。
-- `tools/migrate_check.py --project <專案>` 最後一行的 `auto=0`（5.0.2）；剩下的 `manual` 每一項都看過，補的 `<待填：migrate_check>` 都填了。
+- `tools/migrate_check.py --project <專案>` 最後一行的 `auto=0`（5.1.0）；剩下的 `manual` 每一項都看過，補的 `<待填：migrate_check>` 都填了。
 - `RESUME_STATE.md` 寫的機制和 `GUARDS.md` 的清單對得上。
 - 每週量測真的有在跑：`BASELINE_METRICS.md` 最近一次的日期在 7 天內，沒有就先補量一次。
 
@@ -69,7 +69,7 @@
    - 檢查：`tools/memory_size_check.py --chain <必讀鏈> --rules-file CLAUDE.md` 要印出 `CHAIN AGENTS.md [imported by CLAUDE.md]`，最後一行有 `imports=1`，總量在上限內。`tools/doctor.py` 不再印 `LANG_MISMATCH CLAUDE.md`（語言行寫在匯入的 `AGENTS.md` 裡也算）。
    - 原生讀 `AGENTS.md` 的平台不用再複製一份。要從一份來源產生各平台的規則檔，見 `docs/06b`〈推薦工具清單〉的 ruler、rulesync。
 2. **說完成要附實際輸出（N13）。** `gate_check.py --report`：RESULT 寫 PASS，報告卻沒寫到真的存在的檔案（log、證據紀錄、截圖），也沒貼 ``` 指令輸出，就不過（`RESULT PASS with no real output`）。`stop_gate.py --hook stop`：回覆說做完了卻沒附輸出，擋一次，之後只提醒。舊報告重跑 gate 會不過：補上證據路徑或輸出段。stop hook 這一項可以用 `runtime.stop_gate.done_needs_output: false` 關掉，要寫進 `DECISION_REGISTER.md` 並說明原因。
-   - B9a 起 stop hook 這樣判斷：問句、「完成一半」、「completed; next ...」這類還沒做完的句子不算說完成（5.0.2 起計畫、條件、引號裡的字、表格標題列也不算）。``` 輸出段要對得上這一輪真的跑過的輸出（平台有給對話紀錄時，段裡至少一行要出現在紀錄的工具輸出裡）；寫到的檔名要是這一輪寫的（修改時間在這一輪開始之後；沒有對話紀錄時用 `runtime.stop_gate.output_fresh_s`，預設 3600 秒），或是一份證據紀錄（含 command、exit_code、artifacts 的 JSON）。只寫一個本來就在的檔名（例如 README.md）不算。
+   - B9a 起 stop hook 這樣判斷：問句、「完成一半」、「completed; next ...」這類還沒做完的句子不算說完成（5.1.0 起計畫、條件、引號裡的字、表格標題列也不算）。``` 輸出段要對得上這一輪真的跑過的輸出（平台有給對話紀錄時，段裡至少一行要出現在紀錄的工具輸出裡）；寫到的檔名要是這一輪寫的（修改時間在這一輪開始之後；沒有對話紀錄時用 `runtime.stop_gate.output_fresh_s`，預設 3600 秒），或是一份證據紀錄（含 command、exit_code、artifacts 的 JSON）。只寫一個本來就在的檔名（例如 README.md）不算。
 3. **總監只派工和審查（DW6）。** 這一條是給**採用 DW 的專案**設的，不是給建 DW 規則包的人。
    - 用平台的權限設定拿掉總監 session 的改檔權限（怎麼設由各平台變體寫；基板不寫死平台）。
    - 再加一道 DW 的擋下規則：在 `director_work.json` 的 `runtime.roles` 標出總監：`director_sessions` 列總監 session 的 `session_id`，或在總監 session 的環境變數 `DW_SESSION_ROLE` 設 `director`（變數名和值可用 `identity_env`、`director_value` 改）。總監自己的狀態檔、工單、決策登記要能寫，放進 `director_may_write`（例如 `"**/DIRECTOR/**"`）。

@@ -2,13 +2,13 @@
 
 版本號在 `VERSION`（`5.0.0+agy.10`，依 4.0.0 變體規格 `SPEC_VARIANTS_400`（建置文件，不隨本 repo 發佈）採用 PEP 440 `+agy.N` 格式接續 `3.0.0-agy.7`、`4.0.0+agy.8`、`4.0.1+agy.9` 遞增，永不歸 `1`）。基板 `5.0.0` 原文完整保留於 `CHANGELOG-upstream.md`。
 
-## 5.0.2+agy.12 — 2026-12-19
+## 5.1.0+agy.12 — 2026-12-19
 
-跟上基板 DIRECTOR-WORK 5.0.2（標籤 `v5.0.2`，commit `400347f`）。PATCH：修實際專案用 5.0.1 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 5.0.2 段；這裡只寫 agy 自己的部分。
+跟上基板 DIRECTOR-WORK 5.1.0（標籤 `v5.1.0`，commit `cec4ab0`）。MINOR：修實際專案用 5.0.1 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 5.1.0 段；這裡只寫 agy 自己的部分。
 
 | 上游項目 | 怎麼處理（沿用／改寫／不做） | 理由 |
 |---|---|---|
-| 基板 5.0.2 的檔案（KI-288～339） | 沿用 | 逐位元組相同，`base_sync_check --strict` 是 PASS |
+| 基板 5.1.0 的檔案（KI-288～339） | 沿用 | 逐位元組相同，`base_sync_check --strict` 是 PASS |
 | KI-299（同意過的 push 由代理執行） | 改寫 | Antigravity 的對話紀錄格式不同，`agy_guard.py` 自己讀使用者的話和選項卡的答案，再交給基板判斷 |
 
 ### 行為改變
@@ -28,7 +28,7 @@
 
 ### 從 5.0.1 升級
 
-- 先照 `CHANGELOG-upstream.md` 5.0.2 段的「遷移」做：沒有斜線的路徑範圍變大（只指根目錄就寫 `/src`、`/README.md`），`setup_project_settings.py` 的參數沒作用時結束碼是 1。
+- 先照 `CHANGELOG-upstream.md` 5.1.0 段的「遷移」做：沒有斜線的路徑範圍變大（只指根目錄就寫 `/src`、`/README.md`），`setup_project_settings.py` 的參數沒作用時結束碼是 1。
 - 重跑一次 `agy_setup.py --apply`，外掛和規則檔才會換成這一版。
 
 ### 延後

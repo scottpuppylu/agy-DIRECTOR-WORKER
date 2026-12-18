@@ -37,7 +37,7 @@ picks one; DW_WAKE_SCHEDULER (a JSON list such as ["python", "stub.py"]) replace
 makes a real task; DW_WAKE_LAUNCHD_DIR replaces ~/Library/LaunchAgents. No scheduler on this system: NOT_RUN (exit 2),
 and stop_gate's WAKE_AT line is still written.
 
-5.0.2 (KI-325): arm says on its own line that a system task now exists and how to cancel it. When the record was deleted
+5.1.0 (KI-325): arm says on its own line that a system task now exists and how to cancel it. When the record was deleted
 by hand (or does not hold a task), list, wakes, disarm and fired read this project's tasks back from the scheduler
 (`RESTORED <name>`): only names with our prefix whose `--record` is this very record file, so another project's wake is
 never taken over. What --open named is not kept there and is lost. Nothing found, or a scheduler that cannot be read:
@@ -221,7 +221,7 @@ def scheduler():
 
 
 def _decode(raw):
-    """UTF-8, else the console code page: a Chinese Windows answers schtasks in cp950 (5.0.2, KI-325: without this
+    """UTF-8, else the console code page: a Chinese Windows answers schtasks in cp950 (5.1.0, KI-325: without this
     "找不到" was never recognised, and a task already gone was reported as kept)."""
     for codec in ("utf-8",) + (("oem",) if os.name == "nt" else ()):
         try:
@@ -326,7 +326,7 @@ MANUAL = {  # how a person looks and removes when the tool cannot
 
 
 def os_tasks(kind, command, record):
-    """5.0.2 (KI-325): this record's pending wakes as the scheduler holds them, [task dict]; another project's wake has
+    """5.1.0 (KI-325): this record's pending wakes as the scheduler holds them, [task dict]; another project's wake has
     another --record and is left out. CannotRun when the scheduler cannot be read."""
     path, found = str(record), []
     try:
@@ -369,7 +369,7 @@ def os_tasks(kind, command, record):
 
 
 def restore(record, data, kind, command):
-    """5.0.2 (KI-325): put the wakes the scheduler holds and the record does not back into data (written when any).
+    """5.1.0 (KI-325): put the wakes the scheduler holds and the record does not back into data (written when any).
     Returns the lines to print; never raises."""
     missing = not record.is_file()
     look, remove = MANUAL[kind]
@@ -392,7 +392,7 @@ def restore(record, data, kind, command):
 
 
 def cancel_line(name, record, fresh=True):
-    """5.0.2 (KI-325): a system task was made without asking, so say so and how to take it away."""
+    """5.1.0 (KI-325): a system task was made without asking, so say so and how to take it away."""
     return (f"  {'已建立系統排程' if fresh else '系統排程已經在'} {name}；取消：python -I -X utf8 \"{HERE / 'wake_os.py'}\" disarm "
             f"--task {name} --record \"{record}\"；以後都不排：runtime.stop_gate.wake_os 設 false")
 
@@ -465,7 +465,7 @@ def disarm(names, *, record, audit_file=None, every=False):
         return 2, [f"WAKE_OS: NOT_RUN {error}"]
     lines = []
     if every or not record.is_file() or {n for n in names if n.startswith(PREFIX)} - {t.get("name") for t in data["tasks"]}:
-        lines = restore(record, data, kind, command)  # 5.0.2 (KI-325)
+        lines = restore(record, data, kind, command)  # 5.1.0 (KI-325)
     known = [t.get("name") for t in data["tasks"]]
     unknown = [n for n in names if n not in known]
     if unknown and not every:
@@ -536,7 +536,7 @@ def fired(name, *, record, audit_file=None):
     except CannotRun as error:
         return 2, [f"WAKE_OS: NOT_RUN {error}"]
     lines = []
-    if name.startswith(PREFIX) and name not in {t.get("name") for t in data["tasks"]}:  # 5.0.2 (KI-325)
+    if name.startswith(PREFIX) and name not in {t.get("name") for t in data["tasks"]}:  # 5.1.0 (KI-325)
         try:
             lines = restore(record, data, *scheduler())
         except CannotRun as error:
@@ -622,7 +622,7 @@ def main(argv=None):
     elif a.action == "list":
         try:
             data = read_record(record)
-            lines = restore(record, data, *scheduler())  # 5.0.2 (KI-325)
+            lines = restore(record, data, *scheduler())  # 5.1.0 (KI-325)
         except CannotRun as error:
             print(f"WAKE_OS: NOT_RUN {error}")
             return 2
@@ -632,7 +632,7 @@ def main(argv=None):
     elif a.action == "disarm":
         code, lines = disarm(a.task, record=record, audit_file=audit_file, every=a.all)
     elif a.action == "wakes":
-        if not record.is_file():  # 5.0.2 (KI-325)
+        if not record.is_file():  # 5.1.0 (KI-325)
             try:
                 for line in restore(record, {"schema": SCHEMA, "tasks": []}, *scheduler()):
                     print(line)

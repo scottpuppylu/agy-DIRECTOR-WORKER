@@ -461,7 +461,7 @@ def director():
 def director_code():
     """The status.py functions of the Director sections, with poll_hint.py's log-read rules copied in as they are."""
     source = pathlib.Path(__file__).with_name("poll_hint.py").read_text(encoding="utf-8")
-    # 5.0.2 (KI-301): all its constants, from READERS on, not a fixed list of names
+    # 5.1.0 (KI-301): all its constants, from READERS on, not a fixed list of names
     found = re.search(r"^READERS = .*?^def read_targets.*?(?=^\S)", source, re.M | re.S)
     if not found:
         raise ValueError("poll_hint.py has no READERS ... read_targets")

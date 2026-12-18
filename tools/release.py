@@ -604,7 +604,7 @@ class Release:
         try:
             spec.loader.exec_module(tool)
             problems, _, counts, rows = tool.check_ledger(path, repos, [path.parent.parent], registry=registry,
-                                                           adopted="")  # 5.0.2 (KI-333): every row
+                                                           adopted="")  # 5.1.0 (KI-333): every row
             files = self.decision_files()
             known = tool.read_decisions(files) if files else None  # C4B T1: the legal exit
             clear, _ = tool.require_clear(rows, repos, known)  # --require-clear (KI-001, KI-158)
@@ -743,7 +743,7 @@ class Release:
             command[0] = sys.executable
         if not command:
             raise Stop("no selftest command", "set \"release\": {\"selftest\": \"...\"} in the config")
-        # 5.0.2 (KI-331). Purpose: a release is backed by the full self-test, never by --quick / --changed / --only.
+        # 5.1.0 (KI-331). Purpose: a release is backed by the full self-test, never by --quick / --changed / --only.
         # Not stopped: the full run, also with skipped groups; a project's own test program, whatever its options and
         # words; a partial run outside the release. Way out: run the full self-test (the default command).
         partial = next((arg for arg in command if re.match(r"--(?:quick|changed|only|install-only)(?:=|$)", arg)), None) \

@@ -283,7 +283,7 @@ PS_HERE = re.compile(r"@(['\"])[ \t]*\r?\n")
 
 
 def ps_here_end(command, i):
-    """5.0.2 (KI-296): (body, index past it) of the PowerShell here-string (@'...'@ or @"..."@) that starts at i, else
+    """5.1.0 (KI-296): (body, index past it) of the PowerShell here-string (@'...'@ or @"..."@) that starts at i, else
     None. Its quotes are text: an odd ' in it does not turn the lines after it into commands."""
     m = PS_HERE.match(command, i)
     end = command.find("\n" + m.group(1) + "@", m.end() - 1) if m else -1
@@ -291,7 +291,7 @@ def ps_here_end(command, i):
 
 
 def ps_comment_end(command, i):
-    """5.0.2 (KI-296): the index past the PowerShell comment (# ... or <# ... #>) that starts at i, else None."""
+    """5.1.0 (KI-296): the index past the PowerShell comment (# ... or <# ... #>) that starts at i, else None."""
     if i and command[i - 1] not in " \t\r\n;|({" or "--%" in command[command.rfind("\n", 0, i) + 1:i]:
         return None
     if command.startswith("<#", i):
@@ -304,7 +304,7 @@ def ps_comment_end(command, i):
 
 
 def ps_text(command):
-    """5.0.2 (KI-296): a PowerShell line with its here-strings written as ordinary strings and its comments taken out,
+    """5.1.0 (KI-296): a PowerShell line with its here-strings written as ordinary strings and its comments taken out,
     so every reader of the line sees the quotes PowerShell sees. Reading its own output again changes nothing."""
     if "@'" not in command and '@"' not in command and "#" not in command:
         return command
@@ -1111,7 +1111,7 @@ def top_segments(command, shell="bash"):
         if c == esc:
             i += 2
             continue
-        if shell == "powershell" and c in "@#<":  # 5.0.2 (KI-296): a here-string and a comment stay in their piece
+        if shell == "powershell" and c in "@#<":  # 5.1.0 (KI-296): a here-string and a comment stay in their piece
             here = ps_here_end(command, i)
             i = here[1] if here else ps_comment_end(command, i) or i + 1
             continue
@@ -3128,8 +3128,8 @@ class Args(list):
     """5.0.0 KI-212: the words after a command name, and the paths the command gets from elsewhere (piped): the names
     the commands before xargs wrote, the items a PowerShell pipeline hands on, what find hands to -exec."""
     piped = ()
-    ps = False  # 5.0.2 (KI-296): a command of a PowerShell script
-    text = False  # 5.0.2 (KI-296): 'set' alone is text in PowerShell (ps_shown reads & 'printenv')
+    ps = False  # 5.1.0 (KI-296): a command of a PowerShell script
+    text = False  # 5.1.0 (KI-296): 'set' alone is text in PowerShell (ps_shown reads & 'printenv')
 
 
 PIPE_RESET = ("", ";", "&&", "||", "&", "\n", "$(", "`")
@@ -3279,7 +3279,7 @@ def simple_commands(command, shell="bash", depth=0, values=None, scripts=None):
     """(name, args) of every simple command of a line, also those a wrapper runs (bash -c, cmd /c, eval, ...).
     5.0.0 KI-212: after then / do / ! and wrapper options (strip_wrappers), the commands find -exec runs, and with
     the paths each one gets from a pipe (xargs, a PowerShell pipeline) or from find in args.piped; names set
-    earlier on the line are kept in values for the rest of it. 5.0.2 (KI-296): scripts: a list that gets each
+    earlier on the line are kept in values for the rest of it. 5.1.0 (KI-296): scripts: a list that gets each
     PowerShell script of the line (ps_shown reads them whole); args.ps marks a command of one."""
     values = {} if values is None else values
     pipes = {}
@@ -3324,7 +3324,7 @@ def positional(name, rest):
 
 def searched(m, rest):
     """The texts an arg_search looks in: the words, and for a "shown" match also what a name set earlier on the line
-    stands for (5.0.2 KI-296: k=$API_KEY; echo $k shows the key)."""
+    stands for (5.1.0 KI-296: k=$API_KEY; echo $k shows the key)."""
     return [t for a in rest for t in ((a, *getattr(a, "alts", ())) if m.get("shown") else (a,))]
 
 
@@ -3591,7 +3591,7 @@ def glob_regex(glob, home):
     return re.compile(out, re.I if os.name == "nt" else 0)
 
 
-# 5.0.2 (KI-329, the cause of KI-284): a project folder under projects/, or projects/ itself, may be a link (a junction
+# 5.1.0 (KI-329, the cause of KI-284): a project folder under projects/, or projects/ itself, may be a link (a junction
 # or a symlink) to a folder elsewhere. rule_path resolves it, so a rule on ~/.claude/projects/... saw a path outside and
 # did not match, whichever of the two places the command named. Both places count now. Shared: doctor.py and
 # usage_report.py use these functions too, and a variant's own hook can load this file instead of keeping a copy.
@@ -3684,7 +3684,7 @@ def mcp_match(m, action, read_only):
 DELETE_CHECK = {"record": ".dw_delete_guard.jsonl", "ttl_hours": 12,
                 "skip": ["**/scratchpad/**", "**/Temp/**", "**/tmp/**", "**/__pycache__/**", "**/.pytest_cache/**",
                          "**/.mypy_cache/**", "**/.ruff_cache/**", "**/node_modules/.cache/**", "**/.dw_trash/**"],
-                # 5.0.2 (KI-298): of these folders, the ones several agents of one session write in
+                # 5.1.0 (KI-298): of these folders, the ones several agents of one session write in
                 "shared": ["**/scratchpad/**"]}
 MEMORY_GLOB = "~/.claude/projects/*/memory/**"
 VALUE_OPTS = {"-erroraction", "-ea", "-warningaction", "-wa", "-filter", "-include", "-exclude", "-name", "-type",
@@ -3713,7 +3713,7 @@ def delete_targets(data, commands, cwd, home):
                 continue
             # 5.0.0 KI-212: {} of find -exec rm {} (or xargs -I {}) is what find / the pipe hands on, a list the hook
             # cannot see, like a wildcard; it is written as those folders / patterns, so a scratch folder still counts
-            # 5.0.2 KI-298: S=.../scratchpad; rm -rf "$S/x": the one value the line gives the name
+            # 5.1.0 KI-298: S=.../scratchpad; rm -rf "$S/x": the one value the line gives the name
             alts = {a for a in getattr(word, "alts", ()) or () if a != word}
             for one in (list(getattr(rest, "piped", ())) or [word]) if word == "{}" else [alts.pop() if len(alts) == 1 else word]:
                 written = os.path.expanduser(os.path.expandvars(re.sub(
@@ -3751,7 +3751,7 @@ def delete_records(cwd, name):
     return []
 
 
-# ---- 5.0.2 (KI-298): who made the files a delete takes, from the conversation file of the agent that deletes ----
+# ---- 5.1.0 (KI-298): who made the files a delete takes, from the conversation file of the agent that deletes ----
 # Agents of one session share a scratchpad, and `Remove-Item *.py` there took 26 files of another agent; a file the agent
 # wrote itself a minute ago was reported the same as any other. The host writes every call of an agent with its start and
 # end into its conversation file (a subagent has its own, next to the main one). Two things follow, each only when the
@@ -3974,7 +3974,7 @@ def delete_check(data, hits, commands, cwd, home, now=None, call=None):
     """5.0.0 (KI-165, KI-167): a G10 delete needs a fresh delete_guard.py --record pass for every path first (the keep /
     reclaim lists do not overlap and nothing still names the path); scratch, temp and cache folders (delete_check.skip)
     need none; a memory file is G56 (ask, a copy kept first) instead of G10. Without a pass the G10 ask becomes a deny;
-    the worker's deny stays a deny. 5.0.2 (KI-298): files the agent made itself need nothing; a wildcard or a whole folder
+    the worker's deny stays a deny. 5.1.0 (KI-298): files the agent made itself need nothing; a wildcard or a whole folder
     that takes files of others names them, in a shared scratch folder too."""
     g10 = next((h for h in hits if h[1] == "G10"), None)
     if g10 is None:
@@ -3984,7 +3984,7 @@ def delete_check(data, hits, commands, cwd, home, now=None, call=None):
     rest = [h for h in hits if h[1] != "G10"]
     # a scratch, temp or cache folder counts only when the command itself names it, not because the hook runs there
     scratch = bool(named) and all(any(under_glob(g, word, home) for g in conf["skip"]) for word, _ in named)
-    # 5.0.2 (KI-298): a wildcard or a whole folder in a scratch folder several agents share; a cache in it is nobody's
+    # 5.1.0 (KI-298): a wildcard or a whole folder in a scratch folder several agents share; a cache in it is nobody's
     cache = [g for g in conf["skip"] if g not in conf["shared"] and not re.search(r"(?i)/te?mp/", g)]
     wide = [(w, full) for w, full in named if any(under_glob(g, w, home) for g in conf["shared"])
             and not any(under_glob(g, w, home) for g in cache) and (full is None or os.path.isdir(full))]
@@ -4001,7 +4001,7 @@ def delete_check(data, hits, commands, cwd, home, now=None, call=None):
         others = [p for p in others if not any(under_glob(g, p.replace("\\", "/"), home) for g in cache)]
         if not others:
             return rest
-        return rest + [("deny", "G10", f"`{wide[0][0]}` takes the files of others in a shared scratch folder (5.0.2 "
+        return rest + [("deny", "G10", f"`{wide[0][0]}` takes the files of others in a shared scratch folder (5.1.0 "
                         f"KI-298): {others_note(others, len(files), cwd)}; Allowed: delete your own files by name, without a "
                         "wildcard or a whole folder")]
     # every file is one this agent made and nobody else touched, and the line adds no name this check cannot see
@@ -4157,7 +4157,7 @@ def unknown_read_note(why, word):
             f"{word!r}, so that counts as a read of it. Allowed: write out the files it reads, such as cat docs/a.md)")
 
 
-# 5.0.2 (KI-296, KI-297): what a PowerShell line shows. A rule match marked "shown" is judged by what the line puts
+# 5.1.0 (KI-296, KI-297): what a PowerShell line shows. A rule match marked "shown" is judged by what the line puts
 # on the screen, not by a name that stands in it: `$piiTokens = @()` and `$c = Import-Clixml x.clixml` show nothing,
 # `$env:API_KEY`, `"key $env:API_KEY"` and `$c.GetNetworkCredential().Password` do.
 PS_KEYWORD = re.compile(r"(?i)(?:if|elseif|else|while|for|foreach|switch|do|until|try|catch|finally|function|filter|"
@@ -4263,7 +4263,7 @@ def ps_split(text, seps):
     return out
 
 
-# 5.0.2 (KI-296): a secret written to a file and read back on the same line is shown as well ($env:API_KEY | Out-File
+# 5.1.0 (KI-296): a secret written to a file and read back on the same line is shown as well ($env:API_KEY | Out-File
 # k.txt; Get-Content k.txt, echo $API_KEY > k.txt && cat k.txt); only written, or read back into a program, it is not
 SHOW_FILE = {"get-content", "gc", "cat", "type", "select-string", "sls", "findstr", "more", "less", "head", "tail", "tac",
              "nl", "bat", "batcat", "grep", "egrep", "fgrep", "rg", "sed", "gsed", "awk", "gawk", "cut", "sort", "uniq",
@@ -4279,7 +4279,7 @@ NOWHERE = re.compile(r"(?i)\$null|\$\{null\}|nul:?|/dev/null")
 
 
 class SecretFiles:
-    """The files a line put a secret in, each with that secret's (kind, text); cwd follows a cd of the line. 5.0.2
+    """The files a line put a secret in, each with that secret's (kind, text); cwd follows a cd of the line. 5.1.0
     (KI-327): doubt: for a file an earlier call wrote, a check whether it is still that file; wrote: what this line puts
     a secret in, {key: (path, kind)}."""
 
@@ -4317,7 +4317,7 @@ class SecretFiles:
         return None
 
     def written(self, words, adds):
-        """5.0.2 (KI-327): other text goes into these files: one written anew holds no secret any more, one the text is
+        """5.1.0 (KI-327): other text goes into these files: one written anew holds no secret any more, one the text is
         added to (>>) still does and is only another file than before."""
         for key in [k for w in words if self.holds for a in word_alts(w) if a for k in self.find(a)]:
             if adds:
@@ -4802,7 +4802,7 @@ class PsShown:
 
 
 def ps_shown(script, rules, cwd, home, files=None):
-    """5.0.2 (KI-296, KI-297): (rule id or "name", text) of each secret a PowerShell script shows, judged with the
+    """5.1.0 (KI-296, KI-297): (rule id or "name", text) of each secret a PowerShell script shows, judged with the
     secret rules; None when this reader trips over the script (the rules then read its words as before)."""
     names = [c for r in rules for m in as_list(r["match"]) if m["kind"] == "shell" and m.get("shown")
              and not m.get("path_args") and not m.get("arg_search") for c in m["cmd"]]
@@ -4896,7 +4896,7 @@ def sh_inner(text):
 
 
 class ShShown:
-    """5.0.2 (KI-296): follows the secrets of a Bash line into files and back. A hit is (kind, text, way): way "name" a
+    """5.1.0 (KI-296): follows the secrets of a Bash line into files and back. A hit is (kind, text, way): way "name" a
     secret an output command prints, "file" one read back from a file, "ran" what a program made of one it was piped.
     found: what the line shows; files.sunk: some output with a secret went to a file or to nowhere."""
 
@@ -5048,7 +5048,7 @@ class ShShown:
 
 
 def sh_shown(line, rules, cwd, home, files=None):
-    """5.0.2 (KI-296): ((rule id, text) of each secret a Bash line shows, whether output with a secret went to a file);
+    """5.1.0 (KI-296): ((rule id, text) of each secret a Bash line shows, whether output with a secret went to a file);
     None when this reader trips over the line (the rules then read its words as before)."""
     def secret(name, rest):
         return next(((r["id"], matched_text(m, name, rest, cwd, home)) for r in rules for m in as_list(r["match"])
@@ -5061,7 +5061,7 @@ def sh_shown(line, rules, cwd, home, files=None):
         return None
 
 
-# ---- 5.0.2 (KI-327): the files an earlier call of the same conversation put a secret in ----
+# ---- 5.1.0 (KI-327): the files an earlier call of the same conversation put a secret in ----
 # `echo $API_KEY > k.txt` and, in the next call, `cat k.txt` showed the key: each call was judged alone. The paths a
 # call writes a secret to (as the readers above see it) are kept for the conversation, and a later call that shows
 # such a file is stopped like the secret itself. Purpose: the value never enters the transcript.
@@ -5071,7 +5071,7 @@ def sh_shown(line, rules, cwd, home, files=None):
 # Kept: the path, the rule's id, the time, size and change time, and a hash salted with the conversation's id. Never any
 # text of the file. A conversation without such a file costs one look for the folder; no record is ever worth an error.
 HELD_TEXT = "a secret an earlier command wrote"
-HELD_NOTE = (" (an earlier command of this conversation wrote a secret into this file, 5.0.2 KI-327. Allowed: hand it on "
+HELD_NOTE = (" (an earlier command of this conversation wrote a secret into this file, 5.1.0 KI-327. Allowed: hand it on "
              "without showing it, KEY=\"$(cat FILE)\" COMMAND or COMMAND < FILE; wc -c FILE; write it anew or delete it)")
 HELD_HOURS, HELD_MAX, HELD_BYTES, HELD_SLOW = 24, 200, 8 * 1024 * 1024, 3600
 
@@ -5197,7 +5197,7 @@ def held_by(call, data):
 
 
 def matched_text(m, name, rest, cwd, home):
-    """5.0.2 (KI-296): the part of a command a secret rule matched, for the message: the command with the variable's
+    """5.1.0 (KI-296): the part of a command a secret rule matched, for the message: the command with the variable's
     name, the path word or the option; anything after a = is ***. Never a value."""
     part = ""
     if m.get("arg_search"):
@@ -5225,7 +5225,7 @@ PS_LINE = re.compile(r"(?i)\$env:|(?:^|[\s;|({])(?:get|set|remove|new|copy|move|
 
 
 def shell_view(call):
-    """5.0.2 (KI-312): the call of an MCP tool whose input has a command text (a terminal of an MCP server), as the Bash
+    """5.1.0 (KI-312): the call of an MCP tool whose input has a command text (a terminal of an MCP server), as the Bash
     or PowerShell call it amounts to; mcp_tool keeps its name. Any other call comes back as it is. An args list is
     joined on; the folder the input names is where it runs."""
     tool, given = call.get("tool_name"), call.get("tool_input")
@@ -5245,7 +5245,7 @@ def shell_view(call):
 
 def decide(data, profile, call, rules_path, full=None, held=None):
     """All (decision, id, reason) the rules give for one hook input; empty when none applies. held: the record of the
-    files an earlier call put a secret in (Held, 5.0.2 KI-327). full: the command as
+    files an earlier call put a secret in (Held, 5.1.0 KI-327). full: the command as
     sent, here-document bodies included, when call holds it without them (main strips them for every other check);
     the code python - <<EOF reads is read from it (5.0.0 KI-219)."""
     tool = call.get("tool_name") if isinstance(call.get("tool_name"), str) else ""
@@ -5290,19 +5290,19 @@ def decide(data, profile, call, rules_path, full=None, held=None):
         hits.append((SELF_RULE["decision"][base_profile(profile)], "G00", SELF_RULE["reason"] + inline_guess_note(word)))
     secret = [r for r in data["rules"] if r.get("category") == "secret"]
     shown = [ps_shown(s, secret, cwd, home, held and held.files(cwd)) for s in scripts] if secret else []
-    unread, shown = None in shown, [h for found in shown for h in found or ()]  # 5.0.2 (KI-296, KI-297)
-    # 5.0.2 (KI-296): in Bash, output that goes to a file (echo $API_KEY > .env) is shown when the line prints the file
+    unread, shown = None in shown, [h for found in shown for h in found or ()]  # 5.1.0 (KI-296, KI-297)
+    # 5.1.0 (KI-296): in Bash, output that goes to a file (echo $API_KEY > .env) is shown when the line prints the file
     sinks = bool(shell_call and re.search(r">|<<<|\btee\b", command))
     flow = (sh_shown(FD_DUP.sub(" ", command), secret, cwd, home, held and held.files(cwd)) if secret and shell_call
             and shell == "bash" and (sinks or held and held.rows) else None)
-    if flow and not sinks:  # 5.0.2 (KI-327): a line without a > is judged by its words; only a file of an earlier call is news
+    if flow and not sinks:  # 5.1.0 (KI-327): a line without a > is judged by its words; only a file of an earlier call is news
         flow = [h for h in flow[0] if h[1].endswith(HELD_TEXT)], False
     sunk = bool(flow and flow[1])
     shown += flow[0] if flow else []
     if held and held.rows and value and not shell_call and (tool in ("Read", "NotebookRead") or tool == "Grep" and
             tool_input.get("output_mode") == "content" or action and "read" in action.split("_")):
         shown += [h for h in [held.files(cwd).get([value])] if h]
-    # 5.0.2 (KI-296): another rule with a "shown" match (G57) is read the same way, on its own
+    # 5.1.0 (KI-296): another rule with a "shown" match (G57) is read the same way, on its own
     other = {r["id"]: [ps_shown(s, [r], cwd, home) for s in scripts] for r in data["rules"] if scripts and r not in secret
              and any(m.get("shown") for m in as_list(r["match"]))}
     for rule in data["rules"]:
@@ -5313,7 +5313,7 @@ def decide(data, profile, call, rules_path, full=None, held=None):
         if shell_call and any(re.fullmatch(p, command.strip(), re.I | re.S) for p in rule.get("unless_line", [])):
             continue
         if (shell_call or shown) and rule.get("category") == "secret":
-            # 5.0.2 (KI-296, KI-297): a "shown" match reads a PowerShell line as a whole (what it shows); the message
+            # 5.1.0 (KI-296, KI-297): a "shown" match reads a PowerShell line as a whole (what it shows); the message
             # names what matched, never a value
             part = next((matched_text(m, n, r, cwd, home) for m in as_list(rule["match"]) if m["kind"] == "shell"
                          for n, r in commands if (unread or not (getattr(r, "ps", False) and (m.get("shown") or r.text)))
@@ -5481,7 +5481,7 @@ def block_log(path, call, decision, rule, data=None, unseen=None):
 
 
 def release_log(a, call, approved):
-    """5.0.2 (KI-299): one rule_override line per released action, with the user's words; a failure changes nothing."""
+    """5.1.0 (KI-299): one rule_override line per released action, with the user's words; a failure changes nothing."""
     if not a.audit:
         return
     try:
@@ -5504,14 +5504,14 @@ def record(a, data, call, decision, rule, message=None):
     block_log(getattr(a, "block_log", None), call, decision, rule, data)
 
 
-# ---- 5.0.2 (KI-299): an action the user approved in this conversation is let through, in every mode ----
+# ---- 5.1.0 (KI-299): an action the user approved in this conversation is let through, in every mode ----
 # The checks that say "once the PO approved it in the conversation, run it" could not see a yes, so in block mode an
 # approved push stayed blocked. The yes is read where the agent cannot write it: the transcript the host names in the
 # hook input (transcript_path), only the person's own lines (person_lines). It covers one exact action:
 #   git [-C DIR] push [-u ...] REMOTE BRANCH...      no URL, no SRC:DST, no +, no HEAD, no force / mirror / --tags; a tag
-#                                                    by its name too (5.0.2 KI-328: TAG, tag TAG, refs/tags/TAG)
-#   git [-C DIR] push REMOTE --delete BRANCH...      5.0.2 KI-328: never a tag, never main / master / the default branch
-#   git [-C DIR] branch -d | -D BRANCH...            5.0.2 KI-328: the same branches are never deleted
+#                                                    by its name too (5.1.0 KI-328: TAG, tag TAG, refs/tags/TAG)
+#   git [-C DIR] push REMOTE --delete BRANCH...      5.1.0 KI-328: never a tag, never main / master / the default branch
+#   git [-C DIR] branch -d | -D BRANCH...            5.1.0 KI-328: the same branches are never deleted
 #   git [-C DIR] worktree remove PATH                no --force; prune is never released
 # for 12 hours, until a later no or stop. What else is on the line keeps its own verdict. Each release is written to
 # the action log (kind rule_override) with the user's words. No transcript, no reader, no time on the line, another
@@ -5700,7 +5700,7 @@ def names_word(text, word):
                           re.I if os.name == "nt" and "/" in word else 0))
 
 
-# ---- 5.0.2 (KI-328): deleting a branch, here (git branch -d / -D) or on the remote (git push REMOTE --delete) ----
+# ---- 5.1.0 (KI-328): deleting a branch, here (git branch -d / -D) or on the remote (git push REMOTE --delete) ----
 # A wrong yes costs more here than one that is asked again, so the words are read the other way round: after the names
 # and the words an order is made of are taken out, nothing may be left (only_asks). "delete the README on branch x",
 # "x 分支的說明刪掉" leave README / 說明 and release nothing. The words must say branch, and a remote branch must be
@@ -5923,7 +5923,7 @@ def clause_says(action, clause, sentence, question):
         return 0, []
     if STOP_ALL.fullmatch(clause.strip(" 「」『』\"'`")):
         return -1, list(targets_of(action))
-    # 5.0.2 KI-339: a long sentence is no order, but the target's own path does not make it one
+    # 5.1.0 KI-339: a long sentence is no order, but the target's own path does not make it one
     place = max((len(w) for key in named for w in targets_of(action)[key] if w and names_word(clause, w)), default=0)
     if not verb or not named or len(clause) - place > 120:
         return 0, []
@@ -6599,7 +6599,7 @@ def main():
 
 
 def checked(a, seen):
-    """judged, and for a call that is let through the note of the files it may put a secret in now (5.0.2 KI-327)."""
+    """judged, and for a call that is let through the note of the files it may put a secret in now (5.1.0 KI-327)."""
     code = judged(a, seen)
     if code == 0 and seen.get("held"):
         try:
@@ -6663,7 +6663,7 @@ def judged(a, seen):
         return 0
     seen["call"] = original = call
     try:
-        load_runtime().note_tool_use(call, config=a.config)  # 5.0.2 (KI-319): this hook did run
+        load_runtime().note_tool_use(call, config=a.config)  # 5.1.0 (KI-319): this hook did run
     except Exception:  # noqa: BLE001 - a record that cannot be kept never changes the answer
         pass
     if (call.get("tool_name") in ("Bash", "Monitor") and isinstance(call.get("tool_input"), dict)
@@ -6684,13 +6684,13 @@ def judged(a, seen):
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
     notes = []
     viewed = shell_view(call)
-    if viewed is not call:  # 5.0.2 (KI-312): a terminal tool of an MCP server runs a shell line as Bash does
+    if viewed is not call:  # 5.1.0 (KI-312): a terminal tool of an MCP server runs a shell line as Bash does
         call, command = viewed, viewed["tool_input"]["command"]
         command = strip_heredocs(command) if call["tool_name"] == "Bash" else command
         call = dict(call, tool_input=dict(call["tool_input"], command=command))
     shell = "powershell" if call.get("tool_name") == "PowerShell" else "bash"
     if isinstance(command, str) and call.get("tool_name") in SHELL_TOOLS and not a.only:
-        # 5.0.2 (KI-299, KI-328): the PO's own yes in this conversation lets exactly that push / removal / delete through
+        # 5.1.0 (KI-299, KI-328): the PO's own yes in this conversation lets exactly that push / removal / delete through
         try:
             command, approved, notes = released(call, command, shell)
         except Exception as error:  # noqa: BLE001 - no release then, the checks below judge the line as it is
@@ -6712,10 +6712,10 @@ def judged(a, seen):
         label = "protected" if why else label
     full = original["tool_input"].get("command") if isinstance(original.get("tool_input"), dict) else None
     full = viewed["tool_input"]["command"] if viewed.get("mcp_tool") else full
-    seen["held"] = held_by(call, data) if data is not None else None  # 5.0.2 (KI-327)
+    seen["held"] = held_by(call, data) if data is not None else None  # 5.1.0 (KI-327)
     # KI-219: full keeps the heredocs
     hits = decide(data, a.profile, call, a.rules, full, seen["held"]) if data is not None else []
-    if notes:  # 5.0.2 (KI-299): say why the PO's yes does not cover it
+    if notes:  # 5.1.0 (KI-299): say why the PO's yes does not cover it
         more = f" (not released: {'; '.join(dict.fromkeys(notes))})"
         why = why + more if why and "PO" in why else why
         hits = [(d, i, r + more if i in ("G01", "G02") else r) for d, i, r in hits]

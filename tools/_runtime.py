@@ -17,7 +17,7 @@ Hook contract (platform-neutral; each variant wires it to its own events):
           exit 0 and {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": "..."}}
 Paths in the runtime block are relative to the folder of the config file (without --config: the current folder).
 
-5.0.2 (KI-304): without --config a tool asks project_config() for the project's file; setup_project_settings.py --apply
+5.1.0 (KI-304): without --config a tool asks project_config() for the project's file; setup_project_settings.py --apply
 writes the answer (and its own options) into the repository's .git folder with remember_config().
 
 Reset time (R-13): this file does not read reset times. stop_gate.py wake uses the shared reader
@@ -71,7 +71,7 @@ DEFAULTS = {
                   # 5.0.0 (KI-046): "auto" = the windows the usage record reports (stop_gate.needed_windows); a list
                   # such as ["5h", "week"] is used as written
                   "wake_windows": "auto",
-                  # 5.0.2 (KI-323): minutes after the reset to wake, 2-60; None = the tools' own (stop_gate 2, reset_time 3)
+                  # 5.1.0 (KI-323): minutes after the reset to wake, 2-60; None = the tools' own (stop_gate 2, reset_time 3)
                   "wake_margin_min": None,
                   "max_blocks": 1, "dispatch_log": None, "legal_marker": "BLOCKED_ON_PO",
                   # 4.0.0 B7 (N13): a done claim with no real output blocks once (None = stop_gate.DONE_CLAIM)
@@ -173,7 +173,7 @@ def load_runtime(config=None):
     return merge(DEFAULTS, block), path.resolve().parent
 
 
-# ---- 5.0.2 (KI-304): which director_work.json is this project's, when --config is not given ----
+# ---- 5.1.0 (KI-304): which director_work.json is this project's, when --config is not given ----
 
 CONFIG_NAME = "director_work.json"
 CONFIG_MEMORY = "director-work-config.json"  # in the .git folder every worktree shares: never committed, never asked
@@ -210,7 +210,7 @@ def read_memory(folder):
 
 def remember_config(folder, config, options=()):
     """Write down which config (None: none) and which options this repository was set up with. False when it cannot be
-    written: the next run then looks for the config again, as before 5.0.2."""
+    written: the next run then looks for the config again, as before 5.1.0."""
     common = git_folders(folder)[1]
     if common is None:
         return False
@@ -268,7 +268,7 @@ def config_for(folder, explicit=None):
     return str(path) if path else None
 
 
-# ---- 5.0.2 (KI-306): what the project decided to leave out, director_work.json `waivers` ----
+# ---- 5.1.0 (KI-306): what the project decided to leave out, director_work.json `waivers` ----
 
 # never waived: the danger and secret guards themselves ...
 NEVER_WAIVED = re.compile(r"(?i)hook_guard|guard_rules|secret_mask|danger|(?:^|/)hooks\.py$|^permissions|"
@@ -326,7 +326,7 @@ def waived_text(waiver):
     return f"waived until {waiver['expires']}: {waiver['reason']} ({waiver['source']})"
 
 
-# ---- 5.0.2 (KI-305): the project's own script in the place of hook_guard.py (director_work.json `guard_wrapper`) ----
+# ---- 5.1.0 (KI-305): the project's own script in the place of hook_guard.py (director_work.json `guard_wrapper`) ----
 
 def wrapper_command(entry, wrapper):
     """The hook command of a PreToolUse entry that runs the wrapper script (by file name); None without one."""
@@ -423,7 +423,7 @@ def guard_wrapper(data, tree, wrapper, trees=()):
     return {"command": command, "entries": wanted, "change": wanted != now}, f"{wrapper} stands in for hook_guard.py ({detail})"
 
 
-# ---- 5.0.2 (KI-319): which tools the project uses (tool_use.py keeps the record) ----
+# ---- 5.1.0 (KI-319): which tools the project uses (tool_use.py keeps the record) ----
 
 def tool_home(folder, config=None):
     """The folder a project's tool-use record belongs to: the one that holds its director_work.json (config, else the one
@@ -439,7 +439,7 @@ def tool_home(folder, config=None):
     return None
 
 
-# 5.0.2: setup and doctor run the hooks on sample input to see that they work; that is not the project using them
+# 5.1.0: setup and doctor run the hooks on sample input to see that they work; that is not the project using them
 SAMPLE_ENV = "DW_HOOK_SAMPLE"
 
 
@@ -468,7 +468,7 @@ def note_tool_use(call=None, hook=None, config=None):
         pass
 
 
-# ---- 5.0.2 (KI-303): the project's own checks, tools/local_checks/*.py ----
+# ---- 5.1.0 (KI-303): the project's own checks, tools/local_checks/*.py ----
 
 LOCAL_CHECK_SECONDS = 10
 
@@ -543,7 +543,7 @@ def dig(data, dotted):
 # exits non-zero and answers with systemMessage, so a broken language check can never block a stop) ----
 
 def read_hook_input(stream=None):
-    """The hook's stdin JSON object; {} when stdin is empty, not JSON or not an object. 5.0.2 (KI-319): also notes that
+    """The hook's stdin JSON object; {} when stdin is empty, not JSON or not an object. 5.1.0 (KI-319): also notes that
     this hook ran (note_tool_use)."""
     stream = stream or sys.stdin
     try:

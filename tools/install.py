@@ -31,7 +31,7 @@ install   a dry run by default: ADD / UPDATE / REMOVE / SAME per file, `~ EDITED
           The install list is tools/ only (KI-097, P2-15): docs/ and templates/ are not installed into a project, and
           base_sync_check compares every file of the base checkout (docs/ and templates/ too), with tools/ read
           from this same list.
-          5.0.2 (KI-303): `~ EDITED` also says how the edited file differs from the new version, and --execute
+          5.1.0 (KI-303): `~ EDITED` also says how the edited file differs from the new version, and --execute
           prints where the backup keeps it and the command that compares the two. tools/local_checks/ is the project's
           own folder (its checks, read by _runtime.local_checks): never in DW's list, kept by every install, also with
           --clean-stale. A project's own rule goes there, not into an installed file the next install replaces.
@@ -62,7 +62,7 @@ _spec.loader.exec_module(common)
 SCHEMA = "dw-install/1"
 RECORD = "INSTALL_MANIFEST.json"
 SKIP_DIRS = {"__pycache__", ".pytest_cache"}
-LOCAL_DIR = "local_checks/"  # 5.0.2 (KI-303): the project's own checks; no install touches them
+LOCAL_DIR = "local_checks/"  # 5.1.0 (KI-303): the project's own checks; no install touches them
 SKIP_SUFFIXES = (".pyc", ".pyo")
 # 3.0.0 B11 (audit CROSS_VARIANT_AUDIT_300 B11, plan W3): tools/ files only one platform uses. They stay in the base
 # (byte for byte where a variant carries them); a variant that does not use them may leave them out: install
@@ -130,7 +130,7 @@ def read_record(to):
 
 
 def local_edits(to):
-    """5.0.2 (KI-303): the installed files somebody changed since the last install (their hash is not the recorded
+    """5.1.0 (KI-303): the installed files somebody changed since the last install (their hash is not the recorded
     one), sorted; [] without an install record."""
     to = pathlib.Path(to)
     listed = {f["path"]: f.get("sha256") for f in (read_record(to) or {}).get("files", [])}
@@ -209,7 +209,7 @@ def install(rules, to, execute=False, skip_optional=False, adopt=False, clean_st
     first = old is None and bool(local)  # 5.0.0 KI-097: files no install record explains
     if first:
         notes = [n for n in notes if not n.startswith("~ LOCAL ")] + [f"~ PREEXISTING {p}" for p in local]
-    edited = local_edits(to)  # 5.0.2 (KI-303)
+    edited = local_edits(to)  # 5.1.0 (KI-303)
     replaced = {f["path"] for f in new["files"]}
     for path in edited:
         if path in replaced:
@@ -234,7 +234,7 @@ def install(rules, to, execute=False, skip_optional=False, adopt=False, clean_st
                            "the files); nothing changed"]
     found = len(local) if first else 0
     if first and clean_stale:
-        # not carried into the new folder; the backup folder keeps them (5.0.2: the project's own checks stay)
+        # not carried into the new folder; the backup folder keeps them (5.1.0: the project's own checks stay)
         local = [p for p in local if p.startswith(LOCAL_DIR)]
     lock = to.parent / (to.name + ".install.lock")
     to.parent.mkdir(parents=True, exist_ok=True)
@@ -243,7 +243,7 @@ def install(rules, to, execute=False, skip_optional=False, adopt=False, clean_st
                            "(remove the folder only when no install is running)"]
     try:
         code, out = _install_locked(new, rules, to, lines, local)
-        if code == 0:  # 5.0.2 (KI-303): where each edited file is now, and how to compare it
+        if code == 0:  # 5.1.0 (KI-303): where each edited file is now, and how to compare it
             kept_in = next((line[len("BACKUP: "):].rsplit(" files=", 1)[0] for line in out if line.startswith("BACKUP: ")), "")
             for path in edited if kept_in else []:
                 mine = (pathlib.Path(kept_in) / path).as_posix()
@@ -329,7 +329,7 @@ def check(to):
 
 
 def used_yet(to):
-    """5.0.2 (KI-319): files in place are not tools in use: what tool_use.py prints about the project of --to."""
+    """5.1.0 (KI-319): files in place are not tools in use: what tool_use.py prints about the project of --to."""
     try:
         import importlib.util
         def load(name):
@@ -354,7 +354,7 @@ SINCE = re.compile(r"(?:>=|≥|\bsince|\bfrom)\s*\d+\.\d+\.\d+\S*|\d+\.\d+\.\d+(
 
 
 def old_versions(to, version, before=None):
-    """5.0.2 (KI-308): lines of the project's rule files that still name another version of the rule pack than `version`:
+    """5.1.0 (KI-308): lines of the project's rule files that still name another version of the rule pack than `version`:
     ["~ OLD_VERSION <file>:<line> <what it names>"]. Read: RULE_DOCS beside --to and one folder up. A line counts when it
     names the version installed before, or names the pack and only versions other than `version`; `5.0.0 起` (since when a
     rule holds) is no such statement. Facts only: the project's files are the project's to edit."""
@@ -408,10 +408,10 @@ def main(argv=None):
     except CannotRun as error:
         print(f"INSTALL: FAIL {error}")
         return 2
-    if code == 0 and lines and lines[-1].startswith(("INSTALL: DONE", "INSTALL: OK", "INSTALL_CHECK: PASS")):  # 5.0.2 (KI-319)
+    if code == 0 and lines and lines[-1].startswith(("INSTALL: DONE", "INSTALL: OK", "INSTALL_CHECK: PASS")):  # 5.1.0 (KI-319)
         lines[-1:-1] = used_yet(a.to)
     named = re.search(r" version=(\S+)", lines[-1]) if code == 0 and lines else None
-    if named:  # 5.0.2 (KI-308)
+    if named:  # 5.1.0 (KI-308)
         lines[-1:-1] = old_versions(a.to, named.group(1), before)
     print("\n".join(lines))
     return code

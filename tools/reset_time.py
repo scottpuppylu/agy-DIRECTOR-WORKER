@@ -16,8 +16,8 @@ Output, one line:
   RESET_AT: <ISO UTC> source=official|message wake_at=<ISO UTC> local=<ISO with offset>   (wake: reset + 3 minutes)
   RESET_AT: <ISO UTC> (推算) source=estimate wake_at=<ISO UTC> local=<ISO with offset>
   RESET_AT: UNKNOWN poll_every=1800s
-5.0.2 (KI-291): local= is the same reset moment in this computer's time, so 10:00Z is not read as 10:00 local.
-5.0.2 (KI-323): the margin after the reset is --margin, else runtime.stop_gate.wake_margin_min (minutes, 2-60) of the
+5.1.0 (KI-291): local= is the same reset moment in this computer's time, so 10:00Z is not read as 10:00 local.
+5.1.0 (KI-323): the margin after the reset is --margin, else runtime.stop_gate.wake_margin_min (minutes, 2-60) of the
 project's director_work.json (--config, else the one found from this folder), else 3 minutes.
 --json prints the plan as JSON instead. Always exit 0: an unreadable value is the same as no value.
 Read the value again on every wake and set one one-shot timer; never carry the last value forward.
@@ -38,7 +38,7 @@ import sys
 
 POLL_SECONDS = 1800  # RESET_AT: UNKNOWN -> poll every 30 minutes (docs/06b)
 WAKE_MARGIN = 180  # seconds after the reset: the plan says 2-3 minutes
-MARGIN_MAX = 60  # minutes; runtime.stop_gate.wake_margin_min (5.0.2, KI-323)
+MARGIN_MAX = 60  # minutes; runtime.stop_gate.wake_margin_min (5.1.0, KI-323)
 UTC = datetime.timezone.utc
 ISO_IN_TEXT = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:\s?(?:Z|[+-]\d{2}:?\d{2}))?")
 UNIX_IN_TEXT = re.compile(r"(?<!\d)\d{10}(?:\d{3})?(?!\d)")
@@ -90,7 +90,7 @@ def iso(moment):
 
 
 def local_iso(moment):
-    """5.0.2 (KI-291): the moment in this computer's time, with its offset (2026-12-08T17:00+08:00)."""
+    """5.1.0 (KI-291): the moment in this computer's time, with its offset (2026-12-08T17:00+08:00)."""
     return moment.astimezone().isoformat(timespec="minutes")
 
 
@@ -138,7 +138,7 @@ def wake_plan(official=None, message=None, estimate=None, now=None, margin=WAKE_
 
 
 def config_margin(settings):
-    """5.0.2 (KI-323): (minutes or None, problem or None) of runtime.stop_gate.wake_margin_min in loaded settings."""
+    """5.1.0 (KI-323): (minutes or None, problem or None) of runtime.stop_gate.wake_margin_min in loaded settings."""
     value = ((settings or {}).get("stop_gate") or {}).get("wake_margin_min")
     if value is None:
         return None, None

@@ -46,7 +46,7 @@ Prints `~ WARN DUP <score> <source>: <text>` for each line at or above the thres
 Spec gate (3.0.0, R6 hard line): when --log has a DISPATCH line, tools/spec_gate.py must pass for the brief (--brief,
 default BRIEF.md beside the log): requirements LOCKED with the user's words and time, open items cleared or put off by
 the user, the prior-art survey filled in, the brief unchanged since it was approved. Otherwise `FAIL SPEC_GATE` and
-`DISPATCH_CHECK: FAIL`, exit 1 with or without --strict. 5.0.2 (KI-313): when the user switched the gate off, one line
+`DISPATCH_CHECK: FAIL`, exit 1 with or without --strict. 5.1.0 (KI-313): when the user switched the gate off, one line
 `SPEC_GATE: OFF 使用者已關閉規格閘門（原話：…，<date>）` and no FAIL.
 
 Language line (4.0.0, P-LANG): when the project has a language (the `language` block of --config, else of the
@@ -387,7 +387,7 @@ def neighbour(name):
 
 
 def project_says(log, config=None):
-    """5.0.2: (rows of the project's own checks for a dispatch (KI-303), the open-issues note or None (KI-319))."""
+    """5.1.0: (rows of the project's own checks for a dispatch (KI-303), the open-issues note or None (KI-319))."""
     director = pathlib.Path(log).resolve().parent
     try:
         text = pathlib.Path(log).read_text(encoding="utf-8-sig")
@@ -408,7 +408,7 @@ def project_says(log, config=None):
 
 def spec_gate_failed(brief, folders=()):
     """3.0.0 (R6, C1): run tools/spec_gate.py on the brief; print its lines and return True when it does not pass.
-    5.0.2 (KI-313): when the user switched the gate off (spec_gate.switched_off; folders: DIRECTOR folders to look in
+    5.1.0 (KI-313): when the user switched the gate off (spec_gate.switched_off; folders: DIRECTOR folders to look in
     beside the brief's), print that one line instead."""
     import importlib.util
     spec = importlib.util.spec_from_file_location("dw_spec_gate", pathlib.Path(__file__).with_name("spec_gate.py"))
@@ -617,7 +617,7 @@ def main(argv=None):
         if language:  # 4.0.0 (P-LANG)
             warns += lang_warnings(records, language, a.log)
         warns += log_po_warnings(records, a.log)  # 4.0.0 B8c
-        own, note = project_says(a.log, a.config)  # 5.0.2 (KI-303, KI-319)
+        own, note = project_says(a.log, a.config)  # 5.1.0 (KI-303, KI-319)
         warns += [f"WARN LOCAL_CHECK {text}" for level, text in own if level != "BLOCK"]
         stops = [text for level, text in own if level == "BLOCK"]
         for w in warns:

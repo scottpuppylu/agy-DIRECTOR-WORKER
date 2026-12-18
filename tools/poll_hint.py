@@ -2,7 +2,7 @@
 to wait for the completion notice instead (lesson L-041). It only adds a hint; it never blocks and always exits 0.
 
 A read is a Bash / PowerShell command that runs `tail` on any file, `Get-Content` / `gc` with -Tail or -Wait, or one of
-`Get-Content`, `gc`, `cat`, `type`, `head`, `less`, `more` on a file that ends in .log, .out, .err or .txt. 5.0.2
+`Get-Content`, `gc`, `cat`, `type`, `head`, `less`, `more` on a file that ends in .log, .out, .err or .txt. 5.1.0
 (KI-301): the value of an option (-Encoding utf8, -n +200), a word with $ or a backtick, a redirect target and the body
 of a here-document are not files, and `tail -n +200 a.py` pages through a file, it does not wait for one. The third read of one file by one session within
 --window seconds (default 600) prints, as hook output for Claude Code:
@@ -49,10 +49,10 @@ def dw_common():
     return module
 
 READERS = re.compile(r"(?:^|[\s;|&(])(tail|get-content|gc|cat|type|head|less|more)(?=\s)", re.I)
-FOLLOWS = ("get-content", "gc")  # 5.0.2 KI-301: on a file not named like a log only with -Tail / -Wait
+FOLLOWS = ("get-content", "gc")  # 5.1.0 KI-301: on a file not named like a log only with -Tail / -Wait
 LOG_LIKE = re.compile(r"\.(log|out|err|txt)$", re.I)
 SEPARATORS = re.compile(r"\s*(?:\|\||&&|[;|&\n])\s*")
-# 5.0.2 KI-301: text that is no command (a here-document / here-string body), a redirect with its target (2>&1, > out.log,
+# 5.1.0 KI-301: text that is no command (a here-document / here-string body), a redirect with its target (2>&1, > out.log,
 # 2>/dev/null; not < run.log, which is read), a line that goes on
 HERE_DOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1(?P<rest>[^\n]*)\n.*?(?:\n\s*\2(?=\s|$)|\Z)", re.S)
 HERE_STRING = re.compile(r"@(['\"])\r?\n.*?(?:\n\1@|\Z)", re.S)
@@ -197,7 +197,7 @@ def report(argv):
 
 
 def note_run(event):
-    """5.0.2 (KI-319): keep that this hook did run (tools/_runtime.py note_tool_use); never raises."""
+    """5.1.0 (KI-319): keep that this hook did run (tools/_runtime.py note_tool_use); never raises."""
     try:
         spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
         module = importlib.util.module_from_spec(spec)
@@ -219,7 +219,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     try:
         event = json.loads(sys.stdin.buffer.read().decode("utf-8", errors="replace") or "{}")
-        note_run(event)  # 5.0.2 (KI-319)
+        note_run(event)  # 5.1.0 (KI-319)
         if event.get("tool_name") not in ("Bash", "PowerShell"):
             return 0
         targets = read_targets(str((event.get("tool_input") or {}).get("command", "")))

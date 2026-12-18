@@ -21,7 +21,7 @@ CLAUDE_CODE_AUTO_COMPACT_WINDOW was confirmed to work. Both are written.
 Plugins: "enabledPlugins": {"name@marketplace": false} turns off a USER-installed plugin for this project only.
 Plugins that come from the desktop app / claude.ai: whether this setting turns them off is not tested.
 --hooks also adds a PreToolUse hook that runs hook_guard.py (next to this file) before every Bash / PowerShell call
-and (5.0.2, KI-312) every call of an MCP tool whose name says terminal, process, shell, command or exec; an entry with
+and (5.1.0, KI-312) every call of an MCP tool whose name says terminal, process, shell, command or exec; an entry with
 the old matcher is replaced in place.
 --guard-mode remind|ask|block (config guard_mode) is what a call the hook flags gets. remind, the default, lets it
 run with a one-line reminder; ask hands it to the user's permission prompt; block (exit 2) is the explicit opt-in
@@ -134,7 +134,7 @@ INJECT = GUARD.parent / "inject_scan.py"
 LANG = GUARD.parent / "lang_check.py"
 LANG_EVENTS = (("Stop", "stop"), ("UserPromptSubmit", "prompt"))
 INJECT_MATCHER = "Read|WebFetch|WebSearch|Bash|PowerShell|Grep|mcp__.*"
-# 5.0.2 (KI-312): a command the hook stops in Bash ran in an MCP terminal. Not mcp__.*: that starts the hook for every call
+# 5.1.0 (KI-312): a command the hook stops in Bash ran in an MCP terminal. Not mcp__.*: that starts the hook for every call
 SHELL_MATCHER = ("Bash|PowerShell|mcp__.*([Tt]erminal|TERMINAL|[Pp]rocess|PROCESS|[Ss]hell|SHELL|[Cc]ommand|COMMAND|[Ee]xec|EXEC).*")
 HOOK = {"matcher": SHELL_MATCHER, "hooks": [{"type": "command", "command":
         f'"{pathlib.Path(sys.executable).as_posix()}" -I -X utf8 "{GUARD.as_posix()}"'}]}
@@ -275,7 +275,7 @@ def session_profiles(path, fallback):
 
 def rule_permissions(rules):
     """Every permission any rule names: the ones this tool writes, moves and takes out. A rule's `retired_permissions`
-    are the ones an earlier version wrote for it and this one takes out (5.0.2: the plain `git push *`, which stopped
+    are the ones an earlier version wrote for it and this one takes out (5.1.0: the plain `git push *`, which stopped
     a push the user had approved before the hook could let it through)."""
     return {item for rule in rules["rules"] for key in ("permissions", "retired_permissions") for item in rule.get(key, [])}
 
@@ -392,7 +392,7 @@ def git_said(done):
 
 
 def find_config(repo, explicit):
-    """5.0.2 (KI-304): --config, else the file remembered at the last --apply, else the one in the usual places; two
+    """5.1.0 (KI-304): --config, else the file remembered at the last --apply, else the one in the usual places; two
     of them, or a --config that is not there, stop the run."""
     path, how, problem = load_tool("_runtime").project_config(repo, explicit)
     if problem:
@@ -403,7 +403,7 @@ def find_config(repo, explicit):
 
 
 def own_options(argv):
-    """5.0.2 (KI-304): the options of this run that say what the project uses, as given, for the next check."""
+    """5.1.0 (KI-304): the options of this run that say what the project uses, as given, for the next check."""
     out, skip = [], False
     for word in argv:
         if skip:
@@ -416,7 +416,7 @@ def own_options(argv):
 
 
 def no_effect(a, commands, profile, protect):
-    """5.0.2 (KI-304): (option, what it needs) for each option given by hand that this run had no use for: nothing was
+    """5.1.0 (KI-304): (option, what it needs) for each option given by hand that this run had no use for: nothing was
     set for it, so the run may not end in OK. commands: the wanted hook_guard command per worktree."""
     asked = (("--guard-mode", a.guard_mode, bool(commands), "--hooks or --guard-profile"),
              ("--guard-review", a.guard_review, any(review_arg(c) for c in commands), "--guard-profile"),
@@ -830,7 +830,7 @@ def main():
     ap.add_argument("--repo", help="any folder inside the target git repo (default: current git repo)")
     ap.add_argument("--window", type=int, help="auto-compact window in tokens, 100000-1000000 (default 250000)")
     ap.add_argument("--plugins-off", help="comma list name@marketplace to turn off for this project only")
-    ap.add_argument("--config", help="director_work.json (default, 5.0.2: the one the last --apply used, else the one in <repo>/, "
+    ap.add_argument("--config", help="director_work.json (default, 5.1.0: the one the last --apply used, else the one in <repo>/, "
                     "<repo>/DIRECTOR/, <repo>/DIRECTOR/*/ or <repo>/../DIRECTOR/; two of them stop the run)")
     ap.add_argument("--backup-dir", help="where to copy existing files before writing (default: <git common dir>/director-settings-backup)")
     ap.add_argument("--hooks", action="store_true", help='also add the hook_guard.py PreToolUse hook (config: "hooks": true)')
@@ -995,7 +995,7 @@ def main():
     home = pathlib.Path.home().resolve()
     targets = [repo] if a.only_this else list(worktrees(repo))
     problems = 0
-    guarded = []  # 5.0.2 (KI-304): the hook_guard command of each worktree looked at
+    guarded = []  # 5.1.0 (KI-304): the hook_guard command of each worktree looked at
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     for wt in targets:
         if any(s and s in wt.as_posix() for s in skip):
@@ -1067,7 +1067,7 @@ def main():
                               pathlib.Path(kept_pause) if kept_pause else None, wt_audit_arg,
                               review or (keep_review and bool(installed and review_arg(installed))), mode=wt_mode, loop=wt_loop,
                               loop_config=wt_loop_config, only=only_arg(installed) if installed and kept_profile else None)
-        own, said = load_tool("_runtime").guard_wrapper(data, wt, cfg.get("guard_wrapper") if hooks else None, targets)  # 5.0.2 KI-305
+        own, said = load_tool("_runtime").guard_wrapper(data, wt, cfg.get("guard_wrapper") if hooks else None, targets)  # 5.1.0 KI-305
         if said:
             print(f"GUARD       {wt} {said}")
         want, wt_hooks = (None, False) if own else (want, hooks)
@@ -1121,7 +1121,7 @@ def main():
             problems += tested(wt, "SET", want if wt_hooks else None, extra)
     # 5.0.0 (C1C ruling 4): the project's ci.timeout_minutes into this worktree's workflows (tracked files: --repo only)
     problems += load_tool("ci_timeout").run(repo, cfg_path, a.apply)
-    idle = no_effect(a, [c for c in guarded if c], profile, protect) if guarded else []  # 5.0.2 (KI-304)
+    idle = no_effect(a, [c for c in guarded if c], profile, protect) if guarded else []  # 5.1.0 (KI-304)
     for option, needs in idle:
         print(f"NO_EFFECT   {option} was given, but nothing was set for it: it needs {needs}"
               + ("" if cfg_path else " (no director_work.json was found either: --config FILE)"))
@@ -1131,7 +1131,7 @@ def main():
         options = runtime_tool.read_memory(repo).get("options") or [] if a.only_this else own_options(sys.argv[1:])
         if not runtime_tool.remember_config(repo, cfg_path, options):
             print(f"~ NOTE the config was not remembered in {common}: give --config again next time")
-        home = runtime_tool.tool_home(repo, cfg_path)  # 5.0.2 (KI-319): files in place are not tools in use
+        home = runtime_tool.tool_home(repo, cfg_path)  # 5.1.0 (KI-319): files in place are not tools in use
         print("\n".join(load_tool("tool_use").after_install(home or repo, cfg_path, None)))
     said = ([f"{problems} worktree(s) need attention"] if problems else []) + ([f"{len(idle)} option(s) without effect"] if idle else [])
     print("RESULT", ", ".join(said) or "OK")

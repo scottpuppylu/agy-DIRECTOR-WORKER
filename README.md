@@ -49,15 +49,15 @@
 
 ## 所屬系列
 
-本變體＝基板 `5.0.2`（`400347f`）＋`adapters/antigravity/`。
+本變體＝基板 `5.1.0`（`cec4ab0`）＋`adapters/antigravity/`。
 
 | repo | 給哪個平台用 | 目前版號 |
 |---|---|---|
-| 基板 https://github.com/scottpuppylu/DIRECTOR-WORK | 不限：做新變體，或只讀規則和工具 | `5.0.2` |
-| cld https://github.com/scottpuppylu/cld-DIRECTOR-WORKER | Claude Code | `5.0.2+cld.6` |
-| dsh https://github.com/scottpuppylu/dsh-DIRECTOR-WORKER | DeepSeek | `5.0.2+ds.12` |
-| cdx https://github.com/scottpuppylu/cdx-DIRECTOR-WORKER | OpenAI Codex | `5.0.2+cdx.19` |
-| agy https://github.com/scottpuppylu/agy-DIRECTOR-WORKER | Google Antigravity | `5.0.2+agy.12` |
+| 基板 https://github.com/scottpuppylu/DIRECTOR-WORK | 不限：做新變體，或只讀規則和工具 | `5.1.0` |
+| cld https://github.com/scottpuppylu/cld-DIRECTOR-WORKER | Claude Code | `5.1.0+cld.6` |
+| dsh https://github.com/scottpuppylu/dsh-DIRECTOR-WORKER | DeepSeek | `5.1.0+ds.12` |
+| cdx https://github.com/scottpuppylu/cdx-DIRECTOR-WORKER | OpenAI Codex | `5.1.0+cdx.19` |
+| agy https://github.com/scottpuppylu/agy-DIRECTOR-WORKER | Google Antigravity | `5.1.0+agy.12` |
 
 ## 新增（只有這個變體有）
 

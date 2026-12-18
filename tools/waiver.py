@@ -151,7 +151,7 @@ def main(argv=None):
         print(f"WAIVERS: NOT_RUN {text}")
         ap.error(text)
 
-    if a.action in ("check", "lift", "unblock") and not pathlib.Path(a.file).is_file():  # 5.0.2 (KI-316)
+    if a.action in ("check", "lift", "unblock") and not pathlib.Path(a.file).is_file():  # 5.1.0 (KI-316)
         print(f"WAIVERS: NOT_FOUND {a.file}: no such file, so nothing was checked or changed (add, snooze and block create it)")
         return 2
     data = read(a.file)

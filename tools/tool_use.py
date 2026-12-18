@@ -1,4 +1,4 @@
-"""5.0.2 (KI-319): which tools a project really uses. An install only puts files in place; this keeps the record.
+"""5.1.0 (KI-319): which tools a project really uses. An install only puts files in place; this keeps the record.
 
   python -I -X utf8 tools/tool_use.py [--repo DIR] [--config director_work.json]     print the section doctor.py prints
 
