@@ -4,11 +4,11 @@
 
 ## 5.0.2+agy.12 — 2026-12-18
 
-跟上基板 DIRECTOR-WORK 5.0.2（標籤 `v5.0.2`，commit `1e2a603`）。PATCH：修實際專案用 5.0.1 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 5.0.2 段；這裡只寫 agy 自己的部分。
+跟上基板 DIRECTOR-WORK 5.0.2（標籤 `v5.0.2`，commit `09fdc19`）。PATCH：修實際專案用 5.0.1 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 5.0.2 段；這裡只寫 agy 自己的部分。
 
 | 上游項目 | 怎麼處理（沿用／改寫／不做） | 理由 |
 |---|---|---|
-| 基板 5.0.2 的檔案（KI-288～320） | 沿用 | 逐位元組相同，`base_sync_check --strict` 是 PASS |
+| 基板 5.0.2 的檔案（KI-288～321） | 沿用 | 逐位元組相同，`base_sync_check --strict` 是 PASS |
 | KI-299（同意過的 push 由代理執行） | 改寫 | Antigravity 的對話紀錄格式不同，`agy_guard.py` 自己讀使用者的話和選項卡的答案，再交給基板判斷 |
 
 ### 行為改變

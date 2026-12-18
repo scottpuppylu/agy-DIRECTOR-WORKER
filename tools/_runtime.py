@@ -437,10 +437,16 @@ def tool_home(folder, config=None):
     return None
 
 
+# 5.0.2: setup and doctor run the hooks on sample input to see that they work; that is not the project using them
+SAMPLE_ENV = "DW_HOOK_SAMPLE"
+
+
 def note_tool_use(call=None, hook=None, config=None):
     """A hook calls this once, with the input it read: notes that this hook ran, and the rules' tools the call's command
     runs. hook: its name (default: the script that is running); config: its --config (default: from the command line).
-    Never raises, never blocks, prints nothing."""
+    Never raises, never blocks, prints nothing. A sample run by setup or doctor (SAMPLE_ENV) is no use and not noted."""
+    if os.environ.get(SAMPLE_ENV):
+        return
     try:
         script = pathlib.Path(sys.argv[0])
         if hook is None:

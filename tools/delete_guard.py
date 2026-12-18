@@ -83,6 +83,14 @@ def terms_of(candidate, basename=True):
     return sorted(t for t in terms if t)
 
 
+def only_basename(git, repos, ref_files, cand):
+    """5.0.2 (KI-321): True when the candidate was found by its last name only (a folder called `red` is found in every
+    text with `red` in it)."""
+    full = terms_of(cand, False)
+    return full != terms_of(cand) and not any(repo_hits(git, repo, full, cand) for repo in repos) \
+        and not ref_hits(ref_files, full, cand)
+
+
 def same_file(a, b):
     try:
         return os.path.samefile(a, b)
@@ -290,6 +298,9 @@ def main(argv=None):
             print(f"REFERENCED {cand} ({len(hits)} places)")
             for h in hits[:SHOW]:
                 print(f"  - {h}")
+            if not a.no_basename and only_basename(git, a.repo, ref_files, cand):  # 5.0.2 (KI-321)
+                print("  note: only the last name was found, not this path. If the lines above mean something else, "
+                      "run again with --no-basename")
         else:
             print(f"CLEAN {cand}")
     for line in lists:

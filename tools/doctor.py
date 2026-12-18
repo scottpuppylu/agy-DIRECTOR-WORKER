@@ -1295,7 +1295,7 @@ def pre_tool_works(command):
         call = {"tool_name": "Bash", "tool_input": {"command": text}}
         try:
             done = subprocess.run(argv, input=json.dumps(call), capture_output=True, text=True, encoding="utf-8",
-                                  errors="replace", timeout=60)
+                                  errors="replace", timeout=60, env=dict(os.environ, DW_HOOK_SAMPLE="1"))  # KI-319
             try:
                 said = json.loads(done.stdout) if done.returncode == 0 and done.stdout.strip() else {}
             except ValueError:

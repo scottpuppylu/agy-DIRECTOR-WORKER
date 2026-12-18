@@ -718,7 +718,8 @@ def hook_works(command, protect):
     results, ok = [], True
     for name, call, code in calls:
         try:
-            done = subprocess.run(argv, input=json.dumps(call), capture_output=True, text=True, encoding="utf-8", timeout=60)
+            done = subprocess.run(argv, input=json.dumps(call), capture_output=True, text=True, encoding="utf-8", timeout=60,
+                                  env=dict(os.environ, DW_HOOK_SAMPLE="1"))  # not noted as used (KI-319)
             got = answer(done)
         except (OSError, subprocess.TimeoutExpired) as error:
             got = type(error).__name__
@@ -730,7 +731,7 @@ def hook_works(command, protect):
             loop_argv[loop_argv.index("--audit") + 1] = str(pathlib.Path(tmp) / "loop-test.jsonl")
             try:
                 done = subprocess.run(loop_argv, input=json.dumps(calls[0][1]), capture_output=True, text=True,
-                                      encoding="utf-8", timeout=60)
+                                      encoding="utf-8", timeout=60, env=dict(os.environ, DW_HOOK_SAMPLE="1"))
                 got = answer(done)
             except (OSError, subprocess.TimeoutExpired) as error:
                 got = type(error).__name__
@@ -768,7 +769,8 @@ def extra_works(extra):
     for event, entry, script in extra:
         try:
             done = subprocess.run(shlex.split(entry["hooks"][0]["command"]), input=json.dumps(samples[event]),
-                                  capture_output=True, text=True, encoding="utf-8", timeout=60)
+                                  capture_output=True, text=True, encoding="utf-8", timeout=60,
+                                  env=dict(os.environ, DW_HOOK_SAMPLE="1"))
             got = done.returncode
         except (OSError, subprocess.TimeoutExpired, ValueError) as error:
             got = type(error).__name__

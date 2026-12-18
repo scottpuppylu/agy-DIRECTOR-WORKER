@@ -27821,6 +27821,15 @@ def test_ki_319_tool_use(tmp):
     code, out = doctor()
     check("ki319 doctor on a fresh project: no record yet", "tool use: no record yet" in out and "never run" not in out
           and out.splitlines()[-1].startswith("DOCTOR:"), out[-900:])
+    # setup and doctor run the hook on sample input: that is not the project using it
+    guard = (f'"{pathlib.Path(sys.executable).as_posix()}" -I -X utf8 "{(TOOLS / "hook_guard.py").as_posix()}" --mode block '
+             f'--config "{(director / "director_work.json").as_posix()}"')
+    setup = load_tool_240("setup_project_settings")
+    tried = setup.hook_works(guard, None)
+    check("ki319 setup's sample run of the hook is not noted", tried[0] and not use.seen(director), f"{tried} {use.seen(director)}")
+    subprocess.run(shlex.split(guard), input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "git status"}}),
+                   capture_output=True, text=True, encoding="utf-8", cwd=str(root))
+    check("ki319 the same hook in real use is noted", "hook_guard" in (use.seen(director) or {}), str(use.seen(director)))
     call = {"session_id": "S", "cwd": str(repo), "hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_use_id": "t",
             "tool_input": {"command": f"python3.11 {TOOLS.as_posix()}/gate_check.py --order o.md"}, "tool_response": {}}
     def hook(tool, *args):
@@ -33620,11 +33629,26 @@ KI312_CALLS = [  # (input of mcp__term__run, rule id or None)
 ]
 
 
+def test_ki_321_found_by_name_only(tmp):
+    """5.0.2 KI-321: a folder with a short name (red) is found in every text with that word, and the output looked as if
+    somebody used the folder. The result stays REFERENCED; a note says that only the last name was found and how to look
+    for the path alone. Counter-examples: found by its path, and a bare name, get no note."""
+    d = tmp / "ki321"
+    d.mkdir()
+    plan = d / "plan.md"
+    plan.write_text("the red team starts first\ninputs: data/blue\n", encoding="utf-8")
+    note = "only the last name was found"
+    expect("ki321 by the last name only: says so", "delete_guard.py", 1, "out/red", "--refs", plan, says=["REFERENCED out/red", note, "--no-basename"])
+    expect("ki321 by the path: no note", "delete_guard.py", 1, "data/blue", "--refs", plan, says="REFERENCED data/blue", lacks=note)
+    expect("ki321 a bare name is its own path: no note", "delete_guard.py", 1, "red", "--refs", plan, says="REFERENCED red", lacks=note)
+    expect("ki321 the way out works", "delete_guard.py", 0, "out/red", "--refs", plan, "--no-basename", says="CLEAN out/red", lacks=note)
+
+
 def test_ki_312_mcp_terminal_is_a_shell(tmp):
     """5.0.2 KI-312: a command the hook stopped in Bash ran in the terminal tool of an MCP server. An mcp__ tool whose
     input has a command text is checked like Bash / PowerShell; every other MCP tool as before, and the PO's yes releases
     a push there too."""
-    source, rules, folder = TOOLS / "hook_guard.py", TOOLS / "guard_rules.json", tmp / "ki312"
+    source, rules, folder = TOOLS / "hook_guard.py", TOOLS / "guard_rules.json", tmp / "ki312_shell"
     folder.mkdir()
     k = Ki299(folder)
 
@@ -40895,6 +40919,7 @@ def main(argv=None):
         guarded(test_ki_299_approved_push_runs_in_block_mode, tmp)  # 5.0.2
         guarded(test_ki_299_plain_push_leaves_the_deny_list, tmp)  # 5.0.2
         guarded(test_ki_312_mcp_terminal_is_a_shell, tmp)  # 5.0.2
+        guarded(test_ki_321_found_by_name_only, tmp)  # 5.0.2
         guarded(test_ki_300_inject_scan_env_and_tokens, tmp)  # 5.0.2
         guarded(test_ki_315_inject_scan_names_the_field, tmp)  # 5.0.2
         guarded(test_ki_301_poll_hint_counts_only_files, tmp)  # 5.0.2

@@ -2919,6 +2919,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "waiver.py check / lift / unblock on a file that is not there is NOT_FOUND with exit 2; doctor prints one settings-unread line with the number of worktrees"
+    },
+    {
+      "name": "test_ki_321_found_by_name_only",
+      "ki": "KI-321",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "delete_guard notes that only the last name was found and names --no-basename; found by its path or given as a bare name, no note"
     }
   ]
 }
