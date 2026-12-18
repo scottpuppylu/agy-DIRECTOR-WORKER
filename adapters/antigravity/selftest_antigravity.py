@@ -24,6 +24,7 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -269,9 +270,28 @@ def test_spec_gate_hook(tmp):
         ("spec_gate --brief check", agy_tool_payload("run_command", {"CommandLine": f"python -B {_q(TOOLS / 'spec_gate.py')} --brief {_q(brief)} check"})),
         ("ro call_mcp_tool", agy_tool_payload("call_mcp_tool", {"ServerName": "demo", "ToolName": "get_item"})),
         ("ro mcp_*", agy_tool_payload("mcp_demo_list_items", {})),
+        ("diff (KI-311)", agy_tool_payload("run_command", {"CommandLine": "diff README.md README.md"})),
     ):
         rc, dec, _, _ = hook_call(sg_hook, base_args, payload, cwd=repo)
         check(f"R6 pre-brief allow {label}", rc == 0 and dec.get("decision") == "allow", str(dec))
+
+    # 5.0.2 KI-311: PowerShell filters that only read run; a block with a command or a method call does not. On other
+    # systems run_command is a bash line, so there the PowerShell line goes through pwsh -Command.
+    for want, line in (
+        ("allow", "Get-ChildItem | Where-Object { $_.Length -gt 5 } | Select-Object Name"),
+        ("allow", "gci | ? { $_.LastWriteTime -gt (Get-Date).AddDays(-1) } | Sort-Object Name"),
+        ("allow", "gci | Select-Object Name,@{n='MB';e={$_.Length/1MB}}"),
+        ("allow", "gci | ForEach-Object { $_.FullName }"),
+        ("allow", "Test-Path src/app.py"),
+        ("deny", "gci | Where-Object { Remove-Item $_ }"),
+        ("deny", "gci | Where-Object { $_.Delete() }"),
+        ("deny", "gci | ForEach-Object { $_.Delete() }"),
+        ("deny", "gci | ForEach-Object Delete"),
+        ("deny", "gci | ? { $_.Length -gt 5 } | Set-Content src/app.py"),
+    ):
+        sent = line if os.name == "nt" else "pwsh -Command " + shlex.quote(line)
+        rc, dec, _, _ = hook_call(sg_hook, base_args, agy_tool_payload("run_command", {"CommandLine": sent}), cwd=repo)
+        check(f"KI-311 pre-brief {want}: {line}", rc == 0 and dec.get("decision") == want, str(dec))
 
     # 4. Write valid BRIEF & approve -> immediately allows src/app.py and git checkout -b
     make_valid_brief(brief, version=1)

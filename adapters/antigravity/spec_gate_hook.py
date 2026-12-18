@@ -56,6 +56,10 @@ READONLY_SHELL_CMDS = {
     "sort-object", "sort", "where-object", "measure-object", "format-table",
     "ft", "format-list", "fl", "findstr", "type", "tree", "stat", "file",
     "readlink", "realpath", "basename", "dirname",
+    # 5.0.2 KI-311: the same read-only PowerShell commands as the cld gate
+    "?", "test-path", "get-item", "gi", "resolve-path", "get-date", "get-command", "get-filehash", "get-process",
+    "write-host", "split-path", "join-path", "group-object", "group",
+    "compare-object", "format-wide", "fw", "out-string", "convertto-json", "convertfrom-json", "cut", "tr", "diff", "cmp",
 }
 SAFE_FIND_FLAGS = {"-name", "-iname", "-path", "-ipath", "-type", "-maxdepth", "-mindepth", "-print", "-print0"}
 # Read-only git (KI-016 / AR-038): a subcommand passes when base hook_guard.git_change says it changes nothing.
@@ -570,6 +574,43 @@ def _shell_always_blocked(cmd_str, flavor, rules, director_p, cwd, hg):
     return None
 
 
+# 5.0.2 KI-311: what a PowerShell script block may hold and still only read: variables and their properties (no method
+# call), comparisons, plain strings, numbers, arithmetic, [math] / [datetime] and the like, (Get-Date).AddDays(...).
+READ_WORD = "DW_READ_BLOCK"
+READ_TOKEN = (r"""(?:[ \t]|'[^']*'|"[^"$`]*"|\$\w+(?:\.\w+)*(?![\w.(:\[])|\(Get-Date\)(?:\.\w+\(?)?"""
+              r"|\[(?:math|int|long|double|string|datetime|bool)\](?:::\w+\(?)?|(?<![\w.])\d+(?:\.\d+)?(?:[kmgtp]b)?(?!\w)"
+              r"|-(?:[ic]?(?:eq|ne|gt|ge|lt|le|like|notlike|match|notmatch|contains|notcontains|in|notin|replace|split)"
+              r"|and|or|not|xor|is|isnot|as|f|join)(?!\w)|[!()+*/,-])")
+READ_BLOCK = r"\{" + READ_TOKEN + r"+\}"
+READ_BLOCKS = re.compile(rf"@\{{\s*(?:\w+\s*=\s*(?:'[^']*'|\"[^\"$`]*\"|\w+|{READ_BLOCK})\s*(?:;\s*|(?=\}})))+\}}|{READ_BLOCK}", re.I)
+
+
+def read_blocks(command):
+    """5.0.2 KI-311: the PowerShell line with every script block that only reads ({ $_.Length -gt 5 }, and the calculated
+    column @{n='MB';e={$_.Length/1MB}}) as one word, so a filter does not look like a command named $_.Length. A block
+    with anything else in it (a command, a method call, an assignment, | ; &) stays and is judged part by part. A line
+    this cannot follow for certain (comments, here-strings, backticks, curly quotes) comes back as it was.
+    The same function is in the cld and agy spec gates."""
+    if "{" not in command or re.search("[`\u2018-\u201f#]|@['\"]|\\$'|--%|\\\\['\"{}]", command):
+        return command
+    out, quote, i = [], None, 0
+    while i < len(command):
+        c = command[i]
+        if quote:
+            quote = None if c == quote else quote
+        elif c in "'\"":
+            quote = c
+        elif c in "@{" and command[i - 1:i] not in ("$", "@"):
+            hit = READ_BLOCKS.match(command, i)
+            if hit:
+                out.append(READ_WORD)
+                i = hit.end()
+                continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
 def _iter_prebrief_commands(cmd_str, flavor, hg, depth=0):
     """Yield `(name, rest, problem)` using raw `hg.parse` before env stripping."""
     cmd_clean = hg.strip_heredocs(cmd_str) if flavor == "bash" else cmd_str
@@ -577,7 +618,8 @@ def _iter_prebrief_commands(cmd_str, flavor, hg, depth=0):
         if t.lower() not in SAFE_REDIRECT_TARGETS:
             yield None, None, f"shell output redirect `{t or '>'}` blocked before BRIEF.md passes spec_gate"
             return
-    for raw_words in hg.parse(hg.FD_DUP.sub(" ", cmd_clean), flavor):
+    line = hg.FD_DUP.sub(" ", cmd_clean)
+    for raw_words in hg.parse(read_blocks(line) if flavor == "powershell" else line, flavor):
         words = list(raw_words)
         while words:
             if re.fullmatch(r"\w+=.*", words[0]):
@@ -1006,6 +1048,8 @@ def _prebrief_shell_problem(cmd_str, flavor, rules, director_p, tools_p, cwd, hg
             if py_prob:
                 return py_prob
             continue
+        if name in ("foreach-object", "foreach", "%") and rest and all(w == READ_WORD for w in rest):
+            continue  # KI-311: only prints properties; with a name (% Delete) it calls a method, so that waits
         if name in READONLY_SHELL_CMDS:
             flag_prob = _readonly_cmd_flag_problem(name, rest)
             if flag_prob:
