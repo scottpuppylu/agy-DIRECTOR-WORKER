@@ -33088,14 +33088,14 @@ def test_ki_296_secret_variable_shown_not_named(tmp):
     ids = ki212_stops(hg, hg.load_rules(str(TOOLS / "guard_rules.json")), _PS, "$env:AUTHOR", cwd)[0]
     check("ki296 $env:AUTHOR is an environment value (G57 asks), not a secret (G51)", ids == ["G57"], str(ids))
     for mode in ("remind", "ask", "block"):  # a secret rule: every mode
-        for tool, command, part in ((_PS, "$env:X_API_KEY", "$env:X_API_KEY"), (_SH, "env X_API_KEY=fake-value-1", "env X_API_KEY=***")):
+        for tool, command, part in ((_PS, "$env:X_API_KEY", "$env:X_API_KEY"), (_SH, "env X_API_KEY=fake-value-one", "env X_API_KEY=***")):
             done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(source), "--mode", mode, "--rules",
                                    str(TOOLS / "guard_rules.json")], capture_output=True, encoding="utf-8",
                                   input=json.dumps({"tool_name": tool, "tool_input": {"command": command}}))
             check(f"ki296 {mode}: {part} is blocked and the message names it, never the value",
-                  done.returncode == 2 and f"[matched: `{part}`]" in done.stderr and "fake-value-1" not in done.stderr
+                  done.returncode == 2 and f"[matched: `{part}`]" in done.stderr and "fake-value-one" not in done.stderr
                   and "Allowed: " in done.stderr, done.stderr[:400])
-    note = hg.matched_note("env X_API_KEY=fake-value-2 <x>")
+    note = hg.matched_note("env X_API_KEY=fake-value-two <x>")
     check("ki296 the matched note masks what follows =", note == " [matched: `env X_API_KEY=***`]", note)
     for name, what, swaps in [
         ("ki296_by_name", "a PowerShell line is read by its names again",
@@ -33114,7 +33114,7 @@ def test_ki_296_secret_variable_shown_not_named(tmp):
             killed(f"ki296 {what}", wrong(module))
     module = mutant(source, [('re.sub(r"=.*", "=***", ', 're.sub(r"$^", "", ')], "ki296_no_mask")
     if module is not None:
-        killed("ki296 the note shows the value", "fake-value-2" in module.matched_note("env X_API_KEY=fake-value-2"))
+        killed("ki296 the note shows the value", "fake-value-two" in module.matched_note("env X_API_KEY=fake-value-two"))
 
 
 KI296_FILE_BLOCK = [  # put in a file and shown from it on the same line, or not in a file at all
