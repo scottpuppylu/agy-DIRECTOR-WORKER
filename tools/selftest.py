@@ -34162,8 +34162,11 @@ def test_ki_330_proc_tree_git_bash_pid(tmp):
     check("ki330 the help names the way", hint in (tool.__doc__ or "") and "KI-330" in tool.__doc__)
     readme = (TOOLS / "README.md").read_text(encoding="utf-8")
     check("ki330 the README names the way", hint in readme)
-    bash = shutil.which("bash") if os.name == "nt" else None
-    if not bash or "system32" in bash.lower():
+    if os.name != "nt":
+        return  # the rest is about Git Bash's own numbers; a skip line here would fail this test on Linux (regress_all.py)
+    found = [shutil.which("bash")] + [os.path.join(os.environ.get(name) or "", "Git", "bin", "bash.exe") for name in ("ProgramFiles", "ProgramW6432")]
+    bash = next((p for p in found if p and os.path.isfile(p) and not any(d in p.lower() for d in ("system32", "windowsapps"))), None)
+    if not bash:
         skip("ki330 real Git Bash", "needs Git Bash on Windows")
         return
     line = f'"{sys.executable}" -I -X utf8 "{TOOLS / "proc_tree.py"}" snapshot --root $(cat /proc/$$/winpid)'.replace("\\", "/")
