@@ -37,6 +37,12 @@ picks one; DW_WAKE_SCHEDULER (a JSON list such as ["python", "stub.py"]) replace
 makes a real task; DW_WAKE_LAUNCHD_DIR replaces ~/Library/LaunchAgents. No scheduler on this system: NOT_RUN (exit 2),
 and stop_gate's WAKE_AT line is still written.
 
+5.0.2 (KI-325): arm says on its own line that a system task now exists and how to cancel it. When the record was deleted
+by hand (or does not hold a task), list, wakes, disarm and fired read this project's tasks back from the scheduler
+(`RESTORED <name>`): only names with our prefix whose `--record` is this very record file, so another project's wake is
+never taken over. What --open named is not kept there and is lost. Nothing found, or a scheduler that cannot be read:
+one line says what to run.
+
 Last line `WAKE_OS: ARMED|LISTED|DISARMED|WAKES|FIRED|FAIL|NOT_RUN ...`. Exit 0 done, 1 the scheduler failed, a name
 is not ours, or a wake was missed, 2 cannot run (bad time, no scheduler, a record that cannot be read).
 Standard library only, Python 3.9 or later.
@@ -52,7 +58,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from xml.sax.saxutils import escape
+from xml.sax.saxutils import escape, unescape
 
 HERE = pathlib.Path(__file__).resolve().parent
 SCHEMA = "dw-wake-os/1"
@@ -214,11 +220,22 @@ def scheduler():
     return kind, [found] if found else None
 
 
+def _decode(raw):
+    """UTF-8, else the console code page: a Chinese Windows answers schtasks in cp950 (5.0.2, KI-325: without this
+    "找不到" was never recognised, and a task already gone was reported as kept)."""
+    for codec in ("utf-8",) + (("oem",) if os.name == "nt" else ()):
+        try:
+            return raw.decode(codec)
+        except (UnicodeDecodeError, LookupError):
+            continue
+    return raw.decode("utf-8", "replace")
+
+
 def call(command, args, stdin=None):
     done = subprocess.run(command + args, input=None if stdin is None else stdin.encode("utf-8"),
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           stdin=subprocess.DEVNULL if stdin is None else None, timeout=TIMEOUT)
-    return done.returncode, done.stdout.decode("utf-8", "replace").strip()
+    return done.returncode, _decode(done.stdout).strip()
 
 
 def python_for_task():
@@ -302,6 +319,84 @@ def os_disarm(kind, command, name):
     return True, out
 
 
+MANUAL = {  # how a person looks and removes when the tool cannot
+    "schtasks": ("schtasks /Query /FO LIST | findstr DW-wake-", "schtasks /Delete /TN <name>"),
+    "cron": ("crontab -l | grep DW-wake", "crontab -e"),
+    "launchd": ("ls ~/Library/LaunchAgents/dw.wake.*", "launchctl unload <plist>, then delete the plist")}
+
+
+def os_tasks(kind, command, record):
+    """5.0.2 (KI-325): this record's pending wakes as the scheduler holds them, [task dict]; another project's wake has
+    another --record and is left out. CannotRun when the scheduler cannot be read."""
+    path, found = str(record), []
+    try:
+        if kind == "schtasks":
+            code, out = call(command, ["/Query", "/FO", "CSV", "/NH"])
+            if code != 0:
+                raise CannotRun(f"schtasks /Query exit {code}: {out[-200:]}")
+            mine = subprocess.list2cmdline([path]) + " "
+            if os.name == "nt":  # what the console code page cannot write comes back as ?
+                mine = mine.encode("oem", "replace").decode("oem")
+            for name in dict.fromkeys(re.findall(r'^"?\\?(' + PREFIX + r'[\w-]+)"?(?=,|\s|$)', out, re.M)):
+                code, xml = call(command, ["/Query", "/TN", name, "/XML"])
+                args = re.search(r"<Arguments>(.*?)</Arguments>", xml, re.S)
+                if code == 0 and args and f"--record {mine}".casefold() in (unescape(args.group(1)) + " ").casefold():
+                    found.append(name)
+        elif kind == "cron":
+            code, out = call(command, ["-l"])
+            for line in out.splitlines() if code == 0 else []:
+                body, mark, name = line.rpartition(CRON_MARK)
+                if mark and name.startswith(PREFIX) and f"--record {_shell_quote(path)} " in body:
+                    found.append(name)
+        else:
+            for plist in sorted(launchd_dir().glob(f"dw.wake.{PREFIX}*.plist")):
+                if f"<string>--record</string><string>{escape(path)}</string>" in plist.read_text(encoding="utf-8"):
+                    found.append(plist.name[len("dw.wake."):-len(".plist")])
+    except (OSError, subprocess.SubprocessError, UnicodeDecodeError) as error:
+        raise CannotRun(f"{type(error).__name__}: {error}") from error
+    tasks = []
+    for name in found:
+        parts = re.fullmatch(PREFIX + r"(?:([A-Za-z0-9]+)-)?(\d{8}-\d{6})", name)
+        if parts is None:
+            continue
+        try:
+            at = datetime.datetime.strptime(parts.group(2), "%Y%m%d-%H%M%S").astimezone()
+        except ValueError:
+            continue
+        tasks.append({"name": name, "at": stamp(at), "key": parts.group(1), "reason": "restored from the OS scheduler",
+                      "kind": kind, "open": None, "armed_at": None, "status": "armed"})
+    return tasks
+
+
+def restore(record, data, kind, command):
+    """5.0.2 (KI-325): put the wakes the scheduler holds and the record does not back into data (written when any).
+    Returns the lines to print; never raises."""
+    missing = not record.is_file()
+    look, remove = MANUAL[kind]
+    by_hand = f"手動看：{look}；手動刪：{remove}"
+    if command is None:
+        return [f"~ NOTE WAKE_RECORD_MISSING {record.name}：沒有紀錄檔，這台電腦也找不到 {PROGRAMS[kind]}"] if missing else []
+    try:
+        known = {t.get("name") for t in data["tasks"]}
+        tasks = [t for t in os_tasks(kind, command, record) if t["name"] not in known]
+        if tasks:
+            data["tasks"] += tasks
+            write_record(record, data)
+    except (CannotRun, OSError) as error:
+        return [f"~ WARN WAKE_RECORD {record.name}：讀不回系統排程（{error}）；{by_hand}"]
+    if tasks:
+        return [f"  RESTORED {t['name']} at={t['at']}：{record.name} 沒有這一筆，已從系統排程讀回（原本 --open 的目標讀不回來）"
+                for t in tasks]
+    return [f"~ NOTE WAKE_RECORD_MISSING {record.name}：沒有紀錄檔（沒排過或被刪掉），系統排程裡也沒有這個專案的喚醒；"
+            f"還要喚醒就重跑 stop_gate.py wake --write，會重新排程並重建紀錄"] if missing else []
+
+
+def cancel_line(name, record, fresh=True):
+    """5.0.2 (KI-325): a system task was made without asking, so say so and how to take it away."""
+    return (f"  {'已建立系統排程' if fresh else '系統排程已經在'} {name}；取消：python -I -X utf8 \"{HERE / 'wake_os.py'}\" disarm "
+            f"--task {name} --record \"{record}\"；以後都不排：runtime.stop_gate.wake_os 設 false")
+
+
 def _shell_quote(text):
     return text if re.fullmatch(r"[\w./:=+-]+", text) else "'" + text.replace("'", "'\\''") + "'"
 
@@ -334,7 +429,7 @@ def arm(at, *, record, audit_file=None, reason="usage reset", key=None, open_tar
     name = task_name(moment, key)
     for task in data["tasks"]:
         if task.get("name") == name and task.get("status") == "armed":
-            return 0, [f"  KEPT {name}: already armed for this time",
+            return 0, lines + [f"  KEPT {name}: already armed for this time", cancel_line(name, record, fresh=False),
                        f"WAKE_OS: ARMED task={name} at={stamp(moment)} new=0 kind={kind}"]
     for task in data["tasks"]:  # this tool's own pending task for the same key is replaced
         if key and task.get("key") == key and task.get("status") == "armed":
@@ -358,6 +453,7 @@ def arm(at, *, record, audit_file=None, reason="usage reset", key=None, open_tar
     audit(audit_file, "armed", task)
     return 0, lines + [f"  TASK {name} ({kind}) runs once at {stamp(moment)}"
                        + (f", opens {open_target}" if open_target else ", records that it fired"),
+                       cancel_line(name, record),
                        f"WAKE_OS: ARMED task={name} at={stamp(moment)} new=1 kind={kind} record={record.name}"]
 
 
@@ -367,14 +463,17 @@ def disarm(names, *, record, audit_file=None, every=False):
         kind, command = scheduler()
     except CannotRun as error:
         return 2, [f"WAKE_OS: NOT_RUN {error}"]
+    lines = []
+    if every or not record.is_file() or {n for n in names if n.startswith(PREFIX)} - {t.get("name") for t in data["tasks"]}:
+        lines = restore(record, data, kind, command)  # 5.0.2 (KI-325)
     known = [t.get("name") for t in data["tasks"]]
     unknown = [n for n in names if n not in known]
     if unknown and not every:
-        return 1, [f"WAKE_OS: FAIL {', '.join(unknown)} is not a task this tool recorded in {record.name}; not removed"]
+        return 1, lines + [f"WAKE_OS: FAIL {', '.join(unknown)} is not a task this tool recorded in {record.name}; not removed"]
     chosen = [t for t in data["tasks"] if t.get("status") == "armed" and (every or t.get("name") in names)]
     if chosen and command is None:
-        return 2, [f"WAKE_OS: NOT_RUN no {PROGRAMS[kind]} on this system"]
-    lines, problems = [], 0
+        return 2, lines + [f"WAKE_OS: NOT_RUN no {PROGRAMS[kind]} on this system"]
+    problems = 0
     for task in chosen:
         gone, out = os_disarm(task.get("kind", kind), command, task["name"])
         if gone:
@@ -436,13 +535,18 @@ def fired(name, *, record, audit_file=None):
         data = read_record(record)
     except CannotRun as error:
         return 2, [f"WAKE_OS: NOT_RUN {error}"]
+    lines = []
+    if name.startswith(PREFIX) and name not in {t.get("name") for t in data["tasks"]}:  # 5.0.2 (KI-325)
+        try:
+            lines = restore(record, data, *scheduler())
+        except CannotRun as error:
+            lines = [f"~ WARN {error}"]
     task = next((t for t in data["tasks"] if t.get("name") == name), None)
     if task is None:
-        return 1, [f"WAKE_OS: FAIL {name} is not in {record.name}"]
+        return 1, lines + [f"WAKE_OS: FAIL {name} is not in {record.name}"]
     task.update(status="fired", fired_at=stamp(now_local()))
     write_record(record, data)
     audit(audit_file, "fired", task)
-    lines = []
     kind = task.get("kind")
     if kind in ("cron", "launchd"):  # one-time: remove the entry that ran (schtasks deletes its own)
         try:
@@ -518,15 +622,22 @@ def main(argv=None):
     elif a.action == "list":
         try:
             data = read_record(record)
+            lines = restore(record, data, *scheduler())  # 5.0.2 (KI-325)
         except CannotRun as error:
             print(f"WAKE_OS: NOT_RUN {error}")
             return 2
-        lines = [f"  {t.get('name')} at={t.get('at')} status={t.get('status')} kind={t.get('kind')}"
+        lines += [f"  {t.get('name')} at={t.get('at')} status={t.get('status')} kind={t.get('kind')}"
                  for t in data["tasks"]] + [f"WAKE_OS: LISTED tasks={len(data['tasks'])} record={record}"]
         code = 0
     elif a.action == "disarm":
         code, lines = disarm(a.task, record=record, audit_file=audit_file, every=a.all)
     elif a.action == "wakes":
+        if not record.is_file():  # 5.0.2 (KI-325)
+            try:
+                for line in restore(record, {"schema": SCHEMA, "tasks": []}, *scheduler()):
+                    print(line)
+            except CannotRun as error:
+                print(f"~ WARN {error}")
         code, lines, _ = wakes(record=record, audit_file=audit_file, grace_min=a.grace_min)
     else:
         code, lines = fired(a.task, record=record, audit_file=audit_file)

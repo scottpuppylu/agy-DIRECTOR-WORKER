@@ -17,7 +17,9 @@ resumed. It prints, as plain text (SessionStart adds a hook's stdout to the cont
   - each open-items section: a markdown heading or a `KEY:` line whose name is one of --section (default OPEN ITEMS,
     OPEN_ITEMS, OPEN_DECISIONS, IN_FLIGHT, 未完成, 待辦), with the lines under it up to the next heading or KEY: line,
 all cut at --max-bytes (default 2048, UTF-8 bytes; whole lines; a note says where it was cut and that the full file is
-FILE). Nothing else of the file goes in: the agent reads the rest itself when it needs it. A missing or unreadable
+FILE). Only those first bytes are ever put in front of the agent, in the order above (5.0.2, KI-324): keep the four
+header lines short, put the open item that matters most at the top of the first open-items section, and raise
+--max-bytes (up to 10000) when the cut note shows up. Nothing else of the file goes in: the agent reads the rest itself when it needs it. A missing or unreadable
 FILE prints the LANG line and one line saying so. The exit code is always 0 for a hook run (SessionStart cannot block anyway) and 2 for
 bad arguments.
 
@@ -125,7 +127,7 @@ def render(text, name, limit, sections=DEFAULT_SECTIONS, lang=None, now=None):
             body += block
     else:
         body.append(f"(no open-items section: none of {', '.join(sections)})")
-    note = f"[resume_inject] cut at {cap} bytes; the rest is in the file named in the line after LANG"
+    note = f"[resume_inject] cut at {cap} bytes (--max-bytes): put what matters first; rest: the file"
     kept, cut = capped([head] + body, limit - (len(note.encode("utf-8")) + 1))
     return "\n".join([first] + kept + ([note] if cut else [])) + "\n"
 
@@ -164,7 +166,8 @@ def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")  # before parse_args: --help prints during parsing
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--file", required=True, help="the RESUME_STATE.md to read")
-    ap.add_argument("--max-bytes", type=int, default=2048, help="cap of the printed text in UTF-8 bytes, 256-10000 (default 2048)")
+    ap.add_argument("--max-bytes", type=int, default=2048, help="cap of the printed text in UTF-8 bytes, 256-10000 (default 2048); only this "
+                    "much from the top is injected, so put what matters first")
     ap.add_argument("--section", action="append", help="name of an open-items section (repeatable; default "
                     + ", ".join(DEFAULT_SECTIONS) + ")")
     ap.add_argument("--sources", default=",".join(DEFAULT_SOURCES), help="SessionStart sources to act on (default resume,compact)")

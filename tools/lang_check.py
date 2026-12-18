@@ -61,6 +61,12 @@ Thresholds: language.plain {"long_sentence": 60, "english_ratio": 0.4, "english_
 alerts of other Vale rules are merged in as PLAIN_VALE. What counts as explained, and what was checked against a real
 Vale: tools/README.md.
 
+5.0.2 (KI-334), the project's own words: "terms_ok" in the `language` block, a list of words (["Scheduler", "軟件X"]) or a
+file beside director_work.json (one word a line, or the first column of a Markdown table). They are never named by
+LANG_TERMS, LANG_SCRIPT, PLAIN_CODE and PLAIN_TERM, and one in another language counts neither for nor against the
+target language (LANG_DRIFT, PLAIN_ENGLISH). Not set: nothing changes. A file that cannot be read is one `~ NOTE` line
+and the check runs without it. (PO_GLOSSARY.md is the opposite list: words that do need plain words.)
+
 --backend lingua: for spaced-script targets (English, French, ...) the optional lingua-py package tells languages that
 share one script apart, line by line. When it is not installed, one `~ NOTE` line and the standard count is used.
 """
@@ -77,7 +83,7 @@ import tempfile
 HERE = pathlib.Path(__file__).resolve().parent
 PLAIN_DEFAULTS = {"long_sentence": 60, "english_ratio": 0.4, "english_min_units": 10}  # 4.0.0 (P-PLAIN)
 DEFAULTS = {"user": "zh-Hant-TW", "label": "", "check": "po_error", "min_ratio": 0.6, "min_units": 20,
-            "plain": PLAIN_DEFAULTS}
+            "plain": PLAIN_DEFAULTS, "terms_ok": []}
 CHECKS = ("po_error", "warn", "off")
 LABELS = {"zh-hant-tw": "繁體中文（台灣用語）", "zh-tw": "繁體中文（台灣用語）", "zh-hant": "繁體中文",
           "zh-hk": "繁體中文（香港）", "zh-hant-hk": "繁體中文（香港）", "zh-hans": "简体中文", "zh-cn": "简体中文",
@@ -120,6 +126,9 @@ def settings_from(data):
             problems.append(f"language.{key}: a non-empty string, got {value!r}")
         elif key == "check" and value not in CHECKS:
             problems.append(f"language.check: {' / '.join(CHECKS)}, got {value!r}")
+        elif key == "terms_ok" and not (isinstance(value, str) and value.strip() or isinstance(value, list)
+                                        and all(isinstance(v, str) and v.strip() for v in value)):  # 5.0.2 (KI-334)
+            problems.append(f"language.terms_ok: a list of words, or the path of a file that lists them, got {value!r}")
         elif key == "min_ratio" and not (isinstance(value, (int, float)) and not isinstance(value, bool)
                                          and 0 < value <= 1):
             problems.append(f"language.min_ratio: a number above 0 and at most 1, got {value!r}")
@@ -153,7 +162,41 @@ def load_config(path):
         data = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError) as error:
         return None, [f"{path.name}: cannot read ({error.__class__.__name__})"]
-    return settings_from(data)
+    settings, problems = settings_from(data)
+    if settings and isinstance(settings["terms_ok"], str):  # 5.0.2 (KI-334): a file, relative to the config
+        listed = path.parent / settings["terms_ok"]
+        try:
+            settings["terms_ok"] = words_of(listed.read_text(encoding="utf-8-sig"))
+        except (OSError, UnicodeError) as error:
+            settings["terms_note"] = (f"~ NOTE language.terms_ok: {settings['terms_ok']} cannot be read "
+                                      f"({type(error).__name__}); checked without it")
+            settings["terms_ok"] = []
+    return settings, problems
+
+
+def words_of(text):
+    """5.0.2 (KI-334): the words of a terms_ok file: one a line (a list mark and # headings left out), or the first
+    column of a Markdown table without its header."""
+    out, lines = [], text.splitlines()
+    for n, line in enumerate(lines):
+        if line.lstrip().startswith("|"):
+            if re.match(r"^\s*\|[\s:|\-]+$", line) or re.match(r"^\s*\|[\s:|\-]+$", "".join(lines[n + 1:n + 2])):
+                continue
+            line = line.strip().strip("|").split("|")[0]
+        word = re.sub(r"^\s*[-*+]\s+", "", line).strip().strip("`*").strip()
+        if word and not word.startswith(("#", "<!--")):
+            out.append(word)
+    return out
+
+
+def without_ok(text, settings, scripts=None):
+    """5.0.2 (KI-334): TEXT with the project's own words blanked; with SCRIPTS only the words that hold none of them (a
+    word in the target language keeps counting for it). A one-character word is ignored: it would blank ordinary text."""
+    words = settings.get("terms_ok")
+    for word in sorted(words if isinstance(words, list) else [], key=len, reverse=True):
+        if len(word) > 1 and not (scripts and set(counts(word)[0]) & scripts):
+            text = term_pattern(word).sub(lambda m: " " * len(m.group()), text)
+    return text
 
 
 def find_config(*starts):
@@ -334,13 +377,15 @@ def analyze(text, settings, po=False, backend="stdlib"):
         return {"status": "SKIP", "units": 0, "ratio": 0.0, "kinds": [], "exit": 0,
                 "lines": [f"LANG_CHECK: SKIP units=0 ratio=0.00 target={tag} (check off)"]}
     scripts, hant, taiwan = target_scripts(tag)
-    notes = []
+    notes = [settings["terms_note"]] if settings.get("terms_note") else []
     detector = lingua_detector(notes) if backend == "lingua" and scripts == {"latin"} else None
     main = re.split(r"[-_]", tag)[0].lower()
     simplified, terms = vocabulary() if hant or taiwan else (set(), {})
     rows, han_all, odd, odd_first, term_hits = [], 0, [], None, {}
     for n, line in prose(text):
-        found, han = counts(line)
+        found, _ = counts(without_ok(line, settings, scripts))
+        line = without_ok(line, settings)
+        han = counts(line)[1]
         target, total = units(found, scripts)
         if detector and found.get("latin") and lingua_other(detector, line, main):
             target -= found["latin"]
@@ -735,6 +780,8 @@ def plain_findings(text, settings, glossary=None):
     cjk_target = bool(scripts & {"han", "kana", "hangul"})
     found, seen = [], set()
     patterns = [(term, plain, term_pattern(term)) for term, plain in glossary or []]
+    words = settings.get("terms_ok")
+    seen |= {w.lower() for w in words} | set(words) if isinstance(words, list) else set()  # 5.0.2 (KI-334)
     for n, sentence in sentences(text):
         for m in CODE.finditer(sentence):
             code = m.group(1)
@@ -755,6 +802,9 @@ def plain_findings(text, settings, glossary=None):
         kinds, _ = counts(sentence)
         target, total = units(kinds, scripts)
         latin = kinds.get("latin", 0)
+        if latin and settings.get("terms_ok"):  # 5.0.2 (KI-334)
+            outside, _ = counts(without_ok(sentence, settings, scripts))
+            (_, total), latin = units(outside, scripts), outside.get("latin", 0)
         if total >= limits["english_min_units"] and latin / total >= limits["english_ratio"]:
             found.append(("ENGLISH", n, f"english={latin / total:.2f} in one sentence: {sentence.strip()[:40]}"))
         length = sum(v for k, v in kinds.items())
@@ -1005,6 +1055,8 @@ def plain_main(a, settings, texts):
         print("~ NOTE 未偵測到 Vale，改用內建檢查")
     else:
         print("~ NOTE 偵測到 Vale：代號和名詞以內建檢查為準，其他 Vale 提醒併在下面（標 Vale）")
+    if settings.get("terms_note"):
+        print(settings["terms_note"])
     for name, text in zip(names, texts):
         if len(texts) > 1:
             print(f"== {name}")

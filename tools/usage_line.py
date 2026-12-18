@@ -13,6 +13,10 @@ The field names are not fixed: runtime.usage.fields maps five_hour_pct / week_pc
 to dotted paths in that JSON; the defaults are the Claude statusline names (rate_limits.five_hour.used_percentage ...).
 A variant whose platform writes other names changes the map, not the code. The highest mapped percent counts.
 `record` stores a platform's stdin JSON (for example from a statusline command) in the usage file, atomically.
+5.0.2 (KI-337): `record --status-settings FILE` (repeatable) then runs the statusLine command of the first FILE that has
+one (a settings JSON of the user), with the same stdin, and prints what it prints, so a project status line does not hide
+the user's own. A command that runs this tool again is skipped; without a command, or when it fails or takes over 5 s, the
+USAGE_RECORDED line is printed as before.
 
 Accounts (4.0.0 B8c): runtime.usage.accounts maps account name -> usage file; the current name is the first line of
 runtime.usage.account_file or the environment variable runtime.usage.account_env. Only the platform knows which
@@ -46,8 +50,10 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 
 READ_TOOLS = ("Read", "Glob", "Grep", "LS", "NotebookRead")
 WRAP_STATES = ("WRAP_UP", "STOP", "OVER_EXEMPT")
@@ -377,6 +383,48 @@ def wrap_up(settings, base, a):
     return 0
 
 
+def user_shell():
+    """KI-337: the POSIX shell a status line command is written for on Windows (Git Bash, never the WSL stub in
+    System32), or None: the system's own shell."""
+    if os.name != "nt":
+        return None
+    git = shutil.which("git")
+    near = [pathlib.Path(git).resolve().parents[n] / "bin" / "bash.exe" for n in (1, 2)
+            if len(pathlib.Path(git).resolve().parents) > n] if git else []
+    for name in [os.environ.get("CLAUDE_CODE_GIT_BASH_PATH"), os.environ.get("SHELL"), shutil.which("bash"), *near]:
+        path = pathlib.Path(name) if name else None
+        if path and path.suffix.lower() == ".exe" and path.is_file() and "system32" not in path.as_posix().lower() \
+                and "windowsapps" not in path.as_posix().lower():
+            return str(path)
+    return None
+
+
+def own_status(files, text):
+    """KI-337: what the user's own statusLine command prints for this stdin, or None (none set, ours, failed, slow)."""
+    for name in files or ():
+        try:
+            data = json.loads(pathlib.Path(name).read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            continue
+        line = data.get("statusLine") if isinstance(data, dict) else None
+        command = line.get("command") if isinstance(line, dict) else None
+        if not isinstance(command, str) or not command.strip():
+            continue
+        if re.search(r"usage_line\.py\W+record\b", command):
+            continue
+        shell = user_shell()
+        try:
+            with tempfile.TemporaryFile() as out_file:  # a file, not a pipe: a child left behind cannot hold us
+                run = subprocess.run([shell, "-c", command] if shell else command, shell=not shell, timeout=5,
+                                     input=text.encode("utf-8"), stdout=out_file, stderr=subprocess.DEVNULL)
+                out_file.seek(0)
+                out = out_file.read().decode("utf-8", "replace").rstrip()
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return out if run.returncode == 0 and out else None
+    return None
+
+
 def account(settings, base):
     accounts = settings["usage"].get("accounts")
     if not accounts:
@@ -405,6 +453,8 @@ def main(argv=None):
     ap.add_argument("--po-source", help="wrap-up: where the PO said it (PO 原話檔 or record line)")
     ap.add_argument("--force", action="store_true", help="wrap-up: run below the wrap-up line too")
     ap.add_argument("--dry-run", action="store_true", help="wrap-up: print what would happen, change nothing")
+    ap.add_argument("--status-settings", action="append", metavar="FILE",
+                    help="record: then show the statusLine command of the first FILE that has one")
     ap.add_argument("--now", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
     try:
@@ -430,12 +480,14 @@ def main(argv=None):
         return wrap_up(settings, base, a)
     target, _account, why = usage_source(settings, base, a.usage_file)
     if a.action == "record":
-        data, bad = read_usage(text=sys.stdin.read())
+        text = sys.stdin.read()
+        data, bad = read_usage(text=text)
+        shown = own_status(a.status_settings, text)
         if data is None or target is None:
-            print(f"USAGE_LINE: INVALID {bad or why or 'no usage file configured'}")
-            return 2
+            print(shown or f"USAGE_LINE: INVALID {bad or why or 'no usage file configured'}")
+            return 0 if shown else 2
         sibling("_common").write_json_atomic(target, data)
-        print(f"USAGE_RECORDED {target.name}")
+        print(shown or f"USAGE_RECORDED {target.name}")
         return 0
     if a.stdin:
         data, why = read_usage(text=sys.stdin.read())

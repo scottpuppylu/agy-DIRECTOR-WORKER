@@ -1,6 +1,7 @@
 """When to wake after a quota limit (4.0.0 R-13): from the real reset time, never a guess presented as real.
 
   python -I -X utf8 tools/reset_time.py [--official V] [--message TEXT] [--estimate V] [--now ISO] [--json]
+                                           [--margin SECONDS] [--config director_work.json]
 
 Sources, in this order (the first that gives a time still in the future wins):
   --official   the reset time the platform itself reports (a field such as resets_at): Unix seconds (milliseconds are
@@ -16,6 +17,8 @@ Output, one line:
   RESET_AT: <ISO UTC> (推算) source=estimate wake_at=<ISO UTC> local=<ISO with offset>
   RESET_AT: UNKNOWN poll_every=1800s
 5.0.2 (KI-291): local= is the same reset moment in this computer's time, so 10:00Z is not read as 10:00 local.
+5.0.2 (KI-323): the margin after the reset is --margin, else runtime.stop_gate.wake_margin_min (minutes, 2-60) of the
+project's director_work.json (--config, else the one found from this folder), else 3 minutes.
 --json prints the plan as JSON instead. Always exit 0: an unreadable value is the same as no value.
 Read the value again on every wake and set one one-shot timer; never carry the last value forward.
 
@@ -26,12 +29,16 @@ window is not asked for a 5-hour wake. Standard library only.
 """
 import argparse
 import datetime
+import importlib.util
 import json
+import os
+import pathlib
 import re
 import sys
 
 POLL_SECONDS = 1800  # RESET_AT: UNKNOWN -> poll every 30 minutes (docs/06b)
 WAKE_MARGIN = 180  # seconds after the reset: the plan says 2-3 minutes
+MARGIN_MAX = 60  # minutes; runtime.stop_gate.wake_margin_min (5.0.2, KI-323)
 UTC = datetime.timezone.utc
 ISO_IN_TEXT = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:\s?(?:Z|[+-]\d{2}:?\d{2}))?")
 UNIX_IN_TEXT = re.compile(r"(?<!\d)\d{10}(?:\d{3})?(?!\d)")
@@ -130,17 +137,45 @@ def wake_plan(official=None, message=None, estimate=None, now=None, margin=WAKE_
             "line": f"RESET_AT: UNKNOWN poll_every={POLL_SECONDS}s"}
 
 
+def config_margin(settings):
+    """5.0.2 (KI-323): (minutes or None, problem or None) of runtime.stop_gate.wake_margin_min in loaded settings."""
+    value = ((settings or {}).get("stop_gate") or {}).get("wake_margin_min")
+    if value is None:
+        return None, None
+    if isinstance(value, bool) or not isinstance(value, int) or not 2 <= value <= MARGIN_MAX:
+        return None, f"runtime.stop_gate.wake_margin_min {value!r} is not a whole number of minutes from 2 to {MARGIN_MAX}"
+    return value, None
+
+
+def project_margin(config=None):
+    """(seconds, note or None) for the command line: the project's margin, else WAKE_MARGIN. A config that cannot be
+    read is a note on stderr, never a failure (this tool always answers)."""
+    try:
+        spec = importlib.util.spec_from_file_location("dw_reset_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+        rt = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(rt)
+        minutes, problem = config_margin(rt.load_runtime(rt.config_for(os.getcwd(), config))[0])
+    except (OSError, ValueError) as error:
+        minutes, problem = None, str(error)
+    return (WAKE_MARGIN if minutes is None else minutes * 60), problem
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--official", help="the reset time the platform reports (Unix seconds / ms or ISO 8601)")
     ap.add_argument("--message", help="the text of the quota message")
     ap.add_argument("--estimate", help="a computed value (e.g. from a usage tool); marked 推算")
     ap.add_argument("--now", help="the time to compare with (ISO 8601; default: now)")
-    ap.add_argument("--margin", type=int, default=WAKE_MARGIN, help="seconds after the reset to wake (default 180)")
+    ap.add_argument("--margin", type=int, help="seconds after the reset to wake (default: the project's "
+                    "runtime.stop_gate.wake_margin_min, else 180)")
+    ap.add_argument("--config", help="director_work.json (default: the project's own, found from this folder)")
     ap.add_argument("--json", action="store_true", help="print the plan as JSON")
     sys.stdout.reconfigure(encoding="utf-8")  # before parse_args: --help has non-ASCII text
     a = ap.parse_args(argv)
-    plan = wake_plan(a.official, a.message, a.estimate, a.now, a.margin)
+    margin, note = (a.margin, None) if a.margin is not None else project_margin(a.config)
+    if note:
+        print(f"~ WARN WAKE_MARGIN {note}; {WAKE_MARGIN} s used", file=sys.stderr)
+    plan = wake_plan(a.official, a.message, a.estimate, a.now, margin)
     print(json.dumps(plan, ensure_ascii=False) if a.json else plan["line"])
     return 0
 

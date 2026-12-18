@@ -45,6 +45,14 @@ is a note: `open（waiting for a decision）` is open.
 
 Also FAIL: a repeated ID, an empty ID, a row with fewer cells than its header (a cell was deleted).
 
+Old records (5.0.2, KI-333): a project that started to use this table with a list it already had. The ledger says when,
+in a line of its own outside the table: `導入日期: 2026-11-01` (or `ADOPTED: 2026-11-01`; --adopted DATE overrides it).
+A row dated before that day (the first YYYY-MM-DD of its 日期 / date column, else of its 來源 cell) is not judged line
+by line: all of them are one line `~ NOTE KI_LEGACY n row(s) ...`, and the last line ends with ` legacy=n`. They stay in
+rows= and, when their status can be read, in open= / done=. A row with no date, and one dated that day or later, is
+checked as always. A date in the future is not used (`~ WARN KI_ADOPTED_INVALID`). --require-clear and release.py judge
+every row: an adoption date never clears a release. No such line: nothing changes.
+
 --require-clear (5.0.0: a release carries no known problem forward): every row must be done with evidence. Each
 row that is not (open, reset-to-open, and also won't do / waiting / deferred, even with a decision ID) is FAIL
 `KI_NOT_CLEAR <ID>: <status>, owner <order>`. release.py's ledger step always checks this way.
@@ -82,9 +90,10 @@ CHANGELOG 延後 (deferred) part, generated from the ledger so it cannot quietly
 
   known_issues_check.py LEDGER.md [--repo DIR] [--repo LAYER=DIR ...] [--plan PLAN.md] [--registry REGRESSIONS.json]
                         [--root DIR ...] [--owner-pattern RE] [--decision-pattern RE] [--strict] [--require-clear [--decisions FILE ...]]
-                        [--changelog-deferred] [--check-changelog CHANGELOG.md [--version X.Y.Z]]
+                        [--changelog-deferred] [--check-changelog CHANGELOG.md [--version X.Y.Z]] [--adopted YYYY-MM-DD]
 """
 import argparse
+import datetime
 import json
 import pathlib
 import re
@@ -94,7 +103,10 @@ import sys
 COLUMNS = {"id": ("id",), "issue": ("問題", "issue", "problem"), "layer": ("變體層", "layer", "variant"),
            "source": ("來源", "source"), "severity": ("嚴重度", "severity"), "owner": ("負責工單", "owner"),
            "status": ("狀態", "status"), "evidence": ("證據", "evidence"),
-           "ar": ("相關防重犯條目", "anti-repeat", "anti-repeat entries")}
+           "ar": ("相關防重犯條目", "anti-repeat", "anti-repeat entries"),
+           "date": ("日期", "建立日期", "發現日期", "date", "added", "found")}  # 5.0.2 (KI-333), optional
+DATE = re.compile(r"(?<!\d)(\d{4}-\d{2}-\d{2})(?!\d)")
+ADOPTED = re.compile(r"^(?!\s*\|)[\s>*-]*(?:導入日期|ADOPTED)[*`_]*\s*[:：][\s*`_]*(\S+)", re.I | re.M)
 OWNER = r"WO-\d+(?:-\d+)*"
 DECISION = r"DD-\d+"
 OPEN_WORDS = ("open",)
@@ -354,9 +366,31 @@ def row_layers(cell):
     return {"base" if w in BASE_LAYERS else w for w in layers}
 
 
+def adoption(text, given=None):
+    """5.0.2 (KI-333): (date or None, warnings): GIVEN (--adopted), else the ledger's own 導入日期 / ADOPTED line."""
+    found = ADOPTED.search(re.sub(r"<!--.*?-->", " ", text, flags=re.S))
+    written = given or (found.group(1).strip("`*") if found else "")
+    if not written or written.startswith("<"):
+        return None, []
+    try:
+        day = datetime.date(*(int(n) for n in DATE.fullmatch(written).group(1).split("-")))
+    except (AttributeError, ValueError):
+        return None, [f"WARN KI_ADOPTED_INVALID {written!r} is not a date YYYY-MM-DD; every row is checked"]
+    if day > datetime.date.today():
+        return None, [f"WARN KI_ADOPTED_INVALID {written} is in the future; every row is checked"]
+    return written, []
+
+
+def row_date(row):
+    """5.0.2 (KI-333): the row's own date: its date column, else the first date of its source cell."""
+    found = DATE.search(row.get("date") or "") or DATE.search(row.get("source") or "")
+    return found.group(1) if found else None
+
+
 def check_ledger(path, repos=None, roots=(), plan=None, registry=None, owner_pattern=OWNER,
-                 decision_pattern=DECISION, strict=False):
-    """(problems, warnings, counts, rows) for one ledger. Raises ValueError when it has no ledger table."""
+                 decision_pattern=DECISION, strict=False, adopted=None):
+    """(problems, warnings, counts, rows) for one ledger. Raises ValueError when it has no ledger table.
+    ADOPTED (5.0.2, KI-333): the adoption date; None reads the ledger's own line, "" judges every row."""
     path = pathlib.Path(path)
     text = path.read_text(encoding="utf-8")
     if not ledger_tables(text):
@@ -367,9 +401,31 @@ def check_ledger(path, repos=None, roots=(), plan=None, registry=None, owner_pat
     files_of = plan_files(pathlib.Path(plan).read_text(encoding="utf-8")) if plan else {}
     known_tests, tests_given = test_names(registry, list(repos.values()))
     bases = [path.parent] + [pathlib.Path(r) for r in roots]
-    problems, warnings = [], []
     counts = {"rows": len(rows), "open": 0, "done": 0, "reset": 0, "closed": 0}
-    seen = {}
+    since, notes = (None, []) if adopted == "" else adoption(text, adopted)
+    legacy, failing = [], 0  # 5.0.2 (KI-333)
+    if since:
+        legacy = [r for r in rows if (row_date(r) or since) < since]
+        for at, row in enumerate(legacy):
+            legacy[at] = row["id"] or f"(line {row['line']})"
+            got = row_problems([row], path, repos, bases, files_of, known_tests, tests_given, owner_re, decision_re,
+                               strict, counts, {})
+            failing += bool(got[0])
+            row["legacy"] = True
+        if legacy:
+            notes.append(f"NOTE KI_LEGACY {len(legacy)} row(s) dated before {since} (the adoption date) are not judged "
+                         f"line by line; {failing} of them would not pass: {', '.join(legacy[:8])}"
+                         + (f" ... {legacy[-1]}" if len(legacy) > 8 else ""))
+            counts["legacy"] = len(legacy)
+    problems, warnings = row_problems([r for r in rows if not r.get("legacy")], path, repos, bases, files_of, known_tests,
+                                      tests_given, owner_re, decision_re, strict, counts,
+                                      {r["id"]: r["line"] for r in rows if r.get("legacy") and r["id"]})
+    return problems, warnings + notes, counts, rows
+
+
+def row_problems(rows, path, repos, bases, files_of, known_tests, tests_given, owner_re, decision_re, strict, counts, seen):
+    """(problems, warnings) of ROWS; adds to COUNTS, and to SEEN {ID: line} (the rows judged before)."""
+    problems, warnings = [], []
     for row in rows:
         ident, where = row["id"] or f"(line {row['line']})", f"line {row['line']}"
         if row["short"]:
@@ -386,7 +442,8 @@ def check_ledger(path, repos=None, roots=(), plan=None, registry=None, owner_pat
         else:
             for owner in owners:
                 if not owner_re.fullmatch(owner):
-                    problems.append(f"KI_OWNER_NOT_WO {ident}: owner {owner!r} is not a work-order ID ({owner_pattern})")
+                    problems.append(f"KI_OWNER_NOT_WO {ident}: owner {owner!r} is not a work-order ID "
+                                    f"({owner_re.pattern})")
         kind = row["kind"]
         if kind is None:
             problems.append(f"KI_BAD_STATUS {ident}: status {row['status']!r} is not open, done-with-evidence, "
@@ -397,7 +454,7 @@ def check_ledger(path, repos=None, roots=(), plan=None, registry=None, owner_pat
                 counts["closed"] += 1
             else:
                 problems.append(f"KI_CLOSED_NO_DECISION {ident}: {row['status']!r} is not a closure without a decision "
-                                f"ID ({decision_pattern}) in the evidence cell; keep it open under its order instead")
+                                f"ID ({decision_re.pattern}) in the evidence cell; keep it open under its order instead")
             continue
         counts[kind] += 1
         if kind != "done":
@@ -459,7 +516,7 @@ def check_ledger(path, repos=None, roots=(), plan=None, registry=None, owner_pat
                 found += 1
             else:
                 problems.append(f"KI_EVIDENCE_NOT_FOUND {ident}: file {name} does not exist (relative to the ledger's "
-                                "folder or a --root)")
+                                f"folder {path.parent.as_posix()} or a --root)")
         if re.search(r"(?<![A-Za-z])run(?![A-Za-z])", ev, re.I):
             runs = re.findall(r"(?<!\d)(\d{8,})(?!\d)", ev)
             if runs:
@@ -475,7 +532,7 @@ def check_ledger(path, repos=None, roots=(), plan=None, registry=None, owner_pat
             (problems if strict else warnings).append(
                 f"{'' if strict else 'WARN '}KI_DONE_NO_TEST {ident}: done without a regression test name "
                 "(test_ki_<id>_<name>) in the evidence cell")
-    return problems, warnings, counts, rows
+    return problems, warnings
 
 
 def read_decisions(paths, decision_pattern=DECISION):
@@ -717,6 +774,8 @@ def main(argv=None):
     ap.add_argument("--decisions", action="append", default=[], metavar="FILE",
                     help="5.0.0 C4B T1: with --require-clear, a 不做 / 延後 row whose decision is 有效 in a decision "
                          "table of FILE (RULING_410_PLAN.md) is decided, not KI_NOT_CLEAR")
+    ap.add_argument("--adopted", metavar="YYYY-MM-DD", help="5.0.2 (KI-333): rows dated before this day are one NOTE "
+                    "line, not judged one by one (default: the ledger's own 導入日期 / ADOPTED line)")
     ap.add_argument("--changelog-deferred", action="store_true", help="print the CHANGELOG 延後 part from the ledger")
     ap.add_argument("--check-changelog", metavar="CHANGELOG", help="compare its 延後 part with the ledger")
     ap.add_argument("--version", help="with --check-changelog: the section to check (default: the top one)")
@@ -724,7 +783,8 @@ def main(argv=None):
     path = pathlib.Path(a.ledger)
     try:
         problems, warnings, counts, rows = check_ledger(path, parse_repos(a.repo), a.root, a.plan, a.registry,
-                                                        a.owner_pattern, a.decision_pattern, a.strict)
+                                                        a.owner_pattern, a.decision_pattern, a.strict,
+                                                        "" if a.require_clear else a.adopted)
     except (OSError, UnicodeDecodeError, ValueError) as error:
         reason = error if type(error) is ValueError else f"cannot be read as UTF-8 text ({type(error).__name__})"
         print(f"FAIL {path.name}: {reason}")
@@ -757,7 +817,8 @@ def main(argv=None):
         print(f"  ~ {w}")
     failed = bool(problems)
     print(f"KNOWN_ISSUES: {'FAIL' if problems else 'PASS'} rows={counts['rows']} open={counts['open']} "
-          f"done={counts['done']} reset={counts['reset']} closed={counts['closed']}")
+          f"done={counts['done']} reset={counts['reset']} closed={counts['closed']}"
+          + (f" legacy={counts['legacy']}" if counts.get("legacy") else ""))
     if a.check_changelog:
         try:
             text = pathlib.Path(a.check_changelog).read_text(encoding="utf-8")

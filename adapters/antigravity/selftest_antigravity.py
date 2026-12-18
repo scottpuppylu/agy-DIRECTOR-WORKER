@@ -333,6 +333,8 @@ def test_ki_299_agy_release(tmp):
     repo = init_git_repo(tmp / "ki299_repo")
     run_git(repo, "remote", "add", "origin", "https://example.invalid/x.git")
     run_git(repo, "worktree", "add", "-q", "../ki299_old", "-b", "ki299_old")
+    run_git(repo, "branch", "ki328_old")
+    run_git(repo, "tag", "v0.0.1")
     other = init_git_repo(tmp / "ki299_other")
     run_git(other, "remote", "add", "origin", "https://example.invalid/other.git")
     now, push, cid = datetime.datetime.now(datetime.timezone.utc), "git push origin main", "ki299-conv"
@@ -387,6 +389,10 @@ def test_ki_299_agy_release(tmp):
         ("a forced worktree removal", False, [user("刪掉 worktree ki299_old")], "git worktree remove --force ../ki299_old", {}),
         ("an MCP terminal", True, ok, push, {"tool": "call_mcp_tool", "args": mcp}),
         ("an MCP terminal without a yes", False, [user("hi")], push, {"tool": "call_mcp_tool", "args": mcp}),
+        ("KI-328 a named branch deletion", True, [user("刪掉分支 ki328_old")], "git branch -D ki328_old", {}),
+        ("KI-328 a branch deletion without a yes", False, [user("看一下分支 ki328_old")], "git branch -D ki328_old", {}),
+        ("KI-328 the default branch", False, [user("刪掉分支 main")], "git branch -D main", {}),
+        ("KI-328 a named tag push", True, [user("推標籤 v0.0.1 到 origin")], "git push origin v0.0.1", {}),
     ]
     for name, want, steps, line, more in cases:
         dec = hook(steps, line, **more)

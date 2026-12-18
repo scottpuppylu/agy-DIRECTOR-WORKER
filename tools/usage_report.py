@@ -6,6 +6,8 @@ large cache rebuilds, compactions, tool-result size per tool, images per tool, m
 
 <project-dir> is the folder name Claude Code uses for a project: the start folder's path with every
 character that is not a letter or digit replaced by '-'. Without --project-dir the current folder is used.
+5.0.2 (KI-329): a project folder that is a link (a junction or a symlink) is found by the link's name and by the name of
+the real folder, and is counted once; a current folder reached through a link counts by both of its names.
 
 3.0.0 (D7): a usage value that is not a non-negative number (a bool, text, a negative number) counts as 0, the
 result says `partial: true` with the field names and a `PARTIAL usage:` line; the totals are then a lower bound.
@@ -21,8 +23,8 @@ import re
 import sys
 
 
-def load_common():
-    spec = importlib.util.spec_from_file_location("dw_common", pathlib.Path(__file__).with_name("_common.py"))
+def load_common(name="_common"):
+    spec = importlib.util.spec_from_file_location("dw" + name, pathlib.Path(__file__).with_name(f"{name}.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -31,8 +33,36 @@ def load_common():
 USAGE_KEYS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens")
 
 
-def project_dir_name(path):
-    return re.sub(r"[^A-Za-z0-9]", "-", str(pathlib.Path(path).resolve()))
+def project_dir_name(path, resolve=True):
+    return re.sub(r"[^A-Za-z0-9]", "-", str(pathlib.Path(path).resolve() if resolve else path))
+
+
+def here_names():
+    """The names the current folder can have under projects/: the real folder first, then the folder as it was entered."""
+    entered = [os.getcwd()]
+    shell = os.environ.get("PWD")  # POSIX: getcwd gives the real folder, PWD the one the shell went to
+    if shell and os.path.isabs(shell) and os.path.isdir(shell) and os.path.samefile(shell, os.getcwd()):
+        entered.append(shell)
+    return list(dict.fromkeys([project_dir_name(os.getcwd())] + [project_dir_name(e, resolve=False) for e in entered]))
+
+
+def pick_folders(root, names, every):
+    """The project folders to read, each real folder once; a name nothing has stays in, for its NOT_FOUND line."""
+    known = load_common("hook_guard").transcript_folders(root) if root.is_dir() else []
+    if every:
+        return [folder for folder, _ in known]
+    norm, seen, out = os.path.normcase, set(), []
+    for name in names or here_names():
+        path = pathlib.Path(name) if pathlib.Path(name).is_absolute() else root / name
+        same = [] if path.is_dir() else [f for f, called in known if norm(name) in {norm(c) for c in called}]
+        for folder in same or [path]:
+            real = norm(os.path.realpath(folder))
+            if real not in seen:
+                seen.add(real)
+                out.append(folder)
+    if not names:  # one of the current folder's names is enough
+        out = [f for f in out if f.is_dir()] or out[:1]
+    return out
 
 
 def stamp(o):
@@ -59,11 +89,7 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8")
 
     root = pathlib.Path(a.root)
-    if a.all:
-        dirs = [p for p in root.iterdir() if p.is_dir()] if root.is_dir() else []
-    else:
-        names = a.project_dir or [project_dir_name(os.getcwd())]
-        dirs = [pathlib.Path(n) if pathlib.Path(n).is_absolute() else root / n for n in names]
+    dirs = pick_folders(root, a.project_dir, a.all)
     since = D.datetime.fromisoformat(a.since).replace(tzinfo=D.timezone.utc) if a.since else None
 
     tot, buckets, model, tool_calls, tool_chars, tool_imgs = (C.Counter() for _ in range(6))

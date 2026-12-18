@@ -16,7 +16,8 @@
         "check": {"enum": ["po_error", "warn", "off"]},
         "min_ratio": {"type": "number", "minimum": 0, "maximum": 1},
         "min_units": {"type": "integer", "minimum": 1},
-        "plain": {"type": "object"}
+        "plain": {"type": "object"},
+        "terms_ok": {"type": ["array", "string"], "items": {"type": "string", "minLength": 1}}
       }
     },
     "plugins_off": {"type": "array", "items": {"type": "string", "pattern": "^[^@\\s]+@[^@\\s]+$"}},
@@ -104,6 +105,7 @@
             "todo_json": {"type": ["string", "null"]},
             "wake_file": {"type": "string"},
             "wake_windows": {"type": ["array", "string"], "pattern": "^auto$", "items": {"type": "string"}},
+            "wake_margin_min": {"type": ["integer", "null"], "minimum": 2, "maximum": 60},
             "max_blocks": {"type": "integer", "minimum": 1},
             "legal_marker": {"type": "string", "minLength": 1},
             "dispatch_log": {"type": ["string", "null"]},

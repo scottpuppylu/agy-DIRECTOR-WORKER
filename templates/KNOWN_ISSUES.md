@@ -10,6 +10,7 @@
 - 「不做」「等資料」「延後」**不是**結案狀態。要延後，列仍是 `open`、仍掛工單，在計畫寫理由；真的不做，證據欄要寫決定編號（例如 `DD-12`），否則檢查器擋 `KI_CLOSED_NO_DECISION`。
 - 修好的列，證據欄要寫回歸測試名稱（`test_ki_<編號>_<短名>`），並登記在 `tools/REGRESSIONS.json`，`regress_all.py` 每次都跑。
 - 修好的列也要證明紅轉綠：`red:<commit>`（那支測試在修正前的 commit 上跑會失敗）和 `green:<commit>`（修正後通過）。沒改程式的列（例如只交 CI 報告），用不上的一邊寫 `red:N/A（理由）`。發版時（`--require-clear`）缺一邊就擋。
+- 導入前就有的舊紀錄（5.0.2，可不寫）：在表格外加一行 `導入日期: <YYYY-MM-DD>`，日期比它早的列只合成一行總數，不逐列退回；發版時仍然每列都查。
 - **相關防重犯條目**：對應防重犯索引（`templates/ANTI_REPEAT_INDEX.md`）的編號。
 
 檢查：`python -I tools/known_issues_check.py KNOWN_ISSUES.md --repo <repo> --plan PLAN.md --registry tools/REGRESSIONS.json`。

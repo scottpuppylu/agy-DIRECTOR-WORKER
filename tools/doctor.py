@@ -496,17 +496,21 @@ def project_folder_name(path):
 
 def launch_counts(home, folders, days):
     """{folder: [sessions, last start date]} for sessions whose transcript says they started in that folder or below it
-    (the deepest folder wins); None when HOME/.claude/projects does not exist."""
+    (the deepest folder wins); None when HOME/.claude/projects does not exist. 5.0.2 (KI-329): a project folder that is a
+    link counts once, under the link's name and the real one; the launch folder too counts as written and as resolved."""
     root = home / ".claude" / "projects"
     if not root.is_dir():
         return None
     key = lambda f: os.path.normcase(os.path.normpath(str(f)))
-    folders = sorted({key(f): f for f in folders}.items(), key=lambda kv: -len(kv[0]))
-    counts = {f: [0, ""] for _, f in folders}
-    names = [project_folder_name(f) for _, f in folders]
+    folders = {key(f): f for f in folders}
+    counts = {f: [0, ""] for f in folders.values()}
+    for k, f in list(folders.items()):
+        folders.setdefault(key(os.path.realpath(k)), f)
+    names = [project_folder_name(n) for k, f in folders.items() for n in (f, os.path.realpath(k))]
+    folders = sorted(folders.items(), key=lambda kv: -len(kv[0]))
     since = datetime.datetime.now().timestamp() - days * 86400
-    for project in root.iterdir():
-        if not project.is_dir() or not any(project.name == n or project.name.startswith(n + "-") for n in names):
+    for project, called in load("hook_guard").transcript_folders(root):
+        if not any(c == n or c.startswith(n + "-") for n in names for c in called):
             continue
         for transcript in project.glob("*.jsonl"):
             try:
@@ -526,9 +530,9 @@ def launch_counts(home, folders, days):
                 continue
             if not cwd:
                 continue
-            here = key(cwd)
+            here = {key(cwd), key(os.path.realpath(cwd))}
             for k, folder in folders:
-                if here == k or here.startswith(k.rstrip("\\/") + os.sep):
+                if any(h == k or h.startswith(k.rstrip("\\/") + os.sep) for h in here):
                     counts[folder][0] += 1
                     counts[folder][1] = max(counts[folder][1], when)
                     break

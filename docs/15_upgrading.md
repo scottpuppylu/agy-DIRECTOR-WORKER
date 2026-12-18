@@ -15,7 +15,8 @@
 1. 一次只升一個版本，不跳版：照 CHANGELOG 由舊到新，一版做完、檢查過，再做下一版。
 2. 每一版先讀 CHANGELOG 的「行為改變」和「遷移」，和 `docs/10` 這一版新增的教訓；照「遷移」一步一步做。
 3. MAJOR 升級：「遷移」寫的步驟全部做完才算升級；做不到的列進 `DECISION_REGISTER.md` D 節，標 PO 要不要接受。
-4. 每一版做完跑：`tools/doctor.py`、`tools/selftest.py`（5.0.2 起在專案裡只驗安裝，一分鐘內）、專案的 guard_check。都過了，在 `DIRECTOR_OPERATING_RULES.md` 改版本號和 commit（5.0.2 起 `install.py` 以 `~ OLD_VERSION <檔>:<行>` 列出還寫著舊版號的規則檔，照單改完），在 `DECISION_REGISTER.md` B 節記一列。
+4. 換成新版檔案後先跑 `python -I -X utf8 tools/migrate_check.py --project <專案>`（5.0.2，KI-332）：只讀，列出總監檔、工單、設定裡還用舊寫法的地方和每一項怎麼改。看過沒問題再加 `--write`，它先備份再改標 `auto` 的項目；標 `manual` 的自己改。
+5. 每一版做完跑：`tools/doctor.py`、`tools/selftest.py`（5.0.2 起在專案裡只驗安裝，一分鐘內；加 `--quick` 再跑基本測試，一兩分鐘；兩種都不能當發版證據）、專案的 guard_check。都過了，在 `DIRECTOR_OPERATING_RULES.md` 改版本號和 commit（5.0.2 起 `install.py` 以 `~ OLD_VERSION <檔>:<行>` 列出還寫著舊版號的規則檔，照單改完），在 `DECISION_REGISTER.md` B 節記一列。
 
 ### 升級後檢查
 
@@ -23,6 +24,7 @@
 - 必讀鏈大小還在上限內：`tools/memory_size_check.py --chain`。
 - 專案自己的覆寫（改過規則包的地方）還有效，沒有被新版蓋掉；變體用 `tools/base_sync_check.py` 看 `OVERRIDE_STALE`。
 - 舊的用語、舊的欄位名稱沒留在專案的規則檔和範本裡（照 CHANGELOG「行為改變」逐項搜尋）。
+- `tools/migrate_check.py --project <專案>` 最後一行的 `auto=0`（5.0.2）；剩下的 `manual` 每一項都看過，補的 `<待填：migrate_check>` 都填了。
 - `RESUME_STATE.md` 寫的機制和 `GUARDS.md` 的清單對得上。
 - 每週量測真的有在跑：`BASELINE_METRICS.md` 最近一次的日期在 7 天內，沒有就先補量一次。
 

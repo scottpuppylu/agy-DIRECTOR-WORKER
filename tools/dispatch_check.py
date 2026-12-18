@@ -393,9 +393,10 @@ def project_says(log, config=None):
         text = pathlib.Path(log).read_text(encoding="utf-8-sig")
     except (OSError, UnicodeError):
         text = ""
-    try:
+    try:  # a copy of this tool without _runtime.py beside it has no local checks to run
         rows = neighbour("_runtime").local_checks(
-            "dispatch_check", {"repo": str(director.parent), "config": config, "path": str(log), "text": text})
+            "dispatch_check", {"repo": str(director.parent), "config": config, "path": str(log), "text": text}
+        ) if pathlib.Path(__file__).with_name("_runtime.py").is_file() else []
     except Exception as error:  # noqa: BLE001 - said, never a stop: the check itself is not the dispatch
         rows = [("WARN", f"LOCAL_CHECK_BROKEN local checks not run ({type(error).__name__})")]
     try:

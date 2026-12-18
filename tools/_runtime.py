@@ -71,6 +71,8 @@ DEFAULTS = {
                   # 5.0.0 (KI-046): "auto" = the windows the usage record reports (stop_gate.needed_windows); a list
                   # such as ["5h", "week"] is used as written
                   "wake_windows": "auto",
+                  # 5.0.2 (KI-323): minutes after the reset to wake, 2-60; None = the tools' own (stop_gate 2, reset_time 3)
+                  "wake_margin_min": None,
                   "max_blocks": 1, "dispatch_log": None, "legal_marker": "BLOCKED_ON_PO",
                   # 4.0.0 B7 (N13): a done claim with no real output blocks once (None = stop_gate.DONE_CLAIM)
                   "done_needs_output": True, "done_claim": None,
@@ -734,12 +736,12 @@ def toml_key(text, key, default=None):
     return data.get(key, default)
 
 
-def suggest_wake(reset, margin_min=2):
-    """The wake time for a known reset time: reset + 2-3 minutes. It never computes a reset time itself."""
+def suggest_wake(reset, margin_min=2, most=3):
+    """The wake time for a known reset time: reset + 2-3 minutes (most: a project that set a longer margin). It never computes a reset time itself."""
     if reset is None:
         raise ValueError("no reset time: write RESET_AT: UNKNOWN and poll every 30 minutes instead")
-    if not 2 <= margin_min <= 3:
-        raise ValueError("the margin is 2 or 3 minutes")
+    if not 2 <= margin_min <= most:
+        raise ValueError("the margin is 2 or 3 minutes" if most == 3 else f"the margin is 2 to {most} minutes")
     return reset + datetime.timedelta(minutes=margin_min)
 
 

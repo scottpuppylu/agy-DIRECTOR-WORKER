@@ -951,7 +951,9 @@ def git_reason(args):
         return ("deleting a worktree needs the PO's approval (docs/08); ask the PO about this worktree by its folder, and after "
                 "the yes run `git worktree remove PATH`: the hook reads the PO's words in the conversation")
     if sub == "branch" and {"-d", "-D", "--delete"} & set(rest):
-        return "deleting a branch needs the PO's approval (docs/08)"
+        return ("deleting a branch needs the PO's approval (docs/08). Allowed: ask the PO about this branch by its whole name "
+                "(delete the local branch NAME?), and after the yes run it as `git branch -d NAME` (-D when it is not merged): the "
+                "hook reads the PO's words in the conversation; without a yes report it to the Director")
     # 5.0.0 (KI-164): git tag -d / -f is rule G53 in guard_rules.json (ask), not a built-in deny
     return None
 
@@ -3589,8 +3591,74 @@ def glob_regex(glob, home):
     return re.compile(out, re.I if os.name == "nt" else 0)
 
 
+# 5.0.2 (KI-329, the cause of KI-284): a project folder under projects/, or projects/ itself, may be a link (a junction
+# or a symlink) to a folder elsewhere. rule_path resolves it, so a rule on ~/.claude/projects/... saw a path outside and
+# did not match, whichever of the two places the command named. Both places count now. Shared: doctor.py and
+# usage_report.py use these functions too, and a variant's own hook can load this file instead of keeping a copy.
+def project_links(projects):
+    """[(name, real folder)] of the project folders under projects/ that are links. A link to a whole drive is left out:
+    it would make every file on the drive a transcript."""
+    found = []
+    try:
+        children = list(os.scandir(projects))
+    except OSError:
+        return found
+    for child in children:
+        try:
+            flags = getattr(child.stat(follow_symlinks=False), "st_file_attributes", 0)
+            if child.is_symlink() or flags & 0x400:  # FILE_ATTRIBUTE_REPARSE_POINT (a junction)
+                real = os.path.realpath(child.path)
+                if os.path.isdir(real) and os.path.dirname(real) != real:
+                    found.append((child.name, real))
+        except OSError:
+            continue
+    return found
+
+
+def transcript_roots(projects):
+    """The folders the host keeps transcripts in: projects/ itself, and the real folder of each project folder that is a
+    link. The place comes from the link the host has, not from what a command says."""
+    return [os.path.realpath(projects)] + [real for _, real in project_links(projects)]
+
+
+def transcript_folders(projects):
+    """[(folder, names)]: each project folder under projects/ once, with every name it has there (its own, the ones of
+    links to it, and the name of the real folder)."""
+    links = dict(project_links(projects))
+    found = {}
+    for child in sorted(pathlib.Path(projects).iterdir()):
+        if child.is_dir():
+            real = links.get(child.name) or os.path.join(os.path.realpath(projects), child.name)
+            found.setdefault(os.path.normcase(real), (child, set()))[1].update((child.name, os.path.basename(real)))
+    return list(found.values())
+
+
+PROJECTS_GLOB = re.compile(r"(?:~/\.claude|\{claude_config\})/projects(?:/[^/]*/?|$)")
+LINKED = {}  # projects/ as the rules write it -> [(real folder, the same folder as the rules write it)]; one look per run
+
+
+def both_places(target, home):
+    """The path, and the same file as it is named under projects/ when it lies in a folder a link there points to."""
+    out, moved = [target], os.environ.get("CLAUDE_CONFIG_DIR")
+    for base in [home.rstrip("/") + "/.claude"] + ([rule_path(moved, None).rstrip("/")] if moved else []):
+        base += "/projects"
+        if base not in LINKED:
+            links = [(real, base + "/" + name) for name, real in project_links(base)]
+            LINKED[base] = [(rule_path(real, None).rstrip("/"), at) for real, at in links + [(os.path.realpath(base), base)]]
+        for real, at in LINKED[base]:
+            if real != at and (target.rstrip("/") == real or target.startswith(real + "/")):
+                out.append(at + target[len(real):])
+    return out
+
+
 def globs_match(globs, excepts, target, home):
-    hit = lambda patterns: any(glob_regex(g, home).fullmatch(target) for g in patterns)
+    places = [target]
+    # the links are looked up only for a path that ends as the glob does below the project folder, or is a folder where
+    # the glob names the project folder itself: a user can have a hundred links, and an ordinary file must not wait
+    if any(m and (os.path.isdir(target) if m.end() == len(g) else glob_regex("**/" + g[m.end():], home).fullmatch(target))
+           for g in (*globs, *excepts) for m in [PROJECTS_GLOB.match(g)]):
+        places = both_places(target, home)
+    hit = lambda patterns: any(glob_regex(g, home).fullmatch(p) for g in patterns for p in places)
     return hit(globs) and not hit(excepts)
 
 
@@ -3656,8 +3724,8 @@ def delete_targets(data, commands, cwd, home):
 
 def under_glob(glob, target, home):
     rx = glob_regex(glob, home)
-    target = target.rstrip("/")
-    return bool(rx.fullmatch(target) or rx.fullmatch(target + "/x"))
+    places = both_places(target, home) if PROJECTS_GLOB.match(glob) else [target]
+    return any(rx.fullmatch(p.rstrip("/")) or rx.fullmatch(p.rstrip("/") + "/x") for p in places)
 
 
 def delete_records(cwd, name):
@@ -4211,10 +4279,13 @@ NOWHERE = re.compile(r"(?i)\$null|\$\{null\}|nul:?|/dev/null")
 
 
 class SecretFiles:
-    """The files a line put a secret in, each with that secret's (kind, text); cwd follows a cd of the line."""
+    """The files a line put a secret in, each with that secret's (kind, text); cwd follows a cd of the line. 5.0.2
+    (KI-327): doubt: for a file an earlier call wrote, a check whether it is still that file; wrote: what this line puts
+    a secret in, {key: (path, kind)}."""
 
     def __init__(self, cwd):
         self.cwd, self.holds, self.sunk = cwd or os.getcwd(), {}, False
+        self.doubt, self.wrote = {}, {}
 
     def path(self, word):
         word = re.sub(r"(?i)^\$\{?pwd\}?[/\\]", "", str(word)).replace("\\", "/")
@@ -4223,19 +4294,38 @@ class SecretFiles:
     def put(self, words, hit):
         for word in (a for w in words for a in word_alts(w) if a):
             self.holds[self.path(word)] = hit
+            self.wrote[self.path(word)] = (arg_path(word.replace("\\", "/"), self.cwd), hit[0])
+            self.doubt.pop(self.path(word), None)
+
+    def find(self, word):
+        """The keys of the files with a secret a word names (* and ? too)."""
+        import fnmatch  # noqa: PLC0415
+        full = self.path(word)
+        for key in [full] if full in self.holds else [p for p in self.holds if fnmatch.fnmatchcase(p, full)] if WILDCARD.search(full) else []:
+            if key not in self.doubt or self.doubt[key]():
+                self.doubt.pop(key, None)
+                yield key
+            else:
+                del self.doubt[key], self.holds[key]
 
     def get(self, words):
         """The secret in the first of these files that holds one (a * or ? names each file it matches), or None."""
-        import fnmatch  # noqa: PLC0415
         for word in words if self.holds else ():
-            full = self.path(word)
-            hit = self.holds.get(full) or WILDCARD.search(full) and next(
-                (h for p, h in self.holds.items() if fnmatch.fnmatchcase(p, full)), None)
+            hit = next((self.holds[key] for key in self.find(word)), None)
             if hit:
                 return (hit[0], hit[1] if " holds " in hit[1] else f"{word} holds {hit[1]}", *hit[2:])
         return None
 
-    def sink(self, hit, raw, values, shell):
+    def written(self, words, adds):
+        """5.0.2 (KI-327): other text goes into these files: one written anew holds no secret any more, one the text is
+        added to (>>) still does and is only another file than before."""
+        for key in [k for w in words if self.holds for a in word_alts(w) if a for k in self.find(a)]:
+            if adds:
+                self.wrote[key] = (self.wrote.get(key) or (arg_path(key, None),))[0], self.holds[key][0]
+            else:
+                self.holds.pop(key), self.wrote.pop(key, None)
+
+    def sink(self, hit, raw, values, shell, adds=False):
         """What of hit is still on the screen when the output goes to the > target raw."""
         found = [w for w in parse_seps("x " + raw, shell, dict(values)) if w[1]]
         word = next((w for _, words in found for w in words[1:] if w), raw)
@@ -4245,11 +4335,15 @@ class SecretFiles:
             self.sunk = True
             if not NOWHERE.fullmatch(str(word)):
                 self.put([word], hit)
+        else:
+            self.written([word], adds)
         return None
 
     def copied(self, name, rest):
         """cp / mv: the new file holds what the old one held."""
         dests = written_words(name, rest, self.cwd) if name in COPY_VERBS else [w for w in path_words(name, rest)][-1:]
+        if dests and name not in COPY_VERBS and (dests[0].endswith(("/", "\\")) or os.path.isdir(arg_path(dests[0], self.cwd))):
+            dests += [dests[0].rstrip("/\\") + "/" + re.split(r"[/\\]", str(w).rstrip("/\\"))[-1] for w in path_words(name, rest)[:-1]]
         hit = self.get([w for w in path_candidates(name, rest) if w not in dests])
         if hit:
             self.put(dests, hit)
@@ -4257,6 +4351,8 @@ class SecretFiles:
     def shown(self, name, rest):
         """The secret a command prints from a file, or None."""
         if name not in SHOW_FILE or name in SHOW_NOT and any(re.fullmatch(SHOW_NOT[name], w) for w in rest):
+            if name in ("sed", "gsed"):  # sed -i: the rest of the file stays
+                self.written(written_words(name, rest, self.cwd), True)
             return None
         return self.get(path_candidates(name, rest))
 
@@ -4401,12 +4497,13 @@ class PsShown:
                 continue
             stream = re.search(r"(?:^|\s)([\d*])$", kept)
             kept = kept[:-1] if stream else kept
+            adds = text.startswith(">>", i)
             start = i = re.compile(r">>?\s*").match(text, i).end()
             while i < len(text) and not text[i].isspace() and text[i] not in "|;>":
                 i = (i + 2 if text[i] == "`" else ps_quote(text, i) if text[i] in "'\"" else
                      ps_close(text, i) if text[i] in "([{" else i + 1)
             if not stream or stream.group(1) in "1*":
-                outs.append(text[start:i])
+                outs.append((text[start:i], adds))
         return kept, outs
 
     def pipeline(self, text):
@@ -4418,8 +4515,8 @@ class PsShown:
                 carried = self.expression(part)
             elif part:
                 carried = self.command(part, carried)
-            for raw in outs:
-                carried = self.files.sink(carried, raw, self.values, "powershell")
+            for raw, adds in outs:
+                carried = self.files.sink(carried, raw, self.values, "powershell", adds)
         self.piped = outer
         return carried
 
@@ -4472,6 +4569,9 @@ class PsShown:
             hit = carried or self.expression(args, words=True)
             if hit:
                 self.files.put(written_words(name, rest, self.files.cwd), hit)
+            elif self.files.holds:
+                self.files.written(written_words(name, rest, self.files.cwd), name in ("add-content", "ac")
+                                   or any(re.fullmatch(r"(?i)-a(?:p|pp|ppe|ppen|ppend)?", w) for w in rest))
             return carried if name in ("tee-object", "tee") else None
         if name in COPY_VERBS or name in MOVERS:
             self.files.copied(name, rest)
@@ -4847,7 +4947,7 @@ class ShShown:
                 words = [w for _, ws in parse_seps("x " + raw, "bash", dict(self.values)) for w in ws[1:]]
                 carried = self.back(self.files.get([a for w in words for a in word_alts(w)])) or carried
             elif m.group(1) in ("", "1", "&"):
-                outs.append(raw)
+                outs.append((raw, m.group(2) == ">>"))
         kept = kept[SH_KEYWORDS.match(kept).end():].strip()
         each = re.match(r"(?s)for\s+(\w+)\s+in\b(.*)", kept)
         if each:
@@ -4861,8 +4961,9 @@ class ShShown:
             hit = self.command(kept, carried)
         else:
             hit = carried  # $(< FILE)
-        for raw in outs:
-            left = self.files.sink(hit if not hit or hit[2] != "ran" else None, raw, self.values, "bash")
+        for raw, adds in outs:
+            left = self.files.sink(hit if not hit or hit[2] != "ran" else None, raw, self.values, "bash",
+                                   adds or bool(hit))
             self.files.sunk = self.files.sunk or bool(hit) and not left
             hit = left
         return hit
@@ -4923,6 +5024,8 @@ class ShShown:
         if name == "tee":
             if carried:
                 self.files.put([w for w in rest if not w.startswith("-")], carried)
+            else:
+                self.files.written([w for w in rest if not w.startswith("-")], any(re.fullmatch(r"-\w*a\w*|--append", w) for w in rest))
             return carried
         if name in SH_SHOWS:
             return self.back(given or (carried if "xargs" in wrappers else None)) or (
@@ -4955,6 +5058,141 @@ def sh_shown(line, rules, cwd, home, files=None):
         hits = ShShown(files, secret, lambda s, f: ps_shown(s, rules, cwd, home, f)).output(strip_heredocs(line))
         return [h[:2] for h in hits], files.sunk
     except (RecursionError, ValueError, IndexError, KeyError, TypeError, AttributeError, re.error):
+        return None
+
+
+# ---- 5.0.2 (KI-327): the files an earlier call of the same conversation put a secret in ----
+# `echo $API_KEY > k.txt` and, in the next call, `cat k.txt` showed the key: each call was judged alone. The paths a
+# call writes a secret to (as the readers above see it) are kept for the conversation, and a later call that shows
+# such a file is stopped like the secret itself. Purpose: the value never enters the transcript.
+#   not stopped: KEY="$(cat k.txt)" ./deploy.sh, docker login --password-stdin < k.txt (a program gets it, the screen
+#   does not); rm, mv, cp, wc -c, ls of the file; the file once it was written anew with other text (its hash differs)
+#   way out: use it without showing it, or write it anew / delete it; every entry ends by itself after HELD_HOURS
+# Kept: the path, the rule's id, the time, size and change time, and a hash salted with the conversation's id. Never any
+# text of the file. A conversation without such a file costs one look for the folder; no record is ever worth an error.
+HELD_TEXT = "a secret an earlier command wrote"
+HELD_NOTE = (" (an earlier command of this conversation wrote a secret into this file, 5.0.2 KI-327. Allowed: hand it on "
+             "without showing it, KEY=\"$(cat FILE)\" COMMAND or COMMAND < FILE; wc -c FILE; write it anew or delete it)")
+HELD_HOURS, HELD_MAX, HELD_BYTES, HELD_SLOW = 24, 200, 8 * 1024 * 1024, 3600
+
+
+def held_folder():
+    """The folder of the records: in the user's temp folder, one per user where that folder is shared."""
+    base = next((os.environ[k] for k in ("TMPDIR", "TEMP", "TMP") if os.environ.get(k)), "/tmp")
+    return os.path.join(base, "dw-secret-files" + (f"-{os.getuid()}" if hasattr(os, "getuid") else ""))
+
+
+class Held:
+    """The record of one conversation. rows: {path: row}, the latest row of each path."""
+
+    def __init__(self, call, now=None):
+        session = call.get("session_id")
+        self.now = datetime.datetime.now().timestamp() if now is None else now
+        self.rows, self.used, self.file, self.folder = {}, [], None, held_folder()
+        if not isinstance(session, str) or not session:
+            return
+        self.salt = session
+        name = session if re.fullmatch(r"[\w-]{1,80}", session) else session.encode("utf-8", "replace").hex()[:120]
+        self.file = os.path.join(self.folder, name + ".jsonl")
+        try:
+            if not os.path.isfile(self.file) or not self.ours():
+                return
+            with open(self.file, encoding="utf-8") as fh:
+                lines = fh.read(1024 * 1024).splitlines()
+        except (OSError, ValueError):
+            return
+        for line in lines:
+            try:
+                row = json.loads(line)
+                if 0 <= self.now - row["at"] <= HELD_HOURS * 3600:
+                    self.rows.pop(row["path"], None)  # the newest row is the last one
+                    self.rows[row["path"]] = row
+            except (ValueError, TypeError, KeyError):
+                continue
+        self.rows = dict(list(self.rows.items())[-HELD_MAX:])
+        self.settle()
+        if len(lines) > 4 * HELD_MAX:
+            self.write(list(self.rows.values()), anew=True)
+
+    def ours(self):
+        """POSIX: the folder and the record belong to this user and are no links (a shared /tmp)."""
+        return not hasattr(os, "getuid") or all(not os.path.islink(p) and os.lstat(p).st_uid == os.getuid()
+                                                for p in (self.folder, self.file) if os.path.lexists(p))
+
+    @staticmethod
+    def state(path):
+        try:
+            info = os.stat(path)
+            return [info.st_mtime_ns, info.st_size] if os.path.isfile(path) else None
+        except (OSError, ValueError):
+            return None
+
+    def digest(self, path):
+        import hashlib  # noqa: PLC0415 - only for a file in the record
+        try:
+            with open(path, "rb") as fh:
+                return hashlib.sha256(f"{self.salt}|{os.path.getsize(path)}|".encode("utf-8", "replace") + fh.read(HELD_BYTES)).hexdigest()
+        except (OSError, ValueError):
+            return None
+
+    def settle(self):
+        """The call that was let through has run by now: the file as it left it is the one that holds the secret."""
+        new = []
+        for path, row in self.rows.items():
+            state = None if row.get("hash") else self.state(path)
+            if state and state != row.get("before") and state[0] / 1e9 <= row["at"] + HELD_SLOW:
+                row["hash"] = self.digest(path)
+                new.append(row)
+        self.write(new)
+
+    def files(self, cwd):
+        """SecretFiles that start with the record; what the line writes is taken from them by keep."""
+        out = SecretFiles(cwd)
+        for path, row in self.rows.items():
+            if row.get("hash"):
+                key = path.lower()
+                out.holds[key] = (row.get("rule"), HELD_TEXT)
+                out.doubt[key] = lambda p=path, h=row["hash"]: self.digest(p) == h
+        self.used.append(out)
+        return out
+
+    def keep(self):
+        """After the checks let the call through: note the files it is about to write a secret to."""
+        found = {path: rule for out in self.used for path, rule in out.wrote.values()
+                 if rule and not re.search(r"[*?$%`]|^/(?:dev|proc)/|/nul$", path)}
+        self.write([{"path": path, "rule": rule, "at": self.now, "before": self.state(path)}
+                    for path, rule in list(found.items())[:HELD_MAX]])
+
+    def write(self, rows, anew=False):
+        if not rows or not self.file:
+            return
+        try:
+            first = not os.path.exists(self.file)
+            os.makedirs(self.folder, mode=0o700, exist_ok=True)
+            if not self.ours():
+                return
+            if first:  # records of conversations that ended long ago
+                for old in os.scandir(self.folder):
+                    if old.name.endswith(".jsonl") and self.now - old.stat().st_mtime > HELD_HOURS * 3600:
+                        os.unlink(old.path)
+            text = "".join(json.dumps(row) + "\n" for row in rows).encode("utf-8")
+            place = self.file + ".new" if anew else self.file
+            fh = os.open(place, os.O_WRONLY | os.O_CREAT | (os.O_TRUNC if anew else os.O_APPEND) | getattr(os, "O_BINARY", 0), 0o600)
+            try:
+                os.write(fh, text)
+            finally:
+                os.close(fh)
+            if anew:
+                os.replace(place, self.file)
+        except OSError:
+            pass
+
+
+def held_by(call, data):
+    """The record for this call, or None: no secret rule to judge by, or a record that cannot be read."""
+    try:
+        return Held(call) if any(r.get("category") == "secret" for r in data["rules"]) else None
+    except Exception:  # noqa: BLE001 - without the record the call is judged alone, as before
         return None
 
 
@@ -5005,8 +5243,9 @@ def shell_view(call):
                 **({"cwd": os.path.join(base or os.getcwd(), folder)} if folder else {}))
 
 
-def decide(data, profile, call, rules_path, full=None):
-    """All (decision, id, reason) the rules give for one hook input; empty when none applies. full: the command as
+def decide(data, profile, call, rules_path, full=None, held=None):
+    """All (decision, id, reason) the rules give for one hook input; empty when none applies. held: the record of the
+    files an earlier call put a secret in (Held, 5.0.2 KI-327). full: the command as
     sent, here-document bodies included, when call holds it without them (main strips them for every other check);
     the code python - <<EOF reads is read from it (5.0.0 KI-219)."""
     tool = call.get("tool_name") if isinstance(call.get("tool_name"), str) else ""
@@ -5050,13 +5289,19 @@ def decide(data, profile, call, rules_path, full=None):
         word = next(w for w in guessed if self_write([], names, [w]))
         hits.append((SELF_RULE["decision"][base_profile(profile)], "G00", SELF_RULE["reason"] + inline_guess_note(word)))
     secret = [r for r in data["rules"] if r.get("category") == "secret"]
-    shown = [ps_shown(s, secret, cwd, home) for s in scripts] if secret else []
+    shown = [ps_shown(s, secret, cwd, home, held and held.files(cwd)) for s in scripts] if secret else []
     unread, shown = None in shown, [h for found in shown for h in found or ()]  # 5.0.2 (KI-296, KI-297)
     # 5.0.2 (KI-296): in Bash, output that goes to a file (echo $API_KEY > .env) is shown when the line prints the file
-    flow = (sh_shown(FD_DUP.sub(" ", command), secret, cwd, home) if secret and shell_call and shell == "bash"
-            and re.search(r">|<<<|\btee\b", command) else None)
+    sinks = bool(shell_call and re.search(r">|<<<|\btee\b", command))
+    flow = (sh_shown(FD_DUP.sub(" ", command), secret, cwd, home, held and held.files(cwd)) if secret and shell_call
+            and shell == "bash" and (sinks or held and held.rows) else None)
+    if flow and not sinks:  # 5.0.2 (KI-327): a line without a > is judged by its words; only a file of an earlier call is news
+        flow = [h for h in flow[0] if h[1].endswith(HELD_TEXT)], False
     sunk = bool(flow and flow[1])
     shown += flow[0] if flow else []
+    if held and held.rows and value and not shell_call and (tool in ("Read", "NotebookRead") or tool == "Grep" and
+            tool_input.get("output_mode") == "content" or action and "read" in action.split("_")):
+        shown += [h for h in [held.files(cwd).get([value])] if h]
     # 5.0.2 (KI-296): another rule with a "shown" match (G57) is read the same way, on its own
     other = {r["id"]: [ps_shown(s, [r], cwd, home) for s in scripts] for r in data["rules"] if scripts and r not in secret
              and any(m.get("shown") for m in as_list(r["match"]))}
@@ -5067,7 +5312,7 @@ def decide(data, profile, call, rules_path, full=None):
         # 5.0.0 (KI-083): a whole line that only lists names, counts or clears a variable is not what the rule is for
         if shell_call and any(re.fullmatch(p, command.strip(), re.I | re.S) for p in rule.get("unless_line", [])):
             continue
-        if shell_call and rule.get("category") == "secret":
+        if (shell_call or shown) and rule.get("category") == "secret":
             # 5.0.2 (KI-296, KI-297): a "shown" match reads a PowerShell line as a whole (what it shows); the message
             # names what matched, never a value
             part = next((matched_text(m, n, r, cwd, home) for m in as_list(rule["match"]) if m["kind"] == "shell"
@@ -5077,7 +5322,8 @@ def decide(data, profile, call, rules_path, full=None):
             names = any(m.get("shown") and not m.get("path_args") for m in as_list(rule["match"]))
             part = part or next((t for kind, t in shown if kind == rule["id"] or kind == "name" and names), None)
             if part is not None:
-                hits.append((decision, rule["id"], rule["reason"] + matched_note(part)))
+                hits.append((decision, rule["id"], rule["reason"] + matched_note(part)
+                             + (HELD_NOTE if part.endswith(HELD_TEXT) else "")))
                 continue
         read = None not in other.get(rule["id"], [None])  # a PowerShell script is judged by what it shows
         if read and any(other[rule["id"]]):
@@ -5243,7 +5489,9 @@ def release_log(a, call, approved):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         for action, words, when in approved:
-            module.append_event(a.audit, "rule_override", "G02" if "push" in action.split() else "builtin",
+            words_of = action.split()
+            module.append_event(a.audit, "rule_override", "builtin" if "push" not in words_of else
+                                "G01" if {"-d", "--delete"} & set(words_of) else "G02",
                                 f"released by the PO's words in the conversation ({when}): {words}",
                                 {"status": "released", "action": action, "agent_id": call.get("agent_id")}, call.get("session_id"))
     except Exception:  # noqa: BLE001 - the log is a record, never a reason to block or allow
@@ -5260,7 +5508,10 @@ def record(a, data, call, decision, rule, message=None):
 # The checks that say "once the PO approved it in the conversation, run it" could not see a yes, so in block mode an
 # approved push stayed blocked. The yes is read where the agent cannot write it: the transcript the host names in the
 # hook input (transcript_path), only the person's own lines (person_lines). It covers one exact action:
-#   git [-C DIR] push [-u ...] REMOTE BRANCH...      no URL, no SRC:DST, no +, no HEAD, no force / mirror / delete / tags
+#   git [-C DIR] push [-u ...] REMOTE BRANCH...      no URL, no SRC:DST, no +, no HEAD, no force / mirror / --tags; a tag
+#                                                    by its name too (5.0.2 KI-328: TAG, tag TAG, refs/tags/TAG)
+#   git [-C DIR] push REMOTE --delete BRANCH...      5.0.2 KI-328: never a tag, never main / master / the default branch
+#   git [-C DIR] branch -d | -D BRANCH...            5.0.2 KI-328: the same branches are never deleted
 #   git [-C DIR] worktree remove PATH                no --force; prune is never released
 # for 12 hours, until a later no or stop. What else is on the line keeps its own verdict. Each release is written to
 # the action log (kind rule_override) with the user's words. No transcript, no reader, no time on the line, another
@@ -5273,13 +5524,13 @@ CD_WORDS = {"cd", "chdir", "pushd", "popd", "set-location", "sl", "push-location
 # git config / remote edits: after one of them origin may be another place than the PO meant
 REMOTE_EDIT = re.compile(r"(?i)\bgit\b[^\"\n]{0,80}\b(?:remote\s+(?:add|set-url|rename|remove|rm)|config\b[^\"\n]{0,80}(?:url|insteadof|"
                          r"remote\.|pushdefault|include))|\.git[/\\]+config|\.gitconfig")
-PUSH_VERB = re.compile(r"(?i)(?<![\w-])push(?![\w-])|推送|推上|推到|推出|推(?=\s*[A-Za-z0-9_./「『“\"'`])")
+PUSH_VERB = re.compile(r"(?i)(?<![\w-])push(?![\w-])|推送|推上|推到|推出|推(?=\s*(?:(?:標籤|分支)\s*)?[A-Za-z0-9_./「『“\"'`])")
 WORKTREE_VERB = re.compile(r"(?i)(?<![\w-])(?:remove|delete|drop|clean ?up)(?![\w-])|刪除|刪掉|刪|移除|清掉|清除|拿掉")
 YES_WORD = re.compile(r"(?i)可以|請|麻煩|幫我|同意|核准|批准|准許|允許|授權|直接|現在|接著|然後|再|就|好|完|後|"
                       r"(?<![\w-])(?:ok|okay|yes|sure|go ahead|please|approved?|authori[sz]ed?|allowed|can|may|let'?s|now|then|"
                       r"and|also)(?![\w-])")
-PLAIN_YES = re.compile(r"(?i)(?:好的?|可以|同意|核准|批准|准|行|對|是的?|沒問題|確認|確定|推吧|推|刪吧|刪|做吧|執行|請(?:推|刪|做|執行)|"
-                       r"ok|okay|y|yes|yep|sure|go ahead|approved?|confirm(?:ed)?|do it|push it|please do|please)")
+PLAIN_YES = re.compile(r"(?i)(?:好的?|可以|同意|核准|批准|准|行|對|是的?|沒問題|確認|確定|推吧|推|刪吧|刪|(?:可以)?(?:刪除|刪掉)吧?|可以刪|做吧|執行|請(?:推|刪|做|執行)|"
+                       r"ok|okay|y|yes|yep|sure|go ahead|approved?|confirm(?:ed)?|do it|push it|delete(?: it| them)?|please do|please)")
 NO_WORD = re.compile(r"(?i)不|別|勿|沒|未|禁止|(?<![\w-])(?:don'?t|do not|never|not|no|without|cannot|can'?t|won'?t|shouldn'?t|"
                      r"avoid|stop)(?![\w-])")
 NOT_A_NO = re.compile(r"(?i)沒問題|沒事|不錯|不客氣|不用(?:再)?(?:問|等|確認)\S{0,4}|no problem|"
@@ -5295,6 +5546,7 @@ NOT_NOW = re.compile(r"(?i)才|會|被|擋|失敗|卡住|的(?:紀錄|記錄|結
                      r"(?<![\w-])(?:or|should|why|how|what|log|message|error|yesterday|earlier|last time|before|did|does|was|were|had|will|fail(?:s|ed|ing)?|rejected|blocked|triggers?|works?)(?![\w-])")
 STOP_ALL = re.compile(r"(?i)(?:先|請|都|全部)?(?:停|停下來?|停止|暫停|等一下|等等|取消|不要了|不要|不行|不可以|不准|不同意|先不要|先別|算了|別做了)了?|"
                       r"(?:please )?(?:stop|wait|hold on|hold|cancel|abort|never ?mind|no|nope|not yet|don'?t)")
+TAG_WORD = re.compile(r"(?i)標籤|(?<![A-Za-z0-9_-])tags?(?![A-Za-z0-9_-])")
 PLAIN_TARGETS = {"remote", "github", "gitlab", "gh", "server", "branch", "the", "repo", "遠端"}
 
 
@@ -5320,16 +5572,28 @@ def release_action(words):
     folders, i = [], 1
     while i < len(words) and words[i].startswith("-"):
         if words[i] != "-C" or i + 1 >= len(words):
-            return None, "write it without git options other than -C" if {"push", "worktree"} & set(words) else None
+            return None, "write it without git options other than -C" if {"push", "worktree", "branch"} & set(words) else None
         folders.append(words[i + 1])
         i += 2
     sub, rest = (words[i], words[i + 1:]) if i < len(words) else ("", [])
-    if sub == "push":
+    if sub == "branch" and BRANCH_DELETE & set(rest):
         names = [w for w in rest if not w.startswith("-")]
+        if set(rest) - set(names) - BRANCH_DELETE - {"-q", "--quiet"} or not names or any(
+                not re.fullmatch(r"\w[\w./-]*", n) or n == "HEAD" or n.startswith("refs/") or ".." in n for n in names):
+            return None, "only the form `git branch -d NAME` (or -D) can be released, with the whole name of each local branch"
+        return {"kind": "branch", "folders": folders, "names": names}, ""
+    if sub == "push":
+        gone, rest = bool({"-d", "--delete"} & set(rest)), [w for w in rest if w not in ("-d", "--delete")]
+        names = [w for w in rest if not w.startswith("-")]
+        tags = [n[10:] if n.startswith("refs/tags/") else n for k, n in enumerate(names) if k and (n.startswith("refs/tags/") or k > 1 and names[k - 1] == "tag")]
+        names = [n[10:] if n.startswith("refs/tags/") else n for k, n in enumerate(names) if not (k and n == "tag" and k + 1 < len(names))]
         if any(w.startswith("-") and w not in PUSH_FLAGS for w in rest) or len(names) < 2 or not re.fullmatch(r"[\w.-]+", names[0]) \
                 or any(not re.fullmatch(r"\w[\w./-]*", n) or n == "HEAD" or n.startswith("refs/") or ".." in n for n in names[1:]):
-            return None, "only the form `git push REMOTE BRANCH` can be released (no bare push, URL, SRC:DST, force, delete or tags)"
-        return {"kind": "push", "folders": folders, "remote": names[0], "names": names[1:]}, ""
+            return None, ("only the forms `git push REMOTE BRANCH` (or TAG) and `git push REMOTE --delete BRANCH` can be released (no bare "
+                          "push, URL, SRC:DST, force, --all or --tags)")
+        if gone and tags:
+            return None, "a published tag is never deleted"
+        return {"kind": "push", "folders": folders, "remote": names[0], "names": names[1:], "tags": set(tags), "gone": gone}, ""
     if sub == "worktree" and rest[:1] in (["remove"], ["prune"]):
         if len(rest) != 2 or rest[0] == "prune" or rest[1].startswith("-"):
             return None, "only the form `git worktree remove PATH` can be released (no --force, no prune)"
@@ -5436,9 +5700,184 @@ def names_word(text, word):
                           re.I if os.name == "nt" and "/" in word else 0))
 
 
+# ---- 5.0.2 (KI-328): deleting a branch, here (git branch -d / -D) or on the remote (git push REMOTE --delete) ----
+# A wrong yes costs more here than one that is asked again, so the words are read the other way round: after the names
+# and the words an order is made of are taken out, nothing may be left (only_asks). "delete the README on branch x",
+# "x 分支的說明刪掉" leave README / 說明 and release nothing. The words must say branch, and a remote branch must be
+# called remote (or by the remote's name): a yes for the local one is none for the remote one, and the other way round.
+KEPT_BRANCHES = {"main", "master", "trunk"}  # with init.defaultBranch and each remote's HEAD: no yes deletes them
+BRANCH_DELETE = {"-d", "-D", "--delete"}
+BRANCH_WORD = re.compile(r"(?i)分支|(?<![A-Za-z0-9_-])branch(?:es)?(?![A-Za-z0-9_-])")
+LOCAL_WORD = r"本地|本機|(?<![A-Za-z0-9_-])local(?:ly)?(?![A-Za-z0-9_-])"
+REMOTE_WORD = r"遠端|遠程|(?<![A-Za-z0-9_-])(?:remote|github|gitlab|server)(?![A-Za-z0-9_-])"
+KEEP_WORD = re.compile(r"(?i)保留|留著|留下|先留|別動|(?<![A-Za-z0-9_-])keep(?![A-Za-z0-9_-])")
+OTHER_THING = re.compile(r"(?i)worktree|工作樹|工作區|檔|資料夾|目錄|標籤|其他|其它|別的|(?<![A-Za-z0-9_-])(?:files?|folders?|director(?:y|ies)|tags?|"
+                         r"other|else|anything)(?![A-Za-z0-9_-])")
+UNMERGED = re.compile(r"(?i)(?:不管|無論)?有沒有合併過?都?|(?:還|尚)?(?:沒|未)有?合併過?(?:也(?:要|可以)?|的)?|(?<![A-Za-z0-9_-])(?:unmerged|not (?:yet )?merged)(?![A-Za-z0-9_-])")
+MERGED = re.compile(r"(?i)(?:都|也)?已經?被?(?:合併|併|merged?)(?:(?:到|進去?|至|回|入)了?(?:\s*[A-Za-z0-9_./-]+)?)?了?\s*的?|"
+                    r"(?<![A-Za-z0-9_-])(?:already |fully )?merged(?:\s+(?:into|to|in)\s+[A-Za-z0-9_./-]+)?(?![A-Za-z0-9_-])")
+UNUSED = re.compile(r"(?i)(?:不用|沒用|不需要|用不到|不再用|不再需要|沒在用|不要)到?了?的(?!\s*[刪移清])|(?<![A-Za-z0-9_-])no longer (?:used|needed)(?![A-Za-z0-9_-])")
+ORDER_WORD = re.compile(r"(?i)把|將|這|那|幾|[一二兩三四五六七八九十\d]+\s*(?:個|条|條|支)|個|條|支|些|分支|上面|上|裡|的|掉|吧|啦|喔|都|全部|一起|一併|也|"
+                        r"和|跟|與|及|以及|並且?|同時|順便|順手|先|舊|名為|名叫|叫|確定|確認|強制|謝謝|麻煩你|worktree|工作樹|工作區|"
+                        r"(?<![A-Za-z0-9_-])(?:the|an?|this|that|these|those|branch(?:es)?|on|from|at|in|both|old|stale|unused|all|named|called|"
+                        r"too|for me|force|thanks?|thank you|pls|plz)(?![A-Za-z0-9_-])")
+ASK_WORD = re.compile(r"(?i)要|我|你|幫|嗎|吗|是否|對|(?<![A-Za-z0-9_-])(?:shall|should|do|you|want|me|to|i|we)(?![A-Za-z0-9_-])")
+ITEM = r"[A-Za-z0-9_][A-Za-z0-9_./-]*"
+LINK = r"(?:\s*(?:、|,|，|和|跟|與|以及|及|&|and(?=\s))\s*)+"
+BARE_ITEM = re.compile(rf"\s*(?:(?:and\s|和|跟|與|以及|及)\s*)?[「『“\"'`]?{ITEM}[」』”\"'`]?(?:{LINK}[「『“\"'`]?{ITEM}[」』”\"'`]?)*\s*")
+
+
+def deletes(action):
+    """The action deletes branches (here, or on the remote: a push with gone)."""
+    return action["kind"] == "branch" or bool(action.get("gone"))
+
+
+def whole_branch(action, name):
+    """A pattern for a branch name as a whole (fix is not in fix-2, fix/2, fix#2, Fix or fix*); group 1 is the
+    REMOTE/ in front of it, for a branch on the remote."""
+    edge = (r"A-Za-z0-9_" if name.isascii() else r"\w") + r"/\\#+@%=~^$&*-"
+    return rf"(?<![.{edge}])({re.escape(action['remote'])}/)?{re.escape(name)}(?![{edge}]|\.[A-Za-z0-9])" if action.get("gone") \
+        else rf"(?<![.{edge}])(){re.escape(name)}(?![{edge}]|\.[A-Za-z0-9])"
+
+
+def without_names(action, text):
+    """text with each branch of the action as a ■, so no name is read as a word."""
+    for name in sorted(action["names"], key=len, reverse=True):
+        text = re.sub(whole_branch(action, name), "■", text)
+    return text
+
+
+def branches_named(action, text, loose=False):
+    """The branches of the action the text names, at the place the action deletes them: the place words in front of a
+    name count for it (local a, b and remote c), those after it when none stand in front. loose (for a no): remote is
+    any remote."""
+    found = [(m, name) for name in action["names"] for m in re.finditer(whole_branch(action, name), text)]
+    blank = text
+    for m, _ in found:
+        blank = blank[:m.start()] + " " * len(m.group(0)) + blank[m.end():]
+    marks = [(m.start(), "", name, bool(m.group(1))) for m, name in found]
+    places = [(LOCAL_WORD, "local"), (REMOTE_WORD, "remote")] + [
+        (rf"(?<![A-Za-z0-9_-]){re.escape(r)}(?![A-Za-z0-9_-])", r) for r in action["remotes"]]
+    marks += [(m.start(), place, "", False) for pattern, place in places for m in re.finditer(f"(?i:{pattern})", blank)]
+    everywhere = {place for _, place, _, _ in marks if place}
+    if len(everywhere) > 1 and re.search(rf"(?i)■\s*的\s*(?:{LOCAL_WORD}|{REMOTE_WORD})", without_names(action, text)):
+        return []  # a 的遠端分支和 b 的本地分支: which place goes with which name is not read
+    out, here, after_name = [], set(), False
+    for _, place, name, with_remote in sorted(marks):
+        if place:
+            here, after_name = ({place} if after_name else here | {place}), False
+            continue
+        after_name, at = True, here or everywhere
+        if with_remote or (action["remote"] in at or "remote" in at and (loose or len(action["remotes"]) == 1) if action.get("gone")
+                           else not at or "local" in at):
+            out.append(name)
+    return list(dict.fromkeys(out))
+
+
+def only_asks(action, text, asking=False):
+    """Nothing is left of the text but an order (asking: a question) to delete these branches."""
+    text = re.sub(r"[「」『』“”\"'`*]", " ", without_names(action, text))
+    text = re.sub(rf"(?i)(?:worktree|工作樹|工作區)\s*[./\\]*{ITEM}", " ", re.sub(r"^\s*\d+[.)]", " ", text))
+    size = None
+    while size != len(text):
+        size = len(text)
+        text = re.sub(rf"■{LINK}(?:{ITEM}|■)|(?<![A-Za-z0-9_./-]){ITEM}{LINK}■", "■", text)
+    for name in action["remotes"]:
+        text = re.sub(rf"(?<![A-Za-z0-9_-]){re.escape(name)}(?![A-Za-z0-9_-])", " ", text)
+    for words in (re.compile(f"(?i){LOCAL_WORD}|{REMOTE_WORD}"), WORKTREE_VERB, YES_WORD, ORDER_WORD, *([ASK_WORD] if asking else [])):
+        text = words.sub(" ", text)
+    return not re.search(r"\w", text)
+
+
+def branch_plain(action, text):
+    """text without what says why a branch may go (merged, no longer used), which is no order and no no."""
+    return re.sub(r"(可以|能)(刪除|刪掉|移除|刪)了", r"\1\2", UNUSED.sub(" ", MERGED.sub(" ", UNMERGED.sub(" ", text))))
+
+
+def branch_says(action, clause, sentence, question):
+    """clause_says for a deleted branch."""
+    every = list(action["names"])
+    if STOP_ALL.fullmatch(clause.strip(" 「」『』\"'`")):
+        return -1, every
+    clause = branch_plain(action, clause)
+    bare, named = without_names(action, clause), branches_named(action, clause)
+    verb, branch = WORKTREE_VERB.search(bare), BRANCH_WORD.search(bare)
+    denied, keep = NO_WORD.search(NOT_A_NO.sub(" ", bare)), KEEP_WORD.search(bare)
+    if denied and verb or keep and not denied:
+        here = branches_named(action, clause, loose=True)
+        if OTHER_THING.search(bare) and not branch or keep and not branch and not here:
+            return 0, []  # 不要刪 worktree, 保留檔案: not about the branch
+        if not here and ("■" in bare or not branches_named(action, f"{clause} {every[0]}", loose=True)
+                         or set(re.findall(ITEM, bare)) & action["known"]):
+            return 0, []  # the other place, or another branch
+        return -1, here or every
+    if denied or not verb or not named or len(bare) > 120:  # KI-339: the names do not count
+        return 0, []
+    asks_me = re.search(r"(?i)(?<![\w-])(?:can|could|would|will) you(?: please)?(?![\w-])|幫我", bare)
+    plain = re.sub(r"好嗎|可以嗎|好不好", "", bare.replace(asks_me.group(0), " ")) if asks_me else bare
+    if question and not asks_me or NOT_NOW.search(plain) or CONDITION.search(without_names(action, sentence)):
+        return 0, []
+    spoken = branch or any(re.search(whole_branch(action, n), clause) and f"{action.get('remote')}/{n}" in clause for n in named)
+    return (1, named) if spoken and only_asks(action, re.sub(r"好嗎|可以嗎|好不好", "", clause.replace(asks_me.group(0), " ")) if asks_me
+                                              else clause) else (0, [])
+
+
+def branch_clauses(sentence):
+    """The clauses of a sentence, with a list of names kept in one piece: 刪掉分支 a、b / a、b 這兩個分支刪掉."""
+    out, tail = [p for p in re.split(r"[，,、]|(?<=\s)-\s", sentence) if p.strip()], 0
+    while tail < len(out) and BARE_ITEM.fullmatch(out[-1 - tail]):
+        tail += 1
+    if 0 < tail < len(out):
+        out[-tail - 1:] = ["、".join(out[-tail - 1:])]
+    k = len(out) - 2
+    while k >= 0:
+        if BARE_ITEM.fullmatch(out[k]) and re.match(rf"\s*(?:(?:and\s|和|跟|與|以及|及)\s*)?[「『“\"'`]?{ITEM}", out[k + 1]):
+            out[k:k + 2] = ["、".join(out[k:k + 2])]
+        k -= 1
+    return out
+
+
+def branch_refs(action, words=None):
+    """"" when git can delete these branches and nothing of the repository speaks against it, or why not. words (the
+    PO's, with the question he answered): when they say merged, the commits must be in another branch."""
+    folder, remote = action["folder"], action.get("remote")
+    if words is None:
+        lines = [x.split(" ") for x in (git_text(folder, "for-each-ref", "--format=%(objectname) %(refname) %(symref)") or "").splitlines()]
+        refs = {x[1]: x[0] for x in lines if len(x) > 1}
+        kept = KEPT_BRANCHES | {(git_text(folder, "config", "init.defaultBranch") or "main").lower()} | {
+            x[2].split("/", 3)[3].lower() for x in lines if len(x) > 2 and re.match(r"refs/remotes/[^/]+/", x[2])}
+        action["known"] = {n.split("/", 2)[2] for n in refs if n.startswith("refs/heads/")} | {
+            n.split("/", 3)[3] for n in refs if re.match(r"refs/remotes/[^/]+/", n)} | kept
+        action["refs"] = {n: f"refs/remotes/{remote}/{n}" if action.get("gone") else f"refs/heads/{n}" for n in action["names"]}
+        for name, ref in action["refs"].items():
+            if name.lower() in kept:
+                return f"{name} is the main or default branch, which no approval deletes"
+            if action.get("gone") and f"refs/tags/{name}" in refs:
+                return f"{name} is also a tag, and a published tag is never deleted"
+            if ref not in refs:
+                return f"this repository knows no branch {remote}/{name} (git fetch {remote} first)" if action.get("gone") \
+                    else f"this repository has no local branch {name}"
+        action["was"] = ", ".join(f"{n} was {refs[r]}" for n, r in action["refs"].items())
+        return ""
+    if MERGED.search(UNMERGED.sub(" ", without_names(action, words))):
+        for name, ref in action["refs"].items():
+            holders = (git_text(folder, "for-each-ref", "--contains", ref, "--format=%(refname)", "refs/heads", "refs/remotes") or "").splitlines()
+            if not any(h != f"refs/heads/{name}" and not re.fullmatch(rf"refs/remotes/[^/]+/{re.escape(name)}", h) for h in holders):
+                return (f"the PO spoke of a merged branch, and no other branch here holds the commits of {name} (a squash merge looks "
+                        "like this too); tell the PO and ask whether to delete it all the same")
+    return ""
+
+
+def called_right(action, name, text):
+    """The text does not call a tag a branch or a branch a tag (推標籤 x is no yes for the branch x)."""
+    tag = name in action["tags"]
+    other = r"分支|(?<![A-Za-z0-9_-])branch" if tag else r"標籤|(?<![A-Za-z0-9_-])tags?"
+    return not re.search(rf"(?i:{other})\s*[「『“\"'`]?{re.escape(name)}(?![A-Za-z0-9_/-])", text)
+
+
 def targets_of(action):
     """The words that name each target of an action: a branch by its name; a worktree by its path or its folder."""
-    if action["kind"] == "push":
+    if action["kind"] in ("push", "branch"):
         return {n: [n] for n in action["names"]}
     name = action["names"][0]
     plain_name = name.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
@@ -5466,18 +5905,27 @@ def names_place(action, text):
 
 def clause_says(action, clause, sentence, question):
     """(+1 a yes, -1 a no, 0 nothing; the targets it names) of one clause of the user's words."""
+    if deletes(action):
+        return branch_says(action, clause, sentence, question)
     verb = (PUSH_VERB if action["kind"] == "push" else WORKTREE_VERB).search(clause)
     named = [key for key, words in targets_of(action).items() if any(names_word(clause, w) for w in words if w)]
+    if action["kind"] == "push":
+        named = [n for n in named if called_right(action, n, clause)]
     denied = NO_WORD.search(NOT_A_NO.sub(" ", clause))
+    if denied and action["kind"] == "worktree" and BRANCH_WORD.search(clause) and not names_place(action, clause):
+        return 0, []  # 不要刪分支: the worktree may still go
     if denied:
         if STOP_ALL.fullmatch(clause.strip(" 「」『』\"'`")):
             return -1, list(targets_of(action))
-        if (verb or action["kind"] == "push" and re.search(r"推(?![薦測論廣銷])", clause)) and (named or not OTHER_TARGET.search(clause)):
+        if (verb or action["kind"] == "push" and re.search(r"推(?![薦測論廣銷])", clause)) and (
+                named or not OTHER_TARGET.search(clause) or action.get("tags") and TAG_WORD.search(clause)):
             return -1, named or list(targets_of(action))
         return 0, []
     if STOP_ALL.fullmatch(clause.strip(" 「」『』\"'`")):
         return -1, list(targets_of(action))
-    if not verb or not named or len(clause) > 120:
+    # 5.0.2 KI-339: a long sentence is no order, but the target's own path does not make it one
+    place = max((len(w) for key in named for w in targets_of(action)[key] if w and names_word(clause, w)), default=0)
+    if not verb or not named or len(clause) - place > 120:
         return 0, []
     asks_me = re.search(r"(?i)(?<![\w-])(?:can|could|would|will) you(?: please)?(?![\w-])|幫我", clause)
     plain = re.sub(r"好嗎|可以嗎|好不好", "", clause.replace(asks_me.group(0), " ")) if asks_me else clause
@@ -5504,7 +5952,7 @@ def message_says(action, text):
     """{target: +1 / -1} of the user's words; a later clause wins."""
     out = {}
     for sentence, question in sentences_of(text):
-        for clause in re.split(r"[，,、]|(?<=\s)-\s", sentence):
+        for clause in branch_clauses(sentence) if deletes(action) else re.split(r"[，,、]|(?<=\s)-\s", sentence):
             if clause.strip():
                 says, named = clause_says(action, clause.strip(), sentence, question)
                 out.update({key: says for key in named if says})
@@ -5521,10 +5969,17 @@ def asks_for(action, text):
 
 def asks_exactly(action, last):
     """A question or an option names this action: its verb, its place and every target, and no other choice."""
+    if deletes(action):
+        last = branch_plain(action, last)
+        bare = without_names(action, last)
+        return bool(WORKTREE_VERB.search(bare) and (BRANCH_WORD.search(bare) or f"{action.get('remote')}/" in last)) \
+            and not re.search(r"(?i)或|還是|(?<![\w-])or(?![\w-])", bare) and not NO_WORD.search(NOT_A_NO.sub(" ", bare)) \
+            and set(branches_named(action, last)) == set(action["names"]) and only_asks(action, last, asking=True)
     verb = (PUSH_VERB if action["kind"] == "push" else WORKTREE_VERB).search(last)
     both = re.search(r"(?i)或|還是|(?<![\w-])or(?![\w-])|force|強制", last)
     return bool(verb) and not both and not NO_WORD.search(NOT_A_NO.sub(" ", last)) and names_place(action, last) \
-        and all(any(names_word(last, w) for w in words if w) for words in targets_of(action).values())
+        and all(any(names_word(last, w) for w in words if w) for words in targets_of(action).values()) \
+        and (action["kind"] != "push" or all(called_right(action, n, last) for n in action["names"]))
 
 
 def plain_yes(text):
@@ -5549,7 +6004,7 @@ def said_yes(action, messages, now):
             if STOP_ALL.fullmatch(label.strip()) or NO_WORD.search(NOT_A_NO.sub(" ", label)):
                 says = message_says(action, label) or ({k: -1 for k in targets_of(action)} if asks_for(
                     action, str(meta.get("question") or "")) else {})
-            elif asks_exactly(action, f"{label} {more}") and not (NOT_NOW.search(label) or CONDITION.search(f"{label} {more}")):
+            elif asks_exactly(action, label if deletes(action) else f"{label} {more}") and not (NOT_NOW.search(label) or CONDITION.search(f"{label} {more}")):
                 says = {k: 1 for k in targets_of(action)}
             elif plain_yes(label) and asks_for(action, str(meta.get("question") or "")):
                 says = {k: 1 for k in targets_of(action)}
@@ -5557,7 +6012,7 @@ def said_yes(action, messages, now):
             question = str(meta.get("question") or "") if m["kind"] == "question_answer" else (asked or {}).get("content") or ""
             says = message_says(action, text)
             if not says and plain_yes(text) and asks_for(action, question):
-                says = {k: 1 for k in targets_of(action)}
+                says, m = {k: 1 for k in targets_of(action)}, dict(m, asked=question)
         asked = None
         when = when_said(m.get("timestamp"))
         fresh = when is not None and -300 <= (now - when).total_seconds() <= RELEASE_HOURS * 3600
@@ -5597,7 +6052,8 @@ def remote_moved(raw, message):
 def released(call, command, shell, now=None):
     """(the line with each approved action replaced by `git version`, [(action text, the user's words, time)], notes).
     The line as it is when nothing on it is approved."""
-    if not isinstance(command, str) or not re.search(r"\b(?:push|worktree)\b", command):
+    if not isinstance(command, str) or not re.search(
+            r"\b(?:push|worktree)\b|\bbranch\b[^\n;|&]*\s(?:-d|-D|--delete)(?![\w-])", command):
         return command, [], []
     pieces = release_pieces(command, shell, call.get("cwd") if isinstance(call.get("cwd"), str) else None)
     notes = [p[3] for p in pieces if p[3]]
@@ -5613,6 +6069,15 @@ def released(call, command, shell, now=None):
             if action["kind"] == "push":
                 action["remotes"] = (git_text(action["folder"], "remote") or "").split()
                 why = None if action["remote"] in action["remotes"] else f"this repository has no remote named {action['remote']}"
+                if not why and action["gone"]:
+                    why = branch_refs(action)
+                elif not why:  # a plain name is a tag when the repository has one of that name and no such branch
+                    heads = git_text(action["folder"], "for-each-ref", "--format=%(refname)", *(
+                        f"refs/{kind}/{n}" for n in action["names"] for kind in ("heads", "tags"))) or ""
+                    action["tags"] |= {n for n in action["names"] if f"refs/tags/{n}" in heads.split() and f"refs/heads/{n}" not in heads.split()}
+            elif action["kind"] == "branch":
+                action["remotes"] = (git_text(action["folder"], "remote") or "").split()
+                why = branch_refs(action)
             else:
                 action["path"] = arg_path(action["names"][0], action["folder"])
                 trees = [rule_path(line[9:], None) for line in (git_text(action["folder"], "worktree", "list", "--porcelain") or "").splitlines()
@@ -5626,8 +6091,10 @@ def released(call, command, shell, now=None):
                     why = "a remote was changed after the PO's yes"
                 elif not same_repository(action, found, words):
                     why = "the command runs in another repository than this conversation's project, which the PO did not name"
+                elif deletes(action) and branch_refs(action, f"{found.get('asked') or ''}\n{own_words(words)}"):
+                    why = branch_refs(action, f"{found.get('asked') or ''}\n{own_words(words)}")
                 else:
-                    done.append((" ".join(text[:length].split()), " ".join(own_words(words).split())[:200], found.get("timestamp")))
+                    done.append((" ".join(text[:length].split()) + (f" ({action['was']})" if action.get("was") else ""), " ".join(own_words(words).split())[:200], found.get("timestamp")))
                     out += " git version " + text[length:]
                     continue
             notes.append(why)
@@ -6132,6 +6599,17 @@ def main():
 
 
 def checked(a, seen):
+    """judged, and for a call that is let through the note of the files it may put a secret in now (5.0.2 KI-327)."""
+    code = judged(a, seen)
+    if code == 0 and seen.get("held"):
+        try:
+            seen["held"].keep()
+        except Exception:  # noqa: BLE001 - a record that cannot be kept never changes the answer
+            pass
+    return code
+
+
+def judged(a, seen):
     """main after the options: every check of one call. seen collects what hook_error needs (5.0.0 KI-228)."""
     if a.hook:
         return pre_tool_hook(a.config, a.hook_format, a.block_log, seen)
@@ -6212,7 +6690,7 @@ def checked(a, seen):
         call = dict(call, tool_input=dict(call["tool_input"], command=command))
     shell = "powershell" if call.get("tool_name") == "PowerShell" else "bash"
     if isinstance(command, str) and call.get("tool_name") in SHELL_TOOLS and not a.only:
-        # 5.0.2 (KI-299): the PO's own yes in this conversation lets exactly that push / worktree removal through
+        # 5.0.2 (KI-299, KI-328): the PO's own yes in this conversation lets exactly that push / removal / delete through
         try:
             command, approved, notes = released(call, command, shell)
         except Exception as error:  # noqa: BLE001 - no release then, the checks below judge the line as it is
@@ -6234,11 +6712,13 @@ def checked(a, seen):
         label = "protected" if why else label
     full = original["tool_input"].get("command") if isinstance(original.get("tool_input"), dict) else None
     full = viewed["tool_input"]["command"] if viewed.get("mcp_tool") else full
-    hits = decide(data, a.profile, call, a.rules, full) if data is not None else []  # KI-219: full keeps the heredocs
+    seen["held"] = held_by(call, data) if data is not None else None  # 5.0.2 (KI-327)
+    # KI-219: full keeps the heredocs
+    hits = decide(data, a.profile, call, a.rules, full, seen["held"]) if data is not None else []
     if notes:  # 5.0.2 (KI-299): say why the PO's yes does not cover it
         more = f" (not released: {'; '.join(dict.fromkeys(notes))})"
         why = why + more if why and "PO" in why else why
-        hits = [(d, i, r + more if i == "G02" else r) for d, i, r in hits]
+        hits = [(d, i, r + more if i in ("G01", "G02") else r) for d, i, r in hits]
     deny, ask = first(hits, "deny"), first(hits, "ask")
     if a.mode != "block" and data is not None:
         kinds = {r.get("id"): r.get("category") for r in data["rules"]}

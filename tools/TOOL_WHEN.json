@@ -42,6 +42,7 @@
     "measure_guard": {"when": "on_demand"},
     "memory_size_check": {"when": "resume", "via": ["release", "setup_check"]},
     "metrics_report": {"when": "on_demand"},
+    "migrate_check": {"when": "setup"},
     "pack_check": {"when": "on_demand"},
     "pause_ctl": {"when": "on_demand"},
     "plan_check": {"when": "dispatch"},

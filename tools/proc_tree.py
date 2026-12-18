@@ -7,6 +7,10 @@ tree down with each process's start time, end exactly that tree, and pick the pr
   python -I -X utf8 proc_tree.py inflight-line --pid PID --what TEXT [--out PATH] [--done PATH]
   python -I -X utf8 proc_tree.py interrupted [--resume RESUME_STATE.md]
 
+PID is the number the system knows. In Git Bash on Windows $$, $! and $PPID are the shell's own numbers, which Windows
+does not know (5.0.2 KI-330): take the Windows number from /proc, `cat /proc/$$/winpid` (the shell itself),
+`cat /proc/$PPID/winpid` (its parent) or `cat /proc/$!/winpid` (a command started with &).
+
 Why one shared tool: the variants each had their own (cdx_rpc: start suspended, put into a job, then let it run;
 dsh_stop: pick the processes of a worktree), and the base pause_ctl stop ended a tree with taskkill /T, which misses
 children whose parent already ended (orphans) and could hit a PID Windows had already given to another program.
@@ -661,6 +665,15 @@ def interrupted_hint(resume_path, created=None):
 
 # ---- command line ----
 
+# 5.0.2 (KI-330): the usual reason why a number is not found on Windows
+WINPID_HINT = ("in Git Bash $$, $! and $PPID are not Windows process numbers: use $(cat /proc/$$/winpid), or "
+               "/proc/$PPID/winpid for the parent and /proc/$!/winpid for a command started with &")
+
+
+def not_found(pid):
+    return f"NOT_FOUND process {pid}: not running, or not readable" + (f"; {WINPID_HINT}" if os.name == "nt" else "")
+
+
 def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -687,6 +700,8 @@ def main(argv=None):
         if a.out:
             save(snap, a.out)
         print(json.dumps(snap, ensure_ascii=False))
+        if not snap["members"]:
+            print(not_found(a.root), file=sys.stderr)
         print(f"PROC_TREE: SNAPSHOT root={a.root} members={len(snap['members'])}")
         return 0 if snap["members"] else 1
     if a.action == "end":
@@ -712,7 +727,10 @@ def main(argv=None):
         print(f"PROC_TREE: SELECT processes={len(top)}")
         return 0
     if a.action == "inflight-line":
-        print(inflight_line(a.pid, a.what, a.out, a.done))
+        line = inflight_line(a.pid, a.what, a.out, a.done)
+        print(line)
+        if "started=unknown" in line:  # on stderr: the line above goes into RESUME_STATE.md as it is
+            print(not_found(a.pid), file=sys.stderr)
         return 0
     path = pathlib.Path(a.resume)
     if not path.is_file():

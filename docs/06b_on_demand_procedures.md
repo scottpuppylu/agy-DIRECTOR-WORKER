@@ -186,7 +186,7 @@ DW 的工具只用 Python 標準庫；下面的工具**不會自動安裝**，�
   - 喚醒提示詞讓醒來的 session 讀當時的待辦清單（RESUME_STATE、`DECISION_REGISTER.md` D 節），不把待辦寫死在提示詞裡（L-400-16）。
   - 換帳號接手前，先讀那個帳號還剩多少額度（L-400-12）。
   - 平台的 session 內計時器（例如排程喚醒的 cron 工具）只在那個 session 還活著時有效：session 關掉、app 關掉或重開機，計時器就沒了。所以一定還要有上面「備援」那條不依賴 session 的路（app 層排程任務或其他 session 來叫醒）（5.0.0，KI-047）。
-- 系統排程喚醒（5.0.0，KI-238）：`stop_gate.py wake --write` 寫 `WAKE_AT` 時，會用 `tools/wake_os.py` 交給系統排程器（Windows 工作排程器、cron 或 launchd），到時候跑一次。同一個窗只留一筆（Windows 排程在時間過後一小時自己刪除）。排程、觸發、刪除、漏掉都會寫一行 `kind=wake` 稽核。醒來後先跑 `wake_os.py wakes`，有 missed 就是喚醒沒發生，要照 RESET_AT 重新排（`resume_inject.py` 開工時也會顯示 missed）。關掉的方法：`--no-os-wake`、設定 `runtime.stop_gate.wake_os: false`，或 `DW_WAKE_OS=off`。
+- 系統排程喚醒（5.0.0，KI-238）：`stop_gate.py wake --write` 寫 `WAKE_AT` 時，會用 `tools/wake_os.py` 交給系統排程器（Windows 工作排程器、cron 或 launchd），到時候跑一次。同一個窗只留一筆（Windows 排程在時間過後一小時自己刪除）。排程、觸發、刪除、漏掉都會寫一行 `kind=wake` 稽核。醒來後先跑 `wake_os.py wakes`，有 missed 就是喚醒沒發生，要照 RESET_AT 重新排（`resume_inject.py` 開工時也會顯示 missed）。關掉的方法：`--no-os-wake`、設定 `runtime.stop_gate.wake_os: false`，或 `DW_WAKE_OS=off`。重置後要多等幾分鐘可設 `runtime.stop_gate.wake_margin_min`（2–60，沒設照舊）。5.0.2 起建立排程時會印怎麼取消；`.dw_state/wake_os.json` 被刪掉也不用慌：跑 `wake_os.py list` 會從系統排程讀回，讀不到就重跑 `stop_gate.py wake --write`。
 
 ### RESUME_STATE 瘦身（2.2.2）
 
@@ -196,7 +196,7 @@ RESUME_STATE 每次續接都整份讀進 context，太大就是每輪多花額�
 - **永遠不動**：四行表頭（仍是四行）、有 `UPDATED:` 的現況段、標題或開頭含 `resume.protect_headings` 的段落（預設 現況／未結／OPEN／BLOCKED／TODO／待辦／IN_FLIGHT／DO_NOT_REPEAT）、最近 `resume.keep_recent` 筆紀錄（預設 10）。**近期只用筆數算，不用日期算**（PO 2026-11-14）：一般段落用裡面的完整日期排先後，最新 10 筆不動，和第 10 筆同一天的也不動（同一天分不出先後）。沒有完整日期的段落排不出先後，不動並印 `~ shadow: RESUME_ORDER`。
 - 表頭的 `Before:` 鏈：`Before:` 本身就是新到舊的順序，每行保留現況文字和最新 10 筆，更舊的原文搬走，行尾留 `[RESUME_ARCHIVED: ...]`，表頭仍是四行。某一筆是空的（筆數不明），或 `(MM-DD HH:MM)` 開頭顯示後面的比前面的新（順序不明），整行不動並印 `~ shadow: RESUME_HEADER`。新寫的 `Before:` 請用 `(MM-DD HH:MM)` 開頭，順序才查得到。
 - 做法（工作線自己做）：先 `tools/resume_archive.py <RESUME_STATE.md>`（dry-run，只列可搬 / 保護的段落和搬後 bytes / token），看過再加 `--execute`。`--execute` 先寫 `.bak`，搬完驗證 (a) 歷史檔逐字含搬走的內容 (b) 留下的部分 sha256 不變、表頭仍是四行 (c) 搬走＋留下＝原檔；任何一項不過就從 `.bak` 還原並 exit 1。`.bak` 不刪。
-- 全部可搬的都搬完仍超過上限時，工具印 `~ shadow: RESUME_SIZE protected part over limit`，保護段落不動，交總監人工判斷（例如請工作線把已結案的現況文字改寫短，那是工作線自己的編輯，不是工具做的）。
+- 全部可搬的都搬完仍超過上限時，工具印 `~ shadow: RESUME_SIZE protected part over limit`，保護段落不動，交總監人工判斷；5.0.2 起會列出超過多少、是哪幾段、各多少 bytes（例如請工作線把已結案的現況文字改寫短，那是工作線自己的編輯，不是工具做的）。
 - 舊的 RESUME_STATE 照樣能讀：沒有超過上限的不用改；歷史檔是一般 Markdown，需要時再讀。
 
 ### 刪檔之前
@@ -215,7 +215,7 @@ RESUME_STATE 每次續接都整份讀進 context，太大就是每輪多花額�
 - **批次前先用程式自己的規則驗名稱。** 由參數組出來的名稱（輸出檔名、資產名、分支名），在批次開始前用目標程式自己的命名規則全部驗一次，不合的先改；監看程式除了看完成檔，也要在「N 分鐘沒有新 log」時停下回報，不無限等。（收件匣 L-062）
 - **commit 不用 `;` 接。** 檢查步驟和 commit 用 `&&` 串，檢查失敗 commit 就不會跑；commit 前先 `git diff --cached --check`（會報殘留的衝突標記和空白錯誤）。要自動擋，`templates/.pre-commit-config.yaml` 的 `dw-conflict-markers` hook 在暫存檔有 `<<<<<<<` / `>>>>>>>` 行時停下 commit（選用，要自己裝 pre-commit）。（收件匣 L-065）
 - **JSON 用 JSON parser 讀，不用 grep。** 多行或縮排不同的 JSON，grep 一行一行比會永遠對不上；閘門要讀 JSON 欄位就用 `python -c "import json,sys; print(json.load(open(sys.argv[1]))['key'])" 檔名` 或工具本身的 `--json`。（收件匣 L-075）
-- **時間取時鐘，不手打。** 紀錄、報告、標頭裡的時間用 `tools/ran_line.py --stamp` 或系統時鐘印，不憑記憶打；手打的時間曾經寫成未來時間。（收件匣 L-070）
+- **時間取時鐘，不手打。** 紀錄、報告、標頭裡的時間用 `tools/ran_line.py --stamp` 或系統時鐘印，不憑記憶打；手打的時間曾經寫成未來時間。（收件匣 L-070）5.0.2 起收尾檢查會看派工紀錄和續接檔最後幾行，時間晚於現在、或比上一行早超過一小時就提醒 `LOG_TIME`（不擋）。
 - **CRLF 檔不用 `sed -i`。** Git Bash 的 `sed -i` 會把整個 CRLF 檔改成 LF，而且含 `\r` 的比對常常沒套上。改檔前後各看一次 `file <檔>` 或 `git ls-files --eol <檔>`，換行不能變；改檔用會保留原換行的方式（編輯器工具、或讀 bytes 改完原樣寫回的小腳本）。（收件匣 L-069；換行規則見 git〈gitattributes〉）
 - **改 RESUME 標頭要安全重寫。** 先把整份讀進來、只換四行表頭、寫到暫存檔，比對「新檔行數 = 舊檔行數」和表頭以外的內容不變，才換掉原檔；不用會先清空檔案的重導向（`> 檔`）邊讀邊寫。（收件匣 L-068）
 - **量測跑次要獨佔機器。** 排了量測（效能、時間、GPU）的時段，自己也不在同一台機器跑別的工作；同時有別的工作，這次量測作廢重跑，不拿來比。（收件匣 L-066；Google SRE workbook〈Canarying Releases〉：指標要能歸因於變更本身）

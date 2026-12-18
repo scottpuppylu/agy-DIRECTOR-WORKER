@@ -35,8 +35,17 @@ Registry problems: REG_SCHEMA (not dw-regressions/1, no tests list), REG_FIELD (
 REG_DUPLICATE (a name listed twice), REG_UNKNOWN_ONLY (--only names a test the registry does not have). A test of a
 layer this checkout does not hold whose suite is absent is `~ WARN REG_OTHER_LAYER` and is not run. A `test_ki_<n>_`
 name whose number is not one of its ki entries is `~ WARN REG_KI_NAME`.
+5.0.2 (KI-336), "not in this layer" and "does not exist" are told apart:
+  --layer-repo LAYER=DIR  (repeatable) the checkout of another layer: its tests are looked up there by name (read, not
+                          run). Found: OK; not defined in its suite: FAIL REG_MISSING; no such suite: REG_SUITE_MISSING.
+                          Without it REG_OTHER_LAYER only says that nobody looked.
+  REG_MISSING             also says where the name is when another self-test of this checkout has it (the row names the
+                          wrong layer or suite); otherwise it is in none of them.
+  ~ WARN REG_UNKNOWN_LAYER    the layer is neither base, cld, agy, cdx nor dsh, not given by --layer / --layer-repo (a typo)
+  ~ WARN REG_LAYER_MISMATCH   the suite belongs to another layer than the row says
 
   regress_all.py [--repo DIR] [--registry FILE] [--layer LAYER ...] [--only NAME ...] [--check] [--ledger FILE]
+                 [--layer-repo LAYER=DIR ...]
   regress_all.py --new [--count 3] [--since VERSION] [--timeout S] ...
 
 --check: only the static checks (exists, registered, fields); nothing runs.
@@ -77,6 +86,8 @@ REQUIRED = ("name", "ki", "added", "expect")
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
 KI_RE = re.compile(r"^KI-\d+$")
 BASE_LAYERS = ("base", "基板")
+LAYER_FOLDERS = {"cld": "adapters/claude", "agy": "adapters/antigravity", "cdx": "adapters/codex",
+                 "dsh": "adapters/deepseek"}  # 5.0.2 (KI-336): where each variant keeps its suite
 
 
 def layer_of(entry):
@@ -121,6 +132,52 @@ def load_registry(path):
         seen.add(name)
         entries.append(entry)
     return entries, problems
+
+
+def suite_layer(suite):
+    """5.0.2 (KI-336): the layer a suite path belongs to, None when it is no known place."""
+    folder = suite.replace("\\", "/").rpartition("/")[0]
+    return "base" if folder == "tools" else next((k for k, v in LAYER_FOLDERS.items() if v == folder), None)
+
+
+def defines(path, name):
+    """5.0.2 (KI-336): the file has a function of that name (read, never loaded: another checkout's code)."""
+    try:
+        text = path.read_text(encoding="utf-8-sig", errors="replace")
+    except OSError:
+        return False
+    return bool(re.search(rf"^[ \t]*(?:async[ \t]+)?def[ \t]+{re.escape(name)}[ \t]*\(", text, re.M))
+
+
+def layer_notes(entry, held):
+    """5.0.2 (KI-336): warnings about a row whose layer is unknown or is not the layer of its suite."""
+    name, layer, suite = entry["name"], layer_of(entry), str(entry.get("suite") or DEFAULT_SUITE)
+    owner = suite_layer(suite)
+    if layer != "base" and layer not in LAYER_FOLDERS and layer not in held:
+        return [f"WARN REG_UNKNOWN_LAYER {name}: layer {layer!r} is none of base, {', '.join(LAYER_FOLDERS)}; fix the "
+                "row's layer"]
+    if owner and layer != owner and layer in ("base", *LAYER_FOLDERS):
+        return [f"WARN REG_LAYER_MISMATCH {name}: layer {layer}, but {suite} is the suite of layer {owner}; "
+                + (f"layer {layer} has {LAYER_FOLDERS[layer]}/selftest_*.py" if layer != "base" else "fix one of them")]
+    return []
+
+
+def elsewhere(repo, suite, name):
+    """5.0.2 (KI-336): where a name that its suite lacks is: another self-test of this checkout, or nowhere."""
+    files = [repo / "tools" / "selftest.py", *sorted((repo / "adapters").glob("*/selftest*.py"))]
+    found = [f.relative_to(repo).as_posix() for f in files if f != suite and defines(f, name)]
+    return f"it is in {', '.join(found)}: fix the row's layer / suite" if found else "in no self-test of this checkout"
+
+
+def layer_dirs(values):
+    """5.0.2 (KI-336): {layer: checkout} of --layer-repo LAYER=DIR."""
+    out = {}
+    for value in values:
+        layer, sep, folder = value.partition("=")
+        if not sep or not layer.strip() or not pathlib.Path(folder).is_dir():
+            raise ValueError(f"--layer-repo {value}: LAYER=DIR, DIR a checkout that is there")
+        out["base" if layer.strip().lower() in BASE_LAYERS else layer.strip().lower()] = pathlib.Path(folder).resolve()
+    return out
 
 
 def load_suite(path):
@@ -313,8 +370,16 @@ def main(argv=None):
                     "passes the previous release; `previous`: read it from CHANGELOG.md and VERSION, what CI passes)")
     ap.add_argument("--timeout", type=int, default=1800, help="seconds per run for --new (default 1800)")
     ap.add_argument("--ledger", help="a known-issues ledger: each done row needs a registered test")
+    ap.add_argument("--layer-repo", action="append", default=[], metavar="LAYER=DIR", help="5.0.2 (KI-336): the checkout "
+                    "of another layer; the tests registered for it must exist there (looked up, not run)")
     a = ap.parse_args(argv)
     a.layer = sorted({"base" if x.lower() in BASE_LAYERS else x.lower() for x in a.layer} or {"base"})
+    try:
+        others = layer_dirs(a.layer_repo)
+    except ValueError as error:
+        print(f"FAIL {error}")
+        print("REGRESS: FAIL tests=0 run=0 failed=0 skipped=0 other_layer=0")
+        return 2
     repo = pathlib.Path(a.repo).resolve()
     registry = pathlib.Path(a.registry) if a.registry else repo / "tools" / "REGRESSIONS.json"
     # 5.0.0 C2W: a variant's own tests live in adapters/<x>/REGRESSIONS.json (read with the base file)
@@ -370,7 +435,19 @@ def main(argv=None):
             if number and not any(k.endswith("-" + number.group(1)) or k == f"KI-{int(number.group(1)):03d}"
                                   for k in kis(entry)):
                 warnings.append(f"WARN REG_KI_NAME {name}: name says KI-{number.group(1)}, ki is {entry.get('ki')}")
+            warnings += layer_notes(entry, set(a.layer) | set(others))
             suite_path = repo / str(entry.get("suite") or DEFAULT_SUITE)
+            if layer in others and layer not in a.layer:  # 5.0.2 (KI-336)
+                other += 1
+                there = others[layer] / str(entry.get("suite") or DEFAULT_SUITE)
+                got = [] if defines(there, name) else [
+                    f"REG_MISSING {name}: not defined in {there.name} of the {layer} checkout (removed or renamed); "
+                    + elsewhere(others[layer], there, name) if there.is_file() else
+                    f"REG_SUITE_MISSING {name}: {entry.get('suite') or DEFAULT_SUITE} is not in the {layer} checkout"]
+                failed += bool(got)
+                lines.append(("FAIL" if got else "OK  ", f"{name} [layer {layer}: exists there, not run]" if not got
+                              else name, got, None, entry))
+                continue
             if not suite_path.is_file():
                 if layer in a.layer:
                     lines.append(("FAIL", name, [f"REG_SUITE_MISSING {name}: {entry.get('suite') or DEFAULT_SUITE} "
@@ -379,7 +456,8 @@ def main(argv=None):
                 else:
                     other += 1
                     warnings.append(f"WARN REG_OTHER_LAYER {name}: layer {layer}, suite "
-                                    f"{entry.get('suite') or DEFAULT_SUITE} is not in this checkout; run it there")
+                                    f"{entry.get('suite') or DEFAULT_SUITE} is not in this checkout; run it there "
+                                    f"(--layer-repo {layer}=DIR looks whether it exists)")
                 continue
             if suite_path not in suites:
                 try:
@@ -392,7 +470,8 @@ def main(argv=None):
             fn = getattr(module, name, None)
             if not callable(fn):
                 lines.append(("FAIL", name, [f"REG_MISSING {name}: not defined in {suite_path.name} (removed or "
-                                             f"renamed); ki {', '.join(kis(entry))}"]))
+                                             f"renamed); ki {', '.join(kis(entry))}; "
+                                             + elsewhere(repo, suite_path, name)]))
                 failed += 1
                 continue
             got = [] if runs_in_main(module, name) else [f"REG_NOT_IN_SUITE {name}: {suite_path.name} main() does not "

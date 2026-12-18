@@ -30,8 +30,8 @@
       "id": "G01",
       "category": "force_push",
       "decision": {"worker": "deny", "director": "deny"},
-      "reason": "force push, mirror push and deleting a remote ref rewrite shared history; only the PO runs them (docs/08)",
-      "allowed": "git revert to undo a pushed commit, then a normal push once the PO said yes; a force push is the PO's own step",
+      "reason": "force push, mirror push and deleting a remote ref rewrite shared history (docs/08); a force push is the PO's own step, a remote branch may go once the PO named it in the conversation",
+      "allowed": "git revert to undo a pushed commit, then a normal push once the PO said yes; to delete a remote branch ask the PO about it by its whole name (delete the remote branch NAME?), then `git push REMOTE --delete BRANCH` (12 hours; never a tag, main or the default branch)",
       "purpose": "keep shared history on the remote as it is: no force push, mirror push or remote ref delete",
       "why_not_remind": "a rewritten remote history is lost for everyone else at once; a reminder after the push cannot bring it back",
       "match": {"kind": "shell", "cmd": ["git"], "args": [["push"]],
@@ -42,11 +42,12 @@
                         {"tool_name": "Bash", "tool_input": {"command": "git remote -v"}},
                         {"tool_name": "Bash", "tool_input": {"command": "git log --grep=push --oneline"}}],
       "permissions": ["Bash(git push --force*)", "Bash(git push * --force*)", "Bash(git push -f*)", "Bash(git push * -f*)",
-                      "Bash(git push --mirror*)", "Bash(git push * --mirror*)", "Bash(git push --delete*)", "Bash(git push * --delete*)",
-                      "Bash(git push -d *)", "Bash(git push * -d *)", "PowerShell(git push --force*)", "PowerShell(git push * --force*)",
+                      "Bash(git push --mirror*)", "Bash(git push * --mirror*)",
+                      "PowerShell(git push --force*)", "PowerShell(git push * --force*)",
                       "PowerShell(git push -f*)", "PowerShell(git push * -f*)", "PowerShell(git push --mirror*)", "PowerShell(git push * --mirror*)",
-                      "PowerShell(git push --delete*)", "PowerShell(git push * --delete*)", "PowerShell(git push -d *)", "PowerShell(git push * -d *)",
-                      "Bash(git push * +*)", "PowerShell(git push * +*)"]
+                      "Bash(git push * +*)", "PowerShell(git push * +*)"],
+      "retired_permissions": ["Bash(git push --delete*)", "Bash(git push * --delete*)", "Bash(git push -d *)", "Bash(git push * -d *)",
+                              "PowerShell(git push --delete*)", "PowerShell(git push * --delete*)", "PowerShell(git push -d *)", "PowerShell(git push * -d *)"]
     },
     {
       "id": "G02",

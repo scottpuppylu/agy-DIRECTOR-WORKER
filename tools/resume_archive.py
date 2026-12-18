@@ -32,6 +32,7 @@ has the same four lines, (c) putting the moved texts back in place of their inde
 byte. Any failure restores the file from the .bak and the history file to what it was, exit 1. No other file is touched.
 If the file is still over resume.max_bytes / max_line_bytes after the move, it prints
 `~ shadow: RESUME_SIZE protected part over limit`: protected parts are never moved; the Director decides by hand.
+5.0.2 (KI-324): under it, how many bytes over, and the kept parts largest first (lines, bytes, why each one stays).
 Settings: --config director_work.json (else the one beside the file, if any) `resume` key; --keep-recent wins. Exit 0 dry-run or done, 1 a check failed (restored), 2 cannot run (not found, not UTF-8, backup name taken).
 """
 import argparse
@@ -323,6 +324,29 @@ def verify(raw, new_raw, old_history, history_raw, result):
     return problems, kept
 
 
+def kept_lines(units, after, settings, most=5):
+    """5.0.2 (KI-324): what keeps the file over the limit: the excess, then the kept parts, largest first. Line numbers
+    are the original file's (the part the reader has open)."""
+    over = [f"{what} over by {have - limit} bytes" for what, have, limit in (
+        ("file", after["bytes"], settings["max_bytes"]), ("longest line", after["longest_bytes"], settings["max_line_bytes"]))
+        if have > limit]
+    kept = []
+    for u in units:
+        if u["kind"] == "keep":
+            longest = max((len(x.encode("utf-8")) for x in u["text"].splitlines()), default=0)
+            kept.append((len(u["text"].encode("utf-8")), longest, u))
+    kept.sort(key=lambda x: (-x[0], x[2]["start"]))
+    lines = ["  OVER " + "; ".join(over) + "; shorten these kept parts by hand (largest first):"]
+    for size_bytes, longest, u in kept[:most]:
+        first = next((x.strip() for x in u["text"].splitlines() if x.strip()), "")
+        lines.append(f"  OVER_PART lines {u['start']}-{u['end']}: {size_bytes} bytes"
+                     + (f", one line of {longest} bytes" if longest > settings["max_line_bytes"] else "")
+                     + f" - {u['reason']}: {first[:40]}")
+    if len(kept) > most:
+        lines.append(f"  OVER_PART +{len(kept) - most} more, {sum(x[0] for x in kept[most:])} bytes")
+    return lines
+
+
 def report(result, settings, size):
     facts = size.measure(result["raw"])
     print(f"before: {facts['bytes']} bytes, ~{facts['tokens']} tokens, longest line {facts['longest_line']}: "
@@ -346,6 +370,8 @@ def report(result, settings, size):
         print(f"~ shadow: RESUME_SIZE protected part over limit: {after['bytes']} bytes (limit {settings['max_bytes']}), "
               f"longest line {after['longest_line']}: {after['longest_bytes']} bytes (limit {settings['max_line_bytes']}) "
               f"after every movable part moves; protected parts are never moved, the Director decides by hand")
+        for line in kept_lines(result["units"], after, settings):
+            print(line)
     return after
 
 

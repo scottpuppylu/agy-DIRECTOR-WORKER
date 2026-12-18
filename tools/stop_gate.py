@@ -3,7 +3,7 @@ dispatch with no check scheduled.
 
   python -I -X utf8 tools/stop_gate.py --hook stop [--config CFG] [--hook-format exit2|json] [--now ISO]
   python -I -X utf8 tools/stop_gate.py check [--config CFG] [--message TEXT] [--now ISO]
-  python -I -X utf8 tools/stop_gate.py wake --window 5h|week --reset VALUE [--margin 2|3] [--write] [--config CFG]
+  python -I -X utf8 tools/stop_gate.py wake --window 5h|week --reset VALUE [--margin 2|3] [--write] [--config CFG]     (margin: CLI, then runtime.stop_gate.wake_margin_min, then 2)
   python -I -X utf8 tools/stop_gate.py wake --from-usage [--usage-file F] [--margin 2|3] [--write] [--config CFG]
   python -I -X utf8 tools/stop_gate.py leftovers [--config CFG]                      (4.0.0 B7 closing check)
   python -I -X utf8 tools/stop_gate.py timer-add --id ID --at ISO --what TEXT [--by WHO] [--config CFG]   (4.0.0 B8c)
@@ -49,11 +49,17 @@ Rules, in order:
   PO   (4.0.0 B8c) the last message cites a PO instruction with no source (dispatch_check.po_unsourced: PO 說 /
        PO 12-05：「...」 / per the PO ... and no 出處 / record id / existing file): REMIND; BLOCK with check --strict or
        runtime.stop_gate.po_source_strict (a relayed PO instruction is not an authorisation).
+  LOG_TIME  (5.0.2, KI-322) a record time among the last lines of the project's log (dispatch_log) or state files
+       (todo_file, wake_file, runtime.leftovers.resume_file) is later than the clock, or a log line is more than an
+       hour earlier than the line before it: REMIND, never a block. Ten minutes of slack; times with an offset are
+       compared as moments; a plan, a deadline, a quoted line, code and a time inside the sentence are not record
+       times (check_future_time.py). Fix the time, or write （更正） / （補記） on the line when it is meant.
   N13  (4.0.0 B7, BREAKING) the last message says the work is done (runtime.stop_gate.done_claim; default: done,
        finished, completed, RESULT: PASS, 完成, 做完 and the like, not after a "not" / 未 / 沒) and shows no real
        output: BLOCK. 5.0.2 (KI-289): only "this work is finished now" counts: a part (只做完盤點), a plan (做完再報),
        a condition (等…做完, once it is done), a name for something (做完的樣子), quoted words, inline code and a table
-       header are not claims; the way out of a block is the output, or saying what is still to do.
+       header are not claims (5.0.2, KI-326: nor are 不能說已完成, 預計三點全部完成, 完成了 40%, "step 1 is done; steps 2
+       to 4 are still open", another team's work, or a worker's claim you say is not checked yet); the way out of a block is the output, or saying what is still to do.
        runtime.stop_gate.done_needs_output false turns it off. 4.0.0 B9a: a claim word in a question
        ("Is it done?") or one that says part of the work ("half done", 完成一半, "completed; next ...") is not a
        claim. Real output is a ``` block (not a RESULT line) one of whose lines is in a tool result of the
@@ -146,7 +152,7 @@ SCHEDULED = re.compile(r"WAKE_AT|ScheduleWakeup|schedule[sd]? (?:a |the )?(?:nex
 UNKNOWN_POLL_MIN = 30
 CONSECUTIVE = 3
 DONE_CLAIM = (r"\b(?:all done|done|finished|completed|complete|RESULT:\s*PASS)\b|已完成|完成了|全部完成|做完了?|"
-              r"大功告成")
+              r"大功告成|搞定了|都(?:已經?)?[修改]好了|(?:工作|任務|工單)完成(?=\s*(?:[，,。.!！;；\n]|\Z))")
 NOT_BEFORE = re.compile(r"(?:\bnot(?:\s+yet)?|n't(?:\s+yet)?|\bnever|\bun|尚未|還沒有?|未|沒有?|不)\s*$", re.I)
 # 4.0.0 B9a (P2-4): a claim word that only says part of the work, or leads on to the next step, is not a done claim
 PART_BEFORE = re.compile(r"(?:\bhalf|\bpartly|\bpartially|\bmostly|\balmost|\bnearly|\bnot quite|差不多|快要?|接近|"
@@ -178,13 +184,44 @@ CLAIM_LATER = re.compile(  # what happens once it is done: 做完再報, 做完�
     r"[之以]?後(?![端台續製備勤])(?!.*(?:已|了|通過)))")
 PLAN_LEAD = re.compile(r"會(?![議話員計場])|就做|接下來|下一步|之後|明天|打算|計畫|預計")
 PAST = re.compile(r"已經?\s*$")
+# 5.0.2 (KI-326): five more ways a sentence with a claim word does not say "my work is finished now". Each is judged
+# with the claim word in place, and says no more than it names: a relayed "done" is let go only when the writer also
+# says it is not checked yet, and someone else's work only when the words say it is someone else.
+CLAIM_DENIED = re.compile(  # 不能說已完成, 沒有一項是做完了的, nothing is finished, can't say it's complete
+    r"(?:(?:不能|不敢|不可以?|無法|沒辦法|不該|不應該|不會|別|不要)\s*(?:就|先|直接)?\s*(?:說|講|稱|當|報|寫|標)\S{0,4}|"
+    r"沒有(?:任何)?[一半][項個件步條樣]\S{0,6}|"
+    r"\b(?:nothing|none|neither|nobody)\b(?! (?:left|else|more)\b)(?:(?!\b(?:and|but|so|now)\b)[^,;])*|"
+    r"\b(?:(?:can|could|would|will|do|did|should)(?:n't| ?not)|can't|rather not|never|too early to|refuse to)\s+"
+    r"(?:yet\s+)?(?:say|call|claim|consider|mark|report)\b[^,;]*)$", re.I)
+CLAIM_TARGET = re.compile(  # 預計下午三點全部完成, 目標是本週內做完
+    r"(?:預計|預定|預期|打算|爭取|力拚|目標[是為])(?!\S*(?:的|現在|已|了))\S{0,16}$|"
+    r"\b(?:aim|plan|hope|need|want|expect|try)\w*\s+to\s+(?:have|get)\b[^,;]*$", re.I)
+CLAIM_AMOUNT = re.compile(  # 完成了七成, 完成了 40%
+    r"^\s*(?:大?約|將近|快|不到|差不多)?\s*(?:[一二三四五六七八九]成|(?!100(?:\.0*)?\s*[%％])\d{1,3}(?:\.\d+)?\s*[%％]|"
+    r"百分之(?!百))")
+CLAIM_SHARE = re.compile(r"(?<![\d.])(?!100(?:\.0*)?\s*%)\d{1,3}(?:\.\d+)?\s*%\s*$")  # 60% complete
+CLAIM_REST_OPEN = re.compile(  # 第一步做完了，還有三步; step 1 is done; steps 2 to 4 are still open
+    r"^\s*[，,;；]\s*(?:但是?|不過|可是|but\s+)?(?:(?:還有|還剩|剩下?|尚有|其餘|其他)[^，,。]{0,12}(?:[步項個件條題段批]|沒|未|待)|"
+    r"(?:(?!\b(?:no|nothing|none)\b)[^,;])*\b(?:still (?:open|to do|to come|pending|missing|not)|remains?|to go|"
+    r"(?:is|are) (?:left|not))\b)", re.I)
+WHOLE = re.compile(r"全部|全都|都|\b(?:all|every\w*)\b", re.I)
+CLAIM_OTHERS = re.compile(
+    r"(?:(?:隔壁|別的?|其他|另外?一?)(?:組|人|團隊|工人|工作線)|\b(?:the other|another|a different) (?:team|group|worker|"
+    r"session|person)|\bsomeone else)(?!'s|的|\S*(?:要|提|交代|指定|問)|\s+(?:asked|wanted|requested|needs?|for)\b)"
+    r"(?:(?!\b(?:I|we)\b|我)[^,;])*$", re.I)
+CLAIM_RELAYED = re.compile(r"(?:[^\s，,]\s*(?:說|表示|回報|報告)|\b(?:says?|said|reports?|reported|claims?|claimed)\b)"
+                           r"(?!\s*[:：]\s*$)[^，,]*$", re.I)
+CLAIM_UNCHECKED = re.compile(
+    r"(?:還沒有?|尚未|未)(?:去|來|能)?(?:核對|驗收|驗證|確認|檢查|查|看)|(?:正在|在|要|來|會|再|先|開始)(?:去)?(?:核對|驗收|驗證|確認|檢查)|"
+    r"\b(?:not|n't) (?:yet )?(?:been )?(?:checked|verified|confirmed|reviewed)|\b(?:checking|verifying|reviewing) (?:it|that|this|them)\b|"
+    r"\bwill (?:check|verify|review)\b", re.I)
 
 
 def own_words(text):
     """5.0.2 (KI-289): the message with what is not the writer's own statement blanked out (same length): inline code
     and quoted words (kept when they are the whole line or follow a label such as 狀態：/ Status:), and the header row
     of a table. A ``` block and the body of a table stay as they are."""
-    lines = text.replace("**", "").replace("~~", "").split("\n")
+    lines = text.replace("**", "").replace("~~", "").replace("\u2019", "'").split("\n")
     for n, line in enumerate(lines):
         below = lines[n + 1] if n + 1 < len(lines) and "|" in line else ""
         if TABLE_RULE.match(below):
@@ -203,6 +240,19 @@ def own_words(text):
     return "\n".join(lines)
 
 
+def other_meaning(text, hit, lead, clause, rest):
+    """5.0.2 (KI-326): True when the sentence denies the claim, sets it as a target, gives an amount below the whole,
+    names what is still open, tells of someone else's work, or relays a claim the writer says is not checked."""
+    if CLAIM_DENIED.search(clause) or CLAIM_TARGET.search(clause) or CLAIM_AMOUNT.match(rest) or \
+            CLAIM_SHARE.search(clause):
+        return True
+    if CLAIM_REST_OPEN.match(rest) and not WHOLE.search(clause + hit.group(0)):
+        return True
+    if CLAIM_OTHERS.search(clause):
+        return True
+    return CLAIM_RELAYED.search(clause) is not None and CLAIM_UNCHECKED.search(text[hit.end():hit.end() + 60]) is not None
+
+
 def claims_now(text, hit):
     """5.0.2 (KI-289): False when the sentence around the claim word says a part, a plan or a condition, or uses the
     word to name a thing; the judgement is made in the word's own clause and sentence only."""
@@ -213,6 +263,8 @@ def claims_now(text, hit):
     clause = lead[max([m.end() for m in CLAUSE_END.finditer(lead)], default=0):]
     past = hit.group(0).startswith("已") or PAST.search(clause) is not None
     if hit.group(0).lower() == "complete" and re.search(r"\bto\s+$", clause, re.I):  # "two steps to complete"
+        return False
+    if other_meaning(text, hit, lead, clause, rest):
         return False
     if CLAIM_BEFORE.search(clause) and not past or CLAIM_CONDITION.search(clause) or CLAIM_AFTER.match(rest):
         return False
@@ -666,7 +718,11 @@ BLOCK_RULES = [
                                                   "檢查只看到「做完」兩個字", "規則裡有一條「gate 做完不是停點」",
                                                   "每個「已完成」都重驗", "做完會附成本表給你看",
                                                   "| 階段 | 做完的樣子 |\n|---|---|\n| B1 | 每列有出處 |",
-                                                  "I will report once it is done."]},
+                                                  "I will report once it is done.",
+                                                  # 5.0.2 (KI-326): denied, a target, a share, someone else, unchecked
+                                                  "不能說已完成，因為測試還沒跑。", "預計下午三點全部完成。", "下載完成了 40%，繼續等。",
+                                                  "工人說做完了，我正在驗收。", "The other team finished their API last week, so I "
+                                                  "can start now."]},
     {"id": "PO", "purpose": "a relayed PO instruction names its source", "why_not_remind": "it only blocks with "
      "--strict or po_source_strict; by default it is a reminder", "negatives": [
          "PO 說要先做 UI（出處：DD-016）", "下一步：跑 selftest", "the Director asked for a short report",
@@ -772,6 +828,7 @@ def closing(message, settings, base, now):
     if overdue:
         remind.append("N2: dispatch records past ACK_BY with no ACK: " + "; ".join(overdue))
     remind += timer_reminders(settings, base, now)
+    remind += log_time_reminders(settings, base, now)  # 5.0.2 (KI-322)
     marker = gate["legal_marker"]
     todo_text = ""
     if not gate.get("todo_json"):
@@ -1012,6 +1069,93 @@ def timer_reminders(settings, base, now):
     return lines + second_registry_lines(settings, base)
 
 
+LOG_TAIL = 20  # record lines at the end of a log or state file that the closing check looks at
+LOG_BACK = datetime.timedelta(hours=1)
+LOG_UTC = re.compile(r"(\d{1,2}:\d{2}(?::\d{2})?)\s*\(?(?:UTC|GMT)\b\)?(?![+-]?\d)")
+LOG_ZONE = re.compile(r"\d{1,2}:\d{2}(?::\d{2})?\s*\(?[A-Z]{1,3}[SD]?T\b")  # PST, JST, ...: not compared
+LOG_MEANT = re.compile(r"更正|補記|補登|補寫|回填|訂正|\bbackfill|\bcorrect(?:ed|ion)\b|\blate entry\b", re.I)
+
+
+def log_times(text, checker, log=True):
+    """[(line number, stamp text, datetime)] of the lines whose first time is a full record time, outside code blocks;
+    None in the list marks a heading, where a new run may start. Quoted, plan and corrected lines are left out.
+    log False (a state file, which holds lists of different things): only times at the start of a line, and an empty
+    line or a `KEY:` line starts a new run too."""
+    out, fenced = [], False
+    tz = datetime.datetime.now().astimezone().tzinfo
+    for n, line in enumerate(text.splitlines(), 1):
+        if checker.FENCE.match(line):
+            fenced = not fenced
+            continue
+        if fenced:
+            continue
+        if line.lstrip().startswith("#") or (not log and (not line.strip() or re.match(r"[A-Z][A-Z0-9_ ]*:", line))):
+            out.append(None)
+            continue
+        hit = checker.STAMP.search(line)
+        if hit and not log and checker.LEAD.fullmatch(line[:hit.start()]) is None:
+            continue
+        if (hit is None or line.lstrip().startswith(">") or not checker._record(line, hit) or LOG_ZONE.search(line)
+                or checker.PLAN.search(line) or LOG_MEANT.search(line)):
+            continue
+        when, date_only = checker._when(hit, tz)
+        if when is not None and not date_only:
+            out.append((n, hit.group(0).strip(), when))
+    return out
+
+
+def backward_times(times):
+    """The entries more than LOG_BACK earlier than the one before them, in a run of times that otherwise goes up (two or
+    more steps up, more up than down): a newest-first list is not called wrong."""
+    runs = [[]]
+    for entry in times:
+        if entry is None:
+            runs.append([])
+        else:
+            runs[-1].append(entry)
+    out = []
+    for run in runs:
+        steps = list(zip(run, run[1:]))
+        up, down = sum(b[2] > a[2] for a, b in steps), [(a, b) for a, b in steps if a[2] - b[2] > LOG_BACK]
+        if up >= 2 and up > len(down):
+            out += down
+    return out
+
+
+def log_time_reminders(settings, base, now):
+    """5.0.2 (KI-322): one merged REMIND line per file whose last record times cannot be right; never a block, and a
+    file that cannot be read says nothing here."""
+    gate, lines, seen = settings["stop_gate"], [], set()
+    logs = (gate.get("dispatch_log"), settings["restart"].get("dispatch_log"))
+    for name in (*logs, gate.get("todo_file"), gate.get("wake_file"), settings["leftovers"].get("resume_file")):
+        path = rt.at(base, name) if name else None
+        if path is None or str(path) in seen:
+            continue
+        seen.add(str(path))
+        try:
+            text = LOG_UTC.sub(r"\1Z", path.read_text(encoding="utf-8-sig", errors="replace"))
+        except OSError:
+            continue
+        checker = sibling("check_future_time")
+        rows = [n for n, line in enumerate(text.splitlines(), 1) if line.strip()]
+        first = rows[-LOG_TAIL] if len(rows) > LOG_TAIL else 1
+        source = text.splitlines()
+        late = [(n, s) for n, s, _ in checker.future_stamps(text, now)
+                if (n >= first or re.match(r"\s*UPDATED\b", source[n - 1]))
+                and not LOG_MEANT.search(source[n - 1]) and not LOG_ZONE.search(source[n - 1])]
+        wrong = [f"line {n} {s} is later than now" for n, s in late]
+        future = {n for n, _ in late}
+        wrong += [f"line {b[0]} {b[1]} is earlier than line {a[0]} {a[1]}"
+                  for a, b in backward_times(log_times(text, checker, name in logs))
+                  if b[0] >= first and not {a[0], b[0]} & future]
+        if wrong:
+            lines.append(f"LOG_TIME {path.name}: {len(wrong)} time(s) that cannot be right (now "
+                         f"{now.astimezone().isoformat(timespec='minutes')}): {'; '.join(wrong[:3])}"
+                         f"{f' (+{len(wrong) - 3} more)' if len(wrong) > 3 else ''}; read the clock and fix "
+                         "the time, or write （更正） or （補記） on the line if it is meant")
+    return lines
+
+
 def timer_lines(settings, base, now):
     """(leftover lines, notes): timers not marked done; a past wake-<window> record of stop_gate wake is skipped."""
     path = timer_path(settings, base)
@@ -1066,9 +1210,18 @@ def wake_lines(window, reset_value, now, margin):
         wake = now + datetime.timedelta(minutes=UNKNOWN_POLL_MIN)
         return [f"RESET_AT: UNKNOWN window={window}", f"WAKE_AT: {rt.iso(wake)} window={window} poll=30m "
                 f"local={reader.local_iso(wake)}"]
-    wake = rt.suggest_wake(reset, margin)
+    wake = rt.suggest_wake(reset, margin, reader.MARGIN_MAX)
     return [f"RESET_AT: {rt.iso(reset)} window={window} local={reader.local_iso(reset)}",
             f"WAKE_AT: {rt.iso(wake)} window={window} local={reader.local_iso(wake)}"]
+
+
+def wake_margin(settings, given=None):
+    """5.0.2 (KI-323): (minutes after the reset to wake, note or None): --margin, else runtime.stop_gate.wake_margin_min
+    (a whole number of minutes, 2 to reset_time.MARGIN_MAX), else 2. A value that cannot be used is said, not applied."""
+    if given is not None:
+        return given, None
+    minutes, problem = sibling("reset_time").config_margin(settings)
+    return (2 if minutes is None else minutes), (f"~ WARN WAKE_MARGIN {problem}; 2 minutes used" if problem else None)
 
 
 def write_wake(path, window, lines):
@@ -1175,7 +1328,8 @@ def main(argv=None):
     ap.add_argument("--reset", help="wake: the official reset value (epoch seconds or ISO) or UNKNOWN")
     ap.add_argument("--from-usage", action="store_true", help="wake: read both reset fields from the usage file")
     ap.add_argument("--usage-file", help="wake --from-usage: the usage JSON (default runtime.usage.file)")
-    ap.add_argument("--margin", type=int, default=2, choices=(2, 3), help="minutes after the reset (2 or 3)")
+    ap.add_argument("--margin", type=int, choices=(2, 3), help="minutes after the reset (2 or 3; default: "
+                    "runtime.stop_gate.wake_margin_min, else 2)")
     ap.add_argument("--write", action="store_true", help="wake: replace the window's lines in the wake file")
     ap.add_argument("--no-os-wake", action="store_true", help="wake --write: do not arm the OS scheduler (wake_os)")
     ap.add_argument("--strict", action="store_true", help="check: a PO instruction cited with no source blocks")
@@ -1224,8 +1378,11 @@ def main(argv=None):
         else:
             print("STOP_GATE: INVALID wake needs --window and --reset, or --from-usage")
             return 2
+        margin, note = wake_margin(settings, a.margin)
+        if note:
+            print(note)
         for window, value in pairs:
-            lines = wake_lines(window, "UNKNOWN" if value is None else value, now, a.margin)
+            lines = wake_lines(window, "UNKNOWN" if value is None else value, now, margin)
             for out in lines:
                 print(out)
             if a.write:

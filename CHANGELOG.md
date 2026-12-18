@@ -2,20 +2,22 @@
 
 版本號在 `VERSION`（`5.0.0+agy.10`，依 4.0.0 變體規格 `SPEC_VARIANTS_400`（建置文件，不隨本 repo 發佈）採用 PEP 440 `+agy.N` 格式接續 `3.0.0-agy.7`、`4.0.0+agy.8`、`4.0.1+agy.9` 遞增，永不歸 `1`）。基板 `5.0.0` 原文完整保留於 `CHANGELOG-upstream.md`。
 
-## 5.0.2+agy.12 — 2026-12-18
+## 5.0.2+agy.12 — 2026-12-19
 
-跟上基板 DIRECTOR-WORK 5.0.2（標籤 `v5.0.2`，commit `09fdc19`）。PATCH：修實際專案用 5.0.1 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 5.0.2 段；這裡只寫 agy 自己的部分。
+跟上基板 DIRECTOR-WORK 5.0.2（標籤 `v5.0.2`，commit `0fd43a7`）。PATCH：修實際專案用 5.0.1 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 5.0.2 段；這裡只寫 agy 自己的部分。
 
 | 上游項目 | 怎麼處理（沿用／改寫／不做） | 理由 |
 |---|---|---|
-| 基板 5.0.2 的檔案（KI-288～321） | 沿用 | 逐位元組相同，`base_sync_check --strict` 是 PASS |
+| 基板 5.0.2 的檔案（KI-288～339） | 沿用 | 逐位元組相同，`base_sync_check --strict` 是 PASS |
 | KI-299（同意過的 push 由代理執行） | 改寫 | Antigravity 的對話紀錄格式不同，`agy_guard.py` 自己讀使用者的話和選項卡的答案，再交給基板判斷 |
 
 ### 行為改變
 
 - `agy_guard.py`（KI-299）：使用者在對話裡打字、或在選項卡上同意過的 `git push 遠端 分支` 和 `git worktree remove 路徑`，代理可以直接執行，12 小時內有效，並留下紀錄。MCP 終端工具送出的指令也一樣。子代理的對話裡沒有使用者的話，所以不放行。強制 push、`git reset --hard`、`git clean` 照擋。
+- `agy_guard.py`（KI-328）：同一套同意判斷也管刪分支和推標籤；主分支和已發布的標籤仍然不能刪。
+- 基板另外帶進來的：跨指令顯示密鑰會擋（KI-327）、對話紀錄資料夾是連結也讀得到（KI-329）、`selftest.py --quick`（KI-331）、`migrate_check.py` 升級前先列出要改的地方（KI-332）。
 - `agy_guard.py`（KI-311）：規格還沒核准時，接在後面的唯讀過濾指令不再被擋。
-- 新增測試組 `test_ki_299_agy_release`（28 項）。
+- 新增測試組 `test_ki_299_agy_release`（32 項）。
 
 ### 從 5.0.1 升級
 
