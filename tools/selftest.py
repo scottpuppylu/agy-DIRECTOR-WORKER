@@ -33777,7 +33777,7 @@ def test_ki_301_poll_hint_counts_only_files(tmp):
         return [f"{c!r}: {sorted(module.read_targets(c))}, want {sorted(want)}" for c, want in KI301_CASES if module.read_targets(c) != want]
     shipped = mutant(source, [], "ki301_shipped")
     check("ki301: only files that are read count", not wrong(shipped), "; ".join(wrong(shipped))[:1500])
-    cut = {"input": json.dumps({"command": "cd D:\\w\ntail -5 run.log\n" + "x" * 99})[:60] + "\u2026"}
+    cut = {"input": json.dumps({"command": "cd w\ntail -5 run.log\n" + "x" * 99})[:60] + "\u2026"}
     check("ki301 report: a cut log line is read as the command it was", shipped.read_targets(shipped.audit_command(cut)) == {"run.log"},
           repr(shipped.audit_command(cut)))
 
@@ -33925,7 +33925,7 @@ def ki298_wrong(module, at, quick=False):
 
 
 def test_ki_298_own_files_quiet_others_listed(tmp):
-    """5.0.2 KI-298 (XL-12, XL-16): deleting files this agent made itself is not reported; a wildcard or a whole folder
+    """5.0.2 KI-298: deleting files this agent made itself is not reported; a wildcard or a whole folder
     that takes files of others is, with their names, in a shared scratchpad too. Who made a file comes from the host's
     conversation file of the agent; without that nothing changes."""
     at = Ki298(tmp / "ki298")

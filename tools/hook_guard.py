@@ -5347,7 +5347,7 @@ def release_pieces(command, shell, cwd):
         at += len(sep)
         pieces.append((sep, command[at:at + len(text)]))
         at += len(text)
-    strange = re.search(r"GIT_\w+\s*=|(?i:\$env:GIT_)|(?i:\b(?:alias|function)\b)", command) or REMOTE_EDIT.search(command) or any(sep in ("(", "{") for sep, _ in pieces)
+    strange = re.search(r"GIT_\w+\s*=|[$](?i:env:GIT_)|\b(?i:(?:alias|function)\b)", command) or REMOTE_EDIT.search(command) or any(sep in ("(", "{") for sep, _ in pieces)
     folder, out = cwd or os.getcwd(), []
     for sep, text in pieces:
         cut = re.search(r"(?<!\S)(?:\d|\*|&)?>|[<>]", text)  # the command's words end where its redirects begin
