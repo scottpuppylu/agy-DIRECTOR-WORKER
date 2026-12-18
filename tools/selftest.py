@@ -14755,11 +14755,11 @@ def test_version_500(tmp):
     (KI-006), not 「沒有」. VERSION stays 4.0.1 until the release bumps it (then the section must be the top one with
     VERSION 5.0.0); the date is checked against the release day by release.py (test_ki_195_...). Read through
     upstream_300, so a variant runs it unchanged. Counterexamples: each broken copy is caught.
-    5.0.1 (KI-281): a later 5.0.x PATCH stands on top, as test_version_401 lets 5.0.0 stand above 4.0.1: then the
-    5.0.0 section only has to be still there, dated and complete, and the first heading is that PATCH's, dated."""
+    5.0.1 (KI-281), any later version since 5.1.0: a later version stands on top, as test_version_401 lets 5.0.0 stand above 4.0.1: then the
+    5.0.0 section only has to be still there, dated and complete, and the first heading is that version's, dated."""
     version, text = upstream_300(TOOLS.parent)
-    later = bool(re.fullmatch(r"5\.0\.[1-9]\d*", version))
-    check("5.0.0: VERSION is 4.0.1 (before the release), 5.0.0 or a later 5.0.x PATCH",
+    later = bool(re.fullmatch(r"\d+\.\d+\.\d+", version)) and tuple(map(int, version.split("."))) > (5, 0, 0)
+    check("5.0.0: VERSION is 4.0.1 (before the release), 5.0.0 or a later version",
           version in ("4.0.1", "5.0.0") or later, version)
     first = version if later else "5.0.0"
     bad = version_problems(version, text, "5.0.0", top=version == "5.0.0")
@@ -14768,7 +14768,7 @@ def test_version_500(tmp):
         bad.append((f"the first CHANGELOG heading is {first} with a date", heads[0] if heads else ""))
     for name, detail in bad:
         check(f"5.0.0: {name}", False, detail)
-    check("5.0.0: the 5.0.0 section is dated and complete (the top one, or under a later 5.0.x)", not bad, str(bad))
+    check("5.0.0: the 5.0.0 section is dated and complete (the top one, or under a later version)", not bad, str(bad))
     body = changelog_section(text, "5.0.0") or ""
     check("5.0.0: the section says MAJOR", "MAJOR" in body.split("\n### ")[0])
     check("5.0.0: the section has 從 4.x 升級", "\n### 從 4.x 升級\n" in "\n" + body)
