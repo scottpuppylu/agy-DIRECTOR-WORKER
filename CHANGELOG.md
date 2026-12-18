@@ -4,7 +4,7 @@
 
 ## 5.0.2+agy.12 — 2026-12-19
 
-跟上基板 DIRECTOR-WORK 5.0.2（標籤 `v5.0.2`，commit `0fd43a7`）。PATCH：修實際專案用 5.0.1 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 5.0.2 段；這裡只寫 agy 自己的部分。
+跟上基板 DIRECTOR-WORK 5.0.2（標籤 `v5.0.2`，commit `deea2ee`）。PATCH：修實際專案用 5.0.1 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 5.0.2 段；這裡只寫 agy 自己的部分。
 
 | 上游項目 | 怎麼處理（沿用／改寫／不做） | 理由 |
 |---|---|---|
@@ -18,6 +18,13 @@
 - 基板另外帶進來的：跨指令顯示密鑰會擋（KI-327）、對話紀錄資料夾是連結也讀得到（KI-329）、`selftest.py --quick`（KI-331）、`migrate_check.py` 升級前先列出要改的地方（KI-332）。
 - `agy_guard.py`（KI-311）：規格還沒核准時，接在後面的唯讀過濾指令不再被擋。
 - 新增測試組 `test_ki_299_agy_release`（32 項）。
+
+### 規則檔改動
+
+- `docs/06b_on_demand_procedures.md`：補上等待中的項目怎麼寫、完成宣告只擋哪幾種句子、每週重置後的推算、過期計時和時間寫錯的提醒（KI-288、KI-289、KI-322～326）。
+- `docs/15_upgrading.md`：升級步驟加上先跑 `migrate_check.py`，並寫明 `selftest.py` 在專案裡只驗安裝（KI-307、KI-331、KI-332）。
+- `tools/guard_rules.json`：G01、G02 改成使用者在對話裡同意後由代理執行，強制推送仍然不行（KI-299、KI-328）；G45、G54 加上對話紀錄不能改寫；G50、G51、G57 補上漏掉的密鑰寫法，並拿掉誤擋的情況。
+- `AGENTS.md`（Antigravity 外掛的規則）：只更新標題裡的版本號，規則文字沒有改。
 
 ### 從 5.0.1 升級
 
