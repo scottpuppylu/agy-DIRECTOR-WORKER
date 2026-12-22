@@ -1067,7 +1067,7 @@ def _released(call, raw_payload, hg):
                                           for c in call["extra_shell_cmds"]])
     if any("consent.py" in n for n in notes):  # the host gives a command no conversation id: say it here
         tool = (_COMMON.find_base_tools(HERE) / "consent.py").as_posix()
-        notes.append(f"這裡的 consent.py 要寫完整：python -I -X utf8 {tool} messages --session {call.get('session_id')}（grant、read 也要加 "
+        notes.append(f"這裡的 consent.py 要寫完整：python -I -X utf8 \"{tool}\" messages --session {call.get('session_id')}（grant、read 也要加 "
                      "--session，放在 -- 前面）")
     return out, done, notes
 

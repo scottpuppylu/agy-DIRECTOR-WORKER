@@ -4,11 +4,11 @@
 
 ## 5.2.0+agy.13 — 2026-12-22
 
-跟上基板 DIRECTOR-WORK 5.2.0（commit `4df507c`）。MINOR：修實際專案用 5.1.0 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 5.2.0 段；這裡只寫 agy 自己的部分。
+跟上基板 DIRECTOR-WORK 5.2.0（commit `e3aef14`）。MINOR：修實際專案用 5.1.0 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 5.2.0 段；這裡只寫 agy 自己的部分。
 
 | 上游項目 | 怎麼處理（沿用／改寫／不做） | 理由 |
 |---|---|---|
-| 基板 5.2.0 的檔案（KI-340～378） | 沿用 | 逐位元組相同，`base_sync_check --strict` 是 PASS |
+| 基板 5.2.0 的檔案（KI-340～383） | 沿用 | 逐位元組相同，`base_sync_check --strict` 是 PASS |
 | KI-351、KI-372（使用者的同意） | 改寫 | Antigravity 的對話紀錄格式不同，`agy_consent_reader.py` 把它轉成基板讀得懂的副本 |
 | KI-359、KI-375、KI-343（待送提醒） | 改寫 | 這個平台只有 `PreInvocation` 的文字確定進得到對話，改由它送 |
 | KI-369（自己暫存資料夾的規則） | 不做 | 那條規則認的是 Claude Code 的路徑；Antigravity 的 `scratch/` 本來就可以寫 |
@@ -24,6 +24,9 @@
 - `agy_hook_bridge.py`（KI-375、KI-343）：使用者說新的話時，列出要求清單更新之後他說過的話；和他以前糾正過的事很像時也會提醒。
 - `agy_setup.py`（KI-347、KI-374）：安裝完會印出提醒，請總監看專案的開關寫在哪裡；加 `--no-copy-tools` 時也會建立空的 `DIRECTOR/REQUESTS.md`（已有的不動）。
 - `agy_setup.py`：`PreToolUse`、`PostToolUse`、`Stop` 的時限改成 30 秒，`PreInvocation` 改成 20 秒。電腦很忙時實測會超過原本的 10～15 秒，提醒會被切掉。
+- `agy_guard.py`（KI-381）：附給總監照跑的 `consent.py` 指令，路徑加雙引號，專案路徑有空白時照樣能跑。
+- `agy_hook_bridge.py`（KI-383）：回合結束時 git 太慢沒有回答，不再當成沒有改動，會提醒這次沒有查 `RESUME_STATE.md` 夠不夠新；只提醒，不擋。
+- 讀字詞的檢查（KI-383）：轉接層本來就沒有會擋人的；CI 的 `manual_step_scan` 跟著基板改成只列出來。
 - 新增測試組 `test_ki_372_agy_approval_read_first`、`test_ki_359_agy_delivery`；`test_ki_299_agy_release` 改成測同意紀錄。
 
 ### 規則檔改動

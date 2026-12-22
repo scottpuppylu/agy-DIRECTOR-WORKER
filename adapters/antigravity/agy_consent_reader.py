@@ -42,7 +42,7 @@ def _sibling(name):
 
 
 def folder():
-    """Where the copies are. Its name is "projects": base consent.root_of takes the nearest folder of that name for the place
+    """Where the copies are. Its name is "projects": base consent.same_host takes a folder of that name for the place
     the host keeps its conversations in, so a file anywhere else is never one of them."""
     root = HERE.parents[1]
     if any((root / name).is_file() for name in ("director_work.json", "DIRECTOR_LOG.md")):

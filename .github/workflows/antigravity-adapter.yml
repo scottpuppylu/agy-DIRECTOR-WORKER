@@ -26,7 +26,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Run Antigravity adapter self-test
         run: python -B -I -X utf8 adapters/antigravity/selftest_antigravity.py
-      - name: manual_step_scan (no manual step for the user, no advice to turn the guard off; 5.0.0 KI-040 / KI-043)
+      - name: manual_step_scan (no manual step for the user, no advice to turn the guard off; 5.0.0 KI-040 / KI-043; 5.2.0 KI-383, a hit is shown and does not fail)
         run: |
           python -B -I -X utf8 tools/manual_step_scan.py
           python -B -I -X utf8 tools/manual_step_scan.py adapters/antigravity README.md adapters/antigravity/GATE_RULES.json adapters/antigravity/hooks.antigravity.json adapters/antigravity/plugin/director-work/hooks.json

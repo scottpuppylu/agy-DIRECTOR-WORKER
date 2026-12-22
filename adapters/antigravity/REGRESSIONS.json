@@ -347,6 +347,14 @@
       "expect": "a kept reminder counts as given only once the PreInvocation hook has printed it; a note on an allowed call or a hook that ended early uses nothing up; workers, subagents and unregistered conversations get none; what the user said since the request table was kept is listed",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_383_agy_git_silent",
+      "ki": "KI-383",
+      "added": "5.2.0",
+      "expect": "git that gave no answer is not known: the Stop hook lets the turn end and says RESUME_STATE.md was not checked; a push is not released and the reason says git did not answer, never `no remote named origin`",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
     }
   ]
 }

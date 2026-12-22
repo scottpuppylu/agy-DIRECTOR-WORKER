@@ -743,6 +743,18 @@ def is_stop_check_eligible(payload):
     return not reason and payload.get("fullyIdle") is True
 
 
+GIT_SILENT = []  # 5.2.0 (KI-383): the git calls of this run that gave no answer; not known is not the same as `nothing changed`
+
+
+def _stop_allow(args, conv_id):
+    """Let the turn end; when git was too slow to look, say so at the next PreInvocation. A reminder, never a block."""
+    if GIT_SILENT and args.state_dir:
+        queue_alert(args.state_dir, conv_id, f"~ WARN RESUME_NOT_CHECKED {'、'.join(dict.fromkeys(GIT_SILENT))} 沒有回答（電腦很忙時會這樣），"
+                                             "這次沒查到 RESUME_STATE.md 是不是最新的；請自己看一次")
+    print(json.dumps({"decision": "allow"}))
+    return 0
+
+
 def _repo_head_info(repo):
     try:
         proc = subprocess.run(
@@ -752,7 +764,9 @@ def _repo_head_info(repo):
         if proc.returncode == 0 and "\t" in proc.stdout:
             sha, ts_s = proc.stdout.strip().split("\t", 1)
             return sha.strip(), float(ts_s.strip())
-    except (OSError, subprocess.SubprocessError, ValueError):
+    except (OSError, subprocess.SubprocessError):
+        GIT_SILENT.append("git log")
+    except ValueError:
         pass
     return None, None
 
@@ -795,6 +809,7 @@ def _collect_git_dirty_entries(repo):
                     dirty_entries.append((xy, rel1))
                     i += 1
     except (OSError, subprocess.SubprocessError):
+        GIT_SILENT.append("git status")
         dirty_entries = []
     return dirty_entries
 
@@ -1060,8 +1075,7 @@ def cmd_stop_check(args):
                     "reason": f"agydw Stop guard: {why}. Update `{local_resume.as_posix()}` before finishing.",
                 }, ensure_ascii=False))
                 return 0
-            print(json.dumps({"decision": "allow"}))
-            return 0
+            return _stop_allow(args, conv_id)
         stale, why, fp = _check_resume_freshness(repo, resume_path, check_head=False)
         if stale and not _stop_already_blocked(args.state_dir, conv_id, fp):
             print(json.dumps({
@@ -1069,8 +1083,7 @@ def cmd_stop_check(args):
                 "reason": f"agydw Stop guard: {why}. Commit/clean your linked worktree changes and send your TASK_REPORT to the Director before finishing.",
             }, ensure_ascii=False))
             return 0
-        print(json.dumps({"decision": "allow"}))
-        return 0
+        return _stop_allow(args, conv_id)
 
     if resume_path.is_file():
         text = resume_path.read_text(encoding="utf-8-sig", errors="replace")
@@ -1082,8 +1095,7 @@ def cmd_stop_check(args):
                     "reason": f"agydw Stop guard: `{resume_path.as_posix()}` is missing the 4-line header (PROGRESS / DOING / NEXT_STEP / COMMS). Update it before ending.",
                 }, ensure_ascii=False))
                 return 0
-            print(json.dumps({"decision": "allow"}))
-            return 0
+            return _stop_allow(args, conv_id)
     stale, why, fp = _check_resume_freshness(repo, resume_path, check_head=True)
     if stale and not _stop_already_blocked(args.state_dir, conv_id, fp):
         print(json.dumps({
@@ -1091,8 +1103,7 @@ def cmd_stop_check(args):
             "reason": f"agydw Stop guard: {why}. Update `{resume_path.as_posix()}` (PROGRESS / DOING / NEXT_STEP / COMMS) before finishing.",
         }, ensure_ascii=False))
         return 0
-    print(json.dumps({"decision": "allow"}))
-    return 0
+    return _stop_allow(args, conv_id)
 
 
 def main(argv=None):

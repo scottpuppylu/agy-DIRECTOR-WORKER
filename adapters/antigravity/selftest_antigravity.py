@@ -445,6 +445,7 @@ def test_ki_299_agy_release(tmp):
         dec = str(hook(cid, push))
         check("ki299 agy the later message is shown whole, with the command and the conversation id", "順便問一下，標題是藍色嗎" in dec
               and "consent.py read --upto" in dec and f"--session {cid}" in dec, dec[:900])
+        check("KI-381 agy the consent.py command is printed with its path in quotes", f'"{(TOOLS / "consent.py").as_posix()}" messages --session {cid}' in dec, dec[:900])
         rc, out = tool(cid, "read", "--upto", ident(cid, 1), "--verdict", verdict)
         check(f"ki299 agy read as {verdict}: {'runs' if runs else 'stopped'}", rc == 0 and ("'allow'" in str(hook(cid, push))) is runs, out[:300])
 
@@ -2377,6 +2378,47 @@ def test_ki_359_agy_delivery(tmp):
     (box / "notices.json").write_text("{broken", encoding="utf-8")
     mod.queue_alert(state, cid, "poll_hint: 測試四")
     check("KI-359 agy a broken box: the hook still answers", "測試四" in before_model(), "")
+
+
+def test_ki_383_agy_git_silent(tmp):
+    """5.2.0 KI-383 on Antigravity: git that gave no answer is not known, so the Stop hook lets the turn end but says that
+    RESUME_STATE.md was not checked, and a push is stopped with that reason, never `no remote named origin`; git that answers
+    leaves no such line."""
+    import types
+    repo = init_git_repo(tmp / "ki383 repo")
+    run_git(repo, "remote", "add", "origin", "https://example.invalid/x.git")
+    resume, state = tmp / "ki383_RESUME_STATE.md", tmp / "ki383_state"
+    resume.write_text("PROGRESS: 1\nDOING: x\nNEXT_STEP: y\nCOMMS: z\n", encoding="utf-8")
+    os.utime(resume, (4102444800, 4102444800))
+    args = ["stop-check", "--resume", str(resume), "--repo", str(repo), "--state-dir", str(state), "--enforce-resume"]
+    payload = {"conversationId": "ki383-conv", "continuationActive": False, "terminationReason": "NO_TOOL_CALL"}
+
+    def slow(real):
+        def run(cmd, *more, **kw):
+            if isinstance(cmd, list) and cmd[0] == "git":
+                raise subprocess.TimeoutExpired(cmd, 5)
+            return real(cmd, *more, **kw)
+        return types.SimpleNamespace(**dict({k: getattr(subprocess, k) for k in dir(subprocess) if not k.startswith("__")}, run=run))
+
+    def kept():
+        return "".join(f.read_text(encoding="utf-8") for f in state.glob("pending_*.jsonl")) if state.is_dir() else ""
+
+    bridge = _load_fresh(HERE / "agy_hook_bridge.py", "_t_ki383_bridge")
+    rc, dec = inproc_hook(bridge, args, payload, cwd=repo)
+    check("KI-383 agy git answers: the turn ends, no reminder", rc == 0 and (dec or {}).get("decision") == "allow" and "RESUME_NOT_CHECKED" not in kept(), f"{dec} {kept()}")
+    bridge.subprocess = slow(subprocess.run)
+    rc, dec = inproc_hook(bridge, args, payload, cwd=repo)
+    check("KI-383 agy git too slow at Stop: the turn ends and it says what was not checked", rc == 0 and (dec or {}).get("decision") == "allow"
+          and "RESUME_NOT_CHECKED" in kept() and "git status" in kept(), f"{dec} {kept()}")
+
+    guard = _load_fresh(HERE / "agy_guard.py", "_t_ki383_guard")
+    call = {"tool_name": "Bash", "tool_input": {"command": "git push origin main"}, "cwd": str(repo), "session_id": "ki383-conv"}
+    hg = guard._COMMON.load_base_tool("hook_guard", here=HERE, prefix="_t_ki383_")
+    hg.subprocess = slow(subprocess.run)
+    out, done, notes = guard._released(call, {}, hg)
+    said = " ".join(notes)
+    check("KI-383 agy git too slow at a push: not released, and it says git gave no answer", not done and out["tool_input"]["command"] == "git push origin main"
+          and "git did not answer" in said and "no remote named" not in said, said)
 
 
 def test_ki_017_agent_text_not_user_rejected(tmp):
@@ -5084,6 +5126,7 @@ def main(argv=None):
         _group(test_ki_017_agent_text_not_user_rejected, tmp)
         _group(test_ki_372_agy_approval_read_first, tmp)
         _group(test_ki_359_agy_delivery, tmp)
+        _group(test_ki_383_agy_git_silent, tmp)
         _group(test_ki_017_no_paste_instruction_in_docs, tmp)
         _group(test_ki_017_block_rules_purpose, tmp)
         _group(test_ki_057_abbrev_long_flags, tmp)
