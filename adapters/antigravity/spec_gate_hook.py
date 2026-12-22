@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Antigravity PreToolUse Spec Gate hook (5.2.0+agy.13, item R6; WO-410-10 KI-015/KI-016). Fail-closed.
+"""Antigravity PreToolUse Spec Gate hook (6.0.0+agy.13, item R6; WO-410-10 KI-015/KI-016). Fail-closed.
 
 Before `DIRECTOR/BRIEF.md` passes `spec_gate.py` (LOCKED) it gates only the KNOWN dangerous
 tool classes listed in GATE_RULES.json: file writes (`write_tools`), shell (`shell_tools`),
@@ -32,6 +32,7 @@ import os
 import pathlib
 import re
 import sys
+import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 
@@ -1260,7 +1261,19 @@ def evaluate_call(parsed, brief_p, director_p, tools_p, rules, hg, sg, rules_pat
     return False, prefix + f"MCP call `{tool}` may change something and waits until BRIEF.md is LOCKED (read-only MCP actions are allowed)" + suffix, "DENY"
 
 
-def _audit_unlisted(audit_tpl, parsed, decision):
+def _denied_mark(state_dir, conv_id):
+    """6.0.0 KI-404: the gate stopped a try of this conversation; agy_approval then says once more what the brief waits for."""
+    if not state_dir or not conv_id:
+        return
+    try:
+        folder = pathlib.Path(state_dir)
+        folder.mkdir(parents=True, exist_ok=True)
+        _COMMON.write_text_atomic(folder / f"gate_denied_{_COMMON.safe_cid(conv_id)}.json", json.dumps({"at": time.time_ns()}))
+    except Exception as error:  # noqa: BLE001 - the denial stands
+        _COMMON.tell_unchecked(state_dir, conv_id, [("規格門擋下的記號（等待的原因可能不會再說一次）", error)])
+
+
+def _audit_unlisted(audit_tpl, parsed, decision, state_dir=None):
     """Append an ALLOW_UNLISTED line to the audit log. Never changes the decision."""
     if not audit_tpl:
         return
@@ -1279,6 +1292,7 @@ def _audit_unlisted(audit_tpl, parsed, decision):
             target = audit_mod.expand(audit_tpl, folder=parsed.get("cwd"))
         audit_mod.append_entry(target, audit_mod.decision_entry(call, decision, "R6-KI015"))
     except Exception as exc:  # audit trouble is reported, the allow stands
+        _COMMON.tell_unchecked(state_dir, (parsed.get("raw") or {}).get("conversationId"), [("動作紀錄（規格門放行的新工具沒有記進 audit）", exc)])
         print(f"spec_gate_hook: audit write failed ({type(exc).__name__}: {exc})", file=sys.stderr)
 
 
@@ -1292,6 +1306,7 @@ def main(argv=None):
     ap.add_argument("--rules", default=str(HERE / "GATE_RULES.json"), help="path to GATE_RULES.json")
     ap.add_argument("--format", choices=("antigravity", "claude"), default="antigravity")
     ap.add_argument("--audit", help="audit log (base audit_log.py format, {worktree} allowed); ALLOW_UNLISTED calls are recorded here")
+    ap.add_argument("--bridge-state", help="6.0.0: the bridge's state dir (default: DIRECTOR/.bridge_state when it is there)")
     try:
         a = ap.parse_args(argv)
     except SystemExit as stop:
@@ -1329,8 +1344,11 @@ def main(argv=None):
         )
     except Exception as exc:
         return _emit(a.format, False, f"[R6] unexpected spec_gate_hook error ({type(exc).__name__}: {exc}); fail-closed")
+    state_dir = a.bridge_state or (director_p / ".bridge_state" if (director_p / ".bridge_state").is_dir() else None)
     if allow and decision == "ALLOW_UNLISTED":
-        _audit_unlisted(a.audit, parsed, decision)
+        _audit_unlisted(a.audit, parsed, decision, state_dir)
+    if not allow:
+        _denied_mark(state_dir, (parsed.get("raw") or {}).get("conversationId"))
     return _emit(a.format, allow, reason)
 
 

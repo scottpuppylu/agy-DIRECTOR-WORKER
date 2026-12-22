@@ -264,7 +264,7 @@ def install(rules, to, execute=False, skip_optional=False, adopt=False, clean_st
 
 
 def standing_in(folder):
-    """5.2.0 (KI-349): the current folder when it is `folder` or below it, else None. Windows does not rename a folder
+    """6.0.0 (KI-349): the current folder when it is `folder` or below it, else None. Windows does not rename a folder
     somebody stands in."""
     try:
         here, top = pathlib.Path.cwd(), pathlib.Path(folder)
@@ -275,7 +275,7 @@ def standing_in(folder):
 
 
 def _install_locked(new, rules, to, lines, local):
-    """5.2.0 (KI-349): this program steps out of the folder it is about to rename and back in afterwards. A shell that
+    """6.0.0 (KI-349): this program steps out of the folder it is about to rename and back in afterwards. A shell that
     stands there itself still stops the rename; only then the message says to leave the folder. Any other program that
     holds a file is reported as Windows words it."""
     inside = standing_in(to) if to.exists() else None
@@ -380,13 +380,13 @@ def used_yet(to):
 
 RULE_DOCS = ("DIRECTOR_OPERATING_RULES.md", "INDEX.md", "DIRECTOR_STATE.md", "CLAUDE.md", "CLAUDE.local.md", "AGENTS.md",
              "AGENTS.override.md", "GEMINI.md")
-VERSION_WORD = re.compile(r"(?<![\w.])[vV]?\d+\.\d+\.\d+(?:[+-][a-z]+\.\d+)?(?![\w.]*\d)")  # 5.2.0 (KI-346): v4.0.0 too
+VERSION_WORD = re.compile(r"(?<![\w.])[vV]?\d+\.\d+\.\d+(?:[+-][a-z]+\.\d+)?(?![\w.]*\d)")  # 6.0.0 (KI-346): v4.0.0 too
 PACK_WORD = re.compile(r"DIRECTOR-WORK|DW_RULES|\bDW\b|規則包|規則版本|rules? pack|rules version", re.I)
 SINCE = re.compile(r"(?:>=|≥|\bsince|\bfrom)\s*[vV]?\d+\.\d+\.\d+\S*|[vV]?\d+\.\d+\.\d+(?:[+-][a-z]+\.\d+)?\s*(?:起|以後|之後|以上|前|or later)")
 
 
 def request_lines(to, make=False):
-    """5.2.0 (KI-347): the table of the user's requests is made at an install (never one that is there), and a 5.1.0
+    """6.0.0 (KI-347): the table of the user's requests is made at an install (never one that is there), and a 5.1.0
     interim copy left in local_checks/ is named."""
     try:
         import importlib.util
@@ -405,7 +405,7 @@ def request_lines(to, make=False):
 
 
 def plain_version(text):
-    """5.2.0 (KI-346): a version as DW writes it: `v4.0.0` and `V4.0.0` are 4.0.0."""
+    """6.0.0 (KI-346): a version as DW writes it: `v4.0.0` and `V4.0.0` are 4.0.0."""
     return re.sub(r"^[vV](?=\d)", "", (text or "").strip())
 
 
@@ -470,7 +470,7 @@ def main(argv=None):
     named = re.search(r" version=(\S+)", lines[-1]) if code == 0 and lines else None
     if named:  # 5.1.0 (KI-308)
         lines[-1:-1] = old_versions(a.to, named.group(1), before)
-    if code == 0 and lines and lines[-1].startswith(("INSTALL: DONE", "INSTALL: OK", "INSTALL_CHECK: PASS")):  # 5.2.0 (KI-347)
+    if code == 0 and lines and lines[-1].startswith(("INSTALL: DONE", "INSTALL: OK", "INSTALL_CHECK: PASS")):  # 6.0.0 (KI-347)
         lines[-1:-1] = request_lines(a.to, a.cmd == "install" and a.execute)
     print("\n".join(lines))
     return code

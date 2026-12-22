@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify that an Antigravity DIRECTOR folder, `.agent/rules/`, and `.agents/` setup are valid (5.2.0+agy.13)."""
+"""Verify that an Antigravity DIRECTOR folder, `.agent/rules/`, and `.agents/` setup are valid (6.0.0+agy.13)."""
 import argparse
 import hashlib
 import json
@@ -94,6 +94,9 @@ def _extract_hook_entries(entries, need_matcher=False, require_wildcard=False):
     return cmds, matcher_issues
 
 
+OLD_PAUSE_NAME = "PAUSE.flag"  # what agy_setup.py wrote before 6.0.0 (KI-409)
+
+
 def validate_hooks_structure(hdata, beginner=False):
     problems = []
     pretool_cmd = None
@@ -140,6 +143,10 @@ def validate_hooks_structure(hdata, beginner=False):
                 problems.append(msg)
             else:
                 pretool_cmd = matches[0]
+                flag = _COMMON.extract_opt(_COMMON.split_cmd_tokens(pretool_cmd), "--pause-flag")
+                if flag and pathlib.PurePath(flag.replace("\\", "/")).name == OLD_PAUSE_NAME:
+                    problems.append(f".agents/hooks.json 'agydw-guard' reads the pause file {OLD_PAUSE_NAME}, which pause_ctl.py does not "
+                                    "write: a pause does not stop anything; run agy_setup.py --apply again")
                 has_hard_only = bool(re.search(r"(?:^|\s)--hard-only(?:\s|$)", pretool_cmd))
                 if beginner and not has_hard_only:
                     problems.append(".agents/hooks.json 'agydw-guard' in --beginner mode must include --hard-only")

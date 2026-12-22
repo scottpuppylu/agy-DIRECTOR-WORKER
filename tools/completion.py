@@ -58,7 +58,7 @@ HEADERS = {"id": ("id", "編號", "#"), "item": ("item", "項目", "內容", "na
            "depends_on": ("depends_on", "depends on", "depends", "dependencies", "依賴", "前置")}
 VISIBILITY = {"high": "high", "medium": "medium", "low": "low", "高": "high", "中": "medium", "低": "low", "": ""}
 DEFERRED = re.compile(r"after\s*-?\s*alpha|post\s*-?\s*alpha|alpha\s*(?:後|之後)|延後|deferred|later", re.I)
-WORDING = "without a recorded owner decision"  # 5.2.0 (KI-383): DEFERRED reads words, so --strict does not fail on it
+WORDING = "without a recorded owner decision"  # 6.0.0 (KI-383): DEFERRED reads words, so --strict does not fail on it
 SEVERITY = re.compile(r"^(?:P[0-4]|S[0-4]|critical|major|minor|blocker|嚴重|重大|輕微)\b", re.I)  # 5.1.0 (KI-333)
 YES = {"yes", "y", "true", "x", "✓", "✔", "是", "1", "critical"}
 SCHEMA = "completion-v1"

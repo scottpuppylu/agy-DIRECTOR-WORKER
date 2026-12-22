@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python -B -I -X utf8 DIRECTOR/adapters/antigravity/spec_gate_hook.py --brief DIRECTOR/BRIEF.md --director DIRECTOR --tools DIRECTOR/tools --audit DIRECTOR/audit/{worktree}.jsonl",
+            "command": "python -B -I -X utf8 DIRECTOR/adapters/antigravity/spec_gate_hook.py --brief DIRECTOR/BRIEF.md --director DIRECTOR --tools DIRECTOR/tools --audit DIRECTOR/audit/{worktree}.jsonl --bridge-state DIRECTOR/.bridge_state",
             "timeout": 30
           }
         ]
@@ -20,7 +20,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python -B -I -X utf8 DIRECTOR/adapters/antigravity/agy_guard.py --rules DIRECTOR/tools/guard_rules.json --profile worker --mode remind --protect DIRECTOR --pause-flag DIRECTOR/PAUSE.flag --sessions DIRECTOR/.sessions.json --audit DIRECTOR/audit/{worktree}.jsonl --bridge-state DIRECTOR/.bridge_state",
+            "command": "python -B -I -X utf8 DIRECTOR/adapters/antigravity/agy_guard.py --rules DIRECTOR/tools/guard_rules.json --profile worker --mode remind --protect DIRECTOR --pause-flag DIRECTOR/PAUSE --sessions DIRECTOR/.sessions.json --audit DIRECTOR/audit/{worktree}.jsonl --bridge-state DIRECTOR/.bridge_state",
             "timeout": 30
           }
         ]
@@ -50,7 +50,7 @@
     "PreInvocation": [
       {
         "type": "command",
-        "command": "python -B -I -X utf8 DIRECTOR/adapters/antigravity/agy_hook_bridge.py pre-invocation --state-dir DIRECTOR/.bridge_state --resume DIRECTOR/RESUME_STATE.md",
+        "command": "python -B -I -X utf8 DIRECTOR/adapters/antigravity/agy_hook_bridge.py pre-invocation --state-dir DIRECTOR/.bridge_state --resume DIRECTOR/RESUME_STATE.md --config DIRECTOR/director_work.json --brief DIRECTOR/BRIEF.md --tools DIRECTOR/tools --sessions DIRECTOR/.sessions.json",
         "timeout": 20
       }
     ],

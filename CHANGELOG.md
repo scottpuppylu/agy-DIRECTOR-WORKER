@@ -1,18 +1,18 @@
 # CHANGELOG
 
-版本號在 `VERSION`（`5.2.0+agy.13`，依 4.0.0 變體規格 `SPEC_VARIANTS_400`（建置文件，不隨本 repo 發佈）採用 PEP 440 `+agy.N` 格式接續 `3.0.0-agy.7`、`4.0.0+agy.8`、`4.0.1+agy.9` 遞增，永不歸 `1`）。基板 `5.2.0` 原文完整保留於 `CHANGELOG-upstream.md`。
+版本號在 `VERSION`（`6.0.0+agy.13`，依 4.0.0 變體規格 `SPEC_VARIANTS_400`（建置文件，不隨本 repo 發佈）採用 PEP 440 `+agy.N` 格式接續 `3.0.0-agy.7`、`4.0.0+agy.8`、`4.0.1+agy.9` 遞增，永不歸 `1`）。基板 `6.0.0` 原文完整保留於 `CHANGELOG-upstream.md`。
 
-## 5.2.0+agy.13 — 2026-12-22
+## 6.0.0+agy.13 — 2026-12-22
 
-跟上基板 DIRECTOR-WORK 5.2.0（commit `e3aef14`）。MINOR：修實際專案用 5.1.0 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 5.2.0 段；這裡只寫 agy 自己的部分。
+跟上基板 DIRECTOR-WORK 6.0.0（commit `a6f34ce`）。MAJOR：整合和優化，並修實際專案用 5.1.0 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 6.0.0 段；這裡只寫 agy 自己的部分。
 
 | 上游項目 | 怎麼處理（沿用／改寫／不做） | 理由 |
 |---|---|---|
-| 基板 5.2.0 的檔案（KI-340～383） | 沿用 | 逐位元組相同，`base_sync_check --strict` 是 PASS |
+| 基板 6.0.0 的檔案（KI-340～410） | 沿用 | 逐位元組相同，`base_sync_check --strict` 是 PASS |
 | KI-351、KI-372（使用者的同意） | 改寫 | Antigravity 的對話紀錄格式不同，`agy_consent_reader.py` 把它轉成基板讀得懂的副本 |
 | KI-359、KI-375、KI-343（待送提醒） | 改寫 | 這個平台只有 `PreInvocation` 的文字確定進得到對話，改由它送 |
 | KI-369（刪自己暫存夾裡的子資料夾） | 改寫 | 基板認的是 Claude Code 的路徑，這裡換成這個對話自己的 `brain/<對話>/scratch/` |
-| 5.1.0 的臨時補丁 `interim_5.1.0/` | 拿掉 | 5.2.0 已經內建 `request_ledger.py` |
+| 5.1.0 的臨時補丁 `interim_5.1.0/` | 拿掉 | 6.0.0 已經內建 `request_ledger.py` |
 
 ### 行為改變
 
@@ -20,7 +20,7 @@
 - `agy_guard.py`：已登記的工作者和子代理不能替使用者記同意。
 - `agy_consent_reader.py`（KI-372）：同一個專案也在 Claude Code 開時，那邊的對話照基板的讀法判斷，`consent.py` 記得進去。Antigravity 的守門仍然只認自己宿主的紀錄。
 - `agy_guard.py`：自己出錯時，會改東西的呼叫擋下，總監的對話改成詢問；不碰密鑰的讀取照常。讀不到使用者的話時只是不放行，不影響其他工作。
-- `agy_approval.py`（KI-372）：初衷卡的核准不再只看「原話有沒有出現在訊息裡」。以前使用者說「先不要」又引用那句話，也會被當成核准。現在訊息比原話多，或之後又說了話，就先列出完整原文給總監讀；總監確認後在卡上加一行編號就核准，使用者不用多做事。
+- `agy_approval.py`（KI-372）：初衷卡的核准不再只看「原話有沒有出現在訊息裡」。以前使用者說「先不要」又引用那句話，也會被當成核准。現在訊息比原話多，或之後又說了話，就先列出完整原文給總監讀；總監讀完後在卡上加一行就核准，寫法不拘，提到最新那一則的編號或照抄那句話都行；程式只核對那則訊息真的存在，使用者不用多做事。
 - `agy_hook_bridge.py`（KI-359）：待送的提醒印出來之後才記成已送達；hook 中途結束，下一次會再送。工具放行時附的說明不算送達。
 - `agy_hook_bridge.py`（KI-375、KI-343）：使用者說新的話時，列出要求清單更新之後他說過的話；和他以前糾正過的事很像時也會提醒。
 - `agy_setup.py`（KI-347、KI-374）：安裝完會印出提醒，請總監看專案的開關寫在哪裡；加 `--no-copy-tools` 時也會建立空的 `DIRECTOR/REQUESTS.md`（已有的不動）。
@@ -29,22 +29,30 @@
 - `agy_hook_bridge.py`（KI-383）：回合結束時 git 太慢沒有回答，不再當成沒有改動，會提醒這次沒有查 `RESUME_STATE.md` 夠不夠新；只提醒，不擋。
 - `agy_guard.py`（KI-369）：代理可以刪自己這個對話 `scratch/` 裡的檔案和子資料夾，工作者也可以。`scratch/` 本身、別的對話、連到外面的連結、同一行還刪別的東西，照擋。
 - 讀字詞的檢查（KI-383）：轉接層本來就沒有會擋人的；CI 的 `manual_step_scan` 跟著基板改成只列出來。
-- 新增測試組 `test_ki_372_agy_approval_read_first`、`test_ki_359_agy_delivery`；`test_ki_299_agy_release` 改成測同意紀錄。
+- 暫停（KI-409）：安裝程式寫的暫停檔名是 `PAUSE.flag`，`pause_ctl.py on` 寫的是 `PAUSE`，所以以前沒開 `--pause-hook` 的專案，暫停不會擋住任何工作。現在檔名只取自 `pause_ctl.py`；同一個資料夾裡的外掛也看暫停檔。舊安裝沒重跑 `agy_setup.py --apply` 時，`agy_setup_check.py` 和 `agy_doctor.py` 會指出來。
+- 暫停（KI-409）：使用者本人打過字的對話，沒登記成總監也可以跑 `pause_ctl.py off`，擋下的訊息會附完整指令；子代理和登記過的工作者不行。
+- 外掛 `seatbelt_hook.py`：透過 `call_mcp_tool` 叫的工具，改看裡面真正的工具名（`ToolName`）；以前購買、刪除類的工具這樣叫就不會被看到。名稱怎麼判斷沒有改。完整守門用基板的判斷。
+- `agy_hook_bridge.py`（KI-404）：收尾檢查印出的每一行都會送到對話，太長才截短並寫還有幾行；檢查自己的 `PASS` 行不送。
+- 沒有查成的檢查（KI-404、KI-411）：以前只印在看不到的地方，現在下一次呼叫模型前會說 `NOT_CHECKED`，寫明哪一項、什麼時候、為什麼；同一個原因，一個對話說一次。包括動作沒有記進紀錄、完整守門壞了只剩外掛的簡短規則、hook 收到讀不懂的內容。只提醒，不擋。
+- `agy_hook_bridge.py`：開工時檢查提醒送不送得到（資料夾能不能寫、`hooks.json` 兩邊接得上），送不到就說一次 `REMINDERS_NOT_DELIVERED`。
+- `agy_guard.py`：以前丟掉的提醒補送：暫停檢查的提醒、讀不懂的危險規則、詢問使用者時和重複迴圈時一起出現的提醒；額度不明在一個對話裡說一次。
+- `agy_approval.py`：初衷卡還沒核准時，規格門又擋下一次動作，就再說一次在等什麼。
+- 新增測試組 `test_ki_409_agy_real_pause`、`test_ki_410_agy_plugin_tool_name`、`test_ki_404_agy_reminders_arrive`、`test_ki_372_agy_two_shapes`、`test_ki_372_agy_approval_read_first`、`test_ki_359_agy_delivery`；`test_ki_299_agy_release` 改成測同意紀錄。
 
 ### 規則檔改動
 
-- 基板規則檔的改動見 `CHANGELOG-upstream.md` 的 5.2.0 段，這裡照用。
+- 基板規則檔的改動見 `CHANGELOG-upstream.md` 的 6.0.0 段，這裡照用。
 - `AGENTS.md`（Antigravity 外掛的規則）：只更新標題裡的版本號，規則文字沒有改。
 
 ### 從 5.1.0 升級
 
-- 先照 `CHANGELOG-upstream.md` 5.2.0 段的「遷移」做，再重跑一次 `agy_setup.py --apply`。
+- 先照 `CHANGELOG-upstream.md` 6.0.0 段的「遷移」做，再重跑一次 `agy_setup.py --apply`；沒重跑的話，暫停仍然擋不住工作。
 - 總監的對話要登記過（`--register-director <CID>`），才收得到待送的提醒。
 - 總監看一次專案的開關寫在哪裡，填 `requests.switch_patterns`；沒有就填 `[]`。
 
 ### 延後
 
-- 沒有在 5.2.0 的 App、CLI、IDE 裡實測，見 `adapters/antigravity/README.md` 的 `NOT_VERIFIED` 清單。
+- 沒有在 6.0.0 的 App、CLI、IDE 裡實測，見 `adapters/antigravity/README.md` 的 `NOT_VERIFIED` 清單。
 
 對齊初衷：初衷 5（成品要真的對：使用者說的話由總監讀懂，不用關鍵字猜）；不誤擋；使用者不用多做事。
 

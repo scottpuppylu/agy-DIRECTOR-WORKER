@@ -353,7 +353,7 @@ def test_names(registry, repos):
 
 def parse_repos(values):
     """{layer: folder} from --repo values: `DIR` is the base layer, `LAYER=DIR` another one; the name may be in any script
-    (5.2.0, KI-367). Two folders for one layer is an error: the first would be lost without a word."""
+    (6.0.0, KI-367). Two folders for one layer is an error: the first would be lost without a word."""
     repos = {}
     for value in values or []:
         got = None if pathlib.Path(value).is_dir() else re.match(r"^([^\W\d][\w\-]*)=(.+)$", value)

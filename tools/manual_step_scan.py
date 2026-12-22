@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Manual-step scan (5.0.0, KI-040, P-06): find sentences in the rules pack that hand a technical step to the user
 (the PO) instead of letting a tool or an agent do it. Run on the whole pack before a release.
-5.2.0 (KI-383): a reminder. Whether a sentence hands over a step is read from words, so a hit never stops a release or a
+6.0.0 (KI-383): a reminder. Whether a sentence hands over a step is read from words, so a hit never stops a release or a
 CI run (exit 0); the lines are shown and the agent who releases reads them. The word lists get no more words.
 
   manual_step_scan.py [PATH ...] [--summary]

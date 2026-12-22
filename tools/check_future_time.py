@@ -5,7 +5,7 @@
 One line per record time later than now (plus the slack), `~ WARN FUTURE_TIMESTAMP <file>:<line> <time> is later than
 now <now>`, then the last line `FUTURE_TIME: OK|WARN files=n stamps=n future=n`. Exit 1 when the time in a record field
 (UPDATED: / 更新時間 / ts / timestamp / RAN / 寫於 / 記錄於) is later than now (gate_check --resume fails on it, P-20), else 0:
-5.2.0 (KI-383), whether any other line is a record or a plan is read from its words, so it only warns. 2 when no file can
+6.0.0 (KI-383), whether any other line is a record or a plan is read from its words, so it only warns. 2 when no file can
 be read. A record field has one legal exit, （未來） / (future) on its line; plan words do not excuse it.
 A missing file is skipped with `~ SKIP <file>: not found`.
 
@@ -36,7 +36,7 @@ KEY = re.compile(r"(?:\bUPDATED|更新(?:時間)?|時間|\bTIME|\bDATE|日期|\"
                  r"\s*[:=：]\s*\"?\s*$", re.I)
 PLAN = re.compile(r"預計|預定|截止|到期|期限|之前|以前|排程|喚醒|下次|計畫|（未來）|\(future\)|\buntil\b|\bdue\b|"
                   r"\bdeadline\b|\bETA\b|\bwake|\bschedul|\bresets?\b|\bresetsAt\b|\bnext\b", re.I)
-# 5.2.0 (KI-383): the fields whose value is the time something was written; MEANT is their legal exit. PLAN above only
+# 6.0.0 (KI-383): the fields whose value is the time something was written; MEANT is their legal exit. PLAN above only
 # decides what a reminder leaves out, and gets no more words.
 FIELD = re.compile(r"(?:(?<![\w-])(?:UPDATED|ts|timestamp|RAN)|更新時間|寫於|記錄於)\"?\s*[:=：]\s*\"?\s*$", re.I)
 MEANT = re.compile(r"（未來）|\(future\)", re.I)
@@ -98,7 +98,7 @@ def future_stamps(text, now, tz=None, slack_min=10, fields=False):
 
 
 def stale_header(text, now, tz=None, slack_min=60):
-    """5.2.0 (KI-357): (the UPDATED stamp, the newest record stamp under it) when the header of a RESUME_STATE is more than
+    """6.0.0 (KI-357): (the UPDATED stamp, the newest record stamp under it) when the header of a RESUME_STATE is more than
     SLACK_MIN older than a record time below it, else None: the header is what a resume reads first. Plans, code and
     times later than NOW are not counted; an UPDATED without a time of day counts as the end of that day."""
     tz = tz or datetime.datetime.now().astimezone().tzinfo

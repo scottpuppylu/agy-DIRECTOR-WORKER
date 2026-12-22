@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-test suite for adapters/antigravity (agy-DIRECTOR-WORKER 5.2.0+agy.13).
+"""Self-test suite for adapters/antigravity (agy-DIRECTOR-WORKER 6.0.0+agy.13).
 
 Exercises R6 (`spec_gate_hook.py`), `agy_guard.py` (fail-closed, G00/G01/G02/AG43/G50/AG53,
 PowerShell `-Path:`, `find_by_name`, `--protect`, MCP mapping, `--pause-flag`, `--overwrite-utf8`),
@@ -16,6 +16,7 @@ once, as the base tools/selftest.py --only does; the summary then ends `; only=<
 run (a typo, a helper, a group of the base suite) or an empty list is an error, exit 2: it never runs 0 groups and
 passes.
 """
+import argparse
 import ast
 import asyncio
 import hashlib
@@ -336,7 +337,7 @@ def _agy_tool(name):
 
 
 def test_ki_299_agy_release(tmp):
-    """5.1.0 KI-299, 5.2.0 KI-372 on Antigravity: a push, a removal or a deletion runs only when the director recorded the
+    """5.1.0 KI-299, 6.0.0 KI-372 on Antigravity: a push, a removal or a deletion runs only when the director recorded the
     user's own message for exactly that action (consent.py, read through agy_consent_reader). No word of the user is judged by a
     program; nobody else's words can be recorded; what he says afterwards has to be read first; the real command runs."""
     repo = init_git_repo(tmp / "ki299_repo")
@@ -539,7 +540,7 @@ def test_agy_guard(tmp):
         "sessions": {"dir-conv-1": {"profile": "director", "name": "Director"}},
         "protected": [str((director / "**").as_posix())],
     }), encoding="utf-8")
-    pause_flag = director / "PAUSE.flag"
+    pause_flag = director / "PAUSE"
 
     base_args = [
         "--rules", str(rules), "--mode", "block",
@@ -2245,7 +2246,7 @@ def _ki372_read(brief, step):
 
 
 def test_ki_372_agy_approval_read_first(tmp):
-    """5.2.0 KI-372: the approval hook has no list of yes or no words. The card's words alone in the user's last message approve;
+    """6.0.0 KI-372: the approval hook has no list of yes or no words. The card's words alone in the user's last message approve;
     a message that says more (a no among them) or a later message is shown whole and approves only after the agent wrote on
     the card that it read up to there; a newer message asks again; three negatives that approve at once."""
     bridge = HERE / "agy_hook_bridge.py"
@@ -2281,6 +2282,12 @@ def test_ki_372_agy_approval_read_first(tmp):
     rec = [json.loads(p.read_text(encoding="utf-8")) for p in (director / "brief-history").glob("*.approval.json")]
     check("KI-372 read up to the newest: approved, the record keeps the words and the number", "SPEC_APPROVAL: APPROVED" in text and len(rec) == 1
           and rec[0].get("read_upto") == 3 and rec[0].get("said") == KI017_WORDS, f"{text} {rec}")
+    for name, line, want in (("ki372_free", "我把第 2 則也讀完了，是另外一件小事，這張卡照做", True), ("ki372_words", "他最後說「順便把標題改藍色。」，不影響這張卡", True),
+                             ("ki372_none", "都讀完了", False), ("ki372_other", "他說可以", False)):
+        brief, ask, _, _ = talk(name, _agy_user(1, KI017_WORDS), _agy_user(2, "順便把標題改藍色"))
+        _ki372_read(brief, line)
+        text = ask()
+        check(f"KI-372 {name}: any wording that names the newest message counts, one that names none does not", ("SPEC_APPROVAL: APPROVED" in text) is want, text)
     for name, steps in (("ki372_plain", [_agy_user(1, KI017_WORDS + "。")]), ("ki372_quoted", [_agy_user(1, f"「{KI017_WORDS}」")]),
                         ("ki372_before", [_agy_user(1, "先不要做後台"), _agy_user(2, KI017_WORDS)])):
         text = talk(name, *steps)[1]()
@@ -2315,7 +2322,7 @@ def test_ki_372_agy_two_shapes(tmp):
 
 
 def test_ki_359_agy_delivery(tmp):
-    """5.2.0 KI-359, KI-375, KI-343: a kept reminder counts as given only when the PreInvocation hook, whose text reaches the
+    """6.0.0 KI-359, KI-375, KI-343: a kept reminder counts as given only when the PreInvocation hook, whose text reaches the
     model, has printed it: not when a tool call was allowed with a note, not when the hook ended before its answer. Once each;
     a worker, a subagent and an unregistered conversation neither get one nor use it up."""
     bridge, cid, brain = HERE / "agy_hook_bridge.py", "ki359dir-conv", tmp / "ki359_brain"
@@ -2408,7 +2415,7 @@ def test_ki_359_agy_delivery(tmp):
 
 
 def test_ki_383_agy_git_silent(tmp):
-    """5.2.0 KI-383 on Antigravity: git that gave no answer is not known, so the Stop hook lets the turn end but says that
+    """6.0.0 KI-383 on Antigravity: git that gave no answer is not known, so the Stop hook lets the turn end but says that
     RESUME_STATE.md was not checked, and a push is stopped with that reason, never `no remote named origin`; git that answers
     leaves no such line."""
     import types
@@ -2448,8 +2455,254 @@ def test_ki_383_agy_git_silent(tmp):
           and "git did not answer" in said and "no remote named" not in said, said)
 
 
+def test_ki_409_agy_real_pause(tmp):
+    """6.0.0 KI-409: the pause the user asked for really stops the work. Installed with agy_setup.py, paused with the installed
+    `pause_ctl.py on`, asked with the very command line of the installed hooks.json: a write is stopped, reading and
+    `pause_ctl.py status` go on, and after `off` the write goes on. The file name has one source, pause_ctl.py; the plugin in the
+    same folder stops too. Way out without a step for the user: the conversation he types in may run `pause_ctl.py off` (a
+    subagent or a registered worker may not)."""
+    home = tmp / "ki409 home"
+    home.mkdir()
+    env = {"USERPROFILE": str(home), "HOME": str(home)}
+    repo = init_git_repo(tmp / "ki409 repo", {"src/app.py": "x = 1\n"})
+    rc, out, err = run_py(HERE / "agy_setup.py", ["--repo", str(repo), "--rules", str(ROOT), "--init-director", "--apply",
+                                                  "--register-director", "ki409-director"], env_extra=env)
+    check("KI-409 agy install", rc == 0 and "AGY_SETUP: DONE" in out, out[-600:] + err[-600:])
+    director = repo / "DIRECTOR"
+    hooks = json.loads((repo / ".agents" / "hooks.json").read_text(encoding="utf-8"))
+    command = hooks["agydw-guard"]["PreToolUse"][0]["hooks"][0]["command"]
+    ctl = director / "tools" / "pause_ctl.py"
+
+    def ask(payload, script=None):
+        if script:
+            return hook_call(script, [], payload, cwd=repo, env_extra=env)[1]
+        done = subprocess.run(command, shell=True, input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8",
+                              cwd=str(repo / ".agents"), env={**os.environ, **env})
+        return parse_decision(done.stdout)
+
+    write = lambda cid="ki409-worker": agy_tool_payload("write_to_file", {"TargetFile": str(repo / "src" / "app.py"), "CodeContent": "y"}, cid=cid, cwd=repo)  # noqa: E731
+    seatbelt = director / "adapters" / "antigravity" / "plugin" / "director-work" / "scripts" / "seatbelt_hook.py"
+    check("KI-409 not paused: the write goes on", ask(write()).get("decision") == "allow")
+    rc, out, err = run_py(ctl, ["on", "--director", str(director), "--reason", "ki409 hold"], env_extra=env)
+    check("KI-409 pause_ctl on", rc == 0, out + err)
+    dec = ask(write())
+    check("KI-409 paused for real: the installed guard command stops the write", dec.get("decision") == "deny" and "PAUSED" in str(dec.get("reason")) and "ki409 hold" in str(dec.get("reason")), str(dec))
+    dec = ask(write(), seatbelt)
+    check("KI-409 paused: the plugin in the same folder stops the write", dec.get("decision") == "deny" and "PAUSED" in str(dec.get("reason")), str(dec))
+    check("KI-409 paused: the plugin leaves the registered director as the guard does", ask(write("ki409-director"), seatbelt).get("decision") == "allow")
+    check("KI-409 paused: reading goes on", ask(agy_tool_payload("view_file", {"AbsolutePath": str(repo / "src" / "app.py")}, cwd=repo)).get("decision") == "allow")
+    line = lambda verb: f'python "{ctl.as_posix()}" {verb} --director "{director.as_posix()}"'  # noqa: E731
+    sh = lambda text, cid: agy_tool_payload("run_command", {"CommandLine": text}, cid=cid, cwd=repo)  # noqa: E731
+    check("KI-409 paused: pause_ctl status goes on", ask(sh(line("status"), "ki409-worker")).get("decision") == "allow")
+    check("KI-409 paused: a subagent (nobody typed there) may not lift it", ask(sh(line("off"), "ki409-worker")).get("decision") == "deny")
+    log = home / ".gemini" / "antigravity" / "brain" / "ki409-user" / ".system_generated" / "logs" / "transcript.jsonl"
+    log.parent.mkdir(parents=True)
+    log.write_text(json.dumps(_agy_user(1, "繼續做"), ensure_ascii=False) + "\n", encoding="utf-8")
+    dec = ask(write("ki409-user"))
+    check("KI-409 paused: the user's own conversation waits too, and is told how to lift it",
+          dec.get("decision") == "deny" and "pause_ctl.py" in str(dec.get("reason")) and " off --director " in str(dec.get("reason")), str(dec))
+    check("KI-409 the user's own conversation may lift it", ask(sh(line("off"), "ki409-user")).get("decision") == "allow")
+    check("KI-409 ... but nothing beside it", ask(sh(line("off") + " && echo x > src/app.py", "ki409-user")).get("decision") == "deny")
+    rc, out, err = run_py(ctl, ["off", "--director", str(director)], env_extra=env)
+    check("KI-409 pause_ctl off: the write goes on again", rc == 0 and ask(write()).get("decision") == "allow", out + err)
+
+    name = _load_fresh(TOOLS / "pause_ctl.py", "_t_ki409_ctl").flag_paths(argparse.Namespace(flag=None, director="DIRECTOR"))[0].as_posix()
+    template = (HERE / "hooks.antigravity.json").read_text(encoding="utf-8")
+    check("KI-409 the hooks template names pause_ctl's own file", re.findall(r"--pause-flag (\S+)", template) == [name], name)
+    old = command.replace(f"{director.as_posix()}/{pathlib.Path(name).name}", f"{director.as_posix()}/PAUSE.flag")
+    hooks["agydw-guard"]["PreToolUse"][0]["hooks"][0]["command"] = old
+    problems = _load_fresh(HERE / "agy_setup_check.py", "_t_ki409_check").validate_hooks_structure(hooks)[0]
+    check("KI-409 an install of an older version is named by setup_check and the doctor", old != command and any("PAUSE.flag" in p and "agy_setup.py" in p for p in problems), str(problems))
+
+
+def test_ki_410_agy_plugin_tool_name(tmp):
+    """6.0.0 (tool audit, plugin): Antigravity calls most MCP tools as call_mcp_tool, the real name in ToolName. The standalone
+    plugin looked only at names that begin with mcp, so a purchase went through; now the real name gets the same look. How a
+    name is judged is not changed here. Reads, a server whose own name sounds like paying and words in the arguments go on."""
+    belt = _load_fresh(PLUGIN_DIR / "scripts" / "seatbelt_hook.py", "_t_ki410_belt")
+
+    def ask(tool, mode="remind", server="demo", **more):
+        args = {"ServerName": server, "ToolName": tool, "Arguments": more or {}}
+        return belt.fallback_eval(json.dumps(agy_tool_payload("call_mcp_tool", args)), mode=mode)
+
+    dec = ask("buy_item")
+    check("KI-410 plugin: call_mcp_tool buy_item is stopped and names the tool", dec["decision"] == "deny" and "[G30]" in dec["reason"] and "buy_item" in dec["reason"] and "Allowed:" in dec["reason"], str(dec))
+    packed = {"toolCall": {"name": "call_mcp_tool", "arguments": json.dumps({"ServerName": "demo", "ToolName": "\"buy_item\""})}}
+    check("KI-410 plugin: the same with the arguments as text", belt.fallback_eval(json.dumps(packed))["decision"] == "deny")
+    check("KI-410 plugin: trash_file block / ask", (ask("trash_file", "block")["decision"], ask("trash_file", "ask")["decision"]) == ("deny", "force_ask"))
+    for label, dec in (("a read", ask("get_item", "block")), ("a server named payments", ask("get_status", "block", server="payments")),
+                       ("the word in the arguments", ask("search_docs", "block", query="how to buy and delete"))):
+        check(f"KI-410 plugin counterexample: {label} goes on", dec == {"decision": "allow"}, str(dec))
+    direct = json.dumps(agy_tool_payload("mcp_shop_buy_item", {}))
+    check("KI-410 plugin: a direct name as before", belt.fallback_eval(direct)["decision"] == "deny")
+
+
+def test_ki_404_agy_reminders_arrive(tmp):
+    """6.0.0 (tool audit, items 20-26): what a check says reaches the conversation. Every look here ends at the text of
+    PreInvocation / SessionStart, the only one known to reach the model: every line of the Stop tools but their own PASS; the
+    errors that went to stderr only; what the guard dropped; `could not be sent` once at the start; a check that broke says so,
+    once per conversation and cause, and never blocks; the approval hook says its reason again after the gate stopped another
+    try."""
+    import types
+    repo = init_git_repo(tmp / "ki404 repo", {"src/app.py": "x = 1\n"})
+    director = repo / "DIRECTOR"
+    director.mkdir()
+    state = director / ".bridge_state"
+    bridge = _load_fresh(HERE / "agy_hook_bridge.py", "_t_ki404_bridge")
+    guard = _load_fresh(HERE / "agy_guard.py", "_t_ki404_guard")
+    pre = lambda cid: _inject_text(inproc_hook(bridge, ["pre-invocation", "--state-dir", str(state)], {"conversationId": cid}, cwd=repo)[1] or {})  # noqa: E731
+    fake = lambda out="", err="", rc=0: types.SimpleNamespace(**dict({k: getattr(subprocess, k) for k in dir(subprocess) if not k.startswith("__")},  # noqa: E731
+                                                                   run=lambda *a, **k: types.SimpleNamespace(stdout=out, stderr=err, returncode=rc)))
+    real_run, stop = bridge.subprocess, ["stop-check", "--repo", str(repo), "--state-dir", str(state), "--round-guard"]
+    ended = lambda cid: {"conversationId": cid, "terminationReason": "NO_TOOL_CALL"}  # noqa: E731
+
+    # 20: the Stop tools
+    lines = ["ROUND_GUARD: PASS files=0 defects=0", "~ WARN TIMERS_UNKNOWN probe", "a line with no mark", json.dumps({"systemMessage": "from json"})]
+    bridge.subprocess = fake("\n".join(lines) + "\n" + "z" * 5000 + "\n" + "\n".join(f"more {n}" for n in range(40)))
+    rc, dec = inproc_hook(bridge, stop, ended("k20"), cwd=repo)
+    text = pre("k20")
+    check("KI-404 item 20: every line of a Stop tool arrives, not its own PASS", (dec or {}).get("decision") == "allow" and all(x in text for x in ("TIMERS_UNKNOWN", "a line with no mark", "from json")) and "PASS files=0" not in text, text[:400])
+    check("KI-404 item 20: too long is cut and says how much is left", len(text) < 4000 and "還有" in text, str(len(text)))
+    bridge.subprocess = fake("", "Traceback\nValueError: broken probe\n", 1)
+    inproc_hook(bridge, stop, ended("k20b"), cwd=repo)
+    text = pre("k20b")
+    check("KI-404 a Stop tool that broke is said, the turn ends", "NOT_CHECKED" in text and "round_check.py" in text and "broken probe" in text, text)
+    bridge.subprocess = real_run
+
+    # 21 / 25: the bridge's own errors
+    blocked = tmp / "ki404_a_file"
+    blocked.write_text("x", encoding="utf-8")
+    post = ["post-tool", "--state-dir", str(state), "--audit-log", str(blocked / "log.jsonl")]
+    call = lambda cid: {**agy_tool_payload("view_file", {"AbsolutePath": str(repo / "src/app.py")}, cid=cid), "hookEventName": "PostToolUse"}  # noqa: E731
+    inproc_hook(bridge, post, call("k21"), cwd=repo)
+    first = pre("k21")
+    inproc_hook(bridge, post, call("k21"), cwd=repo)
+    check("KI-404 item 21: an action that was not logged is said, once in a conversation", "NOT_CHECKED" in first and "動作紀錄" in first and "NOT_CHECKED" not in pre("k21"), first)
+    real = bridge._waiting_notices
+    bridge._waiting_notices = lambda *a: (_ for _ in ()).throw(ValueError("box probe"))
+    text = pre("k21b")
+    bridge._waiting_notices = real
+    check("KI-404 item 21: kept reminders that could not be read are said in the same answer", "NOT_CHECKED" in text and "box probe" in text, text)
+    real = bridge._hear
+    ap, log = bridge.load_sibling("agy_approval"), tmp / "ki404_log.jsonl"
+    log.write_text(json.dumps(_agy_user(1, "x"), ensure_ascii=False) + "\n", encoding="utf-8")
+    kept, ap.transcript_for = ap.transcript_for, lambda *a, **k: (log, None)
+    bridge._hear = lambda *a, **k: (_ for _ in ()).throw(ValueError("hear probe"))
+    (director / "director_work.json").write_text("{}", encoding="utf-8")  # what every install has; without one there is no project
+    bridge._after_stop_gate(argparse.Namespace(state_dir=str(state), repo=str(repo)), {"conversationId": "k21c", "cwd": str(repo)}, [])
+    bridge._hear, ap.transcript_for = real, kept
+    rows = list(bridge.UNCHECKED)
+    bridge.UNCHECKED.clear()
+    check("KI-404 item 21: the same at Stop", len(rows) == 1 and "hear probe" in str(rows[0]), str(rows))
+    inproc_raw(bridge, ["post-tool", "--state-dir", str(state)], "{not json")
+    check("KI-404 item 25: a hook input nobody could read is said", "NOT_CHECKED" in pre("k25"), "")
+    real = bridge.cmd_stop_check
+    bridge.cmd_stop_check = lambda a: (_ for _ in ()).throw(RuntimeError("stop probe"))
+    rc, dec = inproc_hook(bridge, stop, ended("k25b"), cwd=repo)
+    bridge.cmd_stop_check = real
+    check("KI-404 item 25: a hook that breaks lets the turn end and says so", rc == 0 and (dec or {}).get("decision") == "allow" and "stop probe" in pre("k25b"), str(dec))
+
+    # 22 / 24: the start of a session
+    hooks = repo / ".agents" / "hooks.json"
+    hooks.parent.mkdir()
+    entry = lambda text: {"type": "command", "command": text}  # noqa: E731
+    good = {"agydw-guard": {"PreToolUse": [{"matcher": "*", "hooks": [entry(f'python agy_guard.py --bridge-state "{state.as_posix()}"')]}]},
+            "agydw-audit-and-bridge": {"PreInvocation": [entry(f'python agy_hook_bridge.py pre-invocation --state-dir "{state.as_posix()}"')]}}
+    begin = lambda folder=state: inproc_hook(bridge, ["session-start", "--state-dir", str(folder), "--resume", str(repo / "none.md"), "--banner"],  # noqa: E731
+                                             {"conversationId": "k24", "cwd": str(repo)}, cwd=repo)[1] or {}
+    hooks.write_text(json.dumps(good), encoding="utf-8")
+    dec = begin()
+    marks = " ".join(str(((s.get("systemMessage") or {}).get("metadata") or {}).get("user_markdown") or "") for s in dec.get("injectSteps") or [])
+    check("KI-404 item 24 counterexample: a good install says nothing", "REMINDERS_NOT_DELIVERED" not in _inject_text(dec), _inject_text(dec))
+    check("KI-404 item 22: the model is told the state file was not read, the badge does not say it was", "none.md" in _inject_text(dec) and "RESUME_STATE 已注入" not in marks, marks)
+    for label, change in (("no --bridge-state", {"agydw-guard": {"PreToolUse": [{"matcher": "*", "hooks": [entry("python agy_guard.py --mode remind")]}]}}),
+                          ("no PreInvocation hook", {"agydw-audit-and-bridge": {}}),
+                          ("two folders", {"agydw-audit-and-bridge": {"PreInvocation": [entry("python agy_hook_bridge.py pre-invocation --state-dir elsewhere")]}})):
+        hooks.write_text(json.dumps({**good, **change}), encoding="utf-8")
+        text = _inject_text(begin())
+        check(f"KI-404 item 24: {label}: said at the start of the session", text.count("REMINDERS_NOT_DELIVERED") == 1, text)
+    hooks.write_text(json.dumps(good), encoding="utf-8")
+    text = _inject_text(begin(blocked / "state"))
+    check("KI-404 item 24: a folder that cannot be written is said", "REMINDERS_NOT_DELIVERED" in text, text)
+
+    # 23 / 25: the guard
+    base = ["--rules", str(TOOLS / "guard_rules.json"), "--mode", "remind", "--bridge-state", str(state)]
+    ls = lambda cid: agy_tool_payload("run_command", {"CommandLine": "git status"}, cid=cid, cwd=repo)  # noqa: E731
+    real = guard._run_b7_pre_tool_script
+    guard._run_b7_pre_tool_script = lambda name, *a, **k: (None, {"pause_ctl.py": ["~ WARN pause probe"], "hook_guard.py": ["~ WARN DANGER_RULES_INVALID probe"],
+                                                                 "usage_line.py": ["~ WARN USAGE_UNKNOWN probe; nothing is blocked"]}[name])
+    write = agy_tool_payload("write_to_file", {"TargetFile": str(repo / "src/app.py"), "CodeContent": "y"}, cid="k23", cwd=repo)
+    inproc_hook(guard, base + ["--pause-hook", str(director / "PAUSE")], write, cwd=repo)
+    check("KI-404 item 23: a reminder of pause_ctl arrives", "pause probe" in pre("k23"))
+    inproc_hook(guard, base + ["--hard-only", "--b7-pre-tool"], ls("k23b"), cwd=repo)
+    check("KI-404 item 23: a broken danger rule is said in beginner mode too", "DANGER_RULES_INVALID" in pre("k23b"))
+    said = []
+    for _ in range(2):
+        rc, dec = inproc_hook(guard, base + ["--usage-line"], ls("k23c"), cwd=repo)
+        said.append(pre("k23c"))
+    check("KI-404 item 23: usage not known is said once in a conversation, never on every call", "USAGE_UNKNOWN" in said[0] and "USAGE_UNKNOWN" not in said[1] and dec.get("decision") == "allow", str(said))
+    guard._run_b7_pre_tool_script = lambda *a, **k: (None, ["~ WARN ask probe"])
+    rc, dec = inproc_hook(guard, [*base[:3], "ask", *base[4:], "--b7-pre-tool"], agy_tool_payload("run_command", {"CommandLine": "git push origin main"}, cid="k23d", cwd=repo), cwd=repo)
+    check("KI-404 item 23: a reminder beside a question arrives", dec.get("decision") == "force_ask" and "ask probe" in pre("k23d"), str(dec))
+    guard._run_b7_pre_tool_script = real
+    real = guard._COMMON.find_repo
+    guard._COMMON.find_repo = lambda *a: (_ for _ in ()).throw(OSError("hint probe"))
+    rc, dec = inproc_hook(guard, base, ls("k25c"), cwd=repo)
+    guard._COMMON.find_repo = real
+    text = pre("k25c")
+    check("KI-404 item 25: reminders of the rules that could not be made are said, the call goes on", dec.get("decision") == "allow" and "NOT_CHECKED" in text and "hint probe" in text, text)
+    inproc_hook(guard, base + ["--audit", str(blocked / "log.jsonl")], agy_tool_payload("run_command", {"CommandLine": "git push origin main"}, cid="k25d", cwd=repo), cwd=repo)
+    text = pre("k25d")
+    check("KI-404 item 25: a decision that was not logged is said", "NOT_CHECKED" in text and "守門紀錄" in text, text)
+
+    # 25: the audit, the spec gate, the plugin
+    audit = _load_fresh(HERE / "agy_audit.py", "_t_ki404_audit")
+    inproc_raw(audit, ["hook-append", "--log", str(tmp / "ki404_log" / "a.jsonl"), "--bridge-state", str(state)], "{not json")
+    check("KI-404 item 25: hook-append with an input it cannot read says so", "NOT_CHECKED" in pre("k25e"))
+    base_log = audit.load_sibling("audit_log")
+    kept, base_log.event_entry = base_log.event_entry, lambda *a, **k: (_ for _ in ()).throw(OSError("rule_change probe"))
+    notes = []
+    audit.append_payload_entry(str(tmp / "ki404_log" / "b.jsonl"), agy_tool_payload("write_to_file", {"TargetFile": str(repo / "AGENTS.md"), "CodeContent": "y"}, cid="k25f"), step_info=(True, "DONE", "ok", None), notes=notes)
+    base_log.event_entry = kept
+    check("KI-404 item 25: a rule change that was not logged is handed to the bridge", len(notes) == 1 and "rule_change probe" in str(notes[0]), str(notes))
+    spec = _load_fresh(HERE / "spec_gate_hook.py", "_t_ki404_spec")
+    spec._audit_unlisted(str(blocked / "log.jsonl"), {"tool": "new_tool", "raw": {"conversationId": "k25g"}, "cwd": str(repo)}, "ALLOW_UNLISTED", str(state))
+    check("KI-404 item 25: the spec gate's audit line that failed is said", "NOT_CHECKED" in pre("k25g"))
+    belt = _load_fresh(HERE / "plugin" / "director-work" / "scripts" / "seatbelt_hook.py", "_t_ki404_belt")
+    belt.find_full_guard = lambda: (HERE / "agy_guard.py", TOOLS / "guard_rules.json")
+    belt._delegate_in_process = lambda *a, **k: (_ for _ in ()).throw(ValueError("belt probe"))
+    belt.ROOT_DIR = director
+    rc, dec = inproc_hook(belt, ["--mode", "block"], agy_tool_payload("run_command", {"CommandLine": "git push --force origin main"}, cid="k25h", cwd=repo), cwd=repo)
+    check("KI-404 item 25: the plugin that fell back to its short rules says so, and still stops", dec.get("decision") == "deny" and "belt probe" in str(dec.get("reason")) and "belt probe" in pre("k25h"), str(dec))
+
+    # 26: the approval hook
+    cid = "0b54b600-d3fe-442a-8260-2b54fc61d404"
+    arepo, adir, brief, sg_args, brain, bargs = _ki017_setup(tmp, "ki404_chat")
+    tp = _agy_transcript(brain, cid, [_agy_user(1, "先看看")])
+    turn = lambda: _inject_text(hook_call(HERE / "agy_hook_bridge.py", bargs, {"conversationId": cid, "transcriptPath": str(tp)}, cwd=arepo)[1])  # noqa: E731
+    src = agy_tool_payload("write_to_file", {"TargetFile": str(arepo / "src" / "n.py"), "CodeContent": "x"}, cid=cid, cwd=arepo)
+    seen = [turn(), turn()]
+    _, dec, out, _ = hook_call(HERE / "spec_gate_hook.py", sg_args, src, cwd=arepo)
+    seen += [turn(), turn()]
+    check("KI-404 item 26: the reason is said, not at every call, and again after the gate stopped another try",
+          dec.get("decision") == "deny" and [("NO_USER_WORDS" in s) for s in seen] == [True, False, True, False], str(seen) + out)
+
+
+def inproc_raw(mod, argv, raw):
+    """main(argv) in-process with RAW on stdin (inproc_hook sends JSON)."""
+    import contextlib
+    import io
+    old, sys.stdin = sys.stdin, io.StringIO(raw)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+            mod.main(argv)
+        return out.getvalue()
+    finally:
+        sys.stdin = old
+
+
 def test_ki_369_agy_own_scratch(tmp):
-    """5.2.0 KI-369 on Antigravity: what this conversation made in its own <brain>/<conversation>/scratch/ may be deleted by it, a
+    """6.0.0 KI-369 on Antigravity: what this conversation made in its own <brain>/<conversation>/scratch/ may be deleted by it, a
     worker too: neither the cleaner rule G10 nor the danger rule D04 (--b7-pre-tool) stops it. All else is stopped as before:
     scratch itself, everything in it at once, another conversation's, a way or a link out, another folder on the line, a
     secret read on the line. The rules file of this test counts no temp folder as scratch, since the test runs in one. The
@@ -3743,7 +3996,7 @@ def test_ki_042_agy_allowed_on_deny_and_ask(tmp):
     ask = ["--rules", str(rules), "--mode", "ask", "--protect", str(director), "--overwrite-utf8"]
     remind = ["--rules", str(rules), "--mode", "remind", "--protect", str(director), "--overwrite-utf8"]
     sh = lambda c: agy_tool_payload("run_command", {"CommandLine": c}, cwd=repo)  # noqa: E731
-    pause_flag = director / "PAUSE.flag"
+    pause_flag = director / "PAUSE"
     pause_flag.write_text("paused\n", encoding="utf-8")
     guard_cases = [
         ("G00 rules file", block, agy_tool_payload("edit_file", {"Path": str(rules)}), "deny", "[G00]"),
@@ -5201,6 +5454,9 @@ def main(argv=None):
         _group(test_ki_359_agy_delivery, tmp)
         _group(test_ki_383_agy_git_silent, tmp)
         _group(test_ki_369_agy_own_scratch, tmp)
+        _group(test_ki_409_agy_real_pause, tmp)
+        _group(test_ki_410_agy_plugin_tool_name, tmp)
+        _group(test_ki_404_agy_reminders_arrive, tmp)
         _group(test_ki_017_no_paste_instruction_in_docs, tmp)
         _group(test_ki_017_block_rules_purpose, tmp)
         _group(test_ki_057_abbrev_long_flags, tmp)

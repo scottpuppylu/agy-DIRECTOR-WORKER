@@ -1,4 +1,4 @@
-"""What a check looked at, and what it left out (5.2.0, KI-348). A library: other tools load it, nobody runs it.
+"""What a check looked at, and what it left out (6.0.0, KI-348). A library: other tools load it, nobody runs it.
 
 A check that says "all passed" says nothing about what it never opened. A project's check passed for weeks while a whole
 folder of the same kind of files was outside its list. So a check prints both sides:
@@ -72,7 +72,7 @@ def ignored_folders(repo):
 
 
 def ignored_left(folder):
-    """5.2.0 (KI-376): the ignored files and folders of a checkout that nothing makes again (local data, records): `git worktree
+    """6.0.0 (KI-376): the ignored files and folders of a checkout that nothing makes again (local data, records): `git worktree
     remove` deletes them with it and does not say so. None: git gave no answer."""
     code, out = git(folder, "--no-optional-locks", "status", "--porcelain", "--ignored", "-z", timeout=30)
     if code != 0:

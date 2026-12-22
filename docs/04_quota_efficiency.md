@@ -122,9 +122,9 @@
 
 - 每週一次（或額度重置時）：跑 `usage_report.py` 和 `context_probe.py`，和上週的 `BASELINE_METRICS.md` 比較：每次呼叫上下文中位數、≥25 萬的讀入比例、固定成本、圖片數、Bash 輸出量。
 - 同一次加跑 `usage_mix.py --since <上週一> --check`（五大類對門檻、各 session 的比例、RESTART 行）和 `poll_hint.py report --log <動作紀錄> --days 7 --sessions <sessions 檔>`（各線手動讀 log 的次數）。
-- 壓縮太頻繁、工作線一直重讀同樣的檔案，就調整門檻（10 萬到 100 萬之間）。5.2.0（KI-360）起工具會自己說：壓縮後的內容（摘要加固定載入的規則和工具）離門檻不到 8 萬 token，或兩次壓縮相隔不到 25 分鐘時，`resume_inject.py` 和 `usage_mix.py` 印 `COMPACT_TOO_OFTEN` 和建議的門檻。照建議改 `director_work.json` 的 `window`，再跑 `setup_project_settings.py --apply`；或減少固定載入的內容。
+- 壓縮太頻繁、工作線一直重讀同樣的檔案，就調整門檻（10 萬到 100 萬之間）。6.0.0（KI-360）起工具會自己說：壓縮後的內容（摘要加固定載入的規則和工具）離門檻不到 8 萬 token，或兩次壓縮相隔不到 25 分鐘時，`resume_inject.py` 和 `usage_mix.py` 印 `COMPACT_TOO_OFTEN` 和建議的門檻。照建議改 `director_work.json` 的 `window`，再跑 `setup_project_settings.py --apply`；或減少固定載入的內容。
 - 新 session 第一次呼叫就很大（原專案中位數 22 萬），代表恢復時帶了太長的摘要：壓縮前先把狀態寫進 RESUME_STATE，讓摘要可以短。
-- 使用者說額度已刷新、可以繼續，但工具還顯示舊數字時：照使用者說的做，並說明兩邊不同；在 `RESUME_STATE.md` 寫一行 `停止線：已由使用者於 <時間> 解除，原話「…」`，復工訊息帶上這行，各線不用再等確認。沒有使用者原話就不能解除（5.2.0）。
+- 使用者說額度已刷新、可以繼續，但工具還顯示舊數字時：照使用者說的做，並說明兩邊不同；在 `RESUME_STATE.md` 寫一行 `停止線：已由使用者於 <時間> 解除，原話「…」`，復工訊息帶上這行，各線不用再等確認。沒有使用者原話就不能解除（6.0.0）。
 - 每次跑週期性複查時，加跑 `doctor.py --version-lag`（4.0.0，R-09）：比對這個專案用的規則包版本和最新發布版，落後 2 個 MINOR 印 WARN，4 個以上 FAIL；怎麼升級見 `docs/15_upgrading.md`。上面的每週量測要確定真的有在跑（看 `BASELINE_METRICS.md` 的日期），沒在跑先補。
 - 同一次跑 `worktree.py unlisted <repo> --register DECISION_REGISTER.md`（4.0.0，G-19）：沒合併的分支和工作樹，總待辦表沒寫到的補一列（誰接、何時合或作廢）。
 

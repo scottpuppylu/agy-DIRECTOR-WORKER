@@ -1,4 +1,4 @@
-"""Wait for work that runs in the background, and say why the wait ended (5.2.0, KI-361).
+"""Wait for work that runs in the background, and say why the wait ended (6.0.0, KI-361).
 
   python -I -X utf8 tools/wait_for.py --max SECONDS [--mark FILE] [--pid N] [--log FILE [--idle SECONDS]] [--every S]
 

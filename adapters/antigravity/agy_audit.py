@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Antigravity hash-chained action audit & loop/injection scanner (5.2.0+agy.13).
+"""Antigravity hash-chained action audit & loop/injection scanner (6.0.0+agy.13).
 
 Reuses frozen base `tools/_common.py` (`exit_code_from`, `gate_status`, `find_repo`),
 `tools/audit_log.py`, `tools/loop_guard.py`, `tools/inject_scan.py`, and
@@ -28,7 +28,7 @@ def _load_common():
 
 _COMMON = _load_common()
 
-FALLBACK_VERSION = "5.2.0+agy.13"
+FALLBACK_VERSION = "6.0.0+agy.13"
 
 
 def read_rebuild_version(here=HERE):
@@ -593,7 +593,7 @@ def resolve_worktree_audit_path(log_template, payload, audit_mod, tool_cwd=None)
 WRITE_NAMES = ("write_file", "write_to_file", "edit_file", "replace_file_content", "multi_replace_file_content")
 
 
-def rule_edit_fields(raw_name, norm_input, conv_id=None):
+def rule_edit_fields(raw_name, norm_input, conv_id=None, notes=None):
     """5.0.0 C4V KI-161 ④ (agy): the kind=rule_change event fields (rule, reason, result, session_id) when an
     Antigravity write tool changed one of the project's rule files, else None. Only the file and a sha256 of the
     masked input are kept, never the new text; any failure gives None (the call's own line is already written)."""
@@ -606,7 +606,9 @@ def rule_edit_fields(raw_name, norm_input, conv_id=None):
     try:
         known = _COMMON.load_base_tool("rule_change", here=HERE, prefix="_agy_aud_").is_project_rule_file(posix)
         digest = load_sibling("audit_log").input_digest(norm_input)
-    except Exception:  # noqa: BLE001 - a broken helper never costs the audit line
+    except Exception as error:  # noqa: BLE001 - a broken helper never costs the audit line
+        if notes is not None:
+            notes.append(("規則檔改動紀錄（rule_change）", error))
         return None
     if not known:
         return None
@@ -619,7 +621,8 @@ def rule_edit_fields(raw_name, norm_input, conv_id=None):
             "session_id": conv_id if isinstance(conv_id, str) else None}
 
 
-def append_payload_entry(log_template, payload, step_info=None):
+def append_payload_entry(log_template, payload, step_info=None, notes=None):
+    """NOTES (6.0.0 KI-404): a list that gets (what, error) of a part that was not written; the caller says it."""
     audit = load_sibling("audit_log")
     if not isinstance(payload, dict):
         return 0
@@ -672,34 +675,37 @@ def append_payload_entry(log_template, payload, step_info=None):
     tool_cwd = unwrap_arg_value(raw_args.get("Cwd") or raw_args.get("cwd") or raw_args.get("workspace")) if isinstance(raw_args, dict) else None
     target = resolve_worktree_audit_path(log_template, payload, audit, tool_cwd=tool_cwd)
     audit.append_entry(target, fields)
-    change = None if kind == "failure" else rule_edit_fields(raw_name, norm_input, conv_id)
+    change = None if kind == "failure" else rule_edit_fields(raw_name, norm_input, conv_id, notes)
     if change:  # C4V KI-161 ④ (agy): a kind=rule_change line after the call's own line
         try:
             audit.append_entry(target, audit.event_entry("rule_change", change["rule"], change["reason"],
                                                          change["result"], change["session_id"]))
         except Exception as exc:  # noqa: BLE001
+            if notes is not None:
+                notes.append(("規則檔改動紀錄（rule_change）", exc))
             print(f"agy_audit: rule_change line not written: {type(exc).__name__}: {exc}", file=sys.stderr)
     return 0
 
 
 def cmd_hook_append(args):
     raw = sys.stdin.read() if sys.stdin is not None else ""
+    notes, payload, code = [], {}, 0
     try:
         payload = json.loads(raw) if raw.strip() else {}
-    except ValueError:
-        print("{}")
-        return 0
-    if not isinstance(payload, dict):
-        print("{}")
-        return 0
+        if not isinstance(payload, dict):
+            raise ValueError("not a JSON object")
+    except ValueError as exc:
+        notes.append(("動作紀錄（這個動作沒有記進 audit）", exc))
+        payload = None
     try:
-        append_payload_entry(args.log, payload)
+        append_payload_entry(args.log, payload, notes=notes)
     except Exception as exc:
+        notes.append(("動作紀錄（這個動作沒有記進 audit）", exc))
         print(f"agy_audit hook-append error: {exc}", file=sys.stderr)
-        print("{}")
-        return 1
+        code = 1
+    _COMMON.tell_unchecked(args.bridge_state, (payload or {}).get("conversationId"), notes)
     print("{}")
-    return 0
+    return code
 
 
 def cmd_build(args):
@@ -1067,6 +1073,7 @@ def main(argv=None):
 
     s_ha = sub.add_parser("hook-append", help="PostToolUse hook: append Antigravity tool call to hash chain")
     s_ha.add_argument("--log", required=True)
+    s_ha.add_argument("--bridge-state", help="6.0.0: the bridge's state dir; what was not logged is said at the next model call")
 
     s_b = sub.add_parser("build", help="rebuild audit log from Antigravity transcript.jsonl")
     s_b.add_argument("--out", required=True)

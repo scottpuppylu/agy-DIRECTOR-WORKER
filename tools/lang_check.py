@@ -524,7 +524,7 @@ def last_reply(transcript):
 
 
 def round_texts(transcript, tail_bytes=2_000_000):
-    """5.2.0 (KI-355): every text of that reply, in order: what is said between two tool calls is a text of its own. Only
+    """6.0.0 (KI-355): every text of that reply, in order: what is said between two tool calls is a text of its own. Only
     the end of the file is read (a transcript can be over 1 GB)."""
     path = pathlib.Path(transcript)
     try:
@@ -539,7 +539,7 @@ def round_texts(transcript, tail_bytes=2_000_000):
             entry = json.loads(line)
         except ValueError:
             continue
-        if isinstance(entry, dict) and entry.get("type") != "api-request-blob":  # 5.2.0: a copy of a request
+        if isinstance(entry, dict) and entry.get("type") != "api-request-blob":  # 6.0.0: a copy of a request
             entries.append(entry)
     parts = []
     for entry in reversed(entries):
@@ -553,17 +553,17 @@ def round_texts(transcript, tail_bytes=2_000_000):
     return parts[::-1]
 
 
-SHORT_UNITS = 6  # 5.2.0 (KI-355): a text between two tool calls is often one sentence
+SHORT_UNITS = 6  # 6.0.0 (KI-355): a text between two tool calls is often one sentence
 
 
 def drifted_texts(texts, settings):
-    """5.2.0 (KI-355): the texts of a round that are in another language, each judged on its own."""
+    """6.0.0 (KI-355): the texts of a round that are in another language, each judged on its own."""
     short = {**settings, "min_units": min(SHORT_UNITS, settings["min_units"])}
     return [text for text in texts if analyze(text, short).get("drift")]
 
 
 def middle_line(texts, settings):
-    """5.2.0 (KI-355): one line when a text of the round other than the last is in another language, else None."""
+    """6.0.0 (KI-355): one line when a text of the round other than the last is in another language, else None."""
     off = drifted_texts(texts, settings)
     if not off:
         return None
@@ -574,7 +574,7 @@ def middle_line(texts, settings):
 
 
 def prompt_lines(data):
-    """5.2.0: what a new message of the user brings up: a thing the user has said before (KI-343) and the reminders kept
+    """6.0.0: what a new message of the user brings up: a thing the user has said before (KI-343) and the reminders kept
     for this session (KI-359). The text of this hook is one the agent does get."""
     try:
         def load(name):
@@ -670,7 +670,7 @@ def hook(kind, settings, state, raw):
     if not result.get("drift"):
         source = data.get("transcript_path")
         line = middle_line(round_texts(source), settings) if isinstance(source, str) and source else None
-        if line:  # 5.2.0 (KI-355): never a block
+        if line:  # 6.0.0 (KI-355): never a block
             print(line if kind == "prompt" else json.dumps({"systemMessage": line}, ensure_ascii=False))
         return 0
     label = settings["label"]

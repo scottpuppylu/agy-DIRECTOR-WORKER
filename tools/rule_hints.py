@@ -8,10 +8,10 @@ transcript_path); the answer is the `HINT <id>: <text>` lines to send (hints.hin
 round). A call that triggers nothing reads no big file and returns [] (the hook prints nothing: 0 tokens). B3W hooks
 it into stop_gate.py (Stop), audit_log.py (PostToolUse) and hook_guard.py (PreToolUse, reminders only).
 
-5.2.0 (KI-359): a text for the Stop event is shown to the user by some platforms and never reaches the agent, so the
+6.0.0 (KI-359): a text for the Stop event is shown to the user by some platforms and never reaches the agent, so the
 reminders of Stop hooks and of the project's lists wait in notices.py and are handed out here, before or after a tool call.
 
-A round is the work between two Stop events of a session, or ROUND_HOURS without one (5.2.0, KI-359: a project may have no
+A round is the work between two Stop events of a session, or ROUND_HOURS without one (6.0.0, KI-359: a project may have no
 Stop hook): the small counters of a round (messages sent, files
 edited, DISPATCH lines, dup checks) live in <state_dir>/rule_hints_rounds.json, and each Stop closes the round.
 state_dir defaults to <repo>/.dw_state.
@@ -499,7 +499,7 @@ def _kind(command, patterns):
 
 def approval_hint(state_dir, command, patterns, repo=None):
     """(rule id, text): H-185 citing an approval of this exact action, or H-185S saying the approval of the same kind does
-    not extend to this one. None for other commands. 5.2.0 (KI-372): the open grants of consent.py count too."""
+    not extend to this one. None for other commands. 6.0.0 (KI-372): the open grants of consent.py count too."""
     path = pathlib.Path(state_dir) / APPROVALS
     action = _norm(command)
     kind = _kind(action, patterns)
@@ -528,7 +528,7 @@ SERVER = re.compile(r"http\.server|(?<![\w-])(?:serve|preview|dev|start|watch)(?
 
 
 def left_running(command, tool, tool_input):
-    """5.2.0 (KI-361): the reminder for a Bash command that puts work behind (&, nohup) by itself: the platform gives no notice
+    """6.0.0 (KI-361): the reminder for a Bash command that puts work behind (&, nohup) by itself: the platform gives no notice
     when that ends, so the wait for it never does. Not for work it waits for itself (wait), with run_in_background, with a
     preview server or a watcher, or with text in quotes or a here-document."""
     if tool != "Bash" or tool_input.get("run_in_background"):
@@ -556,9 +556,9 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pen
     early = []  # lines already through hints.hint (H-177)
     command = str(tool_input.get("command") or "") if tool in ("Bash", "PowerShell") else ""
     is_write = bool(WRITE_TOOLS.match(tool))
-    box = waiting_notes(event, payload, repo, session, pending, now)  # 5.2.0 (KI-359)
+    box = waiting_notes(event, payload, repo, session, pending, now)  # 6.0.0 (KI-359)
     if event == "PostToolUse" and not payload.get("agent_id"):
-        box += middle_language(payload, repo, session, state_dir, audit, pending)  # 5.2.0 (KI-355)
+        box += middle_language(payload, repo, session, state_dir, audit, pending)  # 6.0.0 (KI-355)
     # cheap gate: most calls trigger nothing and must not even read the settings
     if event == "PreToolUse" and not (START_TOOLS.match(tool) or SEND_TOOLS.match(tool) or tool in agent_tools() or command):
         return box
@@ -578,7 +578,7 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pen
                 found.append(("H-178S", "這一輪不是 PO 開口的（由其他 session 的訊息或事件開始）：start_session 只在 PO "
                                          "說話那輪開，先改成提議或等 PO"))
         others = bool(roles.get("director_sessions") or roles.get("identity_env")) and not _is_director(payload, roles)
-        if not others and (START_TOOLS.match(tool) or agent_prompt(tool, tool_input) is not None):  # 5.2.0 (KI-344)
+        if not others and (START_TOOLS.match(tool) or agent_prompt(tool, tool_input) is not None):  # 6.0.0 (KI-344)
             found += no_order(tool, tool_input, state_dir, session, payload)
         if SEND_TOOLS.match(tool) and _is_director(payload, roles):
             found += new_words(tool_input, payload, state_dir, session)
@@ -594,7 +594,7 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pen
                 if not live_go(board, now):
                     found.append(("H-181", "這是重度 build／擷取指令，排程看板上現在沒有有效的 GO：先送 TEST REQUEST、"
                                            "等 GO 再跑"))
-            loose = left_running(command, tool, tool_input)  # 5.2.0 (KI-361)
+            loose = left_running(command, tool, tool_input)  # 6.0.0 (KI-361)
             if loose:
                 found.append(("H-186", loose))
             cited = approval_hint(state_dir, command, conf.get("approval_patterns") or [], repo)
@@ -673,7 +673,7 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pen
 
 
 def waiting_notes(event, payload, repo, session, pending=None, now=None):
-    """5.2.0 (KI-359): the reminders kept in notices.py for this session, at a hook whose text reaches the agent. After a
+    """6.0.0 (KI-359): the reminders kept in notices.py for this session, at a hook whose text reaches the agent. After a
     tool call it also has the project's lists looked at, every half hour (a project may have no Stop hook). A subagent
     gets none, nor does a session that runtime.roles does not name as a director."""
     if event not in ("PreToolUse", "PostToolUse") or payload.get("agent_id"):
@@ -702,7 +702,7 @@ def waiting_notes(event, payload, repo, session, pending=None, now=None):
 
 
 def no_order(tool, tool_input, state_dir, session, payload):
-    """5.2.0 (KI-344): [(id, text)] when work goes to someone with no order named, and nobody looked this round at what the
+    """6.0.0 (KI-344): [(id, text)] when work goes to someone with no order named, and nobody looked this round at what the
     project has already. Said once a round, about any such hand-over: whether it is new work is for the director to see."""
     if payload.get("agent_id") or READ_ONLY_AGENTS.search(str(tool_input.get("subagent_type") or "")):
         return []
@@ -714,7 +714,7 @@ def no_order(tool, tool_input, state_dir, session, payload):
 
 
 def new_words(tool_input, payload, state_dir, session):
-    """5.2.0 (KI-344): no_order for a message to another session: only in a round the user opened, and not when the message
+    """6.0.0 (KI-344): no_order for a message to another session: only in a round the user opened, and not when the message
     holds the user's own words (12 letters in a row)."""
     found = no_order("", tool_input, state_dir, session, payload)
     if not found or not payload.get("transcript_path"):
@@ -728,7 +728,7 @@ def new_words(tool_input, payload, state_dir, session):
 
 
 def middle_language(payload, repo, session, state_dir, audit=None, pending=None):
-    """5.2.0 (KI-355): once a round, right after a tool call: the text said before it was in another language."""
+    """6.0.0 (KI-355): once a round, right after a tool call: the text said before it was in another language."""
     source = payload.get("transcript_path")
     if not isinstance(source, str) or not source:
         return []

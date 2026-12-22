@@ -1,0 +1,16 @@
+# gitleaks: its own rules, and the made-up values of the masking tests (6.0.0). A line in .gitleaksignore names a commit, so it
+# is of no use where the same change has another commit (a variant); these name the value itself, in that one file. Every
+# other value in tools/selftest.py is still found. Add a value only when it is made up for a test, and in full.
+title = "DIRECTOR-WORK"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "generic-api-key"
+[[rules.allowlists]]
+description = "F520_SECRET in tools/selftest.py: three made-up values"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''^tools/selftest\.py$''']
+regexes = ['''^(?:hunter2SYNTHTAIL|SYNTHTAILabcdefgh1234|correct\.horse9\.SYNTHTAIL)$''']

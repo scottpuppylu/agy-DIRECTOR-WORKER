@@ -1,4 +1,4 @@
-"""One change, five repos (5.2.0, KI-345, KI-350, KI-368): who else calls what changed, does each repo pass its own tests, and
+"""One change, five repos (6.0.0, KI-345, KI-350, KI-368): who else calls what changed, does each repo pass its own tests, and
 does a change that is out have its own version.
 
   python -I -X utf8 tools/series_check.py callers --since REF [--repo NAME=DIR ...] [--name FUNC ...]

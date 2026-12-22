@@ -125,7 +125,7 @@ RECORD = ".dw_delete_guard.jsonl"
 
 
 def norm_path(text, follow=False):
-    """The real place of a path (5.2.0 KI-380: named through a link it is still the same file). A link itself stays the link,
+    """The real place of a path (6.0.0 KI-380: named through a link it is still the same file). A link itself stays the link,
     since deleting it does not delete what it leads to; follow: that too."""
     path = os.path.abspath(text.strip())
     path = os.path.realpath(path) if follow else os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))

@@ -13,7 +13,7 @@ every other one says so in a line naming it (`以 <master file name> 為準`, or
 
 Not checked (never blocked): words in prose outside a table, the header row of a table, anything inside a ``` block,
 a word quoted in 「」 or a `code span` (a rule naming the word, not a row's status).
-5.2.0 (KI-383): the two row checks read words, so they only remind (exit 0) and their word lists stay as they are; what an
+6.0.0 (KI-383): the two row checks read words, so they only remind (exit 0) and their word lists stay as they are; what an
 item needs is held by the columns of the plan, plan_check.py. PLAN_NOT_ONE, a file that cannot be read and a plan with no
 row are facts and fail.
 Exit 1 when a file fails, 0 otherwise; a `--config` without `plan_table` prints NOT_CONFIGURED and exits 0.

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Shared stdlib helpers for the Antigravity adapter (5.2.0+agy.13).
+"""Shared stdlib helpers for the Antigravity adapter (6.0.0+agy.13).
 
 Delegates atomic writes, git folder/worktree/common-dir discovery, JSONL tail
 reading, G2 exit-code parsing, and D7 usage number validation to the frozen
 base `tools/_common.py` module without duplicating upstream implementations.
 """
 import argparse
+import datetime
 import hashlib
 import importlib.util
 import json
@@ -85,6 +86,70 @@ usage_number = _BASE_COMMON.usage_number
 usage_numbers = _BASE_COMMON.usage_numbers
 usage_partial = _BASE_COMMON.usage_partial
 partial_line = _BASE_COMMON.partial_line
+
+
+def pause_flag(director):
+    """The pause file of a DIRECTOR folder. Its name has one source, the base pause_ctl.py that writes it (6.0.0, KI-409)."""
+    return load_base_tool("pause_ctl", here=HERE).flag_paths(argparse.Namespace(flag=None, director=str(director)))[0]
+
+
+def safe_cid(cid):
+    """Sanitize conversationId for use in state filenames."""
+    return re.sub(r"[^A-Za-z0-9._-]", "_", cid or "default") or "default"
+
+
+def queue_alert(state_dir, conv_id, message):
+    """Append an alert message to `pending_<conv>.jsonl` under `state_dir`; the bridge's PreInvocation hands it out. No
+    conversation id: the `default` file, which the next conversation that asks is given."""
+    folder = pathlib.Path(state_dir)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"pending_{safe_cid(conv_id)}.jsonl"
+    entry = {"ts": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), "message": message}
+    with open(path, "a", encoding="utf-8", newline="\n") as fh:
+        fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+
+def unchecked_new(state_dir, conv_id, rows):
+    """6.0.0 (KI-404, KI-411): one line for each (what, error) of ROWS not yet said in this conversation: which check did not
+    look, when and why. Not looked is never the same as nothing found. A folder that cannot be written: stderr only, and
+    the start of the session says that reminders do not arrive."""
+    lines, said = [], {}
+    if not rows:
+        return lines
+    path = pathlib.Path(state_dir or "") / f"unchecked_{safe_cid(conv_id)}.json"
+    try:
+        said = json.loads(path.read_text(encoding="utf-8")) if state_dir else {}
+    except (OSError, ValueError):
+        pass
+    said = said if isinstance(said, dict) else {}
+    now = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+    for what, error in rows:
+        kind = type(error).__name__ if isinstance(error, BaseException) else ""
+        why = " ".join(f"{kind}: {error}".split() if kind else str(error).split())[:240]
+        key = hashlib.sha256(f"{what}|{kind or why}".encode("utf-8")).hexdigest()[:16]
+        if key not in said:
+            said[key] = now
+            lines.append(f"~ WARN NOT_CHECKED {what}（{now}）：{why}。這次沒有查到，不等於沒問題；同一個原因，這個對話只說一次")
+    try:
+        if not state_dir:
+            raise OSError("no --state-dir / --bridge-state")
+        if lines:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            write_text_atomic(path, json.dumps(said))
+    except OSError as error:
+        for line in lines:
+            print(f"{line} ({error})", file=sys.stderr)
+        return []
+    return lines
+
+
+def tell_unchecked(state_dir, conv_id, rows):
+    """Queue what unchecked_new says for the next model call. Never raises: a reminder never costs a hook its answer."""
+    try:
+        for line in unchecked_new(state_dir, conv_id, rows):
+            queue_alert(state_dir, conv_id, line)
+    except Exception as error:  # noqa: BLE001
+        print(f"agy hook: NOT_CHECKED could not be kept: {type(error).__name__}: {error}; {rows}", file=sys.stderr)
 
 
 def _strip_nt_ext(text):

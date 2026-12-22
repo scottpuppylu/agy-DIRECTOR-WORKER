@@ -15,7 +15,7 @@ mask(), and the whole value of a key named like a secret (password, api_key, git
 `Bearer <token>`, a space-separated flag (--password X), `mysql -p X` / `-pX` (also mysqldump, mysqladmin, mysqlsh,
 mariadb, sshpass), `--user bob:X` and `curl -u bob:X`, key names like passw0rd / p@ssword, and in mask_tree the
 whole value of an Authorization or Cookie header field.
-5.2.0 (KI-366): program text is left as it is (CODE_VALUE): `const TOKEN = new RegExp(...)`, `token=token`,
+6.0.0 (KI-366): program text is left as it is (CODE_VALUE): `const TOKEN = new RegExp(...)`, `token=token`,
 `password: string`, `id-token: write`; a port before ?x=a@b is no password. A tool that shows masked text to the agent says
 in one line that only the view is masked, not the file.
 """
@@ -57,7 +57,7 @@ KEEP_PREFIX = [
     ("assignment", re.compile(r"(?i)(\b" + SECRET_NAME + NAME_END + r"\s*[:=]\s*)" + VALUE)),
 ]
 MASK = re.compile(r"\[MASKED:\w+\]")
-# 5.2.0 (KI-366): what stands right of `token =` in program text and is no secret: new X(, a call name(, a dotted name
+# 6.0.0 (KI-366): what stands right of `token =` in program text and is no secret: new X(, a call name(, a dotted name
 # (process.env.X), $VAR / ${VAR} / {{ x }}, a regular expression, a type or a permission word, or a name that says token /
 # password itself (token=token). A quoted value and a bare word with a digit in it are always taken as a secret.
 CODE_VALUE = re.compile(r"""(?:await\s+|new\s+)?[A-Za-z_$][A-Za-z_$]*(?:\??\.[A-Za-z_$][\w$]*)*\s*[(\[]|new\s+[A-Za-z_$]|"""

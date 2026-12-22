@@ -1,4 +1,4 @@
-"""Reminders that must reach the agent, also where the hook that made them cannot (5.2.0, KI-359). A library.
+"""Reminders that must reach the agent, also where the hook that made them cannot (6.0.0, KI-359). A library.
 
 What a Stop hook prints in Claude Code goes to the user's screen and never into the conversation (official hooks page,
 and measured: the text was in no request to the model), and a project may have no Stop hook at all. So a reminder is put

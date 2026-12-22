@@ -15,7 +15,7 @@ The built-in reader reads Claude Code JSONL ({"type", "message": {"role", "conte
   - a user line's typed text -> user / text. <system-reminder> blocks are dropped. A line whose text is only what the
     host put there (<task-notification>, <command-name> and the other slash-command blocks, "[Request interrupted by
     user]") stays user / text with meta.host = true, so is_user says no;
-  - 5.2.0 KI-351: what the user types while the agent works is no user line but an attachment (queued_command) whose
+  - 6.0.0 KI-351: what the user types while the agent works is no user line but an attachment (queued_command) whose
     origin is human -> user / text (meta.queued); one of another session or of a background task is left out;
   - a user line whose origin is written and is not human (another session, a task) -> user / text with meta.host;
     an api-request-blob is a copy of a request and never read;
@@ -94,7 +94,7 @@ ROOM, OFTEN_MIN = 80_000, 25  # tokens between the text left after a compaction 
 
 
 def compactions(path, tail=COMPACT_TAIL):
-    """5.2.0 (KI-360): [{"at", "before", "after"}] of the compactions in the last part of a Claude Code transcript: tokens
+    """6.0.0 (KI-360): [{"at", "before", "after"}] of the compactions in the last part of a Claude Code transcript: tokens
     when it started and at the first call after it (the summary plus everything that is always loaded)."""
     out = []
     with open(path, "rb") as fh:

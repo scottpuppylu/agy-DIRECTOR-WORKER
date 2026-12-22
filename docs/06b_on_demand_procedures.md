@@ -209,7 +209,7 @@ RESUME_STATE 每次續接都整份讀進 context，太大就是每輪多花額�
 - **刪除五步**（2.5.0，L-072）：① 先列清單（路徑一行一個）② `tools/delete_guard.py --list <清單> --repo <每個 repo> --refs "<各線>/**/RESUME_STATE*.md"`，exit 1 的項目不刪，等總監確認 ③ 搬進隔離區或備份，記 SHA-256 ④ 過一段保留期才真刪 ⑤ 對帳：刪了哪些、留下哪些、清單和實際一致。先隔離、可復原期過了才刪，是雲端儲存「soft delete」的做法（Google Cloud Storage〈Soft delete〉，https://docs.cloud.google.com/storage/docs/soft-delete ，2026-11-16 查）。
 - 工作線自己剛產出的中間檔也不刪：不用的 `mv` 到 `_trash_pending/` 交給清理員；要換掉試做的輸出就寫到新資料夾（b1 → b2），試做最好直接寫進暫存資料夾（L-023）。
 
-### 程式內的東西（5.2.0，KI-356）
+### 程式內的東西（6.0.0，KI-356）
 
 遊戲世界裡的建物、資料庫的列、雲端後台的項目都不是檔案，刪了沒有資源回收筒，git 也救不回來。清除或覆寫之前：
 
@@ -221,15 +221,15 @@ RESUME_STATE 每次續接都整份讀進 context，太大就是每輪多花額�
 
 只刪自己這次剛產生的測試物件、專案寫明可以重建的快取，不用走這五步。
 
-### 清掉工作樹之前（5.2.0，KI-376）
+### 清掉工作樹之前（6.0.0，KI-376）
 
 `git worktree remove` 會把被 git 忽略的檔一起刪掉，而且不說。本機測試資料和紀錄常放在那裡。先跑 `git status --ignored`，有要留的先備份。hook 和 `consent.py grant` 會列出有哪些；只有 `__pycache__`、`node_modules` 這類可以重建的不提。
 
-### 說「沒有」之前（5.2.0，KI-377）
+### 說「沒有」之前（6.0.0，KI-377）
 
 說「沒有」「找不到」「沒在執行」時，寫出查了哪裡、怎麼查的（資料夾、指令、帳號）。這個答案會讓人刪東西或重做時，換一種方法再查一次：換資料夾、換搜尋的字，或直接連連看程式有沒有回應。只查了一處，就說「在 X 沒找到」，不說「沒有」。
 
-### 背景工作與等待（5.2.0，KI-361）
+### 背景工作與等待（6.0.0，KI-361）
 
 - 背景工作要能被追蹤：用平台的背景執行（`run_in_background`），做完會通知。自己在指令尾端加 `&` 或 `nohup`，平台不會通知（H-186 會提醒一次）。
 - 等一件工作時，除了「做完」還要等「死掉」：`tools/wait_for.py --max 1800 --mark 完成檔 --pid 編號 --log 記錄檔` 在完成檔出現、程序結束、記錄檔太久沒動、時間到時結束，並說明是哪一個。
@@ -239,7 +239,7 @@ RESUME_STATE 每次續接都整份讀進 context，太大就是每輪多花額�
 - 一次叫醒很多條工作線前，先估「線數 × 每線用量」，留不下重工作的記憶體就分批；記憶體數字註明幾點量的、用什麼量的。
 - 定時叫醒醒來兩次都沒有事可做，就改低頻或停掉，並寫明原因；使用者要求固定叫醒的照舊。
 
-### 使用者的同意（5.2.0，KI-351、KI-372）
+### 使用者的同意（6.0.0，KI-351、KI-372）
 
 - 意思由總監讀，程式只查事實：話真的是使用者說的、原文逐字對得上、動作和對象一樣、之後有沒有再說話。沒有「同意詞表」，也不准加。
 - 記錄：`consent.py messages` 找編號，`consent.py grant --message 編號 -- 指令`。使用者回的是前面的清單或選項卡時，加 `--context 編號` 或 `--list 清單檔`。工作線和子代理用總監記好的，自己不能記。
@@ -306,14 +306,14 @@ RESUME_STATE 每次續接都整份讀進 context，太大就是每輪多花額�
 
 - **整樹停止只停自己的。** `pause_ctl.py stop --root <PID>` 停整棵程序樹，停完重新列一次確認，結果寫進有時間的 log。「自己的」只有兩種：PID 檔（`stop_tree.pid_file`）列的，或命令列符合 `stop_tree.match` 的特徵；其他的印 `NOT_OURS` 不停。加 `--pause` 會先開暫停開關，讓新的呼叫也停下。
 - **重啟前先看有沒有在跑的事。** `pause_ctl.py restart` 看到派了還沒 DONE 的工單、鎖檔、或使用者剛打過字，就印 `NOTICE` 延後（exit 1）；不知道使用者有沒有在打字時印 `~ NOT_AVAILABLE typing`，不當成沒在打字。
-- **暫停時擋寫入和執行。** `pause_ctl.py hook pre-tool`：有暫停旗標時，讀檔、狀態檔、`pause_ctl.py status` 和 `git add`／`git commit`（先把做好的存起來，5.2.0，KI-364）照常，其他呼叫擋下。開暫停時會列出還沒 DONE 的工單（`STILL_OUT`），逐一確認停在哪個提交；已經在跑的程式要用 `pause_ctl.py stop` 停。
+- **暫停時擋寫入和執行。** `pause_ctl.py hook pre-tool`：有暫停旗標時，讀檔、狀態檔、`pause_ctl.py status` 和 `git add`／`git commit`（先把做好的存起來，6.0.0，KI-364）照常，其他呼叫擋下。開暫停時會列出還沒 DONE 的工單（`STILL_OUT`），逐一確認停在哪個提交；已經在跑的程式要用 `pause_ctl.py stop` 停。
 - **ACK 期限。** DISPATCH 行可加 `ACK_BY=<ISO 時間>`；`dispatch_check.py --log <LOG> --overdue` 列出過期還沒 `ACK <WO>` 或 `DONE <WO>` 的。派工後沒排下一次檢查，收尾檢查會提醒（只提醒，不擋）。
 - **額度線。** `usage_line.py` 讀平台給的用量（檔案或 stdin JSON，欄位名在設定裡對應）：80% 提醒收尾，85% 起 `--hook pre-tool` 擋重工作（`usage.heavy_patterns`）。讀不到印 `~ WARN USAGE_UNKNOWN`，不擋。
 - **鎖要寫主人。** `dwlock.py` 的鎖記 PID、程式名、啟動時間和用途；主人死了才回收，主人還活著不論多舊都只警告 `LOCK_OLD`：不碰別人的程序和工作，比逾時強制回收安全。舊的 mkdir 鎖資料夾（`locks.legacy_mkdir`）照樣算「有人在用」，取代原本只靠 mkdir 的做法。開跑前 `dwlock.py precheck` 看磁碟和記憶體，太少只警告並建議先小量試跑。
 - **測試分兩類。** PERF（量測）獨佔：有別的測試在跑就等。FUNC（功能）只在 PERF 跑時等，最多同時 `locks.func_max_parallel` 個（預設 CPU 核心數的一半，至少 1）。**不是量測的測試建議一起跑**：`run_groups.py <repo> --parallel N <組...>` 的輸出和依組名順序一個一個跑完全相同；每組各拿一個 FUNC 位子，PERF 在跑就等。整套 selftest 是 FUNC：`dwlock.py run --class FUNC --purpose selftest -- python -I -X utf8 tools/selftest.py`。
 - **打轉要擋。** `loop_guard.py hook`：記最近 64 次呼叫，中間沒有寫入、檔案也沒變才算重複；第 3 次提醒，第 5 次擋。30 分鐘內同一個輪詢再來一次直接擋，請改用事件觸發（完成檔、背景等待）。
 - **收尾檢查（三個合法停止）。** `stop_gate.py --hook stop` 讀待辦清單。只有三種情況可以停：`BLOCKED_ON_PO`（卡在 PO）、用量到停止線、全部做完。**在等背景工作、等使用者開 session 或操作都不算理由**：等的時候去做下一項。已經派出去、自己現在沒有事可做的項目不算「能做的」（5.1.0，KI-288）：在那一列寫 `WAITING_ON: <工單、worker 或背景工作> CHECK_BY: <ISO 時間>`，時間到之前不擋，時間一到就變回要做的事（去查那個 worker）；只有清單裡每一項都是這樣或卡住，才可以排好喚醒停下。等使用者不能這樣寫。卡在外部的項目寫 `BLOCKED <等什麼> UNBLOCK_AT: <ISO 時間帶時差>`（5.1.0，KI-292）：時間一到變回要做的事；沒寫時間的照舊算卡住，收尾時合併列一行。取消的改成 `- [-]` 並在同一列寫原因，收尾時另計、不算做完。一列只放一件：行中間的 `- [ ]` 讀不到，會提醒是第幾行。讀不到待辦清單（RESUME_STATE 沒有 `## TODO` 段）不算全部做完：擋一次，補上這段再停（5.0.0；範本 `templates/RESUME_STATE.md` 有這段，每列寫負責工單和期限）。清單還有能做的項目又不是這三種，擋一次並寫出下一項；同一則訊息再停或平台說已擋過（`stop_hook_active`），只提醒。
-- **說完成要附實際輸出（4.0.0 N13）。** 回覆或報告說「完成／PASS」，要貼指令輸出（``` 段）或寫出真的存在的檔案（log、證據紀錄、截圖）；分頁內容讀到最後一頁並寫 `PAGES: n/n`。沒附：`gate_check.py --report`、`--final` 和 `delivery.py` 查檔案，不過就是不過；收尾檢查從 5.2.0 起只提醒（字面判斷不準，KI-372）。只提醒「現在宣稱這件事做完了」：「只做完盤點」「做完再一起報」「等三條線都做完」「做完的樣子」、引號或行內碼裡的字、表格標題列都不算；還沒做完就寫清楚還剩什麼，不用避開這兩個字。
+- **說完成要附實際輸出（4.0.0 N13）。** 回覆或報告說「完成／PASS」，要貼指令輸出（``` 段）或寫出真的存在的檔案（log、證據紀錄、截圖）；分頁內容讀到最後一頁並寫 `PAGES: n/n`。沒附：`gate_check.py --report`、`--final` 和 `delivery.py` 查檔案，不過就是不過；收尾檢查從 6.0.0 起只提醒（字面判斷不準，KI-372）。只提醒「現在宣稱這件事做完了」：「只做完盤點」「做完再一起報」「等三條線都做完」「做完的樣子」、引號或行內碼裡的字、表格標題列都不算；還沒做完就寫清楚還剩什麼，不用避開這兩個字。
 - **喚醒紀錄。** 還有未完成的工作就停，要先寫 `WAKE_AT`：預設（`wake_windows: "auto"`，5.0.0）只要平台用量紀錄裡有的窗（沒有 5 小時窗的方案只寫每週）；讀不到用量紀錄時有一個未來的 `WAKE_AT` 就算，`doctor.py` 會報告；每週重置剛過、還沒寫下一次時，收尾檢查用「上次 + 7 天」推算並標「推算」，只提醒、不擋、也不替你寫進檔案（5.1.0，KI-290），完全讀不到重置時間才擋；寫法和重置時間的讀法只寫在一處：〈額度重置後的喚醒〉的「重置時間」。
 - **時間照工具給的（4.0.0 N6）。** AI 不自己寫時間：狀態檔、日誌、報告要寫時間，抄工具印的 `NOW: <時間> (clock)` 那一行（`resume_inject.py` 注入時帶、`stop_gate.py leftovers` 開頭印、`_common.py --now` 單獨印）。
 - **寫檔不寫一半（N6）。** DW 工具寫狀態檔和日誌一律先寫同資料夾的暫存檔再取代（`_common.py` 的原子寫入），當掉時舊檔不變。
@@ -325,7 +325,7 @@ RESUME_STATE 每次續接都整份讀進 context，太大就是每輪多花額�
 - **規則真的有載入（4.0.0 N11）。** 平台說它載入了哪些規則檔時（Claude Code 的 InstructionsLoaded 類事件，欄位 NOT_VERIFIED），把那個事件接到 `doctor.py --rules-load-record <LOG>`，在 `runtime.rules_load` 寫 `log`、`sessions_log` 和欄位名。`doctor.py --rules-load` 列出沒有載入紀錄的 session 或子代理（`RULES_NOT_LOADED`，exit 1）；沒設來源印 `~ WARN RULES_LOAD_UNKNOWN`，不當成通過。
 
 - **收尾要留暫存提交和 PO 指示（4.0.0 B8c）。** 到收尾線（`usage.warn_pct`）後跑 `usage_line.py wrap-up --po-note "<PO 說的話>" --po-source <PO 原話檔或紀錄編號>`：PO 指示寫進狀態檔的「PO 臨時指示」段，再把自己工作樹已追蹤的變更做一個暫存提交（不推送；未追蹤檔預設不收，`wrap_up.add` 改 `all` 才收）。合併、rebase 還沒做完或 detached HEAD 不提交，印 `REFUSED`，自己收或在 RESUME_STATE 寫原因。先加 `--dry-run` 看它會做什麼。
-- **轉述 PO 要附出處（B8c）。** 工單、收尾報告、最後一則訊息寫「PO 說／PO 12-05：／依 PO 指示」，同一行或下一行 `出處:` 要寫 PO 原話檔或紀錄編號（DD-／PO-／OD-／CH-／ACT-）。沒寫：`dispatch_check.py --order／--report／--log` 印 `~ WARN PO_UNSOURCED`，`stop_gate.py check` 和收尾 hook 提醒；5.2.0 起一律只提醒（`--strict`、`po_source_strict` 不再擋）。轉述不是授權。偵測只看字面，問 PO（由／請／待 PO 決定、ask the PO）不算轉述。收尾檢查另外放過兩種（5.1.0，KI-293）：只說明停下的原因（「PO 指示的暫停」「依 PO 指示暫停中」），和用引號或 `>` 引別的會話說的話；裡面提到 PO 核准、同意的仍要出處，工單和報告照舊全查。
+- **轉述 PO 要附出處（B8c）。** 工單、收尾報告、最後一則訊息寫「PO 說／PO 12-05：／依 PO 指示」，同一行或下一行 `出處:` 要寫 PO 原話檔或紀錄編號（DD-／PO-／OD-／CH-／ACT-）。沒寫：`dispatch_check.py --order／--report／--log` 印 `~ WARN PO_UNSOURCED`，`stop_gate.py check` 和收尾 hook 提醒；6.0.0 起一律只提醒（`--strict`、`po_source_strict` 不再擋）。轉述不是授權。偵測只看字面，問 PO（由／請／待 PO 決定、ask the PO）不算轉述。收尾檢查另外放過兩種（5.1.0，KI-293）：只說明停下的原因（「PO 指示的暫停」「依 PO 指示暫停中」），和用引號或 `>` 引別的會話說的話；裡面提到 PO 核准、同意的仍要出處，工單和報告照舊全查。
 - **跨專案鎖登記（B8c）。** `locks.registry` 指到同一台機器各專案共用的一個檔案，`dwlock.py` 拿鎖、還鎖時順便登記；`dwlock.py registry` 列出所有專案的鎖。別的專案拿著 PERF 時再拿 PERF，只警告 `LOCK_OTHER_PROJECT`，不等。登記檔壞了只警告，本專案的鎖照常。
 - **帳號對用量檔（B8c）。** 有兩個以上帳號時，`usage.accounts` 寫「帳號名 → 用量檔」，`account_file`（第一行是帳號名）或 `account_env` 說現在用哪個帳號。查不到帳號印 `NOT_AVAILABLE`，不拿別的帳號的檔來猜。`usage_line.py account` 印現在對到哪個檔。
 - **收尾豁免上限（B8c）。** `usage.exempt_pct`（例如 5）：過了停止線，收尾工作最多再用這麼多點；到 `stop_pct + exempt_pct` 只放行讀檔、寫狀態檔和 `usage.final_allow` 列的指令，其他都擋（`USAGE_EXEMPT_SPENT`）。不設就沒有上限，和以前一樣。

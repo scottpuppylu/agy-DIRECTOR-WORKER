@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Antigravity conversations for the base tools/consent.py and tools/heard.py (5.2.0, KI-351, KI-372, KI-375).
+"""Antigravity conversations for the base tools/consent.py and tools/heard.py (6.0.0, KI-351, KI-372, KI-375).
 
 The base reads a conversation as one JSON object a line, each with an id of its own, one file per conversation, all in one
 folder. An Antigravity log (`<brain>/<conversation id>/.system_generated/logs/transcript.jsonl`) has none of the three: a step

@@ -8,7 +8,7 @@ adapters/deepseek/selftest_deepseek.py --only does; the summary then ends `; onl
 not run (a typo, a helper, a group of another suite) or an empty list is an error, exit 2: it never runs 0 groups
 and passes.
 
-5.2.0 (KI-379): --jobs N runs the same groups N at a time, in N processes with a temporary folder each; without it they
+6.0.0 (KI-379): --jobs N runs the same groups N at a time, in N processes with a temporary folder each; without it they
 run one by one. Either way each group prints a line when it ends, and a group that dies is a failure, not the end of the run.
 
 5.1.0 (KI-307): in a project that installed the tools (INSTALL_MANIFEST.json beside this file, no PURPOSE.md above it)
@@ -16,6 +16,7 @@ the test groups have nothing to read: without --only it checks the installation 
 against the manifest, each tool's syntax, and hook_guard.py on a harmless and a dangerous command. --only still runs a
 group there; one that needs a file of the rule pack's own repo is a named SKIP. --install-only does the same anywhere.
 """
+import atexit
 import base64
 import datetime
 import functools
@@ -31,6 +32,7 @@ import shlex
 import shutil
 import signal
 import queue
+import random
 import socket
 import sqlite3
 import subprocess
@@ -163,16 +165,18 @@ NO MERGE / NO PUSH
 
 failures, total = [], 0
 ONLY = None  # 5.0.0 C4B B6: the set of group names --only asked for (None: every group)
-JOBS, WORKER = 1, False  # 5.2.0 KI-379: groups at a time; this process is one of them
+JOBS, WORKER = 1, False  # 6.0.0 KI-379: groups at a time; this process is one of them
 QUEUE = None  # the groups main() names, (function, arguments), while it names them
 GROUP_SECONDS = 3600  # a group that takes longer is stopped and fails
 SLOW, LATE = 1, []  # with --jobs a time limit of 20 s or more is this many times longer; the groups that ran out of time all the same
 FIRST = ()  # --first: the groups that go first
 ALONE = ()  # groups that share something outside their temporary folder: after the others, one at a time
+PART, WITHOUT_GIT, SHUFFLE = None, False, None  # 6.0.0 KI-391: (k, n) of --part k/n; --without-git; the number of --shuffle
+GROUP_FACTS = TOOLS / "SELFTEST_GROUPS.json"  # {"groups": {name: [seconds, mark of the files when it was seen not to look for git, or null]}}
 LAST_RUN = {"stderr": ""}  # 4.0.0 B9e: run() keeps the stderr of its last call, so a failure can show it
 
 
-# 5.2.0 KI-379: most of the time of a run went into starting Python for one call of a tool (and into the virus scan of each
+# 6.0.0 KI-379: most of the time of a run went into starting Python for one call of a tool (and into the virus scan of each
 # start). A call `python -I -X utf8 <tool>.py ...` whose output is captured is answered in this process instead: the same
 # file, arguments, input, folder and environment, in a fresh module, with the same bytes back. What starts, watches or ends
 # processes itself, or hands its own output on, is still started (STARTED), and so is everything with --real.
@@ -192,6 +196,9 @@ def can_answer(argv, more):
         return None
     if not (more.get("capture_output") or more.get("stdout") == subprocess.PIPE and more.get("stderr") == subprocess.PIPE):
         return None
+    given = {str(k).upper(): v for k, v in (more.get("env") or os.environ).items()}
+    if os.name == "nt" and any(given.get(k) != os.environ.get(k) and "" in (given.get(k), os.environ.get(k)) for k in {*given, *os.environ}):
+        return None  # Windows: writing an empty value takes the variable away, so such an environment needs a process of its own
     script = pathlib.Path(more.get("cwd") or ".", str(argv[4]))
     return script if script.name not in STARTED and script.is_file() and more.get("stdin") in (None, subprocess.DEVNULL) else None
 
@@ -370,7 +377,7 @@ def test_gate(tmp):
     gate(tmp, "resume_empty", "resume", RESUME.replace("COMMS: NONE", "COMMS:"), 1, "COMMS: empty")
     gate(tmp, "resume_date", "resume", RESUME.replace("2026-01-02", "today"), 1, "UPDATED")
     gate(tmp, "order_ok", "order", ORDER.format(base="abc123"), 0)
-    gate(tmp, "order_vague", "order", ORDER.format(base="abc123").replace("- src/**", "- 相關檔案"), 0, "WARN VAGUE SCOPE")  # 5.2.0 KI-383: words remind
+    gate(tmp, "order_vague", "order", ORDER.format(base="abc123").replace("- src/**", "- 相關檔案"), 0, "WARN VAGUE SCOPE")  # 6.0.0 KI-383: words remind
     gate(tmp, "order_file_named_todo", "order", ORDER.format(base="abc123").replace("- src/**", "- todo.py"), 0)
     gate(tmp, "order_etc", "order", ORDER.format(base="abc123").replace("- src/**", "- src/** etc."), 0, "WARN VAGUE SCOPE")
     gate(tmp, "order_broad", "order", ORDER.format(base="abc123").replace("- src/**", "- **"), 1, "too broad")
@@ -8219,10 +8226,10 @@ def test_metrics_run(tmp):
     expect("metrics needs --director or --run", "metrics_report.py", 2)
 
 
-def mutant(path, swaps, name):
+def mutant(path, swaps, name, source=None):
     """A copy of a tool module with one check taken out (a mutation test): each (old, new) must occur exactly once.
     Returns the module, or None after recording a failure when an anchor moved (so the mutation still means something)."""
-    source = pathlib.Path(path).read_text(encoding="utf-8")
+    source = source or pathlib.Path(path).read_text(encoding="utf-8")
     for old, new in swaps:
         if source.count(old) != 1:
             failures.append(f"mutation {name}: anchor found {source.count(old)} times, not once: {old!r}")
@@ -10348,7 +10355,7 @@ def test_completion_visibility_230(tmp):
     expect("completion visibility: high + after alpha without a decision warns", c, 0, table,
            says=["WARN H1: high player visibility marked 'after alpha' without a recorded owner decision",
                  "| H1 |  | 25 |  | high |"], lacks=["WARN H2", "WARN M1", "WARN L1"])
-    expect("completion visibility: --strict reminds too (5.2.0 KI-383)", c, 0, table, "--strict", says="WARN H1")
+    expect("completion visibility: --strict reminds too (6.0.0 KI-383)", c, 0, table, "--strict", says="WARN H1")
     expect("completion visibility: a word off the list fails", c, 1,
            _write_text(folder / "w.md", head + "| X | 25 | huge | | |\n"), says="FAIL X: visibility 'huge'")
     module = mutant(TOOLS / c, [('        if seen_by == "high" and DEFERRED.search(str(item.get("phase") or "")) and blank(item.get("decision")):\n',
@@ -11012,7 +11019,7 @@ def guarded(test, *args):
     global total
     if ONLY is not None and test.__name__ not in ONLY:  # 5.0.0 C4B B6: --only
         return None
-    if QUEUE is not None:  # 5.2.0 KI-379: main() names every group first, then they run
+    if QUEUE is not None:  # 6.0.0 KI-379: main() names every group first, then they run
         return QUEUE.append((test, args))
     if GIT is None and test.__name__ in GIT_GROUPS:
         return skip(test.__name__)
@@ -11033,17 +11040,147 @@ def guarded(test, *args):
             return died(test.__name__)
         total, failures[mark[1]:] = mark[0], []  # the group is git work: none of its partial results count
         skip(test.__name__, f"needs git, none on PATH ({type(error).__name__} after it started)")
-    except (Exception, SystemExit):  # noqa: BLE001 - 5.2.0 KI-379: the other groups still run
+    except (Exception, SystemExit):  # noqa: BLE001 - 6.0.0 KI-379: the other groups still run
         died(test.__name__)
 
 
 def died(name):
-    """5.2.0 KI-379: the group ended with an error: a failure that says where."""
+    """6.0.0 KI-379: the group ended with an error: a failure that says where."""
     kind, error, trace = sys.exc_info()
     if isinstance(error, subprocess.TimeoutExpired):
         LATE.append(name)
     where = " < ".join(f"{pathlib.Path(f.filename).name}:{f.lineno}" for f in reversed(traceback.extract_tb(trace)[-4:]))
     check(f"{name} DIED", False, f"{kind.__name__}: {error} at {where}")
+
+
+class git_watch:  # noqa: N801 - used as `with git_watch() as saw`
+    """6.0.0 KI-391: whether a group looked for git: one git program that ran anywhere below it (git's own GIT_TRACE2_EVENT
+    leaves a file for each), git started or looked up in this process, a tool started that looks it up, or a process started
+    without that variable, of which nobody can tell. saw() is True / False, None in a run that cannot see it."""
+    notes = None  # the folder of this process
+
+    def __enter__(self):
+        self.folder, self.seen = None, False
+        if GIT is None or os.environ.get("GIT_TRACE2_EVENT"):
+            return lambda: None
+        if git_watch.notes is None:
+            git_watch.notes = tempfile.mkdtemp(prefix="director_work_git_")
+            atexit.register(shutil.rmtree, git_watch.notes, True)
+        self.folder = os.environ["GIT_TRACE2_EVENT"] = git_watch.notes
+        self.before, self.which, self.start = len(os.listdir(self.folder)), shutil.which, subprocess.Popen.__init__
+        watch, start, which = self, self.start, self.which
+
+        def started(process, argv, *rest, **more):
+            watch.seen = watch.seen or watch.finds(argv, more.get("env"))
+            return start(process, argv, *rest, **more)
+
+        def looked_up(name, *rest, **more):
+            watch.seen = watch.seen or str(name).lower() in ("git", "git.exe")
+            return which(name, *rest, **more)
+        subprocess.Popen.__init__, shutil.which = started, looked_up
+        return lambda: self.seen or len(os.listdir(self.folder)) > self.before
+
+    def finds(self, argv, env):
+        words = [str(x) for x in argv] if isinstance(argv, (list, tuple)) else [str(argv)]
+        if re.fullmatch(r"(?:.*[\\/])?git(?:\.exe)?", words[0] if words else "", re.I):
+            return True
+        if (os.environ if env is None else {str(k): v for k, v in env.items()}).get("GIT_TRACE2_EVENT") != self.folder:
+            return True
+        tools = [TOOLS / pathlib.PurePath(word).name for word in words[1:] if word.endswith(".py")]
+        return any(tool.is_file() and tool != pathlib.Path(__file__).resolve()
+                   and 'which("git")' in tool.read_text(encoding="utf-8") for tool in tools)
+
+    def __exit__(self, *exc):
+        if self.folder is not None:
+            subprocess.Popen.__init__, shutil.which = self.start, self.which
+            os.environ.pop("GIT_TRACE2_EVENT", None)
+        return False
+
+
+def group_facts():
+    """{group: [seconds, mark]} as the runs of --learn saw it; a group nobody measured is not in it."""
+    try:
+        return json.loads(GROUP_FACTS.read_text(encoding="utf-8"))["groups"]
+    except (OSError, ValueError, KeyError):
+        return {}
+
+
+def group_marks():
+    """{group: mark}: its text, that of the helpers it uses and of the tools it names. What was seen of a group is only true
+    as long as these stay the same."""
+    tools = {p.stem: digest_of(p.read_text(encoding="utf-8", errors="replace")) for p in TOOLS.glob("*.py")}
+    return {name: digest_of(text + "".join(tools.get(tool, "") for tool in sorted(tools_named(text)) if tool != "selftest"))
+            for name, (_, text) in group_texts(pathlib.Path(__file__).read_text(encoding="utf-8")).items()}
+
+
+def digest_of(text):
+    return hashlib.sha256(text.replace("\r\n", "\n").encode("utf-8")).hexdigest()[:12]
+
+
+def never_git(facts):
+    """The groups that --learn saw on Windows and on Linux never look for git, and that are still what they were then."""
+    marks = group_marks() if any(row[1] for row in facts.values()) else {}
+    return {name for name, row in facts.items() if row[1] and row[1] == marks.get(name)}
+
+
+def split_groups(names, count, facts):
+    """--part: count lists that take about as long as each other; the longest group first, to the list with the least so far."""
+    known = sorted(facts[name][0] for name in names if name in facts)
+    usual = known[len(known) // 2] if known else 1
+    parts, load = [[] for _ in range(count)], [0] * count
+    for seconds, name in sorted(((facts[n][0] if n in facts else usual, n) for n in names), key=lambda x: (-x[0], x[1])):
+        k = load.index(min(load))
+        parts[k].append(name)
+        load[k] += seconds + 0.2
+    return parts
+
+
+def groups_of_this_run(groups):
+    """6.0.0 KI-391: what --without-git and --part leave of the groups main() names, the longest first when they run at a time.
+    Without git: a group of never_git() takes the same way there, so only the others run, and every group nobody has seen or
+    that changed since. A split is added up again: a group in no part, or in two, is a failure."""
+    facts, left = group_facts(), groups
+    if WITHOUT_GIT:
+        never = never_git(facts)
+        left = [g for g in groups if g[0].__name__ not in never]
+        print(f"WITHOUT_GIT groups={len(left)} of {len(groups)}: the other {len(groups) - len(left)} never look for git ({GROUP_FACTS.name})", flush=True)
+    names = [test.__name__ for test, _ in left]
+    if PART:
+        parts = split_groups(names, PART[1], facts)
+        lost = sorted(set(names) - {n for part in parts for n in part})
+        check(f"the {PART[1]} parts add up to every group", sorted(n for part in parts for n in part) == sorted(names),
+              f"{sum(map(len, parts))} of {len(names)}; in none: {lost[:9]}")
+        mine = set(parts[PART[0] - 1])
+        left = [g for g in left if g[0].__name__ in mine]
+        print(f"PART {PART[0]}/{PART[1]} groups={len(left)} of {len(names)}; all parts: {'+'.join(str(len(p)) for p in parts)}", flush=True)
+    if SHUFFLE is not None:
+        left = sorted(left, key=lambda g: g[0].__name__)
+        random.Random(SHUFFLE).shuffle(left)
+        print(f"ORDER --shuffle {SHUFFLE} (the same number gives the same order again)", flush=True)
+    elif JOBS > 1:
+        left = sorted(left, key=lambda g: -facts.get(g[0].__name__, [0])[0])
+    return left
+
+
+def learn(logs):
+    """--learn LOG ...: write SELFTEST_GROUPS.json from the printed lines of runs: the most seconds of each group, and whether
+    it looks for git: yes when one run saw it, no only when a Windows and a Linux run both saw that it does not."""
+    seen = {}
+    for log in logs:
+        text = pathlib.Path(log).read_text(encoding="utf-8", errors="replace")
+        system = re.search(r"\bRUN_ON (\w+)", text)
+        for state, name, seconds, git in re.findall(r"\[\d+/\d+\] (\w+) (test_\w+) \d+/\d+ (\d+)s\b[^\n]*?(?: git=(\w+))?\s*$", text, re.M):
+            row = seen.setdefault(name, [0, set()])
+            row[0] = max(row[0], int(seconds))
+            if git and system and state != "skip":
+                row[1].add(("yes" if git == "yes" else system.group(1)) if git in ("yes", "no") else "?")
+    marks = group_marks()
+    groups = {name: [row[0], marks.get(name) if row[1] == {"win32", "linux"} else None] for name, row in sorted(seen.items())}
+    lines = ",\n".join(f"  {json.dumps(name)}: {json.dumps(row)}" for name, row in groups.items())
+    GROUP_FACTS.write_bytes(('{"schema": "dw-selftest-groups/1", "what": "seconds; the mark of its text when it was seen not to look for git, on Windows and on Linux. Written by selftest.py --learn, from logs of runs of this very version", "groups": {\n'
+                           + lines + "\n}}\n").encode("utf-8"))
+    print(f"LEARNED {len(groups)} groups from {len(logs)} log(s): {sum(row[1] is not None for row in groups.values())} never look for git")
+    return 0 if groups else 1
 
 
 def group_result(test, args):
@@ -11052,7 +11189,9 @@ def group_result(test, args):
     CALLS.update(inside=0, started=0)
     LATE.clear()
     subprocess.run = smart_run
-    guarded(test, *args)
+    with git_watch() as saw:
+        guarded(test, *args)
+        CALLS["git"] = {True: "yes", False: "no", None: "?"}[saw()]
     return {"name": test.__name__, "total": total - marks[0], "failures": failures[marks[1]:], "skipped": skipped[marks[2]:],
             "ran": RAN_GROUPS[marks[3]:], "seconds": round(time.monotonic() - start, 1), "calls": dict(CALLS), "late": bool(LATE)}
 
@@ -11061,13 +11200,13 @@ def progress(done, count, got, again=False):
     bad = len(got["failures"])
     state = "LATE" if again else "FAIL" if bad else "skip" if got["skipped"] and not got["total"] else "ok"
     print(f"[{done}/{count}] {state} {got['name']} {got['total'] - bad}/{got['total']} {got['seconds']:.0f}s"
-          + (f" started={got['calls']['started']} inside={got['calls']['inside']}" if got.get("calls") else ""), flush=True)
+          + (f" started={got['calls']['started']} inside={got['calls']['inside']} git={got['calls']['git']}" if got.get("calls") else ""), flush=True)
     for failure in got["failures"]:
         print(f"    {failure}", flush=True)
 
 
 def worker_loop(groups):
-    """5.2.0 KI-379: one process of --jobs: a group name per line comes in, one line of JSON goes out. The groups themselves
+    """6.0.0 KI-379: one process of --jobs: a group name per line comes in, one line of JSON goes out. The groups themselves
     get no input, and what they print goes nowhere, so that nothing of theirs is taken for a result."""
     names = {test.__name__: (test, args) for test, args in groups}
     given, out = os.fdopen(os.dup(0), encoding="utf-8"), os.fdopen(os.dup(1), "w", encoding="utf-8")
@@ -11080,7 +11219,7 @@ def worker_loop(groups):
 
 
 def step_back():
-    """5.2.0 KI-379: a test run gives way to the work of the user: below normal priority, and what it starts takes it over."""
+    """6.0.0 KI-379: a test run gives way to the work of the user: below normal priority, and what it starts takes it over."""
     try:
         if os.name == "nt":
             import ctypes
@@ -11106,7 +11245,7 @@ def stop_tree(process):
 
 
 def run_jobs(names, jobs):
-    """5.2.0 KI-379: the results of the groups, each as it ends. A worker that ends or hangs costs its group, not the run."""
+    """6.0.0 KI-379: the results of the groups, each as it ends. A worker that ends or hangs costs its group, not the run."""
     todo, done = queue.Queue(), queue.Queue()
     for name in names:
         todo.put(name)
@@ -11158,7 +11297,8 @@ def run_jobs(names, jobs):
 
 def run_groups(groups):
     """Run what main() named, one by one or --jobs at a time, and add the results up; the line on the time."""
-    start, times, late, names = time.monotonic(), [], [], [test.__name__ for test, _ in groups]
+    start, times, late, names, facts, stale = time.monotonic(), [], [], [test.__name__ for test, _ in groups], never_git(group_facts()), []
+    print(f"RUN_ON {sys.platform} python={sys.version.split()[0]} jobs={JOBS} groups={len(names)}", flush=True)
     names.sort(key=lambda name: name not in FIRST)
 
     def results():
@@ -11183,8 +11323,13 @@ def run_groups(groups):
                 yield got
     for got in results():
         times.append((got["seconds"], got["name"]))
+        if (got.get("calls") or {}).get("git") == "yes" and got["name"] in facts:
+            stale.append(got["name"])
         progress(len(times), len(names), got)
     missing = set(names) - {name for _, name in times}
+    if facts:
+        check("the groups left out without git never look for git", not stale,
+              f"{stale[:9]} did: write {GROUP_FACTS.name} again from the logs of new runs (--learn)")
     if missing or len(times) != len(names):
         check("every group gave one result", False, f"{len(times)} of {len(names)}; none from {sorted(missing)[:9]}")
     if len(times) > 1:
@@ -13072,7 +13217,7 @@ def test_safety_gate_300(tmp):
     order_case("strength light with an open PO entry still fails", 1, no_lock, config={"strength": "light"},
                po="ID: OD-7\nSTATUS: open\nQUESTION: strength light for this project?\n", says="still open")
     order_case("strength light the PO answered passes", 0, no_lock, config={"strength": "light"},
-               po="ID: OD-7\nSTATUS: answered\nQUESTION: strength light for this project?\nANSWER: yes, docs only\n",
+               po="ID: OD-7\nSTATUS: answered\nQUESTION: strength light for this project?\nSOURCE: chat\nANSWER: yes, docs only\nDECISION: YES\n",
                says="the PO answered it")
     order_case("a switch turned off without the PO fails", 1, with_lock, config={"safety": {"tests_first": False}},
                says="safety.tests_first is off (standard has it on)")
@@ -13087,7 +13232,7 @@ def test_safety_gate_300(tmp):
             ("a config that cannot be read", "{", "cannot be read")):
         order_case(f"{name} fails closed", 1, with_lock, config=config, says=says)
     strict = {"strength": "strict"}
-    order_case("strict: STOP_RULES allowing 2 rounds fails", 1, with_lock, config=strict,
+    order_case("strict: STOP_RULES allowing 2 rounds fails", 1, with_lock + "\n- STOP_AFTER_ROUNDS: 2\n", config=strict,
                says="STOP_RULES: allows 2 rounds on one root cause; at most 1")
     order_case("strict: 1 round passes --order", 0, one_round, config=strict,
                says="~ SAFETY strength strict (director_work.json): tests_first, plan_gate, spec_review_for_standard")
@@ -13189,10 +13334,10 @@ def test_safety_gate_300(tmp):
             ("D1 standard does not lock tests", [('"standard": {"tests_first": True,', '"standard": {"tests_first": False,')],
              lambda m: problems_of(m, no_lock, m.load_config()[0]) == []),
             ("D1 an open PO entry counts as answered",
-             [('if status in ("answered", "closed") and answer and not re.fullmatch(', 'if not re.fullmatch(')],
-             lambda m: m.po_decided(folders[12], "strength") == "answered"),  # the open PO entry (4 review cases first)
-            ("D1 strict lets STOP_RULES run long", [("        elif max(rounds) > limit:\n", "        elif False:\n")],
-             lambda m: problems_of(m, with_lock, m.from_data(strict)[0]) == [])):
+             [('if status not in ("answered", "closed") or NO_VALUE.fullmatch(answer):', 'if False:')],
+             lambda m: m.po_decided(folders[12], "strength") != "open"),  # the open PO entry (4 review cases first)
+            ("D1 strict lets STOP_RULES run long", [("        elif int(rounds.group(1)) > limit:\n", "        elif False:\n")],
+             lambda m: problems_of(m, with_lock + "\n- STOP_AFTER_ROUNDS: 2\n", m.from_data(strict)[0]) == [])):
         module = mutant(safety_path, swaps, name)
         killed(name, module is not None and wrong(module))
     for name, swaps, args in (
@@ -17919,7 +18064,7 @@ def test_lang_check_400(tmp):
     code, out = hook("stop", {"session_id": "s4", "transcript_path": str(drifted),
                               "last_assistant_message": texts["zh"]}, "--state", state)
     said = json.loads(out) if out.strip().startswith("{") else {}
-    # 5.2.0 KI-355: the reply is fine, so no block; the text of the transcript came before it in the round and is named
+    # 6.0.0 KI-355: the reply is fine, so no block; the text of the transcript came before it in the round and is named
     hook_case("stop reads last_assistant_message before the transcript", "decision" not in said
               and "工作中途" in said.get("systemMessage", "") and "例如「這一輪" not in said["systemMessage"], code, out)
     for name, raw in (("not JSON", b"{not json"), ("a list", b"[1, 2]"), ("nothing", b""),
@@ -18529,7 +18674,7 @@ def rg_tree_400(folder, tag):
     script = ("import subprocess, sys, time, pathlib\n"
               "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(1800)'])\n"
               f"pathlib.Path({str(child_file)!r}).write_text(str(c.pid))\n"
-              "time.sleep(1800)\n")  # 5.2.0: 120 s ended by themselves on a busy PC before the stop under test looked
+              "time.sleep(1800)\n")  # 6.0.0: 120 s ended by themselves on a busy PC before the stop under test looked
     parent = subprocess.Popen([sys.executable, "-I", "-c", script, f"dw_tree_{tag}"], stdin=subprocess.DEVNULL)
     for _ in range(1200):
         if child_file.is_file() and child_file.read_text().strip():
@@ -18864,7 +19009,7 @@ def test_runtime_guards_400(tmp):
     for name, body in (("g_b", "print('b out'); print('FAIL b broke'); print('groups: 1/2 passed; skipped=0')"),
                        ("g_a", "print('a out'); print('groups: 3/3 passed; skipped=1')"),
                        ("g_c", "print('groups: 2/2 passed; skipped=0')")):
-        # 5.2.0 KI-379: each waits for the others to have begun (argv 1: how many), so a slow computer cannot pull them apart
+        # 6.0.0 KI-379: each waits for the others to have begun (argv 1: how many), so a slow computer cannot pull them apart
         code_text = (f"import sys, time, pathlib; p = pathlib.Path({str(stamp / name)!r}); "
                      "p.write_text(str(time.time())); end = time.time() + 120\n"
                      "while len(list(p.parent.glob('g_*'))) < int(sys.argv[1]) and time.time() < end: time.sleep(0.05)\n"
@@ -20412,7 +20557,7 @@ def test_safety_400(tmp):
     if module is not None:
         killed("n11: a session with no record would pass", module.rules_load_check(rl / "rules_load_bad.json")[0] == 0)
 
-    # ---- N13: a done claim needs real output: the report check fails without, the stop hook reminds (5.2.0 KI-372) ----
+    # ---- N13: a done claim needs real output: the report check fails without, the stop hook reminds (6.0.0 KI-372) ----
     rep = copy_samples(d / "report", "report_good.md", "report_no_output.md", "n13_output.log")
     expect("n13: RESULT PASS with no real output is refused", "gate_check.py", 1, "--report", rep / "report_no_output.md",
            says="no real output", cwd=rep)
@@ -21145,7 +21290,7 @@ def test_runtime_known_400(tmp):
     (d / "order_po_ok.md").write_text("LANG = zh-Hant-TW\nPO 12-05 說：先做 B8c。\n出處: DD-016\n", encoding="utf-8")
     expect("b8c PO source: an order citing the PO with no source warns", "dispatch_check.py", 0, "--order",
            d / "order_po.md", says=["~ WARN PO_UNSOURCED", "line 2", "PO_SOURCE: WARN files=1 warnings=1"])
-    expect("b8c PO source: --strict reminds too (5.2.0 KI-383)", "dispatch_check.py", 0, "--order", d / "order_po.md", "--strict",
+    expect("b8c PO source: --strict reminds too (6.0.0 KI-383)", "dispatch_check.py", 0, "--order", d / "order_po.md", "--strict",
            says="~ WARN PO_UNSOURCED")
     expect("b8c PO source: the next 出處 line is a source", "dispatch_check.py", 0, "--order", d / "order_po_ok.md",
            "--strict", says="PO_SOURCE: OK files=1 warnings=0")
@@ -21167,7 +21312,7 @@ def test_runtime_known_400(tmp):
     msg = "PO 說今天先停。"
     expect("b8c PO source: the closing check reminds", "stop_gate.py", 0, "check", "--config", gcfg, "--message", msg,
            says=["STOP_GATE: REMIND", "PO: the last message relays a PO instruction with no source"])
-    expect("b8c PO source: --strict reminds too (5.2.0 KI-372)", "stop_gate.py", 0, "check", "--config", gcfg,
+    expect("b8c PO source: --strict reminds too (6.0.0 KI-372)", "stop_gate.py", 0, "check", "--config", gcfg,
            "--message", msg, "--strict", says="STOP_GATE: REMIND")
     expect("b8c PO source: a sourced citation passes", "stop_gate.py", 0, "check", "--config", gcfg, "--message",
            msg + " 出處: DD-016", "--strict", says="STOP_GATE: PASS")
@@ -26542,12 +26687,13 @@ def ki68_verdict(folder, extra):
 
 
 def test_ki_172_blind_text_with_score_fails(tmp):
-    """5.0.0 KI-172: a score or the author's conclusion in the blind layer fails pack_check, without printing it."""
+    """5.0.0 KI-172: a score or the author's conclusion in the blind layer fails pack_check. 6.0.0: the line says which words."""
     pack = ki68_pack(tmp / "ki172a", "pack", "Glove close-up. This version is fixed, score 8/10.\n手套已修好。\n")
     code, out = ki68_run("pack_check.py", "check", pack)
     check("KI-172: score / conclusion in the pack fails", code == 1 and "blind text: notes.md line 1 holds a score"
           in out and "notes.md line 2 holds a conclusion" in out, out[-300:])
-    check("KI-172: the words themselves are not printed", "8/10" not in out and "已修好" not in out, out[-300:])
+    check("KI-172: the words found and the way out are printed (6.0.0)", "'score 8'" in out and "'已修'" in out
+          and '--file "notes.md" --line 2 --reason' in out, out[-600:])
     data = json.loads((pack / "manifest.json").read_text(encoding="utf-8"))
     data["note"] = "PASS after the fix"
     _wt260(pack / "manifest.json", json.dumps(data))
@@ -29813,7 +29959,8 @@ def test_ki_065_ci_timeout_present(tmp):
         check(f"KI-065: every job of {flow.name} has timeout-minutes", bool(names) and not missing, str(missing))
         windows = [n for n, b in zip(names, blocks) if re.search(r"^    runs-on: *windows", b, re.M)]
         if flow.name == "selftest.yml":
-            check("KI-065: selftest.yml has its Windows job (and it is covered above)", windows == ["selftest"], str(windows))
+            check("KI-065: selftest.yml has its Windows jobs (and they are covered above)",
+                  windows == ["selftest", "selftest-new", "selftest-without-git"], str(windows))
 
 
 def test_ki_014_b8g_mutation_detected(tmp):
@@ -30006,6 +30153,13 @@ def test_ki_073_gitleaks_in_ci(tmp):
           re.search(r"uses: gitleaks/gitleaks-action@[0-9a-f]{40}  # v\d+\.\d+\.\d+", job) is not None, job[:400])
     check("KI-073: full history and the token", "fetch-depth: 0" in job
           and "GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}" in job, job[:400])
+    # 6.0.0: a line of .gitleaksignore names a commit, which another branch does not have; .gitleaks.toml names the values
+    config = (TOOLS.parent / ".gitleaks.toml").read_text(encoding="utf-8") if (TOOLS.parent / ".gitleaks.toml").is_file() else ""
+    allowed = [re.compile(x) for x in re.findall(r"^regexes = \['''(.+)'''\]$", config, re.M)]
+    check("KI-073: the made-up values are let through by value, in this file only, and nothing else is",
+          "useDefault = true" in config and "'''^tools/selftest\\.py$'''" in config and config.count('condition = "AND"') == config.count("[[rules.allowlists]]") == 1
+          and len(allowed) == 1 and all(allowed[0].search(x) for x in F520_SECRET_VALUES)
+          and not any(allowed[0].search(x) for x in ("hunter2", "x" + F520_SECRET_VALUES[0], F520_SECRET_VALUES[1] + "9", "ghp_" + "a1" * 18)), config[-300:])
     check("KI-073: a timeout, and the workflow runs on push",
           re.search(r"^    timeout-minutes: *\d+", job, re.M) is not None and re.search(r"^  push:", text, re.M) is not None, "")
 
@@ -31311,7 +31465,7 @@ def ki209_approve(folder, brief, entries, *more):
     return code, out, sorted(p for p in history.iterdir() if p.name not in ("HASHES.json", "HASHES")) if history.is_dir() else []
 
 
-KI209_MORE = [  # (card words, what the user said, in order): 5.2.0 KI-372: yes or no is not the program's to tell
+KI209_MORE = [  # (card words, what the user said, in order): 6.0.0 KI-372: yes or no is not the program's to tell
     ("核准規格", ["不要核准規格"]), ("核准規格", ["要核准規格嗎？"]), ("核准規格", ["好，核准規格", "等等，先別核准規格"]),
     ("核准規格", ["好，核准規格"]), ("核准規格", ["不用改了，核准規格吧"]), ("核准規格", ["核准規格", "顏色改成藍色"]),
     ("approve the spec", ["Please don't approve the spec yet"]), ("approve the spec", ["ok, approve the spec"]),
@@ -31321,7 +31475,7 @@ KI209_ONLY = [("核准規格", ["核准規格"]), ("核准規格", ["先不要",
 
 def test_ki_209_negated_words_not_approval(tmp):
     """5.0.0 KI-209 (REPORT_C2B (6)): approve --from-chat matched the card's words by containment only, so the user's
-    「不要核准規格」 approved a card whose words are 「核准規格」. 5.2.0 KI-372: no list of negations tells yes from no
+    「不要核准規格」 approved a card whose words are 「核准規格」. 6.0.0 KI-372: no list of negations tells yes from no
     any more: a message that says more than the card's words, or anything the user said later, stops once (READ_FIRST)
     with the whole messages, whatever they say; the agent reads them and runs approve with the number shown. A message
     that is just the card's words passes at once."""
@@ -32341,7 +32495,8 @@ def test_ki_222_groups_build_own_fixtures(tmp):
     order (test_dispatch, test_acceptance, test_gate) in one folder. Mutations: the old order, the old report or the
     brief not written by the group itself."""
     d = tmp / "ki222"
-    module = mutant(TOOLS / "selftest.py", [], "ki222_selftest")
+    small = small_suite("test_gate", "test_acceptance", "test_dispatch")
+    module = mutant(TOOLS / "selftest.py", [], "ki222_selftest", small)
     if module is None:
         return
     for name in ("test_acceptance", "test_dispatch"):
@@ -32360,7 +32515,7 @@ def test_ki_222_groups_build_own_fixtures(tmp):
          [("    spec_brief_300(tmp)  # 5.0.0 KI-" "222", "    pass  #")]),
     )
     for label, group, swaps in mutations:
-        wrong_module = mutant(TOOLS / "selftest.py", swaps, "ki222_" + label.replace(" ", "_"))
+        wrong_module = mutant(TOOLS / "selftest.py", swaps, "ki222_" + label.replace(" ", "_"), small)
         if wrong_module is None:
             continue
         error, new = ki222_groups(wrong_module, d / label.replace(" ", "_"), [group])
@@ -32551,7 +32706,7 @@ def test_ki_223_locked_card_latest_yes_only(tmp):
     unreadable transcript failing again."""
     for i, label in enumerate(KI223_LABELS):
         brief, transcript, ok = ki223_case(tmp, f"ki223_{i}", label)
-        read = 3 if "a newer yes in another" in label else None  # 5.2.0 KI-372: it says more than the card's words
+        read = 3 if "a newer yes in another" in label else None  # 6.0.0 KI-372: it says more than the card's words
         code, out = run("spec_gate.py", "approve", "--brief", brief, "--from-chat", "--transcript", transcript,
                         *(["--read", read] if read else []))
         history = sorted(p.name for p in (brief.parent / "brief-history").glob("1-*"))
@@ -33720,7 +33875,7 @@ def test_ki_295_search_pattern_is_not_a_path(tmp):
         killed("ki295 the options of a search are not read", wrong(module))
 
 
-KI299_SAID = [  # 5.2.0 KI-372: one meaning in many words, and other meanings: the program treats them all alike
+KI299_SAID = [  # 6.0.0 KI-372: one meaning in many words, and other meanings: the program treats them all alike
     "推 main", "推吧", "好啊你就推上去", "會使，共伊揀起去", "可以退上去了（推）", "你不推我才生氣", "go ahead", "ship it", "👍", "不要推",
     "推了嗎？", "如果測試過了再推",
 ]
@@ -33872,7 +34027,7 @@ class Ki299:
 
 def test_ki_299_approved_push_runs_in_block_mode(tmp):
     """5.1.0 KI-299: the message said "once the PO approved it in the conversation, run it", yet block mode stopped the
-    push after the yes too. 5.2.0 KI-372: the director reads the yes and records it (consent.py grant); the hook looks up
+    push after the yes too. 6.0.0 KI-372: the director reads the yes and records it (consent.py grant); the hook looks up
     whether the user said it and lets exactly the recorded push (remote, branch) or worktree removal (path) through;
     force, another branch, reset --hard stay blocked, and so does a yes nobody typed."""
     source, folder = TOOLS / "hook_guard.py", tmp / "ki299"
@@ -34219,7 +34374,7 @@ def test_ki_328_approved_delete_and_tag_push(tmp):
     """5.1.0 KI-328: the yes of KI-299 covered a push and a worktree removal only. Now it also lets a local branch
     delete, a remote branch delete and a tag push through. Not released: a force push, a delete or rewrite of a published
     tag, main / master / the default branch, reset --hard, git clean, a delete whose name stands nowhere in what the
-    record cites (5.2.0 KI-372: the meaning is the director's to read)."""
+    record cites (6.0.0 KI-372: the meaning is the director's to read)."""
     source, folder = TOOLS / "hook_guard.py", tmp / "ki328"
     folder.mkdir()
     k = Ki328(folder)
@@ -40037,7 +40192,7 @@ def test_c3w_hook8_line_requests(tmp):
     os.environ["DW_NOW"] = "2026-11-14T03:30:00+08:00"
     try:
         resume.write_text(RESUME_OK + "- 2026-11-15 09:00 +08:00 跑完全套\n", encoding="utf-8")
-        expect("hook #8: a line that may be a plan only reminds (5.2.0 KI-383)", "gate_check.py", 0, "--resume", resume,
+        expect("hook #8: a line that may be a plan only reminds (6.0.0 KI-383)", "gate_check.py", 0, "--resume", resume,
                says="WARN FUTURE_TIMESTAMP line 8")
         resume.write_text(RESUME_OK + "- ts: 2026-11-15 09:00 +08:00 跑完全套\n", encoding="utf-8")
         expect("hook #8: a record field a day ahead of now fails FUTURE_TIMESTAMP", "gate_check.py", 1, "--resume",
@@ -40810,17 +40965,31 @@ def only_groups(argv):
                     "project that installed the tools)")
     ap.add_argument("--quick", action="store_true", help="5.1.0 (KI-331): the basic groups, one to two minutes; not "
                     "release evidence")
-    ap.add_argument("--docs", action="store_true", help="5.2.0 (KI-350, KI-362): the groups that read the must-read documents, "
+    ap.add_argument("--docs", action="store_true", help="6.0.0 (KI-350, KI-362): the groups that read the must-read documents, "
                     "and the size of the chain, under a minute; not release evidence")
     ap.add_argument("--changed", nargs="?", const="HEAD", metavar="BASE", help="5.1.0 (KI-331): the groups that name what "
                     "changed since BASE (default HEAD: the uncommitted work), every group when that cannot be told; not "
                     "release evidence")
-    ap.add_argument("--jobs", type=int, default=1, metavar="N", help="5.2.0 (KI-379): run N groups at a time (default 1, one by "
+    ap.add_argument("--jobs", type=int, default=1, metavar="N", help="6.0.0 (KI-379): run N groups at a time (default 1, one by "
                     "one); the same groups and checks")
-    ap.add_argument("--real", action="store_true", help="5.2.0 (KI-379): start a process for every call of a tool; slower")
-    ap.add_argument("--first", default="", metavar="NAME[,NAME]", help="5.2.0 (KI-379): these groups go first")
+    ap.add_argument("--real", action="store_true", help="6.0.0 (KI-379): start a process for every call of a tool; slower")
+    ap.add_argument("--first", default="", metavar="NAME[,NAME]", help="6.0.0 (KI-379): these groups go first")
+    ap.add_argument("--part", metavar="K/N", help="6.0.0 (KI-391): part K of N of the groups, split by the time they took; the N "
+                    "parts together are the full run")
+    ap.add_argument("--without-git", action="store_true", help="6.0.0 (KI-391): on a machine with no git, the groups that look for it")
+    ap.add_argument("--shuffle", type=int, metavar="N", help="6.0.0 (KI-391): the groups in an order of chance; N is printed and "
+                    "gives the same order again")
+    ap.add_argument("--learn", nargs="+", metavar="LOG", help="6.0.0 (KI-391): write SELFTEST_GROUPS.json from the logs of full runs")
     ap.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
+    if a.learn:
+        raise SystemExit(learn(a.learn))
+    part = re.fullmatch(r"([1-9]\d*)/([1-9]\d*)", a.part) if a.part is not None else None
+    if a.part is not None and not (part and int(part.group(1)) <= int(part.group(2))):
+        ap.error("--part needs K/N with K from 1 to N")
+    if a.without_git and GIT is not None:
+        ap.error(f"--without-git is for a machine where git is missing; here it is {GIT}")
+    globals().update(PART=part and tuple(map(int, part.groups())), WITHOUT_GIT=a.without_git, SHUFFLE=a.shuffle)
     if a.jobs < 1:
         ap.error("--jobs needs 1 or more")
     globals().update(JOBS=a.jobs, WORKER=a.worker, REAL=a.real, SLOW=5 if a.worker else 1, FIRST=tuple(a.first.split(",")))
@@ -41574,11 +41743,11 @@ QUICK = ("test_ki_101_tools_compile_without_warnings", "test_py39_newline", "tes
          "test_ran_line_225", "test_ki_045_todo_unknown_blocks_once", "test_ki_001_unowned_fails")
 RAN_GROUPS = []  # KI-331: the groups that ran to their end
 NOT_EVIDENCE = "NOT_RELEASE_EVIDENCE"
-# 5.2.0 (KI-350, KI-362): what to run after a must-read document was edited: under a minute, the size of the chain included
+# 6.0.0 (KI-350, KI-362): what to run after a must-read document was edited: under a minute, the size of the chain included
 DOC_GROUPS = ("test_must_read_size", "test_must_read_reasons", "test_chain_size_300", "test_readme_prompt_first",
               "test_ki_256_bootstrap_readme_agree", "test_ki_255_readme_map", "test_first_step_docs", "test_po_page_docs",
               "test_rules_docs_230", "test_govern_docs_400", "test_variant_readme_300")
-RUNNER = {"smart_run", "can_answer", "answer", "guarded", "died", "step_back", "stop_tree", "progress", "group_result", "worker_loop", "run_jobs", "run_groups", "check", "expect", "run", "skip", "only_groups", "tier_plan", "changed_groups", "group_texts", "top_level",
+RUNNER = {"git_watch", "group_facts", "group_marks", "digest_of", "never_git", "split_groups", "groups_of_this_run", "learn", "smart_run", "can_answer", "answer", "guarded", "died", "step_back", "stop_tree", "progress", "group_result", "worker_loop", "run_jobs", "run_groups", "check", "expect", "run", "skip", "only_groups", "tier_plan", "changed_groups", "group_texts", "top_level",
           "main_groups", "git_lines"}  # a change here can change every result
 
 
@@ -41605,7 +41774,8 @@ def top_level(source):
 def group_texts(source):
     """{group: (names, text)}: each test group of main() with every helper and constant it uses, directly or not."""
     parts = top_level(source)
-    uses = {name: (set(re.findall(r"[A-Za-z_]\w*", text)) & set(parts)) - RUNNER - {"main", name}
+    known = set(parts)
+    uses = {name: (set(re.findall(r"[A-Za-z_]\w*", text)) & known) - RUNNER - {"main", name}
             for name, text in parts.items()}
     out = {}
     for group in main_groups(parts.get("main", "")):
@@ -41698,7 +41868,7 @@ def tier_plan(request):
 
 
 def docs_chain(root=TOOLS.parent):
-    """5.2.0 (KI-362): the size of the must-read chain by the one command, with the rules file of this repo: (exit code, lines)."""
+    """6.0.0 (KI-362): the size of the must-read chain by the one command, with the rules file of this repo: (exit code, lines)."""
     variant = next(iter(sorted(root.glob("adapters/*/VARIANT.json"))), None)
     rules = json.loads(variant.read_text(encoding="utf-8")).get("rules_section") if variant else None
     code, out = run("memory_size_check.py", "--must-read", root, "--rules-file", root / (rules or "templates/CLAUDE_PROJECT_SECTION.md"),
@@ -41755,18 +41925,47 @@ F502_TOOLS = {"alpha.py": "A = 1\n", "beta.py": "B = 1\n", "gamma.py": "import a
               **{f"fill{n}.py": "F = 1\n" for n in range(6)}}
 
 
-def f502_tier_repo(folder):
-    """The repo, committed. Its selftest.py is this one with every guarded() line but the three probes taken out."""
+@functools.lru_cache(maxsize=None)
+def small_suite(*groups):
+    """6.0.0 KI-391: the text of this file with only the named groups, the runner and what they use, line by line as it is here.
+    What tests the runner starts it many times, and each start read all 44,000 lines."""
+    import ast
     source = SELFTEST_FILE.read_text(encoding="utf-8")
+    source = re.sub(r"^[ \t]+guarded\((test_\w+).*\n", lambda m: m.group() if m.group(1) in groups else "", source, flags=re.M)
+    lines, parts, todo, kept, seen = source.splitlines(True), {}, ["main", *RUNNER], set(), set()
+    for node in ast.parse(source).body:
+        targets = getattr(node, "targets", [getattr(node, "target", None)]) if isinstance(node, (ast.Assign, ast.AnnAssign)) else []
+        names = [node.name] if hasattr(node, "name") else [n.id for t in targets for n in ast.walk(t) if isinstance(n, ast.Name)]
+        part = (min([node.lineno] + [d.lineno for d in getattr(node, "decorator_list", [])]) - 1, node.end_lineno,
+                {n.id for n in ast.walk(node) if isinstance(n, ast.Name)})
+        for name in names:
+            parts.setdefault(name, []).append(part)
+        if not names or any(not isinstance(t, (ast.Name, ast.Tuple)) for t in targets):  # an import, a call: always
+            kept.update(range(part[0], part[1]))
+            todo += part[2]
+    while todo:
+        name = todo.pop()
+        if name not in seen:
+            seen.add(name)
+            for first, last, uses in parts.get(name, ()):
+                kept.update(range(first, last))
+                todo += uses
+    gone = {n for rows in parts.values() for first, last, _ in rows for n in range(first, last)} - kept
+    return "".join(line for n, line in enumerate(lines) if n not in gone)
+
+
+def f502_tier_repo(folder):
+    """The repo, committed. Its selftest.py is small_suite() with three probes."""
+    source = small_suite()
     source = re.sub(r"^QUICK = \([^)]*\)", 'QUICK = ("test_zz_alpha",)', source, count=1, flags=re.M)
-    source = re.sub(r"^[ \t]+guarded\(test_\w+.*\n", "", source, flags=re.M)
     source = source.replace("        # ---- 502F begin ----\n", "        # ---- 502F begin ----\n" + "".join(
         f"        guarded(test_zz_{name}, tmp)\n" for name in ("alpha", "beta", "other")), 1)
     source = source.replace("# ==== 502F end ====\n", F502_PROBES + "# ==== 502F end ====\n", 1)
     f502_write(folder, {"tools/selftest.py": source, "notes_zz.md": "x\n", "orphan.md": "x\n", ".gitignore": "__pycache__/\n",
                         **{f"tools/{name}": text for name, text in F502_TOOLS.items()}})
     for path in TOOLS.glob("*.json"):
-        shutil.copy2(path, folder / "tools" / path.name)
+        if path != GROUP_FACTS:
+            shutil.copy2(path, folder / "tools" / path.name)
     for name in ("_runtime.py", "_common.py", "install.py"):
         if (TOOLS / name).is_file():
             shutil.copy2(TOOLS / name, folder / "tools" / name)
@@ -41774,7 +41973,8 @@ def f502_tier_repo(folder):
 
 
 def f502_tier_run(repo, *args):
-    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(repo / "tools" / "selftest.py"), *args], cwd=repo,
+    env = {k: v for k, v in os.environ.items() if k != "GIT_TRACE2_EVENT"}  # the run under test watches its groups itself
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(repo / "tools" / "selftest.py"), *args], cwd=repo, env=env,
                           capture_output=True, encoding="utf-8", errors="replace", timeout=600)
     return done.returncode, done.stdout + done.stderr
 
@@ -41857,6 +42057,9 @@ def f502_release_wrong(module, root):
     case("--quick", "python tools/selftest.py --quick", full, True)
     case("--changed BASE", "python tools/selftest.py --changed v1", full, True)
     case("--only", "python tools/selftest.py --only test_a", full, True)
+    case("--part", "python tools/selftest.py --jobs 4 --part 1/2", full, True)
+    case("--without-git", "python tools/selftest.py --without-git", full, True)
+    case("the full run, groups at a time", "python tools/selftest.py --jobs 4", full, False)
     case("a variant's partial run", "python adapters/x/selftest_x.py --quick", full, True)
     case("a wrapper around a partial run", "python tools/project_tests.py", full + "; mode=quick groups=9/600 NOT_RELEASE_EVIDENCE", True)
     case("a wrapper around an installed copy", "python tools/project_tests.py", full + "; INSTALL_ONLY", True)
@@ -41875,7 +42078,7 @@ def test_ki_331_partial_run_is_no_release_evidence(tmp):
         if module is not None:
             killed(f"ki331 {what}", f502_release_wrong(module, root))
     options = re.compile(r"selftest\w*\.py[^\n]*--(?:quick|changed|only|install-only)\b")
-    check("ki331 the release's default is the full run", not options.search(load_tool_240("release").DEFAULTS["selftest"]))
+    check("ki331 the release's default is the full run", not re.search(options.pattern + r"|--(?:part|without-git)\b", load_tool_240("release").DEFAULTS["selftest"]))
     for flow in sorted((TOOLS.parent / ".github" / "workflows").glob("*.yml")):
         check(f"ki331 CI {flow.name} runs no partial self-test", not options.search(flow.read_text(encoding="utf-8")))
 
@@ -42128,7 +42331,7 @@ def test_ki_336_registered_test_exists_in_its_layer(tmp):
 # ==== 502F end ====
 
 
-# ==== 520 begin ==== the issues of 5.2.0, base layer
+# ==== 520 begin ==== the issues of 6.0.0, base layer
 def p520_project(root, files=None):
     """A git project with a DIRECTOR folder; the files are committed."""
     f502_write(root, {"DIRECTOR/DIRECTOR_LOG.md": "log\n", "DIRECTOR/DECISION_REGISTER.md": "# 決定\n", "src/login.py": "x\n", **(files or {})})
@@ -42155,7 +42358,7 @@ P520_REQ = "| 編號 | 要求 | 在成品裡怎麼看到 | 狀態 | 證據 | 負
 
 
 def test_ki_347_requests_in_the_delivered_version(tmp):
-    """5.2.0 KI-347: a request marked as live is looked for in the version the user has, by commit and by switch; switches
+    """6.0.0 KI-347: a request marked as live is looked for in the version the user has, by commit and by switch; switches
     that are off and undecided are listed; an old table (words only) still reads."""
     root = p520_project(tmp / "ki347", {"config/flags.json": '{"newMenu": false, "darkMode": true, "chosen": false}\n'})
     inside = p520_commit(root, "make the login button larger")
@@ -42215,7 +42418,7 @@ def test_ki_347_requests_in_the_delivered_version(tmp):
 
 
 def test_ki_347_interim_copy(tmp):
-    """5.2.0 KI-347: the 5.1.0 interim copy in local_checks/ is left out (nothing said twice); another file of that name runs."""
+    """6.0.0 KI-347: the 5.1.0 interim copy in local_checks/ is left out (nothing said twice); another file of that name runs."""
     folder, rt = tmp / "ki347c", load_tool_240("_runtime")
     body = "GATES = (\"dispatch_check\",)\ndef check(gate, context):\n    return [(\"WARN\", \"said\")]\n"
     old = f502_write(folder / "old", {"request_ledger.py": f'"""{rt.INTERIM_LEDGER})"""\n' + body})
@@ -42227,7 +42430,7 @@ def test_ki_347_interim_copy(tmp):
 
 
 def test_ki_342_results_need_an_end(tmp):
-    """5.2.0 KI-342: work that lies on a branch or in the 成果 table past its time with no decision is listed."""
+    """6.0.0 KI-342: work that lies on a branch or in the 成果 table past its time with no decision is listed."""
     root = p520_project(tmp / "ki342")
     p520_git(root, "switch", "-q", "-c", "topic")
     p520_commit(root, "a new walking animation", {"src/walk.py": "w\n"})
@@ -42264,7 +42467,7 @@ def p520_order(root, name, title, scope, more=""):
 
 
 def test_ki_340_look_before_new_work(tmp):
-    """5.2.0 KI-340 / KI-344: an order that names a path the project does not have is new work: the lookup is made and
+    """6.0.0 KI-340 / KI-344: an order that names a path the project does not have is new work: the lookup is made and
     attached by the dispatch check. What the title says does not count; work on what is there needs no lookup."""
     root = p520_project(tmp / "ki340", {"assets/old_glove.obj": "v\n"})
 
@@ -42291,7 +42494,7 @@ def test_ki_340_look_before_new_work(tmp):
 
 
 def test_ki_341_stopped_work(tmp):
-    """5.2.0 KI-341: an order or a to-do that names what the user stopped is flagged, until a 重啟 row; taking the thing out
+    """6.0.0 KI-341: an order or a to-do that names what the user stopped is flagged, until a 重啟 row; taking the thing out
     is no such work."""
     root = p520_project(tmp / "ki341")
     register = root / "DIRECTOR" / "DECISION_REGISTER.md"
@@ -42320,7 +42523,7 @@ def test_ki_341_stopped_work(tmp):
 
 
 def test_ki_343_said_before(tmp):
-    """5.2.0 KI-343: a message much like a correction on record is pointed out (by its letters, not by phrases); a
+    """6.0.0 KI-343: a message much like a correction on record is pointed out (by its letters, not by phrases); a
     correction made twice with no automatic check is listed."""
     root = p520_project(tmp / "ki343")
     lessons = root / "DIRECTOR" / "ANTI_REPEAT_INDEX.md"
@@ -42342,7 +42545,7 @@ def test_ki_343_said_before(tmp):
 
 
 def test_ki_344_work_with_no_order(tmp):
-    """5.2.0 KI-344: work handed over in a chat with no order and no lookup this round gets one hint, never a block."""
+    """6.0.0 KI-344: work handed over in a chat with no order and no lookup this round gets one hint, never a block."""
     root = p520_project(tmp / "ki344")
     long = "請做一個新的主選單畫面，要有開始、設定、離開三個按鈕，做好之後把截圖存到輸出資料夾，並且回報你用了哪些檔案和多少時間，" * 2
 
@@ -42366,7 +42569,7 @@ def test_ki_344_work_with_no_order(tmp):
 
 
 def test_ki_348_what_was_looked_at(tmp):
-    """5.2.0 KI-348: a check says what it did not look at; nothing looked at is a broken check, but not in a new project."""
+    """6.0.0 KI-348: a check says what it did not look at; nothing looked at is a broken check, but not in a new project."""
     root = p520_project(tmp / "ki348", {f"content/{d}/page{n}.html": "x\n" for d in ("news", "team") for n in range(3)})
     orders = f502_write(root, {"DIRECTOR/orders/WO-1.md": "# x\n"})
     context = {"text": "", "repo": str(root), "config": None}
@@ -42400,7 +42603,7 @@ def test_ki_348_what_was_looked_at(tmp):
 
 
 def test_ki_359_reminders_reach_the_agent(tmp):
-    """5.2.0 KI-359: what a Stop hook reminds of waits in a box and is handed out by the next hook whose text the agent
+    """6.0.0 KI-359: what a Stop hook reminds of waits in a box and is handed out by the next hook whose text the agent
     gets, once; a project without a Stop hook has its lists looked at after a tool call; a subagent gets none."""
     root = p520_project(tmp / "ki359", {"DIRECTOR/director_work.json": "{}\n", "DIRECTOR/orders/WO-1.md": "# x\n",
                                         "DIRECTOR/REQUESTS.md": P520_REQ + "| R-1 | 深色 | 設定 | 未生效 | | 甲 | 2020-01-01 |\n"})
@@ -42437,7 +42640,7 @@ def test_ki_359_reminders_reach_the_agent(tmp):
 
 
 def test_ki_359_a_round_without_a_stop_hook(tmp):
-    """5.2.0 KI-359 (WEB-9): with no Stop hook a round ends by itself after two hours, so its counts start again."""
+    """6.0.0 KI-359 (WEB-9): with no Stop hook a round ends by itself after two hours, so its counts start again."""
     module, state = load_tool_240("rule_hints"), tmp / "ki359r"
 
     def counted(rules):
@@ -42467,7 +42670,7 @@ def p520_transcript(path, *rows):
 
 
 def test_ki_355_text_between_tool_calls(tmp):
-    """5.2.0 KI-355: the texts between two tool calls are checked too: at the tool call, and at the end of the round."""
+    """6.0.0 KI-355: the texts between two tool calls are checked too: at the tool call, and at the end of the round."""
     root = p520_project(tmp / "ki355", {"DIRECTOR/director_work.json": json.dumps({"language": {"user": "zh-Hant-TW", "label": "繁體中文"}})})
     english = "Now let me run the tests and check the results again."
 
@@ -42493,7 +42696,7 @@ def test_ki_355_text_between_tool_calls(tmp):
 
 
 def test_ki_357_header_older_than_the_notes(tmp):
-    """5.2.0 KI-357: a RESUME_STATE whose header is older than the notes below it is said at the start of a session."""
+    """6.0.0 KI-357: a RESUME_STATE whose header is older than the notes below it is said at the start of a session."""
     now = datetime.datetime(2026, 12, 22, 8, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=8)))
     head = "PROGRESS: a\nDOING: b\nNEXT_STEP: c\nCOMMS: NONE\n\n# RESUME_STATE\n"
 
@@ -42513,17 +42716,17 @@ def test_ki_357_header_older_than_the_notes(tmp):
 
 
 def test_ki_346_version_with_a_v(tmp):
-    """5.2.0 KI-346: `v4.0.0` in a rule file is a version too."""
-    folder = f502_write(tmp / "ki346", {"DIRECTOR/INDEX.md": "規則包 v4.0.0\n規則包 V5.2.0\n5.0.0 起的規則包\nour app is v1.2.3\n", "DIRECTOR/tools/x": ""})
-    said = load_tool_240("install").old_versions(folder / "DIRECTOR" / "tools", "5.2.0", "v4.0.0")
+    """6.0.0 KI-346: `v4.0.0` in a rule file is a version too."""
+    folder = f502_write(tmp / "ki346", {"DIRECTOR/INDEX.md": "規則包 v4.0.0\n規則包 V6.0.0\n5.0.0 起的規則包\nour app is v1.2.3\n", "DIRECTOR/tools/x": ""})
+    said = load_tool_240("install").old_versions(folder / "DIRECTOR" / "tools", "6.0.0", "v4.0.0")
     check("ki346 the old one, not the new one", len(said) == 1 and ":1 says 4.0.0" in said[0], said)
     module = mutant(TOOLS / "install.py", [('VERSION_WORD = re.compile(r"(?<![\\w.])[vV]?', 'VERSION_WORD = re.compile(r"(?<![\\w.])')], "ki346")
     if module:
-        killed("ki346 the letter", module.old_versions(folder / "DIRECTOR" / "tools", "5.2.0", "v4.0.0") != said)
+        killed("ki346 the letter", module.old_versions(folder / "DIRECTOR" / "tools", "6.0.0", "v4.0.0") != said)
 
 
 def test_ki_349_install_from_inside(tmp):
-    """5.2.0 KI-349: an install started from inside DIRECTOR/tools goes through, or says to leave the folder; and the
+    """6.0.0 KI-349: an install started from inside DIRECTOR/tools goes through, or says to leave the folder; and the
     install makes the table of requests (KI-347), once."""
     root = p520_project(tmp / "ki349")
     tools = root / "DIRECTOR" / "tools"
@@ -42538,7 +42741,7 @@ def test_ki_349_install_from_inside(tmp):
 
 
 def test_ki_363_orders_that_are_not_there(tmp):
-    """5.2.0 KI-363: an order file that is not there stops the dispatch check; a number another order has, and a finished
+    """6.0.0 KI-363: an order file that is not there stops the dispatch check; a number another order has, and a finished
     order overwritten by another job, are pointed out with the next free number."""
     root = p520_project(tmp / "ki363", {"DIRECTOR/orders/WO-07.md": "# WO-07 — 備份資料庫\nLANG = zh\n", "DIRECTOR/orders/WO-09-login.md": "# WO-09 — 登入\nLANG = zh\n"})
     orders = root / "DIRECTOR" / "orders"
@@ -42578,7 +42781,7 @@ def p520_consent(tmp, name):
 
 
 def test_ki_372_facts_not_words(tmp):
-    """5.2.0 KI-372, KI-351: the programs look up facts about what the user said and never what it means: the message is
+    """6.0.0 KI-372, KI-351: the programs look up facts about what the user said and never what it means: the message is
     his and unchanged, the action and its target are the recorded ones, and nothing he said since is unread."""
     k, go = p520_consent(tmp, "ki372")
     push, drop = "git push origin main", "git branch -D feature-x"
@@ -42657,11 +42860,12 @@ def test_ki_372_facts_not_words(tmp):
             ("another repository counts", [('("kind", "gone", "repo", "remote")', '("kind", "gone", "remote")'), ('    if mine.get("url") != action.get("url"):', "    if False:")])):
         module = mutant(TOOLS / "consent.py", swaps, "ki372b")
         if module:
+            module._READER[:] = [None]  # what is taken out is this file's own reading, which a variant's consent_reader goes round
             killed(f"ki372 {what}", any(pushes.wrong(mutant(TOOLS / "hook_guard.py", [], "ki372c"), first=True, consent=module)))
 
 
 def test_ki_372_what_changed_and_who_records(tmp):
-    """5.2.0 KI-372: a changed remote or a new commit ends the yes; a worker or a subagent records nothing and may use what
+    """6.0.0 KI-372: a changed remote or a new commit ends the yes; a worker or a subagent records nothing and may use what
     the director recorded; only the new part of a long conversation is read; a platform without one says so."""
     k, go = p520_consent(tmp, "ki372w")
     push, drop = "git push origin main", "git branch -D feature-x"
@@ -42750,7 +42954,7 @@ def test_ki_372_what_changed_and_who_records(tmp):
 
 
 def test_ki_372_files_hold_words_remind(tmp):
-    """5.2.0 KI-372: what reads wording only reminds, and the checks of files stay hard: gate_check --report and --final
+    """6.0.0 KI-372: what reads wording only reminds, and the checks of files stay hard: gate_check --report and --final
     and delivery.py check fail with no evidence, whatever the text says. --final lists what the user's words let through."""
     sg, dl = load_tool_240("stop_gate"), tmp / "ki372h"
     settings, base = load_tool_240("_runtime").load_runtime(None)
@@ -42790,7 +42994,7 @@ def test_ki_372_files_hold_words_remind(tmp):
 
 
 def test_ki_369_own_scratch_folder(tmp):
-    """5.2.0 KI-369: the hook lets a recursive delete go when every folder it names is a subfolder of this conversation's
+    """6.0.0 KI-369: the hook lets a recursive delete go when every folder it names is a subfolder of this conversation's
     own scratchpad, and stops all others. The commands are text for the hook; none is run."""
     pad = (tmp / "temp" / "sess-12345678" / "scratchpad").as_posix()
     for name in ("t1", "t2"):
@@ -42836,7 +43040,7 @@ def test_ki_369_own_scratch_folder(tmp):
 
 
 def test_ki_352_own_record_and_one_conversation(tmp):
-    """5.2.0 KI-352: spec_gate approve --from-chat finds this conversation's own record; words said in an earlier conversation
+    """6.0.0 KI-352: spec_gate approve --from-chat finds this conversation's own record; words said in an earlier conversation
     are recorded UNVERIFIED and stop nothing, the agent's own words still fail; a switch-off written for one conversation
     (KI-354) is not one for another; the memory folder is no project file for the hook (KI-353)."""
     old = {k: os.environ.get(k) for k in ("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_SESSION_ID")}
@@ -42896,7 +43100,7 @@ def f520_hook(tool, call, *args):
 
 
 def test_ki_358_combined_hook_entry_stays(tmp):
-    """5.2.0 KI-358: setup --apply keeps a hook entry that runs the action log and the scan together, and reports a hook that
+    """6.0.0 KI-358: setup --apply keeps a hook entry that runs the action log and the scan together, and reports a hook that
     is gone after the write instead of OK."""
     setup = load_tool_240("setup_project_settings")
     audit = tmp / "log.jsonl"
@@ -42961,7 +43165,7 @@ def f520_compacts(path, gaps, before, after):
 
 
 def test_ki_360_compactions_too_often(tmp):
-    """5.2.0 KI-360: after a compaction the session is told when compactions come too often or the threshold leaves too little
+    """6.0.0 KI-360: after a compaction the session is told when compactions come too often or the threshold leaves too little
     room above what is always loaded, with a threshold that would do; not when there is room."""
     reader = load_tool_240("transcript_reader")
     cases = [("every 12 minutes", [12, 15, 11], 320000, 204000, True), ("little room", [90, 80, 85], 250000, 200000, True),
@@ -42990,7 +43194,7 @@ def test_ki_360_compactions_too_often(tmp):
 
 
 def test_ki_361_loose_background_and_wait_for(tmp):
-    """5.2.0 KI-361: a Bash command that puts work behind with & or nohup gets a reminder that nobody is told when it ends; its
+    """6.0.0 KI-361: a Bash command that puts work behind with & or nohup gets a reminder that nobody is told when it ends; its
     own wait, run_in_background, servers and quoted text do not; wait_for.py ends when the work died, hangs or is done."""
     cases = [("python build.py > a.log 2>&1 &", True), ("nohup ./long.sh", True), ("(cd a && make) &", True),
              ("a & b & wait", False), ("npm run dev &", False), ("python -m http.server 8000 &", False), ("a && b", False),
@@ -43030,7 +43234,7 @@ def test_ki_361_loose_background_and_wait_for(tmp):
 
 
 def test_ki_364_pause_lets_work_be_saved(tmp):
-    """5.2.0 KI-364: while paused git add and a plain git commit still run, so nothing done is lost; amend, skipping the hooks,
+    """6.0.0 KI-364: while paused git add and a plain git commit still run, so nothing done is lost; amend, skipping the hooks,
     push and other work stay stopped; switching the pause on names the orders that are out."""
     guard = load_tool_240("hook_guard")
     data = json.loads((TOOLS / "guard_rules.json").read_text(encoding="utf-8"))
@@ -43052,7 +43256,7 @@ def test_ki_364_pause_lets_work_be_saved(tmp):
 
 
 def test_ki_365_other_forms_of_block_and_gate(tmp):
-    """5.2.0 KI-365: doctor takes a hook's permissionDecision deny as a block (ask is none), and a project that wrote down why it
+    """6.0.0 KI-365: doctor takes a hook's permissionDecision deny as a block (ask is none), and a project that wrote down why it
     does not use the spec gate gets a NOT_USED line instead of a failure."""
     doctor = load_tool_240("doctor")
 
@@ -43084,10 +43288,11 @@ F520_CODE = ["const TOKEN = new RegExp(source)", "token = make_token(user)", "co
              "https://example.com:443?mail=a@b.c", "api_key = settings.api_key", "password: str = None"]
 F520_SECRET = ["token = 'abc def ghi SYNTHTAIL'", "password=hunter2SYNTHTAIL", "API_KEY=SYNTHTAILabcdefgh1234", "token: SYNTHTAIL99x",
                "https://user:SYNTHTAIL9@host/x", "password = correct.horse9.SYNTHTAIL"]
+F520_SECRET_VALUES = [F520_SECRET[1].split("=")[1], F520_SECRET[2].split("=")[1], F520_SECRET[5].split(" = ")[1]]  # what gitleaks finds in them
 
 
 def test_ki_366_mask_leaves_program_text(tmp):
-    """5.2.0 KI-366: the mask leaves program text as it is (a call, a type, a variable, a name that says token itself, a port) and
+    """6.0.0 KI-366: the mask leaves program text as it is (a call, a type, a variable, a name that says token itself, a port) and
     still covers quoted values, plain values and passwords in an address."""
     mask = load_tool_240("secret_mask")
 
@@ -43102,7 +43307,7 @@ def test_ki_366_mask_leaves_program_text(tmp):
 
 
 def test_ki_367_renamed_folder_and_layers(tmp):
-    """5.2.0 KI-367: tool use is counted from a rules folder of another name; a layer name in Chinese is taken and two folders for
+    """6.0.0 KI-367: tool use is counted from a rules folder of another name; a layer name in Chinese is taken and two folders for
     one layer are an error."""
     use = load_tool_240("tool_use")
     f502_write(tmp / "ki367", {"DIRECTOR/dwtools/_runtime.py": "", "DIRECTOR/dwtools/gate_check.py": "", "other/tools/gate_check.py": ""})
@@ -43126,7 +43331,7 @@ def test_ki_367_renamed_folder_and_layers(tmp):
 
 
 def test_ki_370_local_checks_are_looked_at(tmp):
-    """5.2.0 KI-370: a project check that cannot be loaded, has no check(gate, context) or names a gate that does not exist is
+    """6.0.0 KI-370: a project check that cannot be loaded, has no check(gate, context) or names a gate that does not exist is
     named; a good one is listed with its gates."""
     rt = load_tool_240("_runtime")
     folder = f502_write(tmp / "ki370", {
@@ -43149,7 +43354,7 @@ def test_ki_370_local_checks_are_looked_at(tmp):
 
 
 def test_ki_345_series_check(tmp):
-    """5.2.0 KI-345: series_check names every line in the other repos that reads an answer whose form changed, runs each repo's own
+    """6.0.0 KI-345: series_check names every line in the other repos that reads an answer whose form changed, runs each repo's own
     tests (KI-350) and finds a patch that kept the old version (KI-368)."""
     base = f502_write(tmp / "ki345" / "base", {
         "VERSION": "1.0.0\n", "tools/alpha.py": "KEYS = (1,)\ndef answer(x):\n    return x, 1\ndef same(x):\n    return x\n",
@@ -43188,7 +43393,7 @@ def test_ki_345_series_check(tmp):
 
 
 def test_ki_362_docs_run(tmp):
-    """5.2.0 KI-362: selftest --docs is a fixed list of groups that exist, and measures the must-read chain with the rules file and
+    """6.0.0 KI-362: selftest --docs is a fixed list of groups that exist, and measures the must-read chain with the rules file and
     the beginner page."""
     groups = main_groups(SELFTEST_FILE.read_text(encoding="utf-8"))
     check("ki362 every group of --docs exists", set(DOC_GROUPS) <= set(groups), set(DOC_GROUPS) - set(groups))
@@ -43197,7 +43402,7 @@ def test_ki_362_docs_run(tmp):
 
 
 def test_ki_357_ledger_nobody_keeps(tmp):
-    """5.2.0 KI-357: open requests in a table nobody touched while the delivered version moved on are named; a table kept up to
+    """6.0.0 KI-357: open requests in a table nobody touched while the delivered version moved on are named; a table kept up to
     date, or one with nothing open, is not."""
     repo = f502_write(tmp / "ki357", {"a.txt": "a\n"})
     rel_git(repo, "init", "-q")
@@ -43226,7 +43431,7 @@ def p520_old(path, days):
 
 
 def test_ki_373_work_in_no_commit(tmp):
-    """5.2.0 KI-373: a file changed or added in any worktree, in no commit and not touched for a week, is listed with its
+    """6.0.0 KI-373: a file changed or added in any worktree, in no commit and not touched for a week, is listed with its
     worktree; what is new, ignored, decided or in a worktree that is gone is not; a look with no time left says so."""
     root = p520_project(tmp / "ki373" / "game", {".gitignore": "*.log\n", "DIRECTOR/REQUESTS.md": P520_REQ})
     director, side, other = root / "DIRECTOR", tmp / "ki373" / "side", tmp / "ki373" / "gone"
@@ -43285,7 +43490,7 @@ def test_ki_373_work_in_no_commit(tmp):
 
 
 def test_ki_374_switches_in_the_code(tmp):
-    """5.2.0 KI-374: switches in the program text are listed by the pattern the project gives, against the delivered version;
+    """6.0.0 KI-374: switches in the program text are listed by the pattern the project gives, against the delivered version;
     with none given NOT_CHECKED always says so, flags file or not; nothing is guessed."""
     root = p520_project(tmp / "ki374", {"config/flags.json": '{"darkMode": true}\n', "DIRECTOR/REQUESTS.md": P520_REQ,
                                         "src/Export.cs": 'if (OptIn("new-export")) A();\nif (OptIn("new-search")) B();\nOptIn("dev-grid");\nLoad("not-a-switch");\n',
@@ -43337,8 +43542,52 @@ def p520_said(text, minutes, ident, **more):
                        "message": {"role": "user", "content": text}, **more}, ensure_ascii=False) + "\n"
 
 
+def test_ki_375_a_platform_makes_a_new_copy(tmp):
+    """6.0.0 KI-375: a platform whose reader makes a copy of the conversation makes it again before it is read; when that fails the
+    old copy is read and the check says that the last words may be missing."""
+    root = p520_project(tmp / "ki375c", {"DIRECTOR/REQUESTS.md": P520_REQ, "DIRECTOR/director_work.json": "{}"})
+    director, old, new = root / "DIRECTOR", tmp / "ki375c_old.jsonl", tmp / "ki375c_new.jsonl"
+    p520_old(director / "REQUESTS.md", 1 / 24)
+    old.write_text(p520_said("匯出的檔名要有日期", -30, "user-0001"), encoding="utf-8")
+    new.write_text(old.read_text(encoding="utf-8") + p520_said("字再大一點", -2, "user-0002"), encoding="utf-8")
+
+    def fails(session):
+        raise OSError("locked")
+
+    def wrong(heard):
+        bad, load = [], heard._load
+        base = load("consent")
+        base._READER[:] = [None]
+        for what, reader, want, copies in (("a new copy", types.SimpleNamespace(transcript_of=lambda session: str(new)), ["user-0001", "user-0002"], []),
+                                           ("it fails", types.SimpleNamespace(transcript_of=fails), ["user-0001"], ["s1"]),
+                                           ("it finds none", types.SimpleNamespace(transcript_of=lambda session: None), ["user-0001"], ["s1"]),
+                                           ("a reader that makes no copy", types.SimpleNamespace(), ["user-0001"], []), ("no platform reader", None, ["user-0001"], [])):
+            consent = load("consent")
+            if reader:
+                reader.spoken = base.spoken
+            consent._READER[:] = [reader]
+            heard._load = lambda name, c=consent: c if name == "consent" else load(name)
+            shutil.rmtree(director / ".dw_state", ignore_errors=True)
+            (director / ".dw_state").mkdir()
+            heard.save_state(director, {"sessions": {"s1": {"transcript": str(old)}}, "seen": {}})
+            rows, readable, _, got = heard.waiting(director)
+            if not readable or [m["id"] for m in rows] != want or got != copies:
+                bad.append(f"{what}: {rows} {got}")
+        return bad
+    check("ki375 the newest copy, or the old one and a word about it", not (left := wrong(load_tool_240("heard"))), left)
+    for what, swap in (("the old copy is read", ("            path, old = newest(name, entry, consent)", '            path, old = pathlib.Path(entry["transcript"]), False')),
+                       ("nobody says it is old", ("        copies += [name] * old", "        pass"))):
+        module = mutant(TOOLS / "heard.py", [swap], "ki375c")
+        if module:
+            killed(f"ki375 {what}", wrong(module))
+    ledger = load_tool_240("request_ledger")
+    real = ledger._load
+    ledger._load = lambda name: types.SimpleNamespace(waiting=lambda d: ([], True, True, ["s1"])) if name == "heard" else real(name)
+    check("ki375 the check says it read an old copy", "舊抄本" in str(ledger.look(director)["scope"]), ledger.look(director)["scope"])
+
+
 def test_ki_375_what_the_user_said_since(tmp):
-    """5.2.0 KI-375: what the user said after the table was last written is shown once at the start of the next round, until the
+    """6.0.0 KI-375: what the user said after the table was last written is shown once at the start of the next round, until the
     table is written or the director records it as read; not to a worker; a host with no transcript is under NOT_CHECKED."""
     root = p520_project(tmp / "ki375", {"DIRECTOR/REQUESTS.md": P520_REQ, "DIRECTOR/director_work.json": "{}"})
     director, talk = root / "DIRECTOR", tmp / "ki375t" / "s1.jsonl"
@@ -43368,7 +43617,7 @@ def test_ki_375_what_the_user_said_since(tmp):
         heard.hear(director, call, skip="現在在問的這句")
         text = told()
         bad += [] if "] 好" in text and "檔名" not in text and "現在在問" not in text else [f"only the new ones: {text}"]
-        rows, readable, _ = heard.waiting(director)
+        rows, readable, _, _ = heard.waiting(director)
         bad += [] if readable and [m["id"] for m in rows] == ["user-0002", "user-0003", "user-0004"] else [f"the check has them all: {rows}"]
         said = heard.seen(director, "user-0003", "無新要求")
         bad += [] if "SEEN 2 則" in said and [m["id"] for m in heard.waiting(director)[0]] == ["user-0004"] else [f"seen: {said}"]
@@ -43379,7 +43628,7 @@ def test_ki_375_what_the_user_said_since(tmp):
         keep, heard.FIRST_LOOK = heard.FIRST_LOOK, 300
         heard.hear(director, call)
         few = len(heard.load_state(director)["sessions"]["s1"]["messages"])
-        rows, _, whole = heard.waiting(director)
+        rows, _, whole, _ = heard.waiting(director)
         heard.FIRST_LOOK = keep
         bad += [] if few < 4 and len(rows) == 4 and whole else [f"a long conversation is read back by hand: {few} {rows}"]
         # not the director's
@@ -43402,7 +43651,7 @@ def test_ki_375_what_the_user_said_since(tmp):
                            "seen": ("return max(times + ([upto] if upto else []))", "return max(times)"),
                            "worker": ("    if role or roles.get(\"director_sessions\")", "    if role or False and roles.get(\"director_sessions\")"),
                            "worktree": ("    return code != 0 or len(set(folders)) == 1", "    return True"),
-                           "back": ("            read_back(entry, pathlib", "            (lambda *a: None)(entry, pathlib"),
+                           "back": ("            read_back(entry, path, consent, floor)", "            pass"),
                            "current": ("        if skip and left and", "        if False and left and")}.items():
             module = mutant(tool, [swap], f"ki375_{name}")
             if module:
@@ -43432,7 +43681,7 @@ def test_ki_375_what_the_user_said_since(tmp):
 
 
 def test_ki_376_what_goes_with_a_worktree(tmp):
-    """5.2.0 KI-376: before a worktree is removed the ignored files that go with it are named, at the first try and when the yes
+    """6.0.0 KI-376: before a worktree is removed the ignored files that go with it are named, at the first try and when the yes
     is recorded; a folder with only what a tool makes again, or with nothing ignored, brings no line."""
     root = p520_project(tmp / "ki376" / "game", {".gitignore": "local/\n__pycache__/\nnode_modules/\n*.pyc\n"})
     side = tmp / "ki376" / "side"
@@ -43476,7 +43725,7 @@ def p520_folder(path):
 
 
 def test_ki_379_many_groups_at_a_time(tmp):
-    """5.2.0 KI-379: --jobs N runs the groups of main(), all of them and the same checks as one by one; each prints a line when
+    """6.0.0 KI-379: --jobs N runs the groups of main(), all of them and the same checks as one by one; each prints a line when
     it ends; a group that raises, ends its process or hangs is a failure and the others still run."""
     repo = f502_tier_repo(pathlib.Path(tmp) / "ki379")
     suite = repo / "tools" / "selftest.py"
@@ -43507,13 +43756,17 @@ def test_ki_379_many_groups_at_a_time(tmp):
     # out of time beside the others: again alone, and that result counts
     flag = (repo / "began.txt").as_posix()
     slow = f'mark = pathlib.Path("{flag}")\n    if not mark.exists():\n        mark.write_text("x")\n        raise subprocess.TimeoutExpired("x", 1)\n    check("zz beta", True)'
-    suite.write_text(text.replace('    check("zz beta", "beta.py" and True)', "    " + slow), encoding="utf-8")
+    # the line of the probe only: this test's own text holds the same words, and a line break put in there breaks the file
+    suite.write_text(text.replace('\n    check("zz beta", "beta.py" and True)', "\n    " + slow), encoding="utf-8")
     code, out = f502_tier_run(repo, "--jobs", "2", "--first", "test_zz_other")
     check("ki379 a time-out runs again alone", code == 0 and "TIMED_OUT 1 group(s), now one at a time: test_zz_beta" in out and "LATE test_zz_beta" in out
           and "selftest: 3/3 passed" in out and "GROUPS 3/3" in out, out[-700:])
     suite.write_text(text.replace("            done.put(got)\n", '            done.put(got) if "beta" not in name else None\n', 1), encoding="utf-8")
     code, out = f502_tier_run(repo, "--jobs", "2")
     check("ki379 a group with no result fails the run", code == 1 and "none from ['test_zz_beta']" in out, out[-600:])
+    # once with this very file, not a small one
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(SELFTEST_FILE), "--jobs", "2", "--only", "test_table,test_py39_newline"], capture_output=True, encoding="utf-8")
+    check("ki379 the real self-test, two groups at a time", done.returncode == 0 and "GROUPS 2/2 jobs=2" in done.stdout and done.stdout.count(" ok test_") == 2, done.stdout[-500:])
     code, out = f502_tier_run(repo, "--jobs", "0")
     check("ki379 --jobs 0 is an error", code == 2, out[-300:])
 
@@ -43559,7 +43812,7 @@ class Ki380:
 
 
 def test_ki_380_a_linked_project_folder(tmp):
-    """5.2.0 KI-380: a yes recorded from a conversation in a linked project folder (a junction, a symlink) counts; the
+    """6.0.0 KI-380: a yes recorded from a conversation in a linked project folder (a junction, a symlink) counts; the
     conversation of another project, or of a folder that is no link of the host, still does not."""
     k = Ki380(tmp / "ki380")
     projects = k.host / "projects"
@@ -43613,7 +43866,7 @@ def test_ki_380_a_linked_project_folder(tmp):
 
 
 def test_ki_380_the_same_file_by_two_names(tmp):
-    """5.2.0 KI-380: a kept folder, the wrap-up file, the log and an excluded folder are known through a link too."""
+    """6.0.0 KI-380: a kept folder, the wrap-up file, the log and an excluded folder are known through a link too."""
     base = tmp / "ki380b"
     (base / "real").mkdir(parents=True)
     (base / "real" / "a.md").write_text("x\n", encoding="utf-8")
@@ -43667,7 +43920,7 @@ def ki381_bare(source, name):
 
 
 def test_ki_381_commands_as_printed(tmp):
-    """5.2.0 KI-381: a command a tool prints to be run as it is runs in a folder with a blank and Chinese letters in its name."""
+    """6.0.0 KI-381: a command a tool prints to be run as it is runs in a folder with a blank and Chinese letters in its name."""
     root = tmp / "ki381" / "我的 專案"
     tools = root / "DIRECTOR" / "tools"
     shutil.copytree(TOOLS, tools, ignore=shutil.ignore_patterns("__pycache__", "selftest.py", "samples"))
@@ -43712,7 +43965,7 @@ def test_ki_381_commands_as_printed(tmp):
 
 
 def test_ki_382_one_switch_in_two_cells(tmp):
-    """5.2.0 KI-382: a switch, a commit or a check written in two cells of one row is looked at and told once."""
+    """6.0.0 KI-382: a switch, a commit or a check written in two cells of one row is looked at and told once."""
     class Repo:
         version = "v1"
         holds = staticmethod(lambda sha: False)
@@ -43735,7 +43988,7 @@ KI383_RECORD = {"schema": "po-acceptance-v1", "candidate_id": "c1", "commit": "a
 
 
 def test_ki_383_acceptance_is_a_record(tmp):
-    """5.2.0 KI-383: under --strict the PO's acceptance is judged by the record PO_ACCEPTANCE names (a date and a source that is
+    """6.0.0 KI-383: under --strict the PO's acceptance is judged by the record PO_ACCEPTANCE names (a date and a source that is
     there, or an accepted record bound to a reply); the words ART_PASS / 已驗收 in a sentence only remind."""
     d = tmp / "ki383a"
     f502_write(d, {"DIRECTOR_LOG.md": "# log\n\n2026-12-11 PO：可以，這版收\n", "ok.json": json.dumps(KI383_RECORD),
@@ -43774,7 +44027,7 @@ def test_ki_383_acceptance_is_a_record(tmp):
 
 
 def test_ki_383_future_time_field(tmp):
-    """5.2.0 KI-383: a time later than now fails in a record field only (UPDATED:, ts:, RAN ...); any other line may be a plan,
+    """6.0.0 KI-383: a time later than now fails in a record field only (UPDATED:, ts:, RAN ...); any other line may be a plan,
     so it reminds, whatever words it has."""
     now = datetime.datetime.fromisoformat("2026-12-12T15:45:00+08:00")
     fields = ("UPDATED: 2026-12-20 10:00", "- ts: 2026-12-20 10:00 done", '{"ts": "2026-12-20T10:00:00+08:00"}', "UPDATED: 2026-12-20 10:00 next: tests", "更新時間：2026-12-20 10:00")
@@ -43798,7 +44051,7 @@ def test_ki_383_future_time_field(tmp):
 
 
 def test_ki_383_words_only_remind(tmp):
-    """5.2.0 KI-383: checks that read a sentence show their line and end with exit 0, --strict too; the facts beside them still fail."""
+    """6.0.0 KI-383: checks that read a sentence show their line and end with exit 0, --strict too; the facts beside them still fail."""
     d = tmp / "ki383w"
     head = "| 項目 | 狀態 | 去處 |\n|---|---|---|\n"
     f502_write(d, {"plan.md": head + "| 跑測試 | 等 PO | — |\n| 打包 | 沒工單 | — |\n", "second.md": head + "| a | done | WO-1 |\n",
@@ -43823,7 +44076,7 @@ def test_ki_383_words_only_remind(tmp):
 
 
 def test_ki_383_a_busy_pc_changes_no_answer(tmp):
-    """5.2.0 KI-383: a yes on record is found without a git call, and a process list that was not read is never `all stopped`."""
+    """6.0.0 KI-383: a yes on record is found without a git call, and a process list that was not read is never `all stopped`."""
     d = tmp / "ki383b"
     (d / "sub").mkdir(parents=True)
     git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], cwd=d, check=True, capture_output=True)
@@ -43851,7 +44104,7 @@ def test_ki_383_a_busy_pc_changes_no_answer(tmp):
         code, out = rg_quiet_400(module.cmd_stop, args)
         (killed if name else check)("ki383 a process list not read " + name, (code, "INVALID" in out) != (2, True) if name else code == 2 and "INVALID" in out, *([] if name else [out]))
 def test_ki_383_git_that_does_not_answer(tmp):
-    """5.2.0 KI-383: a git call that ran out of time is `not known`: the yes is not used, the reason says so and to run it again;
+    """6.0.0 KI-383: a git call that ran out of time is `not known`: the yes is not used, the reason says so and to run it again;
     it is never reported as a remote or a branch that does not exist, and never lets a line through."""
     k, _ = p520_consent(tmp, "ki383g")
     said, push = [k.user("好，推 main")], "git push origin main"
@@ -43904,13 +44157,544 @@ def test_ki_383_git_that_does_not_answer(tmp):
     check("ki383 recording the yes says what happened", "再跑一次同一行" in told and "no remote" not in told, told)
 
 
+def test_ki_383_a_way_out_of_the_blind_check(tmp):
+    """6.0.0 KI-383: a plain sentence that holds a stopped word gets through the blind check when somebody names its file and line
+    and says why; the record lies beside the pack, never in it, and holds for that text only."""
+    s = "pack_check.py"
+    lines = ("The sign behind first base reads 新版.", "Is the word PASS on the scoreboard readable?", "看板上寫「更好的淡水」，字清楚嗎？")
+    pack = ki68_pack(tmp / "ki383 包", "pack", "\n".join(lines) + "\n")
+    before = sorted(p.name for p in pack.rglob("*"))
+    code, out = ki68_run(s, "check", pack)
+    check("ki383 the message names file, line, word and way out", code == 1 and "notes.md line 1 holds a conclusion: '新版'" in out
+          and "notes.md line 2 holds a verdict word: 'PASS'" in out and f'allow "{pack.as_posix()}" --file "notes.md" --line 3' in out, out[-900:])
+    record = pack.with_name("pack.blind_allow.json")
+    for why in ((), ("--reason", " "), ("--reason", "<why>")):
+        code, out = ki68_run(s, "allow", pack, "--file", "notes.md", "--line", "1", *why)
+        check(f"ki383 no reason, no record: {why}", code == 2 and "NOT_RECORDED" in out and not record.exists(), out)
+    code, out = ki68_run(s, "allow", pack, "--file", "notes.md", "--line", "1", "--reason", "招牌", "--record", pack / "allow.json")
+    check("ki383 a record in the pack is refused", code == 2 and "would lie in the pack" in out and not (pack / "allow.json").exists(), out)
+    check("ki383 a line that holds nothing", ki68_run(s, "allow", pack, "--file", "README.md", "--line", "1", "--reason", "x")[0] == 2, "")
+    for n in (1, 2, 3):
+        code, out = ki68_run(s, "allow", pack, "--file", "notes.md", "--line", str(n), "--reason", "畫面裡的字，不是結論")
+        check(f"ki383 line {n} is allowed", code == 0 and "RECORDED" in out, out)
+    code, out = ki68_run(s, "check", pack)
+    check("ki383 three plain sentences pass and are shown", code == 0 and out.count("~ ALLOWED notes.md line") == 3 and "findings=0 allowed=3 unique=3" in out, out[-600:])
+    check("ki383 nothing was added to the pack", sorted(p.name for p in pack.rglob("*")) == before and record.is_file(), before)
+    module = load_tool_240("pack_check")
+    data, kept = module.load(pack), json.loads(record.read_text(encoding="utf-8"))
+
+    def wrong(tool, book):
+        _wt260(record, json.dumps(book))
+        return not tool.blind_text_findings(pack, data, 50, tool.allowed_lines(record), [])
+    check("ki383 the record as it is lets the lines through", wrong(module, kept), "")
+    blank = {**kept, "allowed": [{**row, "reason": "<why>"} for row in kept["allowed"]]}
+    check("ki383 a row without a reason does not count", not wrong(module, blank), "")
+    loose = mutant(TOOLS / s, [('return bool(re.search(r"\\w", text or "")) and', "return True or")], "ki383why")
+    if loose:
+        killed("ki383 a reason is asked for", wrong(loose, blank))
+    inside = mutant(TOOLS / s, [("if path == pack or pack in path.parents:", "if False:")], "ki383in")
+    if inside:
+        killed("ki383 the record stays out of the pack", pack in inside.allow_file(pack, pack / "allow.json").parents)
+    _wt260(record, json.dumps(kept))
+    _wt260(pack / "notes.md", "\n".join((lines[0] + " This version is improved.", *lines[1:])) + "\n")
+    check("ki383 a changed line is a finding again", len(module.blind_text_findings(pack, data, 50, module.allowed_lines(record), [])) == 1, "")
+
+
+def test_ki_384_what_the_order_check_looked_at(tmp):
+    """6.0.0 KI-384: dispatch_check --order says at its end what it looked at and what it did not; an order with nobody, no scope
+    and no acceptance is named. It never stops one, and an order in a project's own form is not named."""
+    d = f502_write(tmp / "ki384 單", {
+        "WO-1.md": "# WO-1\nLANG = zh-Hant-TW\n", "WO-2.md": "# WO-2\nLANG = zh-Hant-TW\n負責：<誰>\n## 驗收\n<寫這裡>\n",
+        "WO-3.md": "# WO-3 球場補燈\nLANG = zh-Hant-TW\n負責：球場線\n把右外野的燈補亮。\n",
+        "WO-4.md": "# WO-4\nLANG = zh-Hant-TW\n## 怎麼算做到\n夜場截圖裡五根燈柱都亮。\n",
+        "WO-5.md": ORDER.format(base="abc123") + "\nLANG = zh-Hant-TW\n"})
+    names, blank = [f"WO-{n}.md" for n in range(1, 6)], ["WO-1.md", "WO-2.md"]
+    for name in names:
+        code, out = run("dispatch_check.py", "--order", d / name, "--strict")
+        check(f"ki384 {name}: said, never stopped", ("WARN ORDER_BLANK" in out) == (name in blank) and "FAIL" not in out and code == 0, (code, out[-500:]))
+        tail = out.strip().splitlines()[-2:]
+        check(f"ki384 {name}: the end says what was looked at", tail[0].startswith("ORDER_LOOKED_AT:") and tail[1].startswith("ORDER_NOT_LOOKED_AT:")
+              and f'gate_check.py" --order "{(d / name).as_posix()}"' in tail[1], tail)
+
+    def wrong(module):
+        return [n for n in names if bool(module.blank_order(d / n)) != (n in blank)]
+    check("ki384 which orders are blank", not (left := wrong(load_tool_240("dispatch_check"))), left)
+    for name, swap in (("a placeholder is content", ('r"<!--.*?-->|<[^<>\\n]*>"', 'r"<!--.*?-->"')),
+                       ("nothing is blank", ('    return [f"WARN ORDER_BLANK', '    return [] and [f"WARN ORDER_BLANK'))):
+        module = mutant(TOOLS / "dispatch_check.py", [swap], "ki384" + name[:3].strip())
+        if module:
+            killed("ki384 " + name, wrong(module))
+
+
+def test_ki_385_no_hook_no_record(tmp):
+    """6.0.0 KI-385: a project without hooks is told that its record of tool use is empty for that reason, with the tools the director
+    has to run himself; one with a hook, a wrapper or settings nobody looked at is not told so."""
+    root = f502_write(tmp / "ki385", {"DIRECTOR/director_work.json": "{}", "wrapped/director_work.json": json.dumps({"guard_wrapper": "own/guard.py"})})
+    d = root / "DIRECTOR"
+    hooked = {"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "python tools/hook_guard.py --hook pre-tool"}]}]}}
+    cases = (("no hook", [{}], None, True), ("switched off", [hooked, {"disableAllHooks": True}], None, True),
+             ("another program's hook", [{"hooks": {"Stop": [{"hooks": [{"command": "beep.exe"}]}]}}], None, True),
+             ("a hook", [hooked], None, False), ("a wrapper", [{}], root / "wrapped" / "director_work.json", False), ("not looked at", None, None, False))
+
+    def wrong(module):
+        said = {name: "\n".join(module.lines(d, config, TOOLS, None, settings)) for name, settings, config, _ in cases}
+        return [(name, said[name]) for name, _, _, want in cases if ("因為沒裝 hook" in said[name]) != want]
+    tool = load_tool_240("tool_use")
+    check("ki385 who is told", not (left := wrong(tool)), left)
+    out = "\n".join(tool.lines(d, None, TOOLS, None, [{}]))
+    before, after = (next((l for l in out.splitlines() if w in l), "") for w in ("派工前", "收工前"))
+    check("ki385 the tools of both moments, without the ones another runs along", all(n in before for n in ("dispatch_check", "gate_check", "plan_check"))
+          and "have_it" not in before and all(n in after for n in ("scope_check", "report_vs_audit")), out)
+    module = mutant(TOOLS / "tool_use.py", [("if settings is not None and no_hook(settings, rows, config):", "if False:")], "ki385")
+    if module:
+        killed("ki385 the reason is said", wrong(module))
+    subprocess.run(["git", "init", "-q", str(root)], capture_output=True, timeout=120)
+    code, out = run("doctor.py", "--repo", root, "--director", d)
+    check("ki385 doctor prints it", "因為沒裝 hook" in out and "派工前" in out, (code, out[-900:]))
+
+
+def test_ki_391_parts_add_up_to_the_full_run(tmp):
+    """6.0.0 KI-391: --part K/N runs one part of the groups and says it is no release evidence; the parts together run every group
+    once, and a split that loses one fails; CI runs every part on every Python version of its matrix."""
+    repo = f502_tier_repo(pathlib.Path(tmp) / "ki391")
+    suite = repo / "tools" / "selftest.py"
+    text = suite.read_text(encoding="utf-8")
+    ran = lambda out: re.findall(r"^\[\d+/\d+\] ok test_zz_(\w+)", out, re.M)
+    f502_write(repo, {"tools/SELFTEST_GROUPS.json": json.dumps({"groups": {"test_zz_alpha": [1, None], "test_zz_beta": [9, None], "test_zz_other": [2, None]}})})
+    parts = [f502_tier_run(repo, "--part", f"{k}/2") for k in (1, 2)]
+    check("ki391 the parts run every group once, the longest alone", [ran(out) for _, out in parts] == [["beta"], ["alpha", "other"]] and all(code == 0 for code, _ in parts), parts)
+    last = [out.strip().splitlines()[-1] for _, out in parts]
+    check("ki391 a part says what it is", [re.sub(r"^selftest: ", "", x) for x in last] == [f"{n}/{n} passed; skipped=0; part={k}/2 groups={g}/3 NOT_RELEASE_EVIDENCE" for n, k, g in ((2, 1, 1), (3, 2, 2))], last)
+    for value in ("0/2", "3/2", "2", "a/b", "1/0"):
+        code, out = f502_tier_run(repo, "--part", value)
+        check(f"ki391 --part {value} is an error", code == 2 and "--part needs" in out, out[-200:])
+    code, out = f502_tier_run(repo, "--jobs", "2")
+    check("ki391 at a time, the longest goes first; still the full run", code == 0 and "jobs=2 groups=3" in out and out.strip().endswith("selftest: 3/3 passed; skipped=0"), out[-500:])
+    orders = [[ran(f502_tier_run(repo, "--shuffle", str(n))[1]) for _ in range(2)] for n in (1, 2, 3)]
+    check("ki391 an order of chance: the same number, the same order", all(a == b and sorted(a) == ["alpha", "beta", "other"] for a, b in orders)
+          and len({tuple(a) for a, _ in orders}) > 1, orders)
+    suite.write_text(text.replace("        parts[k].append(name)\n", '        parts[k].append(name) if "other" not in name else None\n'), encoding="utf-8")
+    code, out = f502_tier_run(repo, "--part", "1/2")
+    check("ki391 a group in no part fails the run", code == 1 and "FAIL the 2 parts add up to every group" in out and "in none: ['test_zz_other']" in out, out[-500:])
+    # the split itself: every group once, whatever is known of the times
+    names = [f"test_{n}" for n in range(97)]
+    for facts in ({}, {name: [n * n % 41, None] for n, name in enumerate(names) if n % 5}):
+        got = split_groups(names, 4, facts)
+        loads = [sum(facts.get(name, [0])[0] for name in part) for part in got]
+        check("ki391 four parts, about as long as each other", sorted(sum(got, [])) == sorted(names) and max(map(len, got)) and max(loads) - min(loads) <= 41, loads)
+    # what CI starts
+    flow = (TOOLS.parent / ".github" / "workflows" / "selftest.yml").read_text(encoding="utf-8")
+
+    def wrong(flow):
+        out, whole = [], {"windows": 0, "ubuntu": 0}
+        for name, job in re.findall(r"^  ([\w-]+):[ \t]*\n((?:(?:    .*|[ \t]*|  #.*)\n)+)", flow.split("\njobs:\n", 1)[1] + "\n", re.M):
+            system = re.search(r"runs-on: (\w+)", job).group(1)
+            for options in re.findall(r"^[^#\n]*tools/selftest\.py([^\n|]*)", job, re.M):
+                part = re.search(r"--part (\S+ \S+ \S+|\S+)/(\d+)", options)
+                listed = re.search(r"^        part: \[([\d, ]+)\]", job, re.M)
+                if part and (part.group(1) != "${{ matrix.part }}" or not listed or [int(x) for x in listed.group(1).split(",")] != list(range(1, int(part.group(2)) + 1))):
+                    out.append(f"{name}: not every part")
+                whole[system] += "--without-git" not in options
+            out += [f"{name}: always the same order"] * ("--jobs" in job and "--without-git" not in job and "--shuffle" not in job)
+        return out + [f"{system}: no full run" for system, n in whole.items() if not n]
+    check("ki391 CI runs every part on both systems", not wrong(flow), wrong(flow))
+    for what, old, new in (("a part is missing", "part: [1, 2]", "part: [1]"), ("one part only", "--part ${{ matrix.part }}/2", "--part 1/2"),
+                           ("nobody mixes the order", "--shuffle", "--first"), ("more parts than jobs", "${{ matrix.part }}/2", "${{ matrix.part }}/3"), ("no full run", "selftest.py --jobs 4 --part", "selftest.py --without-git --part")):
+        killed(f"ki391 CI: {what}", old in flow and wrong(flow.replace(old, new, 1)))
+
+
+def test_ki_391_without_git_only_who_looks_for_it(tmp):
+    """6.0.0 KI-391: which groups run on a machine with no git is what earlier runs saw, on Windows and on Linux; a group nobody
+    saw runs; a group left out there that looks for git in the full run fails that run."""
+    repo = f502_tier_repo(pathlib.Path(tmp) / "ki391g")
+    suite, facts = repo / "tools" / "selftest.py", repo / "tools" / "SELFTEST_GROUPS.json"
+    text = suite.read_text(encoding="utf-8")
+    probe = '\n    check("zz beta", "beta.py" and True)'
+    saw = lambda out: dict(re.findall(r"^\[\d+/\d+\] \w+ test_zz_(\w+) .* git=(\S+)$", out, re.M))
+    tool = (repo / "tools" / "looks.py")
+    tool.write_text('import shutil\nprint(shutil.which("git") is None)\n', encoding="utf-8")
+    start = "subprocess.run([sys.executable, '-c', \"import subprocess; subprocess.run(['git', '--version'])\"]{})"
+    logs = []
+    for what, line, want in (("nothing", "", "no"), ("git", 'subprocess.run(["git", "--version"], capture_output=True)', "yes"), ("looked up", 'shutil.which("git")', "yes"),
+                             ("a program that starts git", start.format(""), "yes"), ("a program with another environment", "subprocess.run([sys.executable, '-c', ''], env={'PATH': ''})", "yes"),
+                             ("a tool that looks it up", "subprocess.run([sys.executable, str(TOOLS / 'looks.py')])", "yes"),
+                             ("a program that has nothing to do with it", "subprocess.run([sys.executable, '-c', ''])", "no")):
+        suite.write_text(text.replace(probe, f"\n    {line or 'pass'}{probe}"), encoding="utf-8")
+        code, out = f502_tier_run(repo)
+        check(f"ki391 who looks for git: {what}", code == 0 and saw(out) == {"alpha": "no", "beta": want, "other": "no"}, out[-500:])
+        logs = logs or [out]
+        if what == "git":
+            logs.append(out)
+    # --learn: no only when both systems saw it, yes when one did
+    this = re.search(r"RUN_ON (\w+)", logs[0]).group(1)
+    other = "linux" if this == "win32" else "win32"
+    a, b = (pathlib.Path(tmp) / f"ki391_{x}.log" for x in "ab")
+    suite.write_text(text, encoding="utf-8")
+    for second, want in ((None, [False] * 3), (logs[1], [True, False, True]),
+                         (re.sub(r"ok (test_zz_other) 1/1", r"skip \1 0/0", logs[0]), [True, True, False]), (logs[0], [True] * 3)):
+        a.write_text(logs[0], encoding="utf-8")
+        b.write_text((second or logs[0]).replace(f"RUN_ON {this}", f"RUN_ON {other if second else this}"), encoding="utf-8")
+        code, out = f502_tier_run(repo, "--learn", str(a), str(b))
+        got = json.loads(facts.read_text(encoding="utf-8"))["groups"] if facts.exists() else {}
+        check(f"ki391 --learn {want}", code == 0 and [bool(row[1]) for row in got.values()] == want and sorted(got) == ["test_zz_alpha", "test_zz_beta", "test_zz_other"], (out[-300:], got))
+    # no git here: the groups that never look for it stay out, the one nobody knows runs
+    learnt = json.loads(facts.read_text(encoding="utf-8"))["groups"]
+    f502_write(repo, {"tools/SELFTEST_GROUPS.json": json.dumps({"groups": {"test_zz_alpha": learnt["test_zz_alpha"], "test_zz_beta": [1, None]}})})
+    bare = {k: v for k, v in os.environ.items() if k.upper() != "PATH"}
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(suite), "--without-git"], cwd=repo, env=dict(bare, PATH=str(repo)), capture_output=True, encoding="utf-8")
+    check("ki391 without git: who looks for it, and who nobody knows", done.returncode == 0 and set(saw(done.stdout)) == {"beta", "other"} and "WITHOUT_GIT groups=2 of 3" in done.stdout
+          and done.stdout.strip().endswith("without_git groups=2/3 NOT_RELEASE_EVIDENCE"), done.stdout[-600:] + done.stderr[-300:])
+    (repo / "tools" / "alpha.py").write_text("A = 2\n", encoding="utf-8")  # the tool that alpha names
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(suite), "--without-git"], cwd=repo, env=dict(bare, PATH=str(repo)), capture_output=True, encoding="utf-8")
+    check("ki391 a group whose tool changed since runs again", set(saw(done.stdout)) == {"alpha", "beta", "other"}, done.stdout[-600:])
+    (repo / "tools" / "alpha.py").write_text("A = 1\n", encoding="utf-8")
+    code, out = f502_tier_run(repo, "--without-git")
+    check("ki391 --without-git where git is there is an error", code == 2 and "where git is missing" in out, out[-300:])
+    # the list is old: alpha looks for git now
+    looks = text.replace('\n    check("zz alpha"', '\n    shutil.which("git")\n    check("zz alpha"')
+    looks = looks.replace("    return hashlib.sha256(", "    return 'x' or hashlib.sha256(")  # as if nothing had changed: what it looks for depends on more than its text
+    f502_write(repo, {"tools/SELFTEST_GROUPS.json": json.dumps({"groups": {"test_zz_alpha": [1, "x"]}})})
+    suite.write_text(looks, encoding="utf-8")
+    code, out = f502_tier_run(repo)
+    check("ki391 a group left out that looks for git fails the full run", code == 1 and "FAIL the groups left out without git never look for git: ['test_zz_alpha']" in out, out[-500:])
+    suite.write_text(looks.replace("            stale.append(", "            (lambda name: None)("), encoding="utf-8")
+    killed("ki391 nobody compares the list with the run", f502_tier_run(repo)[0] == 0)
+
+
+KI407_TOOL = '''"""A tool."""
+import argparse, sys
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--fix", action="store_true")
+    ap.add_argument("--mode", choices=("ask", "block"))
+    ap.add_argument("text", nargs="?")
+    a = ap.parse_args(argv)
+    if a.text == "bad":
+        print("FAIL BAD_TEXT")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+'''
+KI407_TREE = {
+    "VERSION": "1.0.0\n", "tools/a.py": KI407_TOOL, "docs/one.md": "# One\n\n## How it is done\n", "templates/T.md": "# T\n\nOWNER: \n",
+    "tools/guard_rules.json": json.dumps({"rules": [{"id": "G1", "decision": {"worker": "deny"}, "reason": "why"}]}),
+    "tools/schemas/x.schema.json": json.dumps({"properties": {"mode": {"properties": {"deep": {}}}}}),
+    "web/a.test.ts": "it('adds up', () => {})\n",
+    "tests/test_a.py": "def test_a():\n    check('a stays', True)\n    check('b stays', True)\n    check('b stays', True)\n"}
+
+
+def p520_main(module, args):
+    """(exit code, output) of a tool's main(), in this process."""
+    import contextlib
+    import io
+    out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", write_through=True)  # a tool may call reconfigure()
+    with contextlib.redirect_stdout(out):
+        code = module.main([str(x) for x in args])
+    return code, out.buffer.getvalue().decode("utf-8").replace("\r\n", "\n")
+
+
+def test_ki_407_nothing_gets_lost(tmp):
+    """6.0.0 KI-407: `regress_all.py --kept OLD` names each thing the earlier version offered and this one does not, for any
+    project; what moved or changed on purpose is written in KEPT.json, and the place it names must exist."""
+    top = pathlib.Path(tmp) / "ki407"
+    old, new = top / "old", top / "new"
+
+    def look(files, rows=None, calls=(), start="1.0.0", module=None, more=()):
+        now = {**KI407_TREE, "VERSION": "1.1.0\n", **files}
+        if rows is not None:
+            now["tools/KEPT.json"] = json.dumps({"schema": "dw-kept/1", "from": start, "rows": rows, "calls": list(calls)})
+        module = module or tool
+        module.tree_of = lambda place, repo: {k: v.encode("utf-8") for k, v in (KI407_TREE if str(place) == str(old) else now).items() if v is not None}
+        return p520_main(module, ["--kept", str(old), "--repo", str(new), *more])
+
+    def wrong(module):
+        out = []
+        for name, files, says in cases:
+            code, text = look(files, module=module)
+            if code != (1 if says else 0) or any(s not in text for s in says):
+                out.append(f"{name}: exit {code}: {text[:400]}")
+        return out
+
+    top.mkdir(parents=True)
+    tool = load_tool_240("regress_all")
+    a, words = KI407_TOOL, KI407_TREE["tests/test_a.py"]
+    cases = (
+        ("all still there, with more", {"tools/b.py": a, "docs/one.md": "# One\n\n## New\n\n## How it is done\n"}, ()),
+        ("more to choose from", {"tools/a.py": a.replace('("ask", "block")', '("ask", "block", "warn")')}, ()),
+        ("other words in a rule", {"tools/guard_rules.json": KI407_TREE["tools/guard_rules.json"].replace("why", "because")}, ()),
+        ("an option", {"tools/a.py": a.replace("--fix", "--mend")}, ["option tools/a.py --fix: gone"]),
+        ("a choice", {"tools/a.py": a.replace(', "block")', ', "warn")')}, ["option tools/a.py --mode: was"]),
+        ("an exit code", {"tools/a.py": a.replace("return 1", "return 3")}, ["exit code tools/a.py 1: gone"]),
+        ("what it can report", {"tools/a.py": a.replace("BAD_TEXT", "BAD_WORD")}, ["report tools/a.py BAD_TEXT: gone"]),
+        ("a tool", {"tools/a.py": None}, ["tool tools/a.py: gone", "option tools/a.py --fix: gone"]),
+        ("a section", {"docs/one.md": "# One\n"}, ["section docs/one.md#How it is done: gone"]),
+        ("a field of a template", {"templates/T.md": "# T\n"}, ["field templates/T.md OWNER: gone"]),
+        ("a rule does less", {"tools/guard_rules.json": KI407_TREE["tools/guard_rules.json"].replace("deny", "ask")}, ["rule tools/guard_rules.json G1: was"]),
+        ("a setting inside a setting", {"tools/schemas/x.schema.json": '{"properties": {"mode": {}}}'}, ["x.schema.json mode.deep: gone"]),
+        ("a test of another language", {"web/a.test.ts": ""}, ["test adds up: gone"]),
+        ("a check", {"tests/test_a.py": words.replace("a stays", "a")}, ["check a stays: gone"]),
+        ("one of two checks with one name", {"tests/test_a.py": words.replace("    check('b stays', True)\n", "", 1)}, ["check b stays: 2 checks, now 1"]))
+    check("ki407 names what got lost, and nothing else", not (left := wrong(tool)), "; ".join(left)[:900])
+    gone = {"tools/a.py": a.replace("--fix", "--mend")}
+    row = {"kind": "option", "name": "tools/a.py --fix"}
+    for name, rows, code, says in (
+            ("moved to a place that exists", [dict(row, to="tools/a.py --mend")], 0, "moved=1"),
+            ("moved to a place that does not", [dict(row, to="tools/a.py --other")], 1, "and that is not there"),
+            ("changed, and why", [dict(row, changed="done always", because="the user said so")], 0, "changed=1"),
+            ("changed, and what replaced it is not there", [dict(row, now="tools/a.py --other", because="the user said so")], 1, "and that is not there"),
+            ("changed, without a reason", [dict(row, changed="done always")], 1, "gives no reason"),
+            ("only reminds now, and where that is seen", [dict(row, changed="shown", because="the user said so", seen="the output", **{"as": "reminder"})], 0, "seen: the output"),
+            ("only reminds now, and nobody says where", [dict(row, changed="shown", because="the user said so", **{"as": "reminder"})], 1, "where the reminder is seen"),
+            ("nobody has shown that it gets there", [dict(row, changed="shown", because="the user said so", not_proven="not seen yet")], 0, "not_proven=1")):
+        got, text = look(gone, rows)
+        check(f"ki407 {name}", got == code and says in text, text[:500])
+    got, text = look(gone, [dict(row, to="tools/a.py --mend")], start="0.9.0")
+    check("ki407 rows about another earlier version explain nothing", got == 1 and "not since this version" in text, text[:600])
+    got, text = look({}, [dict(row, to="tools/a.py --mend")])
+    check("ki407 a row nobody needs is named", got == 0 and "the row can go" in text, text[:600])
+    quiet = {"tools/a.py": a.replace('        print("FAIL BAD_TEXT")\n        return 1\n', '        why = "FAIL BAD_TEXT"\n        return 0 if why else 1\n')}
+    call = {"args": ["tools/a.py", "bad"]}
+    check("ki407 a name that is still there and does something else: only the call shows it",
+          look(quiet, [])[0] == 0 and look(quiet, [], [call])[0] == 1 and look({}, [], [call])[0] == 0, look(quiet, [], [call])[1][:500])
+    logs = [top / "old.txt", top / "new.txt"]
+    logs[0].write_text("[1/2] ok test_x 3/3 4s\n[2/2] ok test_y 2/2 1s\n", encoding="utf-8")
+    for words_, code in (("[1/1] ok test_x 3/3 4s\n[1/1] ok test_y 2/2 1s\n", 0), ("[1/1] ok test_x 2/2 4s\n[1/1] ok test_y 2/2 1s\n", 1), ("[1/1] ok test_x 3/3 4s\n", 1)):
+        logs[1].write_text(words_, encoding="utf-8")
+        got, text = look({}, more=["--old-logs", str(logs[0]), "--new-logs", str(logs[1])])
+        check("ki407 the checks that ran are compared too", got == code and "CHECKS_RUN old 2 groups / 5 checks" in text, text[:500])
+    check("ki407 no such version: not checked, never passed", p520_main(load_tool_240("regress_all"), ["--kept", "v0.0.1-none", "--repo", str(top)])[0] == 2)
+    path = TOOLS / "regress_all.py"
+    for tag, old_text, new_text in (
+            ("options", 'out[key] = sorted(', 'out[("option", "x")] = sorted('),
+            ("fewer checks", "now is not None and now < detail\n", "False\n"),
+            ("choices", "and now != detail and wider(detail, now):", "and now != detail:"),
+            ("rules", 'if "guard_rules" in path else ""', 'if False else ""'),
+            ("settings", 'yield from schema_keys(sub, f"{at}{name}.")', "pass"),
+            ("exit codes", 'out[("exit code", f"{path} {c.value}")] = ""', "pass"),
+            ("reports", 'out[("report", f"{path} {code}")] = ""', "pass"),
+            ("sections", 'out[("section", f"{path}#{line.lstrip(\'# \').strip()}")] = ""', "pass"),
+            ("fields", 'out[("field", f"{path} {name}")] = ""', "pass"),
+            ("other languages", 'out[("test", name[1])] = ""', "pass")):
+        module = mutant(path, [(old_text, new_text)], f"ki407 {tag}")
+        module and killed(f"ki407 {tag}", wrong(module))
+
+
+def test_ki_407_the_old_tests_on_the_new_tools(tmp):
+    """6.0.0 KI-407: `--kept OLD --old-tests` runs OLD's own self-test on the tools of this version."""
+    repo = f502_tier_repo(pathlib.Path(tmp) / "ki407b")
+    f502_write(repo, {"VERSION": "1.0.0\n", "tools/alpha.py": "A = 1\n"})
+    suite = repo / "tools" / "selftest.py"
+    text = suite.read_text(encoding="utf-8")
+    suite.write_text(text.replace('    check("zz alpha"', '    check("zz alpha is one", "A = 1" in (TOOLS / "alpha.py").read_text(encoding="utf-8"))\n    check("zz alpha"'), encoding="utf-8")
+    for argv in (["add", "-A"], ["-c", "user.name=selftest", "-c", "user.email=selftest@example.invalid", "-c", "commit.gpgsign=false",
+                                 "commit", "-q", "-m", "old"], ["tag", "v1.0.0"]):
+        subprocess.run(["git", *argv], cwd=repo, check=True, capture_output=True)
+    suite.write_text(text, encoding="utf-8")
+    tool = TOOLS / "regress_all.py"
+
+    def run_old(*more):
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tool), "--kept", "v1.0.0", "--repo", str(repo), "--old-tests", *more],
+                              capture_output=True, encoding="utf-8", errors="replace", cwd=repo)
+        return done.returncode, done.stdout + done.stderr
+    code, out = run_old()
+    check("ki407 the old tests pass on tools that do the same", code == 0 and "KEPT_BEHAVIOUR: PASS from=v1.0.0 groups=3" in out, out[-600:])
+    (repo / "tools" / "alpha.py").write_text("A = 2\n", encoding="utf-8")
+    code, out = run_old("--only", "test_zz_alpha", "test_zz_beta")
+    check("ki407 an old test that fails now is named", code == 1 and "FAIL test_zz_alpha" in out and "zz alpha is one" in out and "ok test_zz_beta" in out
+          and "NOT_THE_WHOLE" in out, out[-600:])
+    f502_write(repo, {"tools/KEPT.json": json.dumps({"schema": "dw-kept/1", "from": "1.0.0", "rows": [
+        {"kind": "old test", "name": "test_zz_alpha", "because": "the user wants two"}]})})
+    code, out = run_old("--only", "test_zz_alpha")
+    check("ki407 explained, with its reason", code == 0 and "explained=1" in out, out[-600:])
+
+
+
+def test_ki_407_the_log_keeps_the_whole_message(tmp):
+    """6.0.0 KI-407: the action log holds the whole message the agent saw, in a project with a remote too, where it is longest (the
+    cloud run of 6.0.0 found it cut at 500 characters)."""
+    repo = pathlib.Path(tmp) / "ki407log"
+    repo.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(repo)], capture_output=True, timeout=120)
+    subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", "https://example.invalid/someone/some-project.git"], capture_output=True, timeout=120)
+    for mode in ("block", "ask", "remind"):
+        log = repo / f"{mode}.jsonl"
+        subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "hook_guard.py"), "--mode", mode, "--audit", str(log), "--rules",
+                        str(TOOLS / "guard_rules.json"), "--profile", "worker"], input=json.dumps({
+                            "tool_name": "Bash", "session_id": "s407", "cwd": str(repo), "tool_input": {"command": "git push origin main"}}),
+                       capture_output=True, encoding="utf-8", timeout=300, cwd=str(repo))
+        last = json.loads(log.read_text(encoding="utf-8").splitlines()[-1])
+        reason, result = last["reason"], last["result"]
+        check(f"ki407 {mode}: the log has all of the message", len(reason) == result["length"] and hashlib.sha256(reason.encode("utf-8")).hexdigest() == result["sha256"]
+              and "TRANSCRIPT_UNREADABLE" in reason, (len(reason), result, reason[-200:]))
+    audit = load_tool_240("audit_log")
+    entry = audit.decision_entry({"tool_name": "Bash", "tool_input": {"command": "x"}}, "deny", "G02", "y" * 5000)
+    check("ki407 a log line stays short all the same", len(entry["reason"]) == audit.REASON_LIMIT and entry["result"]["length"] == 5000)
+    module = mutant(TOOLS / "audit_log.py", [("REASON_LIMIT = 2000", "REASON_LIMIT = 500")], "ki407log")
+    if module is not None:
+        killed("ki407 the limit", len(module.decision_entry({"tool_name": "Bash", "tool_input": {}}, "deny", "G02", "y" * 900)["reason"]) < 900)
+
+
+def test_ki_408_a_no_is_not_a_yes(tmp):
+    """6.0.0 KI-408: loosening a safety gate needs a PO_PENDING entry whose DECISION line says YES and whose SOURCE says where the
+    user's words are; NO, an empty line, no line and a later NO all count as no consent. The words are never judged by a program."""
+    top = pathlib.Path(tmp) / "ki408"
+    top.mkdir(parents=True)
+    safety, gate = load_tool_240("safety_gate"), load_tool_240("gate_check")
+    entry = lambda answer, decision="", source="SOURCE: 聊天 12-22\n", made="2026-12-22 10:00", n=7, status="answered": (
+        f"ID: OD-{n}\nCREATED: {made}\nSTATUS: {status}\nQUESTION: strength light for this project?\n{source}ANSWER: {answer}\n{decision}RESOLUTION:\n\n")
+    yes, no = "DECISION: YES\n", "DECISION: NO\n"
+    cases = [
+        ("the user said no, nobody wrote it down", entry("不可以，維持原來的嚴格度"), "unread"),
+        ("the user said no and it is written", entry("不可以，維持原來的嚴格度", no), "no"),
+        ("words that sound like yes are not read either", entry("可以，就這樣"), "unread"),
+        ("an empty line", entry("可以", "DECISION:\n"), "unread"),
+        ("the line of the template", entry("可以", "DECISION: <YES | NO>\n"), "unread"),
+        ("a word that is neither", entry("可以", "DECISION: YES 但是只有文件\n"), "unread"),
+        ("yes, with no place of the words", entry("可以", yes, "SOURCE: NONE\n"), "unread"),
+        ("yes, with no words", entry("", yes), "open"),
+        ("yes", entry("可以，只有文件", yes), "answered"),
+        ("yes in small letters", entry("ok, docs only", "DECISION: yes\n"), "answered"),
+        ("still open", entry("可以", yes, status="open"), "open"),
+        ("a later no ends it", entry("可以", yes) + entry("改回來", no, made="2026-12-22 11:00", n=8), "no"),
+        ("a later yes after a no", entry("可以了", yes, made="2026-12-22 11:00", n=8) + entry("先不要", no), "answered"),
+        ("no date to tell them apart: no", entry("可以", yes, made="") + entry("不要", no, made="", n=8), "no"),
+        ("another question", entry("可以", yes).replace("strength", "colour"), None)]
+    for name, text, want in cases:
+        (top / "PO_PENDING.md").write_text(text, encoding="utf-8")
+        got = safety.po_decided(str(top), "strength")
+        check(f"ki408 {name}", got == want, got)
+    (top / "PO_PENDING.md").write_text(cases[0][1], encoding="utf-8")
+    config = {"strength": "light", "_set": [], "_dir": str(top)}
+    said = safety.loosening_problems(dict(safety.STRENGTHS["light"], **config), "Standard", [])
+    check("ki408 the message shows the user's words and the way on", len(said) == 1 and "不可以，維持原來的嚴格度" in said[0]
+          and "DECISION: YES" in said[0] and "NO" in said[0] and "OD-7" in said[0], said)
+    for name, swap in (("the DECISION line", ('        if decision != "YES" or not placed:\n', "        if False:\n")),
+                       ("a no", ('        if decision == "NO":\n', "        if False:\n"))):
+        module = mutant(TOOLS / "safety_gate.py", [swap], "ki408_" + name.split()[-1])
+        if module is not None:
+            wrong = []
+            for _, text, want in cases:
+                (top / "PO_PENDING.md").write_text(text, encoding="utf-8")
+                wrong.append(module.po_decided(str(top), "strength") != want)
+            killed(f"ki408 {name}", any(wrong))
+    # the same mistake elsewhere: an acceptance record that quotes a refusal
+    notes = lambda value: (lambda found: (gate.review_flow_problems("report", f"RESULT: PASS\nPO_ACCEPTANCE: {value}\nART_PASS\n", None, found), found)[1])([])
+    got = {v: [n for n in notes(v) if "SELF_ACCEPTANCE" in n or "PO_DECISION" in n] for v in (
+        "2026-12-22 「不可以收，手還是怪的」", "REJECTED 2026-12-22 「不可以收」", "ACCEPTED 2026-12-22 「可以收」")}
+    check("ki408 an acceptance that says no is no acceptance", ["SELF_ACCEPTANCE" in "".join(v) for v in got.values()] == [False, True, False], got)
+    check("ki408 an acceptance without YES or NO: the words are shown and asked about", "不可以收，手還是怪的" in "".join(got["2026-12-22 「不可以收，手還是怪的」"])
+          and "PO_DECISION" in "".join(got["2026-12-22 「不可以收，手還是怪的」"]) and not got["ACCEPTED 2026-12-22 「可以收」"], got)
+    order = lambda rules, extra="": f"GOVERNANCE = Standard\n- STOP_RULES: {rules}\n{extra}"
+    strict = dict(safety.STRENGTHS["strict"], strength="strict", _set=[], _dir=None, tests_first=False, prefer_auto=False)
+    rounds = lambda text: (lambda n: (safety.order_problems(text, str(top), dict(strict), n), n))([])
+    many = "同一根因 1 輪沒進展就停；量測取 10 輪平均"
+    check("ki404 ten rounds of measuring are not ten rounds without progress", rounds(order(many))[0] == [] and many in "".join(rounds(order(many))[1]), rounds(order(many)))
+    check("ki404 the number is read from its own line", [len(rounds(order(many, f"- STOP_AFTER_ROUNDS: {n}\n"))[0]) for n in (1, 2, 10)] == [0, 1, 1]
+          and rounds(order(many, "- STOP_AFTER_ROUNDS: 1\n"))[1] == [], rounds(order(many, "- STOP_AFTER_ROUNDS: 2\n")))
+    template = (TOOLS.parent / "templates" / "WORK_ORDER.md").read_text(encoding="utf-8")
+    page = (TOOLS.parent / "templates" / "PO_PENDING.md").read_text(encoding="utf-8")
+    check("ki408 the templates have the lines", "\nDECISION: " in page and "STOP_AFTER_ROUNDS" in template)
+
+
+def test_ki_409_one_name_for_the_pause_flag(tmp):
+    """6.0.0 KI-409: the pause flag's name is written once, in pause_ctl.py. `pause_ctl.py on` stops the command an install writes into
+    the settings, `off` lets it write again; an older install that names another file in the same folder is stopped too."""
+    top = pathlib.Path(tmp) / "ki409"
+    director, repo = top / "repo" / "DIRECTOR", top / "repo"
+    director.mkdir(parents=True)
+    ctl = load_tool_240("pause_ctl")
+    write = {"hook_event_name": "PreToolUse", "tool_name": "Write", "cwd": str(repo), "session_id": "s1",
+             "tool_input": {"file_path": str(repo / "app.py"), "content": "x = 1\n"}}
+    f502_write(repo, {"README.md": "x\n", ".gitignore": ".claude/\n"})
+    subprocess.run(["git", "init", "-q", str(repo)], capture_output=True, timeout=120)
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "setup_project_settings.py"), "--repo", str(repo), "--guard-profile", "worker",
+                           "--protect-director", str(director), "--backup-dir", str(top / "backup"), "--only-this", "--apply"],
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+    found = [h["command"] for path in repo.glob(".claude/settings*.json") for g in json.loads(path.read_text(encoding="utf-8")).get("hooks", {}).get("PreToolUse", [])
+             for h in g["hooks"] if "--pause-flag" in h.get("command", "")]
+    check("ki409 the install names a pause flag", bool(found), done.stdout[-800:] + done.stderr[-800:])
+    for command in found[:1]:
+        check("ki409 on stops the installed command, off lets it go", ctl.round_trip(command, write, director, cwd=repo) == [], ctl.round_trip(command, write, director, cwd=repo))
+        old = command.replace("/PAUSE\"", "/PAUSE.flag\"")
+        check("ki409 an install that names another file is stopped too", old != command and ctl.round_trip(old, write, director, cwd=repo) == [], old)
+    hook = [sys.executable, "-I", "-X", "utf8", str(TOOLS / "pause_ctl.py"), "hook", "pre-tool", "--director", str(director)]
+    alone = [sys.executable, "-I", "-X", "utf8", str(TOOLS / "pause_ctl.py"), "hook", "pre-tool"]
+    check("ki409 pause_ctl's own hook", ctl.round_trip(hook, write, director, cwd=repo) == [], ctl.round_trip(hook, write, director, cwd=repo))
+    check("ki409 its hook without a folder finds the project's DIRECTOR", ctl.round_trip(alone, write, director, cwd=repo) == [], ctl.round_trip(alone, write, director, cwd=repo))
+    deaf = ctl.round_trip([sys.executable, "-c", "pass"], write, director, cwd=repo)
+    check("ki409 a command that never looks is found out", any("not blocked" in p for p in deaf), deaf)
+    stuck = ctl.round_trip([sys.executable, "-c", "raise SystemExit(2)"], write, director, cwd=repo)
+    check("ki409 a command that always blocks is found out", len(stuck) >= 1 and not any("not blocked" in p for p in stuck), stuck)
+    check("ki409 the flag is gone afterwards", not ctl.flag_of(director).exists())
+    # nobody else writes the name
+    own = re.compile(r"""[/\\"']PAUSE(?:\.flag)?["']""")
+    files = [p for p in [*TOOLS.glob("*.py"), *(TOOLS.parent / "adapters").glob("*/*.py"), *(TOOLS.parent / "adapters").glob("*/*.json")]
+             if not p.name.startswith("selftest") and p.name not in ("pause_ctl.py", "REGRESSIONS.json")]
+    named = [f"{p.name}:{n}" for p in files for n, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1)
+             if own.search(line) and re.search(r"""(?:/|\\|flag|Path)[^"']*["'][^"']*PAUSE""", line)]
+    check("ki409 the name of the flag is written in one place", not named, named)
+
+
+def test_ki_410_what_an_mcp_tool_does(tmp):
+    """6.0.0 KI-410: every platform asks hook_guard.mcp_kind what an MCP tool's name says. Every word counts, not only the first:
+    check_and_buy is a purchase. A name that only sounds like one runs once the Director confirmed it, for that project."""
+    top = pathlib.Path(tmp) / "ki410"
+    top.mkdir(parents=True)
+    guard, consent = load_tool_240("hook_guard"), load_tool_240("consent")
+    data = guard.load_rules(str(TOOLS / "guard_rules.json"))
+    kind = lambda name, d=data, m=guard: m.mcp_kind(f"mcp__srv__{name}", d, cwd=str(top))[0]
+    acts = {"check_and_buy": "pay", "get_quote_then_pay": "pay", "list_or_purchase": "pay", "fetchAndTransfer": "pay", "search_buy": "pay",
+            "get_and_send": "send", "readThenReply": "send", "list_and_publish": "send", "get-and-post": "send", "query_send_report": "send",
+            "list_and_delete": "delete", "search_and_trash": "delete", "getThenDelete": "delete", "read_purge": "delete",
+            "get_and_authorize": "config", "authorize_team_access": "config", "buy_domain": "pay", "send_message": "send", "trash_thread": "delete"}
+    got = {name: kind(name) for name in acts}
+    check("ki410 the whole name is read", got == acts, {k: v for k, v in got.items() if v != acts[k]})
+    reads = ["get_order", "list_comments", "get_deployment", "get_settings", "get_payment_status", "list_shared_files", "search_messages", "get_purchase_quote",
+             "read_reply", "list_order", "fetch_order", "describe_payment", "sort_order", "share_price", "pay_table", "get_postcode", "view_checkout"]
+    wrong = {name: kind(name) for name in reads if kind(name) not in ("read",)}
+    check("ki410 reading about it is no purchase", not wrong, wrong)
+    others = ["update_plan", "set_pinned", "execute_code", "guide", "get_or_create_drive", "browser_exec", "preorder_list", "reposition", "deleted_items", "payload_info"]
+    check("ki410 a name it does not know stays unknown", [n for n in others if kind(n) is not None] == [], {n: kind(n) for n in others})
+    call = lambda name, given=None: {"tool_name": f"mcp__srv__{name}", "tool_input": given or {"q": 1}, "cwd": str(top)}
+    hits = lambda c, profile="worker", m=guard: [h[:2] for h in m.decide(data, profile, c, str(TOOLS / "guard_rules.json"))]
+    check("ki410 the hook stops it", hits(call("check_and_buy")) == [("deny", "G30")] and hits(call("get_and_send")) == [("deny", "G21")]
+          and hits(call("list_and_delete")) == [("deny", "G11")] and hits(call("get_and_send"), "director") == [("ask", "G21")], [hits(call("get_and_send"), "director")] + [hits(call(n)) for n in ("check_and_buy", "get_and_send", "list_and_delete")])
+    check("ki410 and lets the reading ones run", not any(hits(call(n)) for n in reads), [n for n in reads if hits(call(n))])
+    wrapped = {"tool_name": "call_mcp_tool", "cwd": str(top), "tool_input": {"ServerName": "shop", "ToolName": "check_and_buy", "Arguments": '{"id": 7}'}}
+    check("ki410 the tool inside call_mcp_tool is the one that counts", hits(wrapped) == [("deny", "G30")] and guard.mcp_call(wrapped)["tool_input"] == {"id": 7}
+          and not hits(dict(wrapped, tool_input={"ServerName": "shop", "ToolName": "get_order", "Arguments": {}})), hits(wrapped))
+    check("ki410 while paused only what reads", [guard.pause_verdict(call(n), data) for n in ("get_order", "get_and_send", "get_or_create_drive", "sort_order")] == [True, False, False, True])
+    said = [h[2] for h in guard.decide(data, "worker", call("buy_history"), str(TOOLS / "guard_rules.json"))]
+    check("ki410 the message says how a reading tool gets through", "consent.py tool-reads mcp__srv__buy_history" in "".join(said), said)
+    code, out = p520_main(consent, ["tool-reads", "mcp__srv__buy_history", "--why", "lists past purchases", "--cwd", top])
+    check("ki410 the Director confirms it once", code == 0 and "TOOL_READS" in out and kind("buy_history") == "read" and not hits(call("buy_history")), out)
+    check("ki410 that tool only", kind("buy_domain") == "pay" and guard.mcp_kind("mcp__other__buy_history", data, cwd=str(top))[0] == "pay")
+    code, out = p520_main(consent, ["tool-reads", "mcp__srv__check_and_buy", "--why", "x", "--cwd", top])
+    check("ki410 a name that says it does both is not confirmed", code == 1 and "REFUSED" in out and kind("check_and_buy") == "pay", out)
+    worker = {"tool_name": "Bash", "tool_input": {"command": "python tools/consent.py tool-reads mcp__srv__buy_history --why x"}, "agent_id": "a1"}
+    check("ki410 only the Director confirms", guard.consent_writer(worker, worker["tool_input"]["command"], None, "worker") is not None)
+    old = {k: v for k, v in data.items() if k != "mcp"}
+    check("ki410 a rules file of an older version works", kind("check_and_buy", old) == "pay" and kind("get_order", old) == "read" and kind("list_and_delete", old) == "delete")
+    for name, swap in (("the words after and", ("            joined = parts[at + 1:]\n", "            joined = []\n")),
+                       ("acting words after a reading one", ("(w for w in found if w in acting)", "(w for w in found if False)")),
+                       ("a reading word first", ("    if not reads:\n", "    if True:\n"))):
+        module = mutant(TOOLS / "hook_guard.py", [swap], "ki410_" + name.split()[-1])
+        if module is not None:
+            killed(f"ki410 {name}", {n: kind(n, m=module) for n in acts} != acts or any(kind(n, m=module) != "read" for n in reads))
+
+
 # ==== 520 end ====
 
 
 def main(argv=None):
     global ONLY, QUEUE
     sys.stdout.reconfigure(encoding="utf-8")
-    os.environ.pop("CLAUDE_CODE_SESSION_ID", None)  # 5.2.0: a run inside a conversation is not a case about it
+    os.environ.pop("CLAUDE_CODE_SESSION_ID", None)  # 6.0.0: a run inside a conversation is not a case about it
     ONLY = only_groups(sys.argv[1:] if argv is None else argv)
     step_back()
     tier = tier_plan(ONLY) if isinstance(ONLY, tuple) else None  # 5.1.0 KI-331
@@ -44612,6 +45396,7 @@ def main(argv=None):
         guarded(test_ki_357_ledger_nobody_keeps, tmp)
         guarded(test_ki_373_work_in_no_commit, tmp)
         guarded(test_ki_374_switches_in_the_code, tmp)
+        guarded(test_ki_375_a_platform_makes_a_new_copy, tmp)
         guarded(test_ki_375_what_the_user_said_since, tmp)
         guarded(test_ki_376_what_goes_with_a_worktree, tmp)
         guarded(test_ki_379_many_groups_at_a_time, tmp)
@@ -44624,11 +45409,24 @@ def main(argv=None):
         guarded(test_ki_383_words_only_remind, tmp)
         guarded(test_ki_383_a_busy_pc_changes_no_answer, tmp)
         guarded(test_ki_383_git_that_does_not_answer, tmp)
+        guarded(test_ki_383_a_way_out_of_the_blind_check, tmp)
+        guarded(test_ki_384_what_the_order_check_looked_at, tmp)
+        guarded(test_ki_385_no_hook_no_record, tmp)
+        guarded(test_ki_391_parts_add_up_to_the_full_run, tmp)
+        guarded(test_ki_391_without_git_only_who_looks_for_it, tmp)
+        guarded(test_ki_407_nothing_gets_lost, tmp)
+        guarded(test_ki_407_the_old_tests_on_the_new_tools, tmp)
+        guarded(test_ki_407_the_log_keeps_the_whole_message, tmp)
+        guarded(test_ki_408_a_no_is_not_a_yes, tmp)
+        guarded(test_ki_409_one_name_for_the_pause_flag, tmp)
+        guarded(test_ki_410_what_an_mcp_tool_does, tmp)
         # ---- 520 end ----
         groups, QUEUE = QUEUE, None
         if WORKER:
             worker_loop(groups)
             return 0
+        count = len(groups)
+        groups = groups_of_this_run(groups)
         run_groups(groups)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -44637,6 +45435,8 @@ def main(argv=None):
     note = ", see SKIP lines" if skipped else ""  # 2.2.4: every SKIP counted on its own, never inside passed
     note += f"; only={len(ONLY)} group(s)" if ONLY is not None else ""  # 5.0.0 C4B B6
     note += tier_report(tier) if tier else ""  # 5.1.0 KI-331
+    if PART or WITHOUT_GIT:
+        note += f"; {'without_git ' * WITHOUT_GIT}{f'part={PART[0]}/{PART[1]} ' if PART else ''}groups={len(groups)}/{count} {NOT_EVIDENCE}"
     print(f"selftest: {total - len(failures)}/{total} passed; skipped={len(skipped)}{note}")
     return 1 if failures else 0
 

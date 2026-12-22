@@ -6,9 +6,9 @@
 - **MINOR**：新增規則、文件、工具或選項，舊檔案照樣通過。
 - **PATCH**：修正文字、修 bug，規則不變。
 
-## 5.2.0 — 2026-12-22
+## 6.0.0 — 2026-12-22
 
-MINOR：修實際專案用 5.1.0 時遇到的問題（KI-340～383）。重點有三個：使用者提的要求自動追到成品裡、使用者的同意由總監讀懂而不是用關鍵字猜、檢查要說清楚查了什麼和沒查什麼。沒有新的必填欄位。變體呼叫的幾個函式回傳格式有改，合併前先看「遷移」。
+MAJOR：整合和優化，並修實際專案用 5.1.0 時遇到的問題（KI-340～385）。重點有三個：使用者提的要求自動追到成品裡、使用者的同意由總監讀懂而不是用關鍵字猜、檢查要說清楚查了什麼和沒查什麼。沒有新的必填欄位。變體呼叫的幾個函式回傳格式有改，合併前先看「遷移」。
 
 ### 新增
 
@@ -28,9 +28,17 @@ MINOR：修實際專案用 5.1.0 時遇到的問題（KI-340～383）。重點�
 - 印給人照跑的指令，路徑都加雙引號（KI-381）：專案路徑有空白時照樣能跑。改了 `heard.py`、`guard_check.py`、`release.py`、`prior_art_check.py`、`audit_log.py`、`gate_check.py`。
 - `REQUESTS.md` 同一列兩欄寫同一個開關、提交或檢查時，只看一次、只提醒一次（KI-382）。
 - `selftest.py --jobs N`（KI-379）：同時跑 N 組，組別和檢查不變；每組跑完就印進度；一組當掉算那一組失敗，其他照跑。`release.py` 預設同時跑 6 組。
+- `selftest.py --part K/N`、`--without-git`、`--learn`（KI-391）：雲端測試分成幾份並行，沒有 git 的那一輪只跑會找 git 的組；名單和分法都由程式從實際紀錄算出，漏一組就失敗。檢查一個都沒少。
+- `regress_all.py --kept`（KI-407）：列出上一版提供的每一樣東西（工具、選項、規則、設定、範本、文件章節、測試、檢查），逐項核對還在不在；搬走或改做法的要在 `tools/KEPT.json` 寫去處和依據，沒寫的不能發版。另拿上一版自己的自測來跑新工具。專案整合時也能用。
+- 動作紀錄完整保留代理看到的訊息，最多 2000 字；原本 500 字，6.0.0 的訊息較長，結尾會被截掉（KI-407）。
 - `doctor.py --local-checks`（KI-370）：專案自己的檢查載不起來或格式不對時指出來，不再默默跳過。
 
 ### 行為改變
+
+安全（KI-408～410）：
+- 使用者答「不可以」不再被當成同意。放寬安全設定要有總監讀完原話填的 `DECISION: YES` 和原話出處（`PO_PENDING.md`）；`NO`、空白、沒寫都算沒同意。`PO_ACCEPTANCE:` 前面寫 `ACCEPTED` 或 `REJECTED`；沒寫就印原話請總監讀。
+- 暫停旗標的檔名只有一個來源。舊安裝看 `PAUSE.flag` 的也擋得住；`pause_ctl.py --hook pre-tool` 沒給資料夾時自己找專案的 `DIRECTOR`。
+- 外掛工具看整個名字，不只看第一個字：`check_and_buy`、`get_and_send`、`list_and_delete` 照付款、送出、刪除處理；`get_order`、`fetch_order`、`sort_order` 這類查詢不擋。名字像但只是查詢的，總監用 `consent.py tool-reads` 確認一次就記住。Antigravity 的 `call_mcp_tool` 先取出裡面真正的工具名。
 
 從字句猜意思的檢查不再擋（KI-383）。詞表不再加字，判斷留給讀的人；真正擋的改看紀錄、欄位和檔案：
 
@@ -38,6 +46,9 @@ MINOR：修實際專案用 5.1.0 時遇到的問題（KI-340～383）。重點�
 - 時間：只有紀錄欄位（`UPDATED:`、`ts:`、`RAN` 等）晚於現在才擋；其他行可能是計畫，只提醒。
 - `plan_rows_check.py` 的「沒工單」「等 PO」、`manual_step_scan.py` 的句子、工單裡的含糊字眼：都改成提醒，exit 0。
 - `dispatch_check.py --strict` 和 `completion.py --strict` 不再因為字句提醒而失敗。
+- `pack_check.py` 盲審包的字照擋（審查者先看到答案就收不回來），但多了出口：訊息說明哪個檔、哪一行、哪個字，`allow` 指定那一行並寫理由就放行；紀錄放在包外面。
+- `dispatch_check.py --order` 結尾說明查了什麼、沒查什麼；工單沒寫負責人、範圍、驗收任何一項時提醒（KI-384）。
+- 沒裝 hook 的專案，`doctor.py` 會說明為什麼沒有使用紀錄，並列出要由總監自己安排的工具（KI-385）。
 - 電腦很忙時答案不變：`consent.py` 直接讀檔找紀錄位置，不等 git；`hook_guard.py` 分得出「git 逾時」和「真的沒有這個遠端」，逾時不放行，並請你再跑一次；`pause_ctl.py stop` 讀不到程序清單時說沒停任何東西，不再印 `DONE`。
 
 使用者的同意（KI-351、KI-372）：
@@ -89,11 +100,14 @@ MINOR：修實際專案用 5.1.0 時遇到的問題（KI-340～383）。重點�
 - `docs/13_bootstrap_details.md`、`docs/15_upgrading.md`：`REQUESTS.md`、過渡補丁怎麼移除、升級後同意要重新記一次。
 - `tools/guard_rules.json`：G01、G02 改指向 `consent.py`；暫停時放行 `git add` 和 `git commit`（KI-364、KI-372）。
 
-### 遷移
+### 從 5.x 升級
 
+- 5.x 的專案直接升級：舊設定、舊工單、舊指令照樣能用，不用搬東西。5.1.0 有的功能都還在；換了位置或改了做法的，逐筆寫在 `tools/KEPT.json`。
 - 換上檔案後，重跑一次專案原本的 `setup_project_settings.py` 指令。
 - 5.1.0 時手動放的 `DIRECTOR/tools/local_checks/request_ledger.py` 已經內建，留著不會重複提醒；移除方法見 `docs/15_upgrading.md`。
-- 以前在對話裡的同意不會自動帶過來，要用時由總監記一次原來那則訊息，不用再問使用者。
+- 以前在對話裡的同意不會自動帶過來，要用時由總監記一次原來那則訊息，不用再問使用者。放寬過安全設定的專案，總監在 `PO_PENDING.md` 那一筆補 `DECISION: YES` 和原話出處即可，不用再問。
+### 遷移
+
 - 變體：`spec_gate.chat_evidence` 多一個 `read` 參數並多一種結果 `READ_FIRST`；`stop_gate.BLOCK_RULES` 是空的，內容移到 `REMIND_RULES`；`hook_guard.person_lines` 和同意詞表已刪除；`hook_guard.danger_hit` 多一個 `call` 參數。平台沒有可讀的對話紀錄時，`consent.py` 會說 `TRANSCRIPT_UNREADABLE`，救不回來的動作請向使用者確認一次。
 
 ### 延後

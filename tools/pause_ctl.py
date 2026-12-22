@@ -8,7 +8,7 @@
 --flag FILE uses FILE instead of DIR/PAUSE (on / off / status then log only when --director is given too).
 
 While the flag file exists, hook_guard.py --pause-flag FILE denies every tool call but those the rules file's "pause"
-section lets through: reading, reporting, progress files, git add / commit (5.2.0, KI-364: work is saved before it
+section lets through: reading, reporting, progress files, git add / commit (6.0.0, KI-364: work is saved before it
 stops), the pause status. on and status name the orders that are sent and not DONE. The flag stops new actions only: a program
 already running keeps running. Stop it by PID, the whole tree (docs/02), then run procs to see what is left.
 
@@ -71,6 +71,43 @@ def dw_common():
     spec.loader.exec_module(module)
     return module
 
+FLAG_NAME = "PAUSE"  # 6.0.0 (KI-409): the only place this name is written; hooks, setups and variants call flag_of()
+
+
+def flag_of(director):
+    """The pause flag of a DIRECTOR folder: the file `on --director` writes and every hook looks for."""
+    return pathlib.Path(director) / FLAG_NAME
+
+
+def round_trip(command, call, director, cwd=None, timeout=300):
+    """6.0.0 (KI-409): what is wrong with an installed hook COMMAND (a settings line, or a list of words): CALL, a write, must
+    run, must be blocked after `on --director`, and must run again after `off`. [] when it does. For the tests of every
+    platform: hand it the very line the install wrote, never one the test made up."""
+    def blocked():
+        done = subprocess.run(command, input=json.dumps(call), shell=isinstance(command, str), capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", cwd=None if cwd is None else str(cwd), timeout=timeout)
+        said = done.stdout + done.stderr
+        return done.returncode == 2 or bool(re.search(r'"(?:permissionDecision|decision)"\s*:\s*"(?:deny|block)"', done.stdout)), said.strip()[-400:]
+
+    def turn(action):
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(pathlib.Path(__file__).resolve()), action, "--director", str(director),
+                               *(["--reason", "round trip"] if action == "on" else [])], capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=timeout)
+        return [] if done.returncode == 0 else [f"pause_ctl {action} failed: {(done.stdout + done.stderr).strip()[-400:]}"]
+    out, (stopped, said) = [], blocked()
+    if stopped:
+        out.append(f"blocked before the pause: {said}")
+    out += turn("on")
+    try:
+        stopped, said = blocked()
+        if not stopped:
+            out.append(f"not blocked while {flag_of(director).name} is on; the command looks for another file or none: {said or 'no output'}")
+    finally:
+        out += turn("off")
+    stopped, said = blocked()
+    return out + ([f"still blocked after off: {said}"] if stopped else [])
+
+
 LINE = re.compile(r"^PAUSE by (?P<by>.+?) at (?P<at>\S+): (?P<reason>.*)$")
 
 
@@ -80,7 +117,7 @@ def flag_paths(a):
     if a.flag:
         flag = pathlib.Path(a.flag)
     elif director:
-        flag = director / "PAUSE"
+        flag = flag_of(director)
     else:
         sys.exit("pause_ctl: give --director DIR or --flag FILE")
     return flag, (director / "DIRECTOR_LOG.md" if director else None)
@@ -389,7 +426,7 @@ def cmd_stop(a):
         print(f"STOP: INVALID snapshot: {type(error).__name__}: {error}")
         return 2
     before = snapshot()
-    if os.getpid() not in before:  # 5.2.0 (KI-383): a table without this process was not read; "stopped=0" would say all is gone
+    if os.getpid() not in before:  # 6.0.0 (KI-383): a table without this process was not read; "stopped=0" would say all is gone
         print("STOP: INVALID the process list could not be read, so nothing was stopped; run the same command again")
         return 2
     read_at = time.time()  # every process the table shows started before this; a PID reused later did not (B9e)
@@ -461,7 +498,7 @@ def open_orders(text):
 
 
 def still_out(log_path):
-    """5.2.0 (KI-364): the line that names the orders still out while paused: the flag stops their next step, not a program
+    """6.0.0 (KI-364): the line that names the orders still out while paused: the flag stops their next step, not a program
     that already runs, and nobody has said they stopped."""
     try:
         still = open_orders(pathlib.Path(log_path).read_text(encoding="utf-8-sig")) if log_path else []
@@ -541,9 +578,14 @@ def cmd_hook(a):
     hook_guard.pause_message, the same as hook_guard --pause-flag prints, ending with Allowed:."""
     rt = runtime()
     call = rt.read_hook_input()
-    flag = pathlib.Path(a.flag) if a.flag else pathlib.Path(a.director) / "PAUSE" if a.director else None
+    given = call.get("cwd") if isinstance(call.get("cwd"), str) else os.getcwd()
+    # 6.0.0 (KI-409): a hook installed without a folder looks for the DIRECTOR folder at or above the place it runs
+    found = next((d for p in (pathlib.Path(given), *pathlib.Path(given).parents) for d in (p, p / "DIRECTOR") if d.name == "DIRECTOR" and d.is_dir()), None)
+    folder = pathlib.Path(a.director) if a.director else found
+    flag = pathlib.Path(a.flag) if a.flag else flag_of(folder) if folder else None
     if flag is None:
-        return rt.hook_remind("~ WARN PAUSE_HOOK no --director / --flag given; nothing is checked")
+        return rt.hook_remind("~ WARN PAUSE_HOOK NOT_CHECKED: no --director / --flag given and no DIRECTOR folder here, so a pause would not stop "
+                              "this session; add --director <DIRECTOR folder> to the hook")
     if not flag.exists():
         return 0
     name = call.get("tool_name") if isinstance(call.get("tool_name"), str) else ""
@@ -609,6 +651,9 @@ def main():
     if a.action == "hook":
         return cmd_hook(a)
     flag, log_path = flag_paths(a)
+    # 6.0.0 (KI-409): an install before 6.0.0 could name PAUSE.flag; an auto-pause of its hook wrote that file
+    flags = [flag] + ([flag.with_name(FLAG_NAME + ".flag")] if not a.flag else [])
+    flag = next((f for f in flags if f.exists()), flag) if a.action != "on" else flag
     if a.action == "status":
         if flag.exists():
             by, at, why = read_flag(flag)
@@ -628,7 +673,8 @@ def main():
         still_out(log_path)
         return 0
     if flag.exists():
-        flag.unlink()
+        for f in flags:
+            f.unlink(missing_ok=True)
         log(log_path, f"PAUSE off by={by} at={stamp}")
         print(f"PAUSE: off by {by} at {stamp}")
     else:

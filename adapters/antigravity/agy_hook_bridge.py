@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Antigravity lifecycle hook bridge (SessionStart / PostToolUse / PreInvocation / Stop, 5.2.0+agy.13).
+"""Antigravity lifecycle hook bridge (SessionStart / PostToolUse / PreInvocation / Stop, 6.0.0+agy.13).
 
 Provides unified single-process PostToolUse dispatch (`post-tool --audit-log --inject-scan`),
 SessionStart resume header injection (with P-LANG + N6 NOW line and optional N11 rules-load
@@ -13,8 +13,10 @@ worktree-aware RESUME_STATE freshness (G6).
 host transcript (or in the answer to an ask_question), never in agent text; then it writes the same
 snapshot + approval record `spec_gate.py approve` writes. Nobody runs a command by hand.
 
-5.2.0 KI-359, KI-375, KI-343: PreInvocation is the one hook whose text is known to reach the model, so it alone hands out the
+6.0.0 KI-359, KI-375, KI-343: PreInvocation is the one hook whose text is known to reach the model, so it alone hands out the
 reminders kept in the base's notices.py and the queue of this bridge, and marks them after its answer is printed.
+6.0.0 KI-404: a check that could not look is kept in UNCHECKED and said there too, once per conversation and cause; the start
+of a session says when reminders cannot arrive. No error in here stops a turn.
 """
 import argparse
 import datetime
@@ -50,31 +52,27 @@ def load_sibling(name):
     return _COMMON.load_sibling(HERE, name, prefix="_agy_bridge_")
 
 
+UNCHECKED = []  # (what, error) of this run: checks that could not look; main() hands them over (_COMMON.unchecked_new)
+SEEN = {}  # the conversation of this run
+
+safe_cid = _COMMON.safe_cid
+queue_alert = _COMMON.queue_alert
+
+
 def read_stdin_json():
-    """Parse JSON object from stdin, returning {} on empty or malformed input."""
+    """Parse JSON object from stdin, returning {} on empty or malformed input (malformed is said, KI-404)."""
     raw = sys.stdin.read() if sys.stdin is not None else ""
     if not raw.strip():
         return {}
     try:
         data = json.loads(raw)
-        return data if isinstance(data, dict) else {}
-    except ValueError:
+        if not isinstance(data, dict):
+            raise ValueError("not a JSON object")
+    except ValueError as error:
+        UNCHECKED.append(("這個 hook 收到的內容（讀不懂，所以這一步沒有檢查也沒有記錄）", error))
         return {}
-
-
-def safe_cid(cid):
-    """Sanitize conversationId for use in state filenames."""
-    return re.sub(r"[^A-Za-z0-9._-]", "_", cid or "default") or "default"
-
-
-def queue_alert(state_dir, conv_id, message):
-    """Append an alert message to `pending_<conv>.jsonl` under `state_dir`."""
-    folder = pathlib.Path(state_dir)
-    folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"pending_{safe_cid(conv_id)}.jsonl"
-    entry = {"ts": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), "message": message}
-    with open(path, "a", encoding="utf-8", newline="\n") as fh:
-        fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    SEEN["cid"] = data.get("conversationId")
+    return data
 
 
 def _alive(pid):
@@ -85,17 +83,21 @@ def _alive(pid):
 
 
 def drain_alerts(state_dir, conv_id):
-    """(the queued messages of `conv_id`, the files that hold them). 5.2.0 (KI-359): a file is deleted by alerts_given(), once
+    """(the queued messages of `conv_id`, the files that hold them). 6.0.0 (KI-359): a file is deleted by alerts_given(), once
     the hook has printed its answer; one left by a hook that ended before that is read again."""
     folder = pathlib.Path(state_dir)
-    path = folder / f"pending_{safe_cid(conv_id)}.jsonl"
+    names = dict.fromkeys((safe_cid(conv_id), safe_cid(None)))  # `default`: queued by a hook that got no conversation id
     files = []
-    for left in sorted(folder.glob(f"draining_{glob.escape(safe_cid(conv_id))}_*.jsonl")):
-        pid = left.stem.rsplit("_", 1)[1]
-        if pid.isdigit() and (int(pid) == os.getpid() or not _alive(int(pid))):
-            files.append(left)
-    if path.is_file():
-        tmp = folder / f"draining_{safe_cid(conv_id)}_{os.getpid()}.jsonl"
+    for name in names:
+        for left in sorted(folder.glob(f"draining_{glob.escape(name)}_*.jsonl")):
+            pid = left.stem.rsplit("_", 1)[1]
+            if pid.isdigit() and (int(pid) == os.getpid() or not _alive(int(pid))):
+                files.append(left)
+    for name in names:
+        path = folder / f"pending_{name}.jsonl"
+        if not path.is_file():
+            continue
+        tmp = folder / f"draining_{name}_{os.getpid()}.jsonl"
         try:
             if tmp in files:  # the same process number as a hook that died
                 tmp.write_bytes(tmp.read_bytes() + path.read_bytes())
@@ -144,8 +146,8 @@ def render_resume_text(resume_path, max_bytes=2048, config=None):
             settings, problems = lc.load_config(config)
             if settings and not problems:
                 lang_str = ri.lang_line(text, settings)
-        except Exception:
-            lang_str = None
+        except Exception as error:  # noqa: BLE001
+            UNCHECKED.append(("對話語言的設定", error))
     now_str = ri.now_text() if hasattr(ri, "now_text") else None
     return ri.render(text, path.as_posix(), max_bytes, ri.DEFAULT_SECTIONS, lang=lang_str, now=now_str).rstrip(chr(10))
 
@@ -214,7 +216,7 @@ def _record_rules_load_via_doctor(log_path, session_id, agent_id, file_path=""):
         row = {"session_id": str(session_id or "default"), "agent_id": str(agent_id or "")}
         if file_path:
             row["file_path"] = str(file_path)
-        subprocess.run(
+        done = subprocess.run(
             [sys.executable, "-B", "-I", "-X", "utf8", str(doctor_py), "--rules-load-record", str(log_path)],
             input=json.dumps(row, ensure_ascii=False),
             capture_output=True,
@@ -223,8 +225,14 @@ def _record_rules_load_via_doctor(log_path, session_id, agent_id, file_path=""):
             errors="replace",
             timeout=10,
         )
-    except Exception:
-        pass
+        if done.returncode:
+            raise RuntimeError(f"exit {done.returncode}: {_last_line(done)}")
+    except Exception as error:  # noqa: BLE001
+        UNCHECKED.append(("規則檔載入紀錄（沒寫進去）", error))
+
+
+def _last_line(done):
+    return ([line.strip() for line in (done.stderr or done.stdout or "").splitlines() if line.strip()] or ["no output"])[-1]
 
 
 def _has_valid_rule_trigger(rule_path):
@@ -377,21 +385,80 @@ def log_target_from_call(tool_name, args):
     return None
 
 
+def _hook_commands(group, event):
+    """The commands of one event of a hooks.json group; a group that is switched off has none."""
+    rows = group.get(event) if isinstance(group, dict) and group.get("enabled") is not False else None
+    for row in rows if isinstance(rows, list) else []:
+        for hook in (row.get("hooks") if isinstance(row, dict) and "hooks" in row else [row]) or []:
+            if isinstance(hook, dict) and isinstance(hook.get("command"), str):
+                yield hook["command"]
+
+
+def delivery_gaps(state_dir, repo):
+    """6.0.0 KI-404: why reminders would not arrive on this install: the folder they are kept in (tried for real), and in the
+    project's .agents/hooks.json the guard that puts them there and the PreInvocation hook that takes them out."""
+    gaps = []
+    if not state_dir:
+        gaps.append("這個 hook 沒有 --state-dir")
+    else:
+        probe = pathlib.Path(state_dir) / f"probe_{os.getpid()}.tmp"
+        try:
+            probe.parent.mkdir(parents=True, exist_ok=True)
+            probe.write_text("x", encoding="utf-8")
+            probe.unlink()
+        except OSError as error:
+            gaps.append(f"放提醒的資料夾寫不進去（{type(error).__name__}）")
+    path = pathlib.Path(repo) / ".agents" / "hooks.json" if repo else None
+    if path is None or not path.is_file():
+        return gaps
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        if not isinstance(data, dict):
+            raise ValueError("not a JSON object")
+    except (OSError, ValueError) as error:
+        return gaps + [f".agents/hooks.json 讀不到（{type(error).__name__}）"]
+
+    def folder_of(command, flag):
+        value = _COMMON.extract_opt(_COMMON.split_cmd_tokens(command), flag)
+        return _COMMON.norm_path_key(pathlib.Path(repo) / value) if value else ""
+
+    guard = [c for g in data.values() for c in _hook_commands(g, "PreToolUse") if "agy_guard.py" in c]
+    out = [c for g in data.values() for c in _hook_commands(g, "PreInvocation") if "agy_hook_bridge.py" in c and "pre-invocation" in c]
+    given = {folder_of(c, "--state-dir") for c in out}
+    if not out:
+        gaps.append("hooks.json 沒有 PreInvocation 的 agy_hook_bridge.py，提醒沒有人送出去")
+    for command in guard:
+        kept = folder_of(command, "--bridge-state")
+        if not kept:
+            gaps.append("守門（agy_guard.py）沒有 --bridge-state，它的提醒沒有地方放")
+        elif out and kept not in given:
+            gaps.append("守門放提醒的資料夾和 PreInvocation 讀的不是同一個")
+    return list(dict.fromkeys(gaps))
+
+
 def cmd_session_start(args):
     """Handle Antigravity SessionStart hook."""
     payload = read_stdin_json()
-    steps = []
+    steps, resumed = [], False
     cfg_path = getattr(args, "config", None)
     if args.resume:
         text = render_resume_text(args.resume, args.max_bytes, config=cfg_path)
+        resumed = pathlib.Path(args.resume).is_file()
         steps.append({"systemMessage": {"systemMessage": text}})
+    try:
+        gaps = delivery_gaps(args.state_dir, _event_repo(payload) or getattr(args, "repo", None))
+    except Exception as error:  # noqa: BLE001 - not known is said, the session starts
+        gaps = [f"沒查成（{type(error).__name__}: {error}）"]
+    if gaps:
+        steps.append({"systemMessage": {"systemMessage": f"~ WARN REMINDERS_NOT_DELIVERED 提醒送不到：{'；'.join(gaps)}。擋下照常；這次對話收不到的"
+                                                         "提醒，請自己看 DIRECTOR/ 裡的紀錄，並重跑 agy_setup.py --apply 修好"}})
     if args.banner:
         ws = payload.get("workspacePaths") or []
         ws_label = pathlib.Path(ws[0]).name if ws else "workspace"
         steps.append({
             "systemMessage": {
                 "systemMessage": "",
-                "metadata": {"user_markdown": f"> **agydw** 已載入（`{ws_label}`）— RESUME_STATE 已注入。"},
+                "metadata": {"user_markdown": f"> **agydw** 已載入（`{ws_label}`）— RESUME_STATE {'已注入' if resumed else '沒有讀到'}。"},
             }
         })
     if args.state_dir and payload.get("transcriptPath"):
@@ -413,8 +480,8 @@ def cmd_session_start(args):
                 rules_log = str(rt.at(base, rl_cfg.get("log")))
             if not sess_log and rl_cfg.get("sessions_log"):
                 sess_log = str(rt.at(base, rl_cfg.get("sessions_log")))
-        except Exception:
-            pass
+        except Exception as error:  # noqa: BLE001
+            UNCHECKED.append(("director_work.json 的 runtime.rules_load", error))
     if rules_log or sess_log:
         cid = payload.get("conversationId") or payload.get("session_id") or "default"
         agent_id = payload.get("agentId") or payload.get("subagentId") or payload.get("agent_id") or ""
@@ -425,6 +492,9 @@ def cmd_session_start(args):
             for rel_rule in _discover_workspace_rules(repo_dir):
                 _record_rules_load_via_doctor(rules_log, cid, agent_id, file_path=rel_rule)
 
+    if args.state_dir:
+        steps += [{"systemMessage": {"systemMessage": line}} for line in _COMMON.unchecked_new(args.state_dir, SEEN.get("cid"), UNCHECKED)]
+        UNCHECKED.clear()
     print(json.dumps({"injectSteps": steps} if steps else {}, ensure_ascii=False))
     return 0
 
@@ -436,13 +506,14 @@ def _rule_hint_lines(event, call, repo):
     try:
         rh = _COMMON.load_base_tool("rule_hints", here=HERE, prefix="_agy_bridge_")
         return own_hint_lines(rh, event, call, repo)
-    except Exception:  # noqa: BLE001
+    except Exception as error:  # noqa: BLE001
+        UNCHECKED.append(("規則提醒（rule_hints）", error))
         return []
 
 
 def own_hint_lines(rh, event, call, repo, mark=True):
     """The base's reminders of this event without those kept in notices.py: on this host only the text of PreInvocation (and
-    SessionStart) is known to reach the model, so cmd_pre_invocation alone hands those out and marks them (5.2.0, KI-359)."""
+    SessionStart) is known to reach the model, so cmd_pre_invocation alone hands those out and marks them (6.0.0, KI-359)."""
     pending = []
     lines = list(rh.hook_lines(event, call, pathlib.Path(repo), pending=pending))
     kept = [text for item in pending if "box" in item for text in _box_texts(item["box"], item["sources"])]
@@ -486,7 +557,7 @@ def _new_user_step(state_dir, conv_id, log):
 
 
 def _waiting_notices(args, payload):
-    """(texts, what marks them as given after the answer is printed). 5.2.0 (KI-359, KI-375, KI-343): the reminders kept in
+    """(texts, what marks them as given after the answer is printed). 6.0.0 (KI-359, KI-375, KI-343): the reminders kept in
     notices.py, for the director's conversation. At a new message of the user the conversation is read first."""
     conv_id, repo = payload.get("conversationId"), _event_repo(payload)
     if repo is None and getattr(args, "config", None):
@@ -585,16 +656,17 @@ def cmd_post_tool(args):
         try:
             agy_audit = load_sibling("agy_audit")
             step_info = agy_audit.find_step_info_in_transcript(tp, step_idx)
-        except Exception:
-            step_info = None
+        except Exception as error:  # noqa: BLE001
+            UNCHECKED.append(("這一步的結果（宿主的對話紀錄）", error))
 
     audit_err = 0
     if args.audit_log:
         try:
             if agy_audit is None:
                 agy_audit = load_sibling("agy_audit")
-            agy_audit.append_payload_entry(args.audit_log, payload, step_info=step_info)
+            agy_audit.append_payload_entry(args.audit_log, payload, step_info=step_info, notes=UNCHECKED)
         except Exception as exc:
+            UNCHECKED.append(("動作紀錄（這個動作沒有記進 audit）", exc))
             print(f"agy_hook_bridge audit-append error: {exc}", file=sys.stderr)
             audit_err = 1
 
@@ -655,7 +727,7 @@ def cmd_pre_invocation(args):
             found, notices_given = _waiting_notices(args, payload)
             messages.extend(found)
         except Exception as exc:  # noqa: BLE001 - a reminder never costs the hook its job; it stays kept for the next call
-            print(f"agy_hook_bridge notices error: {type(exc).__name__}: {exc}", file=sys.stderr)
+            UNCHECKED.append(("保管的提醒（notices.py，還留著，下次再送）", exc))
     cfg_path = getattr(args, "config", None)
 
     if args.resume and args.state_dir and payload.get("transcriptPath"):
@@ -709,8 +781,10 @@ def cmd_pre_invocation(args):
                                 if line.startswith("~ WARN ") and "LANG_TERMS" not in line
                             )
                             messages.append(f"上一則回覆{lc.what_off(res, label)}，接下來改回 {label}（{why}）。")
-                except Exception:
-                    pass
+                    elif problems:
+                        raise ValueError("; ".join(map(str, problems)))
+                except Exception as error:  # noqa: BLE001
+                    UNCHECKED.append(("上一則回覆的語言", error))
 
     if getattr(args, "brief", None):
         # 5.0.0 KI-017: the user's words in the host transcript (or an ask_question answer) approve the brief
@@ -723,6 +797,8 @@ def cmd_pre_invocation(args):
             messages.append(f"SPEC_APPROVAL: ERROR 對話核准沒有完成（{type(exc).__name__}: {exc}）；初衷卡維持未核准，"
                             "跑 agy_doctor.py --probe-hooks 查原因並在對話裡回報")
 
+    messages.extend(_COMMON.unchecked_new(args.state_dir, conv_id, UNCHECKED))
+    UNCHECKED.clear()
     steps = [{"systemMessage": {"systemMessage": "\n\n".join(messages)}}] if messages else []
     print(json.dumps({"injectSteps": steps} if steps else {}, ensure_ascii=False), flush=True)
     alerts_given(drained)  # printed: now, and not before, they count as handed out
@@ -730,7 +806,7 @@ def cmd_pre_invocation(args):
         if notices_given:
             notices_given()
     except Exception as exc:  # noqa: BLE001 - said once more at the next call
-        print(f"agy_hook_bridge notices error: {type(exc).__name__}: {exc}", file=sys.stderr)
+        UNCHECKED.append(("提醒「已送出」的記號（沒寫進去，下次會再說一次）", exc))
     return 0
 
 
@@ -743,7 +819,7 @@ def is_stop_check_eligible(payload):
     return not reason and payload.get("fullyIdle") is True
 
 
-GIT_SILENT = []  # 5.2.0 (KI-383): the git calls of this run that gave no answer; not known is not the same as `nothing changed`
+GIT_SILENT = []  # 6.0.0 (KI-383): the git calls of this run that gave no answer; not known is not the same as `nothing changed`
 
 
 def _stop_allow(args, conv_id):
@@ -917,6 +993,23 @@ def _stop_term_eligible(payload):
     return not reason and payload.get("fullyIdle") is True
 
 
+OWN_PASS = re.compile(r"[A-Z_]+: PASS\b")  # a tool's own `all in order` line: nothing to do about it
+RELAY_LINE, RELAY_ALL = 700, 2400
+
+
+def relay_lines(lines, script_name):
+    """6.0.0 KI-404: every line a check printed goes on, whatever mark it has; too long is cut and says how much is left."""
+    out, size = [], 0
+    for at, line in enumerate(lines):
+        if len(line) > RELAY_LINE:
+            line = f"{line[:RELAY_LINE]}…（這行還有 {len(line) - RELAY_LINE} 個字）"
+        if size + len(line) > RELAY_ALL:
+            return out + [f"~ NOTE {script_name} 還有 {len(lines) - at} 行沒有列出；要看全文就跑一次 {script_name}"]
+        size += len(line)
+        out.append(line)
+    return out
+
+
 def _run_b7_stop_tool(script_name, extra_args, b7_payload):
     """Run base 4.0.0 `--hook stop` tool; return (block_reason, remind_lines)."""
     tools_dir = _COMMON.find_base_tools(HERE)
@@ -932,7 +1025,8 @@ def _run_b7_stop_tool(script_name, extra_args, b7_payload):
             timeout=15,
         )
     except (OSError, subprocess.SubprocessError) as exc:
-        return None, [f"~ WARN {script_name} invoke failed: {exc}"]
+        UNCHECKED.append((f"{script_name}（收尾檢查）", exc))
+        return None, []
 
     reminds = []
     block_reason = None
@@ -950,17 +1044,21 @@ def _run_b7_stop_tool(script_name, extra_args, b7_payload):
                     if isinstance(obj.get("systemMessage"), str) and obj["systemMessage"].strip():
                         reminds.append(obj["systemMessage"].strip())
                         continue
+                    if set(obj) <= {"decision", "continue", "suppressOutput"}:
+                        continue
             except ValueError:
                 pass
-        if "REMIND" in s or "INVALID" in s or s.startswith("HINT "):  # C4V A8: stop_gate's rule_hints lines
+        if not OWN_PASS.match(s):
             reminds.append(s)
     if block_reason is None and proc.returncode == 2:
         block_reason = (proc.stderr or proc.stdout or f"blocked by {script_name}").strip()
-    return block_reason, reminds
+    elif proc.returncode not in (0, 2):
+        UNCHECKED.append((f"{script_name}（收尾檢查）", f"exit {proc.returncode}: {_last_line(proc)}"))
+    return block_reason, relay_lines(reminds, script_name)
 
 
 def _after_stop_gate(args, payload, rems):
-    """5.2.0: stop_gate keeps its reminder in notices.py too. The queue has it (REMS), so that one is not said twice; and the
+    """6.0.0: stop_gate keeps its reminder in notices.py too. The queue has it (REMS), so that one is not said twice; and the
     conversation is read through the copy, the only shape the base knows."""
     conv_id = payload.get("conversationId")
     try:
@@ -975,7 +1073,7 @@ def _after_stop_gate(args, payload, rems):
         if log is not None and load_sibling("agy_consent_reader").has_user(log):
             _hear(home.parent, conv_id, log, repo)
     except Exception as exc:  # noqa: BLE001 - a reminder never costs the hook its job
-        print(f"agy_hook_bridge notices error: {type(exc).__name__}: {exc}", file=sys.stderr)
+        UNCHECKED.append(("使用者在這一輪說的話（要不要記成需求）", exc))
 
 
 def cmd_stop_check(args):
@@ -1158,15 +1256,23 @@ def main(argv=None):
     except SystemExit as stop:
         return 0 if stop.code in (0, None) else 2
 
-    if a.cmd == "session-start":
-        return cmd_session_start(a)
-    if a.cmd == "post-tool":
-        return cmd_post_tool(a)
-    if a.cmd == "pre-invocation":
-        return cmd_pre_invocation(a)
-    if a.cmd == "stop-check":
-        return cmd_stop_check(a)
-    return 2
+    UNCHECKED.clear()
+    SEEN.clear()
+    run = {"session-start": cmd_session_start, "post-tool": cmd_post_tool, "pre-invocation": cmd_pre_invocation, "stop-check": cmd_stop_check}
+    try:
+        return run[a.cmd](a)
+    except Exception as error:  # noqa: BLE001 - KI-404: none of the four may stop the work, and none ends without a word
+        UNCHECKED.append((f"agy_hook_bridge.py {a.cmd}（這個 hook 沒有跑完）", error))
+        answer = {"decision": "allow"} if a.cmd == "stop-check" else {}
+        if a.cmd in ("pre-invocation", "session-start"):
+            lines = _COMMON.unchecked_new(a.state_dir, SEEN.get("cid"), UNCHECKED)
+            UNCHECKED.clear()
+            answer = {"injectSteps": [{"systemMessage": {"systemMessage": line}} for line in lines]} if lines else {}
+        print(json.dumps(answer, ensure_ascii=False), flush=True)
+        return 0
+    finally:
+        _COMMON.tell_unchecked(a.state_dir, SEEN.get("cid"), UNCHECKED)
+        UNCHECKED.clear()
 
 
 if __name__ == "__main__":

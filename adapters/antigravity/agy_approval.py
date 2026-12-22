@@ -15,10 +15,10 @@ Antigravity has no UserPromptSubmit hook. Its PreInvocation hook runs before eve
   3. the card's `使用者確認原話` must be in a user step (spaces, line breaks and 「」 ignored), or - the fallback - be the user's answer to an `ask_question` call: the `A<n>:` line
      of the result step of that very call, in the host's answer shape (an option the user picked must be the whole
      words; a typed answer may hold them). Words only in the model's text, a tool's output or a system step:
-     SELF_APPROVAL; nowhere: NO_USER_WORDS. 5.2.0 KI-372: what a sentence means is read by the agent, never guessed here, and
+     SELF_APPROVAL; nowhere: NO_USER_WORDS. 6.0.0 KI-372: what a sentence means is read by the agent, never guessed here, and
      there is no list of yes or no words. When the user's message says more than the card's words, or he said something
      after it, nothing is approved: READ_FIRST shows those messages whole, and the agent, when they do confirm the card, adds
-     the line `- 使用者原話讀到：<step>` to it (the newest step shown). A no, a doubt or a change: the card is changed or the user
+     the line `- 使用者原話讀到：<step>` to it (the newest step shown, or that message's words; the wording is free). A no, a doubt or a change: the card is changed or the user
      is asked, and the line is not added. No step for the user. The newest matching step counts and it must be newer than the step an
      earlier approval of the same conversation used (STALE_CONFIRM: a changed brief needs a new confirmation);
   4. then it writes the snapshot `<版次>-<sha256>.md` and `<版次>-<sha256>.approval.json` (base schema dw-approval/1,
@@ -170,16 +170,17 @@ READ_LINE = "使用者原話讀到"
 
 
 def read_first(found, steps, text, sg):
-    """KI-372: (what the agent must read before this approval or None, evidence fields). The card says up to which step the
-    agent has read; a program only compares the numbers."""
+    """KI-372: (what the agent must read before this approval or None, evidence fields). The card says what the agent has read,
+    in any wording; a program only looks whether it names the user's newest message, by its number or by its words."""
     said = said_from(steps, found[1])
     newest = max([at for at, _ in said], default=found[1].get("step_index"))
     facts = {"said": " ".join((said[0][1] if said else "").split())[:2000], "read_upto": newest}
-    if found[2] and len(said) <= 1 or re.fullmatch(rf"\D{{0,3}}{newest}\D{{0,3}}", sg.field(sg.strip_comments(text), READ_LINE) or ""):
+    line, last = sg.field(sg.strip_comments(text), READ_LINE) or "", plain(dict(said).get(newest))
+    if found[2] and len(said) <= 1 or str(newest) in re.findall(r"\d+", line) or len(last) > 1 and last in plain(line):
         return None, facts
     rows = "\n".join(f"    [{at}] {shown(t)}" for at, t in [*said[:1], *said[1:][-10:]])
     return (f"READ_FIRST: 使用者說的不只是卡上那句確認原話，或之後又說了話；先讀完整原文：\n{rows}\n    讀完確定是核准這張卡，就在卡上加一行"
-            f"「- {READ_LINE}：{newest}」，下一輪自動核准；是反對、要改或看不懂，就改卡或用 ask_question 問使用者，不要加這一行"), facts
+            f"「- {READ_LINE}：{newest}」（寫法不拘，有這個編號或照抄那句話就行），下一輪自動核准；是反對、要改或看不懂，就改卡或用 ask_question 問使用者，不要加這一行"), facts
 
 
 PROBLEM_TEXT = {
@@ -195,18 +196,25 @@ PROBLEM_TEXT = {
 
 
 def _state_seen(state_dir, cid, key):
-    """True when this waiting reason was already injected for this conversation (and remember it)."""
+    """True when this waiting reason was already injected for this conversation (and remember it). 6.0.0 KI-404: not when the
+    spec gate stopped another try since (spec_gate_hook writes gate_denied_<conversation>.json): then it is said again."""
     if not state_dir:
         return False
     path = pathlib.Path(state_dir) / f"approval_{re.sub(r'[^A-Za-z0-9_.-]', '_', str(cid or 'none'))[:96]}.json"
+    denied = None
     try:
-        if json.loads(path.read_text(encoding="utf-8")).get("last") == key:
+        denied = json.loads((path.parent / f"gate_denied_{re.sub(r'[^A-Za-z0-9._-]', '_', str(cid or 'default'))}.json").read_text(encoding="utf-8")).get("at")
+    except (OSError, ValueError, AttributeError):
+        pass
+    try:
+        kept = json.loads(path.read_text(encoding="utf-8"))
+        if kept.get("last") == key and kept.get("denied") == denied:
             return True
     except (OSError, ValueError, AttributeError):
         pass
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"last": key}), encoding="utf-8")
+        path.write_text(json.dumps({"last": key, "denied": denied}), encoding="utf-8")
     except OSError:
         pass
     return False

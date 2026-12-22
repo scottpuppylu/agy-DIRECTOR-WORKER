@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Workspace bootstrap & upgrade helper for agy-DIRECTOR-WORKER (5.2.0+agy.13). Dry-run by default; --apply writes.
+"""Workspace bootstrap & upgrade helper for agy-DIRECTOR-WORKER (6.0.0+agy.13). Dry-run by default; --apply writes.
 
 Places the project's `DIRECTOR/` folder INSIDE `<PRIMARY_REPO>/DIRECTOR/` (item R3),
 git-ignores it via shared `.git/info/exclude` + `DIRECTOR/.gitignore`, deploys
@@ -65,7 +65,7 @@ def read_version(rules_root):
         txt = vf.read_text(encoding="utf-8-sig", errors="replace").strip()
         if txt:
             return txt
-    return "5.2.0+agy.13"
+    return "6.0.0+agy.13"
 
 
 def _read_language_settings(director_dir, rules_root):
@@ -522,7 +522,7 @@ def build_hooks_config(args, adapter_dir, tools_dir, director_dir):
     audit_log = q(args.audit_log or (director_dir / "audit" / "{worktree}.jsonl" if director_dir else pathlib.Path(args.repo) / ".agents" / "audit_{worktree}.jsonl"))
     sess_arg = args.sessions or (director_dir / ".sessions.json" if director_dir else None)
 
-    spec_cmd = f"{py} -B -I -X utf8 {spec_hook} --brief {brief_path} --director {dir_q} --tools {tools_q} --audit {audit_log}"
+    spec_cmd = f"{py} -B -I -X utf8 {spec_hook} --brief {brief_path} --director {dir_q} --tools {tools_q} --audit {audit_log} --bridge-state {state_dir}"
 
     cfg = {
         "agydw-spec-gate": {
@@ -550,7 +550,7 @@ def build_hooks_config(args, adapter_dir, tools_dir, director_dir):
     cfg_raw = (pathlib.Path(director_dir) / "director_work.json") if director_dir else (pathlib.Path(args.repo) / "DIRECTOR" / "director_work.json")
     cfg_q = q(cfg_raw)
     if director_dir:
-        guard_parts.append(f"--pause-flag {q(pathlib.Path(director_dir) / 'PAUSE.flag')}")
+        guard_parts.append(f"--pause-flag {q(_COMMON.pause_flag(director_dir))}")
     if sess_arg:
         guard_parts.append(f"--sessions {q(sess_arg)}")
     guard_parts.append(f"--audit {audit_log}")
@@ -572,8 +572,7 @@ def build_hooks_config(args, adapter_dir, tools_dir, director_dir):
     if getattr(args, "usage_line", False):
         guard_parts.append("--usage-line")
     if getattr(args, "pause_hook", False):
-        pause_raw = (pathlib.Path(director_dir) / "PAUSE") if director_dir else (pathlib.Path(args.repo) / "DIRECTOR" / "PAUSE")
-        guard_parts.append(f"--pause-hook {q(pause_raw)}")
+        guard_parts.append(f"--pause-hook {q(_COMMON.pause_flag(director_dir or pathlib.Path(args.repo) / 'DIRECTOR'))}")
     guard_cmd = " ".join(guard_parts)
     cfg["agydw-guard"] = {
         "PreToolUse": [
@@ -1516,7 +1515,7 @@ def main(argv=None):
         if dir_active and a.apply:
             _COMMON.write_json_atomic(director_dir / SETUP_STATE_NAME, setup_state)
 
-        if dir_active and a.apply:  # 5.2.0 KI-347, KI-374: what the base install says is not shown above; with --no-copy-tools it does not run
+        if dir_active and a.apply:  # 6.0.0 KI-347, KI-374: what the base install says is not shown above; with --no-copy-tools it does not run
             try:
                 notes.extend(_COMMON.load_base_tool("install", here=HERE, prefix="_agy_setup_").request_lines(director_dir / "tools", make=True))
             except Exception as exc:  # noqa: BLE001 - the install is done; this is only a note

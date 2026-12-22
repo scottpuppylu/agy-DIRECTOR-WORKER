@@ -48,13 +48,13 @@ Rules, in order:
        (runtime.stop_gate.dispatch_log, read by dispatch_check.py --overdue).
   PO   (4.0.0 B8c) the last message cites a PO instruction with no source (dispatch_check.po_unsourced: PO 說 /
        PO 12-05：「...」 / per the PO ... and no 出處 / record id / existing file): REMIND (a relayed PO instruction is
-       not an authorisation). 5.2.0 (KI-372): never a block; --strict and po_source_strict say so and change nothing.
+       not an authorisation). 6.0.0 (KI-372): never a block; --strict and po_source_strict say so and change nothing.
   LOG_TIME  (5.1.0, KI-322) a record time among the last lines of the project's log (dispatch_log) or state files
        (todo_file, wake_file, runtime.leftovers.resume_file) is later than the clock, or a log line is more than an
        hour earlier than the line before it: REMIND, never a block. Ten minutes of slack; times with an offset are
        compared as moments; a plan, a deadline, a quoted line, code and a time inside the sentence are not record
        times (check_future_time.py). Fix the time, or write （更正） / （補記） on the line when it is meant.
-  N13  (4.0.0 B7; a reminder since 5.2.0, KI-372) the last message says the work is done (runtime.stop_gate.done_claim; default: done,
+  N13  (4.0.0 B7; a reminder since 6.0.0, KI-372) the last message says the work is done (runtime.stop_gate.done_claim; default: done,
        finished, completed, RESULT: PASS, 完成, 做完 and the like, not after a "not" / 未 / 沒) and shows no real
        output: REMIND. Its words are a guess, and no word may be added to the lists: what holds work back is the check
        of files, gate_check.py --report / --final and delivery.py. 5.1.0 (KI-289): only "this work is finished now" counts: a part (只做完盤點), a plan (做完再報),
@@ -588,7 +588,7 @@ def next_resets(settings, base, now):
 
 
 def waits_for(text):
-    """5.2.0 (KI-371): the sentence of an item that holds its time, so an old note about a quota elsewhere in a long
+    """6.0.0 (KI-371): the sentence of an item that holds its time, so an old note about a quota elsewhere in a long
     item is not taken for what it waits for."""
     mark = TIME_MARK.search(text)
     return next((part for part in re.split(r"(?<=[。；;\n])", text) if mark and mark.group(0) in part), text)
@@ -715,7 +715,7 @@ def po_unsourced(message, settings, base):
             "原話檔 or the record line (出處: ..., DD- / PO- / OD-n); a relayed PO instruction is not an authorisation")
 
 
-BLOCK_RULES = []  # 5.2.0 (KI-372): what reads wording only reminds
+BLOCK_RULES = []  # 6.0.0 (KI-372): what reads wording only reminds
 # the reminders that read wording, each with closings it must let through (false_block_probe). The lists are closed: a
 # wrong hit is taken out by making the reminder weaker, never by one more word.
 REMIND_RULES = [
@@ -805,7 +805,7 @@ def verdict(message, settings, base, now, strict=False, transcript=None):
     po = po_unsourced(message, settings, base)
     if po is not None:
         strict = strict or settings["stop_gate"].get("po_source_strict") is True
-        po += " (5.2.0: strict no longer blocks, wording is no proof)" if strict else ""
+        po += " (6.0.0: strict no longer blocks, wording is no proof)" if strict else ""
         result = {**result, "state": "REMIND" if result["state"] == "PASS" else result["state"], "why": result["why"] + " | " + po}
     claim = output_missing(message, settings, base, now, transcript)
     if claim is None:
@@ -909,7 +909,7 @@ def state_path(settings, base, session):
 
 
 def keep_for_agent(call, base, lines, now):
-    """5.2.0 (KI-359): what this Stop reminds of also waits in notices.py: where a Stop reminder is shown to the user only,
+    """6.0.0 (KI-359): what this Stop reminds of also waits in notices.py: where a Stop reminder is shown to the user only,
     the agent gets it at its next tool call. A stop with nothing to say takes the old reminder of the session away."""
     try:
         notices, session = sibling("notices"), str(call.get("session_id") or "-")

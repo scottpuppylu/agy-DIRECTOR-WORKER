@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Antigravity PreToolUse seat-belt guard (5.2.0+agy.13). Fail-closed.
+"""Antigravity PreToolUse seat-belt guard (6.0.0+agy.13). Fail-closed.
 
 Maps Antigravity native tool calls (`run_command`, `read_file`, `view_file`,
 `find_by_name`, `grep_search`, `write_file`, `write_to_file`, `edit_file`,
@@ -326,6 +326,35 @@ def agy_pause_verdict(call, hg, rules_data, profile):
     files) plus agy's fast-read MCP tools (SAFE_AGY_FAST_READS). 5.0.0 C2W: the base verdict now holds pause_ctl's
     read list, so agy no longer asks pause_ctl itself. Writes and runs stay paused on both."""
     return bool(hg.pause_verdict(call, rules_data, profile)) or call.get("mcp_action_raw") in SAFE_AGY_FAST_READS
+
+
+UNCHECKED = []  # 6.0.0 KI-404: (what, error) of this call: checks that could not look; main() queues them for PreInvocation
+
+
+def _user_here(call, raw_payload, sessions, hg):
+    """Is this the user's own conversation: not named with another profile in the sessions file, and somebody typed in it (in a
+    subagent's nobody did)."""
+    entry = ((sessions or {}).get("sessions") or {}).get(str(call.get("session_id") or ""))
+    if entry is not None and hg.session_profile(sessions, call, "worker") != "director":
+        return False
+    log = _host_log(raw_payload)
+    return log is not None and _consent_reader().has_user(log)
+
+
+def _pause_ways(call, raw_payload, sessions, rules_data, hg, flag):
+    """6.0.0 KI-409: (may this call lift the pause, the line to say to whoever may). The rules give the Director `pause_ctl.py
+    off`; on this host the user's own conversation is often in no sessions file, so it counts as his, and nobody has to edit a
+    file or run a command by hand. Only that line, alone; any error is a no."""
+    try:
+        if not _user_here(call, raw_payload, sessions, hg):
+            return False, ""
+        tool = (_COMMON.find_base_tools(HERE) / "pause_ctl.py").as_posix()
+        way = (f'. Once the user says to go on, run in this conversation: python -I -X utf8 "{tool}" off --director '
+               f'"{pathlib.Path(flag).resolve().parent.as_posix()}"')
+        return hg.pause_allows(rules_data, "director", call), way
+    except Exception as error:  # noqa: BLE001
+        UNCHECKED.append(("who may lift the pause", error))
+        return False, ""
 
 
 def _alt_flavor_calls(call):
@@ -979,10 +1008,9 @@ def _queue_bridge_alert(bridge_state, conv_id, msg):
     if not bridge_state or not msg:
         return
     try:
-        hb = _COMMON.load_sibling(HERE, "agy_hook_bridge", prefix="_agy_gd_hb_")
-        hb.queue_alert(bridge_state, conv_id, msg)
-    except Exception:
-        pass
+        _COMMON.queue_alert(bridge_state, conv_id, msg)
+    except Exception as error:  # noqa: BLE001 - the start of the next session says that this folder takes no reminders
+        print(f"agy_guard: a reminder could not be kept: {type(error).__name__}: {error}; {msg}", file=sys.stderr)
 
 
 def _b7_subcalls(call):
@@ -1025,7 +1053,7 @@ def _host_log(raw_payload):
 
 
 def _released(call, raw_payload, hg):
-    """5.1.0 KI-299, 5.2.0 KI-372: (the call with each push / removal the user approved taken out, [(action, words, time)],
+    """5.1.0 KI-299, 6.0.0 KI-372: (the call with each push / removal the user approved taken out, [(action, words, time)],
     notes). The base hook_guard.released decides, on what the director recorded with consent.py. What differs here is the
     conversation: base reads the copy agy_consent_reader builds from the host's log, and a record counts only when the copy
     it cites was rebuilt from that log just now. An MCP terminal's commands (extra_shell_cmds) are judged in two shells:
@@ -1073,15 +1101,12 @@ def _released(call, raw_payload, hg):
 
 
 def _consent_writer(call, raw_payload, sessions, hg):
-    """5.2.0 KI-372: why this call may not record what the user meant (base consent_writer), or None. Not the director here: a
+    """6.0.0 KI-372: why this call may not record what the user meant (base consent_writer), or None. Not the director here: a
     conversation the sessions file names with another profile, and a subagent (nobody typed in its conversation)."""
     commands = [(call.get("tool_input") or {}).get("command"), *(call.get("extra_shell_cmds") or [])]
     if not any(isinstance(c, str) and hg.CONSENT_WRITE.search(c) for c in commands):
         return None
-    entry = ((sessions or {}).get("sessions") or {}).get(str(call.get("session_id") or ""))
-    other = entry is not None and hg.session_profile(sessions, call, "worker") != "director"
-    log = None if other else _host_log(raw_payload)
-    if not other and log is not None and _consent_reader().has_user(log):
+    if _user_here(call, raw_payload, sessions, hg):
         return None
     return hg.consent_writer({**call, "agent_id": "not the director"}, next(c for c in commands if isinstance(c, str) and hg.CONSENT_WRITE.search(c)), None, "")
 
@@ -1112,7 +1137,7 @@ def _rule_hint_lines(call, kept=True):
     """5.0.0 C4V A8 (C3W hook #1): the base rule_hints reminders of this PreToolUse call (HINT lines), for a call
     that does not go through the base hook_guard --hook pre-tool (that one adds them itself). The project is the git
     checkout of the call's folder. Reminders only: any failure gives none, and they never change allow / deny.
-    kept (5.2.0): the bridge queues them for the next model call; else they are not marked as shown."""
+    kept (6.0.0): the bridge queues them for the next model call; else they are not marked as shown."""
     try:
         cwd = str(call.get("cwd") or "")
         found = _COMMON.find_repo(cwd) if cwd else None
@@ -1124,7 +1149,8 @@ def _rule_hint_lines(call, kept=True):
                    "tool_input": call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}}
         bridge = _COMMON.load_sibling(HERE, "agy_hook_bridge", prefix="_agy_gd_hb_")
         return bridge.own_hint_lines(rh, "PreToolUse", payload, repo, mark=kept)
-    except Exception:  # noqa: BLE001 - a reminder never costs the guard its decision
+    except Exception as error:  # noqa: BLE001 - a reminder never costs the guard its decision
+        UNCHECKED.append(("the reminders of the rules (rule_hints)", error))
         return []
 
 
@@ -1146,7 +1172,8 @@ def _run_b7_pre_tool_script(script_name, extra_args, payload, extra_env=None):
             timeout=15,
         )
     except (OSError, subprocess.SubprocessError) as exc:
-        return None, [f"~ WARN {script_name} invoke failed: {exc}"]
+        UNCHECKED.append((script_name, exc))
+        return None, []
 
     reminds = []
     blocked = None
@@ -1165,6 +1192,8 @@ def _run_b7_pre_tool_script(script_name, extra_args, payload, extra_env=None):
         reminds.append(s)
     if blocked is None and proc.returncode == 2:
         blocked = (proc.stderr or proc.stdout or f"blocked by {script_name}").strip()
+    elif proc.returncode not in (0, 2):
+        UNCHECKED.append((script_name, f"exit {proc.returncode}: {((proc.stderr or '').strip().splitlines() or ['no output'])[-1]}"))
     return blocked, reminds
 
 
@@ -1182,14 +1211,15 @@ def _b7_rule_id(reason, fallback):
 
 
 def _notices_waiting(sub):
-    """5.2.0 (KI-359): (the tool, the box, the session, [(source, text)]) of the reminders the base would hand out at this call."""
+    """6.0.0 (KI-359): (the tool, the box, the session, [(source, text)]) of the reminders the base would hand out at this call."""
     try:
         notices = _COMMON.load_base_tool("notices", here=HERE, prefix="_agy_gd_")
         found = _COMMON.find_repo(sub.get("cwd") or "")
         home = notices.home(found.root if found else sub.get("cwd"))
         session = str(sub.get("session_id") or "")
         return notices, home, session, notices.waiting(home, session) if home and session else []
-    except Exception:  # noqa: BLE001 - a reminder never costs the guard its decision
+    except Exception as error:  # noqa: BLE001 - a reminder never costs the guard its decision
+        UNCHECKED.append(("the kept reminders (notices.py)", error))
         return None, None, "", []
 
 
@@ -1208,7 +1238,8 @@ def _notices_back(box, lines):
                 changed = True
         if changed:
             notices.write_box(home, held)
-    except Exception:  # noqa: BLE001
+    except Exception as error:  # noqa: BLE001
+        UNCHECKED.append(("the kept reminders (notices.py)", error))
         return lines
     own = {line.strip() for _, text in rows for line in text.splitlines()}
     return [line for line in lines if line not in own]
@@ -1218,7 +1249,7 @@ OWN_SCRATCH = r"([/\\]\.gemini[/\\]antigravity[^/\\]*[/\\]brain[/\\]{cid}[/\\])s
 
 
 def _own_scratch(call, rules_data, hg, config=None):
-    """5.2.0 KI-369: does the line delete something, and is all it deletes inside this conversation's own scratch folder
+    """6.0.0 KI-369: does the line delete something, and is all it deletes inside this conversation's own scratch folder
     (<brain>/<conversation>/scratch/<name>)? Real places, links followed. scratch itself, `scratch/*`, another conversation's, a
     relative path after a cd, a list the hook cannot see and any error are a no. The base's own reading of the line is used
     (hook_guard.own_scratch for what D04 stops, delete_targets for G10); only the name of the folder differs here."""
@@ -1293,11 +1324,12 @@ def _run_400_b7_checks(a, call, b7_calls, is_director_session, log_decision, pau
         for idx, sub in enumerate(b7_calls):
             if pause_ok is not None and pause_ok(call if idx == 0 else sub):
                 continue
-            blk, _ = _run_b7_pre_tool_script(
+            blk, r_lines = _run_b7_pre_tool_script(
                 "pause_ctl.py",
                 ["hook", "pre-tool", "--flag", str(a.pause_hook), "--hook-format", "json"],
                 sub,
             )
+            reminds.extend(line for line in r_lines if line not in reminds)
             if blk:
                 log_decision("pause", "PAUSE")
                 return blk, reminds
@@ -1321,10 +1353,9 @@ def _run_400_b7_checks(a, call, b7_calls, is_director_session, log_decision, pau
                     continue
                 log_decision("deny", rid)
                 return blk, reminds
-            for line in r_lines:  # C4V A8: rule_hints HINT lines are reminders in every mode
-                if (a.b7_pre_tool and not a.hard_only) or line.startswith("HINT "):
-                    if line not in reminds:
-                        reminds.append(line)
+            for line in r_lines:  # 6.0.0 KI-404: every line in every mode; a danger rule that could not be read is said too
+                if line not in reminds:
+                    reminds.append(line)
 
     if a.usage_line:
         ul_args = ["--hook", "pre-tool", "--hook-format", "json"]
@@ -1337,8 +1368,9 @@ def _run_400_b7_checks(a, call, b7_calls, is_director_session, log_decision, pau
                 log_decision("deny", rid)
                 return blk, reminds
             for line in r_lines:
-                # App/IDE lacks CLI statusLine; don't spam USAGE_UNKNOWN on every tool call
+                # App/IDE lacks CLI statusLine: said once in a conversation, not on every tool call (6.0.0 KI-404)
                 if line.startswith("~ WARN USAGE_UNKNOWN"):
+                    UNCHECKED.append(("USAGE_UNKNOWN usage_line.py", line))
                     continue
                 if line not in reminds:
                     reminds.append(line)
@@ -1383,7 +1415,7 @@ def false_block_probe(rule_id, negative):
 
 
 def _crash_answer(argv, raw_text, error):
-    """5.2.0 (base KI-228): an error inside the checks. A crashed hook has no decision, so nothing is known about the call: a
+    """6.0.0 (base KI-228): an error inside the checks. A crashed hook has no decision, so nothing is known about the call: a
     call that lists names goes on, a read goes on when the secret rules can still be asked and stop nothing, any other one is
     denied, or asked in the director's conversation."""
     fmt = "claude" if "claude" in argv else "antigravity"
@@ -1428,10 +1460,16 @@ def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     seen = {}
+    UNCHECKED.clear()
     try:
         return _main(given, seen)
     except Exception as error:  # noqa: BLE001 - base KI-228: a crash is never a silent yes
+        UNCHECKED.append(("agy_guard", error))
         return _crash_answer(given, seen.get("raw", ""), error)
+    finally:
+        if UNCHECKED:
+            _COMMON.tell_unchecked(seen.get("bridge"), seen.get("cid"), UNCHECKED)
+        UNCHECKED.clear()
 
 
 def _main(argv, seen):
@@ -1440,7 +1478,7 @@ def _main(argv, seen):
     ap.add_argument("--profile", choices=("worker", "director", "cleaner"), default="worker")
     ap.add_argument("--mode", choices=("remind", "ask", "block"), default="remind")
     ap.add_argument("--protect", action="append", default=[], help="DIRECTOR folder protected from worker edits")
-    ap.add_argument("--pause-flag", help="PAUSE.flag file (pause_ctl.py on)")
+    ap.add_argument("--pause-flag", help="the pause file pause_ctl.py on writes (DIRECTOR/PAUSE)")
     ap.add_argument("--sessions", help=".sessions.json per-conversation role map")
     ap.add_argument("--audit", help="hash-chained action audit log template")
     ap.add_argument("--bridge-state", help="state dir to queue remind/loop warnings for PreInvocation")
@@ -1459,6 +1497,7 @@ def _main(argv, seen):
         a = ap.parse_args(argv)
     except SystemExit as stop:
         return 0 if stop.code in (0, None) else 2
+    seen["bridge"] = a.bridge_state
 
     try:
         hg = _COMMON.load_base_tool("hook_guard", here=HERE, prefix="_agy_gd_")
@@ -1485,6 +1524,7 @@ def _main(argv, seen):
     if not isinstance(raw_payload, dict):
         return _emit(a.format, "deny", f"agy_guard: hook stdin must be a JSON object (fail-closed). Allowed: {ALLOWED_FAIL_CLOSED}")
 
+    seen["cid"] = raw_payload.get("conversationId") or raw_payload.get("session_id")
     call, norm_err = _normalize_call(raw_payload)
     if norm_err:
         return _emit(a.format, "deny", f"agy_guard: {norm_err} (fail-closed). Allowed: {ALLOWED_FAIL_CLOSED}")
@@ -1518,15 +1558,15 @@ def _main(argv, seen):
         try:
             audit_mod, target = audit_target()
             audit_mod.append_entry(target, audit_mod.decision_entry(original, dec, rule_id))
-        except Exception:
-            pass
+        except Exception as error:  # noqa: BLE001 - the decision stands
+            UNCHECKED.append(("守門紀錄（這個決定沒有記進 audit）", error))
 
     # 1. Pause flag (bypassed only for Director role when .sessions.json distinguishes Director)
     paused = hg.pause_state(a.pause_flag) if (a.pause_flag and not (sessions is not None and profile == "director")) else None
-    if paused:
-        allow_pause = agy_pause_verdict(call, hg, rules_data, profile)
-        if not allow_pause:
-            msg = f"PAUSED by {paused[0]} at {paused[1]}: {paused[2]}. Allowed: {rules_data['pause']['reason']}"
+    if paused and not agy_pause_verdict(call, hg, rules_data, profile):
+        lifts, way = _pause_ways(call, raw_payload, sessions, rules_data, hg, a.pause_flag)
+        if not lifts:
+            msg = f"PAUSED by {paused[0]} at {paused[1]}: {paused[2]}. Allowed: {rules_data['pause']['reason']}{way}"
             log_decision("pause", "PAUSE")
             return _emit(a.format, "deny", msg)
 
@@ -1542,8 +1582,6 @@ def _main(argv, seen):
 
     # 2. Builtin checks + rules + Antigravity extras
     protect_dirs = list(a.protect or [])
-    if sessions and isinstance(sessions.get("protected"), list) and not protect_dirs:
-        pass  # sessions['protected'] is evaluated below
     why_builtin = None
     why_prot = None
     label = "builtin"
@@ -1618,7 +1656,9 @@ def _main(argv, seen):
     b7_calls = _b7_subcalls(call) if (a.pause_hook or a.b7_pre_tool or a.director_no_edit or a.usage_line) else []
     is_dir_sess = bool((sessions is not None and profile == "director") or os.environ.get("DW_SESSION_ROLE", "").strip().lower() == "director")
     b7_blk, b7_reminds = (_run_400_b7_checks(a, call, b7_calls, is_dir_sess, log_decision,
-                                             pause_ok=lambda c: agy_pause_verdict(c, hg, rules_data, profile),
+                                             pause_ok=lambda c: agy_pause_verdict(c, hg, rules_data, profile)
+                                             or bool(hg.pause_state(a.pause_hook))
+                                             and _pause_ways(c, raw_payload, sessions, rules_data, hg, a.pause_hook)[0],
                                              own=lambda c: _own_scratch(c, rules_data, hg, a.config))
                           if b7_calls else (None, []))
     if b7_blk:
@@ -1655,6 +1695,7 @@ def _main(argv, seen):
         line = f"agy_guard [{rid}]: {rmsg}"
         if a.mode == "ask":
             log_decision("ask", rid)
+            _queue_bridge_alert(a.bridge_state, call.get("session_id"), " | ".join(b7_reminds))
             return _emit(a.format, "ask", f"[{rid}] {with_allowed(hg, rules_data, rid, rmsg)}")
         log_decision("remind", rid)
         extra_note = (" | " + " | ".join(b7_reminds)) if b7_reminds else ""
@@ -1685,9 +1726,11 @@ def _main(argv, seen):
             rid, rmsg = f"LOOP:{found[0]}", found[1]
             log_decision(a.loop_mode, rid)
             if a.loop_mode == "ask":
+                _queue_bridge_alert(a.bridge_state, call.get("session_id"), " | ".join(b7_reminds))
                 return _emit(a.format, "ask", with_allowed(hg, rules_data, "LOOP", rmsg))
-            _queue_bridge_alert(a.bridge_state, call.get("session_id"), rmsg)
-            return _emit(a.format, "allow", reason=rmsg)
+            joined = " | ".join([rmsg, *b7_reminds])
+            _queue_bridge_alert(a.bridge_state, call.get("session_id"), joined)
+            return _emit(a.format, "allow", reason=joined)
 
     # Optional --overwrite-utf8 for run_command
     overwrite = None

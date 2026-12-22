@@ -172,7 +172,7 @@ def tools_in(command, cwd=None, rows=None, depth=0):
             if not match or match.group(2) not in rows or match.group(2) in found:
                 continue
             folder = match.group(1) if match.group(1) is not None else here
-            where = pathlib.Path(str(cwd or ""), here, folder)  # 5.2.0 (KI-367): what is in the folder says it, not its name
+            where = pathlib.Path(str(cwd or ""), here, folder)  # 6.0.0 (KI-367): what is in the folder says it, not its name
             if where.is_absolute() and where.is_dir():
                 if not (where / "_runtime.py").is_file():
                     continue  # not the rules' tools: a project's own file of the same name
@@ -277,9 +277,29 @@ def tools_folder(*places):
     return HERE
 
 
-def lines(director, config=None, tools_dir=None, audit=None, settings=()):
+def by_hand(rows, installed, no_use=()):
+    """{step: tools} somebody has to run before work goes out and before it is called done, when no hook does it. A tool another
+    one of the same step runs along is left out."""
+    return {step: [name for name, row in sorted(rows.items()) if row.get("when") == step and name in installed and name not in no_use
+                   and not any((rows.get(v) or {}).get("when") == step and v in installed for v in row.get("via", ()))]
+            for step in ("dispatch", "stop")}
+
+
+def no_hook(settings, rows, config=None):
+    """Whether these settings run no hook of the rules (KI-385): then nothing is noted and nothing reminds anybody."""
+    if any(isinstance(data, dict) and data.get("disableAllHooks") is True for data in settings):
+        return True
+    try:
+        own = json.loads(pathlib.Path(config).read_text(encoding="utf-8-sig")).get("guard_wrapper") if config else None
+    except (OSError, ValueError, AttributeError):
+        own = None
+    return not own and not any(wired(data, rows) for data in settings)
+
+
+def lines(director, config=None, tools_dir=None, audit=None, settings=None):
     """The section doctor.py, setup and install print: notes only, [] when there is nothing to say. Never raises.
-    settings: the data of the settings files that apply, for the hooks that are wired and have no run noted (KI-318)."""
+    settings: the data of the settings files that apply, for the hooks that are wired and have no run noted (KI-318), and to
+    say so when there is none (6.0.0, KI-385); None: not looked at."""
     try:
         rows = table()
         folder = pathlib.Path(tools_dir) if tools_dir else tools_folder(pathlib.Path(director) / "tools")
@@ -291,14 +311,19 @@ def lines(director, config=None, tools_dir=None, audit=None, settings=()):
         left = unused(used if known else None, installed, rows, no_use)
         out = []
         idle = sum(len(v[0]) for v in left.values())
-        if not known:
+        if settings is not None and no_hook(settings, rows, config):  # 6.0.0 (KI-385)
+            out.append("NOTE                     tool use: " + ("使用紀錄不會再增加" if known else "沒有使用紀錄") + "，因為沒裝 hook"
+                       "：看不出工具是沒跑還是沒記到，也沒有東西會提醒。下列工具要由總監自己安排")
+            out += [f"{'':25}{'派工前' if step == 'dispatch' else '收工前'} ({step}): {', '.join(names)}"
+                    for step, names in by_hand(rows, installed, no_use).items() if names]
+        elif not known:
             out.append("NOTE                     tool use: no record yet; it starts with the next command or hook of a "
                        "session here")
         elif idle:
             out.append(f"NOTE                     tool use: {idle} tool(s) that belong to a step were never run in this project")
             out += [f"{'':25}{step} ({STEPS[step]}): {', '.join(v[0])}" for step, v in left.items() if v[0]]
         quiet = {}
-        for data in settings if known else ():
+        for data in (settings or ()) if known else ():
             for name, events in wired(data, rows).items():
                 if name not in used and name not in no_use:
                     quiet.setdefault(name, []).extend(e for e in events if e not in quiet.get(name, []))

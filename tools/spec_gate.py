@@ -58,7 +58,7 @@ The approval is still the user's: the tool checks the evidence before it writes 
                      (tool_result), host <system-reminder> blocks, meta lines and side chains (a subagent's prompt is
                      the agent talking) do not. Words only in the agent's own messages: SELF_APPROVAL; nowhere:
                      NO_USER_WORDS; both FAIL with nothing written.
-                     5.2.0 KI-372: what a sentence means is read by the agent, never guessed from its words here. The last
+                     6.0.0 KI-372: what a sentence means is read by the agent, never guessed from its words here. The last
                      user message that holds the words is the one looked at. When it says more than the card's words, or
                      the user said something after it, approve stops with READ_FIRST and shows those messages whole;
                      the agent reads them and, when they do confirm the card, runs approve again with --read N (the
@@ -90,7 +90,7 @@ The approval is still the user's: the tool checks the evidence before it writes 
                      (TOOL_MAP names, PATH_FIELDS for the path; meta.seq puts them in one order), and its is_user can
                      only make the base rule stricter. One that cannot be loaded or has no read_messages: usage error
                      (exit 2). The record notes the reader.
-                     5.2.0 (KI-352): not given, the program looks for the record of the conversation it runs in itself
+                     6.0.0 (KI-352): not given, the program looks for the record of the conversation it runs in itself
                      (the session id the host gives its commands), so the plain command is enough; when the words are
                      not in it (said in an earlier conversation) the honest record below is made, not a block.
   without any        the honest record: the words written on the card count, marked source=brief verified=false
@@ -922,7 +922,7 @@ def check(brief, folder, approve=False, from_chat=False, transcript=None, reader
 
 
 class OwnTranscript(str):
-    """5.2.0 KI-352: a transcript the program found itself, not one it was told to read."""
+    """6.0.0 KI-352: a transcript the program found itself, not one it was told to read."""
 
 
 def own_transcript():
@@ -1035,7 +1035,7 @@ UNAPPROVED = {"NO_BRIEF", "NOT_LOCKED", "NO_CONFIRM_TIME", "NO_CONFIRM_WORDS", "
 
 def switched_off(brief, lines, folders=()):
     """5.1.0 (KI-313): the `SPEC_GATE: OFF ...` line when the user switched the gate off and every reason in lines
-    (what run printed) is in UNAPPROVED, else None. 5.2.0 (KI-354): `only_session` in the switch file limits it to that
+    (what run printed) is in UNAPPROVED, else None. 6.0.0 (KI-354): `only_session` in the switch file limits it to that
     conversation. folders: more DIRECTOR folders to look in beside the brief's."""
     codes = set(re.findall(r"^\s*- ([A-Z_]+):", "\n".join(lines), re.M))
     if not codes or not codes <= UNAPPROVED or history_problems(default_folder(brief)):
@@ -1052,7 +1052,7 @@ def switched_off(brief, lines, folders=()):
             if not isinstance(data, dict) or not str(data.get("kind")).endswith("-spec-gate-switch"):
                 continue
             if data.get("only_session") and data["only_session"] != os.environ.get("CLAUDE_CODE_SESSION_ID"):
-                continue  # 5.2.0 (KI-354): switched off (or on) for one conversation, and this is not it
+                continue  # 6.0.0 (KI-354): switched off (or on) for one conversation, and this is not it
             words, stamp = " ".join(str(data.get("prompt") or "").split()), str(data.get("recorded_at") or data.get("ts") or "")
             off = data.get("want") == "off" and data.get("verified") is True and bool(words)
             if not off and data.get("want") != "on":
@@ -1060,7 +1060,7 @@ def switched_off(brief, lines, folders=()):
             when = load_runtime().parse_iso(stamp) or datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
             if newest is None or (when, not off) > newest[:2]:  # on and off at the same time: on
                 newest = (when, not off, words, stamp)
-    if newest is None:  # 5.2.0 (KI-365): the project wrote down that it does not use this gate, with its decision
+    if newest is None:  # 6.0.0 (KI-365): the project wrote down that it does not use this gate, with its decision
         try:
             config = load_runtime().project_config(pathlib.Path(brief).resolve().parent)[0] if pathlib.Path(brief).parent.is_dir() else None
             why = load_sibling("tool_use").decided(config).get("spec_gate")
@@ -1084,7 +1084,7 @@ def main(argv=None):
                     "must be in a user message there")
     ap.add_argument("--reader", metavar="MODULE", help="5.0.0 S4: a platform reader for --transcript (.py path, "
                     "tools/<name>.py or module name; default the Claude Code reader)")
-    ap.add_argument("--read", metavar="N", type=int, help="5.2.0: the user's messages up to number N are read and confirm the "
+    ap.add_argument("--read", metavar="N", type=int, help="6.0.0: the user's messages up to number N are read and confirm the "
                     "card (READ_FIRST gives the number)")
     a = ap.parse_args(argv)
     if a.read is not None and not a.from_chat:

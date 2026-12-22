@@ -98,7 +98,7 @@ DIRECTOR/
   DIRECTOR_STATE.md             總表：專案概況、目前階段、各工作線狀態、下一步；第一輪寫的 PO_PAGE_URL、PO_PAGE_PINNED 兩行保留
   ACTIVE_WORKSTREAMS.md         誰在做什麼：session 名稱、工單、RESUME_STATE 路徑、模型、effort、優先序
   DECISION_REGISTER.md          從 templates/DECISION_REGISTER.md 建立
-  REQUESTS.md                   使用者的要求（templates/REQUESTS.md；install.py 會建空表，總監維護，使用者不用填；5.2.0）。同時由總監看一次功能開關寫在哪裡，程式碼裡的填進 director_work.json 的 requests.switch_patterns，真的沒有就填 []
+  REQUESTS.md                   使用者的要求（templates/REQUESTS.md；install.py 會建空表，總監維護，使用者不用填；6.0.0）。同時由總監看一次功能開關寫在哪裡，程式碼裡的填進 director_work.json 的 requests.switch_patterns，真的沒有就填 []
   RISK_REGISTER.md              風險、影響、對策、負責人
   DIRECTOR_LOG.md               append-only，每個決定一行，時間從 date 讀
   RESUME_STATE.md               總監自己的（templates/RESUME_STATE.md）
@@ -148,7 +148,7 @@ DIRECTOR/
 
 **時點**：壓縮門檻只在開第一位 worker 前設定，而且只設定那位 worker 的資料夾：`setup_project_settings.py --repo <worker 的資料夾> --only-this` 報告模式 → 確認忽略規則（下面第 3 點）→ 加 `--apply` → 再跑報告模式要 `OK` → `git -C <worker 的資料夾> check-ignore -q .claude/settings.local.json`（exit 0）→ 開線 → 用 `get_usage` 讀該 worker 的 `contextWindow`（讀不到記 NOT_VERIFIED，不當成已生效）。設定完同步寫進 `GUARDS.md`（第 11 步）。小白快速路徑一定這樣做；一般模式也可以在建置時照下面 7.1～7.6 整批做，但那不是談需求的前提。
 
-1. 填好 `DIRECTOR/director_work.json`（`window`: 250000；固定載入的規則和工具很多時要更高，見 `docs/04` 的 `COMPACT_TOO_OFTEN`，5.2.0；`plugins_off` 先留空，`mode` 填一開始選的 `general` 或 `beginner`）。
+1. 填好 `DIRECTOR/director_work.json`（`window`: 250000；固定載入的規則和工具很多時要更高，見 `docs/04` 的 `COMPACT_TOO_OFTEN`，6.0.0；`plugins_off` 先留空，`mode` 填一開始選的 `general` 或 `beginner`）。
 2. 報告模式：`python -I -X utf8 <WS>/DIRECTOR/tools/setup_project_settings.py --repo <REPO> --config <WS>/DIRECTOR/director_work.json`
 3. 確認每個 worktree 都是 `MISSING` 或 `OK`。`NOT_IGNORED` 代表 `.claude/settings.local.json` 會被 commit；沒有 `.gitignore` 的新 repo 一定會這樣。處理：
    - 先把 `.claude/settings.local.json` 和 `DIRECTOR/` 加進 git 的 exclude 檔（只在本機、不進版控，所有 worktree 共用）：`python -I -X utf8 <WS>/DIRECTOR/tools/bootstrap_repo.py --repo <REPO>`，要印 `BOOTSTRAP_REPO: DONE`。不要手打 `echo ... >> <REPO>/.git/info/exclude`：`<REPO>` 是 linked worktree 時 `.git` 是檔案，那個路徑不存在。重跑報告模式要變成 `MISSING`。

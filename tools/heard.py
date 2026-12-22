@@ -1,4 +1,4 @@
-"""What the user said after the request table was last kept (5.2.0, KI-375). A library: request_ledger.py shows it.
+"""What the user said after the request table was last kept (6.0.0, KI-375). A library: request_ledger.py shows it.
 
 A request nobody writes down is in no list, and every check of the list passes. A program cannot tell which sentence is a
 request, and this one does not try: it has no list of words. It compares two facts: when DIRECTOR/REQUESTS.md was last
@@ -9,7 +9,8 @@ said later is shown to the director, who reads it and adds a row, or records tha
 
   hear(director, call, skip=None)   at a hook with the conversation in its input: read what was added, and put what nobody has
                                     seen in the box of notices.py, for the start of the next round. Each message is said once
-  waiting(director, session=None)   ([messages since the table was kept or `seen` was recorded], readable, whole)
+  waiting(director, session=None)   ([messages since the table was kept or `seen` was recorded], readable, whole, old): old
+                                    names the conversations of which only an earlier copy could be read
   seen(director, ident, note)       the director has read up to this message
 
 Only for the director's conversation (runtime.roles, DW_SESSION_ROLE; without either, a conversation in a linked worktree is
@@ -98,6 +99,20 @@ def catch_up(entry, path, consent):
     entry["messages"] = entry["messages"][-KEEP:]
 
 
+def newest(session, entry, consent):
+    """(the conversation to read, is it an old copy). A platform whose consent_reader makes a readable copy of a conversation
+    (transcript_of) makes it again: what the user said after the last hook or command is not in the old one. When it cannot,
+    the old copy is read, and that is said."""
+    try:
+        reader = consent.platform_reader()
+        if not hasattr(reader, "transcript_of"):
+            return pathlib.Path(entry["transcript"]), False
+        fresh = reader.transcript_of(session)
+    except Exception:  # noqa: BLE001 - whatever it was, there is no new copy
+        fresh = None
+    return pathlib.Path(fresh or entry["transcript"]), not fresh
+
+
 def later(entry, floor):
     """The messages of a conversation after FLOOR; one with no time counts as later."""
     parse = _load("_runtime").parse_iso
@@ -169,37 +184,41 @@ def hear(director, call, skip=None):
 
 
 def waiting(director, session=None):
-    """(the user's messages nobody has taken care of, could a conversation be read, was all of it read)."""
+    """(the user's messages nobody has taken care of, could a conversation be read, was all of it read, old copies)."""
     director, consent = pathlib.Path(director), _load("consent")
     data = load_state(director)
     known = bool(data["sessions"])
     if not known:  # no hook has run here: the conversation this command is typed in, when it is about this project
         here = _load("notices").home(os.getcwd())
         if here is None or here.parent != director.resolve():
-            return [], False, False
+            return [], False, False, []
         try:
-            path = consent.transcript_of(session or os.environ.get("CLAUDE_CODE_SESSION_ID"))
+            reader = consent.platform_reader()  # a platform with its own conversations finds the one of this project itself
+            own = reader.this_session(os.getcwd())[0] if not session and hasattr(reader, "this_session") else None
+            path = consent.transcript_of(session or own or os.environ.get("CLAUDE_CODE_SESSION_ID"))
         except Exception:  # noqa: BLE001 - NoConsent, or a host without one
-            return [], False, False
+            return [], False, False, []
         data["sessions"][path.stem] = {"transcript": str(path)}
-    floor, out, readable, whole = kept_at(director, data), [], False, True
-    for entry in data["sessions"].values():
+    floor, out, readable, whole, copies = kept_at(director, data), [], False, True, []
+    for name, entry in data["sessions"].items():
         try:
-            catch_up(entry, pathlib.Path(entry["transcript"]), consent)
-            read_back(entry, pathlib.Path(entry["transcript"]), consent, floor)
+            path, old = newest(name, entry, consent)
+            catch_up(entry, path, consent)
+            read_back(entry, path, consent, floor)
         except (OSError, KeyError):
             continue
+        copies += [name] * old
         readable = True
         whole = whole and bool(entry.get("whole", True))
         out += later(entry, floor)
     if readable and known:
         save_state(director, data)
-    return sorted({m["id"]: m for m in out}.values(), key=lambda m: str(m["at"])), readable, whole
+    return sorted({m["id"]: m for m in out}.values(), key=lambda m: str(m["at"])), readable, whole, copies
 
 
 def seen(director, ident, note=""):
     """Record that the director has read what the user said up to IDENT; the line that says so. LookupError: no such one."""
-    left, _, _ = waiting(director)
+    left = waiting(director)[0]
     found = next((m for m in left if m["id"] == ident), None)
     if found is None:
         raise LookupError(f"沒有這則等著看的訊息：{ident}（編號看 request_ledger.py check 印的那一行）")

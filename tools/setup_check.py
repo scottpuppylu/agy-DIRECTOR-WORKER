@@ -88,7 +88,7 @@ CONFIG_KEYS = CONFIG_KEYS + ("guard_only", "resume_max_bytes", "order_limits", "
 CONFIG_KEYS = CONFIG_KEYS + ("guard_wrapper",)  # 5.1.0 KI-305: read by setup_project_settings.py and doctor.py
 CONFIG_KEYS = CONFIG_KEYS + ("tools_not_used",)  # 5.1.0 KI-319: read by tool_use.decided (doctor, setup, install)
 CONFIG_KEYS = CONFIG_KEYS + ("waivers",)  # 5.1.0 KI-306: read by _runtime.read_waivers (doctor, guard_check)
-CONFIG_KEYS = CONFIG_KEYS + ("requests", "have_it")  # 5.2.0 KI-347, KI-340: read by request_ledger.py and have_it.py
+CONFIG_KEYS = CONFIG_KEYS + ("requests", "have_it")  # 6.0.0 KI-347, KI-340: read by request_ledger.py and have_it.py
 # KI-275: guard_only / resume_max_bytes (setup_project_settings), order_limits / protected_tests (safety_gate, read by
 # gate_check / scope_check), plan_table (plan_rows_check, stop_gate); selftest reads the tools to keep this complete
 

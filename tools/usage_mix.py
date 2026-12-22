@@ -391,7 +391,7 @@ def restart_numbers(sessions, groups, min_cases=MIN_CASES):
         for i in after:
             starts.append((i, "compaction"))
             post_ctx.append(calls[i]["ctx"])
-            pre_ctx.append(calls[i - 1]["ctx"])  # 5.2.0 (KI-360)
+            pre_ctx.append(calls[i - 1]["ctx"])  # 6.0.0 (KI-360)
         gaps += [(calls[j]["time"] - calls[i]["time"]).total_seconds() / 60 for i, j in zip(after, after[1:])]
         for i, kind in starts:
             n = eq = 0
@@ -532,7 +532,7 @@ def render(res):
                  f"{kfmt(r['first_call_ctx_median'])}; compactions {r['compactions']}"
                  + (f" ({r['compactions_in_subagents']} in subagents)" if r["compactions_in_subagents"] else "") + f", after it "
                  f"{kfmt(r['post_compaction_ctx_median'])}")
-    if r.get("minutes_between_compactions_median") is not None:  # 5.2.0 (KI-360)
+    if r.get("minutes_between_compactions_median") is not None:  # 6.0.0 (KI-360)
         reader = _reader()
         room, gap = r["pre_compaction_ctx_median"] - r["post_compaction_ctx_median"], r["minutes_between_compactions_median"]
         if room < reader.ROOM or gap < reader.OFTEN_MIN:

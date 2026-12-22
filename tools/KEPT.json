@@ -1,0 +1,243 @@
+{
+ "schema": "dw-kept/1",
+ "about": "6.0.0 KI-407: where each thing 5.1.0 offered went, when it is not simply still there. Check: python -I -X utf8 tools/regress_all.py --kept v5.1.0",
+ "from": "5.1.0",
+ "rows": [
+  {
+   "kind": "check",
+   "name": "KI-065: selftest.yml has its Windows job (and it is covered above)",
+   "now": "KI-065: selftest.yml has its Windows jobs (and they are covered above)",
+   "because": "KI-391：雲端測試分成幾個工作，每個都查"
+  },
+  {
+   "kind": "check",
+   "name": "KI-172: the words themselves are not printed",
+   "now": "KI-172: the words found and the way out are printed (6.0.0)",
+   "because": "KI-383：訊息要說得出是哪個字，總監才能判斷是不是誤判；審查者看不到這份輸出"
+  },
+  {
+   "kind": "check",
+   "name": "KI-173 C2A: both strict checks are in BLOCK_RULES with purpose and 3+ negatives, and the probe still stops a bare ART_PASS",
+   "now": "KI-173 C2A: {}: --strict fails a record that leads nowhere (with the allowed line), never a word",
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
+   "as": "reminder",
+   "seen": "指令自己的輸出，跑指令的代理讀得到"
+  },
+  {
+   "kind": "check",
+   "name": "KI-173 C2A: {}: --strict fails it (with the allowed line) only then",
+   "now": "KI-173 C2A: {}: --strict fails a record that leads nowhere (with the allowed line), never a word",
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
+   "as": "reminder",
+   "seen": "指令自己的輸出，跑指令的代理讀得到"
+  },
+  {
+   "kind": "check",
+   "name": "b8c PO source: --strict blocks it",
+   "now": "b8c PO source: --strict reminds too (6.0.0 KI-383)",
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
+   "as": "reminder",
+   "seen": "指令自己的輸出，跑指令的代理讀得到"
+  },
+  {
+   "kind": "check",
+   "name": "b8c PO source: runtime.stop_gate.po_source_strict blocks",
+   "now": "b8c PO source: po_source_strict reminds",
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
+   "as": "reminder",
+   "seen": "收工 hook 寫進 notices 信箱；同一個對話的下一次工具呼叫前後（hook_guard.py、audit_log.py），或接續時（resume_inject.py）交給模型",
+   "not_proven": "提醒送達未驗（KI-405）"
+  },
+  {
+   "kind": "check",
+   "name": "b8c PO source: the closing check blocks with --strict",
+   "now": "b8c PO source: --strict reminds too (6.0.0 KI-372)",
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
+   "as": "reminder",
+   "seen": "收工 hook 寫進 notices 信箱；同一個對話的下一次工具呼叫前後（hook_guard.py、audit_log.py），或接續時（resume_inject.py）交給模型",
+   "not_proven": "提醒送達未驗（KI-405）"
+  },
+  {
+   "kind": "check",
+   "name": "b9a P2-4: the stop hook blocks a done claim that names only an old file",
+   "now": "b9a P2-4: the stop hook reminds of a done claim that names only an old file",
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
+   "as": "reminder",
+   "seen": "收工 hook 寫進 notices 信箱；同一個對話的下一次工具呼叫前後（hook_guard.py、audit_log.py），或接續時（resume_inject.py）交給模型",
+   "not_proven": "提醒送達未驗（KI-405）"
+  },
+  {
+   "kind": "check",
+   "name": "c1a15 turn-it-off advice in {} fails",
+   "now": "c1a15 turn-it-off advice in {} is shown",
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
+   "as": "reminder",
+   "seen": "指令自己的輸出，每一行都列；release.py 的 manual 步驟也逐行列出"
+  },
+  {
+   "kind": "check",
+   "name": "completion visibility: --strict fails it",
+   "now": "completion visibility: --strict reminds too (6.0.0 KI-383)",
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
+   "as": "reminder",
+   "seen": "指令自己的輸出，跑指令的代理讀得到"
+  },
+  {
+   "kind": "check",
+   "name": "hook #2: a doc that hands a step to the user stops at the manual step",
+   "now": "hook #2: a doc that hands a step to the user is shown at the manual step",
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
+   "as": "reminder",
+   "seen": "指令自己的輸出，每一行都列；release.py 的 manual 步驟也逐行列出"
+  },
+  {
+   "kind": "check",
+   "name": "hook #8: a record time a day ahead of now fails FUTURE_TIMESTAMP",
+   "now": "hook #8: a record field a day ahead of now fails FUTURE_TIMESTAMP",
+   "because": "KI-383：紀錄欄位的時間照擋；句子裡的日期可能是計畫，改提醒"
+  },
+  {
+   "kind": "check",
+   "name": "ki 289: the stop hook blocks a claim with no output and says the ways out",
+   "now": "ki 289: the stop hook reminds of a claim with no output and says what to add",
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
+   "as": "reminder",
+   "seen": "收工 hook 寫進 notices 信箱；同一個對話的下一次工具呼叫前後（hook_guard.py、audit_log.py），或接續時（resume_inject.py）交給模型",
+   "not_proven": "提醒送達未驗（KI-405）"
+  },
+  {
+   "kind": "check",
+   "name": "ki 293 counter: --strict still blocks a new instruction",
+   "now": "ki 293 counter: a new instruction is still reminded of",
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
+   "as": "reminder",
+   "seen": "收工 hook 寫進 notices 信箱；同一個對話的下一次工具呼叫前後（hook_guard.py、audit_log.py），或接續時（resume_inject.py）交給模型",
+   "not_proven": "提醒送達未驗（KI-405）"
+  },
+  {
+   "kind": "check",
+   "name": "ki040 every kind of manual step fails",
+   "now": "ki040 every kind of manual step is shown",
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
+   "as": "reminder",
+   "seen": "指令自己的輸出，每一行都列；release.py 的 manual 步驟也逐行列出"
+  },
+  {
+   "kind": "check",
+   "name": "ki043 a rules file whose allowed text says to turn the hook off fails",
+   "now": "ki043 a rules file whose allowed text says to turn the hook off is shown",
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
+   "as": "reminder",
+   "seen": "指令自己的輸出，每一行都列；release.py 的 manual 步驟也逐行列出"
+  },
+  {
+   "kind": "check",
+   "name": "ki043 every piece of turn-it-off advice fails as GUARD_OFF",
+   "now": "ki043 every piece of turn-it-off advice is shown as GUARD_OFF",
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
+   "as": "reminder",
+   "seen": "指令自己的輸出，每一行都列；release.py 的 manual 步驟也逐行列出"
+  },
+  {
+   "kind": "check",
+   "name": "ki152: {} alone fails",
+   "now": "ki152: {} alone is shown",
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
+   "as": "reminder",
+   "seen": "指令自己的輸出，跑指令的代理讀得到"
+  },
+  {
+   "kind": "check",
+   "name": "ki209 {}: 「{}」 confirms the card",
+   "now": "ki209 「{}」: read, then recorded with the whole message",
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "check",
+   "name": "ki209 {}: 「{}」 is not a confirmation, nothing written",
+   "now": "ki209 「{}」: read first, all of it shown, nothing written",
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "check",
+   "name": "ki253 a pick then a typed refusal: the last mention decides (NEGATED_WORDS)",
+   "now": "ki253 a pick, then the user typed more: read it first",
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "check",
+   "name": "ki299 no yes: blocked, and the message says what is missing",
+   "now": "ki299 no record: blocked, and the message says what to do",
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "check",
+   "name": "ki299: the PO's own yes to exactly this action releases it, nothing else does",
+   "now": "ki299: the PO's yes on record releases exactly that action, nothing else does",
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "check",
+   "name": "ki328 blocked, with what is missing: {} after {}",
+   "now": "ki328 blocked, with what is missing: {}",
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "check",
+   "name": "ki328: the PO's yes releases exactly the branch or tag it names",
+   "now": "ki328: the PO's yes releases exactly the recorded branch or tag",
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "check",
+   "name": "n13 stop: done with no output blocks",
+   "now": "n13 stop: done with no output reminds",
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
+   "as": "reminder",
+   "seen": "收工 hook 寫進 notices 信箱；同一個對話的下一次工具呼叫前後（hook_guard.py、audit_log.py），或接續時（resume_inject.py）交給模型",
+   "not_proven": "提醒送達未驗（KI-405）"
+  },
+  {
+   "kind": "check",
+   "name": "n13 stop: the same claim again only reminds (blocked once)",
+   "now": "n13 stop: done with no output reminds",
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
+   "as": "reminder",
+   "seen": "收工 hook 寫進 notices 信箱；同一個對話的下一次工具呼叫前後（hook_guard.py、audit_log.py），或接續時（resume_inject.py）交給模型",
+   "not_proven": "提醒送達未驗（KI-405）"
+  },
+  {
+   "kind": "exit code",
+   "name": "tools/manual_step_scan.py 1",
+   "changed": "找到要使用者動手的句子時印 MANUAL_SCAN: WARN，結束碼 0",
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
+   "as": "reminder",
+   "seen": "指令自己的輸出，每一行都列；release.py 的 manual 步驟也逐行列出"
+  },
+  {
+   "kind": "report",
+   "name": "tools/hook_guard.py CLAUDE_PROJECT_DIR",
+   "changed": "同意屬於哪個專案，改看總監登記的紀錄（consent.py），不看環境變數",
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "rule",
+   "name": "tools/guard_rules.json G30",
+   "changed": "多認 refund；名字以查詢開頭、後面接 and／then／or 加付款字的也擋（KI-410）",
+   "because": "原本 check_and_buy 這種名字會溜過去；原有的字一個都沒少"
+  },
+  {
+   "kind": "rule",
+   "name": "tools/guard_rules.json G42",
+   "changed": "多認 authorize／authorise（KI-410）",
+   "because": "授權和改權限同一類，要先問使用者；原有的字一個都沒少"
+  },
+  {
+   "kind": "report",
+   "name": "tools/spec_gate.py NEGATED_WORDS",
+   "changed": "不再猜否定句；使用者又說了話時，先請總監讀完再登記",
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+  }
+ ],
+ "calls": []
+}

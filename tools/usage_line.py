@@ -215,7 +215,7 @@ def same_file(target, call, state):
     if not path.is_absolute():
         cwd = call.get("cwd")
         path = pathlib.Path(cwd if isinstance(cwd, str) and cwd else os.getcwd()) / path
-    return os.path.normcase(os.path.realpath(path)) == os.path.normcase(os.path.realpath(state))  # 5.2.0 KI-380: links followed
+    return os.path.normcase(os.path.realpath(path)) == os.path.normcase(os.path.realpath(state))  # 6.0.0 KI-380: links followed
 
 
 def final_allowed(call, settings, base):

@@ -208,7 +208,7 @@ def main(argv=None):
     sys.stdout.flush()  # bytes, not text: no CR added on Windows, so the cap is exact
     sys.stdout.buffer.write(render(text, path.as_posix(), a.max_bytes, tuple(a.section or DEFAULT_SECTIONS),
                                    lang_line(text, settings), now_text(a.now)).encode("utf-8"))
-    for line in project_lines_of(path, text, a.config, a.now, stdin_text):  # 5.2.0 (KI-342, KI-357, KI-359)
+    for line in project_lines_of(path, text, a.config, a.now, stdin_text):  # 6.0.0 (KI-342, KI-357, KI-359)
         sys.stdout.buffer.write(("\n" + line + "\n").encode("utf-8"))
     hint = interrupted_line(path, stdin_text)
     if hint:  # 5.0.0 C3W hook #4 (KI-177): after the capped text, one line; it never cuts the state itself
@@ -220,7 +220,7 @@ def main(argv=None):
 
 
 def project_lines_of(path, text, config=None, now=None, stdin_text=""):
-    """5.2.0: after the capped text, each at most a few lines: the header is older than the notes below it (KI-357); what
+    """6.0.0: after the capped text, each at most a few lines: the header is older than the notes below it (KI-357); what
     the user asked for that waits for a decision (KI-342); the reminders kept for this session (KI-359, notices.py); after a compaction, that they come too often (KI-360). A
     person running the tool by hand gets the first two; any failure gives nothing."""
     out = []

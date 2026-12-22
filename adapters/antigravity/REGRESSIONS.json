@@ -335,15 +335,39 @@
     {
       "name": "test_ki_372_agy_approval_read_first",
       "ki": "KI-372",
-      "added": "5.2.0",
+      "added": "6.0.0",
       "expect": "the approval hook judges no wording: the card's words alone in the user's last message approve; a message that says more or a later message is shown whole, and approves only once the card says it was read up to there",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_409_agy_real_pause",
+      "ki": "KI-409",
+      "added": "6.0.0",
+      "expect": "a pause made with the installed pause_ctl.py stops a write judged by the installed hook command and by the plugin; reading and status go on; off, also from the user's own unregistered conversation, lets it go on; one source for the file name",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_410_agy_plugin_tool_name",
+      "ki": "KI-410",
+      "added": "6.0.0",
+      "expect": "the standalone plugin looks at the tool name inside call_mcp_tool; reads, server names and words in the arguments go on",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_404_agy_reminders_arrive",
+      "ki": "KI-404",
+      "added": "6.0.0",
+      "expect": "every reminder and every check that could not look reaches the text of PreInvocation or SessionStart, once per conversation and cause, and none of them blocks",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
     },
     {
       "name": "test_ki_372_agy_two_shapes",
       "ki": "KI-372",
-      "added": "5.2.0",
+      "added": "6.0.0",
       "expect": "the base tools read a Claude Code line with the base's own rules and a line of the Antigravity copy with this adapter's; a background notice, a subagent's, the assistant's and a tool result are not the user's; the Antigravity guard counts only the copy of its own host's log",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
@@ -351,7 +375,7 @@
     {
       "name": "test_ki_359_agy_delivery",
       "ki": "KI-359",
-      "added": "5.2.0",
+      "added": "6.0.0",
       "expect": "a kept reminder counts as given only once the PreInvocation hook has printed it; a note on an allowed call or a hook that ended early uses nothing up; workers, subagents and unregistered conversations get none; what the user said since the request table was kept is listed",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
@@ -359,7 +383,7 @@
     {
       "name": "test_ki_383_agy_git_silent",
       "ki": "KI-383",
-      "added": "5.2.0",
+      "added": "6.0.0",
       "expect": "git that gave no answer is not known: the Stop hook lets the turn end and says RESUME_STATE.md was not checked; a push is not released and the reason says git did not answer, never `no remote named origin`",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
@@ -367,7 +391,7 @@
     {
       "name": "test_ki_369_agy_own_scratch",
       "ki": "KI-369",
-      "added": "5.2.0",
+      "added": "6.0.0",
       "expect": "G10 and D04 let a conversation delete what is inside its own brain scratch folder (links followed), a worker too; scratch itself, all of it at once, another conversation's, a way or link out, any other delete or a secret read on the line are stopped",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"

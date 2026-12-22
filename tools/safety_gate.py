@@ -21,7 +21,7 @@ backup folder (adapters/<name>.bak-*) is not read (5.0.0, KI-086).
                                                       <WORK_DIR>/<WO>/PLAN.md may only differ from it by ticked boxes,
                                                       and every task is ticked
   spec_review_for_standard   off    off       on      --match needs the order's SPEC_REVIEW (log line or reviews/ file)
-  stop_after_rounds          0      0         1       STOP_RULES may not allow more rounds than this (0 = not checked)
+  stop_after_rounds          0      0         1       STOP_AFTER_ROUNDS may not be more than this (0 = not checked)
   prefer_auto                off    off       on      a note when no acceptance criterion is AUTO (a hint, not a gate)
 
 No self-loosening (hard line): a worker may not turn these off. For a Standard / Strict order, each of these fails
@@ -318,16 +318,45 @@ def po_entries(director):
     return entries
 
 
-def po_decided(director, word):
-    """'answered' when a PO_PENDING entry naming `word` is answered or closed with an ANSWER, 'open' when one is
-    still open, None when none names it."""
-    found = None
+NO_VALUE = re.compile(r"[-—–]?|<[^<>]*>|TBD|NONE|待\S*", re.I)
+
+
+def entry_field(block, key):
+    found = re.search(rf"^[ \t]*{key}[ \t]*[:：][ \t]*(.*)$", block, re.M)
+    return found.group(1).strip() if found else ""
+
+
+def po_answer(director, word):
+    """6.0.0 (KI-408): (state, entry) of the PO_PENDING entries naming `word`. The words of the answer are read by the
+    Director, who writes DECISION: YES or NO; this only looks up that line. 'answered' (YES, the words in ANSWER and where
+    they are in SOURCE), 'no', 'unread' (an answer with no DECISION, or a YES that names no place), 'open' (no answer yet),
+    None (no entry). Of a YES and a NO the later CREATED counts; when the dates do not tell, the NO."""
+    asked, yes, noes = [], [], []
     for status, answer, block in po_entries(director):
-        if re.search(rf"(?<![\w.]){re.escape(word)}(?!\w)", block, re.I):
-            if status in ("answered", "closed") and answer and not re.fullmatch(r"[-—–]|<[^<>]*>|TBD|待\S*", answer):
-                return "answered"
-            found = "open"
-    return found
+        if not re.search(rf"(?<![\w.]){re.escape(word)}(?!\w)", block, re.I):
+            continue
+        if status not in ("answered", "closed") or NO_VALUE.fullmatch(answer):
+            asked.append(("open", block))
+            continue
+        decision, placed = entry_field(block, "DECISION").upper(), not NO_VALUE.fullmatch(entry_field(block, "SOURCE"))
+        if decision == "NO":
+            noes.append((entry_field(block, "CREATED"), block))
+            continue
+        if decision != "YES" or not placed:
+            asked.append(("unread", block))
+            continue
+        yes.append((entry_field(block, "CREATED"), block))
+    last_yes, last_no = (max(rows, key=lambda r: r[0], default=None) for rows in (yes, noes))
+    if last_yes and (not last_no or last_yes[0] > last_no[0]):
+        return "answered", last_yes[1]
+    if last_no:
+        return "no", last_no[1]
+    return next((a for a in asked if a[0] == "unread"), asked[-1] if asked else (None, None))
+
+
+def po_decided(director, word):
+    """The state of po_answer: only 'answered' is the user's yes."""
+    return po_answer(director, word)[0]
 
 
 def loosening(config):
@@ -356,12 +385,16 @@ def loosening_problems(config, gov, notes):
         if word == "prefer_auto":
             notes.append(f"{what}: no note about a missing AUTO criterion (a hint, not a gate)")
             continue
-        decided = po_decided(config.get("_dir"), word)
+        decided, entry = po_answer(config.get("_dir"), word)
         if decided == "answered":
             notes.append(f"{what}; the PO answered it in PO_PENDING.md")
             continue
-        wait = "the PO_PENDING entry is still open: wait for the PO" if decided == "open" else (
-            f"write a PO_PENDING entry naming {word} and wait for the PO's answer")
+        name, said = (entry_field(entry, "ID"), entry_field(entry, "ANSWER")) if entry else ("", "")
+        wait = {"open": "the PO_PENDING entry is still open: wait for the PO",
+                "no": f"the PO said no ({name}: {said}); ask again only when something changed",
+                "unread": f"read the PO's words yourself ({name} ANSWER: {said}) and write them down in that entry: "
+                          "`DECISION: YES` or `DECISION: NO`, and in SOURCE where the words are (KI-408)"}.get(
+            decided, f"write a PO_PENDING entry naming {word} and wait for the PO's answer")
         problems.append(f"SAFETY: {what} for a {gov} order; a worker may not turn a safety gate off: set it back, "
                         f"or {wait}")
     return problems
@@ -453,11 +486,13 @@ def order_problems(text, repo, config, notes, candidate=None):
     limit = config.get("stop_after_rounds")
     stop = re.search(r"STOP_RULES\s*[:：=]\s*(.*)", text)
     if on(config, "stop_after_rounds") and stop:
-        rounds = [int(n) for n in re.findall(r"(\d+)\s*(?:輪|rounds?)", stop.group(1))]
+        # 6.0.0 (KI-404): the number has its own line; the sentence may name other rounds (of measuring, of review)
+        rounds = re.search(r"^[ \t]*(?:-[ \t]+)?STOP_AFTER_ROUNDS[ \t]*[:：=][ \t]*(\d+)[ \t]*(?:#.*)?$", text, re.M)
         if not rounds:
-            notes.append(f"STOP_RULES: no round count; write 「同一根因 {limit} 輪沒進展就停」")
-        elif max(rounds) > limit:
-            problems.append(f"STOP_RULES: allows {max(rounds)} rounds on one root cause; at most {limit} "
+            notes.append(f"STOP_RULES: how many rounds without progress on one root cause is not checked; write "
+                         f"`- STOP_AFTER_ROUNDS: {limit}` (at most {limit}). The sentence says: {stop.group(1).strip()[:200]}")
+        elif int(rounds.group(1)) > limit:
+            problems.append(f"STOP_RULES: allows {rounds.group(1)} rounds on one root cause; at most {limit} "
                             f"(safety.stop_after_rounds, strength {config.get('strength')})")
     if on(config, "prefer_auto") and not re.search(r"^\|\s*AC-\d+\s*\|\s*AUTO\s*\|", text, re.M):
         notes.append("acceptance: no AUTO criterion; prefer a condition a command can decide (safety.prefer_auto)")

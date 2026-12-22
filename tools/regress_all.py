@@ -65,18 +65,41 @@ name whose number is not one of its ki entries is `~ WARN REG_KI_NAME`.
        A done row whose evidence says `red:N/A（reason）` and `green:N/A（reason）` (5.0.0 C4, no code change: a
        document inventory, a CI report) has no test to register and is not reported; N/A without a reason is.
 
+6.0.0 (KI-407), nothing may get lost when things are merged:
+  regress_all.py --kept OLD [--repo DIR] [--write-list FILE] [--old-logs LOG... --new-logs LOG...]
+       lists all that the version OLD offers (a folder, or a tag / commit of the repo) and looks for each of it here: tools,
+       sub-commands, options and what they accept, exit codes, what a tool can report, guard rules and what they do, hook
+       events, settings, templates and their fields, sections of the documents, tests and every single check of them. Works
+       for any project: give the two places. What is not the same needs a row in tools/KEPT.json:
+         {"schema": "dw-kept/1", "from": "<the earlier version>", "rows": [
+           {"kind": "option", "name": "tools/a.py --x", "to": "tools/b.py --x"},     moved; the new place must exist
+           {"kind": "check", "name": "...", "now": "...", "because": "whose decision, or which mistake"}, still there, but it
+                                                       does something else ("now": what replaced it; or "changed": in words)],
+          "calls": [{"args": ["tools/a.py", "--x"], "files": {"in.txt": "..."}}]}    run in both; same exit code and reports
+       A row of what used to stop something and only reminds now: "as": "reminder" and "seen": where the agent sees it. While
+       nobody has shown that it gets there: "not_proven": "..." - it passes here, and release.py stops on it.
+       First line `KEPT: PASS|FAIL ... lost_or_not_explained=n not_proven=n`; exit 0 / 1, and 2 when it could not look.
+  regress_all.py --kept OLD --old-tests [--part K/N] [--jobs N] [--only GROUP ...]
+       OLD's own self-test on the tools of this version: what it caught before it still catches. A group that differs needs a
+       row of kind "old test". Last lines `KEPT_BEHAVIOUR: PASS|FAIL`, then the groups.
+
 The last line is `REGRESS: PASS|FAIL tests=n run=n failed=n skipped=n other_layer=n` (`mode=check` with --check).
 Exit 0 pass, 1 fail, 2 cannot run (no registry, unreadable JSON, no suite to load). Standard library only.
 """
 import argparse
+import ast
+import concurrent.futures
 import importlib.util
 import inspect
+import io
 import json
+import os
 import pathlib
 import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -222,11 +245,15 @@ def run_one(module, fn, tmp):
     skipped = suite_value(module, SKIP_NAMES, list)
     before = (counter(module), len(failures), len(skipped) if isinstance(skipped, list) else 0)
     args = (tmp,) if inspect.signature(fn).parameters else ()
+    started, answers = subprocess.run, getattr(module, "smart_run", None)
     try:
+        subprocess.run = answers if callable(answers) else started  # 6.0.0 (KI-391): the suite's own way to call the tools
         runner = getattr(module, "guarded", None)
         runner(fn, *args) if callable(runner) else fn(*args)
     except Exception as error:  # noqa: BLE001 - a crash is this test's failure; the others still run
         return [f"REG_CRASH {fn.__name__}: {type(error).__name__}: {str(error)[:300]}"], 0
+    finally:
+        subprocess.run = started
     problems = []
     made = (counter(module) or 0) - (before[0] or 0)
     if isinstance(skipped, list) and len(skipped) > before[2]:
@@ -354,6 +381,315 @@ def run_new(a, repo, registry, entries):
     return 0 if result == "PASS" and done.returncode == 0 else 1
 
 
+# ---- 6.0.0 KI-407: --kept -------------------------------------------------------------------------------------------
+KEPT_FILE = "tools/KEPT.json"
+KEPT_SCHEMA = "dw-kept/1"
+SAYS_CODE = re.compile(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b")
+HOOK_EVENTS = {"PreToolUse", "PostToolUse", "UserPromptSubmit", "SessionStart", "SessionEnd", "Stop", "SubagentStop",
+               "PreCompact", "Notification"}
+CHECKERS = {"check", "check_true", "expect", "expect_true", "expect_in", "ok"}
+
+
+def tree_of(place, repo):
+    """{path: bytes} of a version: a folder, or a commit / tag of the repo."""
+    folder = pathlib.Path(place)
+    if folder.is_dir():
+        listed = subprocess.run(["git", "ls-files", "-z", "-co", "--exclude-standard"], cwd=folder, capture_output=True,
+                                stdin=subprocess.DEVNULL) if (folder / ".git").exists() else None
+        names = [n for n in listed.stdout.decode("utf-8").split("\0") if n] if listed and listed.returncode == 0 else [
+            p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file() and "__pycache__" not in p.parts]
+        return {n: (folder / n).read_bytes() for n in sorted(names) if (folder / n).is_file()}
+    done = subprocess.run(["git", "archive", "--format=tar", str(place)], cwd=repo, capture_output=True, stdin=subprocess.DEVNULL)
+    if done.returncode:
+        raise ValueError(f"{place}: no such folder, and no such version in {repo}: {done.stderr.decode('utf-8', 'replace').strip()[-200:]}")
+    with tarfile.open(fileobj=io.BytesIO(done.stdout)) as tar:
+        return {m.name: tar.extractfile(m).read() for m in tar.getmembers() if m.isfile()}
+
+
+def words_of(node):
+    """The text of a constant, or of an f-string with {} for what is filled in; None for anything else."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.JoinedStr):
+        return "".join(str(v.value) if isinstance(v, ast.Constant) else "{}" for v in node.values)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        both = words_of(node.left), words_of(node.right)
+        return "".join(x if x is not None else "{}" for x in both) if any(x is not None for x in both) else None
+    return None
+
+
+def python_parts(path, text, out):
+    """What a Python file offers: sub-commands, options, exit codes, what it can report, hook events; its tests and checks."""
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return out.update({("unreadable", path): "not Python that can be read"})
+    is_test = re.search(r"(?:^|/)(?:test_[^/]*|[^/]*_test|selftest[^/]*|conftest)\.py$", path)
+    docs = {id(n.body[0].value) for n in ast.walk(tree) if isinstance(n, (ast.Module, ast.FunctionDef, ast.ClassDef, ast.AsyncFunctionDef))
+            and n.body and isinstance(n.body[0], ast.Expr)}
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if node.name.startswith("test_"):
+                out[("test", node.name)] = ""
+            if node.name == "main" and not is_test:
+                for r in ast.walk(node):
+                    if isinstance(r, ast.Return) and r.value is not None:
+                        for c in ast.walk(r.value):
+                            if isinstance(c, ast.Constant) and type(c.value) is int and 0 <= c.value < 256:
+                                out[("exit code", f"{path} {c.value}")] = ""
+        elif isinstance(node, ast.Call):
+            name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+            first = words_of(node.args[0]) if node.args else None
+            if is_test:
+                if name in CHECKERS and first:
+                    out[("check", first)] = out.get(("check", first), 0) + 1
+            elif name == "add_parser" and first:
+                out[("command", f"{path} {first}")] = ""
+            elif name == "add_argument" and first:
+                flags = [words_of(x) for x in node.args]
+                more = {k.arg: ast.unparse(k.value) if hasattr(ast, "unparse") else ast.dump(k.value) for k in node.keywords
+                        if k.arg in ("choices", "action", "required", "nargs", "type", "default")}
+                for flag in flags:
+                    if flag:
+                        key = ("option", f"{path} {flag}")
+                        out[key] = sorted({*out.get(key, []), json.dumps(more, sort_keys=True, ensure_ascii=False)})
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and not is_test and id(node) not in docs:
+            for code in SAYS_CODE.findall(node.value):
+                out[("report", f"{path} {code}")] = ""
+            if node.value in HOOK_EVENTS:
+                out[("hook event", f"{path} {node.value}")] = ""
+    return None
+
+
+def wider(old, new):
+    """The same option, only with more words to choose from."""
+    def split(rows):
+        rows = [json.loads(r) for r in rows]
+        return {json.dumps({k: v for k, v in r.items() if k != "choices"}, sort_keys=True): r.get("choices", "") for r in rows}
+    before, after = split(old), split(new)
+    try:
+        return before.keys() == after.keys() and all(
+            after[k] == v or v and after[k] and set(ast.literal_eval(v)) <= set(ast.literal_eval(after[k])) for k, v in before.items())
+    except (ValueError, SyntaxError, TypeError):
+        return False
+
+
+def schema_keys(node, at=""):
+    for name, sub in (node.get("properties") or {}).items() if isinstance(node, dict) else ():
+        yield at + name
+        yield from schema_keys(sub, f"{at}{name}.")
+
+
+def offered(tree):
+    """{(kind, name): detail} of a version: everything a user or another tool can call, read, fill in or rely on."""
+    out = {}
+    for path, raw in tree.items():
+        if "/samples/" in path or raw[:4096].count(0):
+            continue
+        text = raw.decode("utf-8-sig", "replace").replace("\r\n", "\n")
+        kind = "tool" if path.endswith(".py") else "template" if path.startswith("templates/") else "file"
+        out[(kind, path)] = ""
+        if path.endswith(".py"):
+            python_parts(path, text, out)
+        elif path.endswith((".js", ".ts", ".tsx", ".jsx", ".mjs")):
+            for name in re.findall(r"""\b(?:it|test|describe)\(\s*(["'`])(.+?)\1""", text):
+                out[("test", name[1])] = ""
+        elif path.endswith(".md") and "CHANGELOG" not in path.upper():
+            fenced = False
+            for line in text.split("\n"):
+                fenced ^= line.lstrip().startswith("```")
+                if not fenced and re.match(r"#{1,4} \S", line):
+                    out[("section", f"{path}#{line.lstrip('# ').strip()}")] = ""
+                if path.startswith("templates/"):
+                    for name in re.findall(r"^(?:[-*] )?([A-Z][A-Z0-9_]{2,}) ?[:：=]", line):
+                        out[("field", f"{path} {name}")] = ""
+        elif path.endswith("CHANGELOG.md"):
+            out.update({("issue", ki): "" for ki in re.findall(r"KI-\d+", text)})
+        if path.endswith(".json"):
+            try:
+                data = json.loads(text)
+            except ValueError:
+                continue
+            if path.endswith(".schema.json"):
+                out.update({("setting", f"{path} {k}"): "" for k in schema_keys(data)})
+            rows = data.get("rules") or data.get("tests") if isinstance(data, dict) else None
+            for row in rows if isinstance(rows, list) else ():
+                if isinstance(row, dict) and (row.get("id") or row.get("name")):
+                    # what a guard rule does, not how it says it; of the other tables only that the row is there
+                    does = {k: v for k, v in row.items() if k not in ("reason", "allowed", "about", "purpose")} if "guard_rules" in path else ""
+                    out[("rule" if row.get("id") else "registered test", f"{path} {row.get('id') or row['name']}")] = does
+    return out
+
+
+def group_counts(names):
+    """{test group: [passed, checks, seconds]} of the logs of full runs, or of all the parts of one."""
+    out = {}
+    for name in names:
+        for group, ok, whole, sec in re.findall(r"\[\d+/\d+\] \w+ (test_\w+) (\d+)/(\d+) (\d+)s\b",
+                                                pathlib.Path(name).read_text(encoding="utf-8", errors="replace")):
+            row = out.setdefault(group, [0, 0, 0])
+            row[:] = [max(row[0], int(ok)), max(row[1], int(whole)), max(row[2], int(sec))]
+    return out
+
+
+def called(tree, args, files, tmp):
+    """(exit code, the codes it reports) of one call of a version's tool, in a folder of its own."""
+    home, work = tmp / "home", tmp / "work"
+    work.mkdir(parents=True)
+    for base, content in ((home, tree), (work, files)):
+        for name, raw in content.items():
+            (base / name).parent.mkdir(parents=True, exist_ok=True)
+            (base / name).write_bytes(raw if isinstance(raw, bytes) else raw.encode("utf-8"))
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(home / args[0]), *args[1:]], cwd=work, timeout=300,
+                          stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace")
+    return done.returncode, sorted(set(SAYS_CODE.findall(done.stdout + done.stderr)))
+
+
+def explained_rows(old_tree, new_tree):
+    """(rows, calls, notes) of tools/KEPT.json and of each adapters/<x>/KEPT.json. Rows written for another earlier version
+    explain nothing here."""
+    was = version_key(old_tree.get("VERSION", b"").decode("utf-8", "replace"))
+    rows, calls, notes = [], [], []
+    for path in sorted(p for p in new_tree if p == KEPT_FILE or re.fullmatch(r"adapters/[^/]+/KEPT\.json", p)):
+        data = json.loads(new_tree[path].decode("utf-8-sig"))
+        if not isinstance(data, dict) or data.get("schema") != KEPT_SCHEMA or not isinstance(data.get("rows"), list):
+            raise ValueError(f"{path}: not a {KEPT_SCHEMA} file with a list of rows")
+        if was and version_key(data.get("from")) != was:
+            notes.append(f"{path} explains the changes since {data.get('from')}, not since this version: not used")
+            continue
+        rows += [r for r in data["rows"] if isinstance(r, dict)]
+        calls += data.get("calls") or []
+    return rows, calls, notes
+
+
+def kept(a, repo):
+    """6.0.0 KI-407: every single thing the earlier version offered is still there, or KEPT.json says where it went."""
+    try:
+        old_tree, new_tree = tree_of(a.kept, repo), tree_of(repo, repo)
+        rows, calls, notes = explained_rows(old_tree, new_tree)
+        counts = [group_counts(names) for names in (a.old_logs, a.new_logs)]
+    except (OSError, ValueError, tarfile.TarError) as error:
+        print(f"KEPT: NOT_CHECKED {error}")
+        return 2
+    old, new = offered(old_tree), offered(new_tree)
+    said = {(r.get("kind"), r.get("name")): r for r in rows}
+    bad, moved, changed, unproven, same, used = [], [], [], [], 0, set()
+    for key, detail in sorted(old.items(), key=lambda kv: kv[0]):
+        now, row = new.get(key), said.get(key, {})
+        less = key[0] == "check" and now is not None and now < detail
+        if key[0] == "option" and now and now != detail and wider(detail, now):
+            now = detail
+        if now is not None and (now == detail or key[0] == "check" and not less):
+            same += 1
+            continue
+        label = f"{key[0]} {key[1]}"
+        used.add(key)
+        place = row.get("to") or row.get("now")
+        there = tuple(place) if isinstance(place, list) else (key[0], place)
+        if place and there not in new:
+            bad.append(f"{label} -> {there[0]} {there[1]}: and that is not there")
+        elif row.get("to"):
+            moved.append(f"{label} -> {there[0]} {there[1]}")
+        elif row.get("as") == "reminder" and not row.get("seen"):
+            bad.append(f"{label}: it only reminds now, and KEPT.json does not say where the reminder is seen (seen)")
+        elif (row.get("changed") or place) and row.get("because"):
+            unproven += [f"{label}: {row['not_proven']}"] if row.get("not_proven") else []
+            changed.append(f"{label}: " + (row.get("changed") or f"now {there[1]}") + f" ({row['because']})" + (f"; seen: {row['seen']}" if row.get("seen") else ""))
+        elif now is None:
+            bad.append(f"{label}: gone" + (", and KEPT.json gives no reason (because)" if row else ""))
+        else:
+            bad.append(f"{label}: " + (f"{detail} checks, now {now}" if less else f"was {json.dumps(detail, ensure_ascii=False)[:300]}, now {json.dumps(now, ensure_ascii=False)[:300]}"))
+    fewer = [f"{g}: {row[1]} checks, now {counts[1].get(g, [0, 0])[1]}" for g, row in sorted(counts[0].items()) if counts[1]
+             and counts[1].get(g, [0, 0])[1] < row[1] and ("group", g) not in said]
+    bad += fewer
+    ran = 0
+    for call in calls:
+        with tempfile.TemporaryDirectory(prefix="dw_kept_") as tmp:
+            got = [called(tree, call["args"], call.get("files") or {}, pathlib.Path(tmp).resolve() / side)
+                   for tree, side in ((old_tree, "old"), (new_tree, "new"))]
+        ran += 1
+        lost = [c for c in got[0][1] if c not in got[1][1]]
+        if (got[0][0] != got[1][0] or lost) and not call.get("because"):
+            bad.append(f"call {' '.join(call['args'])}: exit {got[0][0]}, now {got[1][0]}" + (f"; no longer says {', '.join(lost)}" if lost else ""))
+    kinds = {}
+    for kind, _ in old:
+        kinds[kind] = kinds.get(kind, 0) + 1
+    totals = [sum(r[1] for r in c.values()) for c in counts]
+    print(f"KEPT: {'FAIL' if bad else 'PASS'} from={a.kept} items={len(old)} still_there={same} moved={len(moved)} changed={len(changed)} "
+          f"lost_or_not_explained={len(bad)} not_proven={len(unproven)} calls={ran}")
+    for line in bad:
+        print(f"  FAIL {line}")
+    for name, lines in (("~ WARN NOT_PROVEN", unproven), ("MOVED", moved), ("CHANGED", changed)):
+        for line in lines:
+            print(f"  {name} {line}")
+    for note in notes:
+        print(f"  ~ NOTE {note}")
+    print("LOOKED_AT " + ", ".join(f"{k} {n}" for k, n in sorted(kinds.items())))
+    if counts[0] and counts[1]:
+        print(f"CHECKS_RUN old {len(counts[0])} groups / {totals[0]} checks / {sum(r[2] for r in counts[0].values())} s of work; "
+              f"new {len(counts[1])} / {totals[1]} / {sum(r[2] for r in counts[1].values())} s")
+    for key in sorted(k for k in said if k not in used and k[0] != "group"):
+        print(f"  ~ NOTE {KEPT_FILE} explains {key[0]} {key[1]}, which is the same as before: the row can go")
+    print("NOT_LOOKED_AT what a tool does with its options (the earlier self-test run on the new tools shows that: --old-tests); "
+          "wording of sentences; Python functions other code imports")
+    if a.write_list:
+        pathlib.Path(a.write_list).write_bytes("".join(f"{k}\t{n}\n" for k, n in sorted(old)).encode("utf-8"))
+        print(f"WROTE {a.write_list}")
+    return 1 if bad else 0
+
+
+def old_tests(a, repo):
+    """6.0.0 KI-407: the earlier version's own self-test, run on the tools of this version: a name that is still there can
+    still do something else. A check that no longer passes needs a row of kind "old test" in KEPT.json."""
+    try:
+        old_tree, new_tree = tree_of(a.kept, repo), tree_of(repo, repo)
+        rows = explained_rows(old_tree, new_tree)[0]
+    except (OSError, ValueError, tarfile.TarError) as error:
+        print(f"KEPT_BEHAVIOUR: NOT_CHECKED {error}")
+        return 2
+    said = {r.get("name"): r for r in rows if r.get("kind") == "old test" and r.get("because")}
+    names = a.only or re.findall(r"^    +guarded\((test_\w+)", old_tree[DEFAULT_SUITE].decode("utf-8"), re.M)
+    k, n = (int(x) for x in (a.part or "1/1").split("/"))
+    names = list(dict.fromkeys(names))[k - 1::n]
+    tmp = pathlib.Path(tempfile.mkdtemp(prefix="dw_old_tests_")).resolve()
+    try:
+        for name, raw in {**new_tree, DEFAULT_SUITE: old_tree[DEFAULT_SUITE], **{n: r for n, r in old_tree.items() if "/samples/" in n}}.items():
+            (tmp / "dw" / name).parent.mkdir(parents=True, exist_ok=True)
+            (tmp / "dw" / name).write_bytes(raw)
+        for argv in (["init", "-q"], ["add", "-A"], ["-c", "user.name=selftest", "-c", "user.email=selftest@example.invalid",
+                                                     "-c", "commit.gpgsign=false", "commit", "-q", "-m", "the new tools, the old self-test"]):
+            subprocess.run(["git", *argv], cwd=tmp / "dw", check=True, capture_output=True)
+
+        def one(name):
+            home = tmp / name
+            home.mkdir()
+            done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tmp / "dw" / DEFAULT_SUITE), "--only", name], cwd=tmp / "dw",
+                                  env=dict(os.environ, TMP=str(home), TEMP=str(home), TMPDIR=str(home)), timeout=a.timeout,
+                                  stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace")
+            last = re.search(r"selftest: (\d+)/(\d+) passed", done.stdout or "")
+            fails = [l.strip() for l in (done.stdout or "").splitlines() if re.match(r"\s*(?:- |FAIL)", l)]
+            return name, last and (int(last[1]), int(last[2])), fails or [(done.stderr or "").strip()[-300:]]
+
+        bad, explained, whole = [], [], [0, 0]
+        with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:
+            for at, (name, got, fails) in enumerate(pool.map(one, names), 1):
+                fine = got and got[0] == got[1]
+                whole = [whole[0] + (got or (0, 0))[0], whole[1] + (got or (0, 1))[1]]
+                state = "ok" if fine else "EXPLAINED" if name in said else "FAIL"
+                print(f"[{at}/{len(names)}] {state} {name} {got and '/'.join(map(str, got)) or 'no result'}", flush=True)
+                if not fine:
+                    (explained if name in said else bad).append(name)
+                    for line in fails[:12]:
+                        print(f"    {line[:400]}", flush=True)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    print(f"KEPT_BEHAVIOUR: {'FAIL' if bad else 'PASS'} from={a.kept} groups={len(names)} checks={whole[0]}/{whole[1]} "
+          f"explained={len(explained)} not_explained={len(bad)}" + (f" part={a.part} NOT_THE_WHOLE" if a.part or a.only else ""))
+    for name in bad:
+        print(f"  FAIL {name}")
+    return 1 if bad else 0
+
+
 def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):  # before parse_args: --help prints during parsing (tests swap stdout)
         sys.stdout.reconfigure(encoding="utf-8")
@@ -372,7 +708,19 @@ def main(argv=None):
     ap.add_argument("--ledger", help="a known-issues ledger: each done row needs a registered test")
     ap.add_argument("--layer-repo", action="append", default=[], metavar="LAYER=DIR", help="5.1.0 (KI-336): the checkout "
                     "of another layer; the tests registered for it must exist there (looked up, not run)")
+    ap.add_argument("--kept", metavar="OLD", help="6.0.0 (KI-407): is everything the version OLD offered still there? OLD: a "
+                    "folder, a tag / commit of the repo, or `previous`: the tag of the release before this one")
+    ap.add_argument("--write-list", metavar="FILE", help="with --kept: write the list of everything OLD offers")
+    ap.add_argument("--old-logs", nargs="+", default=[], metavar="LOG", help="with --kept: logs of a full self-test of OLD")
+    ap.add_argument("--new-logs", nargs="+", default=[], metavar="LOG", help="with --kept: the same of this version; compares the checks that ran")
+    ap.add_argument("--old-tests", action="store_true", help="with --kept: run OLD's own self-test on the tools of this version")
+    ap.add_argument("--part", metavar="K/N", help="with --old-tests: only the K-th of N shares")
+    ap.add_argument("--jobs", type=int, default=2, help="with --old-tests: groups at a time (default 2)")
     a = ap.parse_args(argv)
+    if a.kept == "previous":
+        a.kept = f"v{previous_release(pathlib.Path(a.repo).resolve())[0]}"
+    if a.kept:
+        return (old_tests if a.old_tests else kept)(a, pathlib.Path(a.repo).resolve())
     a.layer = sorted({"base" if x.lower() in BASE_LAYERS else x.lower() for x in a.layer} or {"base"})
     try:
         others = layer_dirs(a.layer_repo)

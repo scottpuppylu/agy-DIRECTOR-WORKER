@@ -672,7 +672,7 @@ def main():
     ap.add_argument("--repo", help="the worktree to check (default: current folder)")
     ap.add_argument("--probe", action="store_true", help="also check the environment variable names this process sees; "
                     "in a container also the six isolation checks")
-    ap.add_argument("--local-checks", action="store_true", help="5.2.0 (KI-370): only look at the project's own checks "
+    ap.add_argument("--local-checks", action="store_true", help="6.0.0 (KI-370): only look at the project's own checks "
                     "(tools/local_checks/*.py): do they load and have the form the gates can run; exit 1 when one does not")
     ap.add_argument("--director", help="the DIRECTOR folder, which must be read-only inside a container (--probe)")
     ap.add_argument("--launch-days", type=int, default=30, help="launch folders: transcripts of the last N days (default 30)")
@@ -710,7 +710,7 @@ def main():
                     "the future (RESUME_STATE.md, DIRECTOR_LOG.md); more than once for more files")
     ap.add_argument("--now", help=argparse.SUPPRESS)  # tests: the clock for --time-file
     a = ap.parse_args()
-    if a.local_checks:  # 5.2.0 (KI-370)
+    if a.local_checks:  # 6.0.0 (KI-370)
         rows = load("_runtime").local_check_files()
         for name, gates, problem in rows:
             print(f"BROKEN {name}: {problem}" if problem else f"OK {name}: runs in {', '.join(gates)}")
@@ -777,7 +777,7 @@ def main():
                 item("WARN", "config", problem)
             elif how == "remembered":
                 print(f"INFO                     config: {project_config.as_posix()} (remembered from the last setup --apply)")
-            elif project_config is not None:  # 5.2.0 (KI-367): found by looking, so say which one it is
+            elif project_config is not None:  # 6.0.0 (KI-367): found by looking, so say which one it is
                 print(f"INFO                     config: {project_config.as_posix()} (found; when another one is meant, give it with "
                       "--config, and setup_project_settings.py --apply remembers it)")
     except Exception as error:  # noqa: BLE001 - never stops doctor
@@ -787,7 +787,7 @@ def main():
     for note in notes:
         item("WARN", "waivers", note)
 
-    for name, gates, problem in load("_runtime").local_check_files():  # 5.2.0 (KI-370)
+    for name, gates, problem in load("_runtime").local_check_files():  # 6.0.0 (KI-370)
         if problem:
             item("WARN", "local check", f"tools/local_checks/{name} never runs: {problem} (docs/15)")
         else:
@@ -1321,7 +1321,7 @@ def pre_tool_works(command):
                 said = json.loads(done.stdout) if done.returncode == 0 and done.stdout.strip() else {}
             except ValueError:
                 said = {}
-            said = said if isinstance(said, dict) else {}  # 5.2.0 (KI-365): a deny in the JSON form is a block too
+            said = said if isinstance(said, dict) else {}  # 6.0.0 (KI-365): a deny in the JSON form is a block too
             inner = said.get("hookSpecificOutput") if isinstance(said.get("hookSpecificOutput"), dict) else {}
             got = "block" if done.returncode == 2 or said.get("decision") == "block" or inner.get("permissionDecision") == "deny" \
                 else "pass" if done.returncode == 0 else f"exit {done.returncode}"

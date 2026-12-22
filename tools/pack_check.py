@@ -8,6 +8,7 @@ the reviewer called a defect; a pack README written from memory that listed file
 
   pack_check.py check  PACK [--leak-regex REGEX] [--min-part-fraction 0.02] [--margin 0]
   pack_check.py readme PACK [--out README.md]
+  pack_check.py allow  PACK --file FILE --line N --reason "WHY" [--record FILE]
 
 PACK is a folder with manifest.json (schema review-pack-v1), written by the script that renders the pack:
   {"schema": "review-pack-v1", "fps": 30, "sampled_frames": [40, 42, 44], "events": {"contact": 44},
@@ -44,18 +45,23 @@ blind text (5.0.0, KI-172): the pack is the BLIND layer; no text in it may carry
               file names and the schema) is scanned for scores (`score 7`, `8/10`, `85 分`), verdict words in capitals
               (PASS, FAIL, ART_PASS, APPROVED, LGTM) and conclusions (fixed, improved, better than, no defects, new /
               old version; 通過, 合格, 已修, 修好, 改善, 更好, 沒有缺點, 新版, 舊版, 驗收) -> `blind text: FILE line n
-              holds <kind>` (the words themselves are not printed). Lower-case "pass" (the camera passes behind),
+              holds <kind>: <the words found>`, with the `allow` line that lets it through. Lower-case "pass" (the camera passes behind),
               "scoreboard", `3 分鐘` and `2/3 張` are not findings. Scores and conclusions go to the TECHNICAL / ANSWER
               KEY layers, never into the pack.
+              6.0.0 (KI-383) the way out for a plain sentence that only holds such a word (a sign in the picture that
+              reads 新版): `allow` with the file, the line and a reason. The record is <PACK>.blind_allow.json BESIDE the
+              pack, never in it, so the reviewer does not read it (do not send it along); `check` prints `~ ALLOWED`. It
+              holds for that text only: a changed line is a finding again. No reason, no record.
 size (5.0.0, KI-172): a file over --max-file-mb (default 50) MB is a finding: review files stay at most 50 MB each.
 
 readme: writes PACK/README.md from the objects really in the pack: each file with size and, for PNG, width x height,
   and per manifest image its camera and frame. It holds no verdicts or scores (the blind layer stays blind).
 
-Prints one line per finding and a last line `PACK_CHECK: PASS|FAIL images=n findings=n`. Exit 0 PASS, 1 FAIL, 2 the
-pack cannot be read. Only reads, except `readme`.
+Prints one line per finding and a last line `PACK_CHECK: PASS|FAIL images=n findings=n [allowed=n] unique=n`. Exit 0 PASS, 1 FAIL, 2 the
+pack cannot be read. Only reads, except `readme` and `allow`.
 """
 import argparse
+import datetime
 import hashlib
 import json
 import pathlib
@@ -104,7 +110,8 @@ def prejudge_lines(text):
 BLOCK_RULES = [
     {"id": "BLIND_TEXT", "purpose": "the blind layer carries no score, verdict or conclusion a reviewer could copy",
      "why_not_remind": "the reviewer reads the pack, not the reminder; one 'fixed in v3' line makes the review "
-     "anchored and the pack is spent", "negatives": [
+     "anchored and the pack is spent", "exit": "write the sentence without the word, or pack_check.py allow PACK --file FILE "
+     "--line N --reason WHY (recorded beside the pack, not in it)", "negatives": [
          "Look at frames 40-44: is the glove closed at contact?", "The camera passes behind the batter.",
          "Is the scoreboard readable? 3 分鐘內看完，第 2/3 張是側面。", "請回答：手套在第 44 格有沒有合上？"]},
     {"id": "FILE_SIZE", "purpose": "every review file opens in the reviewer's tools (at most 50 MB each)",
@@ -224,14 +231,64 @@ def readme_text(pack, data):
     return "\n".join(lines) + "\n"
 
 
+def conclusion_hits(text):
+    """[(line number, kind, the words found, the line)] of the CONCLUSION patterns found in text."""
+    return [(n, kind, found.group(0).strip(), line) for n, line in enumerate(text.splitlines(), 1)
+            for kind, pattern in CONCLUSION if (found := re.search(pattern, line))]
+
+
 def conclusion_kinds(text):
     """5.0.0 (KI-172): [(line number, kind)] of the CONCLUSION patterns found in text."""
-    out = []
-    for n, line in enumerate(text.splitlines(), 1):
-        for kind, pattern in CONCLUSION:
-            if re.search(pattern, line):
-                out.append((n, kind))
-    return out
+    return [(n, kind) for n, kind, _, _ in conclusion_hits(text)]
+
+
+def allow_file(pack, record=None):
+    """Where the allowed lines of a pack are kept: beside it. ValueError for a place in the pack, which the reviewer reads."""
+    path = pathlib.Path(record).resolve() if record else pack.with_name(pack.name + ".blind_allow.json")
+    if path == pack or pack in path.parents:
+        raise ValueError(f"the record {path.name} would lie in the pack, where the reviewer reads it; name a place outside")
+    return path
+
+
+def line_key(line):
+    return hashlib.sha256(line.strip().encode("utf-8")).hexdigest()
+
+
+def allowed_lines(path):
+    """{(file, hash of the line): reason} of the record; a row without a reason does not count."""
+    if not path.is_file():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8-sig"))
+    rows = data.get("allowed") if isinstance(data, dict) else None
+    return {(r.get("file"), r.get("line_sha256")): r["reason"].strip() for r in rows or [] if isinstance(r, dict)
+            and isinstance(r.get("reason"), str) and good_reason(r["reason"])}
+
+
+def good_reason(text):
+    return bool(re.search(r"\w", text or "")) and not re.search(r"<[^<>\n]*>", text)
+
+
+def pack_text(pack, data, name):
+    """The text of a pack file as the blind check reads it (manifest.json: its strings, one per line)."""
+    return "\n".join(manifest_strings(data)) if name == "manifest.json" else (pack / name).read_text(encoding="utf-8-sig")
+
+
+def allow(pack, data, path, name, number, reason):
+    """Record one line as looked at and allowed; (exit code, message)."""
+    name = pathlib.PurePosixPath(str(name or "").replace("\\", "/")).as_posix()
+    if not good_reason(reason):
+        return 2, "PACK_ALLOW: NOT_RECORDED --reason says why the sentence gives the reviewer no answer; it was empty"
+    if name not in pack_files(pack):
+        return 2, f"PACK_ALLOW: NOT_RECORDED {name} is not a file of the pack"
+    hits = [h for h in conclusion_hits(pack_text(pack, data, name)) if h[0] == number]
+    if not hits:
+        return 2, f"PACK_ALLOW: NOT_RECORDED {name} line {number} holds nothing that is stopped"
+    book = json.loads(path.read_text(encoding="utf-8-sig")) if path.is_file() else {"schema": "blind-allow-v1", "allowed": []}
+    book["allowed"].append({"file": name, "line": number, "line_sha256": line_key(hits[0][3]), "text": hits[0][3].strip(),
+                            "words": [h[2] for h in hits], "reason": reason.strip(),
+                            "at": datetime.datetime.now().astimezone().isoformat(timespec="seconds")})
+    dw_common().write_text_atomic(path, json.dumps(book, ensure_ascii=False, indent=1) + "\n", newline=None)
+    return 0, f"PACK_ALLOW: RECORDED {name} line {number} in {path.as_posix()} (not for the reviewer: do not send it along)"
 
 
 def manifest_strings(value, key=None):
@@ -242,9 +299,20 @@ def manifest_strings(value, key=None):
     return [value] if isinstance(value, str) else []
 
 
-def blind_text_findings(pack, data, max_mb):
-    """5.0.0 (KI-172): conclusions in the pack's text and files over the size limit."""
+def blind_text_findings(pack, data, max_mb, allowed=None, passed=None):
+    """5.0.0 (KI-172): conclusions in the pack's text and files over the size limit. ALLOWED: allowed_lines; the lines it
+    lets through go to PASSED."""
     out = []
+
+    def look(name, text, unit):
+        for n, kind, words, line in conclusion_hits(text):
+            reason = (allowed or {}).get((name, line_key(line)))
+            if reason:
+                passed is None or passed.append(f"{name} {unit} {n} ({words}): {reason}")
+            else:
+                out.append(f"blind text: {name} {unit} {n} holds {kind}: {words[:40]!r}. Write it without the word, or, when it "
+                           f"gives the reviewer no answer: pack_check.py allow \"{pack.as_posix()}\" --file \"{name}\" --line {n} "
+                           "--reason \"...\"")
     for name in pack_files(pack):
         path = pack / name
         if path.stat().st_size > max_mb * 1024 * 1024:
@@ -256,9 +324,8 @@ def blind_text_findings(pack, data, max_mb):
         except (OSError, UnicodeError):
             out.append(f"blind text: {name} cannot be read as UTF-8 text")
             continue
-        out += [f"blind text: {name} line {n} holds {kind}" for n, kind in conclusion_kinds(text)]
-    text = "\n".join(manifest_strings(data))
-    out += [f"blind text: manifest.json string {n} holds {kind}" for n, kind in conclusion_kinds(text)]
+        look(name, text, "line")
+    look("manifest.json", pack_text(pack, data, "manifest.json"), "string")
     return out
 
 
@@ -308,17 +375,23 @@ def unique_findings(pack, data):
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")  # before argparse: --help prints Chinese text on any console
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("action", choices=("check", "readme"))
+    ap.add_argument("action", choices=("check", "readme", "allow"))
     ap.add_argument("pack", help="the review pack folder (with manifest.json)")
     ap.add_argument("--leak-regex", default=LEAK, help="file-name pattern that leaks a version or verdict")
     ap.add_argument("--min-part-fraction", type=float, default=0.02, help="close-up part's minimum share of the image")
     ap.add_argument("--margin", type=float, default=0.0, help="pixels a subject may extend outside the image")
     ap.add_argument("--out", help="readme: write here instead of PACK/README.md")
     ap.add_argument("--max-file-mb", type=float, default=50.0, help="5.0.0: largest review file in MB (default 50)")
+    ap.add_argument("--file", help="allow: the file in the pack")
+    ap.add_argument("--line", type=int, help="allow: its line (for manifest.json the string number `check` prints)")
+    ap.add_argument("--reason", help="allow: why the sentence gives the reviewer no answer")
+    ap.add_argument("--record", help="allow / check: the record, outside the pack (default <PACK>.blind_allow.json)")
     a = ap.parse_args(argv)
     pack = pathlib.Path(a.pack).resolve()
     try:
         data = load(pack)
+        record = allow_file(pack, a.record)
+        allowed, passed = allowed_lines(record), []
         leak = re.compile(a.leak_regex)
     except (OSError, ValueError, re.error) as error:
         print(f"PACK_CHECK: NOT_RUN {type(error).__name__}: {str(error)[:200]}")
@@ -328,6 +401,10 @@ def main(argv=None):
         dw_common().write_text_atomic(target, readme_text(pack, data), newline=None)
         print(f"README written: {target.as_posix()} ({len(pack_files(pack))} file(s) in the pack)")
         return 0
+    if a.action == "allow":
+        code, said = allow(pack, data, record, a.file, a.line, a.reason)
+        print(said)
+        return code
     findings = sampling(data) + image_findings(pack, data, a.margin, a.min_part_fraction) + render_findings(data)
     listed = {i.get("file") for i in data["images"]}
     for name in pack_files(pack):
@@ -336,11 +413,13 @@ def main(argv=None):
         if pathlib.PurePosixPath(name).suffix.lower() in IMAGE and name not in listed and name not in SKIP:
             findings.append(f"files: {name} is in the pack but not in the manifest")
     findings += readme_findings(pack)
-    findings += blind_text_findings(pack, data, a.max_file_mb)
+    findings += blind_text_findings(pack, data, a.max_file_mb, allowed, passed)
     unique, extra = unique_findings(pack, data)
     findings += extra
     for f in findings:
         print(f"FAIL {f}")
+    for line in passed:
+        print(f"~ ALLOWED {line}")
     for name in pack_files(pack):  # 5.0.0 C3W (R-2): a hint only; the verdict below does not change
         if pathlib.PurePosixPath(name).suffix.lower() in TEXT and name != "manifest.json":
             try:
@@ -350,7 +429,7 @@ def main(argv=None):
             for n in prejudge_lines(said):
                 print(f"~ WARN PREJUDGE {name} line {n}: tells the reviewer what (not) to find; let it judge (hint only)")
     print(f"PACK_CHECK: {'FAIL' if findings else 'PASS'} images={len(data['images'])} findings={len(findings)} "
-          f"unique={unique}")
+          f"{f'allowed={len(passed)} ' if passed else ''}unique={unique}")
     return 1 if findings else 0
 
 

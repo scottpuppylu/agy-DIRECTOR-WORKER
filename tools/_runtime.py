@@ -80,7 +80,7 @@ DEFAULTS = {
                   # 4.0.0 B9a (P2-4): with no transcript, a file named as output must be newer than this many seconds
                   "output_fresh_s": 3600,
                   # 4.0.0 B8c: wake timers the wake tools set (leftovers lists them); a closing message that cites
-                  # a PO instruction with no source reminds (5.2.0: po_source_strict changes nothing)
+                  # a PO instruction with no source reminds (6.0.0: po_source_strict changes nothing)
                   "timer_registry": ".dw_state/wake_timers.json", "po_source_strict": False},
     "stop_tree": {"log": "stop_tree.log", "pid_file": "dw_pids.txt", "match": []},
     # 4.0.0 B7 (N6): what stop_gate.py leftovers looks for before a piece of work ends
@@ -473,11 +473,11 @@ def note_tool_use(call=None, hook=None, config=None):
 # ---- 5.1.0 (KI-303): the project's own checks, tools/local_checks/*.py ----
 
 LOCAL_CHECK_SECONDS = 10
-INTERIM_LEDGER = "5.1.0 interim check (KI-347"  # 5.2.0: the copy 5.1.0 projects made by hand; request_ledger.py does it now
+INTERIM_LEDGER = "5.1.0 interim check (KI-347"  # 6.0.0: the copy 5.1.0 projects made by hand; request_ledger.py does it now
 
 
 def interim_ledger(path):
-    """5.2.0 (KI-347): is this file the 5.1.0 interim request_ledger.py? Then the built-in check says the same and the copy
+    """6.0.0 (KI-347): is this file the 5.1.0 interim request_ledger.py? Then the built-in check says the same and the copy
     is left out, so nothing is said twice. A file of that name with other text is the project's own and runs."""
     try:
         return path.name == "request_ledger.py" and INTERIM_LEDGER in path.read_text(encoding="utf-8-sig", errors="replace")[:400]
@@ -486,7 +486,7 @@ def interim_ledger(path):
 
 
 def coverage_of(scope, context):
-    """5.2.0 (KI-348): the COVERAGE_ rows of a check that declares SCOPE (check_scope.declared); [] without a repo."""
+    """6.0.0 (KI-348): the COVERAGE_ rows of a check that declares SCOPE (check_scope.declared); [] without a repo."""
     if not context.get("repo"):
         return []
     spec = importlib.util.spec_from_file_location("dw_check_scope", pathlib.Path(__file__).with_name("check_scope.py"))
@@ -500,7 +500,7 @@ LOCAL_GATES = ("stop_gate", "dispatch_check")  # the gates that call local_check
 
 
 def local_check_files(folder=None):
-    """5.2.0 (KI-370): [(file name, gates, problem or None)] of the project's own checks, without asking them anything: a file
+    """6.0.0 (KI-370): [(file name, gates, problem or None)] of the project's own checks, without asking them anything: a file
     that cannot be loaded, has no check(gate, context) or names a gate that does not exist never runs, and until now nobody
     was told. `python tools/doctor.py --local-checks` prints it; doctor.py says it too."""
     folder = pathlib.Path(folder) if folder else pathlib.Path(__file__).resolve().parent / "local_checks"
@@ -539,7 +539,7 @@ def local_checks(gate, context, folder=None, seconds=LOCAL_CHECK_SECONDS):
         def check(gate, context):             # context: a dict, a copy; a gate fills in what it knows of
             return [("WARN", "why, and what to do instead")]      # "repo", "config", "text", "path"
 
-    5.2.0 (KI-348): a check may also say what it covers, SCOPE = {"covers": [globs], "exclude": {glob: reason}}: files of
+    6.0.0 (KI-348): a check may also say what it covers, SCOPE = {"covers": [globs], "exclude": {glob: reason}}: files of
     the same kind outside it, and a scope that matches nothing, come back as one WARN each (check_scope.py).
 
     "BLOCK" makes the gate block with that text, "WARN" prints it; None or [] is nothing to say. Order: file name.
@@ -561,7 +561,7 @@ def local_checks(gate, context, folder=None, seconds=LOCAL_CHECK_SECONDS):
                 spec.loader.exec_module(module)
                 if gate in getattr(module, "GATES", (gate,)):
                     got["rows"] = [(str(level).upper(), str(text)) for level, text in module.check(gate, copy.deepcopy(context)) or []]
-                    if hasattr(module, "SCOPE"):  # 5.2.0 (KI-348): what it covers, and what of that kind it does not
+                    if hasattr(module, "SCOPE"):  # 6.0.0 (KI-348): what it covers, and what of that kind it does not
                         got["rows"] += coverage_of(module.SCOPE, context)
                 else:
                     got["rows"] = []

@@ -1,4 +1,4 @@
-"""Did what the user asked for reach the version the user really gets? (5.2.0, KI-347, KI-342, KI-343, KI-348)
+"""Did what the user asked for reach the version the user really gets? (6.0.0, KI-347, KI-342, KI-343, KI-348)
 
 A correction was written, tested and accepted, and the user's version still did not have it, or had it with its switch
 off. This reads the project's own records, asks git, and says what is missing. It reminds; it never blocks. Nobody has
@@ -335,7 +335,7 @@ def check_requests(rows, repo, today, run=False):
         if state == "不做":
             continue
         looked = False
-        # 5.2.0 (KI-382): the same thing written in two cells is one thing to look at
+        # 6.0.0 (KI-382): the same thing written in two cells is one thing to look at
         switches = list(dict.fromkeys((path.strip().replace("\\", "/"), key, want.lower()) for path, key, want in SWITCH.findall(how) + SWITCH.findall(proof)))
         for word, sha in dict.fromkeys(SHA.findall(proof)):
             if repo.version is None or not (word or (re.search(r"[a-f]", sha, re.I) and re.search(r"\d", sha))):
@@ -657,7 +657,7 @@ OLD_DAYS = 7
 
 
 def ledger_age(path, rows, checkout):
-    """5.2.0 (KI-357): a warning when rows are open, the version the user gets has moved on and nobody wrote in the table for
+    """6.0.0 (KI-357): a warning when rows are open, the version the user gets has moved on and nobody wrote in the table for
     OLD_DAYS days: a list that looks fine because nobody keeps it."""
     waiting = sum(1 for c in rows if len(c) > 3 and c[3] == STATES[0])
     if not waiting or not checkout.version:
@@ -709,7 +709,7 @@ def look(director, config=None, repo=None, rev=None, today=None, run=False, quic
             out.append(f"WARN {code} {'、'.join(found[code][:SHOWN])}{more}：{SAYS[code]}")
     out += stopped
     heard = _load("heard")
-    more, readable, whole = heard.waiting(director) if words and (director / LEDGER).is_file() else ([], not words, True)
+    more, readable, whole, copies = heard.waiting(director) if words and (director / LEDGER).is_file() else ([], not words, True, [])
     if more:
         out.append("WARN " + heard.text_of(more, heard.kept_at(director, heard.load_state(director)), 20))
     warnings = len(out)
@@ -725,6 +725,8 @@ def look(director, config=None, repo=None, rev=None, today=None, run=False, quic
         ["使用者說過、但沒登記的要求（讀不到對話紀錄）"]
     if not whole:
         outside.append("更早的對話（紀錄太大，只看了最後一段）")
+    if copies:
+        outside.append(f"{len(copies)} 個對話最近說的話（這次讀不到新的，看的是舊抄本，可能少了最近幾句）")
     if seen["words_only"]:
         outside.append(f"{seen['words_only']} 個已生效只有文字證據，程式沒辦法確認")
     if seen["not_run"]:

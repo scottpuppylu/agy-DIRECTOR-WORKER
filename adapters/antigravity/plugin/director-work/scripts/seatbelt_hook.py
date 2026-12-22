@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Antigravity plugin PreToolUse seatbelt hook for director-work (5.2.0+agy.13).
+"""Antigravity plugin PreToolUse seatbelt hook for director-work (6.0.0+agy.13).
 
 Fail-closed self-contained seatbelt that delegates to `<ADAPTER>/agy_guard.py` +
 `<ROOT>/tools/guard_rules.json` when available outside `.agents/`, and falls back
@@ -51,10 +51,8 @@ FORCE_PUSH_RE = re.compile(r"\s(?:--force\S*|-[a-z]*f[a-z]*|--mirror|--delete|-d
 SETUP_STATE_NAME = ".agydw_setup_state.json"
 
 
-def setup_state_beginner(raw_stdin=""):
-    """5.0.0 KI-120 (3.0.0 re-review P2-6): True when agy_setup.py installed the beginner layout (hard rules only).
-    The plugin's hooks.json is the same file for every project, so the mode comes from the state file setup wrote:
-    the DIRECTOR folder this plugin sits in, else <cwd>/DIRECTOR of the tool call."""
+def _director_dirs(raw_stdin):
+    """The DIRECTOR folders this call may belong to: the one this plugin sits in, else <cwd>/DIRECTOR of the tool call."""
     dirs = [ROOT_DIR]
     try:
         cwd = json.loads(raw_stdin).get("cwd") if raw_stdin else None
@@ -63,7 +61,49 @@ def setup_state_beginner(raw_stdin=""):
     for base in (cwd, os.getcwd()):
         if isinstance(base, str) and base:
             dirs.append(pathlib.Path(base) / "DIRECTOR")
-    for d in dirs:
+    return dirs
+
+
+def _common():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("_agydw_plug_common", ADAPTER_DIR / "agy_common.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def pause_args(raw_stdin):
+    """6.0.0 KI-409: `--pause-flag FILE` when the project is paused (the file name is the base pause_ctl.py's), but not in a
+    conversation .sessions.json names as the director, as in the project's own hooks. The full guard judges the call."""
+    common = _common()
+    for folder in _director_dirs(raw_stdin):
+        flag = common.pause_flag(folder)
+        if not flag.exists():
+            continue
+        try:
+            entry = json.loads((folder / ".sessions.json").read_text(encoding="utf-8-sig"))["sessions"][json.loads(raw_stdin)["conversationId"]]
+        except (OSError, ValueError, KeyError, TypeError):
+            entry = None
+        profile = entry.get("profile") if isinstance(entry, dict) else entry
+        return [] if profile == "director" else ["--pause-flag", str(flag)]
+    return []
+
+
+def _tell_fallback(raw_stdin, error):
+    """6.0.0 KI-404: the full guard broke and only the short rules in this file looked: say it at the next model call too."""
+    try:
+        cid = json.loads(raw_stdin).get("conversationId")
+        folder = next(d / ".bridge_state" for d in _director_dirs(raw_stdin) if (d / ".bridge_state").is_dir())
+        _common().tell_unchecked(folder, cid, [("agy_guard.py (the plugin used its short rules only)", error)])
+    except Exception as why:  # noqa: BLE001 - no folder to keep it in: the answer's reason and stderr have it
+        print(f"seatbelt_hook: {error!r} could not be kept for the next model call: {type(why).__name__}", file=sys.stderr)
+
+
+def setup_state_beginner(raw_stdin=""):
+    """5.0.0 KI-120 (3.0.0 re-review P2-6): True when agy_setup.py installed the beginner layout (hard rules only).
+    The plugin's hooks.json is the same file for every project, so the mode comes from the state file setup wrote:
+    the DIRECTOR folder this plugin sits in, else <cwd>/DIRECTOR of the tool call."""
+    for d in _director_dirs(raw_stdin):
         fp = d / SETUP_STATE_NAME
         try:
             if fp.is_file():
@@ -125,7 +165,7 @@ def _delegate_in_process(guard_py, rules_json, raw_stdin, mode, hard_only=False)
     spec = importlib.util.spec_from_file_location("_agydw_plug_guard", guard_py)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    argv = ["--rules", str(rules_json), "--mode", mode] + (["--hard-only"] if hard_only else [])
+    argv = ["--rules", str(rules_json), "--mode", mode] + (["--hard-only"] if hard_only else []) + pause_args(raw_stdin)
     old_in, old_out = sys.stdin, sys.stdout
     buf = io.StringIO()
     try:
@@ -278,6 +318,9 @@ def _fallback_decide(raw_stdin, mode="remind", hard_only=False):
                 return {"decision": "force_ask", "reason": f"[{rid}] `{m_git.group(1).strip()}` needs the PO's yes (this prompt asks for it)"}
             return {"decision": "allow", "reason": f"seatbelt [{rid}]: `{m_git.group(1).strip()}` needs the PO's yes in chat first (docs/08)"}
 
+    if low == "call_mcp_tool":  # 6.0.0: the real name is in ToolName; it gets the same look as a direct mcp_... name
+        real = next((str(args[k]) for k in ("ToolName", "tool_name", "tool") if isinstance(args.get(k), str) and args[k].strip()), "")
+        low, tool = f"mcp_{real.lower()}", f"{args.get('ServerName') or args.get('server') or '?'}/{real or '?'}"
     if low.startswith("mcp"):
         if any(w in low for w in ("delete", "trash", "destroy", "purge", "wipe")) and not hard_only:
             return {"decision": "deny" if mode == "block" else ("force_ask" if mode == "ask" else "allow"), "reason": f"[{ 'G11' }]: destructive MCP action `{tool}`"}
@@ -299,6 +342,7 @@ def main(argv=None):
     raw_stdin = sys.stdin.read() if sys.stdin is not None else ""
     hard_only = "--hard-only" in (argv or sys.argv[1:]) or setup_state_beginner(raw_stdin)
     found = find_full_guard()
+    broke = None
     if found is not None:
         guard_py, rules_json = found
         try:
@@ -306,9 +350,13 @@ def main(argv=None):
             if rc == 0 and out.strip():
                 sys.stdout.write(out if out.endswith("\n") else out + "\n")
                 return 0
-        except Exception:
-            pass
+            broke = RuntimeError(f"exit {rc}, {len(out)} characters")
+        except Exception as error:  # noqa: BLE001 - the short rules below still stop what must be stopped
+            broke = error
     res = fallback_eval(raw_stdin, mode=mode, hard_only=hard_only)
+    if broke is not None:
+        _tell_fallback(raw_stdin, broke)
+        res["reason"] = f"{res.get('reason') or 'seatbelt'} (NOT_CHECKED in full: agy_guard.py {type(broke).__name__}: {str(broke)[:160]})"
     print(json.dumps(res, ensure_ascii=False))
     return 0
 

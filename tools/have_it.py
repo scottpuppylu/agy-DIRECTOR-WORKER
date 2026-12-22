@@ -1,4 +1,4 @@
-"""Do we have it already, and did the user stop it? (5.2.0, KI-340, KI-341)
+"""Do we have it already, and did the user stop it? (6.0.0, KI-340, KI-341)
 
 Work gets done twice when nobody looks: the thing sits in a folder, on a branch nobody merged, or in a record, under a
 name in another language. This looks in all of them before new work is handed out. It reminds; it never blocks.

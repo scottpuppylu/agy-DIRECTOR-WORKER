@@ -603,7 +603,7 @@
   {
    "id": "H-186",
    "layer": "base",
-   "source": "docs/06b_on_demand_procedures.md#背景工作與等待（5.2.0）",
+   "source": "docs/06b_on_demand_procedures.md#背景工作與等待（6.0.0）",
    "sentence": "背景工作要能被追蹤：用 run_in_background，或用 wait_for.py 等。",
    "form": "hint",
    "purpose": "自己用 & 丟到背景的工作做完時平台不會通知，等的人一直空等（KI-361）。",
@@ -613,7 +613,7 @@
     "tools/rule_hints.py:left_running",
     "test_ki_361_loose_background_and_wait_for"
    ],
-   "added": "5.2.0"
+   "added": "6.0.0"
   },
   {
    "id": "H-185",

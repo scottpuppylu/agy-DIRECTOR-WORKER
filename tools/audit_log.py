@@ -60,6 +60,7 @@ import time
 
 GENESIS = "0" * 64
 INPUT_LIMIT = 500
+REASON_LIMIT = 2000  # 6.0.0 (KI-407): the message the agent saw is kept whole; the longest one in 6.0.0 has about 900 characters
 STALE_LOCK_S = 30.0
 # 5.0.0 (KI-063): a waiter outlives a stale lock. With 5 s a slow CI machine (a holder that takes > 5 s, or a lock
 # left by a killed writer, which is only broken after 30 s) failed the append; 4.0.1 passed only on a rerun.
@@ -243,7 +244,7 @@ def input_digest(tool_input):
 
 def decision_entry(call, decision, rule, message=None):
     """The fields of a hook_guard decision (deny / ask / remind / pause) and the rule that gave it. 5.0.0 (KI-042):
-    message is what the agent was shown; the line keeps it masked (reason, at most 500 characters) with its sha256 and
+    message is what the agent was shown; the line keeps it masked (reason, at most REASON_LIMIT characters) with its sha256 and
     length in result, and input_sha256 of the whole masked input."""
     result = {"status": decision}
     entry = dict(common(call), kind="decision", result=result, rule=rule, duration_ms=None,
@@ -251,7 +252,7 @@ def decision_entry(call, decision, rule, message=None):
     if message is not None:
         masked, _ = MASK(text_of(message))
         result.update(sha256=hashlib.sha256(masked.encode("utf-8")).hexdigest(), length=len(masked))
-        entry["reason"] = masked if len(masked) <= INPUT_LIMIT else masked[:INPUT_LIMIT - 1] + "…"
+        entry["reason"] = masked if len(masked) <= REASON_LIMIT else masked[:REASON_LIMIT - 1] + "…"
     return entry
 
 
@@ -456,7 +457,7 @@ def chain_problem(entries, low=None, high=None):
 
 
 def same_file(a, b):
-    return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))  # 5.2.0 KI-380: links followed
+    return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))  # 6.0.0 KI-380: links followed
 
 
 def anchor_problems(entries, text, log):
