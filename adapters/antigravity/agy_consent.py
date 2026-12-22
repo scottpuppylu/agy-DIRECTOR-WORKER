@@ -2,15 +2,14 @@
 
   agy_consent.py messages | grant | read | done | status ...        as tools/consent.py, same options
   agy_consent.py grant --session ID --message ID --context ID -- rm -r old_data notes.txt
-  agy_consent.py project-rule --rule GEMINI.md:12 -- rm notes.txt    the project's own rules file says how it is done here
 
 What the program checks are facts, never what a sentence means; the director reads that (no list of yes and no words):
 1. every item the command deletes stands by name in the question the user answered (--context, --list, the options of an
    ask_question card) or in his own words; one item more and the record does not cover it;
 2. his answer came after the question;
 3. what he said since is shown to the director and read before the command runs; and the items did not change since.
-This is the default. A project whose own rules file says it another way is followed: the director names the line, the
-program checks that the line is there, and each use is one rule_override line in the action log.
+A line of the project's rules file releases nothing here: which line speaks of which action is one check the base makes for
+every platform (audit finding 23: any line at all released `rm -r evidence`).
 
 agy_guard.py asks released(). A yes takes away only the general "do not delete" (G10, D04, DW6): protected folders, secrets,
 rule files and the reference check (delete_guard.py --record) keep their say.
@@ -25,7 +24,6 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import agy_common as _COMMON  # noqa: E402
 
-RULES_FILE = "agy_project_rules.json"  # next to the consent records of the project
 MOST = 20000  # files looked at for "did it change"; more is not known, so it never matches
 
 
@@ -99,95 +97,25 @@ def extended(consent, hg=None, rules=None):
     return consent
 
 
-# ---- the project's own way ----
-
-def rule_line(consent, cwd, where):
-    """(root, FILE:LINE, text) of a line of a rules file of the project CWD is in; NoConsent when there is none."""
-    refused, hg = consent.NoConsent, base("hook_guard")
-    root = pathlib.Path(hg.git_text(str(cwd), "rev-parse", "--show-toplevel") or cwd).resolve()
-    name, _, number = str(where).rpartition(":")
-    path = (root / name).resolve()
-    if not name or not number.isascii() or not number.isdigit() or root not in path.parents \
-            or not base("rule_change").is_project_rule_file(path.relative_to(root).as_posix()):
-        raise refused("--rule 要寫成 檔名:行號，檔案是這個專案自己的規則檔（GEMINI.md、AGENTS.md、.agent/rules/*.md…）")
-    try:
-        lines = path.read_text(encoding="utf-8-sig").splitlines()
-    except (OSError, ValueError) as error:
-        raise refused(f"讀不到 {name}（{type(error).__name__}）") from None
-    text = lines[int(number) - 1].strip() if 0 < int(number) <= len(lines) else ""
-    if not text:
-        raise refused(f"{name} 第 {number} 行沒有字")
-    return root, f"{path.relative_to(root).as_posix()}:{number}", text
-
-
-def kept_rules(consent, cwd):
-    try:
-        rows = json.loads((consent.home(cwd) / RULES_FILE).read_text(encoding="utf-8"))["rows"]
-        return [r for r in rows if isinstance(r, dict)]
-    except (OSError, ValueError, KeyError, TypeError):
-        return []
-
-
-def follow_rule(words, cwd, where):
-    """Record that the project's rule at WHERE decides this deletion."""
-    consent = extended(base("consent"))
-    action = consent.resolve(words, cwd) if words else {"kind": ""}
-    if action["kind"] != "files":
-        raise consent.NoConsent("project-rule 只用在刪檔案；其他動作照常用 grant")
-    root, place, text = rule_line(consent, cwd, where)
-    path = consent.home(cwd) / RULES_FILE
-    path.parent.mkdir(parents=True, exist_ok=True)
-    _COMMON.write_json_atomic(path, {"rows": [*kept_rules(consent, cwd), {"names": action["names"], "root": str(root), "rule": place, "text": text}][-200:]})
-    return place, text
-
-
-def by_project_rule(consent, action):
-    """(FILE:LINE, its text) recorded for these items and still there word for word, or None."""
-    for row in reversed(kept_rules(consent, action["folder"])):
-        try:
-            if set(action["names"]) <= set(row["names"]) and rule_line(consent, action["folder"], row["rule"])[1:] == (row["rule"], row["text"]):
-                return row["rule"], row["text"]
-        except (consent.NoConsent, KeyError, TypeError):
-            continue
-    return None
-
-
 # ---- the guard's question ----
 
 def released(hg, rules, line, shell, call, consent):
-    """((action text, the user's words, when, None), "") or ((action text, FILE:LINE, None, its text), "") when this deletion may go, else (None, why); (None, "") for a line that deletes
+    """((action text, the user's words, when), "") when this deletion may go, else (None, why); (None, "") for a line that deletes
     nothing. consent: a function that gives the base module set up for this conversation (reading the log takes time)."""
     action, why = deletion(hg, rules, line, shell, call.get("cwd") if isinstance(call.get("cwd"), str) else None)
     if not action:
         return None, why
     module = extended(consent(), hg, rules)
-    rule = by_project_rule(module, action)
-    if rule:
-        return (action["text"], rule[0], None, rule[1]), ""
     found, why = module.check(action, call)
     if found:
-        return (action["text"], " ".join(found["message"]["text"].split())[:200], found["message"].get("at"), None), ""
+        return (action["text"], " ".join(found["message"]["text"].split())[:200], found["message"].get("at")), ""
     tool = f"python -I -X utf8 \"{pathlib.Path(__file__).as_posix()}\""
     return None, (f"{why}。刪檔：每一項都要列在問使用者的那則訊息裡，他在那之後回答，再用 {tool} grant --session {call.get('session_id')} --message <他那則> "
-                  f"--context <你問的那則> -- {action['text']} 記下來（編號用 {tool} messages --session {call.get('session_id')} 看）；"
-                  f"專案的規則檔對刪檔另有寫法就照專案的：{tool} project-rule --rule <檔名:行號> -- {action['text']}")
+                  f"--context <你問的那則> -- {action['text']} 記下來（編號用 {tool} messages --session {call.get('session_id')} 看）")
 
 
 def main(argv=None):
-    argv = list(sys.argv[1:] if argv is None else argv)
-    if argv[:1] != ["project-rule"]:
-        return extended(base("consent")).main(argv)
-    sys.stdout.reconfigure(encoding="utf-8")
-    options = argv[:argv.index("--")] if "--" in argv else argv
-    value = lambda name, other: options[options.index(name) + 1] if name in options[:-1] else other
-    consent = base("consent")
-    try:
-        place, text = follow_rule(argv[len(options) + 1:], value("--cwd", os.getcwd()), value("--rule", ""))
-    except consent.NoConsent as error:
-        print(f"CONSENT: REFUSED {error}")
-        return 1
-    print(f"CONSENT: PROJECT_RULE {place}「{text[:200]}」\n  這次刪除照專案的規則做，會記一筆 rule_override")
-    return 0
+    return extended(base("consent")).main(list(sys.argv[1:] if argv is None else argv))
 
 
 if __name__ == "__main__":

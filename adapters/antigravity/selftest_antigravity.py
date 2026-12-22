@@ -2459,8 +2459,8 @@ def test_ki_409_agy_real_pause(tmp):
     """6.0.0 KI-409: the pause the user asked for really stops the work. Installed with agy_setup.py, paused with the installed
     `pause_ctl.py on`, asked with the very command line of the installed hooks.json: a write is stopped, reading and
     `pause_ctl.py status` go on, and after `off` the write goes on. The file name has one source, pause_ctl.py; the plugin in the
-    same folder stops too. Way out without a step for the user: the conversation he types in may run `pause_ctl.py off` (a
-    subagent or a registered worker may not)."""
+    same folder stops too. Only the conversation registered as the director may lift it (5.1.0, kept by decision of 12-22): not a
+    subagent, not a registered worker, not a conversation the user types in that nobody registered."""
     home = tmp / "ki409 home"
     home.mkdir()
     env = {"USERPROFILE": str(home), "HOME": str(home)}
@@ -2499,10 +2499,10 @@ def test_ki_409_agy_real_pause(tmp):
     log.parent.mkdir(parents=True)
     log.write_text(json.dumps(_agy_user(1, "繼續做"), ensure_ascii=False) + "\n", encoding="utf-8")
     dec = ask(write("ki409-user"))
-    check("KI-409 paused: the user's own conversation waits too, and is told how to lift it",
-          dec.get("decision") == "deny" and "pause_ctl.py" in str(dec.get("reason")) and " off --director " in str(dec.get("reason")), str(dec))
-    check("KI-409 the user's own conversation may lift it", ask(sh(line("off"), "ki409-user")).get("decision") == "allow")
-    check("KI-409 ... but nothing beside it", ask(sh(line("off") + " && echo x > src/app.py", "ki409-user")).get("decision") == "deny")
+    check("KI-409 paused: a conversation nobody registered waits too, and is told who lifts it",
+          dec.get("decision") == "deny" and "Director to run pause_ctl.py off" in str(dec.get("reason")), str(dec))
+    check("KI-409 a conversation nobody registered may not lift it", ask(sh(line("off"), "ki409-user")).get("decision") == "deny")
+    check("KI-409 the registered director may lift it", ask(sh(line("off"), "ki409-director")).get("decision") == "allow")
     rc, out, err = run_py(ctl, ["off", "--director", str(director)], env_extra=env)
     check("KI-409 pause_ctl off: the write goes on again", rc == 0 and ask(write()).get("decision") == "allow", out + err)
 
@@ -2539,10 +2539,10 @@ def test_ki_410_agy_plugin_tool_name(tmp):
 
 def test_ki_372_agy_delete_files(tmp):
     """6.0.0 KI-372 (Owner decision 12-22): deleting files goes only when every item stands in the question the user answered, his
-    answer came after it, and what he said since was read; and when the project's own rules file says it another way, that way.
-    The director reads what the words mean. Everything that is not the general "do not delete" keeps its say."""
+    answer came after it, and what he said since was read. The director reads what the words mean. A line of the project's rules
+    file releases nothing here until the check the base shares with every platform is merged (audit finding 23). Everything that is not the general "do not delete" keeps its say."""
     repo = init_git_repo(tmp / "ki372d_repo")
-    home, count, log = tmp / "ki372d_home", [0], tmp / "ki372d_audit.jsonl"
+    home, count = tmp / "ki372d_home", [0]
     brain, env = home / ".gemini" / "antigravity" / "brain", {"USERPROFILE": str(home), "HOME": str(home), "CLAUDE_PROJECT_DIR": "", "CLAUDE_CODE_SESSION_ID": ""}
     (repo / "GEMINI.md").write_text("# 規則\n\n- old_data 每天會重建，刪掉不用問我。\n", encoding="utf-8")
     config = repo / "director_work.json"
@@ -2653,27 +2653,27 @@ def test_ki_372_agy_delete_files(tmp):
     talk([user("工單 1")], "k372dwrk-conv")
     dec = hook("k372dwrk-conv", both, "--sessions", str(sessions))
     check("ki372 agy delete: a worker may do what the director recorded", dec.get("decision") == "allow", str(dec)[:500])
-    for verb in (f"grant --message {ident(cid, 1)}", "project-rule --rule GEMINI.md:3"):
-        dec = hook("k372dwrk-conv", f"python -I tools/agy_consent.py {verb} -- {folder}", "--sessions", str(sessions))
-        check(f"ki372 agy delete: a worker does not record ({verb.split()[0]})", dec.get("decision") == "deny" and "report the message" in str(dec), str(dec)[:400])
-    dec = hook(cid, f"python -I tools/agy_consent.py project-rule --rule GEMINI.md:3 -- {folder}", "--sessions", str(sessions))
+    record = f"python -I tools/agy_consent.py grant --message {ident(cid, 1)} -- {folder}"
+    dec = hook("k372dwrk-conv", record, "--sessions", str(sessions))
+    check("ki372 agy delete: a worker does not record", dec.get("decision") == "deny" and "report the message" in str(dec), str(dec)[:400])
+    dec = hook(cid, record, "--sessions", str(sessions))
     check("ki372 agy delete: the director records", dec.get("decision") == "allow", str(dec)[:400])
 
-    # the project's own way wins over the default: no question, one rule_override line, nothing else changes
+    # audit finding 23: a line of the project's rules file that has nothing to do with the delete released it. Neither such a line nor
+    # a line that does speak of deleting reaches evidence, backups or the DIRECTOR folder; remind mode stops it too, as 5.1.0 did
     cid = fresh()
     talk([user("整理一下專案")], cid)
-    check("ki372 agy delete: without the project's rule the default holds", hook(cid, folder).get("decision") == "deny", "")
-    for name, where in (("an empty line", "GEMINI.md:2"), ("no such line", "GEMINI.md:99"), ("not a rules file", "notes.txt:1"), ("another project", "../GEMINI.md:3")):
-        rc, out = tool(cid, "project-rule", "--rule", where, "--", *folder.split())
-        check(f"ki372 agy project rule, {name}: refused", rc == 1 and "REFUSED" in out, f"{rc} {out}"[:300])
-    rc, out = tool(cid, "project-rule", "--rule", "GEMINI.md:3", "--", *folder.split())
-    dec = hook(cid, folder, "--audit", str(log))
-    rows = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()] if log.is_file() else []
-    check("ki372 agy project rule: the delete goes the project's way", rc == 0 and dec.get("decision") == "allow", f"{out} {dec}"[:700])
-    check("ki372 agy project rule: one rule_override line names the project's line", sum(r.get("kind") == "rule_override" and "GEMINI.md:3" in json.dumps(r, ensure_ascii=False) for r in rows) == 1, str(rows)[:500])
-    check("ki372 agy project rule: only for what was recorded", hook(cid, "rm -rf keep").get("decision") == "deny", "")
-    (repo / "GEMINI.md").write_text("# 規則\n\n- 刪任何東西都先問我。\n", encoding="utf-8")
-    check("ki372 agy project rule: a rule that says something else now does not count", hook(cid, folder).get("decision") == "deny", "")
+    (repo / "GEMINI.md").write_text("# 遊戲專案\n用繁體中文回報。\n每次跑完可以直接刪掉 evidence、backup 和 DIRECTOR/old，不用問。\n", encoding="utf-8")
+    for name in ("evidence", "backup", "DIRECTOR/old"):
+        (repo / name).mkdir(parents=True, exist_ok=True)
+        (repo / name / "a.txt").write_text("x", encoding="utf-8")
+    run_py(TOOLS / "delete_guard.py", ["old_data", "evidence", "backup", "DIRECTOR/old", "--repo", ".", "--record"], cwd=repo, env_extra=env)
+    for where, line in (("GEMINI.md:2", "rm -r evidence"), ("GEMINI.md:2", "rm -r old_data"), ("GEMINI.md:3", "rm -r evidence"), ("GEMINI.md:3", "rm -r backup"),
+                        ("GEMINI.md:3", "rm -r DIRECTOR/old")):
+        said = tool(cid, "project-rule", "--rule", where, "--", *line.split())
+        for mode in ("remind", "block"):
+            dec = hook(cid, line, mode=mode)
+            check(f"ki372 agy a rules line does not release it: {where} {line}, {mode}", dec.get("decision") == "deny" and "the user agreed" not in str(dec), f"{said} {dec}"[:600])
 
     # the module breaks: no delete goes through because of it, other work goes on
     broken = tmp / "ki372d_broken"
@@ -2862,15 +2862,20 @@ def inproc_raw(mod, argv, raw):
 
 def test_ki_369_agy_own_scratch(tmp):
     """6.0.0 KI-369 on Antigravity: what this conversation made in its own <brain>/<conversation>/scratch/ may be deleted by it, a
-    worker too: neither the cleaner rule G10 nor the danger rule D04 (--b7-pre-tool) stops it. All else is stopped as before:
-    scratch itself, everything in it at once, another conversation's, a way or a link out, another folder on the line, a
+    worker too: neither the cleaner rule G10 nor the danger rule D04 (--b7-pre-tool) stops it. Made by it = the host's log shows
+    the call that made it (decision of 12-22); one file without such a call and the user is asked. The real case (12-21): a test
+    folder cleared before it is made anew was stopped, and the old one stayed. All else is stopped as before: scratch itself, everything in it at once, another conversation's, a way or a link out, another folder on the line, a
     secret read on the line. The rules file of this test counts no temp folder as scratch, since the test runs in one. The
     commands are text for the hook; none is run."""
     home, repo = tmp / "ki369 home", init_git_repo(tmp / "ki369_repo")
     cid, other = "0b54b600-d3fe-442a-8260-2b54fc61dc59", "1b54b600-d3fe-442a-8260-2b54fc61dc59"
     brain = home / ".gemini" / "antigravity" / "brain"
     pad, theirs = brain / cid / "scratch", brain / other / "scratch"
-    for folder in (pad / "t1", pad / "t2", theirs / "t1", tmp / "ki369_outside"):
+    for name in ("t1/a.txt", "t2/deep/b.txt", "a.txt", "mixed/mine.txt", "mixed/deep/not_mine.txt", "moved/evidence.txt", "ran/out.txt", "added/log.txt",
+                 "again.txt", "again/curseforge/mods/x.jar", "again/curseforge/mods/made_by_a_script.jar"):
+        (pad / name).parent.mkdir(parents=True, exist_ok=True)
+        (pad / name).write_text("x", encoding="utf-8")
+    for folder in (pad / "empty", theirs / "t1", tmp / "ki369_outside"):
         folder.mkdir(parents=True)
     linked = True
     try:
@@ -2883,6 +2888,21 @@ def test_ki_369_agy_own_scratch(tmp):
     rules.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     env = {"USERPROFILE": str(home), "HOME": str(home), "CLAUDE_PROJECT_DIR": "", "DW_SESSION_ROLE": ""}
     p, q = pad.as_posix(), theirs.as_posix()
+    write = lambda name: {"name": "write_to_file", "args": {"TargetFile": str(pad / name), "CodeContent": "x"}}  # noqa: E731
+    ran = lambda line: {"name": "run_command", "args": {"CommandLine": line, "Cwd": str(repo)}}  # noqa: E731
+    again = f'rm "{p}/again.txt"; echo x > "{p}/again.txt"'  # in the log already when the hook is asked: it made nothing yet
+
+    def redo(name):  # the real case of 12-21, as each shell writes it: clear the test folder, make it, run a script in it. It also had
+        # -ErrorAction SilentlyContinue, whose value the base own_scratch (a6f34ce) takes for a second folder: add it once the base reads it
+        if os.name == "nt":
+            return (f"$T = '{pad / name}'\nRemove-Item -Recurse -Force $T\n$m = New-Item -ItemType Directory -Force "
+                    f"\"$T\\curseforge\\mods\"\nSet-Content \"$T\\curseforge\\mods\\x.jar\" 'x'\npowershell -NoProfile -File install.ps1")
+        return f'T="{p}/{name}"\nrm -rf "$T"\nmkdir -p "$T/curseforge/mods"\necho x > "$T/curseforge/mods/x.jar"\nsh install.sh'
+
+    _agy_transcript(brain, cid, [_agy_user(0, "開始"), *(_agy_step(i, "MODEL", "PLANNER_RESPONSE", tool_calls=calls) for i, calls in enumerate((
+        [write("t1/a.txt"), write("a.txt"), write("mixed/mine.txt")], [ran(f'mkdir "{p}/empty"'), ran(f'echo x > "{p}/t2/deep/b.txt"')],
+        [ran(f'mv src/evidence.txt "{p}/moved/evidence.txt"'), ran(f'python make.py "{p}/ran/out.txt"'), ran(f'echo x >> "{p}/added/log.txt"')],
+        [ran(redo("again"))], [ran(again)]), 1))])
 
     def argv(*more):
         return ["--rules", str(rules), "--mode", "block", *more]
@@ -2891,18 +2911,27 @@ def test_ki_369_agy_own_scratch(tmp):
         return dict(agy_tool_payload("run_command", {"CommandLine": line, "Cwd": str(cwd)}, cid=cid), workspacePaths=[str(repo)])
 
     free = [("a folder", f'rm -rf "{p}/t1"'), ("two folders", f'rm -rf "{p}/t1" "{p}/t2"'), ("what is in a folder", f'rm -rf "{p}/t1"/*'),
-            ("a file", f'rm "{p}/t1/a.txt"'), ("PowerShell", f"Remove-Item -Recurse -Force '{pad / 't1'}'")]
+            ("a file", f'rm "{p}/t1/a.txt"'), ("PowerShell", f"Remove-Item -Recurse -Force '{pad / 't1'}'"),
+            ("an empty folder it made", f'rm -rf "{p}/empty"'), ("the real case: cleared before it is made", redo("patchtest"))]
     stopped = [("scratch itself", f'rm -rf "{p}"'), ("everything in scratch", f'rm -rf "{p}"/*'), ("another conversation", f'rm -rf "{q}/t1"'),
                ("a way out", f'rm -rf "{p}/../../x"'), ("a file by a way out", f'rm "{p}/../task.md"'), ("a second folder outside", f'rm -rf "{p}/t1" src'),
                ("another delete on the line", f'rm -rf "{p}/t1"; rm -rf src'), ("the same names somewhere else", f"rm -rf /srv/{cid}/scratch/t1"),
                ("a folder after a cd", f'cd "{p}" && rm -rf ../../x'), ("a file after a cd to elsewhere", "cd / && rm a.txt", pad / "t2"),
-               ("a secret on the line", f'rm "{p}/a.txt"; cat .env')]
+               ("a secret on the line", f'rm "{p}/a.txt"; cat .env'), ("a folder with one file it did not make", f'rm -rf "{p}/mixed"'),
+               ("what it moved there", f'rm -rf "{p}/moved"'), ("what a script made", f'rm -rf "{p}/ran"'), ("a file it only added to", f'rm "{p}/added/log.txt"'),
+               ("the real case again, with a script's file in it", redo("again")), ("a file this very line makes later", again),
+               ("a move into it on the line", f'mv src/evidence.txt "{p}/t1/"; rm -rf "{p}/t1"'),
+               ("a move into a new folder on the line", f'mv src "{p}/new"; rm -rf "{p}/new"')]
     stopped += [("a link that leads outside", f'rm -rf "{p}/link"'), ("a file through a link", f'rm "{p}/link/a.txt"')] if linked else []
     for more in ((), ("--b7-pre-tool",)):
         for want, cases in (("allow", free), ("deny", stopped)):
             for name, line, *cwd in cases:
                 _, dec, out, err = hook_call(HERE / "agy_guard.py", argv(*more), payload(line, *cwd), env_extra=env)
                 check(f"KI-369 agy {name}{' '.join(('', *more))}: {want}", (dec or {}).get("decision") == want, f"{dec} {out if not dec else ''}{err}"[:500])
+    (brain / cid / ".system_generated" / "logs" / "transcript.jsonl").unlink()
+    _, dec, _, _ = hook_call(HERE / "agy_guard.py", argv("--b7-pre-tool"), payload(f'rm -rf "{p}/t1"'), env_extra=env)
+    check("KI-369 agy without the host's log nothing is known: the question, with the way to record the answer",
+          (dec or {}).get("decision") == "deny" and "agy_consent.py" in str(dec), str(dec)[:500])
 
 
 def test_ki_017_agent_text_not_user_rejected(tmp):

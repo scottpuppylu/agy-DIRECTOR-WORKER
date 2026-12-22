@@ -19,6 +19,7 @@ base names, so `--pause-hook` (pause_ctl) lets them read while paused like the b
 """
 import argparse
 import fnmatch
+import functools
 import hashlib
 import json
 import os
@@ -339,22 +340,6 @@ def _user_here(call, raw_payload, sessions, hg):
         return False
     log = _host_log(raw_payload)
     return log is not None and _consent_reader().has_user(log)
-
-
-def _pause_ways(call, raw_payload, sessions, rules_data, hg, flag):
-    """6.0.0 KI-409: (may this call lift the pause, the line to say to whoever may). The rules give the Director `pause_ctl.py
-    off`; on this host the user's own conversation is often in no sessions file, so it counts as his, and nobody has to edit a
-    file or run a command by hand. Only that line, alone; any error is a no."""
-    try:
-        if not _user_here(call, raw_payload, sessions, hg):
-            return False, ""
-        tool = (_COMMON.find_base_tools(HERE) / "pause_ctl.py").as_posix()
-        way = (f'. Once the user says to go on, run in this conversation: python -I -X utf8 "{tool}" off --director '
-               f'"{pathlib.Path(flag).resolve().parent.as_posix()}"')
-        return hg.pause_allows(rules_data, "director", call), way
-    except Exception as error:  # noqa: BLE001
-        UNCHECKED.append(("who may lift the pause", error))
-        return False, ""
 
 
 def _alt_flavor_calls(call):
@@ -1140,8 +1125,7 @@ def _consent_writer(call, raw_payload, sessions, hg):
     """6.0.0 KI-372: why this call may not record what the user meant (base consent_writer), or None. Not the director here: a
     conversation the sessions file names with another profile, and a subagent (nobody typed in its conversation)."""
     commands = [(call.get("tool_input") or {}).get("command"), *(call.get("extra_shell_cmds") or [])]
-    commands = [re.sub(r"\bagy_consent\.py\b([\"']?\s+)(?:project-rule\b)?", lambda m: f"consent.py{m.group(1)}" + ("grant" if "project-rule" in m.group(0) else ""), c)
-                if isinstance(c, str) else c for c in commands]
+    commands = [re.sub(r"\bagy_consent\.py\b", "consent.py", c) if isinstance(c, str) else c for c in commands]
     if not any(isinstance(c, str) and hg.CONSENT_WRITE.search(c) for c in commands):
         return None
     if _user_here(call, raw_payload, sessions, hg):
@@ -1283,12 +1267,72 @@ def _notices_back(box, lines):
     return [line for line in lines if line not in own]
 
 
+MAKES_FILES = ("new-item", "ni", "set-content", "sc", "out-file")
+BEFORE_DELETE = {"cd", "chdir", "pushd", "set-location", "sl", "push-location", "echo", "write-output", "write-host", "ls", "dir", "get-childitem", "test-path", "mkdir", "md"}
 OWN_SCRATCH = r"([/\\]\.gemini[/\\]antigravity[^/\\]*[/\\]brain[/\\]{cid}[/\\])scratch(?=[/\\\"'\s;&|)]|$)"
 
 
-def _own_scratch(call, rules_data, hg, config=None):
+def _made_here(raw_payload, line, cwd, hg):
+    """The files and folders this conversation's own tool calls made, read from the host's log (nobody but the host writes it):
+    write_to_file, mkdir / New-Item, > and Set-Content / Out-File. What a script, a copy or a move put somewhere is in no such
+    call, so it is not known. LINE, the call being asked about, may stand in the log already and does not count."""
+    log = _host_log(raw_payload)
+    if log is None:
+        return frozenset()
+    steps = [s for s in _COMMON.load_sibling(HERE, "agy_audit", prefix="_agy_gd_").load_transcript_steps_with_sources(log)[0]
+             if s.get("type") == "PLANNER_RESPONSE" and s.get("source") == "MODEL"]
+    found = set()
+    for step in steps:
+        for tool in step.get("tool_calls") or []:
+            past = _normalize_call({"toolCall": tool, "cwd": cwd})[0] if isinstance(tool, dict) else None
+            if past is None:
+                continue
+            given, words = past["tool_input"], []
+            if past["raw_name"].lower() in ("write_file", "write_to_file"):
+                words = [given.get("file_path")]
+            elif past["tool_name"] in hg.SHELL_TOOLS and not (step is steps[-1] and given["command"] == line):
+                shell, text = "powershell" if past["tool_name"] == "PowerShell" else "bash", given["command"]
+                commands = list(hg.simple_commands(hg.FD_DUP.sub(" ", hg.strip_heredocs(text) if shell == "bash" else text), shell))
+                words = [] if ">>" in text else hg.put_in_targets(hg.redirect_targets(text, shell), commands)
+                for name, rest in commands:
+                    if name.startswith("$") and rest[:1] == ["="] and len(rest) > 2:  # $m = New-Item ...
+                        name, rest = str(rest[1]).lower(), rest[2:]
+                    if name in hg.MAKE_DIRS:
+                        words += hg.made_words(name, rest)
+                    elif name in MAKES_FILES and not any(w.lower().startswith("-app") for w in rest):
+                        words += hg.written_words(name, rest, past["cwd"])
+                if any(name in hg.CD_WORDS for name, _ in commands):
+                    words = [w for w in words if os.path.isabs(w)]
+            for word in words:
+                values = {v for v in getattr(word, "alts", ()) or () if v != word} or {word}
+                if len(values) == 1 and isinstance(word, str) and word and not re.search(r"[*?$`%]", next(iter(values))):
+                    found.add(hg.arg_path(next(iter(values)), past["cwd"]).rstrip("/"))
+    return frozenset(found)
+
+
+def _known_as_made(path, made, hg):
+    """Is each thing at PATH one this conversation made (MADE)? Nothing there: yes, nothing can be lost."""
+    if not os.path.lexists(path):
+        return True
+    known = lambda p: hg.arg_path(p, None).rstrip("/") in made  # noqa: E731
+    if not os.path.isdir(path):
+        return known(path)
+    above = {part for one in made for part in (one.rsplit("/", k)[0] for k in range(one.count("/") + 1))}
+
+    def stop(error):
+        raise error
+    for folder, dirs, files in os.walk(path, onerror=stop):
+        if hg.arg_path(folder, None).rstrip("/") not in above or not all(known(os.path.join(folder, f)) for f in files) \
+                or any(os.path.islink(os.path.join(folder, d)) for d in dirs):
+            return False
+    return True
+
+
+def _own_scratch(call, rules_data, hg, config=None, made=frozenset):
     """6.0.0 KI-369: does the line delete something, and is all it deletes inside this conversation's own scratch folder
-    (<brain>/<conversation>/scratch/<name>)? Real places, links followed. scratch itself, `scratch/*`, another conversation's, a
+    (<brain>/<conversation>/scratch/<name>) and made by this conversation (MADE(), the host's log; one file that is not in it
+    and the question is asked as anywhere else)? What ran on the line before the delete may only look, name or make folders:
+    a move could have put another file there. Real places, links followed. scratch itself, `scratch/*`, another conversation's, a
     relative path after a cd, a list the hook cannot see and any error are a no. The base's own reading of the line is used
     (hook_guard.own_scratch for what D04 stops, delete_targets for G10); only the name of the folder differs here."""
     cid, line = str(call.get("session_id") or ""), (call.get("tool_input") or {}).get("command")
@@ -1302,9 +1346,13 @@ def _own_scratch(call, rules_data, hg, config=None):
         brains = [hg.rule_path(str(b / cid / "scratch"), None) + "/" for b in pathlib.Path.home().glob(".gemini/antigravity*/brain")]
         mine = f"/{cid}/scratchpad/".lower()
 
+        places = {}
+
         def place(word, folder):
             full = real(word, folder)
-            return next((mine + full[len(b):] for b in brains if full.startswith(b)), "/elsewhere")
+            here = next((mine + full[len(b):] for b in brains if full.startswith(b)), "/elsewhere")
+            places[here] = full
+            return here
 
         hg.arg_path = place
         try:
@@ -1317,7 +1365,13 @@ def _own_scratch(call, rules_data, hg, config=None):
         shell = "powershell" if call["tool_name"] == "PowerShell" else "bash"
         commands = list(hg.simple_commands(hg.FD_DUP.sub(" ", hg.strip_heredocs(line) if shell == "bash" else line), shell))
         moved = any(name.lower() in hg.CD_WORDS for name, _ in commands)
-        named = hg.delete_targets(rules_data, commands, cwd, hg.rule_path(str(pathlib.Path.home()), None))
+        home = hg.rule_path(str(pathlib.Path.home()), None)
+        named = hg.delete_targets(rules_data, commands, cwd, home)
+        last = max((k for k, one in enumerate(commands) if hg.delete_targets(rules_data, [one], cwd, home)), default=0)
+        if any(name not in BEFORE_DELETE and not (name.startswith("$") and len(rest) == 2) and not hg.delete_targets(rules_data, [(name, rest)], cwd, home)
+               for name, rest in commands[:last]):
+            return False
+        spots = []
         for word, full in named:
             if moved and not os.path.isabs(word):
                 return False
@@ -1326,17 +1380,19 @@ def _own_scratch(call, rules_data, hg, config=None):
                 full = place(head, cwd) if head and re.search(r"[*?]", last) and not re.search(r"[*?$%`{]", head) else ""
             if not full.startswith(mine):
                 return False
-        return bool(named)
+            spots.append(places[full])
+        hg.arg_path = real
+        return bool(named) and all(_known_as_made(spot, made(), hg) for spot in spots)
     except Exception:  # noqa: BLE001 - not known to be his own: the rules stand
         return False
     finally:
         hg.arg_path = real
 
 
-def _scratch_rules(call, rules_data, hg, config=None):
+def _scratch_rules(call, rules_data, hg, config=None, made=frozenset):
     """The rules for this call: the own scratch folder joins the folders whose deletes G10 does not ask about (base setting
     delete_check.skip) when all the line deletes is in it."""
-    if not _own_scratch(call, rules_data, hg, config):
+    if not _own_scratch(call, rules_data, hg, config, made):
         return rules_data
     conf = dict(rules_data.get("delete_check") or {})
     own = f"**/.gemini/antigravity*/brain/{call['session_id']}/scratch/**"
@@ -1608,11 +1664,9 @@ def _main(argv, seen):
     # 1. Pause flag (bypassed only for Director role when .sessions.json distinguishes Director)
     paused = hg.pause_state(a.pause_flag) if (a.pause_flag and not (sessions is not None and profile == "director")) else None
     if paused and not agy_pause_verdict(call, hg, rules_data, profile):
-        lifts, way = _pause_ways(call, raw_payload, sessions, rules_data, hg, a.pause_flag)
-        if not lifts:
-            msg = f"PAUSED by {paused[0]} at {paused[1]}: {paused[2]}. Allowed: {rules_data['pause']['reason']}{way}"
-            log_decision("pause", "PAUSE")
-            return _emit(a.format, "deny", msg)
+        msg = f"PAUSED by {paused[0]} at {paused[1]}: {paused[2]}. Allowed: {rules_data['pause']['reason']}"
+        log_decision("pause", "PAUSE")
+        return _emit(a.format, "deny", msg)
 
     # 5.1.0 KI-299: what the user approved in this conversation is taken out of the line the rules see; the log, the loop
     # guard and the UTF-8 rewrite keep the real command (original)
@@ -1622,14 +1676,9 @@ def _main(argv, seen):
     except Exception as error:  # noqa: BLE001 - no release then; the rules judge the line as it is, other work goes on
         approved, release_notes = [], [f"the conversation could not be read: {type(error).__name__}"]
     deletes, delete_note = _files_released(call, raw_payload, hg, rules_data)
-    if deletes and deletes[3] is None:
-        approved = [*approved, deletes[:3]]
-    elif deletes and a.audit:  # the project's own rule was followed: one line, nothing is stopped for it
-        try:
-            _COMMON.load_base_tool("rule_change", here=HERE, prefix="_agy_gd_").log_override(
-                str(audit_target()[1]), "G10", deletes[1], deletes[0], call.get("session_id"))
-        except Exception as error:  # noqa: BLE001 - the project's rule still holds
-            UNCHECKED.append(("守門紀錄（照專案規則刪檔沒有記進 audit）", error))
+    if deletes:
+        approved = [*approved, deletes]
+    made = functools.lru_cache(maxsize=1)(lambda: _made_here(raw_payload, real_command, original.get("cwd"), hg))
     if approved and a.audit:
         hg.release_log(argparse.Namespace(audit=str(audit_target()[1])), original, approved)
 
@@ -1657,7 +1706,7 @@ def _main(argv, seen):
     if call.get("mcp_action_raw") in SAFE_AGY_FAST_READS:
         hits = []
     else:
-        hits = hg.decide(_scratch_rules(call, rules_data, hg, a.config), profile, call, a.rules)
+        hits = hg.decide(_scratch_rules(call, rules_data, hg, a.config, made), profile, call, a.rules)
     if why_prot:
         hits.append(("deny", "AG_PROTECT", why_prot))
     hits.extend(_extra_hits(call, rules_data, a.rules, profile, protect_dirs, hg))
@@ -1666,7 +1715,7 @@ def _main(argv, seen):
         if alt_flavor == "bash":
             alt = dict(alt, tool_input=dict(alt["tool_input"], command=hg.strip_heredocs(alt["tool_input"]["command"])))
         if call.get("mcp_action_raw") not in SAFE_AGY_FAST_READS:
-            hits.extend(hg.decide(_scratch_rules(alt, rules_data, hg, a.config), profile, alt, a.rules))
+            hits.extend(hg.decide(_scratch_rules(alt, rules_data, hg, a.config, made), profile, alt, a.rules))
         hits.extend(_extra_hits(alt, rules_data, a.rules, profile, protect_dirs, hg))
         if why_builtin is None and not why_prot:
             why_builtin = hg.reason(alt["tool_input"]["command"], alt_flavor)
@@ -1715,10 +1764,8 @@ def _main(argv, seen):
     b7_calls = _b7_subcalls(call) if (a.pause_hook or a.b7_pre_tool or a.director_no_edit or a.usage_line) else []
     is_dir_sess = bool((sessions is not None and profile == "director") or os.environ.get("DW_SESSION_ROLE", "").strip().lower() == "director")
     b7_blk, b7_reminds = (_run_400_b7_checks(a, call, b7_calls, is_dir_sess, log_decision,
-                                             pause_ok=lambda c: agy_pause_verdict(c, hg, rules_data, profile)
-                                             or bool(hg.pause_state(a.pause_hook))
-                                             and _pause_ways(c, raw_payload, sessions, rules_data, hg, a.pause_hook)[0],
-                                             own=lambda c: _own_scratch(c, rules_data, hg, a.config), delete_ok=delete_ok,
+                                             pause_ok=lambda c: agy_pause_verdict(c, hg, rules_data, profile),
+                                             own=lambda c: _own_scratch(c, rules_data, hg, a.config, made), delete_ok=delete_ok,
                                              danger=lambda c: _danger_here(c, a.config, hg))
                           if b7_calls else (None, []))
     if b7_blk:

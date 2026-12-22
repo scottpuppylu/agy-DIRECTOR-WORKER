@@ -344,7 +344,7 @@
       "name": "test_ki_409_agy_real_pause",
       "ki": "KI-409",
       "added": "6.0.0",
-      "expect": "a pause made with the installed pause_ctl.py stops a write judged by the installed hook command and by the plugin; reading and status go on; off, also from the user's own unregistered conversation, lets it go on; one source for the file name",
+      "expect": "a pause made with the installed pause_ctl.py stops a write judged by the installed hook command and by the plugin; reading and status go on; off lets it go on, and only the conversation registered as the director may run it while paused; one source for the file name",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
     },
@@ -360,7 +360,7 @@
       "name": "test_ki_372_agy_delete_files",
       "ki": "KI-372",
       "added": "6.0.0",
-      "expect": "a file delete goes only when each item stands in the question the user answered (or in his own words), the answer came after it and what he said later was read; refused: one item more, a wildcard, a list after the answer, items that changed since; the reference check and a project's own danger rule still count; a project's rules file wins over this default with one rule_override line; a broken module lets no delete through and stops nothing else",
+      "expect": "a file delete goes only when each item stands in the question the user answered (or in his own words), the answer came after it and what he said later was read; refused: one item more, a wildcard, a list after the answer, items that changed since; the reference check and a project's own danger rule still count; a line of the project's rules file (the audit's `reply in Traditional Chinese`, or one that speaks of deleting) does not release evidence, backups, DIRECTOR or anything else, in remind and block mode; a broken module lets no delete through and stops nothing else",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
     },
@@ -400,7 +400,7 @@
       "name": "test_ki_369_agy_own_scratch",
       "ki": "KI-369",
       "added": "6.0.0",
-      "expect": "G10 and D04 let a conversation delete what is inside its own brain scratch folder (links followed), a worker too; scratch itself, all of it at once, another conversation's, a way or link out, any other delete or a secret read on the line are stopped",
+      "expect": "G10 and D04 let a conversation delete, inside its own brain scratch folder (links followed), what the host's log shows it made and what is not there yet, a worker too; one file with no such record, one moved in, made by a script or only added to, scratch itself, all of it at once, another conversation's, a way or link out, any other delete or a secret read on the line are stopped",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
     }
