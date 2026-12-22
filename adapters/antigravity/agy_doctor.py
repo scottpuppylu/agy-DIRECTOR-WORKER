@@ -32,11 +32,11 @@ REQUIRED_BASE_TOOLS = (
     "resume_inject.py", "report_vs_audit.py", "memory_size_check.py", "install.py",
     "bootstrap_repo.py", "handoff.py", "privacy_scan.py", "lang_check.py", "stop_gate.py",
     "round_check.py", "usage_line.py", "reset_time.py", "pause_ctl.py", "dwlock.py",
-    "guard_rules.json", "vocabulary.json",
+    "guard_rules.json", "vocabulary.json", "consent.py", "heard.py", "notices.py", "request_ledger.py", "rule_hints.py",
 )
 REQUIRED_ADAPTER_FILES = (
     "agy_common.py", "spec_gate_hook.py", "GATE_RULES.json", "agy_guard.py",
-    "agy_audit.py", "agy_hook_bridge.py", "agy_approval.py", "agy_usage.py", "agy_rules_sync.py",
+    "agy_audit.py", "agy_hook_bridge.py", "agy_approval.py", "agy_consent_reader.py", "agy_usage.py", "agy_rules_sync.py",
     "agy_doctor.py", "agy_setup.py", "agy_setup_check.py", "agy_version.py",
     "base_sync_check.py", "VARIANT.json", "BASE_SYNC.json",
 )

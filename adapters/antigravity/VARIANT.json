@@ -4,6 +4,8 @@
   "_why": "SPEC_VARIANTS_300 agy: standard safety strength with R6 PreToolUse hook (base B15); the DW section Antigravity loads from .agent/rules/director-work.md on every turn counts in the 24 KB must-read chain (base B19)",
   "approval_how": "ask the user in chat to confirm the spec in DIRECTOR/BRIEF.md (a normal reply or ask_question), copy the user's own words into 使用者確認原話 with the confirm time and set 狀態：LOCKED; before the next model call the PreInvocation hook finds those words in the chat record and approves by itself (SPEC_APPROVAL: APPROVED)",
   "_why_approval_how": "5.0.0 C2W (base KI-214): how this install approves a spec, for the base tools that print it (spec_gate, gate_check, dispatch_check); the same text as spec_gate_hook.CHAT_APPROVAL_PATH",
+  "consent_reader": "adapters/antigravity/agy_consent_reader.py",
+  "_why_consent_reader": "5.2.0 (base KI-351, KI-372, KI-375): the base consent.py and heard.py read an Antigravity conversation through this module; it builds a copy from the host's log in the shape they know, under DIRECTOR/.dw_state/agy/projects/, and only the host's log counts",
   "hooks": [
     {"name": "agy_guard", "event": "PreToolUse", "path": "adapters/antigravity/agy_guard.py", "installed_as": "{director}/adapters/antigravity/agy_guard.py", "repair": "python -B -I -X utf8 <DW 規則包>/adapters/antigravity/agy_setup.py --repo {repo} --director {director} --apply"},
     {"name": "spec_gate_hook", "event": "PreToolUse", "path": "adapters/antigravity/spec_gate_hook.py", "installed_as": "{director}/adapters/antigravity/spec_gate_hook.py", "repair": "python -B -I -X utf8 <DW 規則包>/adapters/antigravity/agy_setup.py --repo {repo} --director {director} --apply"},

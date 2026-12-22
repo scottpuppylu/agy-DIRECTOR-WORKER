@@ -328,7 +328,7 @@
       "name": "test_ki_299_agy_release",
       "ki": "KI-299",
       "added": "5.1.0",
-      "expect": "the user's own words in the Antigravity transcript (or an ask_question answer) release exactly the named push or worktree removal; the agent, tool output, host steps, an old or withdrawn yes, force and another repository do not; the real command runs and is logged",
+      "expect": "a push, a named worktree / branch / tag action runs only when the director recorded the user's own message for exactly it (consent.py, KI-372); no wording is judged by the program; the agent, tool output, host steps, a forged copy or record, an unread later message, a changed remote, force and another repository release nothing; a worker or a subagent records nothing; a broken reader or a crashed check lets no command through and stops no reading",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
     }

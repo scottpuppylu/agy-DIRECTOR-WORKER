@@ -1015,62 +1015,43 @@ def _b7_subcalls(call):
     return calls
 
 
-def _person_lines(raw_payload):
-    """5.1.0 KI-299: (messages, raw lines) of this conversation in the shape base hook_guard.person_lines gives, read from
-    the Antigravity transcript (the base reader knows the Claude format only). own: True for a USER_EXPLICIT USER_INPUT
-    step (what the user typed) and for an ask_question answer; host, system and subagent steps are never the user's."""
-    ap = _COMMON.load_sibling(HERE, "agy_approval", prefix="_agy_gd_")
-    path, why = ap.transcript_for(raw_payload)
-    if path is None:
-        raise ValueError(why)
-    steps, _, _ = _COMMON.load_sibling(HERE, "agy_audit", prefix="_agy_gd_").load_transcript_steps_with_sources(path)
-    roots = raw_payload.get("workspacePaths")
-    home = roots[0] if isinstance(roots, list) and roots and isinstance(roots[0], str) else raw_payload.get("cwd")
-    messages, raw, answers = [], [], {}
+def _consent_reader():
+    return _COMMON.load_sibling(HERE, "agy_consent_reader", prefix="_agy_gd_")
 
-    def add(seq, role, text, when, own=False, kind="text", **meta):
-        messages.append({"role": role, "kind": kind, "content": text, "timestamp": when, "own": own, "cwd": home,
-                         "meta": dict(meta, seq=seq)})
 
-    for seq, step in enumerate(steps):
-        text = step.get("content") if isinstance(step.get("content"), str) else ""
-        when, calls = step.get("created_at"), []
-        if step.get("type") == "USER_INPUT":
-            own = (step.get("source"), step.get("type")) == ap.USER_STEP
-            add(seq, "user", ap.user_text(text), when, own)
-        elif step.get("type") == "PLANNER_RESPONSE":
-            calls = [c for c in step.get("tool_calls") or [] if isinstance(c, dict)]
-            if text.strip():
-                add(seq, "assistant", text, when)
-            results = ap._results_of(steps, seq, calls)
-            for call, result in zip(calls, results):
-                if call.get("name") == "ask_question":
-                    answers[id(result)] = call
-        elif id(step) in answers:
-            questions, given = ap._questions(answers[id(step)]), ap.ask_answers(answers[id(step)], text)
-            for question, (answer, picked) in zip(questions, given if len(given) == len(questions) else []):
-                asked = str(question.get("question") or "")
-                add(seq, "user", answer, when, True, "option_pick" if picked else "question_answer",
-                    question=asked, **({"option": answer} if picked else {}))
-        raw.append({"message": {"content": [{"type": "tool_use", "name": str(c.get("name")), "input": _COMMON.parse_raw_args(c)}
-                                            for c in calls if c.get("name") not in ("view_file", "grep_search", "find_by_name")]}})
-    return messages, raw
+def _host_log(raw_payload):
+    """The host's log of this conversation, or None."""
+    return _COMMON.load_sibling(HERE, "agy_approval", prefix="_agy_gd_").transcript_for(raw_payload)[0]
 
 
 def _released(call, raw_payload, hg):
-    """5.1.0 KI-299: (the call with each push / worktree removal the user approved in this conversation taken out,
-    [(action, words, time)], notes). The base hook_guard.released decides; only where the user's words come from
-    differs. An MCP terminal's commands (extra_shell_cmds) are judged in two shells: released only when both agree."""
-    hg.person_lines = lambda _call: _person_lines(raw_payload)
+    """5.1.0 KI-299, 5.2.0 KI-372: (the call with each push / removal the user approved taken out, [(action, words, time)],
+    notes). The base hook_guard.released decides, on what the director recorded with consent.py. What differs here is the
+    conversation: base reads the copy agy_consent_reader builds from the host's log, and a record counts only when the copy
+    it cites was rebuilt from that log just now. An MCP terminal's commands (extra_shell_cmds) are judged in two shells:
+    released only when both agree. Any error in here releases nothing; the rules then judge the line as it is."""
+    reader, log = _consent_reader(), _host_log(raw_payload)
+    brain = reader.brain_of(log) if log else None
+    source = str(reader.mirror(call.get("session_id"), log)) if log else ""
+    load = hg.load_consent
+
+    def consent():
+        module = load()
+        books = module.books
+        module.books = lambda folders: [b for b in books(folders) if reader.trusted(b, [brain])]
+        return module
+
+    hg.load_consent = consent
+    facts = {**call, "transcript_path": source}
     done, notes = [], []
 
     def lines_of(cmd, shells):
         seen = []
         for shell in shells:
             try:
-                seen.append(hg.released(call, cmd, shell))
-            except Exception as error:  # noqa: BLE001 - no words to read: nothing is released
-                seen.append((cmd, [], [f"the conversation could not be read: {error}"]))
+                seen.append(hg.released(facts, cmd, shell))
+            except Exception as error:  # noqa: BLE001 - nothing that can be read: nothing is released
+                seen.append((cmd, [], [f"the conversation could not be read: {type(error).__name__}"]))
         notes.extend(n for one in seen for n in one[2])
         if not seen or not all(one[1] for one in seen) or len({one[0] for one in seen}) != 1:
             return cmd
@@ -1086,7 +1067,25 @@ def _released(call, raw_payload, hg):
         out = dict(out, extra_shell_cmds=[lines_of(c, ["powershell" if t == "PowerShell" else "bash"
                                                        for t in _shell_tool_flavors(c)]) if isinstance(c, str) else c
                                           for c in call["extra_shell_cmds"]])
+    if any("consent.py" in n for n in notes):  # the host gives a command no conversation id: say it here
+        tool = (_COMMON.find_base_tools(HERE) / "consent.py").as_posix()
+        notes.append(f"這裡的 consent.py 要寫完整：python -I -X utf8 {tool} messages --session {call.get('session_id')}（grant、read 也要加 "
+                     "--session，放在 -- 前面）")
     return out, done, notes
+
+
+def _consent_writer(call, raw_payload, sessions, hg):
+    """5.2.0 KI-372: why this call may not record what the user meant (base consent_writer), or None. Not the director here: a
+    conversation the sessions file names with another profile, and a subagent (nobody typed in its conversation)."""
+    commands = [(call.get("tool_input") or {}).get("command"), *(call.get("extra_shell_cmds") or [])]
+    if not any(isinstance(c, str) and hg.CONSENT_WRITE.search(c) for c in commands):
+        return None
+    entry = ((sessions or {}).get("sessions") or {}).get(str(call.get("session_id") or ""))
+    other = entry is not None and hg.session_profile(sessions, call, "worker") != "director"
+    log = None if other else _host_log(raw_payload)
+    if not other and log is not None and _consent_reader().has_user(log):
+        return None
+    return hg.consent_writer({**call, "agent_id": "not the director"}, next(c for c in commands if isinstance(c, str) and hg.CONSENT_WRITE.search(c)), None, "")
 
 
 def _hard_danger_hit(a, call, hg):
@@ -1105,7 +1104,7 @@ def _hard_danger_hit(a, call, hg):
     home = hg.rule_path(str(pathlib.Path.home()), None)
     for sub in _b7_subcalls(call):
         lines, _, cwd, _ = hg.call_facts(sub, [])
-        hit = hg.danger_hit(rules, lines, [], cwd, home)
+        hit = hg.danger_hit(rules, lines, [], cwd, home, sub)
         if hit:
             return hit
     return None
@@ -1279,9 +1278,59 @@ def false_block_probe(rule_id, negative):
     return dec.get("decision") != "allow" and f"[{rule_id}]" in str(dec.get("reason") or "")
 
 
+def _crash_answer(argv, raw_text, error):
+    """5.2.0 (base KI-228): an error inside the checks. A crashed hook has no decision, so nothing is known about the call: a
+    call that lists names goes on, a read goes on when the secret rules can still be asked and stop nothing, any other one is
+    denied, or asked in the director's conversation."""
+    fmt = "claude" if "claude" in argv else "antigravity"
+    where = f"{type(error).__name__}: {' '.join(str(error).split())[:160]}"
+    print(f"agy_guard error {where}", file=sys.stderr)
+    name, cid = "", ""
+    try:
+        payload = json.loads(raw_text)
+        cid = str(payload.get("conversationId") or payload.get("session_id") or "")
+        name = str((payload.get("toolCall") or {}).get("name") or payload.get("tool_name") or "").lower()
+    except Exception:  # noqa: BLE001
+        pass
+    if name in ("list_dir", "find_by_name") or name in CRASH_READS and _reads_no_secret(argv, payload):
+        return _emit(fmt, "allow", f"agy_guard could not check this call in full ({where}); it only reads, so it goes on")
+    director = False
+    try:
+        path = argv[argv.index("--sessions") + 1]
+        entry = json.loads(pathlib.Path(path).read_text(encoding="utf-8-sig"))["sessions"][cid]
+        director = (entry.get("profile") if isinstance(entry, dict) else entry) == "director"
+    except Exception:  # noqa: BLE001 - not known to be the director's
+        pass
+    text = f"[HOOK_ERROR] agy_guard could not check this call ({where}), so no rule looked at it. Allowed: {ALLOWED_FAIL_CLOSED}"
+    return _emit(fmt, "ask" if director else "deny", text)
+
+
+CRASH_READS = {"view_file", "read_file", "view_file_outline", "view_code_item", "grep_search"}
+
+
+def _reads_no_secret(argv, payload):
+    """After a crash: the rules, asked once more about this read alone, stop nothing. False when they cannot be asked."""
+    try:
+        hg = _COMMON.load_base_tool("hook_guard", here=HERE, prefix="_agy_gd_")
+        path = argv[argv.index("--rules") + 1] if "--rules" in argv else str(_COMMON.find_base_tools(HERE) / "guard_rules.json")
+        rules, (call, bad) = hg.load_rules(path), _normalize_call(payload)
+        return not bad and not hg.decide(rules, "worker", call, path) and not _extra_hits(call, rules, path, "worker", [], hg)
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def main(argv=None):
+    given = list(sys.argv[1:] if argv is None else argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
+    seen = {}
+    try:
+        return _main(given, seen)
+    except Exception as error:  # noqa: BLE001 - base KI-228: a crash is never a silent yes
+        return _crash_answer(given, seen.get("raw", ""), error)
+
+
+def _main(argv, seen):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--rules", default=str(_COMMON.find_base_tools(HERE) / "guard_rules.json"), help="rules JSON (default: tools/guard_rules.json)")
     ap.add_argument("--profile", choices=("worker", "director", "cleaner"), default="worker")
@@ -1322,7 +1371,7 @@ def main(argv=None):
         print(f"agy_guard configuration error: {exc}", file=sys.stderr)
         return _emit(a.format, "deny", f"agy_guard config error ({exc}); fail-closed. Allowed: {ALLOWED_FAIL_CLOSED}") if a.format == "antigravity" else 1
 
-    raw_text = sys.stdin.read() if sys.stdin is not None else ""
+    raw_text = seen["raw"] = sys.stdin.read() if sys.stdin is not None else ""
     if not raw_text.strip():
         return _emit(a.format, "deny", f"agy_guard: empty hook stdin (fail-closed). Allowed: {ALLOWED_FAIL_CLOSED}")
     try:
@@ -1379,7 +1428,11 @@ def main(argv=None):
 
     # 5.1.0 KI-299: what the user approved in this conversation is taken out of the line the rules see; the log, the loop
     # guard and the UTF-8 rewrite keep the real command (original)
-    call, approved, release_notes = _released(call, raw_payload, hg)
+    held_back = _consent_writer(call, raw_payload, sessions, hg)
+    try:
+        call, approved, release_notes = _released(call, raw_payload, hg)
+    except Exception as error:  # noqa: BLE001 - no release then; the rules judge the line as it is, other work goes on
+        approved, release_notes = [], [f"the conversation could not be read: {type(error).__name__}"]
     if approved and a.audit:
         hg.release_log(argparse.Namespace(audit=str(audit_target()[1])), original, approved)
 
@@ -1404,6 +1457,7 @@ def main(argv=None):
                 sessions.get("protected", []),
             )
 
+    why_builtin = held_back or why_builtin
     # Skip base mcp_match on safe Antigravity quick/read tools
     if call.get("mcp_action_raw") in SAFE_AGY_FAST_READS:
         hits = []
@@ -1485,7 +1539,7 @@ def main(argv=None):
     if release_notes:  # 5.1.0 KI-299: say why the user's yes does not cover it
         more = f" (not released: {'; '.join(dict.fromkeys(release_notes))})"
         why_builtin = why_builtin + more if why_builtin and "PO" in why_builtin else why_builtin
-        hits = [(d, i, r + more if i == "G02" else r) for d, i, r in hits]
+        hits = [(d, i, r + more if i in ("G01", "G02") else r) for d, i, r in hits]
     deny, ask = hg.first(hits, "deny", refines), hg.first(hits, "ask", refines)
     if own_hints and (a.mode != "block" or not (deny or why_builtin)):
         b7_reminds = list(b7_reminds) + _rule_hint_lines(original)
