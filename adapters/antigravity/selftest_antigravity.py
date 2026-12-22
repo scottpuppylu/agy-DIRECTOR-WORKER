@@ -524,9 +524,6 @@ def test_ki_299_agy_release(tmp):
         left.unlink()
 
 
-'''
-
-
 def test_agy_guard(tmp):
     repo = init_git_repo(tmp / "guard_repo", {"src/app.py": "x = 1\n", ".env.production": "SECRET=1\n"})
     director = repo / "DIRECTOR"
@@ -2232,8 +2229,59 @@ def test_ki_017_chat_approval_from_transcript(tmp):
     repo3, director3, brief3, sg_args3, brain3, bargs3 = _ki017_setup(tmp, "ki017_ask_typed")
     _agy_transcript(brain3, cid3, _agy_ask(1, ["對", "要改"], [f"A1: 嗯，{KI017_WORDS}，就這樣"]))
     rc, dec, out, err = hook_call(bridge, bargs3, {"conversationId": cid3}, cwd=repo3)
-    check("KI-017 a typed ask_question answer holding the words approves",
+    check("KI-372 a typed answer that says more than the card's words is shown whole first",
+          "READ_FIRST" in _inject_text(dec) and f"嗯，{KI017_WORDS}，就這樣" in _inject_text(dec) and not list((director3 / "brief-history").glob("*")), out + err)
+    _ki372_read(brief3, 2)
+    rc, dec, out, err = hook_call(bridge, bargs3, {"conversationId": cid3}, cwd=repo3)
+    check("KI-017 a typed ask_question answer holding the words approves once read",
           "SPEC_APPROVAL: APPROVED" in _inject_text(dec) and "source=ask_question" in _inject_text(dec), out + err)
+
+
+def _ki372_read(brief, step):
+    """The agent writes on the card up to which step of the user's words it has read (KI-372)."""
+    text = re.sub(r"(?m)^- 使用者原話讀到：.*\n", "", brief.read_bytes().decode("utf-8"))
+    brief.write_bytes(re.sub(r"(?m)^(- 使用者確認原話：.*\n)", rf"\g<1>- 使用者原話讀到：{step}\n", text).encode("utf-8"))
+
+
+def test_ki_372_agy_approval_read_first(tmp):
+    """5.2.0 KI-372: the approval hook has no list of yes or no words. The card's words alone in the user's last message approve;
+    a message that says more (a no among them) or a later message is shown whole and approves only after the agent wrote on
+    the card that it read up to there; a newer message asks again; three negatives that approve at once."""
+    bridge = HERE / "agy_hook_bridge.py"
+
+    def talk(name, *steps):
+        repo, director, brief, _, brain, bargs = _ki017_setup(tmp, name)
+        cid = f"{name.replace('_', '')}-conv"
+        _agy_transcript(brain, cid, list(steps))
+
+        def ask():
+            return _inject_text(hook_call(bridge, bargs, {"conversationId": cid}, cwd=repo)[1])
+        return brief, ask, lambda *more: _agy_transcript(brain, cid, [*steps, *more]), director
+
+    for name, said in (("ki372_no", f"先不要。{KI017_WORDS}這句我收回"), ("ki372_ask", f"「{KI017_WORDS}」是什麼意思？"), ("ki372_more", f"{KI017_WORDS}，標題改藍色")):
+        brief, ask, _, director = talk(name, _agy_user(1, said))
+        text = ask()
+        check(f"KI-372 {name}: not approved, the whole message shown", "SPEC_APPROVAL: WAITING" in text and "READ_FIRST" in text and said in text
+              and "「- 使用者原話讀到：1」" in text and not (director / "brief-history").exists(), text)
+        check(f"KI-372 {name}: said once, asks for no manual step", ask() == "" and not _manual_step_hits(text), text)
+    brief, ask, add, director = talk("ki372_later", _agy_user(1, KI017_WORDS), _agy_user(2, "順便把標題改藍色"))
+    text = ask()
+    check("KI-372 a later message is read first", "READ_FIRST" in text and "順便把標題改藍色" in text and "SPEC_APPROVAL: APPROVED" not in text, text)
+    _ki372_read(brief, 1)
+    check("KI-372 a number that is not the newest does not approve", "READ_FIRST" in ask(), "")
+    add(_agy_user(3, "先等等"))
+    _ki372_read(brief, 2)
+    text = ask()
+    check("KI-372 a message newer than the number asks again", "先等等" in text and "讀到：3" in text, text)
+    _ki372_read(brief, 3)
+    text = ask()
+    rec = [json.loads(p.read_text(encoding="utf-8")) for p in (director / "brief-history").glob("*.approval.json")]
+    check("KI-372 read up to the newest: approved, the record keeps the words and the number", "SPEC_APPROVAL: APPROVED" in text and len(rec) == 1
+          and rec[0].get("read_upto") == 3 and rec[0].get("said") == KI017_WORDS, f"{text} {rec}")
+    for name, steps in (("ki372_plain", [_agy_user(1, KI017_WORDS + "。")]), ("ki372_quoted", [_agy_user(1, f"「{KI017_WORDS}」")]),
+                        ("ki372_before", [_agy_user(1, "先不要做後台"), _agy_user(2, KI017_WORDS)])):
+        text = talk(name, *steps)[1]()
+        check(f"KI-372 {name}: approved at once", "SPEC_APPROVAL: APPROVED" in text, text)
 
 
 def test_ki_017_agent_text_not_user_rejected(tmp):
@@ -4939,6 +4987,7 @@ def main(argv=None):
         _group(test_ki_164_agy_rule_ids_no_collision, tmp)
         _group(test_ki_017_chat_approval_from_transcript, tmp)
         _group(test_ki_017_agent_text_not_user_rejected, tmp)
+        _group(test_ki_372_agy_approval_read_first, tmp)
         _group(test_ki_017_no_paste_instruction_in_docs, tmp)
         _group(test_ki_017_block_rules_purpose, tmp)
         _group(test_ki_057_abbrev_long_flags, tmp)

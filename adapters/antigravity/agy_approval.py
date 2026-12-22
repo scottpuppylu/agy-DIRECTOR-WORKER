@@ -12,11 +12,14 @@ Antigravity has no UserPromptSubmit hook. Its PreInvocation hook runs before eve
      approves; an unregistered one may, because only the user's typing is USER_EXPLICIT (2026-12-12 survey of the
      local Antigravity brain: 35 of 35 subagent conversations start with SYSTEM_SDK steps and have no user step,
      36 of 36 `send_message` texts land as SYSTEM / SYSTEM_MESSAGE);
-  3. the card's `使用者確認原話` must be in a user step (spaces, line breaks and 「」 ignored, like base
-     spec_gate.chat_evidence), or - the fallback - be the user's answer to an `ask_question` call: the `A<n>:` line
+  3. the card's `使用者確認原話` must be in a user step (spaces, line breaks and 「」 ignored), or - the fallback - be the user's answer to an `ask_question` call: the `A<n>:` line
      of the result step of that very call, in the host's answer shape (an option the user picked must be the whole
      words; a typed answer may hold them). Words only in the model's text, a tool's output or a system step:
-     SELF_APPROVAL; nowhere: NO_USER_WORDS. The newest matching step counts and it must be newer than the step an
+     SELF_APPROVAL; nowhere: NO_USER_WORDS. 5.2.0 KI-372: what a sentence means is read by the agent, never guessed here, and
+     there is no list of yes or no words. When the user's message says more than the card's words, or he said something
+     after it, nothing is approved: READ_FIRST shows those messages whole, and the agent, when they do confirm the card, adds
+     the line `- 使用者原話讀到：<step>` to it (the newest step shown). A no, a doubt or a change: the card is changed or the user
+     is asked, and the line is not added. No step for the user. The newest matching step counts and it must be newer than the step an
      earlier approval of the same conversation used (STALE_CONFIRM: a changed brief needs a new confirmation);
   4. then it writes the snapshot `<版次>-<sha256>.md` and `<版次>-<sha256>.approval.json` (base schema dw-approval/1,
      source transcript or ask_question, verified true, transcript path and sha256, message time, plus
@@ -112,7 +115,8 @@ def _results_of(steps, i, calls):
 
 
 def find_evidence(words, steps, squash):
-    """(kind, step) of the newest user step / ask_question answer that holds the words, else (None, problem code)."""
+    """((kind, step, exact), None) of the newest user step / ask_question answer that holds the words, else (None, problem
+    code). exact: the message (or the picked option) is the words and nothing else."""
     want = squash(words)
     if not want:
         return None, "NO_USER_WORDS"
@@ -123,7 +127,7 @@ def find_evidence(words, steps, squash):
         content = st.get("content") if isinstance(st.get("content"), str) else ""
         if (st.get("source"), st.get("type")) == USER_STEP:
             if want in squash(user_text(content)):
-                best = ("transcript", st)
+                best = ("transcript", st, plain(user_text(content)) == plain(words))
             continue
         if st.get("type") == "PLANNER_RESPONSE":
             calls = [c for c in st.get("tool_calls") or [] if isinstance(c, dict)]
@@ -134,7 +138,7 @@ def find_evidence(words, steps, squash):
                 answer_steps.add(id(results[k]))
                 for answer, picked in ask_answers(call, results[k].get("content")):
                     if (squash(answer) == want) if picked else (want in squash(answer)):
-                        best = ("ask_question", results[k])
+                        best = ("ask_question", results[k], plain(answer) == plain(words))
             if want in squash(content) or want in squash(json.dumps(calls, ensure_ascii=False)):
                 elsewhere = True
             continue
@@ -143,6 +147,34 @@ def find_evidence(words, steps, squash):
     if best:
         return best, None
     return None, ("SELF_APPROVAL" if elsewhere else "NO_USER_WORDS")
+
+
+def plain(text):
+    """Letters and digits only: to compare a whole message with the card's words."""
+    return re.sub(r"[\W_]+", "", text or "")
+
+
+def said_from(steps, step):
+    """[(step_index, text)] of everything the user said or chose from STEP on, STEP first."""
+    reader = _load(HERE / "agy_consent_reader.py", "_agy_approval_reader")
+    said = {int(e["uuid"].rsplit("-", 1)[1]): (reader.spoken(e) or {}).get("text") for e in reader.lines_of("approval", steps)}
+    return [(at, text) for at, text in said.items() if text and at >= step.get("step_index", 0)]
+
+
+READ_LINE = "使用者原話讀到"
+
+
+def read_first(found, steps, text, sg):
+    """KI-372: (what the agent must read before this approval or None, evidence fields). The card says up to which step the
+    agent has read; a program only compares the numbers."""
+    said = said_from(steps, found[1])
+    newest = max([at for at, _ in said], default=found[1].get("step_index"))
+    facts = {"said": " ".join((said[0][1] if said else "").split())[:2000], "read_upto": newest}
+    if found[2] and len(said) <= 1 or re.fullmatch(rf"\D{{0,3}}{newest}\D{{0,3}}", sg.field(sg.strip_comments(text), READ_LINE) or ""):
+        return None, facts
+    shown = "\n".join(f"    [{at}] {' '.join(t.split())[:600]}" for at, t in [*said[:1], *said[1:][-10:]])
+    return (f"READ_FIRST: 使用者說的不只是卡上那句確認原話，或之後又說了話；先讀完整原文：\n{shown}\n    讀完確定是核准這張卡，就在卡上加一行"
+            f"「- {READ_LINE}：{newest}」，下一輪自動核准；是反對、要改或看不懂，就改卡或用 ask_question 問使用者，不要加這一行"), facts
 
 
 PROBLEM_TEXT = {
@@ -248,16 +280,16 @@ def _record(folder, sha, rev):
 
 
 def _find(payload, brain_roots, text, sg, folder, cid):
-    """(found, why, transcript path, sources): the user's words in this conversation's host transcript."""
+    """(found, why, transcript path, sources, steps): the user's words in this conversation's host transcript."""
     tpath, why = transcript_for(payload, brain_roots)
-    found, sources = None, []
+    found, sources, steps = None, [], []
     if tpath is not None:
         audit = _load(HERE / "agy_audit.py", "_agy_approval_audit")
         steps, _, sources = audit.load_transcript_steps_with_sources(tpath)
         found, why = find_evidence(sg.field(sg.strip_comments(text), "使用者確認原話"), steps, sg.squash)
         if found and isinstance(found[1].get("step_index"), int) and found[1]["step_index"] <= _used_step(folder, cid):
             found, why = None, "STALE_CONFIRM"
-    return found, why, tpath, sources
+    return found, why, tpath, sources, steps
 
 
 def _write_record(sg, text, sha, rev, folder, evidence):
@@ -298,11 +330,11 @@ def _keep(sg, folder, brief, text, rev, sha, evidence):
         pass
 
 
-def _verified_evidence(found, tpath, sources, cid):
-    kind, step = found
+def _verified_evidence(found, tpath, sources, cid, facts):
+    kind, step = found[:2]
     return {"source": kind, "verified": True, "transcript": pathlib.Path(tpath).as_posix(),
             "transcript_sha256": sources[0]["sha256"], "message_time": step.get("created_at"),
-            "host": "antigravity", "kind": KIND, "conversation_id": cid, "step_index": step.get("step_index")}
+            "host": "antigravity", "kind": KIND, "conversation_id": cid, "step_index": step.get("step_index"), **facts}
 
 
 def _reverify(payload, brain_roots, sg, text, sha, rev, folder, tag, cid, state_dir, brief=None):
@@ -315,12 +347,15 @@ def _reverify(payload, brain_roots, sg, text, sha, rev, folder, tag, cid, state_
         return []
     if transcript_for(payload, brain_roots)[0] is None or _state_peek(state_dir, cid, f"{sha}:REVERIFY_DONE"):
         return []  # still no transcript (the gate already warns), or this check was done: say nothing
-    found, why, tpath, sources = _find(payload, brain_roots, text, sg, folder, cid)
+    found, why, tpath, sources, steps = _find(payload, brain_roots, text, sg, folder, cid)
     _state_seen(state_dir, cid, f"{sha}:REVERIFY_DONE")
+    if found and not found[2]:  # KI-372: the card is approved already, so only the message itself is looked at
+        whole = " ".join(said_from(steps, found[1])[0][1].split())[:600]
+        return [f"SPEC_APPROVAL: STILL_UNVERIFIED {tag} 使用者那則訊息不只有卡上的原話：「{whole}」。讀一次；不是核准就改卡、請使用者再確認"]
     if not found:
         return [f"SPEC_APPROVAL: STILL_UNVERIFIED {tag} {why}: {PROBLEM_TEXT.get(why, why)}（這份初衷卡先前沒有對話紀錄可對、"
                 f"記成未驗證；現在讀得到對話紀錄，可是原話對不上，核准紀錄 {path.name} 維持未驗證，gate 會繼續提醒）"]
-    evidence = _verified_evidence(found, tpath, sources, cid)
+    evidence = _verified_evidence(found, tpath, sources, cid, read_first(found, steps, text, sg)[1])
     evidence["upgraded_from"] = "UNVERIFIED"
 
     def write():
@@ -387,20 +422,24 @@ def approve_from_chat(payload, brief, tools, sessions=None, state_dir=None, brai
     if stale:
         stale = re.sub(r"再跑 approve(?: --from-chat)?", "請使用者在對話裡再確認一次並照抄那次的原話；hook 會自動核准", stale)
         return [] if _state_seen(state_dir, cid, f"{sha}:REAPPROVE") else [f"SPEC_APPROVAL: WAITING {tag} {stale}"]
-    found, why, tpath, sources = _find(payload, brain_roots, text, sg, folder, cid)
+    found, why, tpath, sources, steps = _find(payload, brain_roots, text, sg, folder, cid)
     if tpath is None and why == "NO_TRANSCRIPT":
         return _approve_unverified(sg, text, data, sha, rev, folder, tag, cid, state_dir)
     if not found:
         if _state_seen(state_dir, cid, f"{sha}:{why}"):
             return []
         return [f"SPEC_APPROVAL: WAITING {tag} {why}: {PROBLEM_TEXT.get(why, why)}"]
+    unread, facts = read_first(found, steps, text, sg)
+    if unread:
+        return [] if _state_seen(state_dir, cid, f"{sha}:READ_FIRST:{facts['read_upto']}") else [f"SPEC_APPROVAL: WAITING {tag} {unread}"]
+
     def write():
-        evidence = _verified_evidence(found, tpath, sources, cid)
+        evidence = _verified_evidence(found, tpath, sources, cid, facts)
         target, _ = sg.write_snapshot(data, folder, f"{rev}-{sha}.md")
         record = _write_record(sg, text, sha, rev, folder, evidence)
         _keep(sg, folder, brief, text, rev, sha, evidence)
         _state_seen(state_dir, cid, f"{sha}:APPROVED")
-        kind, step = found
+        kind, step = found[:2]
         return [f"SPEC_APPROVAL: APPROVED {tag} source={kind} step={step.get('step_index')}（使用者在對話裡的原話已核對；"
                 f"快照 {folder.name}/{target.name} 和核准紀錄 {record.name} 已寫好，可以照規格開工）",
                 f"BRIEF_LOCKED rev={rev} sha={sha} snapshot={folder.name}/{target.name}"], [target.name, record.name]

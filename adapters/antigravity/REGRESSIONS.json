@@ -331,6 +331,14 @@
       "expect": "a push, a named worktree / branch / tag action runs only when the director recorded the user's own message for exactly it (consent.py, KI-372); no wording is judged by the program; the agent, tool output, host steps, a forged copy or record, an unread later message, a changed remote, force and another repository release nothing; a worker or a subagent records nothing; a broken reader or a crashed check lets no command through and stops no reading",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_372_agy_approval_read_first",
+      "ki": "KI-372",
+      "added": "5.2.0",
+      "expect": "the approval hook judges no wording: the card's words alone in the user's last message approve; a message that says more or a later message is shown whole, and approves only once the card says it was read up to there",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
     }
   ]
 }
