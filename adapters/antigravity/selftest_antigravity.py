@@ -2258,12 +2258,14 @@ def test_ki_372_agy_approval_read_first(tmp):
             return _inject_text(hook_call(bridge, bargs, {"conversationId": cid}, cwd=repo)[1])
         return brief, ask, lambda *more: _agy_transcript(brain, cid, [*steps, *more]), director
 
-    for name, said in (("ki372_no", f"先不要。{KI017_WORDS}這句我收回"), ("ki372_ask", f"「{KI017_WORDS}」是什麼意思？"), ("ki372_more", f"{KI017_WORDS}，標題改藍色")):
+    for name, said in (("ki372_no", f"先不要。{KI017_WORDS}這句我收回"), ("ki372_ask", f"「{KI017_WORDS}」是什麼意思？"), ("ki372_mark", f"{KI017_WORDS}？"), ("ki372_more", f"{KI017_WORDS}，標題改藍色")):
         brief, ask, _, director = talk(name, _agy_user(1, said))
         text = ask()
         check(f"KI-372 {name}: not approved, the whole message shown", "SPEC_APPROVAL: WAITING" in text and "READ_FIRST" in text and said in text
               and "「- 使用者原話讀到：1」" in text and not (director / "brief-history").exists(), text)
         check(f"KI-372 {name}: said once, asks for no manual step", ask() == "" and not _manual_step_hits(text), text)
+    text = talk("ki372_long", _agy_user(1, KI017_WORDS + "，" + "說明" * 900 + "最後：先不要做"))[1]()
+    check("KI-372 a message cut in the note says how much is missing", "READ_FIRST" in text and "字沒列出" in text and "要讀完" in text, text[-300:])
     brief, ask, add, director = talk("ki372_later", _agy_user(1, KI017_WORDS), _agy_user(2, "順便把標題改藍色"))
     text = ask()
     check("KI-372 a later message is read first", "READ_FIRST" in text and "順便把標題改藍色" in text and "SPEC_APPROVAL: APPROVED" not in text, text)
@@ -2289,6 +2291,7 @@ def test_ki_359_agy_delivery(tmp):
     model, has printed it: not when a tool call was allowed with a note, not when the hook ended before its answer. Once each;
     a worker, a subagent and an unregistered conversation neither get one nor use it up."""
     bridge, cid, brain = HERE / "agy_hook_bridge.py", "ki359dir-conv", tmp / "ki359_brain"
+    env = {"USERPROFILE": str(tmp / "ki359_home"), "HOME": str(tmp / "ki359_home"), "CLAUDE_CODE_SESSION_ID": "", "DW_SESSION_ROLE": ""}
     repo = init_git_repo(tmp / "ki359_repo", {"DIRECTOR/REQUESTS.md": (ROOT / "templates" / "REQUESTS.md").read_text(encoding="utf-8")})
     director = repo / "DIRECTOR"
     config, state, box = director / "director_work.json", director / ".bridge_state", director / ".dw_state"
@@ -2301,7 +2304,7 @@ def test_ki_359_agy_delivery(tmp):
 
     def before_model(who=cid, script=bridge, *more):
         _, dec, out, err = hook_call(script, ["pre-invocation", "--state-dir", str(state), "--config", str(config), "--tools", str(TOOLS),
-                                              "--brain-root", str(brain), *more], {"conversationId": who, "workspacePaths": [str(repo)]}, cwd=repo)
+                                              "--brain-root", str(brain), *more], {"conversationId": who, "workspacePaths": [str(repo)]}, cwd=repo, env_extra=env)
         return _inject_text(dec) + (f" ERR {err}" if err.strip() else "")
 
     def given(source, who=cid):
@@ -2313,7 +2316,7 @@ def test_ki_359_agy_delivery(tmp):
     # a tool call that is allowed with a note does not hand it out, in any mode of the guard
     for mode in (["--b7-pre-tool"], ["--director-no-edit"], ["--b7-pre-tool", "--hard-only"], []):
         rc, dec, out, err = hook_call(HERE / "agy_guard.py", ["--rules", str(TOOLS / "guard_rules.json"), "--mode", "block", "--config", str(config),
-                                                              "--bridge-state", str(state), *mode], agy_tool_payload("run_command", {"CommandLine": "git status", "Cwd": str(repo)}, cid=cid), cwd=repo)
+                                                              "--bridge-state", str(state), *mode], agy_tool_payload("run_command", {"CommandLine": "git status", "Cwd": str(repo)}, cid=cid), cwd=repo, env_extra=env)
         check(f"KI-359 agy guard {mode}: allowed, the reminder still waits", dec.get("decision") == "allow" and not given("project") and "測試一" not in out, out + err)
     # the hook ends before its answer: the reminder and the queue are said by the next one
     broken = tmp / "ki359_broken"
@@ -2351,7 +2354,7 @@ def test_ki_359_agy_delivery(tmp):
     talk(cid, _agy_user(1, "先做首頁"), _agy_step(2, "MODEL", "PLANNER_RESPONSE", "好"), _agy_user(3, "再加一個匯出按鈕"), _agy_user(4, "報告要用繁體中文寫啊"))
     text = before_model()
     check("KI-343 agy a thing he corrected before is named", "H-343" in text and "U-1" in text and "再加一個匯出按鈕" in text, text)
-    rc, out, err = run_py(TOOLS / "request_ledger.py", ["check", "--director", str(director)], cwd=repo)
+    rc, out, err = run_py(TOOLS / "request_ledger.py", ["check", "--director", str(director)], cwd=repo, env_extra=env)
     check("KI-375 agy request_ledger.py check reads the conversation", "匯出按鈕" in out, out + err)
 
     # a Stop reminder is said once, by the queue

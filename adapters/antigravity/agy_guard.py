@@ -1030,19 +1030,17 @@ def _released(call, raw_payload, hg):
     conversation: base reads the copy agy_consent_reader builds from the host's log, and a record counts only when the copy
     it cites was rebuilt from that log just now. An MCP terminal's commands (extra_shell_cmds) are judged in two shells:
     released only when both agree. Any error in here releases nothing; the rules then judge the line as it is."""
-    reader, log = _consent_reader(), _host_log(raw_payload)
-    brain = reader.brain_of(log) if log else None
-    source = str(reader.mirror(call.get("session_id"), log)) if log else ""
-    load = hg.load_consent
+    facts, load = {**call, "transcript_path": ""}, hg.load_consent
 
-    def consent():
-        module = load()
+    def consent():  # asked for only when the line holds such an action: the log can be long
+        module, reader, log = load(), _consent_reader(), _host_log(raw_payload)
+        brain = reader.brain_of(log) if log else None
+        facts["transcript_path"] = str(reader.mirror(call.get("session_id"), log)) if log else ""
         books = module.books
         module.books = lambda folders: [b for b in books(folders) if reader.trusted(b, [brain])]
         return module
 
     hg.load_consent = consent
-    facts = {**call, "transcript_path": source}
     done, notes = [], []
 
     def lines_of(cmd, shells):

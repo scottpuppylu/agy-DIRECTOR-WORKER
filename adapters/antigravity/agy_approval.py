@@ -150,8 +150,13 @@ def find_evidence(words, steps, squash):
 
 
 def plain(text):
-    """Letters and digits only: to compare a whole message with the card's words."""
-    return re.sub(r"[\W_]+", "", text or "")
+    """Without spaces, quotes and full stops: to compare a whole message with the card's words. A question mark stays."""
+    return re.sub(r"[\s「」『』\"'“”‘’。．.，,、！!~～]+", "", text or "")
+
+
+def shown(text, most=1500):
+    text = " ".join(text.split())
+    return text if len(text) <= most else f"{text[:most]}…（還有 {len(text) - most} 字沒列出；全文是這個對話裡使用者的這一則訊息，要讀完）"
 
 
 def said_from(steps, step):
@@ -172,8 +177,8 @@ def read_first(found, steps, text, sg):
     facts = {"said": " ".join((said[0][1] if said else "").split())[:2000], "read_upto": newest}
     if found[2] and len(said) <= 1 or re.fullmatch(rf"\D{{0,3}}{newest}\D{{0,3}}", sg.field(sg.strip_comments(text), READ_LINE) or ""):
         return None, facts
-    shown = "\n".join(f"    [{at}] {' '.join(t.split())[:600]}" for at, t in [*said[:1], *said[1:][-10:]])
-    return (f"READ_FIRST: 使用者說的不只是卡上那句確認原話，或之後又說了話；先讀完整原文：\n{shown}\n    讀完確定是核准這張卡，就在卡上加一行"
+    rows = "\n".join(f"    [{at}] {shown(t)}" for at, t in [*said[:1], *said[1:][-10:]])
+    return (f"READ_FIRST: 使用者說的不只是卡上那句確認原話，或之後又說了話；先讀完整原文：\n{rows}\n    讀完確定是核准這張卡，就在卡上加一行"
             f"「- {READ_LINE}：{newest}」，下一輪自動核准；是反對、要改或看不懂，就改卡或用 ask_question 問使用者，不要加這一行"), facts
 
 
@@ -350,7 +355,7 @@ def _reverify(payload, brain_roots, sg, text, sha, rev, folder, tag, cid, state_
     found, why, tpath, sources, steps = _find(payload, brain_roots, text, sg, folder, cid)
     _state_seen(state_dir, cid, f"{sha}:REVERIFY_DONE")
     if found and not found[2]:  # KI-372: the card is approved already, so only the message itself is looked at
-        whole = " ".join(said_from(steps, found[1])[0][1].split())[:600]
+        whole = shown((said_from(steps, found[1]) or [(0, "")])[0][1])
         return [f"SPEC_APPROVAL: STILL_UNVERIFIED {tag} 使用者那則訊息不只有卡上的原話：「{whole}」。讀一次；不是核准就改卡、請使用者再確認"]
     if not found:
         return [f"SPEC_APPROVAL: STILL_UNVERIFIED {tag} {why}: {PROBLEM_TEXT.get(why, why)}（這份初衷卡先前沒有對話紀錄可對、"

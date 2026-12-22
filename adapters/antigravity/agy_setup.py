@@ -529,7 +529,7 @@ def build_hooks_config(args, adapter_dir, tools_dir, director_dir):
             "PreToolUse": [
                 {
                     "matcher": "*",
-                    "hooks": [{"type": "command", "command": spec_cmd, "timeout": 15}],
+                    "hooks": [{"type": "command", "command": spec_cmd, "timeout": 30}],
                 }
             ]
         }
@@ -579,7 +579,7 @@ def build_hooks_config(args, adapter_dir, tools_dir, director_dir):
         "PreToolUse": [
             {
                 "matcher": "run_command|read_file|view_file|view_file_outline|view_code_item|list_dir|grep_search|find_by_name|write_file|write_to_file|edit_file|replace_file_content|multi_replace_file_content|send_message|post_message|call_mcp_tool|mcp_.*|run_workflow|manage_task|invoke_subagent|swarm",
-                "hooks": [{"type": "command", "command": guard_cmd, "timeout": 15}],
+                "hooks": [{"type": "command", "command": guard_cmd, "timeout": 30}],
             }
         ]
     }
@@ -1516,7 +1516,7 @@ def main(argv=None):
         if dir_active and a.apply:
             _COMMON.write_json_atomic(director_dir / SETUP_STATE_NAME, setup_state)
 
-        if dir_active and a.apply:  # 5.2.0 KI-347, KI-374: after director_work.json is there, else the table is not made
+        if dir_active and a.apply:  # 5.2.0 KI-347, KI-374: what the base install says is not shown above; with --no-copy-tools it does not run
             try:
                 notes.extend(_COMMON.load_base_tool("install", here=HERE, prefix="_agy_setup_").request_lines(director_dir / "tools", make=True))
             except Exception as exc:  # noqa: BLE001 - the install is done; this is only a note

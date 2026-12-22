@@ -22,8 +22,8 @@
 - `agy_approval.py`（KI-372）：初衷卡的核准不再只看「原話有沒有出現在訊息裡」。以前使用者說「先不要」又引用那句話，也會被當成核准。現在訊息比原話多，或之後又說了話，就先列出完整原文給總監讀；總監確認後在卡上加一行編號就核准，使用者不用多做事。
 - `agy_hook_bridge.py`（KI-359）：待送的提醒印出來之後才記成已送達；hook 中途結束，下一次會再送。工具放行時附的說明不算送達。
 - `agy_hook_bridge.py`（KI-375、KI-343）：使用者說新的話時，列出要求清單更新之後他說過的話；和他以前糾正過的事很像時也會提醒。
-- `agy_setup.py`（KI-347、KI-374）：安裝完建立空的 `DIRECTOR/REQUESTS.md`（已有的不動），並提醒總監看專案的開關寫在哪裡。
-- `agy_setup.py`：`PostToolUse`、`Stop` 的時限改成 30 秒，`PreInvocation` 改成 20 秒。電腦很忙時實測會超過原本的 10～15 秒，提醒會被切掉。
+- `agy_setup.py`（KI-347、KI-374）：安裝完會印出提醒，請總監看專案的開關寫在哪裡；加 `--no-copy-tools` 時也會建立空的 `DIRECTOR/REQUESTS.md`（已有的不動）。
+- `agy_setup.py`：`PreToolUse`、`PostToolUse`、`Stop` 的時限改成 30 秒，`PreInvocation` 改成 20 秒。電腦很忙時實測會超過原本的 10～15 秒，提醒會被切掉。
 - 新增測試組 `test_ki_372_agy_approval_read_first`、`test_ki_359_agy_delivery`；`test_ki_299_agy_release` 改成測同意紀錄。
 
 ### 規則檔改動

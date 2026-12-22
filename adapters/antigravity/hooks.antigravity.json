@@ -7,7 +7,7 @@
           {
             "type": "command",
             "command": "python -B -I -X utf8 DIRECTOR/adapters/antigravity/spec_gate_hook.py --brief DIRECTOR/BRIEF.md --director DIRECTOR --tools DIRECTOR/tools --audit DIRECTOR/audit/{worktree}.jsonl",
-            "timeout": 15
+            "timeout": 30
           }
         ]
       }
@@ -21,7 +21,7 @@
           {
             "type": "command",
             "command": "python -B -I -X utf8 DIRECTOR/adapters/antigravity/agy_guard.py --rules DIRECTOR/tools/guard_rules.json --profile worker --mode remind --protect DIRECTOR --pause-flag DIRECTOR/PAUSE.flag --sessions DIRECTOR/.sessions.json --audit DIRECTOR/audit/{worktree}.jsonl --bridge-state DIRECTOR/.bridge_state",
-            "timeout": 15
+            "timeout": 30
           }
         ]
       }
