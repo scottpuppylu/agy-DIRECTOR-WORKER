@@ -1,6 +1,47 @@
 # CHANGELOG
 
-版本號在 `VERSION`（`5.0.0+agy.10`，依 4.0.0 變體規格 `SPEC_VARIANTS_400`（建置文件，不隨本 repo 發佈）採用 PEP 440 `+agy.N` 格式接續 `3.0.0-agy.7`、`4.0.0+agy.8`、`4.0.1+agy.9` 遞增，永不歸 `1`）。基板 `5.0.0` 原文完整保留於 `CHANGELOG-upstream.md`。
+版本號在 `VERSION`（`5.2.0+agy.13`，依 4.0.0 變體規格 `SPEC_VARIANTS_400`（建置文件，不隨本 repo 發佈）採用 PEP 440 `+agy.N` 格式接續 `3.0.0-agy.7`、`4.0.0+agy.8`、`4.0.1+agy.9` 遞增，永不歸 `1`）。基板 `5.2.0` 原文完整保留於 `CHANGELOG-upstream.md`。
+
+## 5.2.0+agy.13 — 2026-12-22
+
+跟上基板 DIRECTOR-WORK 5.2.0（commit `4df507c`）。MINOR：修實際專案用 5.1.0 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 5.2.0 段；這裡只寫 agy 自己的部分。
+
+| 上游項目 | 怎麼處理（沿用／改寫／不做） | 理由 |
+|---|---|---|
+| 基板 5.2.0 的檔案（KI-340～378） | 沿用 | 逐位元組相同，`base_sync_check --strict` 是 PASS |
+| KI-351、KI-372（使用者的同意） | 改寫 | Antigravity 的對話紀錄格式不同，`agy_consent_reader.py` 把它轉成基板讀得懂的副本 |
+| KI-359、KI-375、KI-343（待送提醒） | 改寫 | 這個平台只有 `PreInvocation` 的文字確定進得到對話，改由它送 |
+| KI-369（自己暫存資料夾的規則） | 不做 | 那條規則認的是 Claude Code 的路徑；Antigravity 的 `scratch/` 本來就可以寫 |
+| 5.1.0 的臨時補丁 `interim_5.1.0/` | 拿掉 | 5.2.0 已經內建 `request_ledger.py` |
+
+### 行為改變
+
+- `agy_guard.py`（KI-372）：不再用詞表判斷使用者是同意還是不要。總監讀完使用者的話，用 `consent.py` 記下是哪一則、哪一條指令，程式只核對事實：話是使用者說的、指令一樣、之後有沒有再說話。沒有紀錄就不放行，擋下的訊息會附完整指令。
+- `agy_guard.py`：已登記的工作者和子代理不能替使用者記同意。
+- `agy_guard.py`：自己出錯時，會改東西的呼叫擋下，總監的對話改成詢問；不碰密鑰的讀取照常。讀不到使用者的話時只是不放行，不影響其他工作。
+- `agy_approval.py`（KI-372）：初衷卡的核准不再只看「原話有沒有出現在訊息裡」。以前使用者說「先不要」又引用那句話，也會被當成核准。現在訊息比原話多，或之後又說了話，就先列出完整原文給總監讀；總監確認後在卡上加一行編號就核准，使用者不用多做事。
+- `agy_hook_bridge.py`（KI-359）：待送的提醒印出來之後才記成已送達；hook 中途結束，下一次會再送。工具放行時附的說明不算送達。
+- `agy_hook_bridge.py`（KI-375、KI-343）：使用者說新的話時，列出要求清單更新之後他說過的話；和他以前糾正過的事很像時也會提醒。
+- `agy_setup.py`（KI-347、KI-374）：安裝完建立空的 `DIRECTOR/REQUESTS.md`（已有的不動），並提醒總監看專案的開關寫在哪裡。
+- `agy_setup.py`：`PostToolUse`、`Stop` 的時限改成 30 秒，`PreInvocation` 改成 20 秒。電腦很忙時實測會超過原本的 10～15 秒，提醒會被切掉。
+- 新增測試組 `test_ki_372_agy_approval_read_first`、`test_ki_359_agy_delivery`；`test_ki_299_agy_release` 改成測同意紀錄。
+
+### 規則檔改動
+
+- 基板規則檔的改動見 `CHANGELOG-upstream.md` 的 5.2.0 段，這裡照用。
+- `AGENTS.md`（Antigravity 外掛的規則）：只更新標題裡的版本號，規則文字沒有改。
+
+### 從 5.1.0 升級
+
+- 先照 `CHANGELOG-upstream.md` 5.2.0 段的「遷移」做，再重跑一次 `agy_setup.py --apply`。
+- 總監的對話要登記過（`--register-director <CID>`），才收得到待送的提醒。
+- 總監看一次專案的開關寫在哪裡，填 `requests.switch_patterns`；沒有就填 `[]`。
+
+### 延後
+
+- 沒有在 5.2.0 的 App、CLI、IDE 裡實測，見 `adapters/antigravity/README.md` 的 `NOT_VERIFIED` 清單。
+
+對齊初衷：初衷 5（成品要真的對：使用者說的話由總監讀懂，不用關鍵字猜）；不誤擋；使用者不用多做事。
 
 ## 5.1.0+agy.12 — 2026-12-19
 

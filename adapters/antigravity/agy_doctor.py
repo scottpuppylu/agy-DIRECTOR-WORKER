@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Environment, hooks, plugin & .agent/rules/ diagnostics for agy-DIRECTOR-WORKER (5.1.0+agy.12)."""
+"""Environment, hooks, plugin & .agent/rules/ diagnostics for agy-DIRECTOR-WORKER (5.2.0+agy.13)."""
 import argparse
 import datetime
 import hashlib

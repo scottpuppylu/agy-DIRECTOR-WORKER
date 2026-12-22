@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-test suite for adapters/antigravity (agy-DIRECTOR-WORKER 5.1.0+agy.12).
+"""Self-test suite for adapters/antigravity (agy-DIRECTOR-WORKER 5.2.0+agy.13).
 
 Exercises R6 (`spec_gate_hook.py`), `agy_guard.py` (fail-closed, G00/G01/G02/AG43/G50/AG53,
 PowerShell `-Path:`, `find_by_name`, `--protect`, MCP mapping, `--pause-flag`, `--overwrite-utf8`),

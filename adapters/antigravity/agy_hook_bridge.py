@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Antigravity lifecycle hook bridge (SessionStart / PostToolUse / PreInvocation / Stop, 5.1.0+agy.12).
+"""Antigravity lifecycle hook bridge (SessionStart / PostToolUse / PreInvocation / Stop, 5.2.0+agy.13).
 
 Provides unified single-process PostToolUse dispatch (`post-tool --audit-log --inject-scan`),
 SessionStart resume header injection (with P-LANG + N6 NOW line and optional N11 rules-load
@@ -12,6 +12,9 @@ worktree-aware RESUME_STATE freshness (G6).
 (`agy_approval.py`): the card's 使用者確認原話 must appear in a USER_EXPLICIT step of this conversation's
 host transcript (or in the answer to an ask_question), never in agent text; then it writes the same
 snapshot + approval record `spec_gate.py approve` writes. Nobody runs a command by hand.
+
+5.2.0 KI-359, KI-375, KI-343: PreInvocation is the one hook whose text is known to reach the model, so it alone hands out the
+reminders kept in the base's notices.py and the queue of this bridge, and marks them after its answer is printed.
 """
 import argparse
 import datetime

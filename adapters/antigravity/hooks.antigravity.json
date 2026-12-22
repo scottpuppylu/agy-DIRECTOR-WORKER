@@ -42,7 +42,7 @@
           {
             "type": "command",
             "command": "python -B -I -X utf8 DIRECTOR/adapters/antigravity/agy_hook_bridge.py post-tool --audit-log DIRECTOR/audit/{worktree}.jsonl --state-dir DIRECTOR/.bridge_state --inject-scan",
-            "timeout": 15
+            "timeout": 30
           }
         ]
       }
@@ -51,14 +51,14 @@
       {
         "type": "command",
         "command": "python -B -I -X utf8 DIRECTOR/adapters/antigravity/agy_hook_bridge.py pre-invocation --state-dir DIRECTOR/.bridge_state --resume DIRECTOR/RESUME_STATE.md",
-        "timeout": 10
+        "timeout": 20
       }
     ],
     "Stop": [
       {
         "type": "command",
         "command": "python -B -I -X utf8 DIRECTOR/adapters/antigravity/agy_hook_bridge.py stop-check --resume DIRECTOR/RESUME_STATE.md --repo . --sessions DIRECTOR/.sessions.json --state-dir DIRECTOR/.bridge_state",
-        "timeout": 10
+        "timeout": 30
       }
     ]
   }

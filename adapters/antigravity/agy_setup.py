@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Workspace bootstrap & upgrade helper for agy-DIRECTOR-WORKER (5.1.0+agy.12). Dry-run by default; --apply writes.
+"""Workspace bootstrap & upgrade helper for agy-DIRECTOR-WORKER (5.2.0+agy.13). Dry-run by default; --apply writes.
 
 Places the project's `DIRECTOR/` folder INSIDE `<PRIMARY_REPO>/DIRECTOR/` (item R3),
 git-ignores it via shared `.git/info/exclude` + `DIRECTOR/.gitignore`, deploys
@@ -65,7 +65,7 @@ def read_version(rules_root):
         txt = vf.read_text(encoding="utf-8-sig", errors="replace").strip()
         if txt:
             return txt
-    return "5.1.0+agy.12"
+    return "5.2.0+agy.13"
 
 
 def _read_language_settings(director_dir, rules_root):
@@ -334,7 +334,7 @@ def run_base_install(rules_root, tools_target, execute=False):
     cmd = [sys.executable, "-B", "-I", "-X", "utf8", str(inst), "install", "--to", str(tools_target), "--rules", str(rules_root)]
     if execute:
         cmd.append("--execute")
-    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
     return proc.returncode, proc.stdout, proc.stderr
 
 
@@ -618,10 +618,10 @@ def build_hooks_config(args, adapter_dir, tools_dir, director_dir):
     cfg["agydw-audit-and-bridge"] = {
         "SessionStart": [{"type": "command", "command": session_cmd, "timeout": 10}],
         "PostToolUse": [
-            {"matcher": "*", "hooks": [{"type": "command", "command": post_unified_cmd, "timeout": 15}]}
+            {"matcher": "*", "hooks": [{"type": "command", "command": post_unified_cmd, "timeout": 30}]}
         ],
-        "PreInvocation": [{"type": "command", "command": pre_inv_cmd, "timeout": 10}],
-        "Stop": [{"type": "command", "command": stop_cmd, "timeout": 10}],
+        "PreInvocation": [{"type": "command", "command": pre_inv_cmd, "timeout": 20}],
+        "Stop": [{"type": "command", "command": stop_cmd, "timeout": 30}],
     }
     return cfg
 
@@ -1515,6 +1515,12 @@ def main(argv=None):
         }
         if dir_active and a.apply:
             _COMMON.write_json_atomic(director_dir / SETUP_STATE_NAME, setup_state)
+
+        if dir_active and a.apply:  # 5.2.0 KI-347, KI-374: after director_work.json is there, else the table is not made
+            try:
+                notes.extend(_COMMON.load_base_tool("install", here=HERE, prefix="_agy_setup_").request_lines(director_dir / "tools", make=True))
+            except Exception as exc:  # noqa: BLE001 - the install is done; this is only a note
+                notes.append(f"~ NOTE REQUESTS.md not made ({type(exc).__name__})")
 
         for act in actions:
             print(("APPLY " if a.apply else "PLAN  ") + act)

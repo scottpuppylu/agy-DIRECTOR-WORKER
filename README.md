@@ -47,21 +47,17 @@
 | `docs/11_claude_desktop.md` | 對照 Claude 版時 |
 | `adapters/`、`tools/`、`templates/` | 安裝、查驗時（Antigravity 的檔案在 adapters/antigravity/） |
 
-## 防漏查（5.1.0 必做）
-
-裝好 `DIRECTOR/tools/` 後，總監照 [`interim_5.1.0/README.md`](interim_5.1.0/README.md) 做一次；已裝的也補做。防止「做好了，使用者卻拿不到」。
-
 ## 所屬系列
 
-本變體＝基板 `5.1.0`（`b60e9b9`）＋`adapters/antigravity/`。
+本變體＝基板 `5.2.0`（`4df507c`）＋`adapters/antigravity/`。
 
 | repo | 給哪個平台用 | 目前版號 |
 |---|---|---|
-| 基板 https://github.com/scottpuppylu/DIRECTOR-WORK | 不限：做新變體，或只讀規則和工具 | `5.1.0` |
+| 基板 https://github.com/scottpuppylu/DIRECTOR-WORK | 不限：做新變體，或只讀規則和工具 | `5.2.0` |
 | cld https://github.com/scottpuppylu/cld-DIRECTOR-WORKER | Claude Code | `5.1.0+cld.6` |
 | dsh https://github.com/scottpuppylu/dsh-DIRECTOR-WORKER | DeepSeek | `5.1.0+ds.12` |
 | cdx https://github.com/scottpuppylu/cdx-DIRECTOR-WORKER | OpenAI Codex | `5.1.0+cdx.19` |
-| agy https://github.com/scottpuppylu/agy-DIRECTOR-WORKER | Google Antigravity | `5.1.0+agy.12` |
+| agy https://github.com/scottpuppylu/agy-DIRECTOR-WORKER | Google Antigravity | `5.2.0+agy.13` |
 
 ## 新增（只有這個變體有）
 

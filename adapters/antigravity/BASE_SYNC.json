@@ -1,25 +1,23 @@
 {
   "schema": "dw-base-sync/1",
   "adapter": "adapters/antigravity/",
-  "base_commit": "b60e9b90bdfce3c1a25175219572d6324e86c64a",
+  "base_commit": "4df507cf7adf58d2dcfdbc32dec519ac09f75422",
   "overrides": {
     "README.md": {
-      "why": "Antigravity variant landing page (4.0.1+agy.9, reviewed against base v410-b3w a9fb599: the base README's must-read line dropped the strict reading order (C3L7 KI-194/255), ported to step 1 here; earlier (6d4730d) the base only slimmed its own must-read wording (KI-066); B8a/B8d must-read slimming + 24,576 B CRLF chain budget with adapters/antigravity/rules/director-work.md; 5.0.0 KI-066: at least 2,048 B free in CRLF, details moved to adapters/antigravity/README.md section 6); 5.0.0 release: the base README only moved the series table to 5.0.0 / cld.5 / ds.11 / cdx.17 / agy.10, which this README's series table has too; 5.0.1: the base README only moved the series table to 5.0.1 / cld.6 / ds.12 / cdx.18 / agy.11; this README's series table has the serials that were released, cld.5 / ds.11 (KI-282: 5.0.0+cld.5 and 5.0.0+ds.11 never went out); 5.1.0: the base README only moved the series table to 5.1.0 / cld.6 / ds.12 / cdx.19 / agy.12, which this README's series table has too",
-      "base_sha256": "2cbe9d57a81ac32acd9a70fa3a557bb36ef987facee625438f96004d3ace2db8"
+      "why": "Antigravity variant landing page (4.0.1+agy.9, reviewed against base v410-b3w a9fb599: the base README's must-read line dropped the strict reading order (C3L7 KI-194/255), ported to step 1 here; earlier (6d4730d) the base only slimmed its own must-read wording (KI-066); B8a/B8d must-read slimming + 24,576 B CRLF chain budget with adapters/antigravity/rules/director-work.md; 5.0.0 KI-066: at least 2,048 B free in CRLF, details moved to adapters/antigravity/README.md section 6); 5.0.0 release: the base README only moved the series table to 5.0.0 / cld.5 / ds.11 / cdx.17 / agy.10, which this README's series table has too; 5.0.1: the base README only moved the series table to 5.0.1 / cld.6 / ds.12 / cdx.18 / agy.11; this README's series table has the serials that were released, cld.5 / ds.11 (KI-282: 5.0.0+cld.5 and 5.0.0+ds.11 never went out); 5.1.0: the base README only moved the series table to 5.1.0 / cld.6 / ds.12 / cdx.19 / agy.12, which this README's series table has too; 5.2.0: the base README moved the series table to 5.2.0 and reworded two sentences (AI tools, the pending page) that this README does not have",
+      "base_sha256": "4f2339f77a9c0526938e6e12116439a6ebbec8d1e741719e5d14584794acff04"
     },
     "CHANGELOG.md": {
       "why": "Variant release history (4.0.1+agy.9; the 5.0.0 section is written by the Director at merge time), upstream handling tables, SPEC_VARIANTS_400 mapping, NOT_PORTED/NOT_VERIFIED, and preserved 3.0.0-agy.7 & 2.6.0-agy.* history; base CHANGELOG.md (v410-b3w a9fb599) kept byte-for-byte in CHANGELOG-upstream.md",
-      "base_sha256": "18919b7c1f604b214203323f8e9e4ea3510c9a09685ea68e43a64044f85f47bc"
+      "base_sha256": "64a9b9608f0c9bcc1127b2ede07f2175a0f4993fc2b926b0480cd401d975d0ca"
     },
     "VERSION": {
-      "why": "Antigravity variant version identifier in PEP 440 +agy.N continuing monotonic serial from 3.0.0-agy.7 (5.1.0+agy.12)",
-      "base_sha256": "c0eacacd7e27bbf341d21e7e0e2997a363840a210d8e358d4babaebd765b5bfd"
+      "why": "Antigravity variant version identifier in PEP 440 +agy.N continuing monotonic serial from 3.0.0-agy.7 (5.2.0+agy.13)",
+      "base_sha256": "e791457c25b99d69f3d5ca028f6a7f6d88f7e2d85af5162a92a8c5f3aecf59b0"
     }
   },
   "not_ported": {},
   "variant_files": {
-    "interim_5.1.0/README.md": "Interim for KI-347 / KI-348 until the next version has it built in: a project check and its steps, the same in all five repos",
-    "interim_5.1.0/request_ledger.py": "Interim for KI-347 / KI-348 until the next version has it built in: a project check and its steps, the same in all five repos",
     "BASE_VERSION": "Frozen base release version checked by tools/base_sync_check.py",
     "VARIANT_SYNC.md": "Variant version sync ledger (BASE_VERSION=4.0.1, BASE_COMMIT=a9fb599 v410-b3w, MAX_BEHIND_MINOR=1) checked by base_sync_check.py --sync",
     "CHANGELOG-upstream.md": "Verbatim byte copy of base CHANGELOG.md (v410-b3w a9fb599) inspected by base tools/selftest.py",

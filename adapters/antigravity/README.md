@@ -1,6 +1,6 @@
 # Antigravity 轉接層（`adapters/antigravity/`）
 
-本目錄是 `DIRECTOR-WORK 5.1.0`（公開發版 commit `b60e9b9`，標籤 `v5.1.0`）的 Antigravity（App 2.0 / IDE / CLI）變體轉接層（版本 `5.1.0+agy.12`），與上游純規則／治理基底分工：**基底 `tools/` 原樣保留，平台適配、Hook 與外掛全部集中於 `adapters/antigravity/`**。
+本目錄是 `DIRECTOR-WORK 5.2.0`（commit `4df507c`）的 Antigravity（App 2.0 / IDE / CLI）變體轉接層（版本 `5.2.0+agy.13`），與上游純規則／治理基底分工：**基底 `tools/` 原樣保留，平台適配、Hook 與外掛全部集中於 `adapters/antigravity/`**。
 
 ## 無頭 CLI（`agy -p`）實跑注意（5.0.0 實跑發現）
 
@@ -17,11 +17,12 @@
 | **新增** | `agy_common.py` | 轉接層共用輔助：委派 `tools/_common.py` 的原子寫檔、Git root／worktree／common dir 探索、JSONL 尾端掃描、`G2` exit code 判定與 `D7` usage 數值檢查 |
 | **新增** | `agy_guard.py` | Antigravity `PreToolUse` 安全帶：正規化工具後載入 `tools/hook_guard.py`（`G00`–`G57`、`AG43`、`AG40`、`AG53`、`--protect`、`--hard-only`），並於啟用 `--b7-pre-tool` / `--director-no-edit` / `--usage-line` / `--pause-hook` 時轉呼叫基板 4.0.0 B7 hooks（`hook_guard --hook pre-tool`、`usage_line`、`pause_ctl`） |
 | **新增** | `agy_hook_bridge.py` | **G3** 單一進程 `post-tool`（`audit_log` + `poll_hint` + `inject_scan`）、`session-start`（注入 `LANG:`/`NOW:` 與可選 **N11** `doctor --rules-load-record`）、`pre-invocation`（壓縮偵測與可選 `--lang-hook` 上一則回覆檢查去重）與 **G6** `stop-check`（串接 `--lang-hook` / `--stop-gate` / `--round-guard` 與 worktree-aware RESUME_STATE 檢查） |
+| **新增** | `agy_approval.py`、`agy_consent_reader.py` | 初衷卡在對話裡核准；把 Antigravity 的對話紀錄轉成基板 `consent.py`、`heard.py` 讀得懂的副本（放 `DIRECTOR/.dw_state/agy/projects/`，每次都從宿主的紀錄重做，改副本沒有用） |
 | **新增** | `agy_rules_sync.py`、`rules/director-work.md` | **N10** 單一來源規則產生器：由純 Python stdlib 從基板 `templates/AGENTS.md` 加上 `trigger: always_on` YAML frontmatter 與短附註產生工作區規則，另支援 `--split-agents-md` 多平台拆分 |
 | **新增** | `agy_audit.py`、`agy_usage.py` | `transcript.jsonl`／`transcript_full.jsonl` 雜湊鏈與單遍串流 Token 統計（**G7**／**D7**）；4.0.0 新增 `--record-statusline`（Antigravity CLI `statusLine` 官方額度寫入 `usage.json`）與 `--reset-plan`（委派 `tools/reset_time.py`，App/IDE 無官方檔時 `--pacific-fallback` 推算太平洋午夜標 `(推算)`） |
 | **新增** | `agy_setup.py`、`agy_setup_check.py`、`agy_doctor.py` | 一鍵在 `<REPO>/DIRECTOR/`（**R3**）初始化／升級、`--runtime-guard` 一鍵開啟 4.0.0 護欄、`--split-agents-md`、`--user-snippet` 僅印不寫、`--apply-user-snippet`（PO 在對話同意後寫使用者層，寫前備份）、`agy_rules_sync` YAML 標頭驗證、`agy_doctor.py --probe-hooks` 實跑探針 |
-| **新增** | `hooks.antigravity.json`、`plugin/director-work/`、`workflows/`、`fixtures/` | Hook 範本、精簡外掛（`5.1.0+agy.12`，內建 `seatbelt_hook.py` fallback）、並行 `gate_verify_workflow.py`（保留 `af0e859` 單一 exit code 檢查） |
-| **新增** | `agy_version.py`、`base_sync_check.py`、`VARIANT.json`、`BASE_SYNC.json`、`selftest_antigravity.py` | PEP 440 `+agy.N` 單調序號檢查（銜接 `3.0.0-agy.7` → `4.0.0+agy.8` → `5.1.0+agy.12`，永不歸 `1`）、委派基板 `tools/base_sync_check.py`、變體強度/必讀鏈宣告與轉接層全套自檢 |
+| **新增** | `hooks.antigravity.json`、`plugin/director-work/`、`workflows/`、`fixtures/` | Hook 範本、精簡外掛（`5.2.0+agy.13`，內建 `seatbelt_hook.py` fallback）、並行 `gate_verify_workflow.py`（保留 `af0e859` 單一 exit code 檢查） |
+| **新增** | `agy_version.py`、`base_sync_check.py`、`VARIANT.json`、`BASE_SYNC.json`、`selftest_antigravity.py` | PEP 440 `+agy.N` 單調序號檢查（銜接 `3.0.0-agy.7` → `4.0.0+agy.8` → `5.2.0+agy.13`，永不歸 `1`）、委派基板 `tools/base_sync_check.py`、變體強度/必讀鏈宣告與轉接層全套自檢 |
 | **沿用上游** | `tools/_common.py`、`_runtime.py`、`spec_gate.py`、`safety_gate.py`、`gate_check.py`、`scope_check.py`、`hook_guard.py`、`lang_check.py`、`stop_gate.py`、`round_check.py`、`usage_line.py`、`reset_time.py`、`pause_ctl.py`、`dwlock.py`、`doctor.py`（`--rules-load*`）、`base_sync_check.py`、`readme_check.py`、`privacy_scan.py` 等 | 全部與 `4.0.1`（`6ed4b2d`）逐位元組相同（僅 `tools/selftest.py` 調整 2 處非 Claude README 問句） |
 | **平台取代（未單獨使用 CLI 入口）** | `setup_project_settings.py`、`poll_hint.py`、`transcript_audit.py`、`usage_report.py`、`browser_check.py`、`context_probe.py`、`choice_reconcile.py` | 檔案留在 `tools/` 以保持基底同步；Antigravity 由 `agy_setup.py`、`agy_hook_bridge.py`、`agy_audit.py`（盲審稽核是 `agy_audit.py blind`，5.0.0 KI-172）、`agy_usage.py`、`agy_doctor.py` 承接 |
 
@@ -49,14 +50,21 @@
    python -B -I -X utf8 DIRECTOR/adapters/antigravity/agy_setup_check.py --strict DIRECTOR --repo <REPO>
    python -B -I -X utf8 DIRECTOR/adapters/antigravity/agy_doctor.py --repo <REPO> --probe-hooks
    ```
-   `DOCTOR_AGY` 印 `fail=0` 即安裝完成。小白模式和一般模式用同一行：doctor 讀 `agy_setup.py` 寫的 `DIRECTOR/.agydw_setup_state.json` 判斷裝的是哪一種（`INFO setup_mode`），不用另加 `--beginner`。
+   `DOCTOR_AGY` 印 `fail=0` 即安裝完成。總監接著看一次專案的開關寫在哪裡，把找得到它們的規則填進 `director_work.json` 的 `requests.switch_patterns`；真的沒有開關就填 `[]`，不用問使用者。小白模式和一般模式用同一行：doctor 讀 `agy_setup.py` 寫的 `DIRECTOR/.agydw_setup_state.json` 判斷裝的是哪一種（`INFO setup_mode`），不用另加 `--beginner`。
 
 ## 三、R6 與已知邊界（不誇大能力）
 
 - **`spec_gate_hook.py` 原則**：讀不到或解析失敗的 stdin JSON、`GATE_RULES.json`、`spec_gate.py`，或缺少 `cwd` 的相對寫入路徑，一律回傳 `{"decision": "deny"}`（Fail-Closed）；永遠即時呼叫 `spec_gate.check()`，不寫通過快取。
 - **就算初衷卡已 PASS 仍永遠攔截**（規則 `AG_SG_SELF_APPROVE`、`AG_SG_HOST_LOG`，目的、反例和合法出口寫在 `spec_gate_hook.py` 的 `BLOCK_RULES`）：執行 `spec_gate.py approve`、`gate_check.py --snapshot`（含縮寫 `--snap`）、`agy_hook_bridge.py pre-invocation`；只是讀或搜尋這些檔（`grep approve tools/spec_gate.py`）不擋。也擋寫入 Antigravity 自己的對話紀錄 `~/.gemini/antigravity*/brain/*/.system_generated/**`，以及寫入 `DIRECTOR/tools/**`、`DIRECTOR/adapters/**`、`DIRECTOR/brief-history/**`、`.agents/hooks*.json`、`.agents/plugins.json`、`seatbelt_hook.py`。
 - **LOCK 前只擋已知危險類（KI-015）**：初衷卡還沒 `LOCKED` 時，只擋 `GATE_RULES.json` 列出的五類：寫檔（`write_tools`）、shell（`shell_tools`）、派子代理（`dispatch_tools`）、對外送訊息（`send_tools`）、會改東西的 MCP（動作不是讀取字首）。其他工具一律放行並在稽核檔記 `ALLOW_UNLISTED`（`--audit`），包括 Plan Mode 的 `enter_plan_mode` / `exit_plan_mode`、`ask_question`、介面／模式工具和沒見過的工具；Plan Mode 開著也能照常寫 BRIEF、交計畫。寫 `DIRECTOR/BRIEF.md` 和 DIRECTOR 狀態檔（`director_allow`）是第一個判斷，任何模式都放行。唯讀 git（status、log、diff、show、rev-parse、`branch --list`、`tag -l` …）依指令實際做什麼判斷（基板 `git_change`），不靠指令清單。放行的唯讀指令若帶了會寫檔、叫別的程式或改狀態的選項（`sort --output`、`git grep --open-files-in-pager=sh`、`rg --pre`、`gate_check.py --out src/…`、`delete_guard.py --trash`），不論寫全名還是縮寫（`--outp`、`--op=`、`--ou=`）都等 LOCK（規則 `AG_SG_PRELOCK_OPTION`，5.0.0 KI-057／KI-058）；DIRECTOR/tools 檢查的輸出寫到 `DIRECTOR/` 或 repo 外照常放行。擋下時的訊息會寫明現在可以做什麼。
-- **規格核准在對話中完成（5.0.0 KI-017）**：總監在對話裡問使用者卡對不對（一般回話或 `ask_question` 都可以），把使用者的原話照抄進 BRIEF 的「使用者確認原話」、記確認時間、改成 `LOCKED`。下一次呼叫模型前，`PreInvocation` hook（`agy_hook_bridge.py pre-invocation --brief`，由 `agy_approval.py` 判斷）讀宿主給的 `transcriptPath` 對話紀錄：原話出現在使用者自己的訊息（`USER_REQUEST`）或 `ask_question` 的回答裡，就自動核准，寫 `brief-history/<版次>-<雜湊>.md` 快照和 `.approval.json`（`source`、`transcript_sha256`、`step_index`、`message_time`），並在對話顯示 `SPEC_APPROVAL: APPROVED`；原話只出現在代理自己的文字、子代理或 `send_message` 裡算自我核准，不算（`SPEC_APPROVAL: WAITING` 寫原因和下一步）。同一句原話不能拿去核准新版次。hook 完全讀不到這個對話的紀錄（沒收到 `transcriptPath`、brain 資料夾也沒有）時，照基板 `approve --from-chat` 沒有 `--transcript` 的做法把卡上原話記成未驗證（`SPEC_APPROVAL: APPROVED_UNVERIFIED`，`.approval.json` 為 `source=brief verified=false status=UNVERIFIED`，gate 只給警告、不擋；5.0.0 C1A 裁定 11），之後讀得到紀錄會自動補對一次：對上改成已驗證（`VERIFIED`），對不上提醒一次（`STILL_UNVERIFIED`），不刪任何東西；別的對話的紀錄仍然不算。代理自己跑 `spec_gate.py approve` 或直接叫 hook 一律被擋。總監看到 `SPEC_APPROVAL: APPROVED` 或用 `spec_gate.py check` 看到 `SPEC_GATE: PASS` 再開工。全程不叫使用者開終端機、貼東西、關 Plan Mode、關 hook 或手動存檔。
+- **規格核准在對話中完成（5.0.0 KI-017）**：總監在對話裡問使用者卡對不對（一般回話或 `ask_question` 都可以），把使用者的原話照抄進 BRIEF 的「使用者確認原話」、記確認時間、改成 `LOCKED`。下一次呼叫模型前，`PreInvocation` hook（`agy_hook_bridge.py pre-invocation --brief`，由 `agy_approval.py` 判斷）讀宿主給的 `transcriptPath` 對話紀錄：原話出現在使用者自己的訊息（`USER_REQUEST`）或 `ask_question` 的回答裡，而且那則訊息只有這句、之後他沒有再說話，就自動核准；他說得比較多或之後又說了話，程式不猜意思（5.2.0 KI-372），把完整原文列給總監（`READ_FIRST`），總監讀完確定是核准，就在卡上加一行「- 使用者原話讀到：<編號>」，下一次呼叫模型前核准，使用者不用多做事。核准時寫 `brief-history/<版次>-<雜湊>.md` 快照和 `.approval.json`（`source`、`transcript_sha256`、`step_index`、`message_time`），並在對話顯示 `SPEC_APPROVAL: APPROVED`；原話只出現在代理自己的文字、子代理或 `send_message` 裡算自我核准，不算（`SPEC_APPROVAL: WAITING` 寫原因和下一步）。同一句原話不能拿去核准新版次。hook 完全讀不到這個對話的紀錄（沒收到 `transcriptPath`、brain 資料夾也沒有）時，照基板 `approve --from-chat` 沒有 `--transcript` 的做法把卡上原話記成未驗證（`SPEC_APPROVAL: APPROVED_UNVERIFIED`，`.approval.json` 為 `source=brief verified=false status=UNVERIFIED`，gate 只給警告、不擋；5.0.0 C1A 裁定 11），之後讀得到紀錄會自動補對一次：對上改成已驗證（`VERIFIED`），對不上提醒一次（`STILL_UNVERIFIED`），不刪任何東西；別的對話的紀錄仍然不算。代理自己跑 `spec_gate.py approve` 或直接叫 hook 一律被擋。總監看到 `SPEC_APPROVAL: APPROVED` 或用 `spec_gate.py check` 看到 `SPEC_GATE: PASS` 再開工。全程不叫使用者開終端機、貼東西、關 Plan Mode、關 hook 或手動存檔。
+- **使用者的同意由總監讀、由程式核對（5.2.0 KI-372、KI-351）**：推送、刪分支、刪工作樹、推標籤被擋時，總監讀使用者的話，用 `consent.py grant` 記下是哪一則訊息、哪一條指令，再跑一次就會放行。這裡的指令要寫完整：
+  - `python -I -X utf8 DIRECTOR/tools/consent.py messages --session <對話 ID>`：列出使用者說過的話和編號（`agy-…`）；
+  - `python -I -X utf8 DIRECTOR/tools/consent.py grant --session <對話 ID> --message <編號> -- git push origin main`；
+  - 使用者後來又說了話，會先列出來，讀完用 `consent.py read --session <對話 ID> --upto <編號> --verdict 仍有效|改了|取消` 記一次。
+  `--session` 要寫，因為 Antigravity 不把對話 ID 放進環境變數；擋下的訊息裡已經附上。已登記成工作者的對話和子代理不能記，改成把訊息轉給總監。只有宿主的紀錄算數；強制推送、`git clean`、刪主分支照樣不能放行。
+- **提醒怎麼送到總監（5.2.0 KI-359）**：待送的提醒只由 `PreInvocation` 交出去，印出來之後才記成已送達。工具被放行時附的說明（`PreToolUse` 的 `reason`）沒有證據顯示模型讀得到，不算送達。只有 `runtime.roles.director_sessions` 登記過的對話（安裝時的 `--register-director <CID>`）或 `DW_SESSION_ROLE=director` 會收到；工作者在自己的 worktree、有自己的登記，所以不會收到。
+- **檢查自己壞掉時（5.2.0）**：`agy_guard.py` 內部出錯時，會改東西的呼叫一律擋下（總監的對話改成詢問），不碰密鑰的讀取照常；讀不到使用者的話時不放行推送，其他工作照常。
 - **擋下或要確認時附 `Allowed:`（5.0.0 KI-042）**：`agy_guard.py`、`spec_gate_hook.py` 和外掛裡的 `seatbelt_hook.py` 的每個 deny 與 ask 都寫出規則代號、原因和可以改做的事（`Allowed: …`，取自 `guard_rules.json` 的 `allowed`，agy 自己的代號 `AG53`／`AG40`／`G00`／`AG43`／`AG_PROTECT` 各有一句）；只改訊息，放行的呼叫照舊放行、不加字。
 - **代理自己的 brain 檔案照常可寫（5.0.0）**：`AG43` 以前擋下 `~/.gemini/antigravity/` 底下所有寫入，連代理自己的 `task.md`、`implementation_plan.md`、`walkthrough.md`、`scratch/` 和沒開資料夾時的預設工作區 `~/.gemini/antigravity/scratch/` 都寫不了（各種模式都一樣）。現在這些照常可寫；hook、外掛、`.agent/rules/` 檔案（在 scratch 裡也一樣）和 Antigravity 自己的設定與紀錄（`mcp_config.json`、`conversations/`、`knowledge/`、brain 的 `.system_generated/`、`~/.gemini/config/`）照舊擋下。規則的目的、反例和合法出口寫在 `agy_guard.py` 的 `BLOCK_RULES`。
 - **代理不能改自己的規則檔和設定（`AG40`，5.0.0 KI-207、KI-217）**：基板 `G40` 保護 Claude Code 的設定和任何一層的 `CLAUDE.md`，`AG40` 是 Antigravity 版：任何一層的 `GEMINI.md` 和 `AGENTS.md`（`~/.gemini/`、工作區、子資料夾、`templates/`；Codex 把 `AGENTS.md` 當常駐規則檔，agy 也會讀）、`~/.gemini/settings.json`（和工作區的 `.gemini/settings.json`）、`~/.gemini/antigravity-cli/settings.json`（裡面的 `statusLine` 每一輪都會執行）。用寫檔工具或 shell 寫入、搬走、刪除都算。強度跟著基板 `G40`：一般工作者在 block 模式擋下、總監跳出確認；ask 模式跳出確認、remind 模式只提醒、新手模式（`--hard-only`）放行，和 `G40` 一樣。出口：使用者自己改，或在權限提示按允許；`templates/AGENTS.md` 和 `templates/CLAUDE.md` 一樣，一般工作者被擋就回報總監，總監按允許。讀這些檔、`ls ~/.gemini`、搜尋 `GEMINI.md`／`AGENTS.md`、把它複製出去、寫 repo 裡其他 `.md` 照常放行。外掛的 `seatbelt_hook.py`（`agy_guard.py` 不在時的備援）對寫檔工具做一樣的判斷。
@@ -76,7 +84,7 @@
 
 - `adapters/antigravity/base_sync_check.py --base <BASE_DIR>`（及 `--sync VARIANT_SYNC.md --latest <BASE>`）核對 `BASE_VERSION`、`CHANGELOG-upstream.md`、4 份覆寫 `base_sha256` 與版本同步表 `VARIANT_SYNC.md`。
 - `adapters/antigravity/agy_rules_sync.py --check` 確認 `rules/director-work.md` 與 `templates/AGENTS.md` 同步且 `.agent/rules/director-work.md` + `README.md` + `BOOTSTRAP.md` + 四份必讀（+ 小白 `12a`）維持 `<= 24,576 B`。
-- `agy_version.py` 強制 PEP 440 `+agy.N` 接續歷史 `-agy.K` 遞增序號（`3.0.0-agy.7` → `4.0.0+agy.8` → **`5.1.0+agy.12`**，不歸 `1`，不退回 `-agy.`）。
+- `agy_version.py` 強制 PEP 440 `+agy.N` 接續歷史 `-agy.K` 遞增序號（`3.0.0-agy.7` → `4.0.0+agy.8` → **`5.2.0+agy.13`**，不歸 `1`，不退回 `-agy.`）。
 - 完整轉接層測試：`python -B -I -X utf8 adapters/antigravity/selftest_antigravity.py`。
 - 只跑其中幾組（5.0.0 C4S，KI-264）：`python -B -I -X utf8 adapters/antigravity/selftest_antigravity.py --only 組名[,組名]`，跟基板 `tools/selftest.py --only` 一樣；打錯組名或空清單直接 exit 2，不會「跑 0 組也算過」。
 
@@ -98,6 +106,8 @@
 | **P-PLAIN / P-RESEARCH / R-09 / N12** | 純規則與閘門／發版工具檢核（`lang_check --plain`、`scope_check`、`gate_check`、`safety_gate`），無需平台專屬轉接；僅規則檔與文件照基板引用 | （無額外轉接程式；`PostToolUse` 僅能 `overwriteResult` 整段覆蓋，無法做局部遮罩） |
 
 ### `NOT_VERIFIED` 清單（受限離線實機環境）
+
+0. 5.2.0 的提醒和同意紀錄：用真的 hook 輸入格式在假專案跑過，沒有在 5.2.0 的 App、CLI、IDE 裡實測。`PreInvocation` 注入的文字模型讀得到，是從舊版在 App 和 CLI 留下的對話紀錄確認的；IDE 沒有紀錄可查。
 
 1. Antigravity App 2.0 / IDE 實機介面視窗觸發 `.agents/hooks.json`（`SessionStart`、`PreInvocation`、`PostToolUse`、`Stop`）的端到端事件派送與 subagent 獨立規則載入：已透過 `fixtures/agy_hook_payloads.json`、`selftest_antigravity.py` 與 `agy_doctor.py --probe-hooks` 實跑所有 hook 腳本，live UI 事件觸發仍待實機對話審核（`NOT_VERIFIED`）。
 2. Antigravity CLI 真實執行的 `statusLine` JSON 輸出格式：依官方文件 `cli/statusline.md` 實作 `quota.<bucket>.reset_time` / `reset_in_seconds` / `remaining_fraction` 解析與驗證；真實 `agy` binary live `statusLine` 輸出待連線實機確認（`NOT_VERIFIED`）。
