@@ -355,6 +355,14 @@
       "expect": "git that gave no answer is not known: the Stop hook lets the turn end and says RESUME_STATE.md was not checked; a push is not released and the reason says git did not answer, never `no remote named origin`",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_369_agy_own_scratch",
+      "ki": "KI-369",
+      "added": "5.2.0",
+      "expect": "G10 and D04 let a conversation delete what is inside its own brain scratch folder (links followed), a worker too; scratch itself, all of it at once, another conversation's, a way or link out, any other delete or a secret read on the line are stopped",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
     }
   ]
 }

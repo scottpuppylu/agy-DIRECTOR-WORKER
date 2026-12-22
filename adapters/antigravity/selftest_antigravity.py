@@ -2421,6 +2421,50 @@ def test_ki_383_agy_git_silent(tmp):
           and "git did not answer" in said and "no remote named" not in said, said)
 
 
+def test_ki_369_agy_own_scratch(tmp):
+    """5.2.0 KI-369 on Antigravity: what this conversation made in its own <brain>/<conversation>/scratch/ may be deleted by it, a
+    worker too: neither the cleaner rule G10 nor the danger rule D04 (--b7-pre-tool) stops it. All else is stopped as before:
+    scratch itself, everything in it at once, another conversation's, a way or a link out, another folder on the line, a
+    secret read on the line. The rules file of this test counts no temp folder as scratch, since the test runs in one. The
+    commands are text for the hook; none is run."""
+    home, repo = tmp / "ki369 home", init_git_repo(tmp / "ki369_repo")
+    cid, other = "0b54b600-d3fe-442a-8260-2b54fc61dc59", "1b54b600-d3fe-442a-8260-2b54fc61dc59"
+    brain = home / ".gemini" / "antigravity" / "brain"
+    pad, theirs = brain / cid / "scratch", brain / other / "scratch"
+    for folder in (pad / "t1", pad / "t2", theirs / "t1", tmp / "ki369_outside"):
+        folder.mkdir(parents=True)
+    linked = True
+    try:
+        os.symlink(tmp / "ki369_outside", pad / "link", target_is_directory=True)
+    except OSError:
+        linked = False
+    data = json.loads((TOOLS / "guard_rules.json").read_text(encoding="utf-8"))
+    data["delete_check"] = dict(data.get("delete_check") or {}, skip=["**/scratchpad/**"])
+    rules = tmp / "ki369_rules.json"
+    rules.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    env = {"USERPROFILE": str(home), "HOME": str(home), "CLAUDE_PROJECT_DIR": "", "DW_SESSION_ROLE": ""}
+    p, q = pad.as_posix(), theirs.as_posix()
+
+    def argv(*more):
+        return ["--rules", str(rules), "--mode", "block", *more]
+
+    def payload(line, cwd=repo):
+        return dict(agy_tool_payload("run_command", {"CommandLine": line, "Cwd": str(cwd)}, cid=cid), workspacePaths=[str(repo)])
+
+    free = [("a folder", f'rm -rf "{p}/t1"'), ("two folders", f'rm -rf "{p}/t1" "{p}/t2"'), ("what is in a folder", f'rm -rf "{p}/t1"/*'),
+            ("a file", f'rm "{p}/t1/a.txt"'), ("PowerShell", f"Remove-Item -Recurse -Force '{pad / 't1'}'")]
+    stopped = [("scratch itself", f'rm -rf "{p}"'), ("everything in scratch", f'rm -rf "{p}"/*'), ("another conversation", f'rm -rf "{q}/t1"'),
+               ("a way out", f'rm -rf "{p}/../../x"'), ("a file by a way out", f'rm "{p}/../task.md"'), ("a second folder outside", f'rm -rf "{p}/t1" src'),
+               ("another delete on the line", f'rm -rf "{p}/t1"; rm -rf src'), ("the same names somewhere else", f"rm -rf /srv/{cid}/scratch/t1"),
+               ("a folder after a cd", f'cd "{p}" && rm -rf ../../x'), ("a secret on the line", f'rm "{p}/a.txt"; cat .env')]
+    stopped += [("a link that leads outside", f'rm -rf "{p}/link"'), ("a file through a link", f'rm "{p}/link/a.txt"')] if linked else []
+    for more in ((), ("--b7-pre-tool",)):
+        for want, cases in (("allow", free), ("deny", stopped)):
+            for name, line in cases:
+                _, dec, out, err = hook_call(HERE / "agy_guard.py", argv(*more), payload(line), env_extra=env)
+                check(f"KI-369 agy {name}{' '.join(('', *more))}: {want}", (dec or {}).get("decision") == want, f"{dec} {out if not dec else ''}{err}"[:500])
+
+
 def test_ki_017_agent_text_not_user_rejected(tmp):
     """Words the agent wrote (its replies, tool output, a send_message, a result step that is not an ask_question
     answer) never approve; a registered worker conversation, another conversation's transcript and a missing one
@@ -5127,6 +5171,7 @@ def main(argv=None):
         _group(test_ki_372_agy_approval_read_first, tmp)
         _group(test_ki_359_agy_delivery, tmp)
         _group(test_ki_383_agy_git_silent, tmp)
+        _group(test_ki_369_agy_own_scratch, tmp)
         _group(test_ki_017_no_paste_instruction_in_docs, tmp)
         _group(test_ki_017_block_rules_purpose, tmp)
         _group(test_ki_057_abbrev_long_flags, tmp)

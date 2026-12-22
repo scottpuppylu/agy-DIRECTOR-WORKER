@@ -1214,12 +1214,80 @@ def _notices_back(box, lines):
     return [line for line in lines if line not in own]
 
 
-def _run_400_b7_checks(a, call, b7_calls, is_director_session, log_decision, pause_ok=None):
+OWN_SCRATCH = r"([/\\]\.gemini[/\\]antigravity[^/\\]*[/\\]brain[/\\]{cid}[/\\])scratch(?=[/\\\"'\s;&|)]|$)"
+
+
+def _own_scratch(call, rules_data, hg, config=None):
+    """5.2.0 KI-369: does the line delete something, and is all it deletes inside this conversation's own scratch folder
+    (<brain>/<conversation>/scratch/<name>)? Real places, links followed. scratch itself, `scratch/*`, another conversation's, a
+    relative path after a cd, a list the hook cannot see and any error are a no. The base's own reading of the line is used
+    (hook_guard.own_scratch for what D04 stops, delete_targets for G10); only the name of the folder differs here."""
+    cid, line = str(call.get("session_id") or ""), (call.get("tool_input") or {}).get("command")
+    if not re.fullmatch(r"[\w-]{8,}", cid) or not isinstance(line, str) or call.get("tool_name") not in hg.SHELL_TOOLS:
+        return False
+    cwd = call.get("cwd") if isinstance(call.get("cwd"), str) else None
+    if cid.lower() not in f"{line} {cwd}".lower():
+        return False
+    real = hg.arg_path
+    try:
+        brains = [hg.rule_path(str(b / cid / "scratch"), None) + "/" for b in pathlib.Path.home().glob(".gemini/antigravity*/brain")]
+        mine = f"/{cid}/scratchpad/".lower()
+
+        def place(word, folder):
+            full = real(word, folder)
+            return next((mine + full[len(b):] for b in brains if full.startswith(b)), "/elsewhere")
+
+        hg.arg_path = place
+        try:
+            settings = hg.load_runtime().load_runtime(config)[0]
+        except ValueError:
+            settings = hg.load_runtime().load_runtime(None)[0]
+        rule = next((r for r in hg.danger_rules(settings.get("danger") or {})[0] if r["id"] == "D04"), None)
+        if rule is not None and not hg.own_scratch(rule, call):
+            return False
+        shell = "powershell" if call["tool_name"] == "PowerShell" else "bash"
+        commands = list(hg.simple_commands(hg.FD_DUP.sub(" ", hg.strip_heredocs(line) if shell == "bash" else line), shell))
+        moved = any(name.lower() in hg.CD_WORDS for name, _ in commands)
+        named = hg.delete_targets(rules_data, commands, cwd, hg.rule_path(str(pathlib.Path.home()), None))
+        for word, full in named:
+            if moved and not os.path.isabs(word):
+                return False
+            if full is None:  # a wildcard in the last name: the folder it stands in counts
+                head, _, last = word.rstrip("/").rpartition("/")
+                full = place(head, cwd) if head and re.search(r"[*?]", last) and not re.search(r"[*?$%`{]", head) else ""
+            if not full.startswith(mine) or full == mine:
+                return False
+        return bool(named)
+    except Exception:  # noqa: BLE001 - not known to be his own: the rules stand
+        return False
+    finally:
+        hg.arg_path = real
+
+
+def _scratch_rules(call, rules_data, hg, config=None):
+    """The rules for this call: the own scratch folder joins the folders whose deletes G10 does not ask about (base setting
+    delete_check.skip) when all the line deletes is in it."""
+    if not _own_scratch(call, rules_data, hg, config):
+        return rules_data
+    conf = dict(rules_data.get("delete_check") or {})
+    own = f"**/.gemini/antigravity*/brain/{call['session_id']}/scratch/**"
+    return {**rules_data, "delete_check": {**conf, "skip": [*(conf.get("skip") or hg.DELETE_CHECK["skip"]), own]}}
+
+
+def _scratch_named_for_base(sub):
+    """The call as the base --hook pre-tool reads it: its D04 knows the own scratch folder as <conversation>/scratchpad/. Only
+    for a line _own_scratch said yes to; the base still judges the whole line."""
+    named = re.compile(OWN_SCRATCH.format(cid=re.escape(sub["session_id"])), re.I)
+    known = lambda text: named.sub(lambda m: m.group(1) + "scratchpad", text) if isinstance(text, str) else text
+    return {**sub, "cwd": known(sub.get("cwd")), "tool_input": {**sub["tool_input"], "command": known(sub["tool_input"]["command"])}}
+
+
+def _run_400_b7_checks(a, call, b7_calls, is_director_session, log_decision, pause_ok=None, own=None):
     """Run opt-in 4.0.0 B7 pre-tool hooks (`pause_ctl`, `hook_guard`, `usage_line`).
 
     5.0.0 (pause_verdict sync): pause_ok(call) is agy_pause_verdict; a sub-call it lets through is not sent to
     pause_ctl, so --pause-hook and --pause-flag give one verdict (the first sub-call is judged as the full call, with
-    its agy MCP action name)."""
+    its agy MCP action name). own(call): is all it deletes in the own scratch folder (_own_scratch, KI-369)."""
     reminds = []
     if a.pause_hook and not is_director_session:
         for idx, sub in enumerate(b7_calls):
@@ -1242,7 +1310,8 @@ def _run_400_b7_checks(a, call, b7_calls, is_director_session, log_decision, pau
         hg_env = {"DW_SESSION_ROLE": "director"} if (is_director_session and not os.environ.get("DW_SESSION_ROLE")) else None
         for sub in b7_calls:
             box = _notices_waiting(sub)
-            blk, r_lines = _run_b7_pre_tool_script("hook_guard.py", hg_args, sub, extra_env=hg_env)
+            blk, r_lines = _run_b7_pre_tool_script("hook_guard.py", hg_args, _scratch_named_for_base(sub) if own is not None and own(sub) else sub,
+                                                   extra_env=hg_env)
             r_lines = _notices_back(box, r_lines)
             if blk:
                 rid = _b7_rule_id(blk, "B7")
@@ -1497,7 +1566,7 @@ def _main(argv, seen):
     if call.get("mcp_action_raw") in SAFE_AGY_FAST_READS:
         hits = []
     else:
-        hits = hg.decide(rules_data, profile, call, a.rules)
+        hits = hg.decide(_scratch_rules(call, rules_data, hg, a.config), profile, call, a.rules)
     if why_prot:
         hits.append(("deny", "AG_PROTECT", why_prot))
     hits.extend(_extra_hits(call, rules_data, a.rules, profile, protect_dirs, hg))
@@ -1506,7 +1575,7 @@ def _main(argv, seen):
         if alt_flavor == "bash":
             alt = dict(alt, tool_input=dict(alt["tool_input"], command=hg.strip_heredocs(alt["tool_input"]["command"])))
         if call.get("mcp_action_raw") not in SAFE_AGY_FAST_READS:
-            hits.extend(hg.decide(rules_data, profile, alt, a.rules))
+            hits.extend(hg.decide(_scratch_rules(alt, rules_data, hg, a.config), profile, alt, a.rules))
         hits.extend(_extra_hits(alt, rules_data, a.rules, profile, protect_dirs, hg))
         if why_builtin is None and not why_prot:
             why_builtin = hg.reason(alt["tool_input"]["command"], alt_flavor)
@@ -1549,7 +1618,8 @@ def _main(argv, seen):
     b7_calls = _b7_subcalls(call) if (a.pause_hook or a.b7_pre_tool or a.director_no_edit or a.usage_line) else []
     is_dir_sess = bool((sessions is not None and profile == "director") or os.environ.get("DW_SESSION_ROLE", "").strip().lower() == "director")
     b7_blk, b7_reminds = (_run_400_b7_checks(a, call, b7_calls, is_dir_sess, log_decision,
-                                             pause_ok=lambda c: agy_pause_verdict(c, hg, rules_data, profile))
+                                             pause_ok=lambda c: agy_pause_verdict(c, hg, rules_data, profile),
+                                             own=lambda c: _own_scratch(c, rules_data, hg, a.config))
                           if b7_calls else (None, []))
     if b7_blk:
         _queue_bridge_alert(a.bridge_state, call.get("session_id"), " | ".join(b7_reminds))

@@ -11,7 +11,7 @@
 | 基板 5.2.0 的檔案（KI-340～383） | 沿用 | 逐位元組相同，`base_sync_check --strict` 是 PASS |
 | KI-351、KI-372（使用者的同意） | 改寫 | Antigravity 的對話紀錄格式不同，`agy_consent_reader.py` 把它轉成基板讀得懂的副本 |
 | KI-359、KI-375、KI-343（待送提醒） | 改寫 | 這個平台只有 `PreInvocation` 的文字確定進得到對話，改由它送 |
-| KI-369（自己暫存資料夾的規則） | 不做 | 那條規則認的是 Claude Code 的路徑；Antigravity 的 `scratch/` 本來就可以寫 |
+| KI-369（刪自己暫存夾裡的子資料夾） | 改寫 | 基板認的是 Claude Code 的路徑，這裡換成這個對話自己的 `brain/<對話>/scratch/` |
 | 5.1.0 的臨時補丁 `interim_5.1.0/` | 拿掉 | 5.2.0 已經內建 `request_ledger.py` |
 
 ### 行為改變
@@ -26,6 +26,7 @@
 - `agy_setup.py`：`PreToolUse`、`PostToolUse`、`Stop` 的時限改成 30 秒，`PreInvocation` 改成 20 秒。電腦很忙時實測會超過原本的 10～15 秒，提醒會被切掉。
 - `agy_guard.py`（KI-381）：附給總監照跑的 `consent.py` 指令，路徑加雙引號，專案路徑有空白時照樣能跑。
 - `agy_hook_bridge.py`（KI-383）：回合結束時 git 太慢沒有回答，不再當成沒有改動，會提醒這次沒有查 `RESUME_STATE.md` 夠不夠新；只提醒，不擋。
+- `agy_guard.py`（KI-369）：代理可以刪自己這個對話 `scratch/` 裡的檔案和子資料夾，工作者也可以。`scratch/` 本身、別的對話、連到外面的連結、同一行還刪別的東西，照擋。
 - 讀字詞的檢查（KI-383）：轉接層本來就沒有會擋人的；CI 的 `manual_step_scan` 跟著基板改成只列出來。
 - 新增測試組 `test_ki_372_agy_approval_read_first`、`test_ki_359_agy_delivery`；`test_ki_299_agy_release` 改成測同意紀錄。
 
