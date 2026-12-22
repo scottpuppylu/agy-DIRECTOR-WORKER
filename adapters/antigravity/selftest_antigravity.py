@@ -2287,6 +2287,33 @@ def test_ki_372_agy_approval_read_first(tmp):
         check(f"KI-372 {name}: approved at once", "SPEC_APPROVAL: APPROVED" in text, text)
 
 
+def test_ki_372_agy_two_shapes(tmp):
+    """6.0.0 KI-372: the base tools of this package read both kinds of conversation. A line of the copy made from an Antigravity
+    log (its id begins with agy-) is judged by agy_consent_reader; any other line is one of Claude Code and is judged by the
+    base's own reading. Before, no Claude Code line was the user's, so `consent.py grant` refused every message of a project that
+    is also opened there. The Antigravity guard counts only the copy of its own host's log: a Claude Code file, a real
+    one or one somebody wrote, releases nothing in it."""
+    reader = _load_fresh(HERE / "agy_consent_reader.py", "_t_ki372_two")
+    consent = _load_fresh(TOOLS / "consent.py", "_t_ki372_two_consent")
+    human = {"type": "user", "uuid": "0f0f0f0f-1111", "origin": {"kind": "human"}, "message": {"role": "user", "content": "推 main"}}
+    said = consent.spoken(human) or {}
+    check("KI-372 agy: a Claude Code line the user typed is his", said.get("text") == "推 main" and said.get("id") == "0f0f0f0f-1111", str(said))
+    for label, change in (("a background notice", {"origin": {"kind": "task-notification"}}), ("a subagent's", {"isSidechain": True}),
+                          ("the assistant's", {"type": "assistant", "message": {"role": "assistant", "content": "推 main"}}),
+                          ("a tool result", {"toolUseResult": "推 main"})):
+        check(f"KI-372 agy counterexample: {label} line is not", consent.spoken({**human, **change}) is None)
+    lines = reader.lines_of("ki372two-conv", [_agy_user(1, "推吧"), _agy_step(2, "MODEL", "PLANNER_RESPONSE", "使用者說推吧")])
+    check("KI-372 agy: the copy as before, the user's line only", [(consent.spoken(x) or {}).get("text") for x in lines] == ["推吧", None], str(lines))
+    check("KI-372 agy: an agent line of the copy with another type is not his", consent.spoken({**human, "uuid": "agy-x-2", "type": "assistant"}) is None)
+    chat = tmp / "ki372two" / "projects" / "p" / "ki372two-conv.jsonl"
+    chat.parent.mkdir(parents=True)
+    chat.write_text(json.dumps(human, ensure_ascii=False) + "\n", encoding="utf-8")
+    book = {"session": "ki372two-conv", "transcript": str(chat)}
+    check("KI-372 agy: a record on a Claude Code file is no evidence for the Antigravity guard", reader.trusted(book, [tmp / "ki372two_brain"]) is False)
+    log = _agy_transcript(tmp / "ki372two_brain", "ki372two-conv", [_agy_user(1, "推吧")])
+    check("KI-372 agy: nor when that conversation has a host log", log.is_file() and reader.trusted(book, [tmp / "ki372two_brain"]) is False)
+
+
 def test_ki_359_agy_delivery(tmp):
     """5.2.0 KI-359, KI-375, KI-343: a kept reminder counts as given only when the PreInvocation hook, whose text reaches the
     model, has printed it: not when a tool call was allowed with a note, not when the hook ended before its answer. Once each;
@@ -5170,6 +5197,7 @@ def main(argv=None):
         _group(test_ki_017_chat_approval_from_transcript, tmp)
         _group(test_ki_017_agent_text_not_user_rejected, tmp)
         _group(test_ki_372_agy_approval_read_first, tmp)
+        _group(test_ki_372_agy_two_shapes, tmp)
         _group(test_ki_359_agy_delivery, tmp)
         _group(test_ki_383_agy_git_silent, tmp)
         _group(test_ki_369_agy_own_scratch, tmp)

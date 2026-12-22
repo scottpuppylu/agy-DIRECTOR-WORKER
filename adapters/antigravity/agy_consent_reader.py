@@ -9,7 +9,8 @@ So this module writes a copy in the shape the base reads:
   mirror(cid, log)        <state>/agy/projects/<conversation id>.jsonl, always built from the host's log and never from an
                           older copy, so a copy somebody edited is gone at the next look; the file is left alone when nothing
                           changed. A line: what the user typed, his ask_question answer, the agent's text and tool calls
-  spoken(entry)           base contract: {"id", "text", "sure", "at"} when a line is something the user said or chose, else None
+  spoken(entry)           base contract: {"id", "text", "sure", "at"} when a line is something the user said or chose, else None.
+                          A line whose id does not begin with agy- is Claude Code's: the base's own reading judges it (6.0.0)
   transcript_of(session)  base contract: the fresh copy of this conversation, found by its id; None when there is no log
   trusted(book, roots)    the guard's question: is the conversation a consent record cites really this copy, rebuilt just now
   has_user(log)           did a person type in this conversation (a subagent's has no such step)
@@ -129,8 +130,21 @@ def brain_of(log):
     return parents[3] if len(parents) > 3 and parents[1].name == ".system_generated" else None
 
 
+def _claude_code():
+    """The base consent.py as it reads Claude Code's lines, with no platform reader: a project may be opened there too."""
+    if "claude" not in _MODULES:
+        module = _sibling("agy_common").load_base_tool("consent", here=HERE, prefix="_agy_consent_own_")
+        module._READER[:] = [None]
+        _MODULES["claude"] = module
+    return _MODULES["claude"]
+
+
 def spoken(entry):
-    if not isinstance(entry, dict) or entry.get("type") != "user" or not str(entry.get("uuid") or "").startswith("agy-"):
+    if not isinstance(entry, dict):
+        return None
+    if not str(entry.get("uuid") or "").startswith("agy-"):
+        return _claude_code().spoken(entry)
+    if entry.get("type") != "user":
         return None
     out = {"id": entry["uuid"], "sure": True, "at": entry.get("timestamp")}
     answers = (entry.get("toolUseResult") or {}).get("answers")
