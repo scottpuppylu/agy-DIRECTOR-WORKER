@@ -1110,10 +1110,11 @@ def _hard_danger_hit(a, call, hg):
     return None
 
 
-def _rule_hint_lines(call):
+def _rule_hint_lines(call, kept=True):
     """5.0.0 C4V A8 (C3W hook #1): the base rule_hints reminders of this PreToolUse call (HINT lines), for a call
     that does not go through the base hook_guard --hook pre-tool (that one adds them itself). The project is the git
-    checkout of the call's folder. Reminders only: any failure gives none, and they never change allow / deny."""
+    checkout of the call's folder. Reminders only: any failure gives none, and they never change allow / deny.
+    kept (5.2.0): the bridge queues them for the next model call; else they are not marked as shown."""
     try:
         cwd = str(call.get("cwd") or "")
         found = _COMMON.find_repo(cwd) if cwd else None
@@ -1123,7 +1124,8 @@ def _rule_hint_lines(call):
         rh = _COMMON.load_base_tool("rule_hints", here=HERE, prefix="_agy_gd_")
         payload = {"tool_name": call.get("tool_name") or "", "session_id": call.get("session_id") or "", "cwd": cwd,
                    "tool_input": call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}}
-        return list(rh.hook_lines("PreToolUse", payload, pathlib.Path(repo)))
+        bridge = _COMMON.load_sibling(HERE, "agy_hook_bridge", prefix="_agy_gd_hb_")
+        return bridge.own_hint_lines(rh, "PreToolUse", payload, repo, mark=kept)
     except Exception:  # noqa: BLE001 - a reminder never costs the guard its decision
         return []
 
@@ -1181,6 +1183,39 @@ def _b7_rule_id(reason, fallback):
     return fallback
 
 
+def _notices_waiting(sub):
+    """5.2.0 (KI-359): (the tool, the box, the session, [(source, text)]) of the reminders the base would hand out at this call."""
+    try:
+        notices = _COMMON.load_base_tool("notices", here=HERE, prefix="_agy_gd_")
+        found = _COMMON.find_repo(sub.get("cwd") or "")
+        home = notices.home(found.root if found else sub.get("cwd"))
+        session = str(sub.get("session_id") or "")
+        return notices, home, session, notices.waiting(home, session) if home and session else []
+    except Exception:  # noqa: BLE001 - a reminder never costs the guard its decision
+        return None, None, "", []
+
+
+def _notices_back(box, lines):
+    """The base's lines without the kept reminders, which wait again: what a guard says on an allowed call is not known to
+    reach the model here, so only the bridge's PreInvocation hands them out."""
+    notices, home, session, rows = box
+    if not rows:
+        return lines
+    try:
+        held, changed = notices.read_box(home), False
+        for source, text in rows:
+            entry = held.get(source) or {}
+            if entry.get("text") == text and session in (entry.get("given") or []):
+                entry["given"] = [s for s in entry["given"] if s != session]
+                changed = True
+        if changed:
+            notices.write_box(home, held)
+    except Exception:  # noqa: BLE001
+        return lines
+    own = {line.strip() for _, text in rows for line in text.splitlines()}
+    return [line for line in lines if line not in own]
+
+
 def _run_400_b7_checks(a, call, b7_calls, is_director_session, log_decision, pause_ok=None):
     """Run opt-in 4.0.0 B7 pre-tool hooks (`pause_ctl`, `hook_guard`, `usage_line`).
 
@@ -1208,7 +1243,9 @@ def _run_400_b7_checks(a, call, b7_calls, is_director_session, log_decision, pau
             hg_args += ["--config", str(a.config)]
         hg_env = {"DW_SESSION_ROLE": "director"} if (is_director_session and not os.environ.get("DW_SESSION_ROLE")) else None
         for sub in b7_calls:
+            box = _notices_waiting(sub)
             blk, r_lines = _run_b7_pre_tool_script("hook_guard.py", hg_args, sub, extra_env=hg_env)
+            r_lines = _notices_back(box, r_lines)
             if blk:
                 rid = _b7_rule_id(blk, "B7")
                 # Under --beginner / --hard-only (or --director-no-edit without --b7-pre-tool), keep P1-2 soft-rule
@@ -1517,6 +1554,7 @@ def _main(argv, seen):
                                              pause_ok=lambda c: agy_pause_verdict(c, hg, rules_data, profile))
                           if b7_calls else (None, []))
     if b7_blk:
+        _queue_bridge_alert(a.bridge_state, call.get("session_id"), " | ".join(b7_reminds))
         return _emit(a.format, "deny", with_allowed(hg, rules_data, _b7_rule_id(b7_blk, "B7"), b7_blk))
 
     # 5.0.0 C4V A8: without the base hook_guard pre-tool run (--b7-pre-tool / --director-no-edit) the rule_hints
@@ -1524,7 +1562,7 @@ def _main(argv, seen):
     own_hints = not (a.b7_pre_tool or a.director_no_edit)
     if a.hard_only:
         if own_hints:
-            b7_reminds = list(b7_reminds) + _rule_hint_lines(original)
+            b7_reminds = list(b7_reminds) + _rule_hint_lines(original, bool(a.bridge_state))
         overwrite = None
         if a.overwrite_utf8 and call.get("raw_name", "").lower() == "run_command" and isinstance(real_command, str):
             patched = _inject_utf8_flag(real_command)
@@ -1542,7 +1580,7 @@ def _main(argv, seen):
         hits = [(d, i, r + more if i in ("G01", "G02") else r) for d, i, r in hits]
     deny, ask = hg.first(hits, "deny", refines), hg.first(hits, "ask", refines)
     if own_hints and (a.mode != "block" or not (deny or why_builtin)):
-        b7_reminds = list(b7_reminds) + _rule_hint_lines(original)
+        b7_reminds = list(b7_reminds) + _rule_hint_lines(original, bool(a.bridge_state))
 
     if a.mode != "block" and (deny or why_builtin or ask):
         rid, rmsg = (deny[1], deny[2]) if deny else (label, why_builtin) if why_builtin else (ask[1], ask[2])
@@ -1555,6 +1593,8 @@ def _main(argv, seen):
         _queue_bridge_alert(a.bridge_state, call.get("session_id"), line + extra_note)
         return _emit(a.format, "allow", reason=line + extra_note)
 
+    if b7_reminds and (deny or why_builtin or ask):  # a denied or asked call: the reminders go by the bridge alone
+        _queue_bridge_alert(a.bridge_state, call.get("session_id"), " | ".join(b7_reminds))
     if deny or why_builtin:
         rid = deny[1] if deny else label
         rmsg = deny[2] if deny else why_builtin

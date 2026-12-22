@@ -15,6 +15,7 @@ snapshot + approval record `spec_gate.py approve` writes. Nobody runs a command 
 """
 import argparse
 import datetime
+import glob
 import hashlib
 import json
 import os
@@ -73,34 +74,56 @@ def queue_alert(state_dir, conv_id, message):
         fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
 
+def _alive(pid):
+    try:
+        return _COMMON.load_base_tool("_runtime", here=HERE, prefix="_agy_bridge_").owner_alive(pid)
+    except Exception:  # noqa: BLE001 - not known: leave that process its file
+        return True
+
+
 def drain_alerts(state_dir, conv_id):
-    """Atomically read and clear queued alerts for `conv_id`."""
+    """(the queued messages of `conv_id`, the files that hold them). 5.2.0 (KI-359): a file is deleted by alerts_given(), once
+    the hook has printed its answer; one left by a hook that ended before that is read again."""
     folder = pathlib.Path(state_dir)
     path = folder / f"pending_{safe_cid(conv_id)}.jsonl"
-    if not path.is_file():
-        return []
-    tmp = folder / f"draining_{safe_cid(conv_id)}_{os.getpid()}.jsonl"
-    try:
-        os.replace(path, tmp)
-    except OSError:
-        return []
-    messages = []
-    try:
-        for line in tmp.read_text(encoding="utf-8", errors="replace").splitlines():
-            if not line.strip():
-                continue
-            try:
-                item = json.loads(line)
-                if isinstance(item, dict) and isinstance(item.get("message"), str):
-                    messages.append(item["message"])
-            except ValueError:
-                continue
-    finally:
+    files = []
+    for left in sorted(folder.glob(f"draining_{glob.escape(safe_cid(conv_id))}_*.jsonl")):
+        pid = left.stem.rsplit("_", 1)[1]
+        if pid.isdigit() and (int(pid) == os.getpid() or not _alive(int(pid))):
+            files.append(left)
+    if path.is_file():
+        tmp = folder / f"draining_{safe_cid(conv_id)}_{os.getpid()}.jsonl"
         try:
-            tmp.unlink()
+            if tmp in files:  # the same process number as a hook that died
+                tmp.write_bytes(tmp.read_bytes() + path.read_bytes())
+                path.unlink()
+            else:
+                os.replace(path, tmp)
+                files.append(tmp)
         except OSError:
             pass
-    return messages
+    messages = []
+    for file in files:
+        try:
+            lines = file.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            try:
+                item = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(item, dict) and isinstance(item.get("message"), str) and item["message"] not in messages:
+                messages.append(item["message"])
+    return messages, files
+
+
+def alerts_given(files):
+    for file in files:
+        try:
+            pathlib.Path(file).unlink()
+        except OSError:
+            pass
 
 
 def render_resume_text(resume_path, max_bytes=2048, config=None):
@@ -409,9 +432,104 @@ def _rule_hint_lines(event, call, repo):
     rule_hints itself. Reminders only: any failure gives none, never a different decision."""
     try:
         rh = _COMMON.load_base_tool("rule_hints", here=HERE, prefix="_agy_bridge_")
-        return list(rh.hook_lines(event, call, pathlib.Path(repo)))
+        return own_hint_lines(rh, event, call, repo)
     except Exception:  # noqa: BLE001
         return []
+
+
+def own_hint_lines(rh, event, call, repo, mark=True):
+    """The base's reminders of this event without those kept in notices.py: on this host only the text of PreInvocation (and
+    SessionStart) is known to reach the model, so cmd_pre_invocation alone hands those out and marks them (5.2.0, KI-359)."""
+    pending = []
+    lines = list(rh.hook_lines(event, call, pathlib.Path(repo), pending=pending))
+    kept = [text for item in pending if "box" in item for text in _box_texts(item["box"], item["sources"])]
+    if mark:
+        rh.delivered([item for item in pending if "box" not in item], None)
+    return [line for line in lines if line not in kept]
+
+
+def _box_texts(box, sources):
+    held = _COMMON.load_base_tool("notices", here=HERE, prefix="_agy_bridge_").read_box(box)
+    return [held[source].get("text") for source in sources if source in held]
+
+
+def _new_user_step(state_dir, conv_id, log):
+    """(the index of the newest message the user typed, is it new since the last model call, the state to keep once the answer is
+    printed). Reads only what was added to the host's log. None: nobody has typed here (a subagent's conversation)."""
+    path = pathlib.Path(state_dir) / f"user_{safe_cid(conv_id)}.json"
+    try:
+        kept = json.loads(path.read_text(encoding="utf-8"))
+        offset, last = int(kept["offset"]), kept.get("step")
+    except (OSError, ValueError, TypeError, KeyError):
+        offset, last = 0, None
+    if os.path.getsize(log) < offset:
+        offset, last = 0, None
+    newest = last
+    with open(log, "rb") as fh:
+        fh.seek(offset)
+        for line in fh:
+            if not line.endswith(b"\n"):
+                break
+            offset += len(line)
+            if b"USER_INPUT" not in line:
+                continue
+            try:
+                step = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(step, dict) and (step.get("source"), step.get("type")) == ("USER_EXPLICIT", "USER_INPUT"):
+                newest = step.get("step_index", newest)
+    return newest, newest != last, (path, json.dumps({"offset": offset, "step": newest}))
+
+
+def _waiting_notices(args, payload):
+    """(texts, what marks them as given after the answer is printed). 5.2.0 (KI-359, KI-375, KI-343): the reminders kept in
+    notices.py, for the director's conversation. At a new message of the user the conversation is read first."""
+    conv_id, repo = payload.get("conversationId"), _event_repo(payload)
+    if repo is None and getattr(args, "config", None):
+        repo = pathlib.Path(args.config).resolve().parent
+    has_entry, is_director = _registered(args.sessions, conv_id)
+    if not conv_id or repo is None or (has_entry and not is_director):
+        return [], None
+    log = load_sibling("agy_approval").transcript_for(payload, args.brain_root)[0]
+    if log is None:
+        return [], None
+    step, new, keep = _new_user_step(args.state_dir, conv_id, log)
+    if step is None:
+        return [], None
+    texts, pending = [], []
+    rh = _COMMON.load_base_tool("rule_hints", here=HERE, prefix="_agy_bridge_")
+    home = _COMMON.load_base_tool("notices", here=HERE, prefix="_agy_bridge_").home(repo)
+    if new and home is not None:
+        said = _hear(home.parent, conv_id, log, repo, skip=True)
+        line = _COMMON.load_base_tool("request_ledger", here=HERE, prefix="_agy_bridge_").said_before(home.parent, said) if said else None
+        texts += [line] if line else []
+    texts += rh.waiting_notes("PreToolUse", {"session_id": conv_id}, repo, conv_id, pending)
+
+    def given():
+        rh.delivered(pending, None)
+        _COMMON.write_text_atomic(*keep)
+    return texts, given
+
+
+def _registered(sessions, conv_id):
+    """(is this conversation named in the sessions file, as the director)."""
+    try:
+        entry = json.loads(pathlib.Path(sessions).read_text(encoding="utf-8-sig"))["sessions"][conv_id]
+    except (OSError, ValueError, TypeError, KeyError):
+        return False, False
+    return True, str(entry.get("profile") if isinstance(entry, dict) else entry).lower() == "director"
+
+
+def _hear(director, conv_id, log, repo, skip=None):
+    """KI-375: what the user said joins the request table's reminder (base heard.py, on the copy of agy_consent_reader). The text
+    of the newest message, or None."""
+    reader = load_sibling("agy_consent_reader")
+    copy = reader.mirror(conv_id, log)
+    heard = _COMMON.load_base_tool("heard", here=HERE, prefix="_agy_bridge_")
+    heard.hear(director, {"session_id": conv_id, "transcript_path": str(copy), "cwd": str(repo)}, skip=skip)
+    said = [m for m in (reader.spoken(e) for e in reader.entries(conv_id, log)) if m]
+    return said[-1]["text"] if said else None
 
 
 def _event_repo(payload):
@@ -527,7 +645,14 @@ def cmd_pre_invocation(args):
     """Handle Antigravity PreInvocation hook: drain queued alerts + detect compaction + optional P-LANG prompt remind."""
     payload = read_stdin_json()
     conv_id = payload.get("conversationId")
-    messages = drain_alerts(args.state_dir, conv_id) if args.state_dir else []
+    messages, drained = drain_alerts(args.state_dir, conv_id) if args.state_dir else ([], [])
+    notices_given = None
+    if args.state_dir:
+        try:
+            found, notices_given = _waiting_notices(args, payload)
+            messages.extend(found)
+        except Exception as exc:  # noqa: BLE001 - a reminder never costs the hook its job; it stays kept for the next call
+            print(f"agy_hook_bridge notices error: {type(exc).__name__}: {exc}", file=sys.stderr)
     cfg_path = getattr(args, "config", None)
 
     if args.resume and args.state_dir and payload.get("transcriptPath"):
@@ -596,7 +721,13 @@ def cmd_pre_invocation(args):
                             "跑 agy_doctor.py --probe-hooks 查原因並在對話裡回報")
 
     steps = [{"systemMessage": {"systemMessage": "\n\n".join(messages)}}] if messages else []
-    print(json.dumps({"injectSteps": steps} if steps else {}, ensure_ascii=False))
+    print(json.dumps({"injectSteps": steps} if steps else {}, ensure_ascii=False), flush=True)
+    alerts_given(drained)  # printed: now, and not before, they count as handed out
+    try:
+        if notices_given:
+            notices_given()
+    except Exception as exc:  # noqa: BLE001 - said once more at the next call
+        print(f"agy_hook_bridge notices error: {type(exc).__name__}: {exc}", file=sys.stderr)
     return 0
 
 
@@ -810,6 +941,25 @@ def _run_b7_stop_tool(script_name, extra_args, b7_payload):
     return block_reason, reminds
 
 
+def _after_stop_gate(args, payload, rems):
+    """5.2.0: stop_gate keeps its reminder in notices.py too. The queue has it (REMS), so that one is not said twice; and the
+    conversation is read through the copy, the only shape the base knows."""
+    conv_id = payload.get("conversationId")
+    try:
+        notices = _COMMON.load_base_tool("notices", here=HERE, prefix="_agy_bridge_")
+        repo = payload.get("cwd") or resolve_stop_repo(args.repo, payload)
+        home = notices.home(repo)
+        if home is None or not conv_id:
+            return
+        if rems and args.state_dir:
+            notices.given(home, conv_id, [f"stop:{conv_id}"])
+        log = load_sibling("agy_approval").transcript_for(payload)[0]
+        if log is not None and load_sibling("agy_consent_reader").has_user(log):
+            _hear(home.parent, conv_id, log, repo)
+    except Exception as exc:  # noqa: BLE001 - a reminder never costs the hook its job
+        print(f"agy_hook_bridge notices error: {type(exc).__name__}: {exc}", file=sys.stderr)
+
+
 def cmd_stop_check(args):
     """Handle Antigravity Stop hook: 4.0.0 B7 stop hooks + RESUME_STATE freshness once per fingerprint."""
     payload = read_stdin_json()
@@ -843,6 +993,7 @@ def cmd_stop_check(args):
             if cfg_path:
                 sg_args += ["--config", str(cfg_path)]
             blk, rems = _run_b7_stop_tool("stop_gate.py", sg_args, b7_stop)
+            _after_stop_gate(args, payload, rems)
             if blk:
                 print(json.dumps({"decision": "continue", "reason": blk}, ensure_ascii=False))
                 return 0

@@ -2284,6 +2284,98 @@ def test_ki_372_agy_approval_read_first(tmp):
         check(f"KI-372 {name}: approved at once", "SPEC_APPROVAL: APPROVED" in text, text)
 
 
+def test_ki_359_agy_delivery(tmp):
+    """5.2.0 KI-359, KI-375, KI-343: a kept reminder counts as given only when the PreInvocation hook, whose text reaches the
+    model, has printed it: not when a tool call was allowed with a note, not when the hook ended before its answer. Once each;
+    a worker, a subagent and an unregistered conversation neither get one nor use it up."""
+    bridge, cid, brain = HERE / "agy_hook_bridge.py", "ki359dir-conv", tmp / "ki359_brain"
+    repo = init_git_repo(tmp / "ki359_repo", {"DIRECTOR/REQUESTS.md": (ROOT / "templates" / "REQUESTS.md").read_text(encoding="utf-8")})
+    director = repo / "DIRECTOR"
+    config, state, box = director / "director_work.json", director / ".bridge_state", director / ".dw_state"
+    config.write_text(json.dumps({"runtime": {"roles": {"director_sessions": [cid]}}}), encoding="utf-8")
+    os.utime(director / "REQUESTS.md", (1764547200, 1764547200))  # 2025-12-01: before everything said below
+    notices = _load_fresh(TOOLS / "notices.py", "_t_ki359_notices")
+
+    def talk(who, *steps):
+        return _agy_transcript(brain, who, steps)
+
+    def before_model(who=cid, script=bridge, *more):
+        _, dec, out, err = hook_call(script, ["pre-invocation", "--state-dir", str(state), "--config", str(config), "--tools", str(TOOLS),
+                                              "--brain-root", str(brain), *more], {"conversationId": who, "workspacePaths": [str(repo)]}, cwd=repo)
+        return _inject_text(dec) + (f" ERR {err}" if err.strip() else "")
+
+    def given(source, who=cid):
+        return who in ((notices.read_box(box).get(source) or {}).get("given") or [])
+
+    talk(cid, _agy_user(1, "先做首頁"))
+    before_model()
+    notices.post(box, "project", "~ WARN REQUESTS_OPEN 測試一：第一行\n第二行")
+    # a tool call that is allowed with a note does not hand it out, in any mode of the guard
+    for mode in (["--b7-pre-tool"], ["--director-no-edit"], ["--b7-pre-tool", "--hard-only"], []):
+        rc, dec, out, err = hook_call(HERE / "agy_guard.py", ["--rules", str(TOOLS / "guard_rules.json"), "--mode", "block", "--config", str(config),
+                                                              "--bridge-state", str(state), *mode], agy_tool_payload("run_command", {"CommandLine": "git status", "Cwd": str(repo)}, cid=cid), cwd=repo)
+        check(f"KI-359 agy guard {mode}: allowed, the reminder still waits", dec.get("decision") == "allow" and not given("project") and "測試一" not in out, out + err)
+    # the hook ends before its answer: the reminder and the queue are said by the next one
+    broken = tmp / "ki359_broken"
+    shutil.copytree(TOOLS, broken / "tools", ignore=shutil.ignore_patterns("__pycache__", "samples", "selftest*"))
+    shutil.copytree(HERE, broken / "adapters" / "antigravity", ignore=shutil.ignore_patterns("__pycache__", "selftest*", "fixtures"))
+    dead = broken / "adapters" / "antigravity" / "agy_hook_bridge.py"
+    body = dead.read_bytes()
+    dead.write_bytes(body.replace(b'    steps = [{"systemMessage"', b'    os._exit(3)\n    steps = [{"systemMessage"', 1))
+    _load_fresh(bridge, "_t_ki359_bridge").queue_alert(state, cid, "poll_hint: 測試二")
+    before_model(cid, dead)
+    check("KI-359 agy a hook that ended before its answer used nothing up", dead.read_bytes() != body and not given("project")
+          and len(list(state.glob("draining_*"))) == 1, str(list(state.iterdir())))
+    text = before_model()
+    check("KI-359 agy the next model call gets both, every line", all(x in text for x in ("測試一", "第二行", "poll_hint: 測試二")), text)
+    check("KI-359 agy printed: marked as given, the queue is gone", given("project") and not list(state.glob("draining_*")) and before_model() == "", "")
+
+    # who gets none, and does not use it up
+    sessions = tmp / "ki359_sessions.json"
+    sessions.write_text(json.dumps({"schema_version": 1, "sessions": {"ki359wrk-conv": "worker"}}), encoding="utf-8")
+    notices.post(box, "project", "~ WARN 測試三")
+    talk("ki359wrk-conv", _agy_user(1, "工單"))
+    talk("ki359oth-conv", _agy_user(1, "別的事"))
+    talk("ki359sub-conv", _agy_step(1, "SYSTEM_SDK", "SYSTEM_MESSAGE", "工單"))
+    for who in ("ki359wrk-conv", "ki359oth-conv", "ki359sub-conv"):
+        text = before_model(who, bridge, "--sessions", str(sessions))
+        check(f"KI-359 agy {who}: no project reminder, not marked", text == "" and not given("project", who), text)
+    check("KI-359 agy the director gets it", "測試三" in before_model(), "")
+
+    # KI-375: what the user said since the table was kept, not the message being answered; KI-343 a thing he corrected before
+    (director / "ANTI_REPEAT_INDEX.md").write_text("# x\n\n## 使用者糾正過的事\n\n| 編號 | 使用者的話 | 次數 | 檢查 |\n|---|---|---|---|\n| U-1 | 報告要用繁體中文寫 | 2 | - |\n", encoding="utf-8")
+    talk(cid, _agy_user(1, "先做首頁"), _agy_step(2, "MODEL", "PLANNER_RESPONSE", "好"), _agy_user(3, "再加一個匯出按鈕"))
+    text = before_model()
+    check("KI-375 agy the earlier message is reported, not the one being answered", "USER_SAID_MORE" in text and "先做首頁" in text and "再加一個匯出按鈕" not in text, text)
+    check("KI-375 agy the same model call again says nothing", before_model() == "", "")
+    talk(cid, _agy_user(1, "先做首頁"), _agy_step(2, "MODEL", "PLANNER_RESPONSE", "好"), _agy_user(3, "再加一個匯出按鈕"), _agy_user(4, "報告要用繁體中文寫啊"))
+    text = before_model()
+    check("KI-343 agy a thing he corrected before is named", "H-343" in text and "U-1" in text and "再加一個匯出按鈕" in text, text)
+    rc, out, err = run_py(TOOLS / "request_ledger.py", ["check", "--director", str(director)], cwd=repo)
+    check("KI-375 agy request_ledger.py check reads the conversation", "匯出按鈕" in out, out + err)
+
+    # a Stop reminder is said once, by the queue
+    (director / "RESUME_STATE.md").write_text("PROGRESS: x\nDOING: y\nNEXT_STEP: z\nCOMMS: none\n", encoding="utf-8")
+    notices.post(box, f"stop:{cid}", "上一次停下時的提醒：舊", session=cid)
+    mod = _load_fresh(bridge, "_t_ki359_bridge2")
+    ns = type("A", (), {"repo": str(repo), "state_dir": str(state)})()
+    payload = {"conversationId": cid, "cwd": str(repo), "transcriptPath": str(brain / cid / ".system_generated" / "logs" / "transcript.jsonl")}
+    mod._after_stop_gate(ns, payload, [])
+    check("KI-359 agy a Stop reminder the queue does not have waits in the box", not given(f"stop:{cid}"), "")
+    mod._after_stop_gate(ns, payload, ["HINT x"])
+    check("KI-359 agy a Stop reminder in the queue is not said twice", given(f"stop:{cid}"), "")
+
+    # a queue file of a hook that is still running is left to it
+    held = state / f"draining_{cid}_{os.getpid()}.jsonl"
+    held.write_text(json.dumps({"message": "別人的"}) + "\n", encoding="utf-8")
+    check("KI-359 agy the queue file of a live hook is not taken", "別人的" not in before_model() and held.is_file(), "")
+    held.unlink()
+    # a box that cannot be read costs nothing else
+    (box / "notices.json").write_text("{broken", encoding="utf-8")
+    mod.queue_alert(state, cid, "poll_hint: 測試四")
+    check("KI-359 agy a broken box: the hook still answers", "測試四" in before_model(), "")
+
+
 def test_ki_017_agent_text_not_user_rejected(tmp):
     """Words the agent wrote (its replies, tool output, a send_message, a result step that is not an ask_question
     answer) never approve; a registered worker conversation, another conversation's transcript and a missing one
@@ -4988,6 +5080,7 @@ def main(argv=None):
         _group(test_ki_017_chat_approval_from_transcript, tmp)
         _group(test_ki_017_agent_text_not_user_rejected, tmp)
         _group(test_ki_372_agy_approval_read_first, tmp)
+        _group(test_ki_359_agy_delivery, tmp)
         _group(test_ki_017_no_paste_instruction_in_docs, tmp)
         _group(test_ki_017_block_rules_purpose, tmp)
         _group(test_ki_057_abbrev_long_flags, tmp)
