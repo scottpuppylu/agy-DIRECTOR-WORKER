@@ -967,7 +967,10 @@
     },
     {
       "name": "test_ki_050_lesson_id_unique",
-      "ki": ["KI-050", "KI-052"],
+      "ki": [
+        "KI-050",
+        "KI-052"
+      ],
       "added": "5.0.0",
       "expect": "docs/10 G numbering section (owned `（G-NN）` tags, `空號：` and `收件對照：` lines); hand-written mini lists and intake records"
     },
@@ -991,7 +994,11 @@
     },
     {
       "name": "test_ki_049_g23_present",
-      "ki": ["KI-049", "KI-153", "KI-154"],
+      "ki": [
+        "KI-049",
+        "KI-153",
+        "KI-154"
+      ],
       "added": "5.0.0",
       "expect": "the G-23 / G-24 rule text and the tool names it cites (stop_gate TODO_UNKNOWN, setup_check TODO_MISSING, delete_guard --trash)"
     },
@@ -1081,7 +1088,10 @@
     },
     {
       "name": "test_ki_100_parse_iso_any_fraction",
-      "ki": ["KI-100", "KI-243"],
+      "ki": [
+        "KI-100",
+        "KI-243"
+      ],
       "added": "5.0.0",
       "expect": "parse_iso reads 1-9 fraction digits on Python 3.9"
     },
@@ -1186,7 +1196,10 @@
     },
     {
       "name": "test_ki_068_report_ci_green_has_run_ids",
-      "ki": ["KI-068", "KI-071"],
+      "ki": [
+        "KI-068",
+        "KI-071"
+      ],
       "added": "5.0.0",
       "expect": "receipt run without a run id is CI_RECEIPT_INVALID; PASS note lists run ids"
     },
@@ -1360,7 +1373,10 @@
     },
     {
       "name": "test_ki_197_variant_changelog_layout",
-      "ki": ["KI-197", "KI-244"],
+      "ki": [
+        "KI-197",
+        "KI-244"
+      ],
       "added": "5.0.0",
       "expect": "test_ki_113 and test_purpose run in a variant layout (BASE_VERSION + CHANGELOG-upstream.md, no CHANGELOG.md)"
     },
@@ -1420,7 +1436,10 @@
     },
     {
       "name": "test_ki_212_g50_parse_root_cause",
-      "ki": ["KI-212", "KI-191"],
+      "ki": [
+        "KI-212",
+        "KI-191"
+      ],
       "added": "5.0.0",
       "expect": "REPORT_C2B 2026-12-12: G50 (reading a credential file) was bypassed through the way a line was cut into commands and words, not through a missing pattern: ${HOME} split at its brace, xargs options and the files a pipe or find -exec hands on, a name set earlier on the same line, shell keywords (then / do / !) at the head; and the pattern of grep -e / --include / Select-String -Pattern was taken as a file. One parser fix, every form blocked, search text and the KI-191 *.json forms pass"
     },
@@ -1510,55 +1529,75 @@
     },
     {
       "name": "test_pb2_g40_agents_rule_entry_toml",
-      "ki": ["KI-217", "KI-218"],
+      "ki": [
+        "KI-217",
+        "KI-218"
+      ],
       "added": "5.0.0",
       "expect": "總監 C2W order step 3 (BASE_PULLBACK_B2): G40 also guards AGENTS.md / AGENTS.override.md at every level (agy and cdx each had a copy); one-rule check entry hook_guard.check_rule, base rule strength hook_guard.rule_strength, and the TOML reader _runtime.toml_key (3.9 fallback) are shared"
     },
     {
       "name": "test_pb2_g54_beginner_config_dir",
-      "ki": ["KI-166"],
+      "ki": [
+        "KI-166"
+      ],
       "added": "5.0.0",
       "expect": "總監 C2W ruling B (REPORT_C2C question 6): the beginner install gets G54 alone (hook_guard --only G54, setup_project_settings --guard-only G54 --guard-mode block); G54 globs start with {claude_config}, so a CLAUDE_CONFIG_DIR folder's transcripts are covered too"
     },
     {
       "name": "test_pb2_regress_own_tmp_adapter_registry",
-      "ki": ["KI-003"],
+      "ki": [
+        "KI-003"
+      ],
       "added": "5.0.0",
       "expect": "總監 C2W ruling B (REPORT_C2C question 10, REPORT_C2D question 6): a stand-in suite whose two tests make the same file name passes only when each test has its own temp folder; a stand-in adapters/x suite runs only when adapters/x/REGRESSIONS.json is read; a name in both files is REG_DUPLICATE"
     },
     {
       "name": "test_pb2_seal_git_env_shared",
-      "ki": ["KI-062"],
+      "ki": [
+        "KI-062"
+      ],
       "added": "5.0.0",
       "expect": "總監 C2W ruling B (REPORT_C2C question 8): git's documented GIT_CONFIG_* variables; a host dict with git -c entries, GLOBAL, SYSTEM and NOSYSTEM comes out as only the selftests' own list with GIT_CONFIG_GLOBAL=os.devnull; one definition, in tools/_runtime.py"
     },
     {
       "name": "test_pb2_hook_quote_shell",
-      "ki": ["KI-205", "KI-206"],
+      "ki": [
+        "KI-205",
+        "KI-206"
+      ],
       "added": "5.0.0",
       "expect": "總監 C2W ruling B (cld KI-205 pulled into the base, one set with KI-206 hook_words): in a repo under a folder named a$dw the written hook command has the $ words in single quotes and the plain ones in double quotes, the hook shell (Git Bash) finds the pause flag, a hook in the old double quotes is MISSING (hook quoting) and --apply rewrites it, shell_command / plain_command read back (apostrophe and $ reach the shell as written)"
     },
     {
       "name": "test_pb2_must_read_param",
-      "ki": ["KI-066"],
+      "ki": [
+        "KI-066"
+      ],
       "added": "5.0.0",
       "expect": "總監 C2W ruling B (REPORT_C2D 應放基板): memory_size_check --must-read ROOT [--beginner] gives the same CHAIN line as the listed README / BOOTSTRAP / 每輪必讀 docs / 12a files; only the map's 每輪必讀 rows count; --chain files are added; a README without the map is MISSING; --beginner alone is a usage error"
     },
     {
       "name": "test_pb2_audit_default_log_path",
-      "ki": ["KI-198"],
+      "ki": [
+        "KI-198"
+      ],
       "added": "5.0.0",
       "expect": "總監 C2W ruling B (REPORT_C2D 追加): audit_log.default_log_path(common_dir) gives <git common dir>/director-audit/{worktree}-{container}.jsonl; setup_project_settings --runtime-guard uses it (no copy of the formula in tools/); the report shows that path"
     },
     {
       "name": "test_pb2_denial_shared",
-      "ki": ["KI-042"],
+      "ki": [
+        "KI-042"
+      ],
       "added": "5.0.0",
       "expect": "總監 C2W ruling B (REPORT_C2D 應放基板): hook_guard.denial(text, rule, way, decision) gives [RULE] text. Allowed: way (a text with its own Allowed: gets ; or way), decision_output is the only place hook_guard writes the PreToolUse decision JSON, and a real ask has that form"
     },
     {
       "name": "test_pb2_parse_iso_local",
-      "ki": ["KI-100"],
+      "ki": [
+        "KI-100"
+      ],
       "added": "5.0.0",
       "expect": "總監 C2W ruling B (dsh uses the base parse_iso): _runtime.parse_iso(text, local=True) reads a zone-less time as local time, Z or z is UTC, a long fraction is read, the default stays UTC"
     },
@@ -1718,7 +1757,10 @@
     },
     {
       "name": "test_ki_190_quota_report",
-      "ki": ["KI-190", "KI-143"],
+      "ki": [
+        "KI-190",
+        "KI-143"
+      ],
       "added": "5.0.0",
       "layer": "base",
       "expect": "DISPATCH_BATCH3 S12 step 5 and the L0 verdict on KI-143/144 (local --since/--until, no OTel gen_ai names); the fixture totals are counted by hand (input tokens = units, weight 1)"
@@ -2082,7 +2124,10 @@
     },
     {
       "name": "test_ki_129_grace_end_blocks",
-      "ki": ["KI-129", "KI-137"],
+      "ki": [
+        "KI-129",
+        "KI-137"
+      ],
       "added": "5.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
@@ -2610,7 +2655,10 @@
     },
     {
       "name": "test_ki_265_ki219_follows_variant_approval",
-      "ki": ["KI-265", "KI-271"],
+      "ki": [
+        "KI-265",
+        "KI-271"
+      ],
       "added": "5.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
@@ -2850,7 +2898,10 @@
     },
     {
       "name": "test_ki_303_local_checks_reach_the_gates",
-      "ki": ["KI-303", "KI-319"],
+      "ki": [
+        "KI-303",
+        "KI-319"
+      ],
       "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
@@ -2874,7 +2925,10 @@
     },
     {
       "name": "test_ki_319_tool_use",
-      "ki": ["KI-319", "KI-318"],
+      "ki": [
+        "KI-319",
+        "KI-318"
+      ],
       "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
@@ -3071,6 +3125,286 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "proc_tree says NOT_FOUND for a number that is no process, on Windows with /proc/$$/winpid; that number works from Git Bash"
+    },
+    {
+      "name": "test_ki_347_requests_in_the_delivered_version",
+      "ki": "KI-347",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a request marked as live is looked for in the version the user has, by commit and by switch; switches that are off and undecided are listed; an old table (words only) still reads."
+    },
+    {
+      "name": "test_ki_347_interim_copy",
+      "ki": "KI-347",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the 5.1.0 interim copy in local_checks/ is left out (nothing said twice); another file of that name runs."
+    },
+    {
+      "name": "test_ki_342_results_need_an_end",
+      "ki": "KI-342",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "work that lies on a branch or in the 成果 table past its time with no decision is listed."
+    },
+    {
+      "name": "test_ki_340_look_before_new_work",
+      "ki": "KI-340",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an order that names a path the project does not have is new work: the lookup is made and attached by the dispatch check. What the title says does not count; work on what is there needs no lookup."
+    },
+    {
+      "name": "test_ki_341_stopped_work",
+      "ki": "KI-341",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an order or a to-do that names what the user stopped is flagged, until a 重啟 row; taking the thing out is no such work."
+    },
+    {
+      "name": "test_ki_343_said_before",
+      "ki": "KI-343",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a message much like a correction on record is pointed out (by its letters, not by phrases); a correction made twice with no automatic check is listed."
+    },
+    {
+      "name": "test_ki_344_work_with_no_order",
+      "ki": "KI-344",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "work handed over in a chat with no order and no lookup this round gets one hint, never a block."
+    },
+    {
+      "name": "test_ki_348_what_was_looked_at",
+      "ki": "KI-348",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a check says what it did not look at; nothing looked at is a broken check, but not in a new project."
+    },
+    {
+      "name": "test_ki_359_reminders_reach_the_agent",
+      "ki": "KI-359",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "what a Stop hook reminds of waits in a box and is handed out by the next hook whose text the agent gets, once; a project without a Stop hook has its lists looked at after a tool call; a subagent gets none."
+    },
+    {
+      "name": "test_ki_359_a_round_without_a_stop_hook",
+      "ki": "KI-359",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "with no Stop hook a round ends by itself after two hours, so its counts start again."
+    },
+    {
+      "name": "test_ki_355_text_between_tool_calls",
+      "ki": "KI-355",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the texts between two tool calls are checked too: at the tool call, and at the end of the round."
+    },
+    {
+      "name": "test_ki_357_header_older_than_the_notes",
+      "ki": "KI-357",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a RESUME_STATE whose header is older than the notes below it is said at the start of a session."
+    },
+    {
+      "name": "test_ki_346_version_with_a_v",
+      "ki": "KI-346",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "`v4.0.0` in a rule file is a version too."
+    },
+    {
+      "name": "test_ki_349_install_from_inside",
+      "ki": "KI-349",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an install started from inside DIRECTOR/tools goes through, or says to leave the folder; and the install makes the table of requests (KI-347), once."
+    },
+    {
+      "name": "test_ki_363_orders_that_are_not_there",
+      "ki": "KI-363",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an order file that is not there stops the dispatch check; a number another order has, and a finished order overwritten by another job, are pointed out with the next free number."
+    },
+    {
+      "name": "test_ki_372_facts_not_words",
+      "ki": "KI-372",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the programs look up facts about what the user said and never what it means: the message is his and unchanged, the action and its target are the recorded ones, and nothing he said since is unread."
+    },
+    {
+      "name": "test_ki_372_what_changed_and_who_records",
+      "ki": "KI-372",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a changed remote or a new commit ends the yes; a worker or a subagent records nothing and may use what the director recorded; only the new part of a long conversation is read; a platform without one says so."
+    },
+    {
+      "name": "test_ki_372_files_hold_words_remind",
+      "ki": "KI-372",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "what reads wording only reminds, and the checks of files stay hard: gate_check --report and --final and delivery.py check fail with no evidence, whatever the text says. --final lists what the user's words let through."
+    },
+    {
+      "name": "test_ki_369_own_scratch_folder",
+      "ki": "KI-369",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the hook lets a recursive delete go when every folder it names is a subfolder of this conversation's own scratchpad, and stops all others. The commands are text for the hook; none is run."
+    },
+    {
+      "name": "test_ki_352_own_record_and_one_conversation",
+      "ki": "KI-352",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "spec_gate approve --from-chat finds this conversation's own record; words said in an earlier conversation are recorded UNVERIFIED and stop nothing, the agent's own words still fail; a switch-off written for one conversation (KI-354) is not one for another; the memory folder is no project file for the hook (KI-353)."
+    },
+    {
+      "name": "test_ki_358_combined_hook_entry_stays",
+      "ki": "KI-358",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "setup --apply keeps a hook entry that runs the action log and the scan together, and reports a hook that is gone after the write instead of OK."
+    },
+    {
+      "name": "test_ki_360_compactions_too_often",
+      "ki": "KI-360",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "after a compaction the session is told when compactions come too often or the threshold leaves too little room above what is always loaded, with a threshold that would do; not when there is room."
+    },
+    {
+      "name": "test_ki_361_loose_background_and_wait_for",
+      "ki": "KI-361",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a Bash command that puts work behind with & or nohup gets a reminder that nobody is told when it ends; its own wait, run_in_background, servers and quoted text do not; wait_for.py ends when the work died, hangs or is done."
+    },
+    {
+      "name": "test_ki_364_pause_lets_work_be_saved",
+      "ki": "KI-364",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "while paused git add and a plain git commit still run, so nothing done is lost; amend, skipping the hooks, push and other work stay stopped; switching the pause on names the orders that are out."
+    },
+    {
+      "name": "test_ki_365_other_forms_of_block_and_gate",
+      "ki": "KI-365",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "doctor takes a hook's permissionDecision deny as a block (ask is none), and a project that wrote down why it does not use the spec gate gets a NOT_USED line instead of a failure."
+    },
+    {
+      "name": "test_ki_366_mask_leaves_program_text",
+      "ki": "KI-366",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the mask leaves program text as it is (a call, a type, a variable, a name that says token itself, a port) and still covers quoted values, plain values and passwords in an address."
+    },
+    {
+      "name": "test_ki_367_renamed_folder_and_layers",
+      "ki": "KI-367",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "tool use is counted from a rules folder of another name; a layer name in Chinese is taken and two folders for one layer are an error."
+    },
+    {
+      "name": "test_ki_370_local_checks_are_looked_at",
+      "ki": "KI-370",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a project check that cannot be loaded, has no check(gate, context) or names a gate that does not exist is named; a good one is listed with its gates."
+    },
+    {
+      "name": "test_ki_345_series_check",
+      "ki": "KI-345",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "series_check names every line in the other repos that reads an answer whose form changed, runs each repo's own tests (KI-350) and finds a patch that kept the old version (KI-368)."
+    },
+    {
+      "name": "test_ki_362_docs_run",
+      "ki": "KI-362",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "selftest --docs is a fixed list of groups that exist, and measures the must-read chain with the rules file and the beginner page."
+    },
+    {
+      "name": "test_ki_357_ledger_nobody_keeps",
+      "ki": "KI-357",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "open requests in a table nobody touched while the delivered version moved on are named; a table kept up to date, or one with nothing open, is not."
+    },
+    {
+      "name": "test_ki_373_work_in_no_commit",
+      "ki": "KI-373",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a file changed or added in any worktree, in no commit and not touched for a week, is listed with its worktree; what is new, ignored, decided or in a worktree that is gone is not; a look with no time left says so."
+    },
+    {
+      "name": "test_ki_374_switches_in_the_code",
+      "ki": "KI-374",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "switches in the program text are listed by the pattern the project gives, against the delivered version; with none given NOT_CHECKED always says so, flags file or not; nothing is guessed."
+    },
+    {
+      "name": "test_ki_375_what_the_user_said_since",
+      "ki": "KI-375",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "what the user said after the table was last written is shown once at the start of the next round, until the table is written or the director records it as read; not to a worker; a host with no transcript is under NOT_CHECKED."
+    },
+    {
+      "name": "test_ki_376_what_goes_with_a_worktree",
+      "ki": "KI-376",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "before a worktree is removed the ignored files that go with it are named, at the first try and when the yes is recorded; a folder with only what a tool makes again, or with nothing ignored, brings no line."
     }
   ]
 }

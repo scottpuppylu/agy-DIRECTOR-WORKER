@@ -601,6 +601,21 @@
    "added": "5.0.0"
   },
   {
+   "id": "H-186",
+   "layer": "base",
+   "source": "docs/06b_on_demand_procedures.md#背景工作與等待（5.2.0）",
+   "sentence": "背景工作要能被追蹤：用 run_in_background，或用 wait_for.py 等。",
+   "form": "hint",
+   "purpose": "自己用 & 丟到背景的工作做完時平台不會通知，等的人一直空等（KI-361）。",
+   "trigger": "PreToolUse Bash，指令用 & 或 nohup 丟到背景、沒有自己 wait、不是 run_in_background，也不是預覽伺服器",
+   "enforced_by": [
+    "tools/rule_hints.py:for_event",
+    "tools/rule_hints.py:left_running",
+    "test_ki_361_loose_background_and_wait_for"
+   ],
+   "added": "5.2.0"
+  },
+  {
    "id": "H-185",
    "layer": "base",
    "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",

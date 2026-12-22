@@ -15,6 +15,9 @@ mask(), and the whole value of a key named like a secret (password, api_key, git
 `Bearer <token>`, a space-separated flag (--password X), `mysql -p X` / `-pX` (also mysqldump, mysqladmin, mysqlsh,
 mariadb, sshpass), `--user bob:X` and `curl -u bob:X`, key names like passw0rd / p@ssword, and in mask_tree the
 whole value of an Authorization or Cookie header field.
+5.2.0 (KI-366): program text is left as it is (CODE_VALUE): `const TOKEN = new RegExp(...)`, `token=token`,
+`password: string`, `id-token: write`; a port before ?x=a@b is no password. A tool that shows masked text to the agent says
+in one line that only the view is masked, not the file.
 """
 import argparse
 import pathlib
@@ -47,13 +50,20 @@ PATTERNS = [
 KEEP_PREFIX = [
     ("bearer", re.compile(r"(?i)(\bauthorization" + NAME_END + r"""\s*[:=]\s*(?:\\?["'])?(?:bearer|basic|token)\s+)([^\s"'\\]+)""")),
     ("bearer", re.compile(r"(\bBearer\s+)([A-Za-z0-9._~+/-]{8,}=*)")),
-    ("url_password", re.compile(r"(?i)(\b[a-z][a-z0-9+.-]*://[^/\s:@]+:)([^/\s@]+)(?=@)")),
+    ("url_password", re.compile(r"(?i)(\b[a-z][a-z0-9+.-]*://[^/\s:@]+:)(?!\d{1,5}[?#])([^/\s@]+)(?=@)")),
     ("cli_flag", re.compile(r"(?i)((?<![\w-])--?" + SECRET_NAME + r"\s+)(?!-)" + VALUE)),
     ("p_flag", re.compile(r"(\b(?:mysql|mysqldump|mysqladmin|mysqlsh|mariadb|sshpass)\b[^\n|;&]*?\s-p\s*)(?!-)" + VALUE)),
     ("user_password", re.compile(r"""((?:--user|--proxy-user)(?:\s+|=)["']?[^\s:"'@/]+:|\bcurl\b[^\n|;&]*?\s-[uU]\s*["']?[^\s:"'@/]+:)([^\s"'@\\]+)""")),
     ("assignment", re.compile(r"(?i)(\b" + SECRET_NAME + NAME_END + r"\s*[:=]\s*)" + VALUE)),
 ]
 MASK = re.compile(r"\[MASKED:\w+\]")
+# 5.2.0 (KI-366): what stands right of `token =` in program text and is no secret: new X(, a call name(, a dotted name
+# (process.env.X), $VAR / ${VAR} / {{ x }}, a regular expression, a type or a permission word, or a name that says token /
+# password itself (token=token). A quoted value and a bare word with a digit in it are always taken as a secret.
+CODE_VALUE = re.compile(r"""(?:await\s+|new\s+)?[A-Za-z_$][A-Za-z_$]*(?:\??\.[A-Za-z_$][\w$]*)*\s*[(\[]|new\s+[A-Za-z_$]|"""
+                        r"""[A-Za-z_$]+(?:\??\.[A-Za-z_$]+)+(?=[\s;,)\]}]|$)|\$\{?[A-Za-z_]|\{\{|/[^/\s]+/[a-z]*(?=[\s;,).]|$)|"""
+                        r"""(?:read|write|none|null|nil|true|false|undefined|str|string|bytes|int|bool|boolean|any|optional)(?=[\s;,)\]}|=?]|$)|"""
+                        r"""(?:[A-Za-z_]*(?:token|password|secret|passphrase)s?)(?=[\s;,)\]}]|$)""", re.I)
 # a field whose whole value is masked: a secret name, or a header that carries credentials
 FIELD = re.compile(SECRET_NAME + r"|(?:proxy[_-])?authorization|(?:set[_-])?cookie", re.I)
 
@@ -72,6 +82,8 @@ def mask(text):
         def swap(match):
             value = match.group(2)
             if MASK.fullmatch(value.strip("\"'\\")) or not value.strip("\"'\\"):
+                return match.group(0)
+            if kind == "assignment" and CODE_VALUE.match(match.string, match.start(2)):
                 return match.group(0)
             found.add(kind)
             return f"{match.group(1)}[MASKED:{kind}]"

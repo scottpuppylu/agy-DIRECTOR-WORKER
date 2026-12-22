@@ -47,19 +47,20 @@ Rules, in order:
        next check and no wake is recorded: REMIND (never blocks); dispatch records past ACK_BY are listed too
        (runtime.stop_gate.dispatch_log, read by dispatch_check.py --overdue).
   PO   (4.0.0 B8c) the last message cites a PO instruction with no source (dispatch_check.po_unsourced: PO 說 /
-       PO 12-05：「...」 / per the PO ... and no 出處 / record id / existing file): REMIND; BLOCK with check --strict or
-       runtime.stop_gate.po_source_strict (a relayed PO instruction is not an authorisation).
+       PO 12-05：「...」 / per the PO ... and no 出處 / record id / existing file): REMIND (a relayed PO instruction is
+       not an authorisation). 5.2.0 (KI-372): never a block; --strict and po_source_strict say so and change nothing.
   LOG_TIME  (5.1.0, KI-322) a record time among the last lines of the project's log (dispatch_log) or state files
        (todo_file, wake_file, runtime.leftovers.resume_file) is later than the clock, or a log line is more than an
        hour earlier than the line before it: REMIND, never a block. Ten minutes of slack; times with an offset are
        compared as moments; a plan, a deadline, a quoted line, code and a time inside the sentence are not record
        times (check_future_time.py). Fix the time, or write （更正） / （補記） on the line when it is meant.
-  N13  (4.0.0 B7, BREAKING) the last message says the work is done (runtime.stop_gate.done_claim; default: done,
+  N13  (4.0.0 B7; a reminder since 5.2.0, KI-372) the last message says the work is done (runtime.stop_gate.done_claim; default: done,
        finished, completed, RESULT: PASS, 完成, 做完 and the like, not after a "not" / 未 / 沒) and shows no real
-       output: BLOCK. 5.1.0 (KI-289): only "this work is finished now" counts: a part (只做完盤點), a plan (做完再報),
+       output: REMIND. Its words are a guess, and no word may be added to the lists: what holds work back is the check
+       of files, gate_check.py --report / --final and delivery.py. 5.1.0 (KI-289): only "this work is finished now" counts: a part (只做完盤點), a plan (做完再報),
        a condition (等…做完, once it is done), a name for something (做完的樣子), quoted words, inline code and a table
        header are not claims (5.1.0, KI-326: nor are 不能說已完成, 預計三點全部完成, 完成了 40%, "step 1 is done; steps 2
-       to 4 are still open", another team's work, or a worker's claim you say is not checked yet); the way out of a block is the output, or saying what is still to do.
+       to 4 are still open", another team's work, or a worker's claim you say is not checked yet); what it asks for is the output, or what is still to do.
        runtime.stop_gate.done_needs_output false turns it off. 4.0.0 B9a: a claim word in a question
        ("Is it done?") or one that says part of the work ("half done", 完成一半, "completed; next ...") is not a
        claim. Real output is a ``` block (not a RESULT line) one of whose lines is in a tool result of the
@@ -586,6 +587,13 @@ def next_resets(settings, base, now):
     return {window: at for window, at in stamps if at is not None and at > now}
 
 
+def waits_for(text):
+    """5.2.0 (KI-371): the sentence of an item that holds its time, so an old note about a quota elsewhere in a long
+    item is not taken for what it waits for."""
+    mark = TIME_MARK.search(text)
+    return next((part for part in re.split(r"(?<=[。；;\n])", text) if mark and mark.group(0) in part), text)
+
+
 def early_items(items, resets):
     """5.1.0 (KI-291): {window: [item text]} of unfinished items that wait for a quota reset but are due before it: the
     item names the quota, or its time has the reset's UTC digits and another offset (10:00Z written as 10:00+08:00)."""
@@ -594,6 +602,7 @@ def early_items(items, resets):
         stamp = item_time(text) if state in ("open", "blocked", "waiting") else None
         if stamp is None:
             continue
+        whole, text = text, waits_for(text)
         named = "5h" if re.search(r"\b5\s*h\b|5\s*小時", text, re.I) else \
             "week" if re.search(r"每週|週|\bweek", text, re.I) else None
         # an item that names no window waits for the nearest reset: a right 5h time is not "before the week reset"
@@ -604,7 +613,7 @@ def early_items(items, resets):
             misread = bool(stamp.utcoffset()) and datetime.timedelta(0) <= digits - reset <= datetime.timedelta(hours=2)
             if stamp < reset:
                 if quota or misread:
-                    out.setdefault(window, []).append(text)
+                    out.setdefault(window, []).append(whole)
                     break
     return out
 
@@ -706,12 +715,12 @@ def po_unsourced(message, settings, base):
             "原話檔 or the record line (出處: ..., DD- / PO- / OD-n); a relayed PO instruction is not an authorisation")
 
 
-# 5.0.0 (KI-156): the stops of this file, each with its purpose, why a reminder is not enough and closings it must let
-# through (rules_purpose_check.py check runs every negative through false_block_probe).
-BLOCK_RULES = [
+BLOCK_RULES = []  # 5.2.0 (KI-372): what reads wording only reminds
+# the reminders that read wording, each with closings it must let through (false_block_probe). The lists are closed: a
+# wrong hit is taken out by making the reminder weaker, never by one more word.
+REMIND_RULES = [
     {"id": "N13", "purpose": "a closing that says done must show the real output (a command block, a file or an "
-     "evidence record)", "why_not_remind": "a done claim with nothing to check is what made the PO redo work; the "
-     "turn can still add the output", "negatives": ["做到一半，下一步是跑測試", "Is it done?", "沒有完成，卡在登入",
+     "evidence record)", "negatives": ["做到一半，下一步是跑測試", "Is it done?", "沒有完成，卡在登入",
                                                   "the build is half done; next I add the tests",
                                                   # 5.1.0 (KI-289): a plan, a part, quoted words, a name for something
                                                   "另外兩件做完再一起跟你報。", "只做完盤點，歸檔還沒開始",
@@ -723,8 +732,7 @@ BLOCK_RULES = [
                                                   "不能說已完成，因為測試還沒跑。", "預計下午三點全部完成。", "下載完成了 40%，繼續等。",
                                                   "工人說做完了，我正在驗收。", "The other team finished their API last week, so I "
                                                   "can start now."]},
-    {"id": "PO", "purpose": "a relayed PO instruction names its source", "why_not_remind": "it only blocks with "
-     "--strict or po_source_strict; by default it is a reminder", "negatives": [
+    {"id": "PO", "purpose": "a relayed PO instruction names its source", "negatives": [
          "PO 說要先做 UI（出處：DD-016）", "下一步：跑 selftest", "the Director asked for a short report",
          # 5.1.0 (KI-293): why the work stopped, and what another session wrote
          "合法停止（PO 指示的暫停），沒有任何 WARN", "依 PO 指示暫停中，等下一個指令。", "總監回報：「PO 說先做 UI」，我這邊沒有動作。"]},
@@ -732,7 +740,7 @@ BLOCK_RULES = [
 
 
 def false_block_probe(rule_id, negative):
-    """True when the check RULE_ID would stop NEGATIVE (a closing message)."""
+    """True when the reminder RULE_ID would speak at NEGATIVE (a closing message)."""
     if rule_id == "N13":
         return done_claim(negative) is not None
     if rule_id == "PO":
@@ -796,22 +804,18 @@ def verdict(message, settings, base, now, strict=False, transcript=None):
     result = closing(message, settings, base, now)
     po = po_unsourced(message, settings, base)
     if po is not None:
-        if strict or settings["stop_gate"].get("po_source_strict") is True:
-            result = {**result, "state": "BLOCK",
-                      "why": (result["why"] + " | " + po) if result["state"] == "BLOCK" else po + " | " + result["why"]}
-        elif result["state"] == "PASS":
-            result = {**result, "state": "REMIND", "why": result["why"] + " | " + po}
-        else:
-            result = {**result, "why": result["why"] + " | " + po}
+        strict = strict or settings["stop_gate"].get("po_source_strict") is True
+        po += " (5.2.0: strict no longer blocks, wording is no proof)" if strict else ""
+        result = {**result, "state": "REMIND" if result["state"] == "PASS" else result["state"], "why": result["why"] + " | " + po}
     claim = output_missing(message, settings, base, now, transcript)
     if claim is None:
         return result
     why = (f"N13: the last message says done ({claim!r}) and shows no real output; paste the command output in a "
            "``` block, or name a file written in this turn (log, screenshot) or an evidence record; when it is not "
-           "finished, say what is still to do instead (a plan, a part or a quoted word is not stopped)")
+           "finished, say what is still to do instead (a reminder; gate_check --final and delivery.py check the files)")
     if result["state"] == "BLOCK":
         return {**result, "why": result["why"] + " | " + why}
-    return {**result, "state": "BLOCK", "why": why + " | " + result["why"]}
+    return {**result, "state": "REMIND", "why": why + " | " + result["why"]}
 
 
 def closing(message, settings, base, now):
@@ -904,6 +908,20 @@ def state_path(settings, base, session):
     return rt.at(base, settings["stop_gate"]["state_dir"]) / f"stop_gate-{safe}.json"
 
 
+def keep_for_agent(call, base, lines, now):
+    """5.2.0 (KI-359): what this Stop reminds of also waits in notices.py: where a Stop reminder is shown to the user only,
+    the agent gets it at its next tool call. A stop with nothing to say takes the old reminder of the session away."""
+    try:
+        notices, session = sibling("notices"), str(call.get("session_id") or "-")
+        state = notices.home(base) or pathlib.Path(base) / ".dw_state"
+        text = "\n".join(line for line in lines if line)
+        notices.post(state, f"stop:{session}", f"上一次停下時的提醒（使用者看得到，你當時收不到）：{text}" if text else "", now, session)
+        notices.project_check(state, now=now)
+        sibling("heard").hear(state.parent, call)  # KI-375: for the start of the next round
+    except Exception:  # noqa: BLE001 - a reminder never changes what the gate decided
+        pass
+
+
 def hook(call, settings, base, now, fmt, config=None):
     message = call.get("last_assistant_message") if isinstance(call.get("last_assistant_message"), str) else ""
     result = evaluate(message, settings, base, now, transcript=call.get("transcript_path"), config=config)
@@ -913,6 +931,7 @@ def hook(call, settings, base, now, fmt, config=None):
         note = sibling("tool_use").ledger_note(base, "stop", config)  # 5.1.0 (KI-319): said once per change, never a block
     except Exception:  # noqa: BLE001 - a reminder that cannot be made never stops the gate
         note = None
+    keep_for_agent(call, base, [result["why"] if result["state"] == "REMIND" else "", *hints], now)
     if note and result["state"] == "PASS":
         result = {**result, "state": "REMIND", "why": f"{result['why']} | {note}"}
     elif note:

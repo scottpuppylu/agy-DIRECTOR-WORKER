@@ -400,10 +400,68 @@ def project_says(log, config=None):
     except Exception as error:  # noqa: BLE001 - said, never a stop: the check itself is not the dispatch
         rows = [("WARN", f"LOCAL_CHECK_BROKEN local checks not run ({type(error).__name__})")]
     try:
-        note = neighbour("tool_use").ledger_note(director, "dispatch", config)
+        said = [neighbour("tool_use").ledger_note(director, "dispatch", config),
+                neighbour("request_ledger").note(director, "dispatch", config)]  # 5.2.0 (KI-342, KI-347)
+        note = "\n".join(x for x in said if x) or None
     except Exception:  # noqa: BLE001 - a reminder that cannot be made never stops a dispatch
         note = None
     return rows, note
+
+
+def about_order(path):
+    """5.2.0: lines about one order file before it goes out: what the project has already (looked up and attached for new
+    work), the user's stopped work, an order number another file has. Never raises."""
+    try:
+        have = neighbour("have_it")
+        line = have.attach(path)
+        return ([line] if line else []) + have.order_notes(path) + same_number(path)
+    except Exception as error:  # noqa: BLE001 - a reminder that cannot be made never stops a dispatch
+        return [f"~ NOTE order lookups not made ({type(error).__name__})"]
+
+
+DISPATCH_WORD = re.compile(r"^(?:[^|`]*\|[ \t]*)*DISPATCH[ \t]+[^\s<]")
+ORDER_NO = re.compile(r"^(.*?)([A-Za-z]+-?[A-Za-z]*?)(\d+)([a-z]?)(?=[^0-9A-Za-z]|$)")
+
+
+def same_number(path):
+    """5.2.0 (KI-363): WARN when another order has this one's number, or git holds an order with another title under this
+    file name (a finished order that would be lost), with the next free number."""
+    path = pathlib.Path(path).resolve()
+    first = lambda text: next((l.strip() for l in text.splitlines() if l.startswith("# ")), "")  # noqa: E731
+    found = ORDER_NO.match(path.stem)
+    if not found:
+        return []
+    out, prefix, number = [], found.group(2).lower(), (found.group(3), found.group(4))
+    taken, others = [int(found.group(3))], []
+    for other in path.parent.glob("*.md"):
+        same = ORDER_NO.match(other.stem)
+        if same and same.group(2).lower() == prefix:
+            taken.append(int(same.group(3)))
+            if other.name != path.name and (same.group(3), same.group(4)) == number and not REVISION_TAIL.search(other.stem[same.end():]):
+                others.append(other.name)
+    free = f"{found.group(2)}{max(taken) + 1:0{len(found.group(3))}d}"
+    if others and not REVISION_TAIL.search(path.stem[found.end():]):  # a report of the order has its number too
+        out.append(f"WARN ORDER_NUMBER_TAKEN {path.name}: 同號的工單已經有 {'、'.join(others[:3])}；新工作請改用 {free}")
+    git = lambda *a: subprocess.run(["git", "-C", str(path.parent), *a], capture_output=True, timeout=20)  # noqa: E731
+    old = git("show", f"HEAD:./{path.name}")
+    if old.returncode == 0:
+        before, now = first(old.stdout.decode("utf-8", "replace")), first(path.read_text(encoding="utf-8-sig", errors="replace"))
+        done = git("log", "-1", "--format=%h", "--", path.name).stdout.decode().strip()
+        if before and now and before != now and not shares_words(before, now):
+            out.append(f"WARN ORDER_OVERWRITTEN {path.name}: 已提交的同名工單是另一件事（{before[2:60]}）；先用 "
+                       f"`git show {done}:./{path.name}` 救回，新工作改用 {free}")
+    return out
+
+
+REVISION_TAIL = re.compile(r"(?i)(?:rev|r|v|_?revision)[-_ ]?\d+|report|review|amend|patch|補充|改版|報告|驗收")
+
+
+def shares_words(one, two):
+    """True when two titles have a two-character piece in common besides their number: a reworded title, not another job."""
+    def pieces(text):
+        text = re.sub(r"[A-Za-z]+-?\d+[a-z]?|[\W\d_]", "", text.lower())
+        return {text[n:n + 2] for n in range(len(text) - 1)}
+    return bool(pieces(one) & pieces(two))
 
 
 def spec_gate_failed(brief, folders=()):
@@ -609,6 +667,10 @@ def main(argv=None):
             print(f"~ TABLE {own.as_posix()} (the variant's own effort table; --table replaces it)")
         records = dispatch_records(text)
         warns = effort_warnings(records, table)
+        written = [n for n, line in enumerate(text.splitlines(), 1) if DISPATCH_WORD.match(line)]
+        if written and not records:  # 5.2.0 (KI-348): nothing read out of a log that has them is no clean result
+            warns.append(f"WARN DISPATCH_NONE_READ {len(written)} line(s) start with DISPATCH (first: line {written[0]}) and "
+                         "none could be read, so nothing was checked: write `DISPATCH <order> rev=<n> sha=<64 hex> ...`")
         try:
             language = project_language(a.config, a.log)
         except Exception as error:  # noqa: BLE001 - the language check never blocks the effort check
@@ -633,6 +695,15 @@ def main(argv=None):
         if spec_failed or stops:  # 3.0.0 (R6): a hard line, exit 1 with or without --strict
             return 1
         warned = bool(warns)
+    if a.order:  # 5.2.0 (KI-363): an order nobody can read is not dispatched; exit 1 with or without --strict
+        absent = [path for path in a.order if not pathlib.Path(path).is_file()]
+        for path in absent:
+            print(f"FAIL ORDER_MISSING {path}: 沒有這個工單檔，先不要派出；把檔案寫好、確認打得開，再跑一次")
+            fb_failed = True
+        for path in a.order:  # 5.2.0 (KI-340, KI-341, KI-363)
+            for line in [] if path in absent else about_order(path):
+                print(line)
+                warned = warned or "WARN " in line
     if a.order:  # 4.0.0 (P-LANG): order files given by hand
         said = [w for w in (order_lang_warning(path) for path in a.order) if w]
         for w in said:

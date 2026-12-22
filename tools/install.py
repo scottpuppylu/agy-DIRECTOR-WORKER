@@ -263,7 +263,39 @@ def install(rules, to, execute=False, skip_optional=False, adopt=False, clean_st
             pass
 
 
+def standing_in(folder):
+    """5.2.0 (KI-349): the current folder when it is `folder` or below it, else None. Windows does not rename a folder
+    somebody stands in."""
+    try:
+        here, top = pathlib.Path.cwd(), pathlib.Path(folder)
+        mine, theirs = (os.path.normcase(os.path.realpath(str(p))) for p in (here, top))
+    except OSError:
+        return None
+    return here if mine == theirs or mine.startswith(theirs.rstrip("\\/") + os.sep) else None
+
+
 def _install_locked(new, rules, to, lines, local):
+    """5.2.0 (KI-349): this program steps out of the folder it is about to rename and back in afterwards. A shell that
+    stands there itself still stops the rename; only then the message says to leave the folder. Any other program that
+    holds a file is reported as Windows words it."""
+    inside = standing_in(to) if to.exists() else None
+    if inside is None:
+        return _swap(new, rules, to, lines, local)
+    os.chdir(to.parent)
+    try:
+        code, out = _swap(new, rules, to, lines, local)
+    finally:
+        try:
+            os.chdir(inside)
+        except OSError:
+            pass  # the new version has no such subfolder: stay beside the tools
+    if code and " FAIL backup: " in out[-1]:
+        out[-1] += (f"; the command was started from inside this folder ({inside}): leave it first (cd \"{to.parent}\") and "
+                    "run the same command again with full paths (先離開這個資料夾再重跑)")
+    return code, out
+
+
+def _swap(new, rules, to, lines, local):
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     staging = to.parent / f"{to.name}.staging-{stamp}"
     try:
@@ -348,9 +380,33 @@ def used_yet(to):
 
 RULE_DOCS = ("DIRECTOR_OPERATING_RULES.md", "INDEX.md", "DIRECTOR_STATE.md", "CLAUDE.md", "CLAUDE.local.md", "AGENTS.md",
              "AGENTS.override.md", "GEMINI.md")
-VERSION_WORD = re.compile(r"(?<![\w.])\d+\.\d+\.\d+(?:[+-][a-z]+\.\d+)?(?![\w.]*\d)")
+VERSION_WORD = re.compile(r"(?<![\w.])[vV]?\d+\.\d+\.\d+(?:[+-][a-z]+\.\d+)?(?![\w.]*\d)")  # 5.2.0 (KI-346): v4.0.0 too
 PACK_WORD = re.compile(r"DIRECTOR-WORK|DW_RULES|\bDW\b|規則包|規則版本|rules? pack|rules version", re.I)
-SINCE = re.compile(r"(?:>=|≥|\bsince|\bfrom)\s*\d+\.\d+\.\d+\S*|\d+\.\d+\.\d+(?:[+-][a-z]+\.\d+)?\s*(?:起|以後|之後|以上|前|or later)")
+SINCE = re.compile(r"(?:>=|≥|\bsince|\bfrom)\s*[vV]?\d+\.\d+\.\d+\S*|[vV]?\d+\.\d+\.\d+(?:[+-][a-z]+\.\d+)?\s*(?:起|以後|之後|以上|前|or later)")
+
+
+def request_lines(to, make=False):
+    """5.2.0 (KI-347): the table of the user's requests is made at an install (never one that is there), and a 5.1.0
+    interim copy left in local_checks/ is named."""
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("dw_install_request_ledger", pathlib.Path(__file__).with_name("request_ledger.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        director = pathlib.Path(to).resolve().parent
+        project = any((director / n).is_file() for n in ("director_work.json", "DIRECTOR_LOG.md"))
+        said = [module.init(director) if make and project else None, module.old_copy(to)]
+        if project and not isinstance(module.settings(director)[0].get("switch_patterns"), (list, dict)):  # KI-374
+            said.append("~ NOTE SWITCHES 總監看一次這個專案的功能開關寫在哪裡（設定檔、程式碼、啟動參數），程式碼裡的填進 director_work.json 的 "
+                        "requests.switch_patterns，真的沒有就填 []；不用問使用者")
+        return [x for x in said if x]
+    except Exception as error:  # noqa: BLE001 - the install is done; this is only a note
+        return [f"~ NOTE REQUESTS.md not made ({type(error).__name__})"]
+
+
+def plain_version(text):
+    """5.2.0 (KI-346): a version as DW writes it: `v4.0.0` and `V4.0.0` are 4.0.0."""
+    return re.sub(r"^[vV](?=\d)", "", (text or "").strip())
 
 
 def old_versions(to, version, before=None):
@@ -359,13 +415,14 @@ def old_versions(to, version, before=None):
     names the version installed before, or names the pack and only versions other than `version`; `5.0.0 起` (since when a
     rule holds) is no such statement. Facts only: the project's files are the project's to edit."""
     folder, found = pathlib.Path(to).resolve().parent, []
+    version, before = plain_version(version), plain_version(before)
     for path in [base / name for base in (folder, folder.parent) for name in RULE_DOCS]:
         try:
             text = path.read_text(encoding="utf-8-sig", errors="replace") if path.is_file() else ""
         except OSError:
             continue
         for n, line in enumerate(text.splitlines(), 1):
-            named = VERSION_WORD.findall(SINCE.sub(" ", line))
+            named = [plain_version(v) for v in VERSION_WORD.findall(SINCE.sub(" ", line))]
             if named and version not in named and (before in named or PACK_WORD.search(line)):
                 found.append(f"~ OLD_VERSION {path.as_posix()}:{n} says {', '.join(dict.fromkeys(named))}, the tools are {version}")
     return found[:20] + ([f"~ OLD_VERSION {len(found) - 20} more line(s)"] if len(found) > 20 else [])
@@ -413,6 +470,8 @@ def main(argv=None):
     named = re.search(r" version=(\S+)", lines[-1]) if code == 0 and lines else None
     if named:  # 5.1.0 (KI-308)
         lines[-1:-1] = old_versions(a.to, named.group(1), before)
+    if code == 0 and lines and lines[-1].startswith(("INSTALL: DONE", "INSTALL: OK", "INSTALL_CHECK: PASS")):  # 5.2.0 (KI-347)
+        lines[-1:-1] = request_lines(a.to, a.cmd == "install" and a.execute)
     print("\n".join(lines))
     return code
 

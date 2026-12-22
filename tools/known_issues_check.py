@@ -352,12 +352,16 @@ def test_names(registry, repos):
 
 
 def parse_repos(values):
-    """{layer: folder} from --repo values: `DIR` is the base layer, `LAYER=DIR` another one."""
+    """{layer: folder} from --repo values: `DIR` is the base layer, `LAYER=DIR` another one; the name may be in any script
+    (5.2.0, KI-367). Two folders for one layer is an error: the first would be lost without a word."""
     repos = {}
     for value in values or []:
-        got = re.match(r"^([A-Za-z][\w\-]*)=(.+)$", value)
+        got = None if pathlib.Path(value).is_dir() else re.match(r"^([^\W\d][\w\-]*)=(.+)$", value)
         layer, folder = (got.group(1).lower(), got.group(2)) if got else ("base", value)
-        repos["base" if layer in BASE_LAYERS else layer] = folder
+        layer = "base" if layer in BASE_LAYERS else layer
+        if repos.get(layer, folder) != folder:
+            sys.exit(f"known_issues_check: --repo gives {layer} twice: {repos[layer]} and {folder}; write the other one as NAME=DIR")
+        repos[layer] = folder
     return repos
 
 

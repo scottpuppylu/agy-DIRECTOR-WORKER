@@ -48,7 +48,7 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `metrics_report.py` | 從總監的檔案數出 `PURPOSE.md` 的成效數字：返工、中斷後重做、PO 介入、導入卡住，以及規格審查的花費；`--run` 另數接手演練的決策、重問、PO 操作和第一個可用預覽的時間 | 不寫 | 不花 |
 | `vocabulary.json` | 判定、下一步、RESULT、治理模式、證據等級等固定用詞的唯一來源；`gate_check.py` 讀它 | — | — |
 | `scope_check.py` | 比對實際改動和工單的 SCOPE / FORBIDDEN | 不寫 | 不花 |
-| `spec_gate.py`（3.0.0） | 規格閘門：初衷卡要 LOCKED、有使用者確認時間和原話、未決事項清掉、現成方案調查有寫；`approve` 寫快照並印 `BRIEF_LOCKED` 行，`check` 核對卡沒在確認後改過。5.0.0（KI-031）：`approve --from-chat [--transcript <宿主對話紀錄>]` 由代理在使用者說對之後執行：紀錄裡使用者訊息要有卡上的確認原話（工具輸出、`<system-reminder>`、子代理提示、代理自己的話都不算：`NO_USER_WORDS`／`SELF_APPROVAL`，什麼都不寫）；使用者最後一次提到原話是否定或問句（「不要核准」「要核准嗎？」）報 `NEGATED_WORDS`，原話只在代理最後一次寫規格（一句話、B 表、限制）之前、或在上一版核准之前說過報 `STALE_WORDS`，都不寫（KI-209／KI-210）；卡第一次寫入就是 LOCKED（卡貼在對話裡、使用者說對才寫）時只免「規格之後」這條，原話要在使用者寫卡前最近一則訊息裡（工具輸出、`<task-notification>` 這類宿主插入的不算），更早的也報 `STALE_WORDS`（KI-223）；通過就在快照旁寫 `<版次>-<sha256>.approval.json`（原話雜湊、確認時間、來源、紀錄雜湊）。沒給紀錄記成 `UNVERIFIED`（`source=brief verified=false`；approve、check 印 `~ UNVERIFIED` 警告，gate_check 印 WARN，不擋；C1A 裁定 11）；給了紀錄卻讀不到也一樣記成 `UNVERIFIED`，多印 `~ NO_TRANSCRIPT`、紀錄寫 `why=NO_TRANSCRIPT`（和 agy hook 同一個鍵），不擋（KI-223）；`check` 發現紀錄被改過報 `APPROVAL_MISMATCH`。5.0.0（KI-219）：`approve` 和 `gate_check --snapshot` 把寫進 brief-history 的檔的雜湊記在 `HASHES/<檔>.sha256`（一檔一個，合併不衝突；舊 HASHES.json 照讀），`check` 比對，被動過（改、刪、多出沒記的檔）報 `APPROVAL_BROKEN`。5.0.0（KI-214）：說「怎麼核准、怎麼補驗」的訊息（NOT_APPROVED、CHANGED、REAPPROVE_WITHOUT_CONFIRM、APPROVAL_BROKEN、APPROVAL_MISMATCH、UNVERIFIED）都寫這個安裝自己的核准方法，不寫死某個平台的指令：基板的方法是代理跑 `approve --from-chat`；代理不能自己核准的變體（agy 由 PreInvocation hook 核准）在 `adapters/<名稱>/VARIANT.json` 寫 `approval_how`（怎麼核准）和 `approval_verify`（怎麼補驗，沒寫就用 approval_how），或由載入 spec_gate 的變體程式設定 `APPROVAL_HOW`（優先）。值不是非空字串、檔讀不了、兩個檔不一致、重裝備份資料夾：用基板的方法。`gate_check --hash`、`dispatch_check --log` 用路徑載入它。5.1.0（KI-313）：使用者在對話裡關閉規格閘門時，平台 hook 把紀錄寫在 `DIRECTOR/adapters/<名稱>/SPEC_GATE_SWITCH.json`（`kind` 以 `-spec-gate-switch` 結尾、`want` 是 off、`verified` 是 true、有原話才算；最新一份為準）；這兩支工具對「還沒談定、還沒核准」的卡改印 `SPEC_GATE: OFF 使用者已關閉規格閘門（原話：…，日期）`，不算 FAIL。紀錄壞掉、未驗證，或核准紀錄被動過：照舊 FAIL | `approve` 寫一份快照（和 `HASHES/`）。同一資料夾一次只有一個核准在寫（HISTORY_BUSY）；第一次記雜湊先核對舊核准紀錄；在 git 裡另記稽核紀錄，雜湊不見時警告 AUDIT_GAP、不擋（KI-232–235） | 不花 |
+| `spec_gate.py`（3.0.0） | 規格閘門：初衷卡要 LOCKED、有使用者確認時間和原話、未決事項清掉、現成方案調查有寫；`approve` 寫快照並印 `BRIEF_LOCKED` 行，`check` 核對卡沒在確認後改過。5.0.0（KI-031）：`approve --from-chat [--transcript <宿主對話紀錄>]` 由代理在使用者說對之後執行：紀錄裡使用者訊息要有卡上的確認原話（工具輸出、`<system-reminder>`、子代理提示、代理自己的話都不算：`NO_USER_WORDS`／`SELF_APPROVAL`，什麼都不寫）；使用者最後一次提到原話是否定或問句（「不要核准」「要核准嗎？」）報 `NEGATED_WORDS`，原話只在代理最後一次寫規格（一句話、B 表、限制）之前、或在上一版核准之前說過報 `STALE_WORDS`，都不寫（KI-209／KI-210）；卡第一次寫入就是 LOCKED（卡貼在對話裡、使用者說對才寫）時只免「規格之後」這條，原話要在使用者寫卡前最近一則訊息裡（工具輸出、`<task-notification>` 這類宿主插入的不算），更早的也報 `STALE_WORDS`（KI-223）；通過就在快照旁寫 `<版次>-<sha256>.approval.json`（原話雜湊、確認時間、來源、紀錄雜湊）。沒給紀錄記成 `UNVERIFIED`（`source=brief verified=false`；approve、check 印 `~ UNVERIFIED` 警告，gate_check 印 WARN，不擋；C1A 裁定 11）；給了紀錄卻讀不到也一樣記成 `UNVERIFIED`，多印 `~ NO_TRANSCRIPT`、紀錄寫 `why=NO_TRANSCRIPT`（和 agy hook 同一個鍵），不擋（KI-223）；`check` 發現紀錄被改過報 `APPROVAL_MISMATCH`。5.0.0（KI-219）：`approve` 和 `gate_check --snapshot` 把寫進 brief-history 的檔的雜湊記在 `HASHES/<檔>.sha256`（一檔一個，合併不衝突；舊 HASHES.json 照讀），`check` 比對，被動過（改、刪、多出沒記的檔）報 `APPROVAL_BROKEN`。5.0.0（KI-214）：說「怎麼核准、怎麼補驗」的訊息（NOT_APPROVED、CHANGED、REAPPROVE_WITHOUT_CONFIRM、APPROVAL_BROKEN、APPROVAL_MISMATCH、UNVERIFIED）都寫這個安裝自己的核准方法，不寫死某個平台的指令：基板的方法是代理跑 `approve --from-chat`；代理不能自己核准的變體（agy 由 PreInvocation hook 核准）在 `adapters/<名稱>/VARIANT.json` 寫 `approval_how`（怎麼核准）和 `approval_verify`（怎麼補驗，沒寫就用 approval_how），或由載入 spec_gate 的變體程式設定 `APPROVAL_HOW`（優先）。值不是非空字串、檔讀不了、兩個檔不一致、重裝備份資料夾：用基板的方法。`gate_check --hash`、`dispatch_check --log` 用路徑載入它。5.1.0（KI-313）：使用者在對話裡關閉規格閘門時，平台 hook 把紀錄寫在 `DIRECTOR/adapters/<名稱>/SPEC_GATE_SWITCH.json`（`kind` 以 `-spec-gate-switch` 結尾、`want` 是 off、`verified` 是 true、有原話才算；最新一份為準）；這兩支工具對「還沒談定、還沒核准」的卡改印 `SPEC_GATE: OFF 使用者已關閉規格閘門（原話：…，日期）`，不算 FAIL。紀錄壞掉、未驗證，或核准紀錄被動過：照舊 FAIL。5.2.0：`approve --from-chat` 自己找這個對話的紀錄，不用給 `--transcript`；原話在更早的對話裡說的，誠實記成 UNVERIFIED、不擋（KI-352）；關閉紀錄可寫 `only_session`，只對那個對話有效（KI-354）；`tools_not_used` 寫明不用規格閘門和原因時印 `SPEC_GATE: NOT_USED`（KI-365） | `approve` 寫一份快照（和 `HASHES/`）。同一資料夾一次只有一個核准在寫（HISTORY_BUSY）；第一次記雜湊先核對舊核准紀錄；在 git 裡另記稽核紀錄，雜湊不見時警告 AUDIT_GAP、不擋（KI-232–235） | 不花 |
 | `migrate_check.py`（5.1.0） | 舊專案升級檢查（KI-332）：列出總監檔、工單、設定裡還用舊寫法的地方和每一項怎麼改（沒有斜線的範圍、舊版號、狀態檔缺的段落、待辦格式）；`--write` 才改，先備份，重跑不會再改 | 只有 `--write` 寫 | 不花 |
 | `manual_step_scan.py`（5.0.0） | 發版用的手動步驟掃描（KI-040）：規則包的 Markdown 裡把技術操作丟給使用者的句子（ASK_USER、MANUAL、TERMINAL、HOOKS_UI、YOU_DO，5.0.0 KI-043 加 GUARD_OFF：建議停用 hook 或手改規則表；`guard_rules.json` 的 reason／allowed／purpose／why_not_remind 都掃，C1A 裁定 15）一行一個 `MANUAL_STEP`，exit 1；決定類句子（要你決定、請選、請確認…；「點頭」要寫明是在對話裡，因為點頭只算使用者在對話裡的訊息，C1A 裁定 12；GUARD_OFF 照樣查）、前面有否定詞的、程式碼區塊和行內 code 不算；非寫不可的行加 `<!-- manual-step: ok <理由> -->`。沒有命中時什麼都不印、exit 0（`--summary` 印 `MANUAL_SCAN: OK`）。`lang_check --plain` 用同一份規則提醒 `PLAIN_MANUAL`。四個變體的 CI 在第 2 批接上。5.0.0 KI-258：儲值、付款、pay、top up 也算（付款方式之類的名詞不算）；基板 CI 的 selftest job 會跑它（KI-257）；release.py 的 `manual` 步驟跑它，命中就停（KI-040） | 只讀 | 不花 |
 | `safety_gate.py`（3.0.0） | 安全閘門的規則（強度 light / standard / strict、鎖住的測試、不准自己放鬆），`gate_check --order` / `--match` 用路徑載入它；自己可印 `TESTS_LOCKED` 清單、`PLAN_APPROVED` 行、目前的強度 | 不寫 | 不花 |
@@ -66,6 +66,14 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `reset_time.py`（4.0.0） | 額度重置後什麼時候醒：依序讀平台官方欄位、額度訊息裡的時間、用量工具算的值（標「推算」），印 `RESET_AT: <UTC 時間> wake_at=<重置 + 3 分鐘> local=<同一時間的本機時間>`（5.1.0 起兩種並列）；都讀不到印 `RESET_AT: UNKNOWN poll_every=1800s`。5.1.0（KI-323）：緩衝依序看 `--margin <秒>`、專案的 `runtime.stop_gate.wake_margin_min`（分鐘，`--config` 可指定設定檔）、預設 3 分鐘。其他工具 import `wake_plan()` | 不寫 | 不花 |
 | `repeat_groups.py`（4.0.0） | 新測試連跑幾次（預設 3）：selftest 組名或 `-- <命令>`，每次是新的程序；結果不同印 `REPEAT: FLAKY`，都過印 PASS，都一樣失敗印 FAIL | 只寫暫存資料夾，結束刪除 | 不花 |
 | `tool_use.py`（5.1.0） | 哪些工具真的有在用（KI-319）：hook 自動記下跑過的工具，`doctor.py`、setup、`install.py` 列出屬於派工／收尾／發版／接續步驟卻沒跑過或沒安裝的。時機表是 `tools/TOOL_WHEN.json` | `<狀態資料夾>/tool_use/` 每支工具一個小檔 | 不花 |
+| `request_ledger.py`（5.2.0，KI-347、342、343、348） | 使用者要求的事有沒有進到他真正拿到的版本：讀 `DIRECTOR/REQUESTS.md`（一條要求一列），對照交付版本的提交、開關、檢查；另查每個工作樹放著沒提交的檔（KI-373）、`requests.switch_patterns` 找到的程式碼開關（KI-374）、表更新後使用者說的話（KI-375，`seen --upto` 記已看過）；逾期、沒證據、沒進版本、開關沒開都提醒。派工、收工、發版、接續自動跑；`init` 產生空表 | exit 0（只提醒） | 不寫（`init` 只寫不存在的表） |
+| `have_it.py`（5.2.0，KI-340、341） | 先查做過的東西：`find 詞` 查檔案、未併入分支、紀錄；`order 工單` 查這張要新做的東西並寫進工單；`stopped` 找使用者停做卻又出現的工作 | exit 0；查不到東西可查 1 | `order` 由 dispatch_check 寫進工單 |
+| `consent.py`（5.2.0，KI-351、372） | 使用者的同意：`messages` 列訊息編號，`grant --message <編號> -- <指令>` 記錄核准（原話由程式照抄），`read --upto <編號> --verdict 仍有效／改了／取消` 記下後來的訊息讀過了，`done` 結束，`status` 列出核准和執行紀錄。`hook_guard.py` 只查事實：真的是使用者說的、原話沒變、對象一致、後來的話都讀過 | exit 0；不成立 1 | git 資料夾的 `dw-consents/` |
+| `notices.py`（5.2.0，KI-359） | 共用函式庫：提醒的待送信箱。Stop hook 的文字送不到模型，所以先放這裡，由下一個送得到的 hook 交出去 | — | 狀態資料夾的 `notices.json` |
+| `series_check.py`（5.2.0，KI-345、350、368） | 一個改動、五個版本：`callers --since 版次` 列出回傳格式、參數或常數變了的函式和五版裡叫用它的每一行；`tests` 先跑各版自己的測試再合補丁；`version` 找改了內容卻沒換版號的補丁 | `tests` 有失敗、`version` 有沒版號的補丁 exit 1 | 不寫 |
+| `wait_for.py`（5.2.0，KI-361） | 等背景工作：完成檔出現、程序結束、log 太久沒動、到最長時間，哪個先到就結束並說明是哪一個；用背景執行，結束就是通知 | exit 0 做完、3 程序沒了卻沒有完成檔、4 沒動靜、5 時間到 | 不寫 |
+| `heard.py`（5.2.0，KI-375） | 共用函式庫：`REQUESTS.md` 上次更新之後使用者又說了什麼。只比時間，不看措辭；結束回合時讀新增的對話，放進待送信箱，下一輪開頭送出，每則一次。總監用 `request_ledger.py seen` 記已看過。工作線和子代理不提 | — | 狀態資料夾的 `requests_heard.json` |
+| `check_scope.py`（5.2.0，KI-348） | 共用函式庫：檢查要說查了什麼、沒查什麼；0 項＝檢查壞了；專案檢查可寫 `SCOPE` 宣告範圍 | — | — |
 | `known_issues_check.py`（5.0.0） | 已知問題總表（`templates/KNOWN_ISSUES.md`）檢查：每列有負責工單（WO 編號）；標完成要有找得到的證據（commit、測試名、檔案），證據 commit 要改到相關檔；不做、等資料、延後要附決定編號；`--changelog-deferred` 由總表產生 CHANGELOG「延後」段；`--require-clear` 要每列都完成（發版用） | 不寫 | 不花 |
 | `lesson_ids_check.py`（5.0.0） | 教訓 G 編號檢查：`docs/10` 是唯一發號處，一號一條、最大號以下沒用的號碼要寫在 `空號：` 行；`--next` 印下一個號碼；`--inbox <收件記錄>` 對照收件記錄寫的 G 號和 `docs/10` 的 `收件對照：` 是否一致。只讀 |
 | `plan_check.py`（5.0.0） | 計畫（`templates/PLAN.md`）檢查：每項工單寫防重犯條目（`AR-<n>`）和一致／取代，取代要寫因為；總表沒結的問題都有工單帶或在「處置」段附決定編號；研究覆蓋段列的檔都在；換計畫時舊計畫每項都有對應 | 不寫 | 不花 |
@@ -81,6 +89,8 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `plan_rows_check.py`（5.0.0，KI-152） | 計畫表孤兒列：表格列寫 ❓／狀態不明／沒工單／沒人追，同一列沒有工單編號（WO-）、決定編號（DD-／PO-）或證據檔／網址 `✗ PLAN_ORPHAN_ROW`；「等 PO」只准用在使用者身分、帳號、金鑰、付款、品味決定，其餘要寫 `自驗: <方法>`，否則 `✗ PLAN_WAIT_OWNER_NO_REASON`；兩份以上計畫表時，後面的要寫「以 <總表> 為準」`✗ PLAN_NOT_ONE`。引號「」和程式碼裡的字、表頭、``` 區塊不算。`--config director_work.json` 讀 `plan_table`（沒設印 `NOT_CONFIGURED`，exit 0）；`problems()`／`check_files()` 給 `stop_gate` 呼叫 | 不寫 | 不花 |
 
 ## setup_project_settings.py
+
+5.2.0（KI-358）：一個 hook 項目同時跑動作紀錄和注入掃描時（變體的合併寫法），視為都已安裝，不再換掉；寫入後如果原本會跑的程式不見了，印 `FAIL` 和備份位置，不印 `RESULT OK`。
 
 ```text
 python -I -X utf8 setup_project_settings.py --repo <repo>                     # 只回報
@@ -249,19 +259,18 @@ hook_guard.py --rules <tools>/guard_rules.json --profile worker|director [--prot
   - 訊息寫欄位名（例 `file.content`）和命中處前後各約 20 字，命中的字只寫 `[hit]`，機密遮住；不再寫行號（那是欄位接起來後的行號，對不到原檔）。`scan FILE` 掃單一檔案，仍寫行號。
   - 測試語料可以排除：`director_work.json` 寫 `"inject_scan": {"exclude": ["tests/injection/*"]}`（萬用字元，相對專案根目錄，`*` 會跨資料夾）。hook 自己讀，不用重裝。一次讀多個檔時，全部都在清單內才不報。
 - block 模式下 push 對總監也是 deny：沒加 `--rules` 時 `git push` 本來就對每個人標出，規則檔沿用。PO 核准過的那一次照下一點放行；1.3.1 起預設是 remind。
-- PO 核准後的放行（5.1.0 KI-299，三種模式都一樣，不用多做任何步驟）：
-  - 看什麼：宿主在 hook 輸入給的 `transcript_path` 裡 PO 自己打的話（或他點的選項）。AI 的話、壓縮摘要、別的 session 或代理的訊息、背景通知、工具輸出、貼上的內容、引用和程式碼區塊都不算。
-  - 放行什麼：`git push 遠端 分支`（可加 `-u`、`-v`、`-q`、`--porcelain`）或 `git worktree remove 路徑`，而且 PO 的話要指到同一個分支（和遠端；只有一個遠端時可以不寫）或同一個 worktree。例：「推 main」「好，把 main 推到 origin」「刪掉 worktree wt-old」；或 AI 問「要把 main 推到 origin 嗎？」PO 回「好」。
-  - 不放行：force、`SRC:DST`、`HEAD`、網址、`--all`、`--tags`、`--no-verify`、只寫 `git push`、`worktree remove --force`、`worktree prune`；問句、有條件的話（「測過了再說」「如果…」）、轉述、否定；超過 12 小時；PO 後來說不要或停；核准後改過 git remote 或 config；指令跑在別的 repo 而 PO 沒點名。`reset --hard`、`git clean` 等照擋。
-  - 同一行的 `cd 資料夾 &&`、`git -C 資料夾`、`2>&1 | tail` 不影響；同一行的其他指令照各自的規則判斷。
-  - 沒放行時，訊息的 `not released:` 說缺什麼。有 `--audit` 時，每次放行寫一行 `kind=rule_override`（動作、PO 的原話、時間）。
-  - 限制：核准只在別的對話（總監轉告）時，工作線的 hook 看不到，照擋並回報總監，由 PO 說話的那個 session 執行。5.1.0 起，一般推送不再寫進設定檔的 `permissions.deny`（平台會先判斷，hook 無法解除）：舊版寫入的 `Bash(git push *)` 重新安裝時自動拿掉，`doctor.py` 會指出還留著的；強制推送（`--force`、`-f`、`+分支`、`--mirror`）仍留在 deny；`--delete` 因為 KI-328 也改由 hook 判斷，舊的那幾條重新安裝時自動拿掉。
-- 同一個機制也放行這三種（5.1.0 KI-328；條件和上面一樣：只認 PO 自己打的字、要指名、12 小時內、有 `--audit` 就留紀錄）：
-  - 刪本地分支：`git branch -d|-D 名稱`，PO 說「刪掉分支 feature-x」。PO 的話（或他回答的問題）說「已合併」、但內容其實不在別的分支上時不放行，訊息會說明。刪掉的 commit 編號寫進紀錄，救得回來。
-  - 刪遠端分支：`git push 遠端 --delete 分支`，PO 說「刪掉 origin 的分支 feature-x」。
-  - 推標籤：`git push 遠端 標籤`，PO 說「推標籤 v1.2.0」。遠端已經有同名但內容不同的標籤時，git 自己會拒絕；加 `-f` 一律擋。
-  - 名稱要整個相符（說 `feature-x` 不會放行 `feature-x2`）；「刪掉已合併的分支」沒有指名、「刪掉 feature-x」沒說是分支，都不放行。
-  - 仍然一律擋：強制推送、改寫或刪除已發布的標籤、刪 main／master／預設分支、`reset --hard`、`git clean`、`git push 遠端 :分支`。另外裝了 `hook_guard.py --hook pre-tool` 的專案，它的 D01 還是會擋刪遠端分支。
+- PO 核准後的放行（5.2.0 KI-372 起改成「記錄＋查事實」，三種模式都一樣；PO 照常說話，不用多做任何步驟）：
+  - 誰判斷意思：總監讀 PO 的話。程式沒有「同意／不要」的詞庫，也不准加。
+  - 怎麼記：`consent.py messages` 列出 PO 的話和編號，`consent.py grant --message <編號> -- git push origin main` 記一筆。原話由程式從對話紀錄抄，不是 AI 打的。只有總監能記；工作線和子代理只能用總監記好的。
+  - hook 查什麼（全是事實）：那則真的是 PO 送的、內容沒變；指令、repo、遠端（連網址）、分支都和記錄一樣；要刪的分支之後沒有新提交；記錄之後 PO 說過的話都讀過。
+  - PO 後來又說話：hook 停一次，把沒讀的全部列出來；總監讀完跑一次 `consent.py read --upto <編號> --verdict 仍有效|改了|取消`，對所有進行中的核准都算。
+  - 刪除（本地分支、遠端分支、worktree）要點名：名稱在 PO 那則、`--context` 引用的訊息（選項卡、AI 列的清單），或 `--list` 清單檔裡。清單檔會記雜湊，PO 說完後改過就不算。
+  - 沒有時間限制：做完（`consent.py done`）、改了、取消，或東西本身變了才結束。`consent.py status` 列出進行中和做過的；`gate_check.py --final` 也會列。
+  - 能記的動作：`git push 遠端 分支`、`git push 遠端 標籤`、`git push 遠端 --delete 分支`、`git branch -d|-D`、`git worktree remove 路徑`。發布（`gh release` 等）不在內，照舊當場問。
+  - 永遠不放行：force、刪 main／預設分支、刪或改寫已發布的標籤、`SRC:DST`、`--all`、`--tags`、`--no-verify`、`worktree prune`、`reset --hard`、`git clean`。
+  - 同一行的 `cd 資料夾 &&`、`git -C 資料夾`、`2>&1 | tail` 不影響；同一行的其他指令照各自的規則判斷。沒放行時，`not released:` 說缺什麼、下一步跑什麼。
+  - 對話紀錄可以很大：只讀上次之後新增的部分。壓縮或接續後位置變了會用編號重找；找不到就請總監重記，不當成同意。平台沒給對話紀錄時印 `TRANSCRIPT_UNREADABLE`：先問 PO，再請他自己執行。
+  - 強制推送仍寫在設定檔的 `permissions.deny`；一般推送和 `--delete` 由 hook 判斷，舊版寫入的那幾條重新安裝時自動拿掉。
 - 機密分兩次指令（G50–G52，5.1.0 KI-327）：
   - 目的：前一個指令把機密寫進檔（`echo $API_KEY > k.txt`），下一個指令把檔印出來（`cat k.txt`、`Get-Content`、Read、Grep 的 content 模式），機密就進了對話紀錄；這種印法擋。複本和搬走後的檔也算。
   - 不擋：`KEY="$(cat k.txt)" ./deploy.sh`、`docker login --password-stdin < k.txt`（只交給程式）；`rm`、`mv`、`cp`、`wc -c`；重新寫過別的內容的檔；別的對話；沒寫過機密的檔。
@@ -326,6 +335,8 @@ hook_guard.py --rules <tools>/guard_rules.json --profile worker --pause-flag <DI
 
 ### pause_ctl.py（1.1.0）
 
+5.2.0（KI-364）：暫停時 `git add` 和一般的 `git commit` 仍可執行，先把做好的存起來；`--amend`、`--no-verify`、`push` 和其他工作照停。`on` 和 `status` 會列出還沒 DONE 的工單（`STILL_OUT`）。
+
 ```text
 python -I -X utf8 pause_ctl.py on --director <DIRECTOR> --reason "原因" [--by 名稱]   # 寫 <DIRECTOR>/PAUSE，LOG 記 PAUSE on
 python -I -X utf8 pause_ctl.py off --director <DIRECTOR> [--by 名稱]                 # 移除旗標，LOG 記 PAUSE off
@@ -344,6 +355,8 @@ python -I -X utf8 pause_ctl.py procs --pids-file <檔案>                       
 - PID 被系統重新分配給新程式時會被算成 remaining：看指令列確認。
 
 ### secret_mask.py（1.1.0）
+
+5.2.0（KI-366）：程式碼不遮（`token=token`、`new RegExp(...)`、`process.env.X`、型別註記、`id-token: write`、網址裡的連接埠）；有引號的值、含數字的長字串和網址裡的帳密照遮。遮的是顯示給代理看的文字，檔案本身沒有變。
 
 ```text
 python -I -X utf8 secret_mask.py [FILE]          # 印出遮罩後的 FILE（沒給就讀 stdin），exit 0
@@ -384,6 +397,8 @@ python -I -X utf8 audit_log.py recover --log <檔案>                    # 2.2.0
 - `verify` 對每個 recovery 行印 `GAP seq=n: from line a (k lines, b bytes, sha256=...) kept in <複本>, copy checked`，結尾加 `gaps=n`。GAP 本身不算壞；複本找不到時標 `copy not found`，並多印一行 `~ warning seq=n: ...`；有給錨點（`--anchor-log` / `--anchor-rev`）時算 BROKEN（錨定的紀錄少了證據）。複本內容被改過（sha256 對不上）也是 BROKEN。整條鏈壞掉時多印一行 `~ to go on writing: audit_log.py recover --log ...`。
 
 ## doctor.py（1.1.0）
+
+5.2.0：`--local-checks` 只檢查專案自己的檢查載不載得起來、有沒有 `check(gate, context)`、`GATES` 寫的閘門存不存在（KI-370）；用找的方式找到設定檔時會印出是哪一份（KI-367）；hook 用 `permissionDecision: deny` 擋下也算擋（KI-365）。
 
 ```text
 python -I -X utf8 doctor.py [--repo <worktree>]                 # 讀設定、跑一次 hook，不寫任何檔
@@ -915,6 +930,8 @@ C5 探測，全部在容器裡以 `dw` 身分跑：
 
 ## usage_mix.py（1.3.0）
 
+5.2.0（KI-360）：兩次壓縮相隔不到 25 分鐘，或壓縮後離門檻不到 8 萬 token，印 `~ WARN COMPACT_TOO_OFTEN`。`resume_inject.py` 在壓縮後的第一輪也會說，並附建議的門檻。
+
 ```text
 python -I -X utf8 usage_mix.py --since 2026-11-01 [--until ...] [--session <id 字首>] [--project-dir <資料夾名>] [--all] [--by-session] [--json] [--check]
 ```
@@ -1224,6 +1241,8 @@ python -I -X utf8 flag_check.py --flags 開關.json --log 執行.log [--before "
 
 ## selftest.py
 
+5.2.0（KI-350、KI-362）：`--docs` 只跑讀必讀文件的測試，並量必讀大小的餘量（規則檔和小白模式都算進去），一分鐘內；不是發版證據。
+
 ```text
 python -I -X utf8 selftest.py                     # 完整測試；發版只認這個
 python -I -X utf8 selftest.py --quick             # 基本檢查，一兩分鐘
@@ -1389,7 +1408,7 @@ hook 的共同格式（不分平台）：stdin 讀一個 JSON；擋下 = exit 2�
 | `dwlock.py`（4.0.0，N4、N18） | `run --class FUNC|PERF --purpose 用途 -- 指令`、`acquire` / `release` / `status` / `precheck`。鎖檔記 PID、程式名、啟動時間、用途；主人死了才回收（`RECLAIMED`），活著只警告 `~ WARN LOCK_OLD`。PERF 獨佔；FUNC 只在 PERF 跑時等，最多 `func_max_parallel` 個（預設 `max(1, 核心數 // 2)`）。`legacy_mkdir` 列的舊 mkdir 鎖資料夾算 PERF 在用；PERF 也會建第一個，舊腳本看得到。`precheck`：磁碟或記憶體太少印 `~ WARN LOW_RESOURCES`，不擋。4.0.0 B8g：Windows 上 `run` 的指令直接寫 `bash` 時，會叫到 System32 的 WSL 啟動器（指令在 Linux 跑，找不到 Windows 的 Python），這時印 `~ WARN WSL_BASH`，請改寫 Git Bash 的完整路徑；只提醒，不擋。B9b：同時搶鎖時，「看有沒有人拿」和「建鎖檔」包在一個短暫的 `_acquire.guard` 裡（最多等 5 秒，超過 30 秒當殘留），建好後再看一次，有衝突就撤回、回報 BUSY（`--wait` 會重試）；剛建、主人還沒寫進去的鎖檔（5 秒內）不回收。`acquire` 要帶 `--pid`，而且是活到 `release` 的程序；不帶時主人記成上一層程序（常常是一下就結束的 shell，下一次查看就被回收），會印 `~ WARN LOCK_NO_PID`。不想管 pid 就用 `run` | 鎖資料夾裡的 slot 檔 |
 | `loop_guard.py hook`（4.0.0，N12） | 呼叫前檢查：記每個 session 最近 64 次呼叫的指紋（工具、輸入、相關檔案的大小和修改時間）；上一次寫入之後同一指紋第 3 次 `LOOP_WARN`，第 5 次 `LOOP_BLOCK repeat`；30 分鐘內同一個輪詢（`poll_patterns`）再來一次 `LOOP_BLOCK poll`，提示改用事件；兩種擋下訊息都用 `Allowed:` 寫出可行的做法（5.0.0 KI-213）。門檻來源（程式註解同）：3 / 5 / 最近 64 次取自 ruflo 的 circuit breaker，「中間有變化就不算重複」取自 runaway-guard（兩者都是 MIT，只取概念）；30 分鐘是 4.0.0 規格；都可在 `runtime.loop_guard` 改。環境變數 `DW_LOOP_GUARD` 有設時不動作（hook_guard 啟動的程序會設） | `loop_guard-<session>.json` 狀態檔 |
 | `stop_gate.py`（4.0.0，N16、N17、N2） | `--hook stop`：讀待辦（`todo_json` 平台任務清單，或 `todo_file` 的 `TODO` 段勾選框），只有 `BLOCKED_ON_PO`、用量到停止線、全部做完三種可以停，在等背景工作、等使用者開 session 或操作都不算；有能做的項目就擋一次並寫出下一項（5.1.0：寫了 `WAITING_ON: <工單或 worker> CHECK_BY: <ISO 時間>` 的項目，時間到之前算等交件，不算能做的；`BLOCKED` 可加 `UNBLOCK_AT: <ISO 時間>`，時間一到變回能做的，沒寫時間照舊算卡住、只列一行 `~ NOTE`；`- [-]` 另計為取消，沒寫原因提醒；行中間的 `- [ ]` 提醒 `TODO_INLINE line <n>`），`stop_hook_active` 或同一則訊息再來只提醒；5.0.0 讀不到待辦清單（沒有 `TODO` 段）擋一次（`TODO_UNKNOWN`，說要補這段），合法停止時只警告；還有未完成工作就要有未來的 `WAKE_AT`：`wake_windows` 預設 `"auto"` 只要用量紀錄裡有的窗（5h、week），讀不到用量紀錄有一個就算（`~ WARN WAKE_WINDOWS_UNKNOWN`），寫成清單就照清單。5.1.0：每週重置過了還沒寫下一次，用「上次 + 7 天」推算，標「推算」、不寫進檔案，只提醒；完全讀不到重置時間才擋。`wake --window W --reset <官方值> [--margin 2|3] [--write]` 或 `wake --from-usage`（5.0.0 只做用量紀錄裡有的窗，其他印 `WINDOW_ABSENT`）：印並寫 `RESET_AT` / `WAKE_AT`；讀不到印 `RESET_AT: UNKNOWN` 和 30 分鐘後的 `WAKE_AT ... poll=30m`（5.1.0 起每行最後加 `local=<本機時間帶時差>`；等額度重置的待辦，`UNBLOCK_AT`／`CHECK_BY` 早於同一個窗的 `RESET_AT` 就合併成一行提醒，不擋）（重置時間交給 `reset_time.py` 讀：0 或過去的時間算讀不到，ISO 沒寫時區當本機時間） | `--hook` 寫狀態檔；`wake --write` 只換掉該視窗的兩行 |
-| `stop_gate.py` N13（4.0.0 B7，BREAKING） | `--hook stop`：最後一則回覆說做完了（done、finished、completed、`RESULT: PASS`、完成、做完…；前面緊接 not／未／沒 的不算；5.1.0 起只有「現在宣稱這件事做完了」才算，部分、計畫、條件、當名詞修飾、引號裡、行內碼、表格標題列都不算，否定（不能說已完成）、目標時間、做了幾成、還有幾步沒做、別人的工作、轉述但自己還沒驗的也不算（KI-326，句子在 `samples/done_claim_sentences.json`），`runtime.stop_gate.done_claim` 可換）卻沒有實際輸出（``` 輸出段，或寫到的檔案真的存在），擋一次；同一則訊息再來或 `stop_hook_active` 只提醒。`done_needs_output: false` 關掉 | 寫狀態檔（和上一列同一個） |
+| `stop_gate.py` N13（4.0.0 B7；5.2.0 起只提醒，KI-372） | `--hook stop`：最後一則回覆說做完了（done、finished、completed、`RESULT: PASS`、完成、做完…；前面緊接 not／未／沒 的不算；5.1.0 起只有「現在宣稱這件事做完了」才算，部分、計畫、條件、當名詞修飾、引號裡、行內碼、表格標題列都不算，否定（不能說已完成）、目標時間、做了幾成、還有幾步沒做、別人的工作、轉述但自己還沒驗的也不算（KI-326，句子在 `samples/done_claim_sentences.json`），`runtime.stop_gate.done_claim` 可換）卻沒有實際輸出（``` 輸出段，或寫到的檔案真的存在），提醒一次（下一個 hook 交給代理）；硬擋的是 `gate_check.py --report／--final` 和 `delivery.py`。`done_needs_output: false` 關掉 | 寫狀態檔（和上一列同一個） |
 
 建置資料夾的 `run_groups.py <repo> --parallel N <組...>`：FUNC 測試組同時跑（最多 N 個，也不超過預設的 `func_max_parallel`），輸出和依組名順序一個一個跑完全相同（`dwlock.merge_group_output`）。每組在自己的程序裡先拿一個 FUNC 位子（`dwlock.try_acquire`），PERF 在跑就等；`--lock-config <設定檔>` 指定鎖資料夾，`--lock-wait <秒>` 是最久等多久（預設 7200）。整套 selftest 是 FUNC：`python -I -X utf8 dwlock.py run --class FUNC --purpose selftest -- python -I -X utf8 selftest.py`。測試：`test_runtime_guards_400`（每條規則都有突變測試；整樹停止的測試只停自己開的睡眠程序）。
 
@@ -1403,7 +1422,7 @@ hook 的共同格式（不分平台）：stdin 讀一個 JSON；擋下 = exit 2�
 | `usage_line.py account` | `usage.accounts`（帳號名 → 用量檔）加 `account_file` 或 `account_env`：印 `ACCOUNT: <名> usage_file=<檔>`；沒設或查不到帳號印 `ACCOUNT: NOT_AVAILABLE ...`（exit 0）。設了 `accounts` 時，`check`、hook、`stop_gate.py` 的停止線都只讀現在帳號的檔，查不到就是 `USAGE_UNKNOWN`，不退回 `usage.file` | 不寫 |
 | `usage_line.py` 豁免上限 | `usage.exempt_pct`：過了停止線印 `USAGE_EXEMPT: wrap-up work may run up to X%; n point(s) left`；到 `stop_pct + exempt_pct` 是 `USAGE_LINE: OVER_EXEMPT`（exit 1），hook 只放行讀檔工具、寫 `wrap_up.state_file`、符合 `usage.final_allow` 的指令，其他擋 `USAGE_EXEMPT_SPENT`。值不是正數或加起來超過 100：`check` 印 `USAGE_LINE: INVALID`（exit 2），hook 只印 `~ WARN USAGE_EXEMPT_INVALID`、不設上限 | 不寫 |
 | `dispatch_check.py --order／--report／--log` 的 PO 出處 | 一行引用 PO 指示（PO 說／PO 12-05：／依 PO／PO said／per the PO …），同一行或下一行 `出處:`／`來源:`／`source:` 沒有出處（PO 原話檔、存在的檔案、DD-／PO-／OD-／CH-／ACT- 編號）：`~ WARN PO_UNSOURCED <檔> line n`，最後 `PO_SOURCE: OK|WARN files=n warnings=n`；`--log` 查 `orders/<WO>.md`，算進 warnings。`--strict` 時 exit 1。``` 段裡不查；問 PO（由／請／待 PO、ask the PO）不算 | 不寫 |
-| `stop_gate.py check` 的 PO 出處 | 最後一則訊息轉述 PO 卻沒出處：`STOP_GATE: REMIND`（5.1.0，KI-293：只說明停下的原因，例如「PO 指示的暫停」，或用引號／`>` 引別的會話說的話，不算；新指示和 PO 核准照樣要出處）；`--strict` 或 `stop_gate.po_source_strict: true` 時 `BLOCK` | 同 `check` |
+| `stop_gate.py check` 的 PO 出處 | 最後一則訊息轉述 PO 卻沒出處：`STOP_GATE: REMIND`（5.1.0，KI-293：只說明停下的原因，例如「PO 指示的暫停」，或用引號／`>` 引別的會話說的話，不算；新指示和 PO 核准照樣要出處）；5.2.0 起不再擋，`--strict`、`po_source_strict` 只提醒 | 同 `check` |
 | `dwlock.py registry` 和 `locks.registry` | 共用登記檔 `{"entries": [...]}`：拿鎖加一筆（專案名 `locks.project`，預設設定檔資料夾名；slot、class、pid、啟動時間、主機、用途），還鎖刪一筆，每次更新順便清掉本機已死的主人（別台主機的留著）。更新時用 `<登記檔>.guard` 排隊（最多等 5 秒，超過 30 秒的 guard 當作殘留）。讀寫失敗只印 `~ WARN LOCK_REGISTRY`，鎖本身不受影響。PERF `acquire` 看到別的專案活著的 PERF 印 `~ WARN LOCK_OTHER_PROJECT`（不等）。`registry` 印 `REGISTERED <專案> <slot> class= pid= alive|dead|other-host ...` 和 `LOCK_REGISTRY: entries=n projects=m`；沒設 `NOT_SET`（exit 0），檔壞了 `INVALID`（exit 2）。`status` 多印一行登記數 | 登記檔 |
 | `stop_gate.py timer-add／timer-done／timers` | 計時登記檔（`stop_gate.timer_registry`，預設 `.dw_state/wake_timers.json`）：`timer-add --id --at <ISO> [--what] [--by]` 印 `TIMER_ADDED`，時間讀不懂 exit 2；`timer-done --id` 印 `TIMER_DONE`，找不到 `TIMER: NOT_FOUND`（exit 1）；`timers` 全列和 `TIMERS: open=n done=m`。`wake --write` 自動登記 `wake-<視窗>`（`TIMER_RECORDED`）。`leftovers` 列沒做完的 `TIMER`（時間已過 `TIMER_PAST`；`wake` 自己登記又已過的不列；過期超過一天 `TIMER_OVERDUE`，工作區裡第二份登記檔還有沒結案的 `TIMER_FILE <資料夾>`，這兩種 `check` 和收尾 hook 也提醒一行、不擋，KI-294）。沒設印 `~ NOT_AVAILABLE timers`，檔壞了 `~ WARN TIMERS_UNKNOWN`，都不算數 | 計時登記檔 |
 | `stop_gate.py leftovers` 的鎖 | 改用 `dwlock.snapshot`（dwlock 自己的讀法，只讀、不回收）：`LOCK <slot> pid= alive|dead class= purpose= since=`，舊 mkdir 鎖資料夾印 `LOCK legacy:<名>` | 不寫 |
@@ -1429,7 +1448,7 @@ hook 的共同格式（不分平台）：stdin 讀一個 JSON；擋下 = exit 2�
 | `_common.py --now`、`resume_inject.py`（N6） | 時間由工具給：`NOW: <ISO 時間含時區> (clock)` 一行，讀這台電腦的時鐘。`resume_inject.py` 注入時第二行一定是它，超過上限也不截。**AI 不自己寫時間，照工具給的抄** | 不寫 |
 | `stop_gate.py leftovers`（N6 收尾檢查） | 列出這段工作沒收乾淨的：`TEMP`（暫存檔、寫一半的原子寫入）、`LOCK`（還被拿著或主人已死的鎖）、`PROC`（PID 檔裡還活著的程序）、`DUP_HEADING`、`FAIL_NO_OWNER`、`RESUME_BIG`；最後一行 `LEFTOVERS: CLEAN`（exit 0）或 `FOUND n`（exit 1）。只讀，不刪、不停任何東西。設定 `runtime.leftovers` | 不寫 |
 | `delete_guard.py --trash / --restore / --trash-list`（N7） | 先照原本的檢查，全部 CLEAN 才搬：有裝 send2trash 就丟系統資源回收筒，沒有（或 `--project-trash`）就搬到 `<根>/.dw_trash/<UTC 時間>-<n>/`，`INDEX.jsonl` 記時間、原路徑、存放處。`--restore <路徑>` 放回最新一份，原位置有東西就拒絕（`RESTORE: REFUSED`）。清空 `.dw_trash` 是人決定，工具從不做 | `.dw_trash/` |
-| `hook_guard.py --hook pre-tool`（N7、DW6） | 不分平台的呼叫前 hook：比對 `runtime.danger` 規則表（D01 強制推送、D02 `reset --hard`、D03 `git clean`（`-n` 除外）、D04 遞迴刪除、D05 格式化磁碟、D06 改使用者層級設定），命中印 `DANGER_BLOCKED [Dxx] ...` 擋下；`bash -c` 這類包裝會拆開看；相似但安全的（`git push`、`git clean -n`、`git format-patch`）放行。`extra_rules` 加規則、`off` 依 id 關掉；寫錯的正規式略過並印 `DANGER_RULES_INVALID`。`runtime.roles` 標成總監的 session 寫檔或跑改 repo 的 git 指令：`DIRECTOR_WRITE_BLOCKED [DW6]`（`director_may_write` 列的路徑除外） | 不寫 |
+| `hook_guard.py --hook pre-tool`（N7、DW6） | 不分平台的呼叫前 hook：比對 `runtime.danger` 規則表（D01 強制推送、D02 `reset --hard`、D03 `git clean`（`-n` 除外）、D04 遞迴刪除（這個對話自己的暫存夾 `<對話編號>/scratchpad/` 底下的子資料夾除外，5.2.0 KI-369）、D05 格式化磁碟、D06 改使用者層級設定），命中印 `DANGER_BLOCKED [Dxx] ...` 擋下；`bash -c` 這類包裝會拆開看；相似但安全的（`git push`、`git clean -n`、`git format-patch`）放行。`extra_rules` 加規則、`off` 依 id 關掉；寫錯的正規式略過並印 `DANGER_RULES_INVALID`。`runtime.roles` 標成總監的 session 寫檔或跑改 repo 的 git 指令：`DIRECTOR_WRITE_BLOCKED [DW6]`（`director_may_write` 列的路徑除外） | 不寫 |
 | `worktree.py merged`（N7，L-400-20） | 列出已經合進主線、卻還沒移除的 linked worktree：`MERGED_NOT_REMOVED <路徑> branch=<b>`，由派工的人收。還沒有自己 commit 的不算已合併（`NOT_MERGED_NO_COMMITS`，不計數）；有未提交檔的列出檔名（`DIRTY_MERGED`），不給移除提示。只讀 | 不寫 |
 | `worktree.py unlisted <repo> --register DECISION_REGISTER.md`（G-19） | 沒合進主幹的本地分支和 linked worktree，在決策登記全文找不到名字的，各印一行 `~ WARN UNMERGED_NOT_IN_TODO`。主幹：`--trunk`，否則 `director_work.json` 的 `trunk`，否則主 checkout 所在的分支；都沒有印 `~ WARN UNMERGED_UNKNOWN`。不是 git checkout 印 `UNLISTED: SKIP`。一律 exit 0（只提醒），`gate_check --final` 也印同樣的行。只讀 | 不寫 |
 | `templates/pre-commit-gitleaks.yaml`（N7） | gitleaks 的 pre-commit 設定片段（只有文字，DW 不安裝）；專案有用 pre-commit 就貼進 `.pre-commit-config.yaml` | — |

@@ -91,6 +91,32 @@ def future_stamps(text, now, tz=None, slack_min=10):
     return found
 
 
+def stale_header(text, now, tz=None, slack_min=60):
+    """5.2.0 (KI-357): (the UPDATED stamp, the newest record stamp under it) when the header of a RESUME_STATE is more than
+    SLACK_MIN older than a record time below it, else None: the header is what a resume reads first. Plans, code and
+    times later than NOW are not counted; an UPDATED without a time of day counts as the end of that day."""
+    tz = tz or datetime.datetime.now().astimezone().tzinfo
+    top, newest, fenced = None, None, False
+    for line in text.splitlines():
+        fenced = not fenced if FENCE.match(line) else fenced
+        if fenced or FENCE.match(line) or PLAN.search(line):
+            continue
+        header = re.match(r"\s*UPDATED\s*[:：]", line)
+        for m in STAMP.finditer(line):
+            when, date_only = _when(m, tz) if header or _record(line, m) else (None, False)
+            if when is None:
+                continue
+            if date_only:
+                when = datetime.datetime.combine(when, datetime.time(23, 59) if header else datetime.time(0, 0), tz)
+            if header:
+                top = top or (when, m.group(0).strip())
+            elif when <= now and (newest is None or when > newest[0]):
+                newest = (when, m.group(0).strip())
+    if top and newest and newest[0] - top[0] > datetime.timedelta(minutes=slack_min):
+        return top[1], newest[1]
+    return None
+
+
 def count_stamps(text):
     return sum(1 for line in text.splitlines() for m in STAMP.finditer(line) if _record(line, m))
 

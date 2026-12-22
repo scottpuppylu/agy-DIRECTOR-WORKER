@@ -520,18 +520,26 @@ def entry_text(entry):
 def last_reply(transcript):
     """The text of the last assistant reply in a JSON-lines transcript: the assistant text after the last real user
     message (tool results do not end it). '' when there is none or the file cannot be read."""
+    return "\n\n".join(round_texts(transcript))
+
+
+def round_texts(transcript, tail_bytes=2_000_000):
+    """5.2.0 (KI-355): every text of that reply, in order: what is said between two tool calls is a text of its own. Only
+    the end of the file is read (a transcript can be over 1 GB)."""
     path = pathlib.Path(transcript)
     try:
-        raw = path.read_bytes()[-2_000_000:]
+        with open(path, "rb") as fh:
+            fh.seek(max(0, path.stat().st_size - tail_bytes))
+            raw = fh.read()
     except OSError:
-        return ""
+        return []
     entries = []
     for line in raw.decode("utf-8", errors="replace").splitlines():
         try:
             entry = json.loads(line)
         except ValueError:
             continue
-        if isinstance(entry, dict):
+        if isinstance(entry, dict) and entry.get("type") != "api-request-blob":  # 5.2.0: a copy of a request
             entries.append(entry)
     parts = []
     for entry in reversed(entries):
@@ -542,7 +550,49 @@ def last_reply(transcript):
         elif role == "user" and not tool and text.strip():
             if parts:
                 break
-    return "\n\n".join(reversed(parts))
+    return parts[::-1]
+
+
+SHORT_UNITS = 6  # 5.2.0 (KI-355): a text between two tool calls is often one sentence
+
+
+def drifted_texts(texts, settings):
+    """5.2.0 (KI-355): the texts of a round that are in another language, each judged on its own."""
+    short = {**settings, "min_units": min(SHORT_UNITS, settings["min_units"])}
+    return [text for text in texts if analyze(text, short).get("drift")]
+
+
+def middle_line(texts, settings):
+    """5.2.0 (KI-355): one line when a text of the round other than the last is in another language, else None."""
+    off = drifted_texts(texts, settings)
+    if not off:
+        return None
+    at = re.search(r"from line (\d+)", " ".join(analyze(off[0], {**settings, "min_units": min(SHORT_UNITS, settings["min_units"])})["lines"]))
+    first = " ".join((off[0].splitlines()[int(at.group(1)) - 1:] if at else [off[0]])[0].split())  # the line that is off, not the first
+    return (f"這一輪有 {len(off)} 則工作中途的說明不是 {settings['label']}（例如「{first[:40]}{'…' if len(first) > 40 else ''}」）："
+            f"中途說明使用者也看得到，一樣用 {settings['label']}")
+
+
+def prompt_lines(data):
+    """5.2.0: what a new message of the user brings up: a thing the user has said before (KI-343) and the reminders kept
+    for this session (KI-359). The text of this hook is one the agent does get."""
+    try:
+        def load(name):
+            spec = importlib.util.spec_from_file_location(f"dw_lang_{name}", pathlib.Path(__file__).with_name(name + ".py"))
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module
+        if data.get("agent_id") or not isinstance(data.get("cwd"), str):
+            return []
+        notices = load("notices")
+        state = notices.home(data["cwd"])
+        if state is None:
+            return []
+        said = load("request_ledger").said_before(state.parent, data.get("prompt"))
+        load("heard").hear(state.parent, data, skip=data.get("prompt"))  # KI-375
+        return ([said] if said else []) + notices.take(state, str(data.get("session_id") or "-"))
+    except Exception:  # noqa: BLE001 - a reminder never fails the hook
+        return []
 
 
 def state_path(given, session):
@@ -604,7 +654,11 @@ def hook(kind, settings, state, raw):
     except (ValueError, UnicodeDecodeError):
         return 0
     note_use(data, "lang_check")
-    if not isinstance(data, dict) or settings["check"] == "off":
+    if not isinstance(data, dict):
+        return 0
+    for line in prompt_lines(data) if kind == "prompt" else []:
+        print(line)
+    if settings["check"] == "off":
         return 0
     text = data.get("last_assistant_message") if kind == "stop" else None
     if not (isinstance(text, str) and text.strip()):
@@ -614,6 +668,10 @@ def hook(kind, settings, state, raw):
         return 0
     result = analyze(text, settings)
     if not result.get("drift"):
+        source = data.get("transcript_path")
+        line = middle_line(round_texts(source), settings) if isinstance(source, str) and source else None
+        if line:  # 5.2.0 (KI-355): never a block
+            print(line if kind == "prompt" else json.dumps({"systemMessage": line}, ensure_ascii=False))
         return 0
     label = settings["label"]
     why = "；".join(line[len("~ WARN "):] for line in result["lines"]

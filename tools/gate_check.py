@@ -3698,6 +3698,9 @@ def main():
         problems += plan_problems(a.final, notes)  # 5.0.0 (KI-002)
         frozen_notes(a.final, notes)  # 4.0.0 (R-03, DW5): notes only
         unlisted_notes_400(a.final, a.repo, a.config, notes)  # 4.0.0 G-19: half-done work is a TODO too
+        said = project_notes("request_ledger", "note", director_base(a.final), "final", a.config, False)  # 5.2.0 (KI-347)
+        said += project_notes("consent", "used", director_base(a.final))  # 5.2.0 (KI-372): whose words let what through
+        notes += [line[2:] if line.startswith("~ ") else line for line in said]
         principle_notes_400(director_base(a.final) / "PO_PENDING.md", "po_page", notes,
                             director_base(a.final) / "DECISION_REGISTER.md")  # 4.0.0 G-21
         late_failed += bool(problems)  # 3.0.0 (D2): a hard line, --warn does not soften it
@@ -3830,6 +3833,7 @@ def main():
                 problems += prior_art_problems(text, files[0], a.strict, notes)  # 4.0.0 (P-RESEARCH)
                 problems += ac_fields_problems(text, a.strict, notes)  # 4.0.0 (R-02)
                 principle_notes_400(files[0], "order", notes)  # 4.0.0 G-21: checked against the PO's principles
+                notes += project_notes("have_it", "order_notes", files[0], text)  # 5.2.0 (KI-340, KI-341)
         if text is not None and kind in ("order", "match"):  # 3.0.0 (D1): the safety gates (safety_gate.py)
             problems += safety_problems(kind, text if kind == "order" else files[1].read_text(encoding="utf-8-sig"),
                                         files[-1], pathlib.Path(a.repo or "."), a.config, log_text, a.dispatch_log,
@@ -4053,6 +4057,19 @@ def decision_notes_400(text, name, notes, today=None):
     if no_review:
         notes.append(f"WARN RESTRICTION_NO_REVIEW: {', '.join(no_review[:12])} in {name} restrict by taste or phase "
                      "(KIND TASTE_OR_PHASE) with no REVIEW_AT; say when it is looked at again (docs/02, G-17)")
+
+
+def project_notes(tool, name, *values):
+    """5.2.0: the lines another tool of this folder has to say about the project; notes only, [] when it cannot."""
+    import importlib.util
+    try:
+        spec = importlib.util.spec_from_file_location("dw_" + tool, pathlib.Path(__file__).with_name(tool + ".py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        said = getattr(module, name)(*values)
+    except Exception:  # noqa: BLE001 - a note never fails the gate
+        return []
+    return said.splitlines() if isinstance(said, str) else list(said or [])
 
 
 def unlisted_notes_400(folder, repo, config, notes):

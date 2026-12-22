@@ -29,6 +29,7 @@ import contextlib
 import copy
 import datetime
 import importlib.util
+import inspect
 import io
 import json
 import os
@@ -74,12 +75,12 @@ DEFAULTS = {
                   # 5.1.0 (KI-323): minutes after the reset to wake, 2-60; None = the tools' own (stop_gate 2, reset_time 3)
                   "wake_margin_min": None,
                   "max_blocks": 1, "dispatch_log": None, "legal_marker": "BLOCKED_ON_PO",
-                  # 4.0.0 B7 (N13): a done claim with no real output blocks once (None = stop_gate.DONE_CLAIM)
+                  # 4.0.0 B7 (N13): a done claim with no real output is reminded of (None = stop_gate.DONE_CLAIM)
                   "done_needs_output": True, "done_claim": None,
                   # 4.0.0 B9a (P2-4): with no transcript, a file named as output must be newer than this many seconds
                   "output_fresh_s": 3600,
                   # 4.0.0 B8c: wake timers the wake tools set (leftovers lists them); a closing message that cites
-                  # a PO instruction with no source reminds, or blocks with po_source_strict
+                  # a PO instruction with no source reminds (5.2.0: po_source_strict changes nothing)
                   "timer_registry": ".dw_state/wake_timers.json", "po_source_strict": False},
     "stop_tree": {"log": "stop_tree.log", "pid_file": "dw_pids.txt", "match": []},
     # 4.0.0 B7 (N6): what stop_gate.py leftovers looks for before a piece of work ends
@@ -103,7 +104,8 @@ DEFAULTS = {
              "reason": "git clean deletes untracked files for good; list them with git clean -n and move them to the trash"},
             {"id": "D04", "what": "recursive delete",
              "match": r"^(rm\b.*\s(-[a-z]*r[a-z]*|--recursive)(\s|$)|(remove-item|ri|rm|del|erase)\b.*\s(-r[a-z]*|/s)(\s|$)|(rd|rmdir)\b.*\s(/s|-r[a-z]*)(\s|$)|find\b.*\s-delete\b)",
-             "reason": "a recursive delete cannot be undone; move the folder to the trash (delete_guard.py --trash)"},
+             "reason": "a recursive delete cannot be undone; move the folder to the trash (delete_guard.py --trash). A folder "
+                       "inside this conversation's own scratchpad may go"},
             {"id": "D05", "what": "disk format",
              "match": r"^(format(\.com)?\s+[a-z]:|mkfs(\.\w+)?(\s|$)|diskpart(\s|$)|(format-volume|clear-disk|initialize-disk|remove-partition)\b|dd\b.*\sof=/dev/)",
              "reason": "formatting or wiping a disk is never part of a work order"},
@@ -471,6 +473,60 @@ def note_tool_use(call=None, hook=None, config=None):
 # ---- 5.1.0 (KI-303): the project's own checks, tools/local_checks/*.py ----
 
 LOCAL_CHECK_SECONDS = 10
+INTERIM_LEDGER = "5.1.0 interim check (KI-347"  # 5.2.0: the copy 5.1.0 projects made by hand; request_ledger.py does it now
+
+
+def interim_ledger(path):
+    """5.2.0 (KI-347): is this file the 5.1.0 interim request_ledger.py? Then the built-in check says the same and the copy
+    is left out, so nothing is said twice. A file of that name with other text is the project's own and runs."""
+    try:
+        return path.name == "request_ledger.py" and INTERIM_LEDGER in path.read_text(encoding="utf-8-sig", errors="replace")[:400]
+    except OSError:
+        return False
+
+
+def coverage_of(scope, context):
+    """5.2.0 (KI-348): the COVERAGE_ rows of a check that declares SCOPE (check_scope.declared); [] without a repo."""
+    if not context.get("repo"):
+        return []
+    spec = importlib.util.spec_from_file_location("dw_check_scope", pathlib.Path(__file__).with_name("check_scope.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    director = pathlib.Path(context["config"]).parent if context.get("config") else pathlib.Path(context["repo"]) / "DIRECTOR"
+    return module.declared(context["repo"], scope, module.fresh(director))
+
+
+LOCAL_GATES = ("stop_gate", "dispatch_check")  # the gates that call local_checks
+
+
+def local_check_files(folder=None):
+    """5.2.0 (KI-370): [(file name, gates, problem or None)] of the project's own checks, without asking them anything: a file
+    that cannot be loaded, has no check(gate, context) or names a gate that does not exist never runs, and until now nobody
+    was told. `python tools/doctor.py --local-checks` prints it; doctor.py says it too."""
+    folder = pathlib.Path(folder) if folder else pathlib.Path(__file__).resolve().parent / "local_checks"
+    out = []
+    for path in sorted(folder.glob("*.py")) if folder.is_dir() else []:
+        if path.name.startswith("_") or interim_ledger(path):
+            continue
+        gates, problem = LOCAL_GATES, None
+        try:
+            spec = importlib.util.spec_from_file_location(f"dw_local_{path.stem}", path)
+            module = importlib.util.module_from_spec(spec)
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                spec.loader.exec_module(module)
+            gates = getattr(module, "GATES", LOCAL_GATES)
+            gates = (gates,) if isinstance(gates, str) else tuple(gates)
+            unknown = [str(g) for g in gates if g not in LOCAL_GATES]
+            if not callable(getattr(module, "check", None)):
+                problem = "no function check(gate, context)"
+            else:
+                inspect.signature(module.check).bind("stop_gate", {})
+            if problem is None and (unknown or not gates):
+                problem = f"GATES names {', '.join(unknown) or 'nothing'}; the gates are {', '.join(LOCAL_GATES)}"
+        except BaseException as error:  # noqa: BLE001 - sys.exit() in the file too
+            problem = f"{type(error).__name__}: {error}"
+        out.append((path.name, gates, problem))
+    return out
 
 
 def local_checks(gate, context, folder=None, seconds=LOCAL_CHECK_SECONDS):
@@ -483,6 +539,9 @@ def local_checks(gate, context, folder=None, seconds=LOCAL_CHECK_SECONDS):
         def check(gate, context):             # context: a dict, a copy; a gate fills in what it knows of
             return [("WARN", "why, and what to do instead")]      # "repo", "config", "text", "path"
 
+    5.2.0 (KI-348): a check may also say what it covers, SCOPE = {"covers": [globs], "exclude": {glob: reason}}: files of
+    the same kind outside it, and a scope that matches nothing, come back as one WARN each (check_scope.py).
+
     "BLOCK" makes the gate block with that text, "WARN" prints it; None or [] is nothing to say. Order: file name.
     A check that cannot be read, raises, answers something else or takes longer than `seconds` gives one WARN
     LOCAL_CHECK_BROKEN and nothing else: a broken local check never blocks and never stops the gate. What it prints
@@ -490,7 +549,7 @@ def local_checks(gate, context, folder=None, seconds=LOCAL_CHECK_SECONDS):
     folder = pathlib.Path(folder) if folder else pathlib.Path(__file__).resolve().parent / "local_checks"
     out = []
     for path in sorted(folder.glob("*.py")) if folder.is_dir() else []:
-        if path.name.startswith("_"):
+        if path.name.startswith("_") or interim_ledger(path):
             continue
         got = {}
 
@@ -502,6 +561,8 @@ def local_checks(gate, context, folder=None, seconds=LOCAL_CHECK_SECONDS):
                 spec.loader.exec_module(module)
                 if gate in getattr(module, "GATES", (gate,)):
                     got["rows"] = [(str(level).upper(), str(text)) for level, text in module.check(gate, copy.deepcopy(context)) or []]
+                    if hasattr(module, "SCOPE"):  # 5.2.0 (KI-348): what it covers, and what of that kind it does not
+                        got["rows"] += coverage_of(module.SCOPE, context)
                 else:
                     got["rows"] = []
             except BaseException as error:  # noqa: BLE001 - sys.exit() in a check must not end the gate either

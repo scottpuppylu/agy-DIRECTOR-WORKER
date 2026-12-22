@@ -93,6 +93,9 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
              `~` line and `STEP lang: WARN`; mainland-term reminders are only counted. Never stops
   plain      4.0.0 (P-PLAIN), dry run only: `lang_check.py --plain` on the 「PO 版」 part of the CHANGELOG section (a
              heading with PO 版 or 給 PO inside it): `~` lines and `STEP plain: WARN`; no such part is SKIP. Never stops
+  requests   5.2.0 (KI-342, KI-347): request_ledger.py on <director>/REQUESTS.md against the commit that goes out: a request
+             whose commit is not in it, a switch that is off and nobody decided, a result nobody decided. `~` lines and
+             `STEP requests: WARN`; no table is SKIP. Never stops
   delivery   3.0.0 B3 (C2 hard line, from cdx_release): when <director>/evidence/DELIVERY.json exists (default
              DIRECTOR/ of the repo, --director or "director" in the config), `delivery.py check --delivered <the
              checked commit>` must exit 0 with `DELIVERY_CHECK: PASS`: the commit about to be pushed is the delivered,
@@ -954,6 +957,25 @@ class Release:
         self.step("plain", "WARN" if notes else "OK", f"{len(notes)} plain-words reminder(s) on the PO version of the "
                   "release notes (lang_check.py --plain); never stops")
 
+    def requests(self, config_path=None):
+        """5.2.0 (KI-342, KI-347): request_ledger.py on the project, against the commit that goes out. Never a stop."""
+        if not (self.director / "REQUESTS.md").is_file():
+            self.step("requests", "SKIP", f"no {self.director.name}/REQUESTS.md")
+            return
+        spec = importlib.util.spec_from_file_location("dw_request_ledger", HERE / "request_ledger.py")
+        module = importlib.util.module_from_spec(spec)
+        try:
+            spec.loader.exec_module(module)
+            config = config_path or self.director / "director_work.json"
+            found = module.look(self.director, config if pathlib.Path(config).is_file() else None, self.repo, self.target)
+        except Exception as error:  # noqa: BLE001 - said, never a stop
+            self.step("requests", "WARN", f"not checked ({type(error).__name__}: {error})")
+            return
+        for line in found["lines"] + found["scope"]:
+            print(f"  ~ {line}")
+        self.step("requests", "WARN" if found["warnings"] else "OK", f"{found['rows']} request(s) of the user, {found['warnings']} "
+                  f"kind(s) of open point against {self.target[:12]}; never stops")
+
     def delivery(self):
         """3.0.0 B3 (C2 hard line, from cdx_release): the commit about to be pushed is the delivered, verified one."""
         record = self.director / "evidence" / "DELIVERY.json"
@@ -1201,6 +1223,7 @@ def main(argv=None):
         job.lang(a.config)  # 4.0.0 (P-LANG): WARN only
         if not a.execute:
             job.plain(a.config)  # 4.0.0 (P-PLAIN): WARN only, dry run
+        job.requests(a.config)  # 5.2.0 (KI-342, KI-347): WARN only
         job.delivery()
         if state == "diverged" and not a.execute:
             job.planned.insert(0, f"git switch -c release/{version} {job.upstream}; git merge --no-ff <current branch>")

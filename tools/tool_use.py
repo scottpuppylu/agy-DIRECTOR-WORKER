@@ -172,11 +172,12 @@ def tools_in(command, cwd=None, rows=None, depth=0):
             if not match or match.group(2) not in rows or match.group(2) in found:
                 continue
             folder = match.group(1) if match.group(1) is not None else here
-            if re.split(r"[\\/]", folder.rstrip("\\/"))[-1] != "tools":
-                continue  # a project's own file of the same name in another folder
-            where = pathlib.Path(folder)
-            if where.is_absolute() and where.is_dir() and not (where / "_runtime.py").is_file():
-                continue  # a tools/ folder that is not the rules'
+            where = pathlib.Path(str(cwd or ""), here, folder)  # 5.2.0 (KI-367): what is in the folder says it, not its name
+            if where.is_absolute() and where.is_dir():
+                if not (where / "_runtime.py").is_file():
+                    continue  # not the rules' tools: a project's own file of the same name
+            elif re.split(r"[\\/]", folder.rstrip("\\/"))[-1] != "tools":
+                continue
             found.append(match.group(2))
     return found
 

@@ -150,8 +150,6 @@ def version_items(files, director, install):
     if not own:
         print("~ NOTE the version of these tools is not known (no INSTALL_MANIFEST.json or VERSION): OLD_VERSION not checked")
         return
-    install.VERSION_WORD = re.compile(install.VERSION_WORD.pattern.replace(r"(?<![\w.])", r"(?:(?<![\w.])|(?<=\bv))", 1),
-                                      re.I)  # `v4.0.0` too, the way most rule files write it
     for found in install.old_versions(director / "tools", own):
         hit = re.match(r"~ OLD_VERSION (.+):(\d+) says (.+), the tools are ", found)
         if not hit:
@@ -166,7 +164,7 @@ def version_items(files, director, install):
         files.item("OLD_VERSION", auto, path, n, f"says {', '.join(says)}, the tools are {own}", f"write {own}"
                    + ("" if auto else ", unless the line is history (it has a date or several versions)"))
         if auto:
-            lines[n - 1] = install.VERSION_WORD.sub(own, lines[n - 1])
+            lines[n - 1] = install.VERSION_WORD.sub(lambda m: m[0][:1].strip("0123456789") + own, lines[n - 1])  # `v` stays
             files.change(path, lines)
 
 

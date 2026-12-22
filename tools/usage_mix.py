@@ -358,12 +358,19 @@ def median(values):
     return statistics.median(values) if values else None
 
 
+def _reader():
+    spec = importlib.util.spec_from_file_location("dw_mix_reader", pathlib.Path(__file__).with_name("transcript_reader.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def restart_numbers(sessions, groups, min_cases=MIN_CASES):
     """Orientation cost after a new session or a compaction, first-call context and cost per call by context.
     5.1.0 (KI-307): compactions are the compact_boundary records, those of subagents too; only a transcript without one
     (older versions, other platforms) is read by its context dropping under RESET."""
     per_bucket = C.defaultdict(C.Counter)
-    first_ctx, post_ctx = [], []
+    first_ctx, post_ctx, pre_ctx, gaps = [], [], [], []
     compacted = C.Counter()
     orient = {"session": [], "compaction": []}
     for s in sessions:
@@ -384,6 +391,8 @@ def restart_numbers(sessions, groups, min_cases=MIN_CASES):
         for i in after:
             starts.append((i, "compaction"))
             post_ctx.append(calls[i]["ctx"])
+            pre_ctx.append(calls[i - 1]["ctx"])  # 5.2.0 (KI-360)
+        gaps += [(calls[j]["time"] - calls[i]["time"]).total_seconds() / 60 for i, j in zip(after, after[1:])]
         for i, kind in starts:
             n = eq = 0
             for c in calls[i:i + ORIENT_CAP]:
@@ -396,7 +405,8 @@ def restart_numbers(sessions, groups, min_cases=MIN_CASES):
             for name, _ in BUCKETS}
     res = {"main_sessions_started": len(first_ctx), "first_call_ctx_median": median(first_ctx),
            "compactions": sum(compacted.values()), "compactions_in_subagents": compacted["sub"],
-           "post_compaction_ctx_median": median(post_ctx),
+           "post_compaction_ctx_median": median(post_ctx), "pre_compaction_ctx_median": median(pre_ctx),
+           "minutes_between_compactions_median": median(gaps) if len(gaps) >= 2 else None,
            "calls_by_ctx": {name: per_bucket[name]["calls"] for name, _ in BUCKETS}, "eq_per_call_by_ctx": cost}
     for kind, pairs in orient.items():
         res[f"after_{kind}"] = {"reached": len(pairs), "calls_to_first_make_median": median([n for n, _ in pairs]),
@@ -522,6 +532,12 @@ def render(res):
                  f"{kfmt(r['first_call_ctx_median'])}; compactions {r['compactions']}"
                  + (f" ({r['compactions_in_subagents']} in subagents)" if r["compactions_in_subagents"] else "") + f", after it "
                  f"{kfmt(r['post_compaction_ctx_median'])}")
+    if r.get("minutes_between_compactions_median") is not None:  # 5.2.0 (KI-360)
+        reader = _reader()
+        room, gap = r["pre_compaction_ctx_median"] - r["post_compaction_ctx_median"], r["minutes_between_compactions_median"]
+        if room < reader.ROOM or gap < reader.OFTEN_MIN:
+            lines.append(f"~ WARN COMPACT_TOO_OFTEN: {gap:.0f} minutes between two compactions, {kfmt(room)} between what stays after "
+                         f"one and the threshold; raise `window` in director_work.json (setup_project_settings.py --apply) or load less (docs/04)")
     for kind, label in (("session", "a new session"), ("compaction", "a compaction")):
         o = r[f"after_{kind}"]
         lines.append(f"RESTART after {label}: {o['reached']} reached 實際動手, median "

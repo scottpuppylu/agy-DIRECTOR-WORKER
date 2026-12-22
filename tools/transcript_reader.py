@@ -15,6 +15,10 @@ The built-in reader reads Claude Code JSONL ({"type", "message": {"role", "conte
   - a user line's typed text -> user / text. <system-reminder> blocks are dropped. A line whose text is only what the
     host put there (<task-notification>, <command-name> and the other slash-command blocks, "[Request interrupted by
     user]") stays user / text with meta.host = true, so is_user says no;
+  - 5.2.0 KI-351: what the user types while the agent works is no user line but an attachment (queued_command) whose
+    origin is human -> user / text (meta.queued); one of another session or of a background task is left out;
+  - a user line whose origin is written and is not human (another session, a task) -> user / text with meta.host;
+    an api-request-blob is a copy of a request and never read;
   - isMeta lines and side chains (a subagent's prompt and its turns, meta.sidechain) -> system / system; so is the
     summary the host writes when it compacts a conversation (isCompactSummary, KI-320): the agent wrote it, not the user;
   - a tool_result -> tool / tool_result (meta.tool_use_id, meta.is_error); so is the text of a user line that carries
@@ -39,6 +43,7 @@ module's. A reader without read_messages, or one that cannot be loaded -> Reader
 Limits: the Claude Code format is not documented; the AskUserQuestion answer is read from toolUseResult.answers and,
 failing that, from the result text ("question"="answer"). Standard library only; reads the transcript, writes nothing.
 """
+import datetime
 import importlib.util
 import json
 import pathlib
@@ -82,6 +87,61 @@ def lines_of(source):
         if isinstance(entry, dict):
             entries.append(entry)
     return entries
+
+
+COMPACT_TAIL = 48 * 1024 * 1024
+ROOM, OFTEN_MIN = 80_000, 25  # tokens between the text left after a compaction and the threshold; minutes between two of them
+
+
+def compactions(path, tail=COMPACT_TAIL):
+    """5.2.0 (KI-360): [{"at", "before", "after"}] of the compactions in the last part of a Claude Code transcript: tokens
+    when it started and at the first call after it (the summary plus everything that is always loaded)."""
+    out = []
+    with open(path, "rb") as fh:
+        fh.seek(0, 2)
+        size = fh.tell()
+        fh.seek(max(0, size - tail))
+        if size > tail:
+            fh.readline()
+        waiting = None
+        for line in fh:
+            if b'"compact_boundary"' in line:
+                try:
+                    entry = json.loads(line)
+                except ValueError:
+                    continue
+                if entry.get("subtype") == "compact_boundary" and entry.get("timestamp"):
+                    waiting = {"at": str(entry["timestamp"]), "before": (entry.get("compactMetadata") or {}).get("preTokens"), "after": None}
+                    out.append(waiting)
+            elif waiting is not None and b'"usage"' in line:
+                try:
+                    entry = json.loads(line)
+                except ValueError:
+                    continue
+                usage = (entry.get("message") or {}).get("usage") if isinstance(entry.get("message"), dict) else None
+                if usage and not entry.get("isSidechain"):
+                    waiting["after"] = sum(int(usage.get(k) or 0) for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
+                    waiting = None
+    return out
+
+
+def compact_advice(marks):
+    """One line when compactions come too often, or None: the last ones are under OFTEN_MIN minutes apart, or less than ROOM
+    tokens lie between what stays after a compaction and the threshold. It says which threshold leaves room."""
+    marks = [m for m in marks if m.get("before") and m.get("after")][-4:]
+    if len(marks) < 3:
+        return None
+    def when(m):
+        return datetime.datetime.fromisoformat(m["at"].replace("Z", "+00:00"))
+    middle = lambda values: sorted(values)[len(values) // 2]  # noqa: E731
+    gap = middle([(when(b) - when(a)).total_seconds() / 60 for a, b in zip(marks, marks[1:])])
+    before, after = middle([m["before"] for m in marks]), middle([m["after"] for m in marks])
+    if gap >= OFTEN_MIN and before - after >= ROOM:
+        return None
+    better = min(1_000_000, max((after + 200_000 + 49_999) // 50_000, before // 50_000 + 1) * 50_000)
+    return (f"~ WARN COMPACT_TOO_OFTEN 最近 {len(marks)} 次壓縮約隔 {gap:.0f} 分鐘；壓縮後就有 {after // 1000}K（摘要加固定載入的內容），"
+            f"離 {before // 1000}K 的門檻只剩 {max(0, before - after) // 1000}K：把門檻改成約 {better // 1000}K"
+            f"（director_work.json 的 window，再跑 setup_project_settings.py --apply），或減少固定載入的內容（docs/04）")
 
 
 def message_of(entry):
@@ -162,6 +222,15 @@ def claude_messages(source):
     """The built-in reader: Claude Code JSONL (and plain role / content lines) as messages."""
     out, asked = [], {}
     for seq, entry in enumerate(lines_of(source)):
+        if entry.get("type") == "api-request-blob":
+            continue
+        attached = entry.get("attachment")
+        if entry.get("type") == "attachment" and isinstance(attached, dict):  # KI-351
+            origin = attached.get("origin") if isinstance(attached.get("origin"), dict) else {}
+            if attached.get("type") == "queued_command" and origin.get("kind") == "human" and not entry.get("isSidechain"):
+                out.append(msg("user", result_text(attached.get("prompt")), entry, "text", seq=seq, queued=True))
+            continue
+        sender = entry["origin"].get("kind") if isinstance(entry.get("origin"), dict) else None
         message = message_of(entry)
         role = message.get("role") or entry.get("type")
         if entry.get("isMeta") or entry.get("isSidechain") or entry.get("isCompactSummary"):  # KI-320
@@ -200,7 +269,7 @@ def claude_messages(source):
             out.append(msg("assistant", text, entry, "text", seq=seq))
             continue
         typed = HOST_BLOCKS.sub(" ", text).strip()
-        if typed:
+        if typed and sender in (None, "human"):
             out.append(msg("user", text, entry, "text", seq=seq))
         elif text.strip():
             out.append(msg("user", text, entry, "text", seq=seq, host=True))
@@ -212,7 +281,7 @@ def claude_tool_calls(source):
     out, seen = [], set()
     for seq, entry in enumerate(lines_of(source)):
         message = message_of(entry)
-        if (message.get("role") or entry.get("type")) != "assistant":
+        if entry.get("type") == "api-request-blob" or (message.get("role") or entry.get("type")) != "assistant":
             continue
         for part in parts_of(message.get("content")):
             if part.get("type") != "tool_use" or (part.get("id") is not None and part.get("id") in seen):

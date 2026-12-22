@@ -935,7 +935,7 @@ def git_reason(args):
     sub, rest = args[i], args[i + 1:]
     if sub == "push":
         return ("git push needs the PO's approval (docs/08); ask the PO about this push by remote and branch, and after the "
-                "yes run it as `git push REMOTE BRANCH`: the hook reads the PO's words in the conversation")
+                "yes record it (tools/consent.py grant) and run `git push REMOTE BRANCH`: the hook checks the record")
     if sub == "reset" and "--hard" in rest:
         return "git reset --hard is forbidden (docs/08); use a WIP commit or git restore on named files"
     if sub == "clean" and not {"-n", "--dry-run"} & set(rest):
@@ -949,11 +949,11 @@ def git_reason(args):
             return "git stash push needs -m UNIQUE_MARK (docs/08)"
     if sub == "worktree" and rest[:1] in (["remove"], ["prune"]):
         return ("deleting a worktree needs the PO's approval (docs/08); ask the PO about this worktree by its folder, and after "
-                "the yes run `git worktree remove PATH`: the hook reads the PO's words in the conversation")
+                "the yes record it (tools/consent.py grant) and run `git worktree remove PATH`: the hook checks the record")
     if sub == "branch" and {"-d", "-D", "--delete"} & set(rest):
         return ("deleting a branch needs the PO's approval (docs/08). Allowed: ask the PO about this branch by its whole name "
-                "(delete the local branch NAME?), and after the yes run it as `git branch -d NAME` (-D when it is not merged): the "
-                "hook reads the PO's words in the conversation; without a yes report it to the Director")
+                "(delete the local branch NAME?), after the yes record it (tools/consent.py grant) and run `git branch -d NAME` (-D when "
+                "it is not merged): the hook checks the record; without a yes report it to the Director")
     # 5.0.0 (KI-164): git tag -d / -f is rule G53 in guard_rules.json (ask), not a built-in deny
     return None
 
@@ -5504,50 +5504,26 @@ def record(a, data, call, decision, rule, message=None):
     block_log(getattr(a, "block_log", None), call, decision, rule, data)
 
 
-# ---- 5.1.0 (KI-299): an action the user approved in this conversation is let through, in every mode ----
-# The checks that say "once the PO approved it in the conversation, run it" could not see a yes, so in block mode an
-# approved push stayed blocked. The yes is read where the agent cannot write it: the transcript the host names in the
-# hook input (transcript_path), only the person's own lines (person_lines). It covers one exact action:
+# ---- 5.1.0 (KI-299), 5.2.0 (KI-351, KI-372): an action the user approved is let through, in every mode ----
+# The checks that say "once the PO approved it, run it" could not see a yes, so in block mode an approved push stayed
+# blocked. What the user meant is read by the director, who records it (consent.py grant); this hook only looks up
+# facts: the message is the user's and unchanged, the action is the recorded one, nothing the user said since is unread.
+# There is no list of yes and no words here any more, and none may be added (KI-372). A grant covers one exact action:
 #   git [-C DIR] push [-u ...] REMOTE BRANCH...      no URL, no SRC:DST, no +, no HEAD, no force / mirror / --tags; a tag
 #                                                    by its name too (5.1.0 KI-328: TAG, tag TAG, refs/tags/TAG)
 #   git [-C DIR] push REMOTE --delete BRANCH...      5.1.0 KI-328: never a tag, never main / master / the default branch
 #   git [-C DIR] branch -d | -D BRANCH...            5.1.0 KI-328: the same branches are never deleted
 #   git [-C DIR] worktree remove PATH                no --force; prune is never released
-# for 12 hours, until a later no or stop. What else is on the line keeps its own verdict. Each release is written to
-# the action log (kind rule_override) with the user's words. No transcript, no reader, no time on the line, another
-# repository, a question, a condition, reported speech -> no release, as before.
-RELEASE_HOURS = 12
-RELEASE_TAIL = 64 * 1024 * 1024  # a longer transcript is read from its end
+# until it is done or taken back. What else is on the line keeps its own verdict. Each release is written to the action
+# log (kind rule_override) with the user's words. No transcript, no grant, another repository -> no release.
 PUSH_FLAGS = {"-u", "--set-upstream", "-v", "--verbose", "-q", "--quiet", "--progress", "--no-progress", "--porcelain",
               "--verify"}
 CD_WORDS = {"cd", "chdir", "pushd", "popd", "set-location", "sl", "push-location", "pop-location"}
 # git config / remote edits: after one of them origin may be another place than the PO meant
 REMOTE_EDIT = re.compile(r"(?i)\bgit\b[^\"\n]{0,80}\b(?:remote\s+(?:add|set-url|rename|remove|rm)|config\b[^\"\n]{0,80}(?:url|insteadof|"
                          r"remote\.|pushdefault|include))|\.git[/\\]+config|\.gitconfig")
-PUSH_VERB = re.compile(r"(?i)(?<![\w-])push(?![\w-])|推送|推上|推到|推出|推(?=\s*(?:(?:標籤|分支)\s*)?[A-Za-z0-9_./「『“\"'`])")
-WORKTREE_VERB = re.compile(r"(?i)(?<![\w-])(?:remove|delete|drop|clean ?up)(?![\w-])|刪除|刪掉|刪|移除|清掉|清除|拿掉")
-YES_WORD = re.compile(r"(?i)可以|請|麻煩|幫我|同意|核准|批准|准許|允許|授權|直接|現在|接著|然後|再|就|好|完|後|"
-                      r"(?<![\w-])(?:ok|okay|yes|sure|go ahead|please|approved?|authori[sz]ed?|allowed|can|may|let'?s|now|then|"
-                      r"and|also)(?![\w-])")
-PLAIN_YES = re.compile(r"(?i)(?:好的?|可以|同意|核准|批准|准|行|對|是的?|沒問題|確認|確定|推吧|推|刪吧|刪|(?:可以)?(?:刪除|刪掉)吧?|可以刪|做吧|執行|請(?:推|刪|做|執行)|"
-                       r"ok|okay|y|yes|yep|sure|go ahead|approved?|confirm(?:ed)?|do it|push it|delete(?: it| them)?|please do|please)")
-NO_WORD = re.compile(r"(?i)不|別|勿|沒|未|禁止|(?<![\w-])(?:don'?t|do not|never|not|no|without|cannot|can'?t|won'?t|shouldn'?t|"
-                     r"avoid|stop)(?![\w-])")
-NOT_A_NO = re.compile(r"(?i)沒問題|沒事|不錯|不客氣|不用(?:再)?(?:問|等|確認)\S{0,4}|no problem|"
-                      r"(?:不要|不用|別|不|(?<![\w-])(?:no|not|don'?t|do not|never|without))\s*(?:用|加|使用|use|using)?\s*-{0,2}"
-                      r"(?:force(?:[ -]push\w*)?|強制\S{0,2}|強推)")
-OTHER_TARGET = re.compile(r"(?i)(?<![\w-])(?:tags?|other|else|anything)(?![\w-])|標籤|其他|別的|其它")
-# a condition the hook cannot check, a question, something reported or past: never a yes
-CONDITION = re.compile(r"(?i)如果|假如|假設|若|要是|除非|等(?:我|你|他|到|一下|測|確)|直到|我(?:再?看|確認|審|核准|同意|點頭)|是否|"
-                       r"說|表示|提到|寫(?:著|說)|顯示|除了|以外|之外|"
-                       r"(?<![\w-])(?:if|unless|until|when|once|whether|except|says?|said|told|wrote|after (?:i|you|we|he|she|they|the|my))(?![\w-])")
-NOT_NOW = re.compile(r"(?i)才|會|被|擋|失敗|卡住|的(?:紀錄|記錄|結果|問題|事)|能不能|可不可以|要不要|為什麼|怎麼|或|還是|訊息|錯誤|上次|之前|昨天|當時|時候|"
-                     r"(?:已經?|剛剛?|剛才)\s*(?:推|刪|移除|push)|推了|刪了|[嗎吗呢]|"
-                     r"(?<![\w-])(?:or|should|why|how|what|log|message|error|yesterday|earlier|last time|before|did|does|was|were|had|will|fail(?:s|ed|ing)?|rejected|blocked|triggers?|works?)(?![\w-])")
-STOP_ALL = re.compile(r"(?i)(?:先|請|都|全部)?(?:停|停下來?|停止|暫停|等一下|等等|取消|不要了|不要|不行|不可以|不准|不同意|先不要|先別|算了|別做了)了?|"
-                      r"(?:please )?(?:stop|wait|hold on|hold|cancel|abort|never ?mind|no|nope|not yet|don'?t)")
-TAG_WORD = re.compile(r"(?i)標籤|(?<![A-Za-z0-9_-])tags?(?![A-Za-z0-9_-])")
-PLAIN_TARGETS = {"remote", "github", "gitlab", "gh", "server", "branch", "the", "repo", "遠端"}
+KEPT_BRANCHES = {"main", "master", "trunk"}  # with init.defaultBranch and each remote's HEAD: no yes deletes them
+BRANCH_DELETE = {"-d", "-D", "--delete"}
 
 
 def git_text(folder, *args):
@@ -5581,7 +5557,7 @@ def release_action(words):
         if set(rest) - set(names) - BRANCH_DELETE - {"-q", "--quiet"} or not names or any(
                 not re.fullmatch(r"\w[\w./-]*", n) or n == "HEAD" or n.startswith("refs/") or ".." in n for n in names):
             return None, "only the form `git branch -d NAME` (or -D) can be released, with the whole name of each local branch"
-        return {"kind": "branch", "folders": folders, "names": names}, ""
+        return {"kind": "branch", "folders": folders, "names": names, "hard": "-D" in rest}, ""
     if sub == "push":
         gone, rest = bool({"-d", "--delete"} & set(rest)), [w for w in rest if w not in ("-d", "--delete")]
         names = [w for w in rest if not w.startswith("-")]
@@ -5640,49 +5616,6 @@ def release_pieces(command, shell, cwd):
     return out
 
 
-def own_words(text):
-    """What the person typed in a line: tags the host or the app put there (with their text), code blocks and quoted
-    lines are left out."""
-    text = re.sub(r"```.*?(?:```|$)", "\n", str(text or ""), flags=re.S)
-    text = re.sub(r"<([A-Za-z][\w-]*)\b[^<>]*>.*?</\1\s*>", "\n", text, flags=re.S)
-    text = re.sub(r"<[A-Za-z][\w-]*\b[^<>]*>.*", "\n", text, flags=re.S)  # a tag that is not closed: the rest is not his
-    return "\n".join(line for line in text.splitlines() if not re.match(r"\s*[>|]", line)).strip()
-
-
-def person_lines(call):
-    """(messages, raw lines) of the conversation of a hook input: each message as transcript_reader gives it, with
-    own: True when a person wrote it. A compaction summary, a message another session or agent sent and a scheduled
-    prompt are user lines too, but nobody typed them."""
-    path = call.get("transcript_path")
-    if not isinstance(path, str) or not os.path.isfile(path):
-        return [], []
-    spec = importlib.util.spec_from_file_location("transcript_reader", pathlib.Path(__file__).with_name("transcript_reader.py"))
-    reader = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(reader)
-    with open(path, "rb") as fh:
-        size = fh.seek(0, os.SEEK_END)
-        fh.seek(max(0, size - RELEASE_TAIL))
-        if size > RELEASE_TAIL:
-            fh.readline()
-        raw = reader.lines_of(fh.read().decode("utf-8-sig", "replace") + "\n")
-    marked = any(isinstance(e.get("origin"), dict) for e in raw)  # this host writes who sent each prompt
-    out = []
-    for m in reader.read_messages(raw):
-        if m["role"] not in ("user", "assistant"):
-            continue
-        entry = raw[m["meta"]["seq"]]
-        origin = entry.get("origin") if isinstance(entry.get("origin"), dict) else {}
-        own = reader.is_user(m) and not entry.get("isSidechain")
-        if own and m["kind"] == "text":
-            own = origin.get("kind") == "human" if marked else not re.match(r"\s*<[A-Za-z]", m["content"])
-        elif own and origin.get("kind") not in (None, "human"):
-            own = False
-        if m["role"] == "user" and not own and m["kind"] != "text":
-            continue
-        out.append(dict(m, own=own, cwd=entry.get("cwd")))
-    return out, raw
-
-
 def when_said(stamp):
     """The aware datetime of a message, or None."""
     try:
@@ -5692,361 +5625,79 @@ def when_said(stamp):
     return when if when.tzinfo else None
 
 
-def names_word(text, word):
-    """text holds word as a whole name (main, not main2, main/x or my-main)."""
-    if re.search(r"[/\\]", word):
-        word, text = word.replace("\\", "/"), text.replace("\\", "/")
-    return bool(re.search(r"(?<![A-Za-z0-9_./\\-])" + re.escape(word) + r"(?![A-Za-z0-9_/\\-]|\.[A-Za-z0-9])", text,
-                          re.I if os.name == "nt" and "/" in word else 0))
-
-
-# ---- 5.1.0 (KI-328): deleting a branch, here (git branch -d / -D) or on the remote (git push REMOTE --delete) ----
-# A wrong yes costs more here than one that is asked again, so the words are read the other way round: after the names
-# and the words an order is made of are taken out, nothing may be left (only_asks). "delete the README on branch x",
-# "x 分支的說明刪掉" leave README / 說明 and release nothing. The words must say branch, and a remote branch must be
-# called remote (or by the remote's name): a yes for the local one is none for the remote one, and the other way round.
-KEPT_BRANCHES = {"main", "master", "trunk"}  # with init.defaultBranch and each remote's HEAD: no yes deletes them
-BRANCH_DELETE = {"-d", "-D", "--delete"}
-BRANCH_WORD = re.compile(r"(?i)分支|(?<![A-Za-z0-9_-])branch(?:es)?(?![A-Za-z0-9_-])")
-LOCAL_WORD = r"本地|本機|(?<![A-Za-z0-9_-])local(?:ly)?(?![A-Za-z0-9_-])"
-REMOTE_WORD = r"遠端|遠程|(?<![A-Za-z0-9_-])(?:remote|github|gitlab|server)(?![A-Za-z0-9_-])"
-KEEP_WORD = re.compile(r"(?i)保留|留著|留下|先留|別動|(?<![A-Za-z0-9_-])keep(?![A-Za-z0-9_-])")
-OTHER_THING = re.compile(r"(?i)worktree|工作樹|工作區|檔|資料夾|目錄|標籤|其他|其它|別的|(?<![A-Za-z0-9_-])(?:files?|folders?|director(?:y|ies)|tags?|"
-                         r"other|else|anything)(?![A-Za-z0-9_-])")
-UNMERGED = re.compile(r"(?i)(?:不管|無論)?有沒有合併過?都?|(?:還|尚)?(?:沒|未)有?合併過?(?:也(?:要|可以)?|的)?|(?<![A-Za-z0-9_-])(?:unmerged|not (?:yet )?merged)(?![A-Za-z0-9_-])")
-MERGED = re.compile(r"(?i)(?:都|也)?已經?被?(?:合併|併|merged?)(?:(?:到|進去?|至|回|入)了?(?:\s*[A-Za-z0-9_./-]+)?)?了?\s*的?|"
-                    r"(?<![A-Za-z0-9_-])(?:already |fully )?merged(?:\s+(?:into|to|in)\s+[A-Za-z0-9_./-]+)?(?![A-Za-z0-9_-])")
-UNUSED = re.compile(r"(?i)(?:不用|沒用|不需要|用不到|不再用|不再需要|沒在用|不要)到?了?的(?!\s*[刪移清])|(?<![A-Za-z0-9_-])no longer (?:used|needed)(?![A-Za-z0-9_-])")
-ORDER_WORD = re.compile(r"(?i)把|將|這|那|幾|[一二兩三四五六七八九十\d]+\s*(?:個|条|條|支)|個|條|支|些|分支|上面|上|裡|的|掉|吧|啦|喔|都|全部|一起|一併|也|"
-                        r"和|跟|與|及|以及|並且?|同時|順便|順手|先|舊|名為|名叫|叫|確定|確認|強制|謝謝|麻煩你|worktree|工作樹|工作區|"
-                        r"(?<![A-Za-z0-9_-])(?:the|an?|this|that|these|those|branch(?:es)?|on|from|at|in|both|old|stale|unused|all|named|called|"
-                        r"too|for me|force|thanks?|thank you|pls|plz)(?![A-Za-z0-9_-])")
-ASK_WORD = re.compile(r"(?i)要|我|你|幫|嗎|吗|是否|對|(?<![A-Za-z0-9_-])(?:shall|should|do|you|want|me|to|i|we)(?![A-Za-z0-9_-])")
-ITEM = r"[A-Za-z0-9_][A-Za-z0-9_./-]*"
-LINK = r"(?:\s*(?:、|,|，|和|跟|與|以及|及|&|and(?=\s))\s*)+"
-BARE_ITEM = re.compile(rf"\s*(?:(?:and\s|和|跟|與|以及|及)\s*)?[「『“\"'`]?{ITEM}[」』”\"'`]?(?:{LINK}[「『“\"'`]?{ITEM}[」』”\"'`]?)*\s*")
-
-
-def deletes(action):
-    """The action deletes branches (here, or on the remote: a push with gone)."""
-    return action["kind"] == "branch" or bool(action.get("gone"))
-
-
-def whole_branch(action, name):
-    """A pattern for a branch name as a whole (fix is not in fix-2, fix/2, fix#2, Fix or fix*); group 1 is the
-    REMOTE/ in front of it, for a branch on the remote."""
-    edge = (r"A-Za-z0-9_" if name.isascii() else r"\w") + r"/\\#+@%=~^$&*-"
-    return rf"(?<![.{edge}])({re.escape(action['remote'])}/)?{re.escape(name)}(?![{edge}]|\.[A-Za-z0-9])" if action.get("gone") \
-        else rf"(?<![.{edge}])(){re.escape(name)}(?![{edge}]|\.[A-Za-z0-9])"
-
-
-def without_names(action, text):
-    """text with each branch of the action as a ■, so no name is read as a word."""
-    for name in sorted(action["names"], key=len, reverse=True):
-        text = re.sub(whole_branch(action, name), "■", text)
-    return text
-
-
-def branches_named(action, text, loose=False):
-    """The branches of the action the text names, at the place the action deletes them: the place words in front of a
-    name count for it (local a, b and remote c), those after it when none stand in front. loose (for a no): remote is
-    any remote."""
-    found = [(m, name) for name in action["names"] for m in re.finditer(whole_branch(action, name), text)]
-    blank = text
-    for m, _ in found:
-        blank = blank[:m.start()] + " " * len(m.group(0)) + blank[m.end():]
-    marks = [(m.start(), "", name, bool(m.group(1))) for m, name in found]
-    places = [(LOCAL_WORD, "local"), (REMOTE_WORD, "remote")] + [
-        (rf"(?<![A-Za-z0-9_-]){re.escape(r)}(?![A-Za-z0-9_-])", r) for r in action["remotes"]]
-    marks += [(m.start(), place, "", False) for pattern, place in places for m in re.finditer(f"(?i:{pattern})", blank)]
-    everywhere = {place for _, place, _, _ in marks if place}
-    if len(everywhere) > 1 and re.search(rf"(?i)■\s*的\s*(?:{LOCAL_WORD}|{REMOTE_WORD})", without_names(action, text)):
-        return []  # a 的遠端分支和 b 的本地分支: which place goes with which name is not read
-    out, here, after_name = [], set(), False
-    for _, place, name, with_remote in sorted(marks):
-        if place:
-            here, after_name = ({place} if after_name else here | {place}), False
-            continue
-        after_name, at = True, here or everywhere
-        if with_remote or (action["remote"] in at or "remote" in at and (loose or len(action["remotes"]) == 1) if action.get("gone")
-                           else not at or "local" in at):
-            out.append(name)
-    return list(dict.fromkeys(out))
-
-
-def only_asks(action, text, asking=False):
-    """Nothing is left of the text but an order (asking: a question) to delete these branches."""
-    text = re.sub(r"[「」『』“”\"'`*]", " ", without_names(action, text))
-    text = re.sub(rf"(?i)(?:worktree|工作樹|工作區)\s*[./\\]*{ITEM}", " ", re.sub(r"^\s*\d+[.)]", " ", text))
-    size = None
-    while size != len(text):
-        size = len(text)
-        text = re.sub(rf"■{LINK}(?:{ITEM}|■)|(?<![A-Za-z0-9_./-]){ITEM}{LINK}■", "■", text)
-    for name in action["remotes"]:
-        text = re.sub(rf"(?<![A-Za-z0-9_-]){re.escape(name)}(?![A-Za-z0-9_-])", " ", text)
-    for words in (re.compile(f"(?i){LOCAL_WORD}|{REMOTE_WORD}"), WORKTREE_VERB, YES_WORD, ORDER_WORD, *([ASK_WORD] if asking else [])):
-        text = words.sub(" ", text)
-    return not re.search(r"\w", text)
-
-
-def branch_plain(action, text):
-    """text without what says why a branch may go (merged, no longer used), which is no order and no no."""
-    return re.sub(r"(可以|能)(刪除|刪掉|移除|刪)了", r"\1\2", UNUSED.sub(" ", MERGED.sub(" ", UNMERGED.sub(" ", text))))
-
-
-def branch_says(action, clause, sentence, question):
-    """clause_says for a deleted branch."""
-    every = list(action["names"])
-    if STOP_ALL.fullmatch(clause.strip(" 「」『』\"'`")):
-        return -1, every
-    clause = branch_plain(action, clause)
-    bare, named = without_names(action, clause), branches_named(action, clause)
-    verb, branch = WORKTREE_VERB.search(bare), BRANCH_WORD.search(bare)
-    denied, keep = NO_WORD.search(NOT_A_NO.sub(" ", bare)), KEEP_WORD.search(bare)
-    if denied and verb or keep and not denied:
-        here = branches_named(action, clause, loose=True)
-        if OTHER_THING.search(bare) and not branch or keep and not branch and not here:
-            return 0, []  # 不要刪 worktree, 保留檔案: not about the branch
-        if not here and ("■" in bare or not branches_named(action, f"{clause} {every[0]}", loose=True)
-                         or set(re.findall(ITEM, bare)) & action["known"]):
-            return 0, []  # the other place, or another branch
-        return -1, here or every
-    if denied or not verb or not named or len(bare) > 120:  # KI-339: the names do not count
-        return 0, []
-    asks_me = re.search(r"(?i)(?<![\w-])(?:can|could|would|will) you(?: please)?(?![\w-])|幫我", bare)
-    plain = re.sub(r"好嗎|可以嗎|好不好", "", bare.replace(asks_me.group(0), " ")) if asks_me else bare
-    if question and not asks_me or NOT_NOW.search(plain) or CONDITION.search(without_names(action, sentence)):
-        return 0, []
-    spoken = branch or any(re.search(whole_branch(action, n), clause) and f"{action.get('remote')}/{n}" in clause for n in named)
-    return (1, named) if spoken and only_asks(action, re.sub(r"好嗎|可以嗎|好不好", "", clause.replace(asks_me.group(0), " ")) if asks_me
-                                              else clause) else (0, [])
-
-
-def branch_clauses(sentence):
-    """The clauses of a sentence, with a list of names kept in one piece: 刪掉分支 a、b / a、b 這兩個分支刪掉."""
-    out, tail = [p for p in re.split(r"[，,、]|(?<=\s)-\s", sentence) if p.strip()], 0
-    while tail < len(out) and BARE_ITEM.fullmatch(out[-1 - tail]):
-        tail += 1
-    if 0 < tail < len(out):
-        out[-tail - 1:] = ["、".join(out[-tail - 1:])]
-    k = len(out) - 2
-    while k >= 0:
-        if BARE_ITEM.fullmatch(out[k]) and re.match(rf"\s*(?:(?:and\s|和|跟|與|以及|及)\s*)?[「『“\"'`]?{ITEM}", out[k + 1]):
-            out[k:k + 2] = ["、".join(out[k:k + 2])]
-        k -= 1
-    return out
-
-
-def branch_refs(action, words=None):
-    """"" when git can delete these branches and nothing of the repository speaks against it, or why not. words (the
-    PO's, with the question he answered): when they say merged, the commits must be in another branch."""
+def branch_refs(action):
+    """"" when git can delete these branches and nothing of the repository speaks against it, or why not."""
     folder, remote = action["folder"], action.get("remote")
-    if words is None:
-        lines = [x.split(" ") for x in (git_text(folder, "for-each-ref", "--format=%(objectname) %(refname) %(symref)") or "").splitlines()]
-        refs = {x[1]: x[0] for x in lines if len(x) > 1}
-        kept = KEPT_BRANCHES | {(git_text(folder, "config", "init.defaultBranch") or "main").lower()} | {
-            x[2].split("/", 3)[3].lower() for x in lines if len(x) > 2 and re.match(r"refs/remotes/[^/]+/", x[2])}
-        action["known"] = {n.split("/", 2)[2] for n in refs if n.startswith("refs/heads/")} | {
-            n.split("/", 3)[3] for n in refs if re.match(r"refs/remotes/[^/]+/", n)} | kept
-        action["refs"] = {n: f"refs/remotes/{remote}/{n}" if action.get("gone") else f"refs/heads/{n}" for n in action["names"]}
-        for name, ref in action["refs"].items():
-            if name.lower() in kept:
-                return f"{name} is the main or default branch, which no approval deletes"
-            if action.get("gone") and f"refs/tags/{name}" in refs:
-                return f"{name} is also a tag, and a published tag is never deleted"
-            if ref not in refs:
-                return f"this repository knows no branch {remote}/{name} (git fetch {remote} first)" if action.get("gone") \
-                    else f"this repository has no local branch {name}"
-        action["was"] = ", ".join(f"{n} was {refs[r]}" for n, r in action["refs"].items())
-        return ""
-    if MERGED.search(UNMERGED.sub(" ", without_names(action, words))):
-        for name, ref in action["refs"].items():
-            holders = (git_text(folder, "for-each-ref", "--contains", ref, "--format=%(refname)", "refs/heads", "refs/remotes") or "").splitlines()
-            if not any(h != f"refs/heads/{name}" and not re.fullmatch(rf"refs/remotes/[^/]+/{re.escape(name)}", h) for h in holders):
-                return (f"the PO spoke of a merged branch, and no other branch here holds the commits of {name} (a squash merge looks "
-                        "like this too); tell the PO and ask whether to delete it all the same")
+    lines = [x.split(" ") for x in (git_text(folder, "for-each-ref", "--format=%(objectname) %(refname) %(symref)") or "").splitlines()]
+    refs = {x[1]: x[0] for x in lines if len(x) > 1}
+    kept = KEPT_BRANCHES | {(git_text(folder, "config", "init.defaultBranch") or "main").lower()} | {
+        x[2].split("/", 3)[3].lower() for x in lines if len(x) > 2 and re.match(r"refs/remotes/[^/]+/", x[2])}
+    action["refs"] = {n: f"refs/remotes/{remote}/{n}" if action.get("gone") else f"refs/heads/{n}" for n in action["names"]}
+    for name, ref in action["refs"].items():
+        if name.lower() in kept:
+            return f"{name} is the main or default branch, which no approval deletes"
+        if action.get("gone") and f"refs/tags/{name}" in refs:
+            return f"{name} is also a tag, and a published tag is never deleted"
+        if ref not in refs:
+            return f"this repository knows no branch {remote}/{name} (git fetch {remote} first)" if action.get("gone") \
+                else f"this repository has no local branch {name}"
+    action["at"] = {n: refs[r] for n, r in action["refs"].items()}
+    action["was"] = ", ".join(f"{n} was {sha}" for n, sha in action["at"].items())
     return ""
 
 
-def called_right(action, name, text):
-    """The text does not call a tag a branch or a branch a tag (推標籤 x is no yes for the branch x)."""
-    tag = name in action["tags"]
-    other = r"分支|(?<![A-Za-z0-9_-])branch" if tag else r"標籤|(?<![A-Za-z0-9_-])tags?"
-    return not re.search(rf"(?i:{other})\s*[「『“\"'`]?{re.escape(name)}(?![A-Za-z0-9_/-])", text)
-
-
-def targets_of(action):
-    """The words that name each target of an action: a branch by its name; a worktree by its path or its folder."""
-    if action["kind"] in ("push", "branch"):
-        return {n: [n] for n in action["names"]}
-    name = action["names"][0]
-    plain_name = name.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
-    return {name: [name, name.replace("\\", "/"), action["path"]] + ([plain_name] if action["unique"] else [])}
-
-
-def names_place(action, text):
-    """text fits the remote of a push: it names it, or names none while the repository has only this one."""
-    if action["kind"] != "push":
-        return bool(re.search(r"(?i)worktree|工作樹|工作區", text)) \
-            or any(names_word(text, w) for w in (action["path"], action["names"][0]) if "/" in w.replace("\\", "/"))
-    to = re.search(r"(?i)(?:到|至|(?<![\w-])(?:to|on)(?![\w-]))\s*[「『“\"'`]?([A-Za-z0-9_./-]*[A-Za-z0-9_])", text)
-    if to:
-        before = PUSH_VERB.split(text[:to.start()])[-1]
-        named = set(re.findall(r"[A-Za-z0-9_./-]*[A-Za-z0-9_]", before))
-        place = to.group(1)
-        if place not in (action["remote"], *action["names"]) and not place.startswith(action["remote"] + "/") \
-                and place.lower() not in PLAIN_TARGETS:
-            return False
-        if place in action["names"] and any(re.search(r"[/_\d-]", n) and n not in (action["remote"], *action["names"]) for n in named):
-            return False  # push feature-x to main
-    other = [r for r in action["remotes"] if r != action["remote"] and names_word(text, r)]
-    return not other and (names_word(text, action["remote"]) or len(action["remotes"]) == 1)
-
-
-def clause_says(action, clause, sentence, question):
-    """(+1 a yes, -1 a no, 0 nothing; the targets it names) of one clause of the user's words."""
-    if deletes(action):
-        return branch_says(action, clause, sentence, question)
-    verb = (PUSH_VERB if action["kind"] == "push" else WORKTREE_VERB).search(clause)
-    named = [key for key, words in targets_of(action).items() if any(names_word(clause, w) for w in words if w)]
-    if action["kind"] == "push":
-        named = [n for n in named if called_right(action, n, clause)]
-    denied = NO_WORD.search(NOT_A_NO.sub(" ", clause))
-    if denied and action["kind"] == "worktree" and BRANCH_WORD.search(clause) and not names_place(action, clause):
-        return 0, []  # 不要刪分支: the worktree may still go
-    if denied:
-        if STOP_ALL.fullmatch(clause.strip(" 「」『』\"'`")):
-            return -1, list(targets_of(action))
-        if (verb or action["kind"] == "push" and re.search(r"推(?![薦測論廣銷])", clause)) and (
-                named or not OTHER_TARGET.search(clause) or action.get("tags") and TAG_WORD.search(clause)):
-            return -1, named or list(targets_of(action))
-        return 0, []
-    if STOP_ALL.fullmatch(clause.strip(" 「」『』\"'`")):
-        return -1, list(targets_of(action))
-    # 5.1.0 KI-339: a long sentence is no order, but the target's own path does not make it one
-    place = max((len(w) for key in named for w in targets_of(action)[key] if w and names_word(clause, w)), default=0)
-    if not verb or not named or len(clause) - place > 120:
-        return 0, []
-    asks_me = re.search(r"(?i)(?<![\w-])(?:can|could|would|will) you(?: please)?(?![\w-])|幫我", clause)
-    plain = re.sub(r"好嗎|可以嗎|好不好", "", clause.replace(asks_me.group(0), " ")) if asks_me else clause
-    if question and not asks_me or NOT_NOW.search(plain) or CONDITION.search(sentence):
-        return 0, []
-    if not names_place(action, clause) or re.search(r"[A-Za-z0-9_」`\"']\s*的", clause[verb.start():]):  # push main 的流程: a thing, no order
-        return 0, []
-    before, after = clause[:verb.start()].strip(" 「」『』\"'`-*•"), clause[verb.end():]
-    pushed = re.sub(r"^[把將]\s*", "", before)  # main 推上去, 把 feature-x 推到 origin
-    turned = any(names_word(pushed, w) for w in named) and (pushed != before or re.fullmatch(r"\s*(?:上去|出去|去|掉|吧|上)*\s*", after)) \
-        and re.fullmatch(r"[\w./ :「」\"'`\\-]*", pushed)
-    return (1, named) if not before or asks_me or turned or YES_WORD.search(before) or re.fullmatch(r"\d+[.)、]?", before) else (0, [])
-
-
-def sentences_of(text):
-    """(sentence, ends with a question mark) of a text."""
-    parts = re.split(r"([。!！?？;；\n]|\.(?=\s|$))", text)
-    for k in range(0, len(parts), 2):
-        if parts[k].strip():
-            yield parts[k].strip(), (parts[k + 1] if k + 1 < len(parts) else "") in ("?", "？")
-
-
-def message_says(action, text):
-    """{target: +1 / -1} of the user's words; a later clause wins."""
-    out = {}
-    for sentence, question in sentences_of(text):
-        for clause in branch_clauses(sentence) if deletes(action) else re.split(r"[，,、]|(?<=\s)-\s", sentence):
-            if clause.strip():
-                says, named = clause_says(action, clause.strip(), sentence, question)
-                out.update({key: says for key in named if says})
+def only_here(action):
+    """The branches of a deletion whose commits no other branch here holds (a squash merge looks like this too)."""
+    out = []
+    for name, ref in (action.get("refs") or {}).items():
+        holders = (git_text(action["folder"], "for-each-ref", "--contains", ref, "--format=%(refname)", "refs/heads", "refs/remotes") or "").splitlines()
+        if not any(h != f"refs/heads/{name}" and not re.fullmatch(rf"refs/remotes/[^/]+/{re.escape(name)}", h) for h in holders):
+            out.append(name)
     return out
 
 
-def asks_for(action, text):
-    """The last question of a text asks for exactly this action (so a plain yes answers it)."""
-    asked = [s for s, question in sentences_of(text) if question or re.search(r"[嗎吗]\s*$", s)]
-    if not asked:
-        return False
-    return asks_exactly(action, asked[-1])
+def action_facts(action):
+    """"" with the facts of the action filled in from git (which remote, what the branches point at, which worktree), or
+    why nothing can release it."""
+    if action["kind"] == "push":
+        if action["remote"] not in (git_text(action["folder"], "remote") or "").split():
+            return f"this repository has no remote named {action['remote']}"
+        if action["gone"]:
+            return branch_refs(action)
+        # a plain name is a tag when the repository has one of that name and no such branch
+        heads = (git_text(action["folder"], "for-each-ref", "--format=%(refname)", *(
+            f"refs/{kind}/{n}" for n in action["names"] for kind in ("heads", "tags"))) or "").split()
+        action["tags"] |= {n for n in action["names"] if f"refs/tags/{n}" in heads and f"refs/heads/{n}" not in heads}
+        return ""
+    if action["kind"] == "branch":
+        return branch_refs(action)
+    action["path"] = arg_path(action["names"][0], action["folder"])
+    trees = [rule_path(line[9:], None) for line in (git_text(action["folder"], "worktree", "list", "--porcelain") or "").splitlines()
+             if line.startswith("worktree ")]
+    if action["path"] not in trees[1:]:
+        return "that path is no linked worktree of this repository"
+    tail = action["path"].rsplit("/", 1)[-1]
+    action["unique"] = sum(t.rsplit("/", 1)[-1] == tail for t in trees) == 1
+    return ""
 
 
-def asks_exactly(action, last):
-    """A question or an option names this action: its verb, its place and every target, and no other choice."""
-    if deletes(action):
-        last = branch_plain(action, last)
-        bare = without_names(action, last)
-        return bool(WORKTREE_VERB.search(bare) and (BRANCH_WORD.search(bare) or f"{action.get('remote')}/" in last)) \
-            and not re.search(r"(?i)或|還是|(?<![\w-])or(?![\w-])", bare) and not NO_WORD.search(NOT_A_NO.sub(" ", bare)) \
-            and set(branches_named(action, last)) == set(action["names"]) and only_asks(action, last, asking=True)
-    verb = (PUSH_VERB if action["kind"] == "push" else WORKTREE_VERB).search(last)
-    both = re.search(r"(?i)或|還是|(?<![\w-])or(?![\w-])|force|強制", last)
-    return bool(verb) and not both and not NO_WORD.search(NOT_A_NO.sub(" ", last)) and names_place(action, last) \
-        and all(any(names_word(last, w) for w in words if w) for words in targets_of(action).values()) \
-        and (action["kind"] != "push" or all(called_right(action, n, last) for n in action["names"]))
+def consent_action(action, text):
+    """The action as consent.py records and compares it (after action_facts)."""
+    tree = action["kind"] == "worktree"
+    remote = action.get("remote")
+    return {"kind": "tag" if action["kind"] == "push" and action["tags"] else action["kind"], "gone": bool(action.get("gone")),
+            "hard": bool(action.get("hard")), "folder": action["folder"], "repo": common_dir(action["folder"]), "remote": remote,
+            "url": git_text(action["folder"], "remote", "get-url", "--push", remote) if remote else None,
+            "names": [action["path"]] if tree else list(action["names"]), "at": action.get("at") or {},
+            "called": {action["path"]: [action["names"][0]] + ([action["path"].rsplit("/", 1)[-1]] if action["unique"] else [])} if tree else {},
+            "text": " ".join(text.split())}
 
 
-def plain_yes(text):
-    parts = [p.strip(" 「」『』\"'`~") for p in re.split(r"[，,、。.!！\s]+", text) if p.strip(" 「」『』\"'`~")]
-    return bool(parts) and all(PLAIN_YES.fullmatch(p) for p in parts) or bool(PLAIN_YES.fullmatch(text.strip(" 。.!！")))
-
-
-def said_yes(action, messages, now):
-    """(the message that approves the whole action, "") or (None, why not)."""
-    state, asked, late = {}, None, False
-    for m in messages:
-        if m["role"] == "assistant":
-            asked = m
-            continue
-        if not m["own"]:
-            asked = None
-            continue
-        meta, text = m.get("meta") or {}, own_words(m["content"])
-        if m["kind"] == "option_pick":
-            label, more = str(meta.get("option") or text), str(meta.get("description") or "")
-            says = {}
-            if STOP_ALL.fullmatch(label.strip()) or NO_WORD.search(NOT_A_NO.sub(" ", label)):
-                says = message_says(action, label) or ({k: -1 for k in targets_of(action)} if asks_for(
-                    action, str(meta.get("question") or "")) else {})
-            elif asks_exactly(action, label if deletes(action) else f"{label} {more}") and not (NOT_NOW.search(label) or CONDITION.search(f"{label} {more}")):
-                says = {k: 1 for k in targets_of(action)}
-            elif plain_yes(label) and asks_for(action, str(meta.get("question") or "")):
-                says = {k: 1 for k in targets_of(action)}
-        else:
-            question = str(meta.get("question") or "") if m["kind"] == "question_answer" else (asked or {}).get("content") or ""
-            says = message_says(action, text)
-            if not says and plain_yes(text) and asks_for(action, question):
-                says, m = {k: 1 for k in targets_of(action)}, dict(m, asked=question)
-        asked = None
-        when = when_said(m.get("timestamp"))
-        fresh = when is not None and -300 <= (now - when).total_seconds() <= RELEASE_HOURS * 3600
-        for key, value in says.items():
-            late = late or value > 0 and not fresh
-            state[key] = m if value > 0 and fresh else None
-    if all(state.get(key) for key in targets_of(action)):
-        return state[next(iter(targets_of(action)))], ""
-    stopped = any(key in state for key in targets_of(action)) and not late
-    return None, ("the PO's last word on it was no" if stopped else f"the PO's yes is older than {RELEASE_HOURS} hours" if late else
-                  "no yes from the PO for exactly this was found in the conversation")
-
-
-def same_repository(action, message, text):
-    """The folder the command runs in belongs to the project of this conversation, or the words name its repository."""
-    here = common_dir(action["folder"])
-    project = os.environ.get("CLAUDE_PROJECT_DIR") or message.get("cwd")
-    if here and common_dir(project) == here:
-        return True
-    top = git_text(action["folder"], "rev-parse", "--show-toplevel") or ""
-    url = git_text(action["folder"], "remote", "get-url", action["remote"]) or "" if action["kind"] == "push" else ""
-    names = {re.sub(r"\.git$", "", p.replace("\\", "/").rstrip("/")).rstrip("/").rsplit("/", 1)[-1] for p in (top, url, here or "") if p}
-    return any(n and names_word(text, n) for n in names)
-
-
-def remote_moved(raw, message):
-    """A git remote / config command after the yes may send the push elsewhere than the user meant."""
-    for entry in raw[message["meta"]["seq"] + 1:]:
-        body = entry.get("message") if isinstance(entry.get("message"), dict) else {}
-        for item in body.get("content") if isinstance(body.get("content"), list) else []:
-            if isinstance(item, dict) and item.get("type") == "tool_use" and item.get("name") not in ("Read", "Grep", "Glob") \
-                    and REMOTE_EDIT.search(json.dumps(item.get("input"), ensure_ascii=False)):
-                return True
-    return False
+def load_consent():
+    spec = importlib.util.spec_from_file_location("dw_consent", pathlib.Path(__file__).with_name("consent.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def released(call, command, shell, now=None):
@@ -6059,47 +5710,38 @@ def released(call, command, shell, now=None):
     notes = [p[3] for p in pieces if p[3]]
     if not any(p[2] for p in pieces):
         return command, [], notes
-    messages, raw = person_lines(call)
-    now = now or datetime.datetime.now(datetime.timezone.utc)
+    consent = load_consent()
     out, done = "", []
     for sep, text, action, _, length in pieces:
         out += sep
-        why = None
         if action:
-            if action["kind"] == "push":
-                action["remotes"] = (git_text(action["folder"], "remote") or "").split()
-                why = None if action["remote"] in action["remotes"] else f"this repository has no remote named {action['remote']}"
-                if not why and action["gone"]:
-                    why = branch_refs(action)
-                elif not why:  # a plain name is a tag when the repository has one of that name and no such branch
-                    heads = git_text(action["folder"], "for-each-ref", "--format=%(refname)", *(
-                        f"refs/{kind}/{n}" for n in action["names"] for kind in ("heads", "tags"))) or ""
-                    action["tags"] |= {n for n in action["names"] if f"refs/tags/{n}" in heads.split() and f"refs/heads/{n}" not in heads.split()}
-            elif action["kind"] == "branch":
-                action["remotes"] = (git_text(action["folder"], "remote") or "").split()
-                why = branch_refs(action)
-            else:
-                action["path"] = arg_path(action["names"][0], action["folder"])
-                trees = [rule_path(line[9:], None) for line in (git_text(action["folder"], "worktree", "list", "--porcelain") or "").splitlines()
-                         if line.startswith("worktree ")]
-                why = None if action["path"] in trees[1:] else "that path is no linked worktree of this repository"
-                action["unique"] = sum(t.rsplit("/", 1)[-1] == action["path"].rsplit("/", 1)[-1] for t in trees) == 1
-            found, why = said_yes(action, messages, now) if not why else (None, why)
+            why = action_facts(action)
+            found, why = consent.check(consent_action(action, text[:length]), call, now) if not why else (None, why)
             if found:
-                words = " ".join(str(x) for x in ((found.get("meta") or {}).get("question"), found["content"]) if x)
-                if action["kind"] == "push" and remote_moved(raw, found):
-                    why = "a remote was changed after the PO's yes"
-                elif not same_repository(action, found, words):
-                    why = "the command runs in another repository than this conversation's project, which the PO did not name"
-                elif deletes(action) and branch_refs(action, f"{found.get('asked') or ''}\n{own_words(words)}"):
-                    why = branch_refs(action, f"{found.get('asked') or ''}\n{own_words(words)}")
-                else:
-                    done.append((" ".join(text[:length].split()) + (f" ({action['was']})" if action.get("was") else ""), " ".join(own_words(words).split())[:200], found.get("timestamp")))
-                    out += " git version " + text[length:]
-                    continue
+                done.append((" ".join(text[:length].split()) + (f" ({action['was']})" if action.get("was") else ""),
+                             " ".join(found["message"]["text"].split())[:200], found["message"].get("at")))
+                out += " git version " + text[length:]
+                continue
             notes.append(why)
+            if action["kind"] == "worktree" and action.get("path"):  # 5.2.0 (KI-376): before it goes, not after
+                note = load_consent()._load("check_scope").ignored_note(action["path"])
+                notes += [note] if note else []
         out += text
     return out, done, notes
+
+
+CONSENT_WRITE = re.compile(r"\bconsent\.py\b[\"']?\s+(?:grant|read|done)\b")
+
+
+def consent_writer(call, command, sessions, profile):
+    """5.2.0 (KI-372): only the director records what the user meant. Why this call may not, or None. A subagent is
+    known by agent_id, a worker session by the sessions file."""
+    if not isinstance(command, str) or not CONSENT_WRITE.search(command):
+        return None
+    if call.get("agent_id") or sessions is not None and profile != "director":
+        return ("the user's words are read and recorded by the Director, not by a worker or a subagent (KI-372); report the message and "
+                "the command to the Director, who records it, and then run the command: the record counts for you too")
+    return None
 
 
 # ---- 4.0.0 B7 (N7, DW6): the platform-neutral pre-tool hook ----
@@ -6402,9 +6044,40 @@ def call_facts(call, write_tools, unseen=None):
     return lines, list(dict.fromkeys(written)), cwd, gits
 
 
-def danger_hit(rules, lines, written, cwd, home):
+def own_scratch(rule, call):
+    """5.2.0 (KI-369): every recursive delete RULE finds in this call names folders inside a subfolder of this conversation's
+    own scratchpad (<session id>/scratchpad/<name>, links followed). The scratchpad itself, a variable the hook cannot read,
+    a relative path after a cd, find -delete and a path that leads outside are not."""
+    session, given = call.get("session_id"), call.get("tool_input")
+    if not isinstance(session, str) or not re.fullmatch(r"[\w-]{8,}", session) or not isinstance(given, dict):
+        return False
+    command, cwd = str(given.get("command") or ""), call.get("cwd") if isinstance(call.get("cwd"), str) else None
+    shell = "powershell" if call.get("tool_name") == "PowerShell" else "bash"
+    commands = list(simple_commands(FD_DUP.sub(" ", strip_heredocs(command) if shell == "bash" else command), shell))
+    inside = re.compile(r".*/" + re.escape(session) + r"/scratchpad/[^/].*", re.I)
+    for name, rest in commands:
+        if not rule["match"].search(danger_line(name, rest)):
+            continue
+        words = [w for w in rest if not w.startswith("-") and not re.fullmatch(r"/[a-z]", w, re.I)]
+        if name == "find" or not words:
+            return False
+        for word in words:
+            alts = {a for a in getattr(word, "alts", ()) or () if a != word}
+            text = (alts.pop() if len(alts) == 1 else str(word)).replace("\\", "/")
+            head, _, last = text.rstrip("/").rpartition("/")
+            text = head if re.search(r"[*?]", last) else text  # what a wildcard stands in counts
+            moved = any(n in ("cd", "pushd", "set-location", "sl") for n, _ in commands) and not os.path.isabs(os.path.expandvars(text))
+            full = arg_path(text, cwd)
+            if moved or re.search(r"[*?`$]", full) or not inside.fullmatch(full):
+                return False
+    return True
+
+
+def danger_hit(rules, lines, written, cwd, home, call=None):
     """The first rule a command line or a written path hits, or None."""
     for rule in rules:
+        if call is not None and rule["id"] == "D04" and any(rule["match"].search(line) for line in lines) and own_scratch(rule, call):
+            continue
         if any(rule["match"].search(line) and not (rule["unless"] and rule["unless"].search(line)) for line in lines):
             return rule
         if rule["paths"] and any(globs_match(rule["paths"], [], arg_path(w, cwd), home) for w in written):
@@ -6468,7 +6141,7 @@ def pre_tool_hook(config, fmt, block_path=None, seen=None):
             block_log(block_path, call, "deny", "DW6")
             return rt.hook_block(f"DIRECTOR_WRITE_BLOCKED [DW6] {what}: this session is marked director in the config "
                                  "(runtime.roles); the Director dispatches and reviews, a worker changes files", fmt)
-    hit = danger_hit(rules, lines, written, cwd, home)
+    hit = danger_hit(rules, lines, written, cwd, home, call)
     if hit:
         block_log(block_path, call, "deny", hit["id"])
         return rt.hook_block(f"DANGER_BLOCKED [{hit['id']}] {hit['what']}: {hit['reason']}", fmt)
@@ -6690,7 +6363,7 @@ def judged(a, seen):
         call = dict(call, tool_input=dict(call["tool_input"], command=command))
     shell = "powershell" if call.get("tool_name") == "PowerShell" else "bash"
     if isinstance(command, str) and call.get("tool_name") in SHELL_TOOLS and not a.only:
-        # 5.1.0 (KI-299, KI-328): the PO's own yes in this conversation lets exactly that push / removal / delete through
+        # 5.1.0 (KI-299, KI-328), 5.2.0 (KI-372): the PO's yes on record lets exactly that push / removal / delete through
         try:
             command, approved, notes = released(call, command, shell)
         except Exception as error:  # noqa: BLE001 - no release then, the checks below judge the line as it is
@@ -6698,13 +6371,14 @@ def judged(a, seen):
         if approved:
             call = dict(call, tool_input=dict(call["tool_input"], command=command))
             release_log(a, original, approved)
+    held_back = consent_writer(original, command, sessions, a.profile) if call.get("tool_name") in SHELL_TOOLS else None
     if a.protect and call.get("tool_name") in ("Write", "Edit") and isinstance(file_path, str) and file_path:
         cwd = call.get("cwd") if isinstance(call.get("cwd"), str) else None
         why = protected_reason(file_path, cwd, a.protect)
     elif isinstance(command, str) and not a.only:  # 5.0.0 C2W: --only keeps the named rules alone
-        why = reason(command, shell)
+        why = held_back or reason(command, shell)
     else:
-        why = None
+        why = held_back
     label = "builtin"
     if not why and sessions is not None and isinstance(command, str) and call.get("tool_name") in SHELL_TOOLS:
         cwd = call.get("cwd") if isinstance(call.get("cwd"), str) else None

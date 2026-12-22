@@ -139,7 +139,7 @@
    "tests": [{"test": "test_runtime_guards_400", "check": "n12: the same call 1-2 times is silent, 3-4 warns, 5 blocks"}]},
   {"id": "GC-50", "file": "docs/14_user_guide.md", "text": "收尾時還有能做的事**擋一次**",
    "tests": [{"test": "test_runtime_guards_400", "check": "n16: open doable work and no legal stop blocks"},
-             {"test": "test_safety_400", "check": "n13 stop: the same claim again only reminds (blocked once)"}]},
+             {"test": "test_safety_400", "check": "n13 stop: done with no output reminds"}]},
   {"id": "GC-51", "file": "docs/14_user_guide.md", "text": "其他（80% 收尾、打轉第 3 次、派工後沒排檢查）只提醒",
    "tests": [{"test": "test_runtime_guards_400", "check": "n3 pre-tool: light work at 85% is reminded, not blocked"},
              {"test": "test_loop_guard_240", "check": "hook_guard --loop-guard never blocks"},

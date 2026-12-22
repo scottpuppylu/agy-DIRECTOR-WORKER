@@ -8,7 +8,8 @@
 --flag FILE uses FILE instead of DIR/PAUSE (on / off / status then log only when --director is given too).
 
 While the flag file exists, hook_guard.py --pause-flag FILE denies every tool call but those the rules file's "pause"
-section lets through: reading, reporting, progress files, the pause status. The flag stops new actions only: a program
+section lets through: reading, reporting, progress files, git add / commit (5.2.0, KI-364: work is saved before it
+stops), the pause status. on and status name the orders that are sent and not DONE. The flag stops new actions only: a program
 already running keeps running. Stop it by PID, the whole tree (docs/02), then run procs to see what is left.
 
 procs lists the given PIDs and all their descendants, reads CPU time twice at least --sample seconds apart, and prints
@@ -449,6 +450,25 @@ def cmd_stop(a):
     return 1 if left else 0
 
 
+def open_orders(text):
+    """The orders of a dispatch log with a DISPATCH line and no DONE line."""
+    sent = re.findall(r"^(?:[^|`]*\|[ \t]*)?DISPATCH[ \t]+([^\s|`]+?)(?:\.md)?[ \t]", text, re.M)
+    closed = set(re.findall(r"^(?:[^|`]*\|[ \t]*)?DONE[ \t]+([^\s|`]+?)(?:\.md)?(?=[\s|]|$)", text, re.M))
+    return [wo for wo in dict.fromkeys(sent) if wo not in closed]
+
+
+def still_out(log_path):
+    """5.2.0 (KI-364): the line that names the orders still out while paused: the flag stops their next step, not a program
+    that already runs, and nobody has said they stopped."""
+    try:
+        still = open_orders(pathlib.Path(log_path).read_text(encoding="utf-8-sig")) if log_path else []
+    except OSError:
+        return
+    if still:
+        print(f"STILL_OUT {len(still)}: {', '.join(still[:20])} (sent, no DONE line: ask each for its last commit; they may still "
+              "run git add / commit, then stop what runs with pause_ctl.py stop)")
+
+
 def inflight(settings, base, now_stamp=None):
     """Reasons a restart must wait: open dispatch records, lock files, live run-lock slots, recent typing."""
     rt = runtime()
@@ -456,9 +476,7 @@ def inflight(settings, base, now_stamp=None):
     log_file = rt.at(base, conf["dispatch_log"]) if conf.get("dispatch_log") else None
     if log_file is not None and log_file.is_file():
         text = log_file.read_text(encoding="utf-8-sig")
-        sent = re.findall(r"^(?:[^|`]*\|[ \t]*)?DISPATCH[ \t]+([^\s|`]+?)(?:\.md)?[ \t]", text, re.M)
-        closed = set(re.findall(r"^(?:[^|`]*\|[ \t]*)?DONE[ \t]+([^\s|`]+?)(?:\.md)?(?=[\s|]|$)", text, re.M))
-        still = [wo for wo in dict.fromkeys(sent) if wo not in closed]
+        still = open_orders(text)
         if still:
             reasons.append(f"dispatched work not DONE: {', '.join(still)}")
     for pattern in conf["inflight_globs"]:
@@ -592,6 +610,7 @@ def main():
         if flag.exists():
             by, at, why = read_flag(flag)
             print(f"PAUSE: on by {by} at {at}: {why}")
+            still_out(log_path)
         else:
             print("PAUSE: off")
         return 0
@@ -603,6 +622,7 @@ def main():
         dw_common().write_text_atomic(flag, f"PAUSE by {by} at {stamp}: {why}\n")
         log(log_path, f"PAUSE on by={by} at={stamp} reason={why}")
         print(f"PAUSE: on by {by} at {stamp}: {why}")
+        still_out(log_path)
         return 0
     if flag.exists():
         flag.unlink()

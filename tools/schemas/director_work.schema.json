@@ -159,6 +159,24 @@
         },
         "rules_load": {"type": "object"}
       }
+    },
+    "requests": {
+      "type": "object",
+      "properties": {
+        "repo": {"type": "string"},
+        "delivered": {"type": "string"},
+        "switch_files": {"type": "array", "items": {"type": "string"}},
+        "switches_ok": {"type": "object"},
+        "results_days": {"type": "integer", "minimum": 0},
+        "results_ok": {"type": "object"}
+      }
+    },
+    "have_it": {
+      "type": "object",
+      "properties": {
+        "synonyms": {"type": "object"},
+        "roots": {"type": "array", "items": {"type": "string"}}
+      }
     }
   }
 }

@@ -16,13 +16,13 @@
   },
   "pause": {
     "about": "hook_guard.py --pause-flag: while the flag file exists only these calls run; the Director's list adds pause_ctl.py off",
-    "reason": "only reading, reporting and progress files run while paused; report where you stopped and wait for the Director to run pause_ctl.py off",
+    "reason": "only reading, reporting, progress files and git add / commit (saving what is done) run while paused; report where you stopped and wait for the Director to run pause_ctl.py off",
     "allow_tools": ["Read", "Grep", "Glob", "NotebookRead", "TaskList", "TaskGet", "TaskOutput", "ToolSearch", "ReadNotifications", "mcp__ccd_turn__update_plan", "mcp__ccd_turn__wrap_up"],
     "allow_mcp_read_only": true,
     "allow_write": ["**/RESUME_STATE.md", "**/TASK_REPORT*.md"],
     "allow_shell": {
-      "worker": ["git(?-i: -C \\S+| --no-pager)* (?:status|log|diff|show|rev-parse)(?!.*--output)(?: .*)?", "(?:tasklist|get-process|gps|ps)(?: .*)?", "(?:select-object|sort-object|format-table|format-list|measure-object|head|tail|wc|grep|findstr)(?: .*)?", "(?:py|python[0-9.]*)(?-i: -[IuBEsS]+| -X \\S+)* (?:\\S*pause_ctl\\.py|\"(?:[^\"]*[\\\\/])?pause_ctl\\.py\"|'(?:[^']*[\\\\/])?pause_ctl\\.py') (?:status|procs)(?: .*)?"],
-      "director": ["git(?-i: -C \\S+| --no-pager)* (?:status|log|diff|show|rev-parse)(?!.*--output)(?: .*)?", "(?:tasklist|get-process|gps|ps)(?: .*)?", "(?:select-object|sort-object|format-table|format-list|measure-object|head|tail|wc|grep|findstr)(?: .*)?", "(?:py|python[0-9.]*)(?-i: -[IuBEsS]+| -X \\S+)* (?:\\S*pause_ctl\\.py|\"(?:[^\"]*[\\\\/])?pause_ctl\\.py\"|'(?:[^']*[\\\\/])?pause_ctl\\.py') (?:status|procs)(?: .*)?", "(?:py|python[0-9.]*)(?-i: -[IuBEsS]+| -X \\S+)* (?:\\S*pause_ctl\\.py|\"(?:[^\"]*[\\\\/])?pause_ctl\\.py\"|'(?:[^']*[\\\\/])?pause_ctl\\.py') off(?: .*)?"]
+      "worker": ["git(?-i: -C \\S+| --no-pager)* (?:status|log|diff|show|rev-parse)(?!.*--output)(?: .*)?", "git(?-i: -C \\S+| --no-pager)* (?:add|commit)(?!.* (?:--amend|--no-verify|-n)(?: |$))(?: .*)?", "(?:tasklist|get-process|gps|ps)(?: .*)?", "(?:select-object|sort-object|format-table|format-list|measure-object|head|tail|wc|grep|findstr)(?: .*)?", "(?:py|python[0-9.]*)(?-i: -[IuBEsS]+| -X \\S+)* (?:\\S*pause_ctl\\.py|\"(?:[^\"]*[\\\\/])?pause_ctl\\.py\"|'(?:[^']*[\\\\/])?pause_ctl\\.py') (?:status|procs)(?: .*)?"],
+      "director": ["git(?-i: -C \\S+| --no-pager)* (?:status|log|diff|show|rev-parse)(?!.*--output)(?: .*)?", "git(?-i: -C \\S+| --no-pager)* (?:add|commit)(?!.* (?:--amend|--no-verify|-n)(?: |$))(?: .*)?", "(?:tasklist|get-process|gps|ps)(?: .*)?", "(?:select-object|sort-object|format-table|format-list|measure-object|head|tail|wc|grep|findstr)(?: .*)?", "(?:py|python[0-9.]*)(?-i: -[IuBEsS]+| -X \\S+)* (?:\\S*pause_ctl\\.py|\"(?:[^\"]*[\\\\/])?pause_ctl\\.py\"|'(?:[^']*[\\\\/])?pause_ctl\\.py') (?:status|procs)(?: .*)?", "(?:py|python[0-9.]*)(?-i: -[IuBEsS]+| -X \\S+)* (?:\\S*pause_ctl\\.py|\"(?:[^\"]*[\\\\/])?pause_ctl\\.py\"|'(?:[^']*[\\\\/])?pause_ctl\\.py') off(?: .*)?"]
     }
   },
   "rules": [
@@ -31,7 +31,7 @@
       "category": "force_push",
       "decision": {"worker": "deny", "director": "deny"},
       "reason": "force push, mirror push and deleting a remote ref rewrite shared history (docs/08); a force push is the PO's own step, a remote branch may go once the PO named it in the conversation",
-      "allowed": "git revert to undo a pushed commit, then a normal push once the PO said yes; to delete a remote branch ask the PO about it by its whole name (delete the remote branch NAME?), then `git push REMOTE --delete BRANCH` (12 hours; never a tag, main or the default branch)",
+      "allowed": "git revert to undo a pushed commit, then a normal push once the PO said yes; to delete a remote branch ask the PO about it by its whole name (delete the remote branch NAME?), record his answer with tools/consent.py grant, then `git push REMOTE --delete BRANCH` (never a tag, main or the default branch)",
       "purpose": "keep shared history on the remote as it is: no force push, mirror push or remote ref delete",
       "why_not_remind": "a rewritten remote history is lost for everyone else at once; a reminder after the push cannot bring it back",
       "match": {"kind": "shell", "cmd": ["git"], "args": [["push"]],
@@ -54,7 +54,7 @@
       "category": "push",
       "decision": {"worker": "deny", "director": "deny"},
       "reason": "pushing needs the PO's approval (docs/08); the hook reads the PO's yes in the conversation and then lets that push through",
-      "allowed": "commit locally and report the branch to the Director; once the PO said yes in the conversation to this remote and branch, git push without force, written as `git push REMOTE BRANCH` (12 hours)",
+      "allowed": "commit locally and report the branch to the Director; once the PO agreed in the conversation, the Director records which message that was (tools/consent.py grant) and runs `git push REMOTE BRANCH` without force",
       "purpose": "nothing leaves this machine through git without the PO",
       "why_not_remind": "a push is public and cannot be called back; the PO approves it in the conversation, then it runs",
       "match": [

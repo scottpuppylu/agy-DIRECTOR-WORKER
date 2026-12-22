@@ -208,6 +208,8 @@ def main(argv=None):
     sys.stdout.flush()  # bytes, not text: no CR added on Windows, so the cap is exact
     sys.stdout.buffer.write(render(text, path.as_posix(), a.max_bytes, tuple(a.section or DEFAULT_SECTIONS),
                                    lang_line(text, settings), now_text(a.now)).encode("utf-8"))
+    for line in project_lines_of(path, text, a.config, a.now, stdin_text):  # 5.2.0 (KI-342, KI-357, KI-359)
+        sys.stdout.buffer.write(("\n" + line + "\n").encode("utf-8"))
     hint = interrupted_line(path, stdin_text)
     if hint:  # 5.0.0 C3W hook #4 (KI-177): after the capped text, one line; it never cuts the state itself
         sys.stdout.buffer.write(("\n" + hint + "\n").encode("utf-8"))
@@ -215,6 +217,38 @@ def main(argv=None):
     if missed:  # 5.0.0 C3W (L3, KI-238): a wake the OS scheduler never ran is said at the start of the session
         sys.stdout.buffer.write((missed + "\n").encode("utf-8"))
     return 0
+
+
+def project_lines_of(path, text, config=None, now=None, stdin_text=""):
+    """5.2.0: after the capped text, each at most a few lines: the header is older than the notes below it (KI-357); what
+    the user asked for that waits for a decision (KI-342); the reminders kept for this session (KI-359, notices.py); after a compaction, that they come too often (KI-360). A
+    person running the tool by hand gets the first two; any failure gives nothing."""
+    out = []
+    try:
+        def load(name):
+            spec = importlib.util.spec_from_file_location(f"dw_resume_{name}", pathlib.Path(__file__).with_name(name + ".py"))
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module
+        moment = datetime.datetime.fromisoformat(now) if now else datetime.datetime.now().astimezone()
+        moment = moment if moment.tzinfo else moment.astimezone()
+        old = load("check_future_time").stale_header(text, moment)
+        if old:
+            out.append(f"~ WARN RESUME_HEADER_OLD 開頭四行停在 {old[0]}，下面已經記到 {old[1]}：先看下面最新一段，再把開頭改成現況")
+        line = load("request_ledger").start_line(path.resolve().parent, config)
+        out += [line] if line else []
+        call = json.loads(stdin_text) if stdin_text.strip() else None
+        notices = load("notices")
+        state = notices.home(path.resolve().parent)
+        if isinstance(call, dict) and state is not None and not call.get("agent_id"):
+            out += notices.take(state, str(call.get("session_id") or "-"))
+        if isinstance(call, dict) and call.get("source") == "compact" and call.get("transcript_path"):  # KI-360
+            reader = load("transcript_reader")
+            line = reader.compact_advice(reader.compactions(call["transcript_path"]))
+            out += [line] if line else []
+    except Exception:  # noqa: BLE001 - a hook never fails, and the state itself is printed already
+        pass
+    return out
 
 
 def missed_wake_line(config=None, now=None, grace_min=10.0):

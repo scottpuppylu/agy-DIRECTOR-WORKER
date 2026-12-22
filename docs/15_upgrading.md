@@ -18,6 +18,15 @@
 4. 換成新版檔案後先跑 `python -I -X utf8 tools/migrate_check.py --project <專案>`（5.1.0，KI-332）：只讀，列出總監檔、工單、設定裡還用舊寫法的地方和每一項怎麼改。看過沒問題再加 `--write`，它先備份再改標 `auto` 的項目；標 `manual` 的自己改。
 5. 每一版做完跑：`tools/doctor.py`、`tools/selftest.py`（5.1.0 起在專案裡只驗安裝，一分鐘內；加 `--quick` 再跑基本測試，一兩分鐘；兩種都不能當發版證據）、專案的 guard_check。都過了，在 `DIRECTOR_OPERATING_RULES.md` 改版本號和 commit（5.1.0 起 `install.py` 以 `~ OLD_VERSION <檔>:<行>` 列出還寫著舊版號的規則檔，照單改完），在 `DECISION_REGISTER.md` B 節記一列。
 
+### 5.2.0：這次要看的（KI-347、KI-351、KI-372）
+
+- 5.1.0 時手動放的臨時檢查 `DIRECTOR/tools/local_checks/request_ledger.py` 已經內建，留著不會重複提醒，`install.py` 會印 `~ OLD_COPY` 列出它。確認檔頭寫著 `5.1.0 interim check (KI-347`，就把它移到 `_trash_pending/` 交給清理員；沒有這一行的是專案自己的檢查，不要動。
+- `DIRECTOR/REQUESTS.md` 由安裝建立空表，已經有的不會改。升級後把還沒做完的使用者要求補記進去。
+- 總監（不是使用者）看一次專案的功能開關寫在哪裡。在程式碼或啟動檔裡的，填進 `director_work.json`（KI-374），例如 `"requests": {"switch_patterns": [{"match": "OptIn\\(\"([^\"]+)\"\\)", "files": ["src/**/*.cs"]}]}`；真的沒有就填 `[]`。沒填，`install.py` 和檢查會一直提醒沒有查。
+- 第一次跑 `request_ledger.py check` 可能列出很多舊的未提交檔和開關：一次在成果表或 `switches_ok` 寫完處置，之後只會列新的。
+- 使用者以前在對話裡的同意不會自動帶過來。要執行推送、刪除時，總監用 `consent.py grant` 記一次原來那則訊息就好，不用再問使用者。
+- 收尾檢查不再擋「說完成」和「使用者說過」這兩種字面判斷，改成提醒；交件的檢查（`gate_check.py --final`、`--report`、`delivery.py`）照樣擋。設定裡的 `po_source_strict` 不再有作用，可以拿掉。
+
 ### 升級後檢查
 
 - 防護沒有變弱：guard_check 每一項都還在，hook 和設定沒有被拿掉（`tools/setup_check.py`）。
@@ -68,7 +77,7 @@
    - 只有 Claude Code 才有的那一行（新 worktree 先跑 `setup_project_settings.py`）留在 `CLAUDE.md`。原段落的位置換成新的 `templates/CLAUDE_PROJECT_SECTION.md`：標題、一行 `@AGENTS.md`、平台專屬的那一行。`@AGENTS.md` 不要放進 ``` 區塊或行內 code，放在那裡不算匯入。
    - 檢查：`tools/memory_size_check.py --chain <必讀鏈> --rules-file CLAUDE.md` 要印出 `CHAIN AGENTS.md [imported by CLAUDE.md]`，最後一行有 `imports=1`，總量在上限內。`tools/doctor.py` 不再印 `LANG_MISMATCH CLAUDE.md`（語言行寫在匯入的 `AGENTS.md` 裡也算）。
    - 原生讀 `AGENTS.md` 的平台不用再複製一份。要從一份來源產生各平台的規則檔，見 `docs/06b`〈推薦工具清單〉的 ruler、rulesync。
-2. **說完成要附實際輸出（N13）。** `gate_check.py --report`：RESULT 寫 PASS，報告卻沒寫到真的存在的檔案（log、證據紀錄、截圖），也沒貼 ``` 指令輸出，就不過（`RESULT PASS with no real output`）。`stop_gate.py --hook stop`：回覆說做完了卻沒附輸出，擋一次，之後只提醒。舊報告重跑 gate 會不過：補上證據路徑或輸出段。stop hook 這一項可以用 `runtime.stop_gate.done_needs_output: false` 關掉，要寫進 `DECISION_REGISTER.md` 並說明原因。
+2. **說完成要附實際輸出（N13）。** `gate_check.py --report`：RESULT 寫 PASS，報告卻沒寫到真的存在的檔案（log、證據紀錄、截圖），也沒貼 ``` 指令輸出，就不過（`RESULT PASS with no real output`）。`stop_gate.py --hook stop`：回覆說做完了卻沒附輸出，擋一次，之後只提醒（5.2.0 起一律只提醒）。舊報告重跑 gate 會不過：補上證據路徑或輸出段。stop hook 這一項可以用 `runtime.stop_gate.done_needs_output: false` 關掉，要寫進 `DECISION_REGISTER.md` 並說明原因。
    - B9a 起 stop hook 這樣判斷：問句、「完成一半」、「completed; next ...」這類還沒做完的句子不算說完成（5.1.0 起計畫、條件、引號裡的字、表格標題列也不算）。``` 輸出段要對得上這一輪真的跑過的輸出（平台有給對話紀錄時，段裡至少一行要出現在紀錄的工具輸出裡）；寫到的檔名要是這一輪寫的（修改時間在這一輪開始之後；沒有對話紀錄時用 `runtime.stop_gate.output_fresh_s`，預設 3600 秒），或是一份證據紀錄（含 command、exit_code、artifacts 的 JSON）。只寫一個本來就在的檔名（例如 README.md）不算。
 3. **總監只派工和審查（DW6）。** 這一條是給**採用 DW 的專案**設的，不是給建 DW 規則包的人。
    - 用平台的權限設定拿掉總監 session 的改檔權限（怎麼設由各平台變體寫；基板不寫死平台）。

@@ -182,6 +182,25 @@ def script_entries(data, event, script):
         isinstance(h, dict) and script in str(h.get("command", "")) for h in e.get("hooks") or [])]
 
 
+def runs_more(hook, script):
+    """5.2.0 (KI-358): a hook command that runs script inside another program (one entry for the action log, the scan and
+    the poll hint): it names a second .py file. Such an entry is in place for each of them and is never taken out."""
+    command = str(hook.get("command", "")) if isinstance(hook, dict) else ""
+    return script in command and bool(set(re.findall(r"[\w.-]+\.py(?![\w.])", command)) - {script})
+
+
+def together(data, event, script):
+    return any(runs_more(h, script) for e in script_entries(data, event, script) for h in e["hooks"])
+
+
+def hook_scripts(data):
+    """{(event, script)} of the hooks other than PreToolUse: what a run must not lose."""
+    hooks = data.get("hooks") if isinstance(data.get("hooks"), dict) else {}
+    return {(event, name) for event, entries in hooks.items() if event != "PreToolUse" for e in entries or [] if isinstance(e, dict)
+            for h in e.get("hooks") or [] if isinstance(h, dict)
+            for name in re.findall(r"[\w.-]+\.py(?![\w.])", str(h.get("command", "")))}
+
+
 def audit_entries(data, event):
     return script_entries(data, event, "audit_log.py")
 
@@ -194,7 +213,8 @@ def install_script(data, event, want, script):
     for e in entries:
         if isinstance(e, dict) and e in ours:
             at = len(kept) if at is None else at
-            rest = [h for h in e.get("hooks") or [] if not (isinstance(h, dict) and script in str(h.get("command", "")))]
+            rest = [h for h in e.get("hooks") or [] if not (isinstance(h, dict) and script in str(h.get("command", "")))
+                    or runs_more(h, script)]
             if rest:
                 kept.append(dict(e, hooks=rest))
         else:
@@ -802,7 +822,7 @@ def wanted_missing(data, window, plugins_off, hooks=False, want=None, perms=None
                    extra=()):
     """What is not in place; extra: (event, entry, script) of the 2.4.0 opt-in hooks (resume_inject, inject_scan)."""
     miss = [f"hooks.{event} {script}" for event, entry, script in extra
-            if not any(same_entry(e, entry) for e in script_entries(data, event, script))]
+            if not any(same_entry(e, entry) for e in script_entries(data, event, script)) and not together(data, event, script)]
     if data.get("autoCompactWindow") != window:
         miss.append("autoCompactWindow")
     if (data.get("env") or {}).get(ENV_KEY) != str(window):
@@ -819,7 +839,8 @@ def wanted_missing(data, window, plugins_off, hooks=False, want=None, perms=None
         miss.append("hooks.PreToolUse command")
     if audit:
         miss += [f"hooks.{event}" for event in POST_EVENTS
-                 if not any(same_entry(e, post_entry(audit)) for e in audit_entries(data, event))]
+                 if not any(same_entry(e, post_entry(audit)) for e in audit_entries(data, event))
+                 and not together(data, event, "audit_log.py")]
     if perms:
         miss += permission_problems(data, perms, ours)
     return miss
@@ -1091,6 +1112,7 @@ def main():
             backup.mkdir(parents=True, exist_ok=True)
             tag = hashlib.sha1(str(wt.resolve()).encode("utf-8")).hexdigest()[:8]
             shutil.copy2(path, backup / f"{wt.name}-{tag}-{stamp}.settings.local.json")
+        before = hook_scripts(data)
         data["autoCompactWindow"] = window
         data.setdefault("env", {})[ENV_KEY] = str(window)
         if runtime:
@@ -1112,8 +1134,10 @@ def main():
         path.parent.mkdir(exist_ok=True)
         # 3.0.0 G1: fsync, unique temp name, temp removed on failure; 5.0.0 C2W (KI-205): the quoting the hook shell reads
         load_tool("_common").write_json_atomic(path, shell_settings(data))
-        again = wanted_missing(json.loads(path.read_text(encoding="utf-8")), window, plugins_off, wt_hooks, want, perms, wt_audit,
-                               runtime, ours, extra)
+        written = json.loads(path.read_text(encoding="utf-8"))
+        again = wanted_missing(written, window, plugins_off, wt_hooks, want, perms, wt_audit, runtime, ours, extra)
+        again += [f"{event} no longer runs {name}: {backup.as_posix()} has the settings from before"  # 5.2.0 (KI-358)
+                  for event, name in sorted(before - hook_scripts(written))]
         if again:
             print(f"FAIL        {wt} (still missing: {', '.join(again)})")
             problems += 1
