@@ -78,8 +78,8 @@ def _run_shell_hook(cmd_line, cwd_dir, payload, extra_env=None):
     env = dict(os.environ, **(extra_env or {}))
     try:
         if os.name == "nt":
-            return subprocess.run("cmd /d /c " + cmd_line, cwd=str(cwd_dir), input=inp, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=20)
-        return subprocess.run(["sh", "-c", cmd_line], cwd=str(cwd_dir), input=inp, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=20)
+            return subprocess.run("cmd /d /c " + cmd_line, cwd=str(cwd_dir), input=inp, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=30)
+        return subprocess.run(["sh", "-c", cmd_line], cwd=str(cwd_dir), input=inp, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=30)
     except (OSError, subprocess.SubprocessError) as exc:
         return exc
 

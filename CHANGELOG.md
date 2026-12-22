@@ -23,7 +23,7 @@
 - `agy_hook_bridge.py`（KI-359）：待送的提醒印出來之後才記成已送達；hook 中途結束，下一次會再送。工具放行時附的說明不算送達。
 - `agy_hook_bridge.py`（KI-375、KI-343）：使用者說新的話時，列出要求清單更新之後他說過的話；和他以前糾正過的事很像時也會提醒。
 - `agy_setup.py`（KI-347、KI-374）：安裝完會印出提醒，請總監看專案的開關寫在哪裡；加 `--no-copy-tools` 時也會建立空的 `DIRECTOR/REQUESTS.md`（已有的不動）。
-- `agy_setup.py`：`PreToolUse`、`PostToolUse`、`Stop` 的時限改成 30 秒，`PreInvocation` 改成 20 秒。電腦很忙時實測會超過原本的 10～15 秒，提醒會被切掉。
+- `agy_setup.py`：`PreToolUse`、`PostToolUse`、`Stop` 的時限改成 30 秒，`PreInvocation` 改成 20 秒。電腦很忙時實測會超過原本的 10～15 秒，提醒會被切掉。`agy_doctor.py --probe-hooks` 的等待上限也從 20 秒改成 30 秒，和 hook 一致。
 - `agy_guard.py`（KI-381）：附給總監照跑的 `consent.py` 指令，路徑加雙引號，專案路徑有空白時照樣能跑。
 - `agy_hook_bridge.py`（KI-383）：回合結束時 git 太慢沒有回答，不再當成沒有改動，會提醒這次沒有查 `RESUME_STATE.md` 夠不夠新；只提醒，不擋。
 - `agy_guard.py`（KI-369）：代理可以刪自己這個對話 `scratch/` 裡的檔案和子資料夾，工作者也可以。`scratch/` 本身、別的對話、連到外面的連結、同一行還刪別的東西，照擋。

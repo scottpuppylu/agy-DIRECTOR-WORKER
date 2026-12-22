@@ -2456,12 +2456,13 @@ def test_ki_369_agy_own_scratch(tmp):
     stopped = [("scratch itself", f'rm -rf "{p}"'), ("everything in scratch", f'rm -rf "{p}"/*'), ("another conversation", f'rm -rf "{q}/t1"'),
                ("a way out", f'rm -rf "{p}/../../x"'), ("a file by a way out", f'rm "{p}/../task.md"'), ("a second folder outside", f'rm -rf "{p}/t1" src'),
                ("another delete on the line", f'rm -rf "{p}/t1"; rm -rf src'), ("the same names somewhere else", f"rm -rf /srv/{cid}/scratch/t1"),
-               ("a folder after a cd", f'cd "{p}" && rm -rf ../../x'), ("a secret on the line", f'rm "{p}/a.txt"; cat .env')]
+               ("a folder after a cd", f'cd "{p}" && rm -rf ../../x'), ("a file after a cd to elsewhere", "cd / && rm a.txt", pad / "t2"),
+               ("a secret on the line", f'rm "{p}/a.txt"; cat .env')]
     stopped += [("a link that leads outside", f'rm -rf "{p}/link"'), ("a file through a link", f'rm "{p}/link/a.txt"')] if linked else []
     for more in ((), ("--b7-pre-tool",)):
         for want, cases in (("allow", free), ("deny", stopped)):
-            for name, line in cases:
-                _, dec, out, err = hook_call(HERE / "agy_guard.py", argv(*more), payload(line), env_extra=env)
+            for name, line, *cwd in cases:
+                _, dec, out, err = hook_call(HERE / "agy_guard.py", argv(*more), payload(line, *cwd), env_extra=env)
                 check(f"KI-369 agy {name}{' '.join(('', *more))}: {want}", (dec or {}).get("decision") == want, f"{dec} {out if not dec else ''}{err}"[:500])
 
 

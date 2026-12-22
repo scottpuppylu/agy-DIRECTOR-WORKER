@@ -1255,7 +1255,7 @@ def _own_scratch(call, rules_data, hg, config=None):
             if full is None:  # a wildcard in the last name: the folder it stands in counts
                 head, _, last = word.rstrip("/").rpartition("/")
                 full = place(head, cwd) if head and re.search(r"[*?]", last) and not re.search(r"[*?$%`{]", head) else ""
-            if not full.startswith(mine) or full == mine:
+            if not full.startswith(mine):
                 return False
         return bool(named)
     except Exception:  # noqa: BLE001 - not known to be his own: the rules stand
