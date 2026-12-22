@@ -124,8 +124,12 @@ BLOCK_RULES = [
 RECORD = ".dw_delete_guard.jsonl"
 
 
-def norm_path(text):
-    return os.path.normcase(os.path.abspath(text.strip())).replace("\\", "/").rstrip("/")
+def norm_path(text, follow=False):
+    """The real place of a path (5.2.0 KI-380: named through a link it is still the same file). A link itself stays the link,
+    since deleting it does not delete what it leads to; follow: that too."""
+    path = os.path.abspath(text.strip())
+    path = os.path.realpath(path) if follow else os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
+    return os.path.normcase(path).replace("\\", "/").rstrip("/")
 
 
 def inside(a, b):
@@ -135,7 +139,7 @@ def inside(a, b):
 
 def overlaps(keep, reclaim):
     """5.0.0 (KI-165): the reclaim paths that are a kept path, inside one, or hold one."""
-    kept = [norm_path(k) for k in keep]
+    kept = {norm_path(k, follow) for k in keep for follow in (False, True)}
     return [r for r in reclaim if any(inside(norm_path(r), k) or inside(k, norm_path(r)) for k in kept)]
 
 

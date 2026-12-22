@@ -41,7 +41,7 @@ jobs:
       - name: new tests, 3 runs
         run: python -I -X utf8 tools/regress_all.py --new --count 3 --since previous
       # 5.0.0 C3L4 (KI-257, from the dsh adapter workflow; KI-040 / KI-038): no sentence of the pack hands the user a
-      # manual step (README, docs, templates, tools/README.md, guard_rules.json).
+      # manual step (README, docs, templates, tools/README.md, guard_rules.json). 5.2.0 (KI-383): a hit is shown, not failed.
       - name: manual_step_scan
         run: python -I -X utf8 tools/manual_step_scan.py --summary
       # 2.1.0 (report 5): the rules pack must also verify where git is missing (a ZIP on a bare machine).

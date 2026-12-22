@@ -3,8 +3,10 @@
   python -I -X utf8 tools/check_future_time.py scan FILE ... [--now ISO] [--tz +08:00] [--slack-min 10]
 
 One line per record time later than now (plus the slack), `~ WARN FUTURE_TIMESTAMP <file>:<line> <time> is later than
-now <now>`, then the last line `FUTURE_TIME: OK|WARN files=n stamps=n future=n`. Exit 0 when none, 1 when any (the
-caller decides: doctor only shows it; gate_check --resume fails on it, FUTURE_TIMESTAMP, P-20), 2 when no file can be read.
+now <now>`, then the last line `FUTURE_TIME: OK|WARN files=n stamps=n future=n`. Exit 1 when the time in a record field
+(UPDATED: / 更新時間 / ts / timestamp / RAN / 寫於 / 記錄於) is later than now (gate_check --resume fails on it, P-20), else 0:
+5.2.0 (KI-383), whether any other line is a record or a plan is read from its words, so it only warns. 2 when no file can
+be read. A record field has one legal exit, （未來） / (future) on its line; plan words do not excuse it.
 A missing file is skipped with `~ SKIP <file>: not found`.
 
 What counts as a record time (only these, so a plan or a deadline is never reported):
@@ -17,7 +19,7 @@ resets next) or the mark （未來） / (future) is a plan, not a record (the le
 Code blocks are skipped. A time without an offset is local time (--tz, default this machine's); a date without a time
 is late only when the date is after today. The slack (default 10 minutes) covers a clock a little off.
 
-Library: future_stamps(text, now, tz=None, slack_min=10) -> [(line, stamp, datetime)];
+Library: future_stamps(text, now, tz=None, slack_min=10, fields=False) -> [(line, stamp, datetime)]; fields: record fields only;
          scan(paths, now=None, tz=None, slack_min=10) -> (lines, future_count)
 Only reads; changes nothing.
 """
@@ -34,6 +36,10 @@ KEY = re.compile(r"(?:\bUPDATED|更新(?:時間)?|時間|\bTIME|\bDATE|日期|\"
                  r"\s*[:=：]\s*\"?\s*$", re.I)
 PLAN = re.compile(r"預計|預定|截止|到期|期限|之前|以前|排程|喚醒|下次|計畫|（未來）|\(future\)|\buntil\b|\bdue\b|"
                   r"\bdeadline\b|\bETA\b|\bwake|\bschedul|\bresets?\b|\bresetsAt\b|\bnext\b", re.I)
+# 5.2.0 (KI-383): the fields whose value is the time something was written; MEANT is their legal exit. PLAN above only
+# decides what a reminder leaves out, and gets no more words.
+FIELD = re.compile(r"(?:(?<![\w-])(?:UPDATED|ts|timestamp|RAN)|更新時間|寫於|記錄於)\"?\s*[:=：]\s*\"?\s*$", re.I)
+MEANT = re.compile(r"（未來）|\(future\)", re.I)
 FENCE = re.compile(r"^\s{0,3}(```|~~~)")
 BLOCK_RULES = []  # reports only; nothing here blocks
 
@@ -68,7 +74,7 @@ def _record(line, m):
     return LEAD.fullmatch(before) is not None or KEY.search(before) is not None
 
 
-def future_stamps(text, now, tz=None, slack_min=10):
+def future_stamps(text, now, tz=None, slack_min=10, fields=False):
     """[(line number, stamp text, datetime or date)] of the record times in TEXT later than NOW (aware) + slack."""
     tz = tz or datetime.datetime.now().astimezone().tzinfo
     limit = now + datetime.timedelta(minutes=slack_min)
@@ -78,10 +84,10 @@ def future_stamps(text, now, tz=None, slack_min=10):
         if FENCE.match(line):
             fenced = not fenced
             continue
-        if fenced or PLAN.search(line):
+        if fenced or (MEANT if fields else PLAN).search(line):
             continue
         for m in STAMP.finditer(line):
-            if not _record(line, m):
+            if not (FIELD.search(line[:m.start()]) if fields else _record(line, m)):
                 continue
             when, date_only = _when(m, tz)
             if when is None:
@@ -164,8 +170,12 @@ def main(argv=None):
     if not read:
         print(f"FUTURE_TIME: NOT_RUN files=0 (none of {len(a.files)} could be read)")
         return 2
-    print(f"FUTURE_TIME: {'WARN' if future else 'OK'} files={read} stamps={stamps} future={future}")
-    return 1 if future else 0
+    fields = 0
+    for path in map(pathlib.Path, a.files):
+        if path.is_file():
+            fields += len(future_stamps(path.read_text(encoding="utf-8", errors="replace"), now, tz, a.slack_min, fields=True))
+    print(f"FUTURE_TIME: {'WARN' if future or fields else 'OK'} files={read} stamps={stamps} future={future} fields={fields}")
+    return 1 if fields else 0
 
 
 if __name__ == "__main__":

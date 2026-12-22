@@ -29,7 +29,7 @@ Review request (5.0.0, KI-172): a dispatch or review-request message that tells 
 "this version is fixed / better" steers the review. --review-request scans the files with the blind-text table of
 pack_check.py (scores, PASS / FAIL in capitals, fixed / improved / 已修 / 更好 / 新版 ...) and prints
 `~ WARN REVIEW_REQUEST FILE line n holds <kind>` (the words are not printed), then
-`REVIEW_REQUEST: OK|WARN files=n warnings=n`. Hint only: it never fails the run (exit 1 only with --strict).
+`REVIEW_REQUEST: OK|WARN files=n warnings=n`. Hint only: it never fails the run.
 
 Last line `DISPATCH_CHECK: OK|WARN records=n warnings=n`.
 
@@ -80,7 +80,8 @@ they were not used) or `BORROWED: NONE <reason>` on the line. Without one it pri
 <file>` and a last line `BORROW_TABLE: OK|WARN reports=n warnings=n`. A warning, never a block (--strict makes it
 exit 1 like every other warning); a report with no RESEARCH line or RESEARCH: N/A is not asked.
 
-Exit 0 (warnings included) unless --strict, then 1 on a warning; 1 on a spec gate failure; 2 on an input error
+Exit 0 (warnings included) unless --strict, then 1 on a warning; the warnings read from words (PO_UNSOURCED, REVIEW_REQUEST,
+HAVE_IT_MISSING, STOPPED_WORK) never count for it (5.2.0, KI-383); 1 on a spec gate failure; 2 on an input error
 (missing, empty or non-UTF-8 --log, bad table, no --log, --dup or --order, a --repo that git cannot read).
 """
 import argparse
@@ -615,6 +616,11 @@ def review_request_warnings(paths):
     return out
 
 
+def counts(line):
+    """5.2.0 (KI-383): whether --strict fails on this warning: not when it is read from the words of a sentence."""
+    return re.search(r"\bWARN (?:PO_UNSOURCED|REVIEW_REQUEST|HAVE_IT_MISSING|STOPPED_WORK)\b", line) is None
+
+
 def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -627,7 +633,7 @@ def main(argv=None):
     ap.add_argument("--repo", action="append", default=[], metavar="DIR", help="repository whose recent commits count")
     ap.add_argument("--since", default="14 days ago", help="commit window for --repo (git log --since; default 14 days ago)")
     ap.add_argument("--threshold", type=float, default=0.5, help="Jaccard score that warns (default 0.5)")
-    ap.add_argument("--strict", action="store_true", help="exit 1 when there is a warning")
+    ap.add_argument("--strict", action="store_true", help="exit 1 when there is a warning (not one read from words)")
     ap.add_argument("--config", metavar="director_work.json", help="4.0.0: the project's `language` block for the "
                     "LANG_MISSING check (default: the director_work.json found from --log)")
     ap.add_argument("--order", nargs="+", default=[], metavar="FILE", help="4.0.0: order files that must have a "
@@ -694,7 +700,7 @@ def main(argv=None):
         print(f"DISPATCH_CHECK: {state} records={len(records)} warnings={len(warns)}")
         if spec_failed or stops:  # 3.0.0 (R6): a hard line, exit 1 with or without --strict
             return 1
-        warned = bool(warns)
+        warned = any(counts(w) for w in warns)
     if a.order:  # 5.2.0 (KI-363): an order nobody can read is not dispatched; exit 1 with or without --strict
         absent = [path for path in a.order if not pathlib.Path(path).is_file()]
         for path in absent:
@@ -703,7 +709,7 @@ def main(argv=None):
         for path in a.order:  # 5.2.0 (KI-340, KI-341, KI-363)
             for line in [] if path in absent else about_order(path):
                 print(line)
-                warned = warned or "WARN " in line
+                warned = warned or ("WARN " in line and counts(line))
     if a.order:  # 4.0.0 (P-LANG): order files given by hand
         said = [w for w in (order_lang_warning(path) for path in a.order) if w]
         for w in said:
@@ -724,7 +730,6 @@ def main(argv=None):
         for w in po_said:
             print(w)
         print(f"PO_SOURCE: {'WARN' if po_said else 'OK'} files={len(files)} warnings={len(po_said)}")
-        warned = warned or bool(po_said)
     if a.report:  # 5.0.0 C3W (KI-155): the delivery names whose work it borrows; a warning, never a block
         borrow = [w for w in map(borrow_warning, a.report) if w]
         for w in borrow:
@@ -736,7 +741,6 @@ def main(argv=None):
         for w in hints:
             print(w)
         print(f"REVIEW_REQUEST: {'WARN' if hints else 'OK'} files={len(a.review_request)} warnings={len(hints)}")
-        warned = warned or bool(hints)
     if a.dup is not None:
         try:
             pool = next_steps(a.resume) + commit_subjects(a.repo, a.since)

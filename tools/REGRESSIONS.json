@@ -3405,6 +3405,86 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "before a worktree is removed the ignored files that go with it are named, at the first try and when the yes is recorded; a folder with only what a tool makes again, or with nothing ignored, brings no line."
+    },
+    {
+      "name": "test_ki_379_many_groups_at_a_time",
+      "ki": "KI-379",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "--jobs N runs the groups of main(), all of them and the same checks as one by one; each prints a line when it ends; a group that raises, ends its process or hangs is a failure and the others still run."
+    },
+    {
+      "name": "test_ki_380_a_linked_project_folder",
+      "ki": "KI-380",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a yes recorded from a conversation in a linked project folder (a junction, a symlink) counts; the conversation of another project, or of a folder that is no link of the host, still does not."
+    },
+    {
+      "name": "test_ki_380_the_same_file_by_two_names",
+      "ki": "KI-380",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a kept folder, the wrap-up file, the log and an excluded folder are known through a link too."
+    },
+    {
+      "name": "test_ki_381_commands_as_printed",
+      "ki": "KI-381",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a command a tool prints to be run as it is runs in a folder with a blank and Chinese letters in its name."
+    },
+    {
+      "name": "test_ki_382_one_switch_in_two_cells",
+      "ki": "KI-382",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a switch, a commit or a check written in two cells of one row is looked at and told once."
+    },
+    {
+      "name": "test_ki_383_acceptance_is_a_record",
+      "ki": "KI-383",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "under --strict the PO's acceptance is judged by the record PO_ACCEPTANCE names (a date and a source that is there, or an accepted record bound to a reply); the words ART_PASS / 已驗收 in a sentence only remind."
+    },
+    {
+      "name": "test_ki_383_future_time_field",
+      "ki": "KI-383",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a time later than now fails in a record field only (UPDATED:, ts:, RAN ...); any other line may be a plan, so it reminds, whatever words it has."
+    },
+    {
+      "name": "test_ki_383_words_only_remind",
+      "ki": "KI-383",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "checks that read a sentence show their line and end with exit 0, --strict too; the facts beside them still fail."
+    },
+    {
+      "name": "test_ki_383_a_busy_pc_changes_no_answer",
+      "ki": "KI-383",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a yes on record is found without a git call, and a process list that was not read is never `all stopped`."
+    },
+    {
+      "name": "test_ki_383_git_that_does_not_answer",
+      "ki": "KI-383",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a git call that ran out of time is `not known`: the yes is not used, the reason says so and to run it again; it is never reported as a remote or a branch that does not exist, and never lets a line through."
     }
   ]
 }

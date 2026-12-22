@@ -5526,12 +5526,23 @@ KEPT_BRANCHES = {"main", "master", "trunk"}  # with init.defaultBranch and each 
 BRANCH_DELETE = {"-d", "-D", "--delete"}
 
 
+class GitSilent(Exception):
+    """git gave no answer (too slow, or it could not start): not known, which is not the same as `there is none`."""
+
+
 def git_text(folder, *args):
-    """Output of a read-only git command in folder, or None."""
+    """Output of a read-only git command in folder, or None when git says no. GitSilent when git gave no answer (5.2.0,
+    KI-383): on a busy PC a slow `git remote` was reported as `no remote named origin`."""
     try:
         done = subprocess.run(["git", "-C", str(folder), *args], capture_output=True, encoding="utf-8", errors="replace",
                               timeout=10, stdin=subprocess.DEVNULL)
-    except (OSError, ValueError, subprocess.SubprocessError):
+    except subprocess.TimeoutExpired:
+        raise GitSilent(f"git did not answer `git {args[0]}` in 10 seconds (the PC is busy), so this could not be checked "
+                        "and nothing was let through: run the same command again") from None
+    except (OSError, subprocess.SubprocessError) as error:
+        raise GitSilent(f"git could not be started ({type(error).__name__}), so this could not be checked and nothing was "
+                        "let through: run the same command again") from None
+    except ValueError:
         return None
     return done.stdout.strip() if done.returncode == 0 else None
 
@@ -5715,8 +5726,11 @@ def released(call, command, shell, now=None):
     for sep, text, action, _, length in pieces:
         out += sep
         if action:
-            why = action_facts(action)
-            found, why = consent.check(consent_action(action, text[:length]), call, now) if not why else (None, why)
+            try:
+                why = action_facts(action)
+                found, why = consent.check(consent_action(action, text[:length]), call, now) if not why else (None, why)
+            except GitSilent as error:  # not known is never a yes
+                found, why = None, str(error)
             if found:
                 done.append((" ".join(text[:length].split()) + (f" ({action['was']})" if action.get("was") else ""),
                              " ".join(found["message"]["text"].split())[:200], found["message"].get("at")))

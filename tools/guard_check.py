@@ -260,7 +260,7 @@ def main(argv=None):
             print(f"  重建: {rebuild}")
 
     item("registry", not problems, f"rows={len(rows)}" + (f"; {'; '.join(problems[:3])}"[:400] if problems else ""),
-         f"fix what `python -I -X utf8 {tools.as_posix()}/rules_registry.py check --repo {rules.as_posix()}"
+         f"fix what `python -I -X utf8 \"{tools.as_posix()}/rules_registry.py\" check --repo \"{rules.as_posix()}\""
          f"{' --changed-since ' + a.changed_since if a.changed_since else ''}` lists")
     texts = text_rows(rows)
     item("text_only", not texts, f"{len(texts)} row(s) only written down: {', '.join(texts[:12])}" if texts
@@ -269,7 +269,7 @@ def main(argv=None):
         print("NOTE    claims: no tools/GUARD_CLAIMS.json with tools/selftest.py in the rules checkout, not checked")
     else:
         claims = _load("guard_claims", tools)
-        rebuild = f"fix what `python -I -X utf8 {tools.as_posix()}/guard_claims.py --repo {rules.as_posix()}` lists"
+        rebuild = f"fix what `python -I -X utf8 \"{tools.as_posix()}/guard_claims.py\" --repo \"{rules.as_posix()}\"` lists"
         try:
             found, _, n = claims.check(rules)
             item("claims", not found, f"claims={n['claims']} tested={n['tested']} unmapped={n['unmapped']}"
@@ -341,11 +341,11 @@ def main(argv=None):
                       + ", ".join(sorted({f"{n} -> {p.name}" for n, p in used})))[:400]
         else:
             detail = tail(out, 2)
-        item("settings", done, detail, f"python -I -X utf8 {tools.as_posix()}/setup_project_settings.py "
-             f"--repo {repo.as_posix()} {' '.join([*options, '--apply'])}" + ("" if options else " (with the options the project uses)"))
+        item("settings", done, detail, f"python -I -X utf8 \"{tools.as_posix()}/setup_project_settings.py\" "
+             f"--repo \"{repo.as_posix()}\" {' '.join([o if o.startswith('--') else chr(34) + o + chr(34) for o in options] + ['--apply'])}" + ("" if options else " (with the options the project uses)"))
         code, out = run(["git", "-C", str(repo), "check-ignore", "-q", ".claude/settings.local.json"])
         item("ignored", code == 0, f"git check-ignore exit {code}",
-             f"python -I -X utf8 {tools.as_posix()}/bootstrap_repo.py --repo {repo.as_posix()}")
+             f"python -I -X utf8 \"{tools.as_posix()}/bootstrap_repo.py\" --repo \"{repo.as_posix()}\"")
         code, out = run([*PY, str(tools / "setup_check.py"), str(director)])
         item("setup", code == 0, tail(out, 2), f"fix what setup_check.py {director.as_posix()} lists (BOOTSTRAP step 6)")
         dirs = [director]

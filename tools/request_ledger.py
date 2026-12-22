@@ -335,8 +335,9 @@ def check_requests(rows, repo, today, run=False):
         if state == "不做":
             continue
         looked = False
-        switches = SWITCH.findall(how) + SWITCH.findall(proof)
-        for word, sha in SHA.findall(proof):
+        # 5.2.0 (KI-382): the same thing written in two cells is one thing to look at
+        switches = list(dict.fromkeys((path.strip().replace("\\", "/"), key, want.lower()) for path, key, want in SWITCH.findall(how) + SWITCH.findall(proof)))
+        for word, sha in dict.fromkeys(SHA.findall(proof)):
             if repo.version is None or not (word or (re.search(r"[a-f]", sha, re.I) and re.search(r"\d", sha))):
                 continue
             held = repo.holds(sha)
@@ -347,14 +348,13 @@ def check_requests(rows, repo, today, run=False):
             if not held:
                 say("REQUEST_NOT_DELIVERED", f"{name}（{sha[:10]}）")
         for path, key, want in switches if repo.version else []:
-            path = path.strip().replace("\\", "/")
             seen["switches"] += 1
             looked = True
             text = repo.text(path)
             got = switch_value(text, path, key) if text is not None else None
-            if got != want.lower():
+            if got != want:
                 say("REQUEST_SWITCH_OFF", f"{name}（{key}={got if got is not None else '找不到'}，要 {want}）")
-        for command in COMMAND.findall(how) + COMMAND.findall(proof):
+        for command in dict.fromkeys(COMMAND.findall(how) + COMMAND.findall(proof)):
             looked = True
             if not run:
                 seen["not_run"] += 1

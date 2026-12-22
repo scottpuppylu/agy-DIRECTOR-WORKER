@@ -273,6 +273,12 @@ def cited(record, path):
 # ---- where the records are ----
 
 def git_folder(folder):
+    """The common git folder of FOLDER, read from its files: a git call that a busy PC made too slow gave no answer, the record
+    was then looked for in another place and a yes the user had given did not count. git is asked for the rest."""
+    if not any(os.environ.get(name) for name in ("GIT_DIR", "GIT_COMMON_DIR")):
+        common = _load("_runtime").git_folders(folder)[1]
+        if common is not None and (common / "HEAD").is_file() and (common / "objects").is_dir():
+            return pathlib.Path(os.path.realpath(common))
     try:
         done = subprocess.run(["git", "-C", str(folder), "rev-parse", "--path-format=absolute", "--git-common-dir"],
                               capture_output=True, timeout=10)
@@ -444,10 +450,29 @@ def who_names(path, offset, action, names):
     return found[-3:]
 
 
-def root_of(transcript):
-    """The folder the host keeps its transcripts in (.../projects), or None."""
-    path = pathlib.Path(transcript)
-    return next((p for p in path.parents if p.name == "projects"), path.parent)
+def real(path):
+    """One spelling of a place on disk: links followed, one letter case where the disk has one."""
+    return pathlib.Path(os.path.normcase(os.path.realpath(path)))
+
+
+def host_projects():
+    return pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude") / "projects"
+
+
+def same_host(kept, source):
+    """Is KEPT, the conversation a yes was recorded from, one the host of this hook keeps? SOURCE is the transcript the hook was
+    given. 5.2.0 (KI-380): both are compared as real places, and a project folder under projects/ that is a link (moved to
+    another disk) counts with the folder it leads to: which links there are is the host's own listing, not a path somebody
+    names. Any other place is still a file anybody can write."""
+    kept, given = real(kept), pathlib.Path(source)
+    if kept.parent == real(source).parent:
+        return True
+    roots = lambda top: [real(root) for root in _load("hook_guard").transcript_roots(top)]
+    top = next((p for p in given.parents if os.path.normcase(p.name) == "projects"), None)
+    if top is not None:
+        return real(top) in kept.parents or any(root in kept.parents for root in roots(top))
+    known = roots(host_projects())  # the hook was given the real place of a linked folder
+    return any(root in real(source).parents for root in known) and any(root in kept.parents for root in known)
 
 
 def check(action, call, now=None):
@@ -458,7 +483,7 @@ def check(action, call, now=None):
     cwd = call.get("cwd") if isinstance(call.get("cwd"), str) else None
     why = "沒有記錄使用者同意這個動作：使用者說過的話，用 consent.py messages 找到那則的編號，再 consent.py grant --message <編號> -- <這個指令>"
     for book in books(places(cwd, action.get("folder"))):
-        if root_of(book["transcript"]) != root_of(source):
+        if not same_host(book["transcript"], source):
             continue  # not a conversation of this host: a file anybody can write is no transcript
         for grant in reversed(book["grants"]):
             if grant["state"] != "open" or not fits(grant, action):
@@ -516,7 +541,7 @@ def transcript_of(session=None, given=None):
         given = platform_reader().transcript_of(session)
         if given and pathlib.Path(given).is_file():
             return pathlib.Path(given).resolve()
-    top = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude") / "projects"
+    top = host_projects()
     found = sorted(top.glob(f"*/{session}.jsonl"), key=lambda p: p.stat().st_mtime) if top.is_dir() else []
     if not found:
         raise NoConsent(f"讀不到這個對話的紀錄（{session}）：這個平台可能沒有；救不回來的動作請問使用者一次，再由他執行")
@@ -550,12 +575,15 @@ def resolve(words, cwd):
         raise NoConsent((actions[0][2] if actions else None)
                         or "只能記錄一個動作：git push <遠端> <分支或標籤>、git push <遠端> --delete <分支>、git branch -d <分支>、git worktree remove <路徑>")
     action = actions[0][1]
-    why = guard.action_facts(action)
-    if why:
-        raise NoConsent(why)
-    found = guard.consent_action(action, actions[0][0])
-    if deletion(found):
-        found["only_here"] = guard.only_here(action)
+    try:
+        why = guard.action_facts(action)
+        if why:
+            raise NoConsent(why)
+        found = guard.consent_action(action, actions[0][0])
+        if deletion(found):
+            found["only_here"] = guard.only_here(action)
+    except guard.GitSilent as error:
+        raise NoConsent(f"git 沒有回答，所以還沒記錄（不是查不到遠端或分支）：再跑一次同一行。{error}") from None
     return found
 
 

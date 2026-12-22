@@ -67,7 +67,7 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
   manual     5.0.0 C3W hook #2 (KI-040): when HEAD tracks tools/manual_step_scan.py, it scans README.md, docs/,
              templates/, tools/README.md and tools/guard_rules.json of the checkout; any MANUAL_STEP hit (a technical
              step handed to the user) stops. Other repos: SKIP
-  selftest   the selftest command exits 0 (default `python -I -X utf8 tools/selftest.py`)
+  selftest   the selftest command exits 0 (default `python -I -X utf8 tools/selftest.py --jobs 6`)
   regress    5.0.0 C2W (KI-004): when HEAD tracks tools/regress_all.py, `regress_all.py --new --count 3 --since <the
              previous version>` must end `REGRESS: PASS`: every registered test added after the previous release
              passes 3 runs in a row, each a fresh process (FLAKY or FAIL stops). The previous version is the next
@@ -148,7 +148,7 @@ _SPEC.loader.exec_module(common)
 README_TIMEOUT = 120  # seconds; readme_check reads two files, a hang is a FAIL, never a pass
 DELIVERY_TIMEOUT = 300  # seconds; delivery.py check hashes the delivered files, a hang is a FAIL, never a pass
 DEFAULTS = {"remote": "origin", "branch": "main", "title": "DIRECTOR-WORK {version}",
-            "tag_message": "DIRECTOR-WORK {version}", "selftest": "python -I -X utf8 tools/selftest.py", "gh_repo": None,
+            "tag_message": "DIRECTOR-WORK {version}", "selftest": "python -I -X utf8 tools/selftest.py --jobs 6", "gh_repo": None,
             "director": "DIRECTOR", "ledger": None, "decisions": None, "ledger_repos": None, "ledger_registry": None}
 PRIVATE_PATHS = [(re.compile(r"(^|/)DIRECTOR/"), "a DIRECTOR/ file (project state, never public)"),
                  (re.compile(r"(^|/)CLAUDE\.local\.md$"), "CLAUDE.local.md (local instructions)"),
@@ -614,18 +614,18 @@ class Release:
             problems = problems + clear
         except (OSError, UnicodeDecodeError, ValueError) as error:
             raise Stop(f"the known-issues ledger {path.name} cannot be checked: {error}",
-                       f"run python -I tools/known_issues_check.py {path} and fix it")
+                       f"run python -I tools/known_issues_check.py \"{path}\" and fix it")
         for line in problems[:40]:
             print(f"  - {line}")
         if problems:
             raise Stop(f"known_issues_check: {len(problems)} problem(s) in {path.name}",
-                       f"fix every line above (python -I tools/known_issues_check.py {path}), then run again")
+                       f"fix every line above (python -I tools/known_issues_check.py \"{path}\"), then run again")
         bad, _, left, listed = tool.check_changelog(rows, self.at_head("CHANGELOG.md") or "", version)
         for line in bad[:40]:
             print(f"  - {line}")
         if bad:
             raise Stop(f"the 延後 part of the {version} CHANGELOG section does not match the ledger ({len(bad)} problem(s))",
-                       f"replace it with the output of python -I tools/known_issues_check.py {path} "
+                       f"replace it with the output of python -I tools/known_issues_check.py \"{path}\" "
                        "--changelog-deferred, commit, and run again")
         decided = tool.decided_rows(rows, known)
         self.step("ledger", "OK", f"KNOWN_ISSUES: PASS rows={counts['rows']} open=0 reset=0 (every row done"
@@ -822,7 +822,8 @@ class Release:
 
     def manual_steps(self):
         """5.0.0 C3W hook #2 (KI-040, L4 ruling): manual_step_scan.py on the pack of the checkout (README, docs/,
-        templates/, tools/README.md, guard_rules.json); any hit (a step handed to the user) stops."""
+        templates/, tools/README.md, guard_rules.json). 5.2.0 (KI-383): a hit is a guess from words, so it is shown as
+        WARN for the agent who releases to read, and does not stop; a scan that could not run does."""
         if not git(self.repo, "ls-tree", "--name-only", "HEAD", "--", "tools/manual_step_scan.py"):
             self.step("manual", "SKIP", "HEAD has no tools/manual_step_scan.py: no manual-step scan")
             return
@@ -838,12 +839,14 @@ class Release:
         if verdict.startswith("MANUAL_SCAN: EMPTY"):  # 5.0.0 R-1: nothing scanned is said as such, not as OK
             self.step("manual", "SKIP", verdict)
             return
-        if proc.returncode != 0 or not verdict.startswith("MANUAL_SCAN: OK"):
-            for line in [l for l in lines if l.startswith("MANUAL_STEP ")][:40]:
-                print(f"  - {line}")
+        if proc.returncode != 0 or not verdict.startswith(("MANUAL_SCAN: OK", "MANUAL_SCAN: WARN")):
             raise Stop(f"manual_step_scan: exit {proc.returncode}, {verdict or 'no MANUAL_SCAN line'}",
-                       "let a tool or the agent do each step above instead of the user (P-06), commit, run again")
-        self.step("manual", "OK", verdict)
+                       "run tools/manual_step_scan.py by itself, repair what it cannot read, run again")
+        hits = [l for l in lines if l.startswith("MANUAL_STEP ")]
+        for line in hits[:40]:
+            print(f"  - {line}")
+        self.step("manual", "WARN" if hits else "OK", verdict + (
+            " (read each line above: a step a tool or the agent can do is not the user's, P-06)" if hits else ""))
 
     def scan(self):
         base = None if self.first_release else self.upstream

@@ -456,7 +456,7 @@ def chain_problem(entries, low=None, high=None):
 
 
 def same_file(a, b):
-    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+    return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))  # 5.2.0 KI-380: links followed
 
 
 def anchor_problems(entries, text, log):
@@ -552,7 +552,7 @@ def cmd_verify(a):
           f"{f' anchors={anchors}' if texts else ''}{f' gaps={len(found_gaps)}' if found_gaps else ''}"
           f"{' cite=checked' if cite else ''} {'BROKEN' if problems else 'EMPTY' if empty else 'OK'}")
     if bad or chain_problem(entries):
-        print(f"  ~ to go on writing: audit_log.py recover --log {log} (keeps a copy, adds a recovery line)")
+        print(f"  ~ to go on writing: audit_log.py recover --log \"{log}\" (keeps a copy, adds a recovery line)")
     return 1 if problems or empty else 0
 
 

@@ -389,7 +389,7 @@ def comment_notes(text, notes):
                              "comment); if ` #` is part of the name, write the item in backticks")
 
 
-def check_paths(key, text, problems):
+def check_paths(key, text, problems, notes):
     items = parse_list(text, key)
     if items is None:
         problems.append(f"{key}: missing (a `{key}:` line followed by `- glob` lines)")
@@ -399,9 +399,9 @@ def check_paths(key, text, problems):
         for item in items:
             if not filled(key, item, problems):
                 continue
-            if VAGUE.search(item):
-                problems.append(f"{key}: vague entry: {item}")
-            elif item in TOO_BROAD:
+            if VAGUE.search(item):  # 5.2.0 (KI-383): a guess from words; what the entry covers is compared with the diff
+                notes.append(f"WARN VAGUE {key}: vague entry: {item} (scope_check compares the changed files with it)")
+            if item in TOO_BROAD:
                 problems.append(f"{key}: too broad: {item}")
             elif item.startswith(("/", "..")) or re.match(r"[A-Za-z]:", item):
                 problems.append(f"{key}: must be relative to the repo root: {item}")
@@ -1212,10 +1212,10 @@ def check_order(text, notes):
             problems.append(f"{key}: missing")
         elif filled(key, m.group(1), problems) and key == "GOVERNANCE" and m.group(1).strip() not in GOVERNANCE:
             problems.append(f"GOVERNANCE: must be one of {', '.join(GOVERNANCE)}")
-    check_paths("SCOPE", text, problems)
-    check_paths("FORBIDDEN", text, problems)
+    check_paths("SCOPE", text, problems, notes)
+    check_paths("FORBIDDEN", text, problems, notes)
     comment_notes(text, notes)
-    required_changes(text, problems)
+    required_changes(text, problems, notes)
     rows = ac_table(text, problems)
     if not rows:
         problems.append("acceptance: no AC-<n> row")
@@ -1223,7 +1223,7 @@ def check_order(text, notes):
         for name in ("requirement", "how verified", "expected"):
             cell = row.get(name, "")
             if filled(f"{ac} {name}", cell, problems) and VAGUE.search(cell):
-                problems.append(f"{ac} {name}: vague: {cell.strip()}")
+                notes.append(f"WARN VAGUE {ac} {name}: vague: {cell.strip()} (write what a reader can check)")
         if "type" in row and row["type"] not in AC_STATUSES:
             problems.append(f"{ac} 類型: must be one of {', '.join(AC_STATUSES)}, got: {row['type'] or 'empty'}")
     sample = next(iter(rows.values()), {})
@@ -1423,12 +1423,12 @@ def check_head(text, problems, notes, strict=False):
     return value
 
 
-def required_changes(text, problems):
+def required_changes(text, problems, notes=None):
     """An optional REQUIRED_CHANGES list must be concrete and lie inside SCOPE and outside FORBIDDEN."""
     required = parse_list(text, "REQUIRED_CHANGES")
     if required is None:
         return
-    check_paths("REQUIRED_CHANGES", text, problems)
+    check_paths("REQUIRED_CHANGES", text, problems, [] if notes is None else notes)
     import importlib.util
     spec = importlib.util.spec_from_file_location("scope_check", pathlib.Path(__file__).resolve().parent / "scope_check.py")
     scope_check = importlib.util.module_from_spec(spec)
@@ -1460,7 +1460,7 @@ def check_binding(ac, name, record, binding, problems, notes, strict):
     order at this revision and hash, or an EVIDENCE_EQUIVALENT line must carry it over. An unbound record is accepted
     with a warning at REVISION 1; from REVISION 2 it may answer an earlier revision, which fails Strict."""
     bound, rev, now, ids = record.get("order"), binding["rev"], binding["sha"], binding["ids"]
-    key, fix = order_key(ids) or "<WO-ID>", f"evidence_record.py run --order {binding['path'] or '<order>'}"
+    key, fix = order_key(ids) or "<WO-ID>", f"evidence_record.py run --order \"{binding['path'] or '<order>'}\""
     out = problems if strict else notes
     if bound is None:
         if rev == 1:
@@ -2382,15 +2382,17 @@ BLOCK_RULES = [
          + "".join(f"| {n} | q | OK |\n" for n in range(1, 11)) + "PO_FOUND_MISSES: NONE\nREVIEW_SYSTEM_FAILURES: NONE\n",
          "不用盲審：只改說明文字。\nRESULT: PASS\n"]},
     # 5.0.0 C2A (C1A rulings 5 and 28): these two only warn; under --strict they fail.
-    {"id": "SELF_ACCEPTANCE", "purpose": "a report or verdict that says ART_PASS / 已驗收 names the PO's acceptance: a "
-     "`PO_ACCEPTANCE:` line with the date and where the PO's own words are (or a PO_ACCEPTANCE.json record)",
-     "why_not_remind": "a warning is the default; --strict (asked for by the run) makes it fail, because a self-declared "
-     "acceptance shown to the PO reads as the PO's own decision",
+    # 5.2.0 (KI-383): what fails is the PO_ACCEPTANCE record; the words ART_PASS / 已驗收 in a sentence only remind.
+    {"id": "SELF_ACCEPTANCE", "purpose": "only the PO accepts: a filled `PO_ACCEPTANCE:` line leads to the PO's words (a date "
+     "and a source that is there, or a PO_ACCEPTANCE.json with an accepted record bound to a product and a reply)",
+     "why_not_remind": "a warning is the default; --strict (asked for by the run) makes it fail, because an acceptance on "
+     "record that leads to no words of the PO reads as the PO's own decision",
      "negatives": [
          "RESULT: PASS\nART_PASS 不由 worker 宣告；成品尚未驗收。\n",
          "RESULT: PASS\nPO_ACCEPTANCE: 2026-12-11 DIRECTOR_LOG.md#L120 「可以，這版收」\nART_PASS（PO）\n",
          "RESULT: PASS\nPO_ACCEPTANCE: evidence/po_acceptance.json\n已驗收\n",
-         "RESULT: PARTIAL\n建議 PO 驗收；ART_PASS 保留給 PO。\n"]},
+         "RESULT: PARTIAL\n建議 PO 驗收；ART_PASS 保留給 PO。\n",
+         "RESULT: PASS\nPO_ACCEPTANCE: PENDING_PO\n這條規則管的是「已驗收」三個字。\n"]},
     {"id": "DOWNSTREAM_SYNC", "purpose": "a report on a P0 / P1 fix in a project with DOWNSTREAMS says whether the "
      "downstream copies got the fix", "why_not_remind": "a warning is the default; --strict makes it fail, because a P0 "
      "fixed upstream and not in the copies came back as the same crash downstream",
@@ -2469,6 +2471,38 @@ def po_acceptance_named(value):
     return bool(PO_DATE.search(value)) and len("".join(rest.split())) >= 3
 
 
+SOURCE_FILE = re.compile(r"([\w./\\~-]+\.(?:md|txt|jsonl?|log))(?:\s*(?:#\s*L?|:|第)\s*(\d+))?")
+
+
+def acceptance_gap(value, folder):
+    """5.2.0 (KI-383): why the record a `PO_ACCEPTANCE:` value names does not show the PO's acceptance, or None. Read from
+    the record itself: a json holds an accepted record bound to a product and to the PO's reply; a file (and its line) is
+    there. No claim (empty, NONE, pending, a placeholder) is no gap; without FOLDER the files are not looked up."""
+    if unset(value) or re.match(r"(?i)\s*(?:pending|待|尚未|未)", value) or re.search(r"<[^<>\n]*>", value):
+        return None
+    if not po_acceptance_named(value):
+        return "gives no date and source of the PO's words"
+    named = SOURCE_FILE.search(value)
+    if named is None or folder is None:
+        return None
+    near = [pathlib.Path(folder), *pathlib.Path(folder).parents][:5]
+    places = [p / extra / named.group(1) for p in (*near, pathlib.Path.cwd()) for extra in ("", "DIRECTOR")]
+    path = next((p for p in places if p.is_file()), None)
+    if path is None:
+        return f"names {named.group(1)}, which is not there"
+    said = path.read_text(encoding="utf-8-sig", errors="replace")
+    if path.suffix.lower() == ".json":
+        records, problem = acceptance_records(said)
+        lacks = [acceptance_problems(r) or ([] if PO_OUTCOMES.get(r.get("outcome")) == "accepted" else ["outcome is not accepted"])
+                 for r in records]
+        return None if any(not gaps for gaps in lacks) else \
+            f"names {named.group(1)}, which holds no accepted record ({problem or '; '.join(lacks[0] if lacks else ['no record'])})"
+    lines, number = said.splitlines(), int(named.group(2) or 0)
+    if number and not (number <= len(lines) and lines[number - 1].strip()):
+        return f"names line {number} of {named.group(1)}, where nothing is written"
+    return None
+
+
 def review_flow_problems(kind, text, folder, notes, strict=False):
     """5.0.0: REVIEW_INVALID for a visual verdict without PACK_CHECK / BLIND_AUDIT PASS (KI-172), the four report
     fields of a visual delivery (KI-172), WARN SELF_ACCEPTANCE (KI-173) and WARN DOWNSTREAM_SYNC (KI-174); with
@@ -2499,10 +2533,12 @@ def review_flow_problems(kind, text, folder, notes, strict=False):
             problems.append("REVIEW_SYSTEM_FAILURES: the report shows a failed review check but says NONE; say what "
                             "failed (KI-172)")
     accept = field_value(text, "PO_ACCEPTANCE")
-    if not po_acceptance_named(accept) and any(not_negated(text, m) for m in SELF_ACCEPT.finditer(text)):
-        said = "with no `PO_ACCEPTANCE:` line" if unset(accept) else \
-            f"but `PO_ACCEPTANCE: {accept[:60]}` gives no date and source of the PO's words"
-        out.append(f"{tag}SELF_ACCEPTANCE ART_PASS / 已驗收 written {said}; final acceptance is the PO's (KI-173)."
+    gap = acceptance_gap(accept, folder)
+    worded = not gap and not po_acceptance_named(accept) and any(not_negated(text, m) for m in SELF_ACCEPT.finditer(text))
+    if gap or worded:  # 5.2.0 (KI-383): the record can fail; the words alone remind, --strict too
+        said = f"`PO_ACCEPTANCE: {accept[:60]}` {gap}" if gap else \
+            "ART_PASS / 已驗收 written with no PO's words on record in `PO_ACCEPTANCE:`"
+        (out if gap else notes).append(f"{tag if gap else 'WARN '}SELF_ACCEPTANCE {said}; final acceptance is the PO's (KI-173)."
                    " Allowed: `PO_ACCEPTANCE: <date> <where the PO's words are>` (e.g. "
                    "`PO_ACCEPTANCE: 2026-12-11 DIRECTOR_LOG.md#L120 「可以，收」`) or the PO_ACCEPTANCE.json path; "
                    "before the PO answers write 建議 PO 驗收")
@@ -3456,16 +3492,22 @@ def sibling_tool(name):
     return module
 
 
-def future_time_problems(text, now=None):
+def future_time_problems(text, now=None, notes=None):
     """5.0.0 C3W (KI-179 + WO-60 P-20, lessons 16, 93, 120): a record time in a RESUME_STATE later than now (10 minutes
-    slack) fails `FUTURE_TIMESTAMP`: times are read from the clock. What counts as a record time, and the legal exit
-    (a plan word or （未來）/(future) on the line), are check_future_time.py's. DW_NOW (ISO, for tests) sets now."""
+    slack) fails `FUTURE_TIMESTAMP`: times are read from the clock. 5.2.0 (KI-383): only the time in a record field
+    (UPDATED:, ts:, RAN ...) fails, with （未來）/(future) on the line as the legal exit; whether any other line is a plan
+    or a record is a guess from its words, so it is a WARN in notes. DW_NOW (ISO, for tests) sets now."""
     now = now or os.environ.get("DW_NOW")
     now = (datetime.datetime.fromisoformat(now) if isinstance(now, str) else now) or datetime.datetime.now()
     now = now if now.tzinfo else now.astimezone()
-    return [f"FUTURE_TIMESTAMP line {line}: {stamp} is later than now {now.isoformat(timespec='minutes')}; read the "
-            "time from the clock (`date`); a planned time says 預計 / （未來） on its line"
-            for line, stamp, _ in sibling_tool("check_future_time").future_stamps(text, now)]
+    said = lambda line, stamp: (f"FUTURE_TIMESTAMP line {line}: {stamp} is later than now "  # noqa: E731
+                                f"{now.isoformat(timespec='minutes')}; read the time from the clock (`date`); a planned "
+                                "time says 預計 / （未來） on its line")
+    checker = sibling_tool("check_future_time")
+    fields = [(line, stamp) for line, stamp, _ in checker.future_stamps(text, now, fields=True)]
+    if notes is not None:
+        notes += ["WARN " + said(line, stamp) for line, stamp, _ in checker.future_stamps(text, now) if (line, stamp) not in fields]
+    return [said(*row) for row in fields]
 
 
 def known_issues_problems(folder, repo, notes):
@@ -3824,7 +3866,7 @@ def main():
                     problems.append(size)
                 elif size:
                     notes.append(f"shadow: {size}")
-                problems += future_time_problems(text)  # 5.0.0 C3W (KI-179 + WO-60 P-20)
+                problems += future_time_problems(text, notes=notes)  # 5.0.0 C3W (KI-179 + WO-60 P-20)
             if kind == "order":  # 2.2.2: BASE_REF freshness, WARN unless --strict-base
                 base = base_config(files[0], a.config, notes)
                 base["strict"] = base["strict"] or a.strict_base

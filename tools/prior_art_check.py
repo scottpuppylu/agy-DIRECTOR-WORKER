@@ -434,7 +434,7 @@ def main(argv=None):
                 return 1
             added = add_header(path)
             print(f"{name}: " + ("added " + ", ".join(added) if added else "already has DW_RULES and RESEARCH_CLASS")
-                  + f"; next: python tools/gate_check.py --order {name} lists what else the order lacks")
+                  + f"; next: python tools/gate_check.py --order \"{name}\" lists what else the order lacks")
         return 0
     path = pathlib.Path(a.file)
     if not path.is_file():

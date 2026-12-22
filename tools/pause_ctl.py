@@ -389,6 +389,9 @@ def cmd_stop(a):
         print(f"STOP: INVALID snapshot: {type(error).__name__}: {error}")
         return 2
     before = snapshot()
+    if os.getpid() not in before:  # 5.2.0 (KI-383): a table without this process was not read; "stopped=0" would say all is gone
+        print("STOP: INVALID the process list could not be read, so nothing was stopped; run the same command again")
+        return 2
     read_at = time.time()  # every process the table shows started before this; a PID reused later did not (B9e)
     patterns = list(conf["match"]) + list(a.match)
     picked = pt.select(worktree, before) if worktree else []  # 5.0.0 KI-237: the worktree's own processes

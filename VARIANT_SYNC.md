@@ -1,6 +1,6 @@
 # 變體版本同步表（VARIANT_SYNC）
 
-本變體（`agy-DIRECTOR-WORKER` `5.2.0+agy.13`）跟隨基板 `5.2.0`（commit `4df507c`）。合入新的基板凍結版時，`BASE_COMMIT` 和〈覆寫〉表一起改。
+本變體（`agy-DIRECTOR-WORKER` `5.2.0+agy.13`）跟隨基板 `5.2.0`（commit `e3aef14`）。合入新的基板凍結版時，`BASE_COMMIT` 和〈覆寫〉表一起改。
 
 檢查（不寫檔、不花額度）：
 
@@ -12,7 +12,7 @@ python -B -I -X utf8 tools/base_sync_check.py --sync --latest <最新基板版�
 
 ```text
 BASE_VERSION = 5.2.0        # 跟的基板版本，要和 BASE_VERSION 檔一樣
-BASE_COMMIT = 4df507c   # 合併進來的基板 commit（7～40 位 hex）
+BASE_COMMIT = e3aef14   # 合併進來的基板 commit（7～40 位 hex）
 <!-- 5.2.0：BASE_COMMIT 是基板 5.2.0 合併時的提交。 -->
 MAX_BEHIND_MINOR = 1        # 最新基板多出幾個 MINOR 還算可以；超過就 WARN
 ```

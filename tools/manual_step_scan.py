@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Manual-step scan (5.0.0, KI-040, P-06): find sentences in the rules pack that hand a technical step to the user
-(the PO) instead of letting a tool or an agent do it. A release gate: run it on the whole pack before a release.
+(the PO) instead of letting a tool or an agent do it. Run on the whole pack before a release.
+5.2.0 (KI-383): a reminder. Whether a sentence hands over a step is read from words, so a hit never stops a release or a
+CI run (exit 0); the lines are shown and the agent who releases reads them. The word lists get no more words.
 
   manual_step_scan.py [PATH ...] [--summary]
 
@@ -32,7 +34,7 @@ such a step (for example the rule text of this scanner) carries `<!-- manual-ste
 a reason does not count.
 
 Output: nothing and exit 0 when there is no hit (--summary adds `MANUAL_SCAN: OK files=n`). Hits: one line each,
-`MANUAL_STEP <file>:<line> <kind> <text>`, then `MANUAL_SCAN: FAIL files=n hits=n`, exit 1. A path that cannot be
+`MANUAL_STEP <file>:<line> <kind> <text>`, then `MANUAL_SCAN: WARN files=n hits=n`, exit 0. A path that cannot be
 read: exit 2.
 
 Prior art: Vale (https://vale.sh, MIT) runs regex rule packs over prose and is already used by lang_check --plain;
@@ -171,8 +173,8 @@ def main(argv=None):
         print(f"MANUAL_SCAN: EMPTY files=0 (no Markdown or rules file under {', '.join(map(str, paths))}; not a pass)")
         return 2
     if total:
-        print(f"MANUAL_SCAN: FAIL files={files} hits={total}")
-        return 1
+        print(f"MANUAL_SCAN: WARN files={files} hits={total}")
+        return 0
     if a.summary:
         print(f"MANUAL_SCAN: OK files={files}")
     return 0

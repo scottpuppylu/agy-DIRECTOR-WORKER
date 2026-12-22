@@ -135,7 +135,7 @@ def text_of(messages, floor, most=SHOWN):
     rows = "\n".join(f"  [{when(m['at'])}] {m['text']}" for m in messages[-most:])
     more = f"（更早還有 {len(messages) - most} 則：request_ledger.py check）\n" if len(messages) > most else ""
     return (f"USER_SAID_MORE {LEDGER} 上次更新（{floor.astimezone():%m-%d %H:%M}）之後，使用者又說了 {len(messages)} 則話：看有沒有新要求，有就記一列\n"
-            f"{more}{rows}\n  都看過、沒有要記的：python -I -X utf8 {(HERE / 'request_ledger.py').as_posix()} seen --upto {messages[-1]['id']} --note 無新要求")
+            f"{more}{rows}\n  都看過、沒有要記的：python -I -X utf8 \"{(HERE / 'request_ledger.py').as_posix()}\" seen --upto {messages[-1]['id']} --note 無新要求")
 
 
 def hear(director, call, skip=None):

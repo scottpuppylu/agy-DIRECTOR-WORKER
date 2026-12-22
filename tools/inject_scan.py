@@ -246,7 +246,7 @@ def excluded(call, paths):
     value = json.loads(found.read_text(encoding="utf-8-sig")).get("inject_scan")
     globs = value.get("exclude") if isinstance(value, dict) else None
     globs = [g for g in globs if isinstance(g, str) and g.strip()] if isinstance(globs, list) else []
-    full = lambda p, base: os.path.normcase(os.path.normpath(os.path.join(base, os.path.expanduser(p)))).replace("\\", "/")
+    full = lambda p, base: os.path.normcase(os.path.realpath(os.path.join(base, os.path.expanduser(p)))).replace("\\", "/")  # KI-380
     wanted = [full(g, root) for g in globs]
     return bool(wanted) and all(any(fnmatch.fnmatchcase(full(p, call.get("cwd") or root), w) for w in wanted) for p in paths)
 

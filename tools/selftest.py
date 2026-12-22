@@ -8,6 +8,9 @@ adapters/deepseek/selftest_deepseek.py --only does; the summary then ends `; onl
 not run (a typo, a helper, a group of another suite) or an empty list is an error, exit 2: it never runs 0 groups
 and passes.
 
+5.2.0 (KI-379): --jobs N runs the same groups N at a time, in N processes with a temporary folder each; without it they
+run one by one. Either way each group prints a line when it ends, and a group that dies is a failure, not the end of the run.
+
 5.1.0 (KI-307): in a project that installed the tools (INSTALL_MANIFEST.json beside this file, no PURPOSE.md above it)
 the test groups have nothing to read: without --only it checks the installation alone (under a minute): the files
 against the manifest, each tool's syntax, and hook_guard.py on a harmless and a dangerous command. --only still runs a
@@ -16,8 +19,10 @@ group there; one that needs a file of the rule pack's own repo is a named SKIP. 
 import base64
 import datetime
 import functools
+import gc
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import pathlib
@@ -25,12 +30,16 @@ import re
 import shlex
 import shutil
 import signal
+import queue
 import socket
 import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import traceback
+import types
 import uuid
 
 TOOLS = pathlib.Path(__file__).resolve().parent
@@ -154,7 +163,108 @@ NO MERGE / NO PUSH
 
 failures, total = [], 0
 ONLY = None  # 5.0.0 C4B B6: the set of group names --only asked for (None: every group)
+JOBS, WORKER = 1, False  # 5.2.0 KI-379: groups at a time; this process is one of them
+QUEUE = None  # the groups main() names, (function, arguments), while it names them
+GROUP_SECONDS = 3600  # a group that takes longer is stopped and fails
+SLOW, LATE = 1, []  # with --jobs a time limit of 20 s or more is this many times longer; the groups that ran out of time all the same
+FIRST = ()  # --first: the groups that go first
+ALONE = ()  # groups that share something outside their temporary folder: after the others, one at a time
 LAST_RUN = {"stderr": ""}  # 4.0.0 B9e: run() keeps the stderr of its last call, so a failure can show it
+
+
+# 5.2.0 KI-379: most of the time of a run went into starting Python for one call of a tool (and into the virus scan of each
+# start). A call `python -I -X utf8 <tool>.py ...` whose output is captured is answered in this process instead: the same
+# file, arguments, input, folder and environment, in a fresh module, with the same bytes back. What starts, watches or ends
+# processes itself, or hands its own output on, is still started (STARTED), and so is everything with --real.
+REAL, REAL_RUN = False, subprocess.run
+STARTED = {"dwlock.py", "ran_line.py", "pause_ctl.py", "selftest.py", "proc_tree.py", "regress_all.py", "repeat_groups.py"}
+INSIDE_KEYS = {"cwd", "capture_output", "stdout", "stderr", "stdin", "input", "encoding", "errors", "text", "universal_newlines", "env",
+               "timeout", "check"}
+CODE = {}  # (path, time, size) -> compiled
+CALLS = {"inside": 0, "started": 0}
+
+
+def can_answer(argv, more):
+    """The script of a call this process can answer, or None."""
+    if REAL or threading.current_thread() is not threading.main_thread() or not isinstance(argv, (list, tuple)) or len(argv) < 5 or set(more) - INSIDE_KEYS:
+        return None
+    if [str(x) for x in argv[:4]] != [sys.executable, "-I", "-X", "utf8"] or not str(argv[4]).endswith(".py"):
+        return None
+    if not (more.get("capture_output") or more.get("stdout") == subprocess.PIPE and more.get("stderr") == subprocess.PIPE):
+        return None
+    script = pathlib.Path(more.get("cwd") or ".", str(argv[4]))
+    return script if script.name not in STARTED and script.is_file() and more.get("stdin") in (None, subprocess.DEVNULL) else None
+
+
+def smart_run(argv, *rest, **more):
+    """subprocess.run, with the calls of can_answer() answered here."""
+    script = None if rest else can_answer(argv, more)
+    if script is None:
+        CALLS["started"] += 1
+        if SLOW > 1 and (more.get("timeout") or 0) >= 20:
+            more["timeout"] *= SLOW
+        return REAL_RUN(argv, *rest, **more)
+    CALLS["inside"] += 1
+    textual = more.get("encoding") or more.get("errors") or more.get("text") or more.get("universal_newlines")
+    encoding, errors = more.get("encoding") or "utf-8", more.get("errors") or "strict"
+    given = more.get("input") or b""
+    if isinstance(given, str):
+        given = given.replace("\n", os.linesep).encode(encoding, errors)
+    code, out, err = answer(script, [str(x) for x in argv[4:]], given, more.get("cwd"), more.get("env"))
+    if textual:
+        out, err = (x.decode(encoding, errors).replace("\r\n", "\n").replace("\r", "\n") for x in (out, err))
+    done = subprocess.CompletedProcess(argv, code, out, err)
+    if more.get("check"):
+        done.check_returncode()
+    return done
+
+
+def answer(script, argv, given, cwd, env):
+    """(exit code, stdout, stderr) of the script, run in this process as python would run it; everything is put back."""
+    stat = script.stat()
+    key = (str(script.resolve()), stat.st_mtime_ns, stat.st_size)
+    streams, before = (io.BytesIO(given), io.BytesIO(), io.BytesIO()), set(sys.modules)
+    kept = sys.argv, sys.stdin, sys.stdout, sys.stderr, sys.modules["__main__"], tempfile.tempdir, os.getcwd(), list(sys.path)
+    upper = (lambda k: k.upper()) if os.name == "nt" else (lambda k: k)
+    want = None if env is None else {upper(str(k)): str(v) for k, v in env.items()}
+    change = {} if want is None else {k: v for k, v in want.items() if os.environ.get(k) != v}
+    gone = () if want is None else [k for k in os.environ if k not in want]
+    module = types.ModuleType("__main__")
+    module.__file__ = argv[0]
+    code = 0
+    with env_patch(change, gone):
+        try:
+            sys.argv, sys.modules["__main__"], tempfile.tempdir = list(argv), module, None
+            sys.stdin, sys.stdout, sys.stderr = io.TextIOWrapper(streams[0], encoding="utf-8"), \
+                io.TextIOWrapper(streams[1], encoding="utf-8"), io.TextIOWrapper(streams[2], encoding="utf-8", errors="backslashreplace")
+            if cwd:
+                os.chdir(cwd)
+            if key not in CODE:
+                CODE[key] = compile(script.read_bytes(), argv[0], "exec")
+            exec(CODE[key], module.__dict__)  # noqa: S102 - the tool under test
+        except SystemExit as stop:
+            code = stop.code if isinstance(stop.code, int) else 0 if stop.code is None else 1
+            if stop.code is not None and not isinstance(stop.code, int):
+                print(stop.code, file=sys.stderr)
+        except BaseException:  # noqa: BLE001 - python prints it and ends with 1
+            traceback.print_exc()
+            code = 1
+        finally:
+            for stream in (sys.stdout, sys.stderr):
+                try:
+                    stream.flush()
+                except (OSError, ValueError):
+                    pass
+            texts = [s.getvalue() if not s.closed else b"" for s in streams[1:]]
+            sys.argv, sys.stdin, sys.stdout, sys.stderr, sys.modules["__main__"], tempfile.tempdir = kept[:6]
+            os.chdir(kept[6])
+            sys.path[:] = kept[7]
+            for name in set(sys.modules) - before:  # what the tool loaded beside the standard library
+                if str(TOOLS.parent) in str(getattr(sys.modules[name], "__file__", None) or "") or name.startswith("dw_"):
+                    del sys.modules[name]
+            module.__dict__.clear()
+            gc.collect()  # a file the tool left open is closed at its end
+    return code & 0xFFFFFFFF if os.name == "nt" else code & 0xFF, texts[0], texts[1]
 
 
 def stderr_tail(text, size=300):
@@ -260,9 +370,9 @@ def test_gate(tmp):
     gate(tmp, "resume_empty", "resume", RESUME.replace("COMMS: NONE", "COMMS:"), 1, "COMMS: empty")
     gate(tmp, "resume_date", "resume", RESUME.replace("2026-01-02", "today"), 1, "UPDATED")
     gate(tmp, "order_ok", "order", ORDER.format(base="abc123"), 0)
-    gate(tmp, "order_vague", "order", ORDER.format(base="abc123").replace("- src/**", "- 相關檔案"), 1, "vague")
+    gate(tmp, "order_vague", "order", ORDER.format(base="abc123").replace("- src/**", "- 相關檔案"), 0, "WARN VAGUE SCOPE")  # 5.2.0 KI-383: words remind
     gate(tmp, "order_file_named_todo", "order", ORDER.format(base="abc123").replace("- src/**", "- todo.py"), 0)
-    gate(tmp, "order_etc", "order", ORDER.format(base="abc123").replace("- src/**", "- src/** etc."), 1, "vague")
+    gate(tmp, "order_etc", "order", ORDER.format(base="abc123").replace("- src/**", "- src/** etc."), 0, "WARN VAGUE SCOPE")
     gate(tmp, "order_broad", "order", ORDER.format(base="abc123").replace("- src/**", "- **"), 1, "too broad")
     gate(tmp, "order_absolute", "order", ORDER.format(base="abc123").replace("- src/**", "- C" ":/src"), 1, "relative")
     gate(tmp, "order_noscope", "order", ORDER.format(base="abc123").replace("SCOPE:", "NOTES:"), 1, "SCOPE: missing")
@@ -295,9 +405,9 @@ def test_gate(tmp):
     expect("no arguments", "gate_check.py", 2)
 
     old = tmp / "order_old.md"
-    old.write_text(ORDER.format(base="abc123").replace("2026-01-02", "2025-12-31").replace("- src/**", "- 相關檔案"), encoding="utf-8")
+    old.write_text(ORDER.format(base="abc123").replace("2026-01-02", "2025-12-31").replace("- src/**", "- **"), encoding="utf-8")
     new = tmp / "order_new.md"
-    new.write_text(ORDER.format(base="abc123").replace("- src/**", "- 相關檔案"), encoding="utf-8")
+    new.write_text(ORDER.format(base="abc123").replace("- src/**", "- **"), encoding="utf-8")
     undated = tmp / "report_undated.md"
     undated.write_text(REPORT.format(**{**good_report, "result": "DONE"}), encoding="utf-8")
     expect("an old file still fails without flags", "gate_check.py", 1, "--order", old, says="FAIL")
@@ -4402,7 +4512,7 @@ def test_weird_inputs_225(tmp):
     script = TOOLS.parent / "templates" / "weird_inputs.py"
     out = tmp / "weird_inputs_225"
     done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(script), str(out), "--deep", "50", "--long", "7000"],
-                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
     total += 1
     if done.returncode != 0 or "Traceback" in done.stdout + done.stderr:
         failures.append(f"weird_inputs: exit {done.returncode}: {(done.stdout + done.stderr)[-300:]!r}")
@@ -4440,7 +4550,7 @@ def test_weird_inputs_225(tmp):
     total += 1
     blocker = _write_text(tmp / "weird_inputs_225_file", "a file, not a folder\n")
     done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(script), str(blocker / "sub")],
-                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
     if done.returncode != 2 or "Traceback" in done.stdout + done.stderr or "cannot write" not in done.stdout:
         failures.append(f"weird_inputs: a folder it cannot write gave exit {done.returncode}: "
                         f"{(done.stdout + done.stderr)[-200:]!r}")
@@ -6206,7 +6316,7 @@ def test_container(tmp):
         full.update(env or {})
         full = {k: v for k, v in full.items() if v is not None}
         done = subprocess.run([bash, (box / "run_worker.sh").as_posix(), *linked_base, "--worktree-name", "w1", "--offline", *extra],
-                              capture_output=True, encoding="utf-8", env=full, stdin=subprocess.DEVNULL, timeout=60)
+                              capture_output=True, encoding="utf-8", env=full, stdin=subprocess.DEVNULL, timeout=300)
         read = lambda name: (fake_out / name).read_text(encoding="utf-8") if (fake_out / name).is_file() else None
         return done, read, host_path(read("gen") or "")
 
@@ -7547,7 +7657,7 @@ def test_choice_reconcile(tmp):
     expect("reconcile queue", "choice_reconcile.py", 0, *move, "--from", "PLANNED", "--to", "QUEUED", says="MOVED")
     racers = [subprocess.Popen([sys.executable, "-I", "-X", "utf8", str(TOOLS / "choice_reconcile.py"), *map(str, move), "--from", "QUEUED",
                                 "--to", "CLAIMED", "--session", name], stdout=subprocess.PIPE, encoding="utf-8") for name in ("director-a", "director-b")]
-    outcomes = sorted((p.wait(timeout=60), p.stdout.read().strip(), name) for p, name in zip(racers, ("director-a", "director-b")))
+    outcomes = sorted((p.wait(timeout=300), p.stdout.read().strip(), name) for p, name in zip(racers, ("director-a", "director-b")))
     check("reconcile: of two Directors only one claims", [code for code, _, _ in outcomes] == [0, 1] and "LOST" in outcomes[1][1], repr(outcomes))
     winner = outcomes[0][2]
     expect("reconcile status is shadow and names the stuck one", "choice_reconcile.py", 0, "status", "--db", ledger, "--now", "2030-01-01T00:00:00Z",
@@ -7644,7 +7754,7 @@ def test_choice_reconcile_v22(tmp):
            "--session", "A", says="LOST")
     racers = [subprocess.Popen([sys.executable, "-I", "-X", "utf8", str(TOOLS / "choice_reconcile.py"), *map(str, mv), "--from", "RECONCILE",
                                 "--to", "CLAIMED", "--session", name], stdout=subprocess.PIPE, encoding="utf-8") for name in ("B", "C")]
-    outcomes = sorted((p.wait(timeout=60), p.stdout.read().strip()) for p in racers)
+    outcomes = sorted((p.wait(timeout=300), p.stdout.read().strip()) for p in racers)
     check("v22 f01 of two takers only one claims", [c for c, _ in outcomes] == [0, 1] and "generation=2" in outcomes[0][1]
           and "LOST" in outcomes[1][1], repr(outcomes))
     holder = "B" if "holder=B" in outcomes[0][1] else "C"
@@ -10238,7 +10348,7 @@ def test_completion_visibility_230(tmp):
     expect("completion visibility: high + after alpha without a decision warns", c, 0, table,
            says=["WARN H1: high player visibility marked 'after alpha' without a recorded owner decision",
                  "| H1 |  | 25 |  | high |"], lacks=["WARN H2", "WARN M1", "WARN L1"])
-    expect("completion visibility: --strict fails it", c, 1, table, "--strict", says="WARN H1")
+    expect("completion visibility: --strict reminds too (5.2.0 KI-383)", c, 0, table, "--strict", says="WARN H1")
     expect("completion visibility: a word off the list fails", c, 1,
            _write_text(folder / "w.md", head + "| X | 25 | huge | | |\n"), says="FAIL X: visibility 'huge'")
     module = mutant(TOOLS / c, [('        if seen_by == "high" and DEFERRED.search(str(item.get("phase") or "")) and blank(item.get("decision")):\n',
@@ -10902,6 +11012,8 @@ def guarded(test, *args):
     global total
     if ONLY is not None and test.__name__ not in ONLY:  # 5.0.0 C4B B6: --only
         return None
+    if QUEUE is not None:  # 5.2.0 KI-379: main() names every group first, then they run
+        return QUEUE.append((test, args))
     if GIT is None and test.__name__ in GIT_GROUPS:
         return skip(test.__name__)
     import inspect
@@ -10918,9 +11030,166 @@ def guarded(test, *args):
             total, failures[mark[1]:] = mark[0], []
             return skip(test.__name__, f"needs {pathlib.Path(str(error.filename)).name} of the rule pack's repo, not installed here")
         if GIT is not None:
-            raise
+            return died(test.__name__)
         total, failures[mark[1]:] = mark[0], []  # the group is git work: none of its partial results count
         skip(test.__name__, f"needs git, none on PATH ({type(error).__name__} after it started)")
+    except (Exception, SystemExit):  # noqa: BLE001 - 5.2.0 KI-379: the other groups still run
+        died(test.__name__)
+
+
+def died(name):
+    """5.2.0 KI-379: the group ended with an error: a failure that says where."""
+    kind, error, trace = sys.exc_info()
+    if isinstance(error, subprocess.TimeoutExpired):
+        LATE.append(name)
+    where = " < ".join(f"{pathlib.Path(f.filename).name}:{f.lineno}" for f in reversed(traceback.extract_tb(trace)[-4:]))
+    check(f"{name} DIED", False, f"{kind.__name__}: {error} at {where}")
+
+
+def group_result(test, args):
+    """Run one group: {name, total, failures, skipped, ran, seconds} of it alone."""
+    start, marks = time.monotonic(), (total, len(failures), len(skipped), len(RAN_GROUPS))
+    CALLS.update(inside=0, started=0)
+    LATE.clear()
+    subprocess.run = smart_run
+    guarded(test, *args)
+    return {"name": test.__name__, "total": total - marks[0], "failures": failures[marks[1]:], "skipped": skipped[marks[2]:],
+            "ran": RAN_GROUPS[marks[3]:], "seconds": round(time.monotonic() - start, 1), "calls": dict(CALLS), "late": bool(LATE)}
+
+
+def progress(done, count, got, again=False):
+    bad = len(got["failures"])
+    state = "LATE" if again else "FAIL" if bad else "skip" if got["skipped"] and not got["total"] else "ok"
+    print(f"[{done}/{count}] {state} {got['name']} {got['total'] - bad}/{got['total']} {got['seconds']:.0f}s"
+          + (f" started={got['calls']['started']} inside={got['calls']['inside']}" if got.get("calls") else ""), flush=True)
+    for failure in got["failures"]:
+        print(f"    {failure}", flush=True)
+
+
+def worker_loop(groups):
+    """5.2.0 KI-379: one process of --jobs: a group name per line comes in, one line of JSON goes out. The groups themselves
+    get no input, and what they print goes nowhere, so that nothing of theirs is taken for a result."""
+    names = {test.__name__: (test, args) for test, args in groups}
+    given, out = os.fdopen(os.dup(0), encoding="utf-8"), os.fdopen(os.dup(1), "w", encoding="utf-8")
+    nothing = os.open(os.devnull, os.O_RDWR)
+    for fd in (0, 1, 2):
+        os.dup2(nothing, fd)
+    for line in given:
+        out.write(json.dumps(group_result(*names[line.strip()]), ensure_ascii=False) + "\n")
+        out.flush()
+
+
+def step_back():
+    """5.2.0 KI-379: a test run gives way to the work of the user: below normal priority, and what it starts takes it over."""
+    try:
+        if os.name == "nt":
+            import ctypes
+            kernel = ctypes.windll.kernel32
+            kernel.GetCurrentProcess.restype = ctypes.c_void_p
+            kernel.SetPriorityClass(ctypes.c_void_p(kernel.GetCurrentProcess()), 0x4000)  # BELOW_NORMAL_PRIORITY_CLASS
+        elif os.nice(0) < 5:
+            os.nice(5)
+    except (OSError, AttributeError):
+        pass
+
+
+def stop_tree(process):
+    """Stop a worker of this run and what it started. The worker is not waited for yet, so its number is still its own."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True)  # pid-safe: our own Popen
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)  # pid-safe: our own Popen, a session of its own
+        except OSError:
+            pass
+    process.kill()
+
+
+def run_jobs(names, jobs):
+    """5.2.0 KI-379: the results of the groups, each as it ends. A worker that ends or hangs costs its group, not the run."""
+    todo, done = queue.Queue(), queue.Queue()
+    for name in names:
+        todo.put(name)
+
+    def one_worker():
+        worker = None
+        while True:
+            try:
+                name = todo.get_nowait()
+            except queue.Empty:
+                break
+            start, late, line = time.monotonic(), [], ""
+            try:
+                if worker is None:
+                    worker = subprocess.Popen([sys.executable, "-I", "-X", "utf8", str(pathlib.Path(__file__).resolve()), "--worker",
+                                               *(["--real"] if REAL else [])],
+                                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8",
+                                              start_new_session=os.name != "nt")
+                timer = threading.Timer(GROUP_SECONDS, lambda w=worker: (late.append(1), stop_tree(w)))
+                timer.daemon = True
+                timer.start()
+                worker.stdin.write(name + "\n")
+                worker.stdin.flush()
+                line = worker.stdout.readline()
+                timer.cancel()
+                got = json.loads(line)
+            except (OSError, ValueError) as error:
+                why = f"no answer after {GROUP_SECONDS} s, stopped" if late else \
+                    f"its process ended (exit {worker.wait() if worker and not line else '?'}, {type(error).__name__})"
+                got = {"name": name, "total": 1, "failures": [f"{name} DIED: {why}"], "skipped": [], "ran": [],
+                       "seconds": time.monotonic() - start, "late": bool(late)}
+                worker = None
+            done.put(got)
+        if worker is not None:
+            worker.stdin.close()
+            worker.wait()
+        done.put(None)
+    threads = [threading.Thread(target=one_worker, daemon=True) for _ in range(min(jobs, len(names)))]
+    for thread in threads:
+        thread.start()
+    left = len(threads)
+    while left:
+        got = done.get()
+        if got is None:
+            left -= 1
+        else:
+            yield got
+
+
+def run_groups(groups):
+    """Run what main() named, one by one or --jobs at a time, and add the results up; the line on the time."""
+    start, times, late, names = time.monotonic(), [], [], [test.__name__ for test, _ in groups]
+    names.sort(key=lambda name: name not in FIRST)
+
+    def results():
+        global total
+        if JOBS == 1:
+            for test, args in groups:
+                yield group_result(test, args)
+            return
+        # a group that ran out of time beside the others is no failure yet: it runs again with nothing beside it, and that counts
+        for part, jobs in (([n for n in names if n not in ALONE], JOBS), ([n for n in names if n in ALONE], 1), (late, 1)):
+            if part is late and late:
+                print(f"TIMED_OUT {len(late)} group(s), now one at a time: {', '.join(late)}", flush=True)
+            for got in run_jobs(list(part), jobs):
+                if got.get("late") and part is not late:
+                    late.append(got["name"])
+                    progress(len(times), len(names), got, True)
+                    continue
+                total += got["total"]
+                failures.extend(got["failures"])
+                skipped.extend(got["skipped"])
+                RAN_GROUPS.extend(got["ran"])
+                yield got
+    for got in results():
+        times.append((got["seconds"], got["name"]))
+        progress(len(times), len(names), got)
+    missing = set(names) - {name for _, name in times}
+    if missing or len(times) != len(names):
+        check("every group gave one result", False, f"{len(times)} of {len(names)}; none from {sorted(missing)[:9]}")
+    if len(times) > 1:
+        print(f"GROUPS {len(times)}/{len(names)} jobs={JOBS} minutes={(time.monotonic() - start) / 60:.1f}; slowest: "
+              + ", ".join(f"{name} {seconds:.0f}s" for seconds, name in sorted(times, reverse=True)[:5]))
 
 
 # Runs a tool's --help with stdout / stderr in cp1252 (a Windows console with no CJK), whatever this machine uses;
@@ -18258,11 +18527,11 @@ def rg_tree_400(folder, tag):
     (parent Popen, child PID). Only these processes (started here) are ever stopped by the tests."""
     child_file = folder / f"{tag}_child.pid"
     script = ("import subprocess, sys, time, pathlib\n"
-              "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"
+              "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(1800)'])\n"
               f"pathlib.Path({str(child_file)!r}).write_text(str(c.pid))\n"
-              "time.sleep(120)\n")
+              "time.sleep(1800)\n")  # 5.2.0: 120 s ended by themselves on a busy PC before the stop under test looked
     parent = subprocess.Popen([sys.executable, "-I", "-c", script, f"dw_tree_{tag}"], stdin=subprocess.DEVNULL)
-    for _ in range(200):
+    for _ in range(1200):
         if child_file.is_file() and child_file.read_text().strip():
             return parent, int(child_file.read_text().strip())
         time.sleep(0.05)
@@ -18317,7 +18586,7 @@ def test_runtime_guards_400(tmp):
         parent, child = rg_tree_400(d, "own")
         started.append(parent)
         extra.append((child, rt.process_created(child) if child else None))
-        foreign = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], stdin=subprocess.DEVNULL)
+        foreign = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(1800)"], stdin=subprocess.DEVNULL)
         started.append(foreign)
         (d / "pids.txt").write_text(f"{parent.pid}  # test tree\n", encoding="utf-8")
         check("n1: the own tree started (parent and child live)",
@@ -18332,7 +18601,7 @@ def test_runtime_guards_400(tmp):
               out[-500:] + log_text)
         check("n1 stop: a process that is not the project's is refused and still runs",
               f"NOT_OURS {foreign.pid}" in out and foreign.poll() is None and rt.owner_alive(foreign.pid), out[-300:])
-        sig = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)", "dw_sig_400"],
+        sig = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(1800)", "dw_sig_400"],
                                stdin=subprocess.DEVNULL)
         started.append(sig)
         code, out = run("pause_ctl.py", "stop", "--root", sig.pid, "--match", r"dw_sig_400", "--config", cfg)
@@ -18595,13 +18864,16 @@ def test_runtime_guards_400(tmp):
     for name, body in (("g_b", "print('b out'); print('FAIL b broke'); print('groups: 1/2 passed; skipped=0')"),
                        ("g_a", "print('a out'); print('groups: 3/3 passed; skipped=1')"),
                        ("g_c", "print('groups: 2/2 passed; skipped=0')")):
-        code_text = (f"import time, pathlib; p = pathlib.Path({str(stamp / name)!r}); "
-                     f"p.write_text(str(time.time())); time.sleep(0.8); p.write_text(p.read_text() + ' ' + str(time.time())); {body}")
+        # 5.2.0 KI-379: each waits for the others to have begun (argv 1: how many), so a slow computer cannot pull them apart
+        code_text = (f"import sys, time, pathlib; p = pathlib.Path({str(stamp / name)!r}); "
+                     "p.write_text(str(time.time())); end = time.time() + 120\n"
+                     "while len(list(p.parent.glob('g_*'))) < int(sys.argv[1]) and time.time() < end: time.sleep(0.05)\n"
+                     f"time.sleep(0.3); p.write_text(p.read_text() + ' ' + str(time.time())); {body}")
         groups.append((name, [sys.executable, "-c", code_text]))
-    par = lock.run_parallel(groups, 3)
+    par = lock.run_parallel([(name, argv + ["3"]) for name, argv in groups], 3)
     spans = [tuple(map(float, (stamp / n).read_text().split())) for n in ("g_a", "g_b", "g_c")]
     overlap = max(s for s, _ in spans) < min(e for _, e in spans)
-    seq = lock.run_parallel(sorted(groups), 1)
+    seq = lock.run_parallel([(name, argv + ["1"]) for name, argv in sorted(groups)], 1)
     spans1 = sorted(tuple(map(float, (stamp / n).read_text().split())) for n in ("g_a", "g_b", "g_c"))
     one_at_a_time = all(spans1[i][1] <= spans1[i + 1][0] + 0.05 for i in range(2))
     text_par, code_par = lock.merge_group_output(par)
@@ -20873,10 +21145,11 @@ def test_runtime_known_400(tmp):
     (d / "order_po_ok.md").write_text("LANG = zh-Hant-TW\nPO 12-05 說：先做 B8c。\n出處: DD-016\n", encoding="utf-8")
     expect("b8c PO source: an order citing the PO with no source warns", "dispatch_check.py", 0, "--order",
            d / "order_po.md", says=["~ WARN PO_UNSOURCED", "line 2", "PO_SOURCE: WARN files=1 warnings=1"])
-    expect("b8c PO source: --strict blocks it", "dispatch_check.py", 1, "--order", d / "order_po.md", "--strict")
+    expect("b8c PO source: --strict reminds too (5.2.0 KI-383)", "dispatch_check.py", 0, "--order", d / "order_po.md", "--strict",
+           says="~ WARN PO_UNSOURCED")
     expect("b8c PO source: the next 出處 line is a source", "dispatch_check.py", 0, "--order", d / "order_po_ok.md",
            "--strict", says="PO_SOURCE: OK files=1 warnings=0")
-    expect("b8c PO source: a closing report is checked too (--report)", "dispatch_check.py", 1, "--report",
+    expect("b8c PO source: a closing report is checked too (--report)", "dispatch_check.py", 0, "--report",
            d / "order_po.md", "--strict", says="~ WARN PO_UNSOURCED")
     logdir = d / "polog"
     (logdir / "orders").mkdir(parents=True)
@@ -22137,7 +22410,7 @@ def test_dwlock_race_400b9b(tmp):
             procs = [subprocess.Popen([sys.executable, "-I", "-c", starter, str(TOOLS / "dwlock.py"), str(cfg), cls,
                                        repr(at), str(owner.pid)], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                       encoding="utf-8") for cls in ("PERF", "FUNC")]
-            outs = [proc.communicate(timeout=60) for proc in procs]
+            outs = [proc.communicate(timeout=300) for proc in procs]
             got = [out.strip() for out, _ in outs]
             broken += [err.strip()[-200:] for _, err in outs if err.strip()]
             both += got == ["ACQUIRED", "ACQUIRED"]
@@ -24885,7 +25158,7 @@ def test_ki_009_short_path_tmpdir(tmp):
         def derive(body, env_tmpdir=None):
             head = stub + (f'TMPDIR="{env_tmpdir}"\n' if env_tmpdir else "")
             done = subprocess.run([bash, "-c", head + init + body + f'\nprintf "%s" "${var.group(1)}"'],
-                                  capture_output=True, encoding="utf-8", stdin=subprocess.DEVNULL, timeout=60)
+                                  capture_output=True, encoding="utf-8", stdin=subprocess.DEVNULL, timeout=300)
             return done.stdout.strip()
         got = derive(line)
         check(f"ki 009 {script}: no TMPDIR: the temp base is TEMP as a Windows path", got == short, repr(got))
@@ -25805,7 +26078,7 @@ def test_ki_040_manual_scan_fails_on_step(tmp):
     steps.write_text("\n".join(KI040_STEPS) + "\n", encoding="utf-8")
     code, out = run("manual_step_scan.py", steps)
     kinds = {line.split()[2] for line in out.splitlines() if line.startswith("MANUAL_STEP")}
-    check("ki040 every kind of manual step fails", code == 1 and out.count("MANUAL_STEP") == len(KI040_STEPS)
+    check("ki040 every kind of manual step is shown", code == 0 and "MANUAL_SCAN: WARN" in out and out.count("MANUAL_STEP ") == len(KI040_STEPS)
           and kinds == {"ASK_USER", "MANUAL", "TERMINAL", "HOOKS_UI", "YOU_DO"}, out)
     fine = tmp / "ki040_fine.md"
     fine.write_text("\n".join(KI040_FINE) + "\n", encoding="utf-8")
@@ -25814,7 +26087,7 @@ def test_ki_040_manual_scan_fails_on_step(tmp):
     bare = tmp / "ki040_bare.md"
     bare.write_text("- 請使用者自己跑 <!-- manual-step: ok -->\n", encoding="utf-8")
     code, out = run("manual_step_scan.py", bare)
-    check("ki040 an ok marker without a reason does not count", code == 1, out)
+    check("ki040 an ok marker without a reason does not count", "hits=1" in out, out)
     code, out = run("manual_step_scan.py")
     check("ki040 the rules pack has no manual step and the scan prints nothing", code == 0 and out == "", out)
     code, out = run("manual_step_scan.py", "--summary")
@@ -25919,7 +26192,7 @@ def test_ki_043_no_disable_hook_advice(tmp):
     off = tmp / "ki043_off.md"
     off.write_text("\n".join(KI043_OFF) + "\n", encoding="utf-8")
     code, out = run("manual_step_scan.py", off)
-    check("ki043 every piece of turn-it-off advice fails as GUARD_OFF", code == 1
+    check("ki043 every piece of turn-it-off advice is shown as GUARD_OFF", code == 0
           and out.count(" GUARD_OFF ") == len(KI043_OFF), out)
     fine = tmp / "ki043_fine.md"
     fine.write_text("\n".join(KI043_FINE) + "\n", encoding="utf-8")
@@ -25929,7 +26202,7 @@ def test_ki_043_no_disable_hook_advice(tmp):
     rules.write_text(json.dumps({"rules": [{"id": "G99", "reason": "x is blocked", "allowed": "disable the hook first"}]}),
                      encoding="utf-8")
     code, out = run("manual_step_scan.py", rules)
-    check("ki043 a rules file whose allowed text says to turn the hook off fails", code == 1
+    check("ki043 a rules file whose allowed text says to turn the hook off is shown", code == 0
           and ":G99 GUARD_OFF" in out, out)
     code, out = run("manual_step_scan.py", TOOLS / "guard_rules.json")
     check("ki043 the shipped rules texts pass", code == 0 and out == "", out)
@@ -26417,6 +26690,7 @@ def test_ki_173_po_acceptance_passes(tmp):
     """5.0.0 KI-173: the same words with a PO_ACCEPTANCE line naming the PO's record do not warn."""
     folder = tmp / "ki173b"
     _wt260(folder / "R.md", "RESULT: PASS\nPO_ACCEPTANCE: evidence/po_acceptance.json\nART_PASS（PO 2026-12-11）\n")
+    _wt260(folder / "evidence" / "po_acceptance.json", json.dumps(KI383_RECORD))
     code, out = ki68_run("gate_check.py", "--report", folder / "R.md")
     check("KI-173: ART_PASS with PO_ACCEPTANCE does not warn", "SELF_ACCEPTANCE" not in out, out[-300:])
 
@@ -29124,7 +29398,7 @@ def test_ki_102_103_run_worker_leftovers(tmp):
                     "PATH": str(fake_bin) + os.pathsep + os.environ.get("PATH", ""), "TMPDIR": run_tmp.as_posix()})
         done = subprocess.run([bash, script.as_posix(), "--clone", clone.as_posix(), "--name", "w1", "--director",
                                director.as_posix(), "--offline"], capture_output=True, encoding="utf-8", errors="replace", env=env,
-                              stdin=subprocess.DEVNULL, timeout=60)
+                              stdin=subprocess.DEVNULL, timeout=300)
         said = log.read_text(encoding="utf-8") if log.is_file() else ""
         return done, said, sorted(p.name for p in run_tmp.iterdir())
 
@@ -29480,7 +29754,7 @@ def test_ki_063_audit_lock_slow_machine(tmp):
         ready = holder.stdout.readline().strip()
         done, count, took = append(log)
     finally:
-        holder.wait(timeout=60)
+        holder.wait(timeout=300)
     check("KI-063: a lock held 7 s by another writer is waited out and the entry is appended",
           ready == "held" and done.returncode == 0 and count == 1 and took >= 5,
           f"ready={ready!r} rc={done.returncode} lines={count} took={took:.1f}s {done.stderr[-300:]}")
@@ -29513,7 +29787,7 @@ def test_ki_064_worker_clone_import_isolated(tmp):
     for rnd in range(3):
         kits = [make(f"r{rnd}w{i}") for i in range(2)]
         procs = [ki_import(bash, script, repo, bundle, env, wait=False) for repo, bundle, _ in kits]
-        outs = [p.communicate(timeout=180) for p in procs]
+        outs = [p.communicate(timeout=600) for p in procs]
         for (repo, _, tip), proc, (out, err) in zip(kits, procs, outs):
             out, err = out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
             got = subprocess.run(["git", "-C", str(repo), "rev-parse", "-q", "--verify", "refs/dw-workers/n1/wb"],
@@ -29989,14 +30263,16 @@ def test_ki_173_po_acceptance_field_strict(tmp):
              "advice": "RESULT: PARTIAL\n建議 PO 驗收；ART_PASS 保留給 PO。\n"}
     for name, text in cases.items():
         _wt260(folder / f"{name}.md", text)
+    _wt260(folder / "evidence" / "po_acceptance.json", json.dumps(KI383_RECORD))
+    _wt260(folder / "DIRECTOR_LOG.md", "PO：可以，這版收\n" * 120)
     for name in cases:
         code, plain = ki68_run("gate_check.py", "--report", folder / f"{name}.md")
         code_s, strict = ki68_run("gate_check.py", "--report", folder / f"{name}.md", "--strict")
         flagged = name in ("none", "date", "pending")
         check(f"KI-173 C2A: {name}: WARN by default only when the PO's acceptance is not named",
               ("~ WARN SELF_ACCEPTANCE" in plain) == flagged and "- SELF_ACCEPTANCE" not in plain, plain[-400:])
-        check(f"KI-173 C2A: {name}: --strict fails it (with the allowed line) only then",
-              ("- SELF_ACCEPTANCE" in strict) == flagged and "works with" not in strict
+        check(f"KI-173 C2A: {name}: --strict fails a record that leads nowhere (with the allowed line), never a word",
+              ("- SELF_ACCEPTANCE" in strict) == (name == "date") and "works with" not in strict
               and (not flagged or "Allowed: `PO_ACCEPTANCE: <date>" in strict), strict[-400:])
     _wt260(folder / "ds" / "DIRECTOR_STATE.md", "PHASE: build\nDOWNSTREAMS: repo-game\n")
     _wt260(folder / "ds" / "work" / "R.md", "RESULT: PASS\nDONE: P1 fix of the parser\n")
@@ -30016,9 +30292,9 @@ def test_ki_173_po_acceptance_field_strict(tmp):
           == [True, True, False, False, False, False, True, False], "")
     rules = {r["id"]: r for r in getattr(mod, "BLOCK_RULES", [])}
     check("KI-173 C2A: both strict checks are in BLOCK_RULES with purpose and 3+ negatives, and the probe still stops "
-          "a bare ART_PASS", all(len(rules.get(k, {}).get("negatives", [])) >= 3 and rules[k].get("purpose")
+          "a record with no source", all(len(rules.get(k, {}).get("negatives", [])) >= 3 and rules[k].get("purpose")
                                 for k in ("SELF_ACCEPTANCE", "DOWNSTREAM_SYNC"))
-          and mod.false_block_probe("SELF_ACCEPTANCE", "RESULT: PASS\nART_PASS\n"), str(sorted(rules)))
+          and mod.false_block_probe("SELF_ACCEPTANCE", "RESULT: PASS\nPO_ACCEPTANCE: 2026-12-11\n"), str(sorted(rules)))
 
 
 C1A6_PASS = (
@@ -30605,7 +30881,7 @@ def test_c1a_15_guard_rules_all_prose(tmp):
                                                      "purpose": "keep x", "why_not_remind": "x is fast"},
                                                     **{key: "disable the hook first"})]}), encoding="utf-8")
         code, out = run("manual_step_scan.py", rules)
-        check(f"c1a15 turn-it-off advice in {key} fails", code == 1 and ":G98 GUARD_OFF" in out, out)
+        check(f"c1a15 turn-it-off advice in {key} is shown", code == 0 and ":G98 GUARD_OFF" in out, out)
     example = tmp / "c1a15_example.json"
     example.write_text(json.dumps({"rules": [{"id": "G97", "reason": "x", "example_block": ["disable the hook first"]}]}),
                        encoding="utf-8")
@@ -34863,7 +35139,7 @@ def pb2_quote_wrong(module, tmp, label):
     if bash and command:
         pathlib.Path(flag).write_text("paused", encoding="utf-8")
         call = json.dumps({"tool_name": "Write", "tool_input": {"file_path": "x.txt", "content": "a"}})
-        done = subprocess.run([bash, "-c", command], input=call, capture_output=True, encoding="utf-8", timeout=60)
+        done = subprocess.run([bash, "-c", command], input=call, capture_output=True, encoding="utf-8", timeout=300)
         pathlib.Path(flag).unlink()
         if done.returncode != 2 or "PAUSED" not in done.stdout + done.stderr:
             wrong.append(f"the hook shell did not find the pause flag: {done.returncode} {(done.stdout + done.stderr)[-200:]}")
@@ -34893,7 +35169,7 @@ def pb2_quote_wrong(module, tmp, label):
             wrong.append(f"{name}: changed although nothing needs it: {shell!r}")
     if bash:
         said = subprocess.run([bash, "-c", "printf %s " + module.shell_command(pairs[2][1]).split("--pause-flag ")[1]],
-                              capture_output=True, encoding="utf-8", timeout=60).stdout
+                              capture_output=True, encoding="utf-8", timeout=300).stdout
         if said != "C" + ":/it's $x/P":
             wrong.append(f"apostrophe and $ do not reach the shell as written: {said!r}")
     return wrong
@@ -37882,7 +38158,7 @@ def test_ki_258_pay_is_not_a_step(tmp):
     for n, line in enumerate(KI258_HIT):
         rel_write(d / f"hit{n}.md", f"# x\n\n{line}\n")
         code, out = run("manual_step_scan.py", d / f"hit{n}.md")
-        check(f"KI-258: a step is found: {line}", code == 1 and "MANUAL_STEP" in out and "ASK_USER" in out, out)
+        check(f"KI-258: a step is found: {line}", code == 0 and "MANUAL_STEP" in out and "ASK_USER" in out, out)
     rel_write(d / "fine.md", "# x\n\n" + "\n".join(KI258_FINE) + "\n")
     code, out = run("manual_step_scan.py", d / "fine.md")
     check("KI-258: the counter-examples stay silent (付款方式, a decision, a negation, the PO's decision)",
@@ -38455,9 +38731,9 @@ def test_ki_179_normal_flow_no_reminder(tmp):
 
 
 def test_p20_future_timestamp_fails(tmp):
-    """WO-60 P-20 (one item with KI-179): the FUTURE_TIMESTAMP check fails (exit 1) on a record time later than now,
+    """WO-60 P-20 (one item with KI-179): the FUTURE_TIMESTAMP check fails (exit 1) on a record field later than now,
     so a gate that runs it can stop on it; a file nobody can read is an input error (2), not a pass."""
-    path = c3l5_future_files(tmp, "p20", "| 2026-12-12 | ok |\n| 2027-01-01 08:00 | 寫成未來的時間 |\n")
+    path = c3l5_future_files(tmp, "p20", "| 2026-12-12 | ok |\nUPDATED: 2027-01-01 08:00\n")
     expect("p20 a future record time fails", "check_future_time.py", 1, "scan", path, "--now", C3L5_NOW,
            "--tz", "+08:00", says=["~ WARN FUTURE_TIMESTAMP", ":2 2027-01-01 08:00", "future=1"])
     expect("p20 no readable file is NOT_RUN, exit 2", "check_future_time.py", 2, "scan",
@@ -38759,7 +39035,7 @@ def test_ki_17x_normal_flow_no_reminder(tmp):
         proc = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "rule_hints.py"), "event", event,
                                "--repo", str(repo), "--state-dir", str(repo / ".cli_state"),
                                "--now", C3L5_HINT_NOW], input=json.dumps(payload), capture_output=True,
-                              encoding="utf-8", timeout=60)
+                              encoding="utf-8", timeout=300)
         check(f"ki17x CLI {event} {payload['tool_name']}: 0 output, exit 0", proc.returncode == 0
               and proc.stdout == "" and proc.stderr == "", proc.stdout + proc.stderr)
     check("ki17x a call that triggers nothing writes no state", not (repo / ".cli_state").exists())
@@ -38785,7 +39061,7 @@ def test_ki_257_audit_surrogate_reported(tmp):
     payload = ('{"session_id":"s","tool_name":"Bash","tool_input":{"command":"echo cut ' + chr(92) + 'ud83e"},'
                '"tool_response":"ok"}')  # the JSON escape of a lone surrogate, as a hook may send it
     proc = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "audit_log.py"), "append", "--log", str(log)],
-                          input=payload, capture_output=True, encoding="utf-8", timeout=60)
+                          input=payload, capture_output=True, encoding="utf-8", timeout=300)
     check("ki257 the hook writes a call holding a cut emoji", proc.returncode == 0 and "written=no" not in proc.stderr
           and len(log.read_text(encoding="utf-8").splitlines()) == 3, proc.stderr)
     expect("ki257 the log written that way verifies", "audit_log.py", 0, "verify", "--log", log, says="entries=3",
@@ -39090,7 +39366,7 @@ def test_ki_152_plan_orphan_row_fails(tmp):
     for n, word in enumerate(("❓", "狀態不明", "沒工單", "沒人追")):
         plan = d / f"p{n}.md"
         plan.write_text(C3L6_PLAN_HEAD + f"| 暫停路徑統一 | {word} | — |\n", encoding="utf-8")
-        expect(f"ki152: {word} alone fails", "plan_rows_check.py", 1, plan, says=["FAIL", "✗ PLAN_ORPHAN_ROW", ":3:"])
+        expect(f"ki152: {word} alone is shown", "plan_rows_check.py", 0, plan, says=["WARN", "~ WARN PLAN_ORPHAN_ROW", ":3:"], lacks="FAIL")
     two = d / "two.md"
     two.write_text("# 總表\n\nMASTER = PLAN.md\n", encoding="utf-8")
     plan = d / "PLAN.md"
@@ -39126,9 +39402,9 @@ def test_ki_152_wait_owner_needs_reason(tmp):
         plan = d / f"o{n}.md"
         plan.write_text(C3L6_PLAN_HEAD + row + "\n", encoding="utf-8")
         if code:
-            expect(f"ki152: {row} needs a reason", "plan_rows_check.py", 1, plan, says="✗ PLAN_WAIT_OWNER_NO_REASON")
+            expect(f"ki152: {row} needs a reason", "plan_rows_check.py", 0, plan, says="~ WARN PLAN_WAIT_OWNER_NO_REASON")
         else:
-            expect(f"ki152: {row} passes", "plan_rows_check.py", 0, plan, says="OK", lacks="✗")
+            expect(f"ki152: {row} passes", "plan_rows_check.py", 0, plan, says="OK", lacks=["✗", "WARN"])
 
 
 def test_ki_152_row_with_wo_passes(tmp):
@@ -39150,7 +39426,7 @@ def test_ki_152_row_with_wo_passes(tmp):
     expect("ki152: --config checks the named table", "plan_rows_check.py", 0, "--config", cfg, says="OK")
     pr = load_tool_240("plan_rows_check")
     check("ki152: problems() is callable for stop_gate", pr.problems("| a | b |\n|---|---|\n| x | 沒工單 |\n", "p.md")
-          and pr.problems("| a | b |\n|---|---|\n| x | 沒工單 |\n", "p.md")[0].startswith("✗ PLAN_ORPHAN_ROW"), "")
+          and pr.problems("| a | b |\n|---|---|\n| x | 沒工單 |\n", "p.md")[0].startswith("~ WARN PLAN_ORPHAN_ROW"), "")
 
 
 def test_ki_160_order_template_has_test_plan(tmp):
@@ -39629,9 +39905,8 @@ def test_c3w_hook2_release_rules_manual(tmp):
            config, says=["STEP rules: OK DW rule changes since v1.0.0", "STEP manual: OK MANUAL_SCAN: OK",
                          "RELEASE: DRY_RUN"])
     work, config = cases["manual"]
-    expect("hook #2: a doc that hands a step to the user stops at the manual step", r, 1, "--repo", work, "--config",
-           config, says=["MANUAL_STEP docs/01_rules.md:3", "STEP FAIL: manual_step_scan: exit 1", "RELEASE: FAIL"],
-           lacks=["STEP selftest"])
+    expect("hook #2: a doc that hands a step to the user is shown at the manual step", r, 0, "--repo", work, "--config",
+           config, says=["MANUAL_STEP docs/01_rules.md:3", "STEP manual: WARN MANUAL_SCAN: WARN", "RELEASE: DRY_RUN"])
     work, config = cases["bare"]
     expect("hook #2: a repo without the two tools skips both steps", r, 0, "--repo", work, "--config", config,
            says=["STEP rules: SKIP HEAD has no tools/rule_change.py", "STEP manual: SKIP HEAD has no "
@@ -39762,7 +40037,10 @@ def test_c3w_hook8_line_requests(tmp):
     os.environ["DW_NOW"] = "2026-11-14T03:30:00+08:00"
     try:
         resume.write_text(RESUME_OK + "- 2026-11-15 09:00 +08:00 跑完全套\n", encoding="utf-8")
-        expect("hook #8: a record time a day ahead of now fails FUTURE_TIMESTAMP", "gate_check.py", 1, "--resume",
+        expect("hook #8: a line that may be a plan only reminds (5.2.0 KI-383)", "gate_check.py", 0, "--resume", resume,
+               says="WARN FUTURE_TIMESTAMP line 8")
+        resume.write_text(RESUME_OK + "- ts: 2026-11-15 09:00 +08:00 跑完全套\n", encoding="utf-8")
+        expect("hook #8: a record field a day ahead of now fails FUTURE_TIMESTAMP", "gate_check.py", 1, "--resume",
                resume, says=["FUTURE_TIMESTAMP line 8", "read the time from the clock"])
         resume.write_text(RESUME_OK + "- 預計 2026-11-15 09:00 +08:00 跑完全套\n", encoding="utf-8")
         expect("hook #8: the same time marked 預計 passes", "gate_check.py", 0, "--resume", resume,
@@ -40431,7 +40709,7 @@ def test_ki_162_guard_check_rules(tmp):
            says=["MISSING registry", "standard 'templates/NONE.md' is not a file of the checkout"])
     c3l5_write(repo, {"tools/RULES_REGISTRY.json": c3l5_registry(good + [c3l5_row("R-1")])})
     expect("ki162 a registry problem is a missing item", "guard_check.py", 1, "--rules", repo,
-           says=["MISSING registry", "RULE_DUPLICATE R-1", "rules_registry.py check"])
+           says=["MISSING registry", "RULE_DUPLICATE R-1", "rules_registry.py\" check"])
     c3l5_write(repo, {"tools/RULES_REGISTRY.json": c3l5_registry(good)})
     ledger = repo / "KI.md"
     cases = [
@@ -40537,7 +40815,17 @@ def only_groups(argv):
     ap.add_argument("--changed", nargs="?", const="HEAD", metavar="BASE", help="5.1.0 (KI-331): the groups that name what "
                     "changed since BASE (default HEAD: the uncommitted work), every group when that cannot be told; not "
                     "release evidence")
+    ap.add_argument("--jobs", type=int, default=1, metavar="N", help="5.2.0 (KI-379): run N groups at a time (default 1, one by "
+                    "one); the same groups and checks")
+    ap.add_argument("--real", action="store_true", help="5.2.0 (KI-379): start a process for every call of a tool; slower")
+    ap.add_argument("--first", default="", metavar="NAME[,NAME]", help="5.2.0 (KI-379): these groups go first")
+    ap.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
+    if a.jobs < 1:
+        ap.error("--jobs needs 1 or more")
+    globals().update(JOBS=a.jobs, WORKER=a.worker, REAL=a.real, SLOW=5 if a.worker else 1, FIRST=tuple(a.first.split(",")))
+    if a.worker:
+        return None
     if sum((bool(a.only), a.install_only, a.quick, a.docs, a.changed is not None)) > 1 and (a.quick or a.docs or a.changed is not None):
         ap.error("--quick, --docs, --changed, --only and --install-only do not go together")
     if a.docs:
@@ -41290,7 +41578,7 @@ NOT_EVIDENCE = "NOT_RELEASE_EVIDENCE"
 DOC_GROUPS = ("test_must_read_size", "test_must_read_reasons", "test_chain_size_300", "test_readme_prompt_first",
               "test_ki_256_bootstrap_readme_agree", "test_ki_255_readme_map", "test_first_step_docs", "test_po_page_docs",
               "test_rules_docs_230", "test_govern_docs_400", "test_variant_readme_300")
-RUNNER = {"guarded", "check", "expect", "run", "skip", "only_groups", "tier_plan", "changed_groups", "group_texts", "top_level",
+RUNNER = {"smart_run", "can_answer", "answer", "guarded", "died", "step_back", "stop_tree", "progress", "group_result", "worker_loop", "run_jobs", "run_groups", "check", "expect", "run", "skip", "only_groups", "tier_plan", "changed_groups", "group_texts", "top_level",
           "main_groups", "git_lines"}  # a change here can change every result
 
 
@@ -41340,7 +41628,7 @@ def git_lines(root, *args):
     """The NUL-separated output of a git command, None when it fails (no git, no repo, no such base)."""
     try:
         done = subprocess.run(["git", "-C", str(root), *args], capture_output=True, encoding="utf-8", errors="replace",
-                              timeout=60)
+                              timeout=300)
     except (OSError, subprocess.TimeoutExpired):
         return None
     return [x for x in done.stdout.split("\0") if x] if done.returncode == 0 else None
@@ -41907,7 +42195,7 @@ def test_ki_347_requests_in_the_delivered_version(tmp):
     tool = TOOLS / "request_ledger.py"
     check("ki347 what is live is in the version", not (left := wrong(load_tool_240("request_ledger"))), left)
     for name, swap in {"commit": ("            if not held:\n", "            if False:\n"),
-                       "switch": ("            if got != want.lower():", "            if False:"),
+                       "switch": ("            if got != want:", "            if False:"),
                        "undecided": ("    left += [n for n in off", "    left += [] and [n for n in off") if False else
                                     ("return list(dict.fromkeys(left)), read_files", "return [], read_files"),
                        "late": ("            elif date < today:", "            elif False:")}.items():
@@ -42213,12 +42501,12 @@ def test_ki_357_header_older_than_the_notes(tmp):
         cases = (("older", "UPDATED: 2026-12-21 15:42\n- 2026-12-22 07:30 做完\n", True), ("the same", "UPDATED: 2026-12-22 07:30\n- 2026-12-22 07:40 做完\n", False),
                  ("a plan", "UPDATED: 2026-12-21 15:42\n- 預計 2026-12-22 07:30 上線\n", False), ("a later time", "UPDATED: 2026-12-21 15:42\n- 2026-12-24 07:30 x\n", False),
                  ("in code", "UPDATED: 2026-12-21 15:42\n```\n2026-12-22 07:30 x\n```\n", False), ("no header", "- 2026-12-22 07:30 x\n", False))
-        return [name for name, text, want in cases if bool(module.stale_header(head + text, now)) != want]
+        return [name for name, text, want in cases if bool(module.stale_header(head + text, now, tz=now.tzinfo)) != want]
     check("ki357 the header", not (left := wrong(load_tool_240("check_future_time"))), left)
     module = mutant(TOOLS / "check_future_time.py", [("newest[0] - top[0] > datetime.timedelta(minutes=slack_min)", "False")], "ki357")
     if module:
         killed("ki357 the header", wrong(module))
-    root = p520_project(tmp / "ki357", {"DIRECTOR/RESUME_STATE.md": head + "UPDATED: 2026-12-21 15:42 +08:00\n- 2026-12-22 07:30 做完\n"})
+    root = p520_project(tmp / "ki357", {"DIRECTOR/RESUME_STATE.md": head + "UPDATED: 2026-12-21 15:42 +08:00\n- 2026-12-22 07:30 +08:00 做完\n"})
     done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "resume_inject.py"), "--file", str(root / "DIRECTOR" / "RESUME_STATE.md"), "--now", now.isoformat()],
                           input=b"", capture_output=True, timeout=120)
     check("ki357 said at the start", done.returncode == 0 and "RESUME_HEADER_OLD" in done.stdout.decode("utf-8"), done.stdout.decode("utf-8", "replace"))
@@ -43187,23 +43475,454 @@ def p520_folder(path):
     return path
 
 
+def test_ki_379_many_groups_at_a_time(tmp):
+    """5.2.0 KI-379: --jobs N runs the groups of main(), all of them and the same checks as one by one; each prints a line when
+    it ends; a group that raises, ends its process or hangs is a failure and the others still run."""
+    repo = f502_tier_repo(pathlib.Path(tmp) / "ki379")
+    suite = repo / "tools" / "selftest.py"
+    text = suite.read_text(encoding="utf-8")
+
+    def lines(out):
+        return sorted(re.findall(r"^\[\d+/3\] (\w+ \w+ \d+/\d+) \d+s\b", out, re.M))
+    one, many = f502_tier_run(repo), f502_tier_run(repo, "--jobs", "2")
+    want = [f"ok test_zz_{name} 1/1" for name in ("alpha", "beta", "other")]
+    check("ki379 the same groups and checks either way", one[0] == many[0] == 0 and lines(one[1]) == lines(many[1]) == want
+          and all(out.strip().splitlines()[-1] == "selftest: 3/3 passed; skipped=0" for _, out in (one, many)), one[1] + many[1])
+    check("ki379 the time and the slowest groups", "GROUPS 3/3 jobs=2" in many[1], many[1])
+
+    def dies(how, *args, runner=()):
+        changed = text.replace('    check("zz beta", "beta.py" and True)', f"    {how}").replace("GROUP_SECONDS = 3600", "GROUP_SECONDS = 8")
+        for old, new in runner:
+            changed = changed.replace(old, new, 1)
+        suite.write_text(changed, encoding="utf-8")
+        code, out = f502_tier_run(repo, *args)
+        rest = all(f"ok test_zz_{name} 1/1" in out for name in ("alpha", "other"))
+        return "" if code == 1 and rest and "test_zz_beta DIED" in out and "selftest: 2/3 passed" in out else out[-600:] or "nothing"
+    for name, how, args in (("an error, one by one", 'raise ValueError("x")', ()), ("a file that is not there", 'open("nowhere.txt")', ()),
+                            ("sys.exit, at a time", "sys.exit(0)", ("--jobs", "2")), ("its process ends", "os._exit(0)", ("--jobs", "2")),
+                            ("it hangs, twice", "time.sleep(300)", ("--jobs", "2"))):
+        left = dies(how, *args)
+        check(f"ki379 {name}: a failure, and the others run", not left, left)
+    killed("ki379 without the catch the run ends", bool(dies('raise ValueError("x")', runner=[("    except (Exception, SystemExit):", "    except KeyError:")])))
+    # out of time beside the others: again alone, and that result counts
+    flag = (repo / "began.txt").as_posix()
+    slow = f'mark = pathlib.Path("{flag}")\n    if not mark.exists():\n        mark.write_text("x")\n        raise subprocess.TimeoutExpired("x", 1)\n    check("zz beta", True)'
+    suite.write_text(text.replace('    check("zz beta", "beta.py" and True)', "    " + slow), encoding="utf-8")
+    code, out = f502_tier_run(repo, "--jobs", "2", "--first", "test_zz_other")
+    check("ki379 a time-out runs again alone", code == 0 and "TIMED_OUT 1 group(s), now one at a time: test_zz_beta" in out and "LATE test_zz_beta" in out
+          and "selftest: 3/3 passed" in out and "GROUPS 3/3" in out, out[-700:])
+    suite.write_text(text.replace("            done.put(got)\n", '            done.put(got) if "beta" not in name else None\n', 1), encoding="utf-8")
+    code, out = f502_tier_run(repo, "--jobs", "2")
+    check("ki379 a group with no result fails the run", code == 1 and "none from ['test_zz_beta']" in out, out[-600:])
+    code, out = f502_tier_run(repo, "--jobs", "0")
+    check("ki379 --jobs 0 is an error", code == 2, out[-300:])
+
+
+class Ki380:
+    """A host folder, two projects with a pushable branch, and conversations written for the test; HOME and CLAUDE_CONFIG_DIR
+    point into it, so no conversation of this computer is read."""
+
+    def __init__(self, folder):
+        self.host, self.moved = folder / "home" / ".claude", folder / "moved"
+        for name in ("shop", "blog"):
+            repo = folder / name
+            (repo / "DIRECTOR").mkdir(parents=True)
+            (repo / "DIRECTOR" / "DIRECTOR_LOG.md").write_text("# log\n", encoding="utf-8")
+            git = lambda *a, repo=repo: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], cwd=repo, check=True, capture_output=True)
+            git("init", "-q", "-b", "main")
+            git("commit", "-q", "--allow-empty", "-m", "x")
+            git("branch", "old")
+            git("remote", "add", "origin", str(folder / "none.git"))
+        self.folder = folder
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "DW_"))}
+        self.env.update(HOME=str(folder / "home"), USERPROFILE=str(folder / "home"), CLAUDE_CONFIG_DIR=str(self.host))
+
+    def talk(self, folder, repo="shop"):
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"{uuid.uuid4()}.jsonl"
+        said = {"type": "user", "uuid": str(uuid.uuid4()), "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(), "sessionId": path.stem,
+                "cwd": str(self.folder / repo), "origin": {"kind": "human"}, "message": {"role": "user", "content": "把 old 分支推上去"}}
+        path.write_text(json.dumps(said, ensure_ascii=False) + "\n", encoding="utf-8")
+        return path, said["uuid"]
+
+    def grant(self, path, ident, repo="shop"):
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "consent.py"), "grant", "--message", ident, "--session", path.stem,
+                               "--transcript", str(path), "--", "git", "push", "origin", "old"], cwd=self.folder / repo, env=self.env, capture_output=True, encoding="utf-8")
+        return done.returncode, done.stdout + done.stderr
+
+    def passes(self, source, repo="shop"):
+        call = {"session_id": pathlib.Path(source).stem, "transcript_path": str(source), "cwd": str(self.folder / repo), "hook_event_name": "PreToolUse",
+                "tool_name": "Bash", "tool_input": {"command": "git push origin old"}}
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "hook_guard.py"), "--rules", str(TOOLS / "guard_rules.json"), "--profile", "worker",
+                               "--mode", "block"], input=json.dumps(call), cwd=self.folder / repo, env=self.env, capture_output=True, encoding="utf-8")
+        return done.returncode == 0 and '"deny"' not in done.stdout, (done.returncode, (done.stdout + done.stderr)[-500:])
+
+
+def test_ki_380_a_linked_project_folder(tmp):
+    """5.2.0 KI-380: a yes recorded from a conversation in a linked project folder (a junction, a symlink) counts; the
+    conversation of another project, or of a folder that is no link of the host, still does not."""
+    k = Ki380(tmp / "ki380")
+    projects = k.host / "projects"
+    path, ident = k.talk(projects / "plain")
+    check("ki380 nothing recorded yet: held", not k.passes(path)[0], k.passes(path))
+    got = k.grant(path, ident)
+    check("ki380 a plain folder", got[0] == 0 and k.passes(path)[0], (got, k.passes(path)))
+    (tmp / "ki380" / "moved" / "shop").mkdir(parents=True)
+    why = ki329_link(projects / "linked", k.moved / "shop")
+    if why:
+        skip("ki380 linked project folder", why)
+        return
+    books = lambda: [p for p in (k.folder / "shop").rglob("dw-consents/*.json")]
+    for p in books():
+        p.unlink()
+    path, ident = k.talk(projects / "linked")
+    got = k.grant(path, ident)
+    check("ki380 a linked folder", got[0] == 0 and k.passes(path)[0], (got, k.passes(path)))
+    check("ki380 the hook is given the real place", k.passes(k.moved / "shop" / path.name)[0], k.passes(k.moved / "shop" / path.name))
+    worker, _ = k.talk(projects / "plain")
+    check("ki380 a worker of the project uses it", k.passes(worker)[0], k.passes(worker))
+    if os.name == "nt":
+        check("ki380 other letter case", k.passes(str(path).swapcase())[0], k.passes(str(path).swapcase()))
+    # not loosened
+    other, _ = k.talk(projects / "blog", "blog")
+    check("ki380 another project's repository: held", not k.passes(other, "blog")[0], k.passes(other, "blog"))
+    book = json.loads(books()[0].read_text(encoding="utf-8"))
+    forged, _ = k.talk(k.moved / "blog")  # beside the linked folder, and no link leads there
+    consent, kept = load_tool_240("consent"), os.environ.get("CLAUDE_CONFIG_DIR")
+    ki329_link(k.folder / "host2", k.host)
+    cases = ((True, path, path), (True, k.folder / "host2" / "projects" / "plain" / worker.name, path), (True, k.moved / "shop" / path.name, worker), (True, path, k.moved / "shop" / path.name), (True, worker, k.moved / "shop" / path.name),
+             (False, forged, path), (False, forged, worker), (False, path, forged), (False, k.folder / "shop" / "x.jsonl", path), (False, k.moved / "x.jsonl", path))
+    wrong = lambda module: [(want, str(a), str(b)) for want, a, b in cases if module.same_host(a, b) != want]
+    os.environ["CLAUDE_CONFIG_DIR"] = str(k.host)
+    try:
+        check("ki380 which places are the host's", not wrong(consent), wrong(consent))
+        for name, swap in (("links", ("[real(root) for root in _load(\"hook_guard\").transcript_roots(top)]", "[real(top)]")),
+                           ("one spelling", ("os.path.normcase(os.path.realpath(path))", "path")),
+                           ("the host's own places", ("return real(top) in kept.parents or", "return True or"))):
+            module = mutant(TOOLS / "consent.py", [swap], "ki380" + name[:3])
+            if module:
+                module._load = consent._load
+                killed("ki380 " + name, wrong(module))
+    finally:
+        os.environ.pop("CLAUDE_CONFIG_DIR", None) if kept is None else os.environ.update(CLAUDE_CONFIG_DIR=kept)
+    book["transcript"] = str(forged)
+    books()[0].write_text(json.dumps(book, ensure_ascii=False), encoding="utf-8")
+    check("ki380 a record that points to a file anybody can write: held", not k.passes(path)[0], k.passes(path))
+    ki329_unlink(projects / "linked")
+    ki329_unlink(k.folder / "host2")
+
+
+def test_ki_380_the_same_file_by_two_names(tmp):
+    """5.2.0 KI-380: a kept folder, the wrap-up file, the log and an excluded folder are known through a link too."""
+    base = tmp / "ki380b"
+    (base / "real").mkdir(parents=True)
+    (base / "real" / "a.md").write_text("x\n", encoding="utf-8")
+    why = ki329_link(base / "link", base / "real")
+    if why:
+        skip("ki380 two names", why)
+        return
+    one, two = base / "real" / "a.md", base / "link" / "a.md"
+    old = "os.path.normcase(os.path.realpath(%s)) == os.path.normcase(os.path.realpath(%s))"
+    for tool, ask, names in (("audit_log", lambda m: m.same_file(str(one), str(two)) and not m.same_file(str(one), str(base / "link" / "b.md")), ("a", "b")),
+                             ("usage_line", lambda m: m.same_file(str(two), {}, one) and not m.same_file(str(base / "link" / "b.md"), {}, one), ("path", "state"))):
+        check(f"ki380 {tool}", ask(load_tool_240(tool)), tool)
+        module = mutant(TOOLS / f"{tool}.py", [(old % names, (old % names).replace("realpath", "abspath"))], "ki380" + tool[:3])
+        if module:
+            killed(f"ki380 {tool}", not ask(module))
+
+    def wrong(module):
+        cases = ((True, base / "real", two), (True, base / "link", one), (True, base / "link", base / "real"), (True, base / "real", one),
+                 (False, base / "real", base / "link"), (False, base / "real", base / "link2"), (False, one, base / "link" / "b.md"))
+        return [(want, str(keep), str(cand)) for want, keep, cand in cases if bool(module.overlaps([str(keep)], [str(cand)])) != want]
+    check("ki380 the keep list, and only the link may go", not wrong(load_tool_240("delete_guard")), wrong(load_tool_240("delete_guard")))
+    module = mutant(TOOLS / "delete_guard.py", [("for k in keep for follow in (False, True)}", "for k in keep for follow in (False,)}")], "ki380del")
+    if module:
+        killed("ki380 the keep list", wrong(module))
+    (base / "director_work.json").write_text(json.dumps({"inject_scan": {"exclude": [(base / "link").as_posix() + "/*"]}}), encoding="utf-8")
+    kept = os.environ.get("CLAUDE_PROJECT_DIR")
+    os.environ["CLAUDE_PROJECT_DIR"] = str(base)
+    try:
+        scan = load_tool_240("inject_scan")
+        ask = lambda path: scan.excluded({"cwd": str(base)}, [str(path)])
+        check("ki380 an excluded folder", ask(one) and ask(two) and not ask(base / "b.md"), (ask(one), ask(two)))
+    finally:
+        os.environ.pop("CLAUDE_PROJECT_DIR", None) if kept is None else os.environ.update(CLAUDE_PROJECT_DIR=kept)
+    ki329_unlink(base / "link")
+
+
+def ki381_bare(source, name):
+    """The printed commands of a tool that put a value into a command line without quotes: [(line, text)]."""
+    import ast
+    out = []
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.JoinedStr):
+            continue
+        text = "".join(p.value if isinstance(p, ast.Constant) else "\0" for p in node.values)
+        for m in re.finditer(r"(?:python[\w.]* (?:-I |-X utf8 )*|\b\w+\.py (?:[\w-]+ )*--(?:log|order|repo|director|record|config|to) )\0", text):
+            spot = text[:m.end()].count("\0") - 1
+            value = ast.get_source_segment(source, [p for p in node.values if not isinstance(p, ast.Constant)][spot]) or ""
+            if not re.search(r"shell_quote|quote_blank|\bq\(", value):
+                out.append((node.lineno, " ".join(text[m.start():m.end() + 60].replace("\0", "{}").split())))
+    return out
+
+
+def test_ki_381_commands_as_printed(tmp):
+    """5.2.0 KI-381: a command a tool prints to be run as it is runs in a folder with a blank and Chinese letters in its name."""
+    root = tmp / "ki381" / "我的 專案"
+    tools = root / "DIRECTOR" / "tools"
+    shutil.copytree(TOOLS, tools, ignore=shutil.ignore_patterns("__pycache__", "selftest.py", "samples"))
+    f502_write(root, {"DIRECTOR/REQUESTS.md": P520_REQ, "DIRECTOR/director_work.json": "{}", "DIRECTOR/DIRECTOR_LOG.md": "# log\n"})
+    p520_old(root / "DIRECTOR" / "REQUESTS.md", 1 / 24)
+    talk = tmp / "ki381" / "s1.jsonl"
+    env = dict(os.environ, PATH=str(pathlib.Path(sys.executable).parent) + os.pathsep + os.environ.get("PATH", ""), PYTHONIOENCODING="utf-8")
+    shells = [None] + [[found, *more] for found, more in ((shutil.which("powershell"), ["-NoProfile", "-NonInteractive", "-Command"]),
+                                                          (shutil.which("bash") if os.name != "nt" else None, ["-c"])) if found]
+
+    def answers(source):
+        (tools / "heard.py").write_text(source, encoding="utf-8")
+        out = []
+        for shell in shells:
+            shutil.rmtree(root / "DIRECTOR" / ".dw_state", ignore_errors=True)
+            talk.write_text(p520_said("匯出的檔名要有日期", -30, "user-0002"), encoding="utf-8")
+            spec = importlib.util.spec_from_file_location("dw_ki381", tools / "heard.py")
+            heard = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(heard)
+            heard.hear(root / "DIRECTOR", {"session_id": "s1", "transcript_path": str(talk), "cwd": str(root)})
+            said = "\n".join(load_tool_240("notices").take(root / "DIRECTOR" / ".dw_state", "s1"))
+            line = next((x.split("：", 1)[1] for x in said.splitlines() if "都看過" in x), "")
+            done = subprocess.run([*shell, line] if shell else line, shell=not shell, cwd=root, env=env, capture_output=True, timeout=120)
+            out.append((done.returncode, "SEEN 1" in done.stdout.decode("utf-8", "replace"), line, done.stderr.decode("utf-8", "replace")[-200:]))
+        return out
+    source = (TOOLS / "heard.py").read_text(encoding="utf-8")
+    got = answers(source)
+    check("ki381 the line of heard.py runs as printed", all(code == 0 and seen for code, seen, *_ in got), got)
+    killed("ki381 the quotes", all(code != 0 or not seen for code, seen, *_ in answers(source.replace(".as_posix()}\\\" seen", ".as_posix()} seen").replace(
+        "utf8 \\\"{(HERE", "utf8 {(HERE"))))
+    # guard_check.py's own repair commands
+    log = root / "DIRECTOR" / "a.jsonl"
+    log.write_text('{"seq": 1}\n', encoding="utf-8")
+    out = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tools / "audit_log.py"), "verify", "--log", str(log)], cwd=root, capture_output=True, timeout=120).stdout.decode("utf-8")
+    line = next((x.split("audit_log.py ", 1)[1].split(" (keeps")[0] for x in out.splitlines() if "recover --log" in x), "")
+    done = subprocess.run(f'python -I -X utf8 "{(tools / "audit_log.py").as_posix()}" {line}', shell=True, cwd=root, env=env, capture_output=True, timeout=120)
+    check("ki381 the line of audit_log.py runs as printed", line and b"unrecognized" not in done.stderr and list(log.parent.glob("a.jsonl*")) != [log], (line, done.stderr.decode("utf-8", "replace")[-300:]))
+    bare = [(p.name, *hit) for p in sorted(TOOLS.glob("*.py")) if p.name != "selftest.py" for hit in ki381_bare(p.read_text(encoding="utf-8-sig"), p.name)]
+    check("ki381 no printed command with a bare path", not bare, bare)
+    guard = (TOOLS / "guard_check.py").read_text(encoding="utf-8")
+    killed("ki381 the scan", ki381_bare(guard.replace('utf8 \\"{tools', "utf8 {tools"), "guard_check.py"))
+
+
+def test_ki_382_one_switch_in_two_cells(tmp):
+    """5.2.0 KI-382: a switch, a commit or a check written in two cells of one row is looked at and told once."""
+    class Repo:
+        version = "v1"
+        holds = staticmethod(lambda sha: False)
+        text = staticmethod(lambda path: '{"menu": false}')
+
+    def told(module, how, proof):
+        return str(module.check_requests([["R-1", "選單", how, "已生效", proof, "甲", "2099-01-01"]], Repo, datetime.date(2026, 12, 22)))
+    one = "開關 config/flags.json:menu=true"
+    wrong = lambda m: [(how, proof, want) for how, proof, want in ((one, one, 1), (one, "開關 config\\flags.json:menu=True", 1), (one, "開關 config/flags.json:other=true", 2),
+                       (one, "看過了", 1)) if told(m, how, proof).count("要 true") != want]
+    module = load_tool_240("request_ledger")
+    check("ki382 once", not wrong(module), (wrong(module), told(module, one, one)))
+    module = mutant(TOOLS / "request_ledger.py", [("switches = list(dict.fromkeys((path", "switches = list(((path")], "ki382")
+    if module:
+        killed("ki382 once", wrong(module))
+
+
+KI383_RECORD = {"schema": "po-acceptance-v1", "candidate_id": "c1", "commit": "a" * 40, "entry": "game.exe", "manifest_sha256": "b" * 64,
+                "offered_message_ref": "msg-1", "reply_ref": "msg-2", "outcome": "accepted"}
+
+
+def test_ki_383_acceptance_is_a_record(tmp):
+    """5.2.0 KI-383: under --strict the PO's acceptance is judged by the record PO_ACCEPTANCE names (a date and a source that is
+    there, or an accepted record bound to a reply); the words ART_PASS / 已驗收 in a sentence only remind."""
+    d = tmp / "ki383a"
+    f502_write(d, {"DIRECTOR_LOG.md": "# log\n\n2026-12-11 PO：可以，這版收\n", "ok.json": json.dumps(KI383_RECORD),
+                   "open.json": json.dumps({**KI383_RECORD, "outcome": None, "reply_ref": None}), "seen.json": json.dumps({**KI383_RECORD, "outcome": "seen"}),
+                   "noreply.json": json.dumps({**KI383_RECORD, "reply_ref": ""}), "empty.json": "[]"})
+    good = ("2026-12-11 DIRECTOR_LOG.md#L3 「可以，這版收」", "ok.json", "2026-12-11 訊息 4411 「收」", "PENDING_PO", "NONE", "")
+    bad = ("2026-12-11", "2026-12-11 DIRECTOR_LOG.md#L2", "2026-12-11 DIRECTOR_LOG.md#L99", "2026-12-11 gone.md#L3", "gone.json", "open.json", "seen.json",
+           "noreply.json", "empty.json")
+    line = lambda value: f"RESULT: PASS\nPO_ACCEPTANCE: {value}\nART_PASS\n"
+
+    def wrong(module):
+        fails = lambda text: any("SELF_ACCEPTANCE" in p for p in module.review_flow_problems("report", text, d, [], strict=True))
+        return [value for want, values in ((False, good), (True, bad)) for value in values if fails(line(value)) != want] + \
+            [text for text in ("RESULT: PASS\nART_PASS，可以交付。\n", "RESULT: PASS\n已驗收\n", "RESULT: PASS\n規則寫「驗收通過」四個字\n") if fails(text)]
+    gate = load_tool_240("gate_check")
+    check("ki383 the record decides, not the words", not wrong(gate), wrong(gate))
+    notes = []
+    gate.review_flow_problems("report", "RESULT: PASS\nART_PASS，可以交付。\n", d, notes, strict=True)
+    check("ki383 the words still remind", any("WARN SELF_ACCEPTANCE" in n for n in notes), notes)
+    for name, old, new in (("a file that is not there", "    if path is None:\n        return f\"names {named.group(1)}, which is not there\"", "    if path is None:\n        return None"),
+                           ("an empty line", "    if number and not (", "    if False and not ("),
+                           ("a record not accepted", "([] if PO_OUTCOMES.get(r.get(\"outcome\")) == \"accepted\" else [\"outcome is not accepted\"])", "[]"),
+                           ("a date alone", "        return \"gives no date and source of the PO's words\"\n", "        return None\n"),
+                           ("the words fail again", "(out if gap else notes).append(f\"{tag if gap else 'WARN '}SELF", "out.append(f\"{tag}SELF")):
+        module = mutant(TOOLS / "gate_check.py", [(old, new)], "ki383" + name.replace(" ", "")[:9])
+        if module:
+            killed("ki383 " + name, wrong(module))
+    order = "SCOPE:\n- {}\n\nFORBIDDEN:\n- NONE\n"
+    for item in ("相關檔案", "src/** etc.", "docs/適當/**"):
+        problems, notes = [], []
+        gate.check_paths("SCOPE", order.format(item), problems, notes)
+        check(f"ki383 a vague entry reminds: {item}", not problems and any("WARN VAGUE" in n for n in notes), (problems, notes))
+    problems = []
+    gate.check_paths("SCOPE", order.format("**"), problems, [])
+    check("ki383 an entry that covers everything still fails", any("too broad" in p for p in problems), problems)
+
+
+def test_ki_383_future_time_field(tmp):
+    """5.2.0 KI-383: a time later than now fails in a record field only (UPDATED:, ts:, RAN ...); any other line may be a plan,
+    so it reminds, whatever words it has."""
+    now = datetime.datetime.fromisoformat("2026-12-12T15:45:00+08:00")
+    fields = ("UPDATED: 2026-12-20 10:00", "- ts: 2026-12-20 10:00 done", '{"ts": "2026-12-20T10:00:00+08:00"}', "UPDATED: 2026-12-20 10:00 next: tests", "更新時間：2026-12-20 10:00")
+    others = ("- 2026-12-20 10:00 週額度重置", "| 2026-12-20 10:00 | 開會 |", "## 2026-12-20", "UPDATED: 2026-12-20 10:00 （未來）", "UPDATED: 2026-12-12 15:50",
+              "starts: 2026-12-20 10:00", "日期：2026-12-20 發版")
+
+    def wrong(module):
+        found = lambda line: bool(module.future_stamps(line, now, tz=now.tzinfo, fields=True))
+        return [line for want, lines in ((True, fields), (False, others)) for line in lines if found(line) != want]
+    tool = load_tool_240("check_future_time")
+    check("ki383 which time is a field", not wrong(tool), wrong(tool))
+    for name, swap in (("any line", ("FIELD.search(line[:m.start()]) if fields else _record(line, m)", "_record(line, m)")),
+                       ("plan words excuse a field", ("(MEANT if fields else PLAN)", "PLAN")),
+                       ("no legal exit", ("(MEANT if fields else PLAN).search(line)", "(not fields and PLAN.search(line))"))):
+        module = mutant(TOOLS / "check_future_time.py", [swap], "ki383" + name.replace(" ", "")[:7])
+        if module:
+            killed("ki383 " + name, wrong(module))
+    gate, notes = load_tool_240("gate_check"), []
+    problems = gate.future_time_problems("\n".join((fields[0], others[0])), now, notes)
+    check("ki383 the resume gate", len(problems) == 1 and "line 1" in problems[0] and len(notes) == 1 and "WARN FUTURE_TIMESTAMP line 2" in notes[0], (problems, notes))
+
+
+def test_ki_383_words_only_remind(tmp):
+    """5.2.0 KI-383: checks that read a sentence show their line and end with exit 0, --strict too; the facts beside them still fail."""
+    d = tmp / "ki383w"
+    head = "| 項目 | 狀態 | 去處 |\n|---|---|---|\n"
+    f502_write(d, {"plan.md": head + "| 跑測試 | 等 PO | — |\n| 打包 | 沒工單 | — |\n", "second.md": head + "| a | done | WO-1 |\n",
+                   "say.md": "LANG = zh-Hant-TW\n請使用者自己跑 setup\nPO 說可以合併。\n", "ask.md": "這版已修好，8/10\n",
+                   "score.md": "| ID | item | score | evidence | visibility | phase |\n|---|---|---|---|---|---|\n| A1 | x | 50 | say.md | high | after alpha |\n",
+                   "wrong.md": "| ID | item | score | evidence |\n|---|---|---|---|\n| A1 | x | 51 | say.md |\n"})
+    for tool, args, shown in (("plan_rows_check.py", ["plan.md"], ("~ WARN PLAN_ORPHAN_ROW", "~ WARN PLAN_WAIT_OWNER_NO_REASON", "WARN ")),
+                              ("manual_step_scan.py", ["say.md"], ("MANUAL_STEP", "MANUAL_SCAN: WARN files=1 hits=1")),
+                              ("completion.py", ["score.md", "--strict"], ("WARN A1: high player visibility",)),
+                              ("dispatch_check.py", ["--order", "say.md", "--strict"], ("WARN PO_UNSOURCED",)),
+                              ("dispatch_check.py", ["--review-request", "ask.md", "--strict"], ("WARN REVIEW_REQUEST",))):
+        expect(f"ki383 {tool} {args[0]} reminds", tool, 0, *[d / a if a.endswith(".md") else a for a in args], says=list(shown))
+    expect("ki383 two plans and no master still fail", "plan_rows_check.py", 1, d / "plan.md", d / "second.md", says="✗ PLAN_NOT_ONE")
+    expect("ki383 a score off the scale still fails", "completion.py", 1, d / "wrong.md", says="FAIL A1")
+    expect("ki383 a scan of nothing still fails", "manual_step_scan.py", 2, tmp / "ki383w" / "none", says="MANUAL_SCAN")
+    counts = load_tool_240("dispatch_check").counts
+    check("ki383 what --strict still counts", counts("~ WARN LANG_MISSING x") and counts("WARN ORDER_NUMBER_TAKEN x") and counts("WARN DISPATCH_NONE_READ 1")
+          and not counts("WARN HAVE_IT_MISSING: x") and not counts("WARN STOPPED_WORK x"), "")
+    lines = load_tool_240("stop_gate").plan_lines
+    f502_write(d, {"director_work.json": json.dumps({"plan_table": "plan.md"})})
+    check("ki383 the closing check still gets the rows", len(lines(d / "director_work.json")) == 2, lines(d / "director_work.json"))
+
+
+def test_ki_383_a_busy_pc_changes_no_answer(tmp):
+    """5.2.0 KI-383: a yes on record is found without a git call, and a process list that was not read is never `all stopped`."""
+    d = tmp / "ki383b"
+    (d / "sub").mkdir(parents=True)
+    git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], cwd=d, check=True, capture_output=True)
+    git("init", "-q")
+    git("commit", "-q", "--allow-empty", "-m", "x")
+    git("worktree", "add", "-q", str(tmp / "ki383tree"))
+    asked = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=d, capture_output=True, encoding="utf-8").stdout.strip()
+
+    def wrong(module):
+        def slow(*a, **k):
+            raise subprocess.TimeoutExpired("git", 10)
+        module.subprocess = types.SimpleNamespace(run=slow, SubprocessError=subprocess.SubprocessError)
+        return [str(p) for p in (d, d / "sub", tmp / "ki383tree") if not (found := module.git_folder(p)) or not os.path.samefile(found, asked)]
+    fresh = mutant(TOOLS / "consent.py", [("def git_folder(folder):", "def git_folder(folder):")], "ki383same")
+    check("ki383 the folder of the records, git too slow to answer", fresh and not wrong(fresh), fresh and wrong(fresh))
+    module = mutant(TOOLS / "consent.py", [("common = _load(\"_runtime\").git_folders(folder)[1]", "common = None")], "ki383git")
+    if module:
+        killed("ki383 the folder of the records", wrong(module))
+    args = argparse_ns(root=[os.getpid() + 1], pause=False, pid_file=None, match=[], log=str(tmp / "ki383stop.log"), settle=0.1, config=None)
+    for name, swaps in (("", [("def cmd_stop(a):", "def cmd_stop(a):")]), ("unread table", [("if os.getpid() not in before:", "if False:")])):
+        module = mutant(TOOLS / "pause_ctl.py", swaps, "ki383" + (name[:6] or "stop"))
+        if not module:
+            continue
+        module.snapshot = lambda: {}
+        code, out = rg_quiet_400(module.cmd_stop, args)
+        (killed if name else check)("ki383 a process list not read " + name, (code, "INVALID" in out) != (2, True) if name else code == 2 and "INVALID" in out, *([] if name else [out]))
+def test_ki_383_git_that_does_not_answer(tmp):
+    """5.2.0 KI-383: a git call that ran out of time is `not known`: the yes is not used, the reason says so and to run it again;
+    it is never reported as a remote or a branch that does not exist, and never lets a line through."""
+    k, _ = p520_consent(tmp, "ki383g")
+    said, push = [k.user("好，推 main")], "git push origin main"
+    check("ki383 a recorded yes, git answers", not (why := k.grant(said, push)), why)
+
+    def slow(module, names):
+        real_run = subprocess.run
+
+        def run(argv, *a, **more):
+            if argv[0] == "git" and any(n in argv for n in names):
+                raise subprocess.TimeoutExpired(argv, 10)
+            return real_run(argv, *a, **more)
+        module.subprocess = types.SimpleNamespace(run=run, SubprocessError=subprocess.SubprocessError, TimeoutExpired=subprocess.TimeoutExpired,
+                                                  DEVNULL=subprocess.DEVNULL)
+        return module
+
+    def go(module, command):
+        module.load_consent = lambda: k.consent
+        line, _, notes = module.released(k.call(said, command), command, "bash")
+        return line != command, " ".join(notes)
+
+    def wrong(swaps, tag):
+        out = []
+        for names in (("remote",), ("for-each-ref",), ("rev-parse",)):
+            module = mutant(TOOLS / "hook_guard.py", swaps, tag)
+            if module is None:
+                return []
+            try:
+                passed, why = go(slow(module, names), push)
+            except Exception as error:  # noqa: BLE001 - a hook that breaks gives no way out either
+                out.append((names, type(error).__name__))
+                continue
+            if passed or "run the same command again" not in why or "no remote" in why:
+                out.append((names, passed, why))
+        return out
+    check("ki383 git too slow: not released, the reason is true, run it again", not (left := wrong([], "ki383g0")), left)
+    killed("ki383 a timeout read as `there is none`", wrong([("        raise GitSilent(f\"git did not answer", "        return None\n        raise GitSilent(f\"git did not answer")], "ki383g1"))
+    killed("ki383 a timeout nobody catches", wrong([("            except GitSilent as error:  # not known is never a yes", "            except ZeroDivisionError as error:")], "ki383g2"))
+    plain = mutant(TOOLS / "hook_guard.py", [], "ki383g3")
+    check("ki383 git answers: released", go(plain, push)[0], "")
+    check("ki383 a remote that is really not there is still named", "no remote named upstream" in go(plain, "git push upstream main")[1], "")
+    guard = slow(mutant(TOOLS / "hook_guard.py", [], "ki383g4"), ("remote",))
+    fresh = mutant(TOOLS / "consent.py", [], "ki383g5")
+    fresh._load = lambda name, load=fresh._load: guard if name == "hook_guard" else load(name)
+    try:
+        fresh.resolve(shlex.split(push), str(k.repo))
+        told = "recorded"
+    except fresh.NoConsent as error:
+        told = str(error)
+    check("ki383 recording the yes says what happened", "再跑一次同一行" in told and "no remote" not in told, told)
+
+
 # ==== 520 end ====
 
 
 def main(argv=None):
-    global ONLY
+    global ONLY, QUEUE
     sys.stdout.reconfigure(encoding="utf-8")
     os.environ.pop("CLAUDE_CODE_SESSION_ID", None)  # 5.2.0: a run inside a conversation is not a case about it
     ONLY = only_groups(sys.argv[1:] if argv is None else argv)
+    step_back()
     tier = tier_plan(ONLY) if isinstance(ONLY, tuple) else None  # 5.1.0 KI-331
     if tier:
         ONLY = tier["groups"]
         if installed_copy():
             check("the installation (the lines above say what)", install_only(alone=False) == 0)
-    elif ONLY == "install" or (ONLY is None and installed_copy()):  # 5.1.0 KI-307
+    elif ONLY == "install" or (ONLY is None and installed_copy() and not WORKER):  # 5.1.0 KI-307
         ONLY = None
         return install_only()
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
+    QUEUE = []
     try:
         guarded(test_gate, tmp)
         guarded(test_acceptance, tmp)
@@ -43895,7 +44614,22 @@ def main(argv=None):
         guarded(test_ki_374_switches_in_the_code, tmp)
         guarded(test_ki_375_what_the_user_said_since, tmp)
         guarded(test_ki_376_what_goes_with_a_worktree, tmp)
+        guarded(test_ki_379_many_groups_at_a_time, tmp)
+        guarded(test_ki_380_a_linked_project_folder, tmp)
+        guarded(test_ki_380_the_same_file_by_two_names, tmp)
+        guarded(test_ki_381_commands_as_printed, tmp)
+        guarded(test_ki_382_one_switch_in_two_cells, tmp)
+        guarded(test_ki_383_acceptance_is_a_record, tmp)
+        guarded(test_ki_383_future_time_field, tmp)
+        guarded(test_ki_383_words_only_remind, tmp)
+        guarded(test_ki_383_a_busy_pc_changes_no_answer, tmp)
+        guarded(test_ki_383_git_that_does_not_answer, tmp)
         # ---- 520 end ----
+        groups, QUEUE = QUEUE, None
+        if WORKER:
+            worker_loop(groups)
+            return 0
+        run_groups(groups)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

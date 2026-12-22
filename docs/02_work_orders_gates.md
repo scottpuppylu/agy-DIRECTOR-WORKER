@@ -123,7 +123,7 @@
 - 有 PR 和 CI 時照順序：PR → CI 全綠 → merge → 在 merge 後的主線 commit（例如 `git switch --detach origin/main`）跑 `release.py`，這時 push 是 SKIP，只打 tag 和建 Release。CI 沒全綠不發版。
 - 有 CI 收據時（`delivery.ci_receipt`，5.0.0 C1C 裁定 2）順序固定：先推分支 → 等 CI 綠 → `delivery.py ci` 取收據 → 打 tag 和建 Release。收據要的是 CI 跑過的 commit，所以 tag 一定在收據之後；不用關掉 `ci_receipt` 來先發（那是繞過）。
 - push、tag、Release 都要 PO 核准（`docs/08`）；release.py 不代替核准。
-- 發版前每個要送出的 commit 都要有 `Co-Authored-By:` 或 `AI-Tool:` 尾行，人自己寫的寫 `AI-Tool: none`；release.py 會量必讀鏈和規則檔大小，超過就停（5.0.0 KI-128）。release.py 也會跑 `manual_step_scan.py`（規則包裡把技術操作丟給使用者的句子，命中就停，KI-040），以及 `rule_change.py changelog --since <上一版 tag>`（DW 自己的規則檔改了，這版 CHANGELOG 段要寫到它和一行「對齊初衷」，沒寫就停，KI-161）。發版完成時印兩行 `CHECK_AT`（24 小時、7 天後複查），寫進 DIRECTOR_LOG。
+- 發版前每個要送出的 commit 都要有 `Co-Authored-By:` 或 `AI-Tool:` 尾行，人自己寫的寫 `AI-Tool: none`；release.py 會量必讀鏈和規則檔大小，超過就停（5.0.0 KI-128）。release.py 也會跑 `manual_step_scan.py`（規則包裡把技術操作丟給使用者的句子，只列出來，發版的人要讀，KI-040），以及 `rule_change.py changelog --since <上一版 tag>`（DW 自己的規則檔改了，這版 CHANGELOG 段要寫到它和一行「對齊初衷」，沒寫就停，KI-161）。發版完成時印兩行 `CHECK_AT`（24 小時、7 天後複查），寫進 DIRECTOR_LOG。
 - 發版節奏（4.0.0，R-07，PO 決定 DW4）：工單 G 節寫 `RELEASE: milestone | hotfix | none`，沒寫就是 `none`，修改累積到里程碑才一起發。`hotfix` 只給 P0／P1 缺陷。發版會觸發 CI，發太多次會讓 CI 的時間和失敗一起疊上去。同一天第三次發版要在 `DIRECTOR_LOG.md` 寫理由：`release.py` 數當天的版本 tag，到上限（預設 2，`director_work.json` 的 `"release_cadence": {"per_day_warn": 2}`）印 `~ WARN RELEASE_CADENCE`。只有 `--execute` 會擋第 3 次發版：沒給 `--reason "<理由>"` 就停；dry run 不改遠端，只印 `STEP cadence: PLAN`，不擋。
 - 會影響結果的設定改動也算一次發版（L-400-08）：改前改後跑同一組基準，記進 CHANGELOG；上線後 24 小時和 7 天各再比對一次，記在 `DIRECTOR_LOG.md`，變差就退回。
 

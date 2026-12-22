@@ -771,13 +771,13 @@ def evaluate(message, settings, base, now, strict=False, transcript=None, config
     if not plan:
         return result
     more = f" (+{len(plan) - 3} more: plan_rows_check.py --config)" if len(plan) > 3 else ""
-    why = "PLAN (KI-152, reminder): " + "; ".join(line.lstrip("✗ ") for line in plan[:3]) + more
+    why = "PLAN (KI-152, reminder): " + "; ".join(re.sub(r"^(?:✗|~ WARN) ", "", line) for line in plan[:3]) + more
     return {**result, "state": "REMIND" if result["state"] == "PASS" else result["state"],
             "why": result["why"] + " | " + why}
 
 
 def plan_lines(config):
-    """5.0.0 C3W hook #5: the ✗ lines plan_rows_check gives for the `plan_table` of director_work.json; no config, no
+    """5.0.0 C3W hook #5: the ✗ and ~ WARN lines plan_rows_check gives for the `plan_table` of director_work.json; no config, no
     plan_table or a checker that fails: [] (the closing check never stops on a broken reminder)."""
     if not config:
         return []
