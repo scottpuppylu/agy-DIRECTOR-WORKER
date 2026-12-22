@@ -5,8 +5,8 @@
 ## 無頭 CLI（`agy -p`）實跑注意（5.0.0 實跑發現）
 
 - 規則包放在專案外時，要加 `--add-dir <規則包資料夾>`，否則代理讀不到 README、BOOTSTRAP 和轉接層檔案。
-- 無頭模式不能跳出權限詢問：需要 `command` 等權限的工具會被自動拒絕（stderr 寫 `auto-denied`，回覆是空的）。啟動前在 `settings.json` 的 `permissions.allow` 放行要用的工具，或加 `--dangerously-skip-permissions`；本套件的 Hook 照樣執行，總監寫檔和危險指令照樣擋。
-- `--mode plan` 會先交計畫等核准，下一輪的使用者訊息要寫核准（例如「核准，照計畫執行」）。
+- 無頭模式不能跳出權限詢問：需要 `command` 等權限的工具會被自動拒絕（stderr 寫 `auto-denied`，回覆是空的）。要放行時，總監先在對話裡問使用者，他答應後由總監在啟動指令加 `--dangerously-skip-permissions`，不叫他改設定檔。放寬權限的決定留給使用者，因為那等於平台不再替他把關；本套件的 Hook 照樣執行，總監寫檔和危險指令照樣擋。
+- `--mode plan` 會先交計畫等核准，總監啟動的無頭對話由總監在下一輪的訊息寫核准（例如「核准，照計畫執行」），不用使用者做事。
 - 初衷卡核准由 `PreInvocation` 在每一輪開始時判斷。代理在同一輪裡才把卡補齊、改成 `LOCKED` 時，要等使用者下一則訊息（一般回話即可）才會核准，這是正常流程，不算手動步驟。
 
 ## 一、與基底 `tools/` 的分工（新增／沿用上游／被取代）
@@ -28,6 +28,8 @@
 | **平台取代（未單獨使用 CLI 入口）** | `setup_project_settings.py`、`poll_hint.py`、`transcript_audit.py`、`usage_report.py`、`browser_check.py`、`context_probe.py`、`choice_reconcile.py` | 檔案留在 `tools/` 以保持基底同步；Antigravity 由 `agy_setup.py`、`agy_hook_bridge.py`、`agy_audit.py`（盲審稽核是 `agy_audit.py blind`，5.0.0 KI-172）、`agy_usage.py`、`agy_doctor.py` 承接 |
 
 ## 二、安裝與驗證順序（R3 專案內目錄＋`.agent/rules/`）
+
+以下指令都由總監跑，使用者只在對話裡回答問題。
 
 1. 先預覽安裝計畫（不寫入檔案）：
    ```powershell
@@ -69,9 +71,9 @@
 - **擋下或要確認時附 `Allowed:`（5.0.0 KI-042）**：`agy_guard.py`、`spec_gate_hook.py` 和外掛裡的 `seatbelt_hook.py` 的每個 deny 與 ask 都寫出規則代號、原因和可以改做的事（`Allowed: …`，取自 `guard_rules.json` 的 `allowed`，agy 自己的代號 `AG53`／`AG40`／`G00`／`AG43`／`AG_PROTECT` 各有一句）；只改訊息，放行的呼叫照舊放行、不加字。
 - **代理自己的 brain 檔案照常可寫（5.0.0）**：`AG43` 以前擋下 `~/.gemini/antigravity/` 底下所有寫入，連代理自己的 `task.md`、`implementation_plan.md`、`walkthrough.md`、`scratch/` 和沒開資料夾時的預設工作區 `~/.gemini/antigravity/scratch/` 都寫不了（各種模式都一樣）。現在這些照常可寫；hook、外掛、`.agent/rules/` 檔案（在 scratch 裡也一樣）和 Antigravity 自己的設定與紀錄（`mcp_config.json`、`conversations/`、`knowledge/`、brain 的 `.system_generated/`、`~/.gemini/config/`）照舊擋下。規則的目的、反例和合法出口寫在 `agy_guard.py` 的 `BLOCK_RULES`。
 - **代理可以刪自己暫存夾裡的東西（6.0.0，KI-369）**：`brain/<這個對話>/scratch/` 裡、宿主紀錄看得到是這個對話建立的檔案和資料夾，代理可以自己刪，不必請清理者；還不存在的路徑也可以。裡面只要有一個檔案沒有建立紀錄（例如腳本產生的、搬進來的），就照一般刪檔先問使用者。照擋的有：`scratch/` 整個刪、別的對話、連到外面的連結、同一行還刪別的東西、刪之前同一行先搬東西進去、相對路徑加 `cd`。
-- **代理不能改自己的規則檔和設定（`AG40`，5.0.0 KI-207、KI-217）**：基板 `G40` 保護 Claude Code 的設定和任何一層的 `CLAUDE.md`，`AG40` 是 Antigravity 版：任何一層的 `GEMINI.md` 和 `AGENTS.md`（`~/.gemini/`、工作區、子資料夾、`templates/`；Codex 把 `AGENTS.md` 當常駐規則檔，agy 也會讀）、`~/.gemini/settings.json`（和工作區的 `.gemini/settings.json`）、`~/.gemini/antigravity-cli/settings.json`（裡面的 `statusLine` 每一輪都會執行）。用寫檔工具或 shell 寫入、搬走、刪除都算。強度跟著基板 `G40`：一般工作者在 block 模式擋下、總監跳出確認；ask 模式跳出確認、remind 模式只提醒、新手模式（`--hard-only`）放行，和 `G40` 一樣。出口：使用者自己改，或在權限提示按允許；`templates/AGENTS.md` 和 `templates/CLAUDE.md` 一樣，一般工作者被擋就回報總監，總監按允許。讀這些檔、`ls ~/.gemini`、搜尋 `GEMINI.md`／`AGENTS.md`、把它複製出去、寫 repo 裡其他 `.md` 照常放行。外掛的 `seatbelt_hook.py`（`agy_guard.py` 不在時的備援）對寫檔工具做一樣的判斷。
+- **代理不能改自己的規則檔和設定（`AG40`，5.0.0 KI-207、KI-217）**：基板 `G40` 保護 Claude Code 的設定和任何一層的 `CLAUDE.md`，`AG40` 是 Antigravity 版：任何一層的 `GEMINI.md` 和 `AGENTS.md`（`~/.gemini/`、工作區、子資料夾、`templates/`；Codex 把 `AGENTS.md` 當常駐規則檔，agy 也會讀）、`~/.gemini/settings.json`（和工作區的 `.gemini/settings.json`）、`~/.gemini/antigravity-cli/settings.json`（裡面的 `statusLine` 每一輪都會執行）。用寫檔工具或 shell 寫入、搬走、刪除都算。強度跟著基板 `G40`：一般工作者在 block 模式擋下、總監跳出確認；ask 模式跳出確認、remind 模式只提醒、新手模式（`--hard-only`）放行，和 `G40` 一樣。出口：工作者把要改的內容回報總監，由總監改，`templates/AGENTS.md` 和 `templates/CLAUDE.md` 也一樣；總監改的時候平台會跳出權限提示，同意或拒絕只能由使用者按：這些檔每次開工都會載入或執行，平台也只收他本人的決定。讀這些檔、`ls ~/.gemini`、搜尋 `GEMINI.md`／`AGENTS.md`、把它複製出去、寫 repo 裡其他 `.md` 照常放行。外掛的 `seatbelt_hook.py`（`agy_guard.py` 不在時的備援）對寫檔工具做一樣的判斷。
 - **宿主與工具已知限制**：
-  1. Antigravity `.agents/hooks.json` 沒有 Claude Code 的 `onFailure: "block"` 欄位；若 Python 直譯器未能啟動仍受宿主制約，應搭配 `request review`／worktree 隔離。
+  1. Antigravity `.agents/hooks.json` 沒有 Claude Code 的 `onFailure: "block"` 欄位；若 Python 直譯器未能啟動仍受宿主制約，總監派工時用 worktree 隔離。
   2. Antigravity `PostToolUse` 雖新版支援 `overwriteResult`，但其設計為「整段取代輸出」而非讀到並原地修改工具原本 stdout（hook stdin 不附帶工具原始輸出），因此無法對已讀出的 `.env`/憑證做局部遮罩；維持 **`PreToolUse` `AG53`（憑證路徑）與基板祕密類規則阻擋讀取＋`audit_log` 寫入遮罩**為主控制。
   3. 透過腳本檔內容執行的副作用與 `send_message` 續用既有子代理仍須透過 `DIRECTOR/INDEX.md`、`RESUME_STATE.md` 與 `gate_check` 核對。
   4. **`AG53` 憑證保護（5.0.0 前叫 G53；基板 5.0.0 把 G53 給了 tag 規則）擋常見讀法，不保證全部**：
@@ -79,7 +81,7 @@
      - 放行：`list_dir`、`ls ~/.gemini` 只列檔名；在專案裡**搜尋這些字**不算讀憑證（5.0.0 KI-120）：`grep -rn "oauth_creds.json" adapters/`、`rg oauth_creds`、`git grep`、`git log -S`／`--grep=`、`Select-String -Pattern`、`findstr /c:`、`grep_search` 的 Query。`grep -f <檔>` 的 `-f` 值和被搜尋的路徑照樣當路徑比對。
      - 擋不到（照字面比對的先天限制，3.0.0 複審 P2-3）：寫進腳本檔再執行、編碼或拼接出的路徑（`'oauth_' + 'creds.json'`）、從檔案清單讀檔名（`cat list.txt | xargs cat`）、上一個指令設的變數、`ls ~/.gemini | xargs cat` 這類只給檔名的管線（在別的資料夾讀不到檔）。`google_accounts.json` 只有帳號 email、沒有權杖，不擋。憑證本身要靠使用者層權限保護。
   5. **LOCK 前唯讀白名單（`AG_SG_PRELOCK_OPTION`）只認得寫進去的旗標**：`sort`、`tree`（`-o`、`-R`）、`less`／`more`（`-o`、`-O`、`--log-file` 縮寫，以及啟動時跑 shell、編輯器或存檔的 `+` 指令：`less "+|sh"`、`+!`、`+v`、`+s`；搜尋 `+/字串` 和 `+G`、`+F`、`+100` 照常放行）、`git` 子命令和 `rg --pre` 等。白名單外的新旗標或新版程式多出的寫檔選項，要等複審發現再補；初衷卡 LOCK 後這層就不管了，危險指令改由 `agy_guard` 判斷。
-  6. **外掛 `seatbelt_hook.py`**：有完整 `agy_guard.py` 時全交給它，小白模式（讀 `.agydw_setup_state.json`）一樣只擋硬規則。只有外掛單獨裝、找不到 `agy_guard.py` 時才用內建的簡化判斷：憑證路徑用一條正則比對，搜尋憑證檔名的字串（`grep -rn "oauth_creds.json" adapters/`）會被擋，`find ~/.gemini -exec cat`、`xargs` 這類間接讀法擋不到，請照第 3 步把完整套件裝進 `DIRECTOR/`。
+  6. **外掛 `seatbelt_hook.py`**：有完整 `agy_guard.py` 時全交給它，小白模式（讀 `.agydw_setup_state.json`）一樣只擋硬規則。只有外掛單獨裝、找不到 `agy_guard.py` 時才用內建的簡化判斷：憑證路徑用一條正則比對，搜尋憑證檔名的字串（`grep -rn "oauth_creds.json" adapters/`）會被擋，`find ~/.gemini -exec cat`、`xargs` 這類間接讀法擋不到，總監要照第二節第 2 步把完整套件裝進 `DIRECTOR/`。
   7. **反引號**：命令含反引號時，`spec_gate_hook.py` 與 `agy_guard.py` 同時用 bash 與 PowerShell 規則判斷並取較嚴結果（實際執行的 shell 不一定是作業系統預設那個）。
 
 ## 四、同步與版本紀律
@@ -99,7 +101,7 @@
 | **R-13 額度重置時間** | **Antigravity CLI**：`statusLine` JSON 官方提供 `quota.<bucket>.reset_time` / `reset_in_seconds` / `remaining_fraction`，由 `agy_usage.py --record-statusline` 寫入 `usage.json`（`source=official`）。**App 2.0 / IDE**：無本機官方檔 | **本平台 App 2.0 / IDE 不提供官方本機額度／重置時間檔，替代做法是 `agy_usage.py --reset-plan --pacific-fallback` 依美國太平洋時間午夜（含 PST/PDT 夏令時間，純 stdlib）計算並明確標成 `(推算)`（`source=estimate`）；不傳該旗標時維持 `RESET_AT: UNKNOWN` 每 30 分鐘輪詢** |
 | **N10 共用規則單一來源（不用 `ruler`）** | `agy_rules_sync.py` 由基板 `templates/AGENTS.md` 單向產生 `rules/director-work.md`，部署為 `.agent/rules/director-work.md`（或 `--split-agents-md` 寫入 `<REPO>/AGENTS.md` + `@../../AGENTS.md`） | **決定不用外部 `ruler` 工具**：(1) 避免 Node/npm 外部依賴、維持純 Python stdlib 可重現驗證；(2) `.agent/rules/*.md` 缺閉合 `trigger: always_on` YAML frontmatter 會被 Antigravity 靜默略過；(3) Antigravity 會同時累計載入 `<REPO>/AGENTS.md` 與 `.agent/rules/*.md`，若用 `ruler` 雙寫會重複佔滿 24 KB 必讀鏈 |
 | **DW6 總監不改專案檔** | `agy_guard.py --director-no-edit`（或 `--b7-pre-tool`）將 Antigravity 工具轉成 B7 payload 呼叫 `tools/hook_guard.py --hook pre-tool` 檢查 `DW_SESSION_ROLE=director`、`runtime.roles.director_sessions` 與 `.sessions.json`；`agy_setup.py --init-director` 在 `director_work.json` 建立 `runtime.roles` | **本平台不支援透過版本控管 `/permissions` 逐對話鎖定總監工具權限，替代做法是由 `agy_guard.py --director-no-edit` 在 `PreToolUse` 轉交基板 `hook_guard.py` 強制擋寫**（若允許總監寫 `DIRECTOR/` 內部工單可設 `runtime.roles.director_may_write`；預設 `[]` 一律交由 worker 寫檔） |
-| **N1 暫停與停行程樹** | 安裝時一定帶 `agy_guard.py --pause-flag DIRECTOR/PAUSE`（檔名取自 `tools/pause_ctl.py`，5.1.0 以前寫錯成 `PAUSE.flag`）；`--pause-hook DIRECTOR/PAUSE` 另外轉呼叫 `tools/pause_ctl.py hook pre-tool`；停樹與重啟檢查直呼 `tools/pause_ctl.py procs|stop|restart`；5.0.0 起 `--pause-flag` 與 `--pause-hook` 用同一個判斷（`agy_pause_verdict`）：暫停中讀取照常（唯讀 MCP、`view_file`、唯讀 git、`search_web`／`read_url_content`／`view_content_chunk`、快速讀取工具），寫入與執行停住；使用者本人的對話可以跑 `pause_ctl.py off`，登記為總監的對話不受暫停限制；外掛單獨安裝（沒有本套件其他檔案）時查不到暫停 | App 2.0 / IDE 無使用者最後輸入時間檔（`runtime.restart.typing_file` 為 `null`），`pause_ctl.py restart` 依設計回報 `NOT_AVAILABLE` 而非猜測 |
+| **N1 暫停與停行程樹** | 安裝時一定帶 `agy_guard.py --pause-flag DIRECTOR/PAUSE`（檔名取自 `tools/pause_ctl.py`，5.1.0 以前寫錯成 `PAUSE.flag`）；`--pause-hook DIRECTOR/PAUSE` 另外轉呼叫 `tools/pause_ctl.py hook pre-tool`；停樹與重啟檢查直呼 `tools/pause_ctl.py procs|stop|restart`；5.0.0 起 `--pause-flag` 與 `--pause-hook` 用同一個判斷（`agy_pause_verdict`）：暫停中讀取照常（唯讀 MCP、`view_file`、唯讀 git、`search_web`／`read_url_content`／`view_content_chunk`、快速讀取工具），寫入與執行停住；使用者在對話裡說繼續，由登記為總監的對話（安裝時的 `--register-director`，不受暫停限制）跑 `pause_ctl.py off`；外掛單獨安裝（沒有本套件其他檔案）時查不到暫停 | App 2.0 / IDE 無使用者最後輸入時間檔（`runtime.restart.typing_file` 為 `null`），`pause_ctl.py restart` 依設計回報 `NOT_AVAILABLE` 而非猜測 |
 | **N3 額度停工保護** | `agy_guard.py --usage-line` 轉呼叫 `tools/usage_line.py --hook pre-tool`（配合 CLI `statusLine` 產生的 `usage.json` 與 `warn_pct`/`stop_pct`/`exempt_pct`） | 若未接 CLI `statusLine` 導致無 `usage.json`，`agy_guard.py` 每個對話只說一次 `USAGE_UNKNOWN` 以免洗版；仍可用 `agy_usage.py` 追蹤對話 token |
 | **N7 D01–D06 危險指令共通檢查** | `agy_guard.py --b7-pre-tool`（`agy_setup.py --danger-guard` / 一般 `--runtime-guard` 開啟）除固有 `G00`–`G57`、`AG43`、`AG53` 外，將展開的命令與 `mcp_*` 子呼叫一併送交 `tools/hook_guard.py --hook pre-tool` 擋下 `D01`–`D06` | `--beginner` 維持 `--hard-only`（只擋硬性規則，保留 P1-2 分級）；但不可逆的 `D01`–`D03`（強制推送、`reset --hard`、`git clean`）與 `G01` 在小白模式照擋，`D04`–`D06` 不強加 |
 | **N13 / N16 / N17 / R-05 停工門檻** | `agy_hook_bridge.py stop-check` 依序串接 `--lang-hook`（`lang_check --hook stop`）、`--stop-gate`（`stop_gate --hook stop`）、`--round-guard`（`round_check --hook stop --across <DIRECTOR>`），再加上 `G6` `RESUME_STATE` 新鮮度 | 遇任一阻塞條件回傳 `{"decision": "continue", "reason": ...}`（均受 `continuationActive` / `stop_hook_active` 去重保護，不造成無限迴圈） |
@@ -149,4 +151,4 @@
 - **額度去向報告（KI-190）**：`python -B -I -X utf8 DIRECTOR/tools/quota_report.py --reader DIRECTOR/adapters/antigravity/agy_reader.py --transcript <~/.gemini/antigravity/brain/<對話 id>>`。限制：Antigravity 的子代理是另一個對話資料夾，報告分不出主對話和子代理；各對話各自傳 `--transcript`。原本的 `agy_usage.py` 照舊可用。
 - **派工（KI-138、159、160、189）**：外掛 `dw-dispatch` 技能和 `dw-worker` 寫明交件只用最後一則回覆、worktree 用絕對路徑；工單要有 C0、「程式／AI」、「測試計畫」（基板 `templates/WORK_ORDER.md`、`gate_check.py`）。
 - **規則提醒（A8、KI-178）**：Hook 會把基板 rule_hints 的提醒（HINT 行）交給代理，只提醒、不擋。H-178S（只在 PO 說話那一輪開新對話）在 Antigravity 不適用：沒有開新對話的工具。
-- **醒來不自動開回對話（A3）**：agy 不設 `wake_os.open`。Antigravity IDE 沒有能從作業系統安全接回對話的指令，自動開回等於替 PO 開新的一輪（KI-178 要防的事）；基板只記 fired，由使用者自己回到對話。
+- **醒來不自動開回對話（A3）**：agy 不設 `wake_os.open`。Antigravity IDE 沒有能從作業系統安全接回對話的指令，自動開回等於替 PO 開新的一輪（KI-178 要防的事）；基板只記 fired。回到對話、說一句話這一步只能由使用者做，因為平台沒有讓程式接回對話的入口。

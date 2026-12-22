@@ -203,8 +203,8 @@ SEATBELT_ALLOWED = {
     "AG53": AG53_WAY,
     "AG43": "report the change you need to the Director; agy_setup.py writes the Antigravity hooks, plugins and "
            ".agent/rules/",
-    "AG40": "the user changes the file, or says yes at the permission prompt; report the change you need to the "
-            "Director; reading these files and writing the repo's other .md files stay open",
+    "AG40": "report the change you need to the Director, who writes it; the yes at the host's permission prompt is the "
+            "one step only the user can give; reading these files and writing the repo's other .md files stay open",
     "AG_PROTECT": PROTECT_WAY,
     "G01": "git revert to undo a pushed commit, then a normal push once the PO said yes; a force push is the PO's own "
            "step",

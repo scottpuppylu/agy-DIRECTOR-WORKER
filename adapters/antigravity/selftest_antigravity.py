@@ -30,6 +30,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -1730,6 +1731,7 @@ MANUAL_STEP_PATTERNS = (
     re.compile(r"(?:關掉|關閉|停用|turn off|disable)\s*(?:the\s*)?(?:Plan Mode|planning mode|計畫模式|hooks?\b)", re.I),
     re.compile(r"手動(?:存|儲存|寫入|跑)|save (?:the )?BRIEF(?:\.md)? (?:by hand|manually)|run (?:it|this|the command) yourself", re.I),
     re.compile(r"自己在終端機|使用者本人.{0,12}跑|只有使用者(?:本人)?能跑|完整一行", re.I),
+    re.compile(r"使用者自己(?:改|跑)|the user changes the file", re.I),
 )
 KI015_DOCS = (
     ("README.md", lambda: ROOT / "README.md"),
@@ -2032,10 +2034,14 @@ def test_ki_015_no_manual_step_text(tmp):
     for label, text in texts.items():
         hits = _manual_step_hits(text)
         check(f"KI-015 no manual-step text in {label}", not hits, str(hits))
+    ways = json.dumps([_load_fresh(HERE / "agy_guard.py", "_test_agy_gd_ki015").BLOCK_RULES,
+                       _load_fresh(PLUGIN_DIR / "scripts" / "seatbelt_hook.py", "_test_agy_sb_ki015").SEATBELT_ALLOWED], ensure_ascii=False)
+    check("KI-015 no manual-step text in the ways out of the guard and the plugin", not _manual_step_hits(ways), str(_manual_step_hits(ways)))
     check("KI-015 rules file carries AGY_BLOCK", ars.AGY_BLOCK in texts["rules file"])
     check("KI-015 AGY_BLOCK within its byte limit", len(ars.AGY_BLOCK.encode("utf-8")) <= ars.AGY_BLOCK_MAX)
     mutants = ("請到終端機貼上這一行", "不叫你做別的。請先到終端機跑 approve", "先關掉 Plan Mode 再寫", "請 disable hooks", "BRIEF 請手動存檔", "save BRIEF.md by hand",
-               "paste into the Terminal", "規格核准只有使用者本人能跑")
+               "paste into the Terminal", "規格核准只有使用者本人能跑",
+               "寫入與執行停住；使用者本人的對話可以跑 `pause_ctl.py off`", "出口：使用者自己改，或在權限提示按允許", "exit: the user changes the file")
     missed = [m for m in mutants if not _manual_step_hits(texts["adapter README"] + "\n" + m)]
     check("KI-015 manual-step scan catches every mutant", not missed, str(missed))
     check("KI-015 no WO-410-11 placeholder is left in user-facing text (5.0.0 KI-017 built the chat approval)",
@@ -2863,7 +2869,7 @@ def inproc_raw(mod, argv, raw):
 def test_ki_369_agy_own_scratch(tmp):
     """6.0.0 KI-369 on Antigravity: what this conversation made in its own <brain>/<conversation>/scratch/ may be deleted by it, a
     worker too: neither the cleaner rule G10 nor the danger rule D04 (--b7-pre-tool) stops it. Made by it = the host's log shows
-    the call that made it (decision of 12-22); one file without such a call and the user is asked. The real case (12-21): a test
+    the call that made it and a result that says it worked (decision of 12-22; the shapes of the results are the ones in real logs); one file without such a call and the user is asked. The real case (12-21): a test
     folder cleared before it is made anew was stopped, and the old one stayed. All else is stopped as before: scratch itself, everything in it at once, another conversation's, a way or a link out, another folder on the line, a
     secret read on the line. The rules file of this test counts no temp folder as scratch, since the test runs in one. The
     commands are text for the hook; none is run."""
@@ -2872,7 +2878,7 @@ def test_ki_369_agy_own_scratch(tmp):
     brain = home / ".gemini" / "antigravity" / "brain"
     pad, theirs = brain / cid / "scratch", brain / other / "scratch"
     for name in ("t1/a.txt", "t2/deep/b.txt", "a.txt", "mixed/mine.txt", "mixed/deep/not_mine.txt", "moved/evidence.txt", "ran/out.txt", "added/log.txt",
-                 "again.txt", "again/curseforge/mods/x.jar", "again/curseforge/mods/made_by_a_script.jar"):
+                 "denied/theirs.txt", "denied/run.txt", "failed.txt", "running.txt", "half1.txt", "half2.txt", "no_code.txt", "older.txt", "again.txt", "again/curseforge/mods/x.jar", "again/curseforge/mods/made_by_a_script.jar"):
         (pad / name).parent.mkdir(parents=True, exist_ok=True)
         (pad / name).write_text("x", encoding="utf-8")
     for folder in (pad / "empty", theirs / "t1", tmp / "ki369_outside"):
@@ -2899,10 +2905,21 @@ def test_ki_369_agy_own_scratch(tmp):
                     f"\"$T\\curseforge\\mods\"\nSet-Content \"$T\\curseforge\\mods\\x.jar\" 'x'\npowershell -NoProfile -File install.ps1")
         return f'T="{p}/{name}"\nrm -rf "$T"\nmkdir -p "$T/curseforge/mods"\necho x > "$T/curseforge/mods/x.jar"\nsh install.sh'
 
-    _agy_transcript(brain, cid, [_agy_user(0, "開始"), *(_agy_step(i, "MODEL", "PLANNER_RESPONSE", tool_calls=calls) for i, calls in enumerate((
-        [write("t1/a.txt"), write("a.txt"), write("mixed/mine.txt")], [ran(f'mkdir "{p}/empty"'), ran(f'echo x > "{p}/t2/deep/b.txt"')],
-        [ran(f'mv src/evidence.txt "{p}/moved/evidence.txt"'), ran(f'python make.py "{p}/ran/out.txt"'), ran(f'echo x >> "{p}/added/log.txt"')],
-        [ran(redo("again"))], [ran(again)]), 1))])
+    ok, wrote = ("DONE", "Command exited with code 0.\nOutput:\n"), ("DONE", "Created file.")
+    stopped_by_hook = ("ERROR", "Encountered error in step execution: tool call denied by pre-tool hook: BLOCKED by agy_guard [G43]")  # as the host writes it
+    story = [  # (calls of one step, the results that follow it)
+        ([write("t1/a.txt"), write("a.txt"), write("mixed/mine.txt")], [wrote] * 3), ([ran(f'mkdir "{p}/empty"'), ran(f'echo x > "{p}/t2/deep/b.txt"')], [ok] * 2),
+        ([ran(f'mv src/evidence.txt "{p}/moved/evidence.txt"'), ran(f'python make.py "{p}/ran/out.txt"'), ran(f'echo x >> "{p}/added/log.txt"')], [ok] * 3),
+        ([ran(redo("again"))], [ok]), ([write("denied/theirs.txt")], [stopped_by_hook]), ([ran(f'echo x > "{p}/denied/run.txt"')], [stopped_by_hook]),
+        ([ran(f'echo x > "{p}/failed.txt"')], [("DONE", "Command exited with code 1.\nOutput:\n")]),
+        ([ran(f'echo x > "{p}/running.txt"')], [("RUNNING", "Tool is running as a background task with task id: 1")]),
+        ([write("half1.txt"), write("half2.txt")], [wrote]), ([ran(f'echo x > "{p}/no_code.txt"')], [("DONE", "x")]), ([ran(f'echo x > "{p}/older.txt"; echo done')], [ok]), ([ran(again)], [])]
+    os.utime(pad / "older.txt", (time.time() - 3600,) * 2)  # that echo failed, the last command of the line did not
+    steps, at = [_agy_user(0, "開始")], time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 60))
+    for calls, results in story:
+        steps.append(_agy_step(len(steps), "MODEL", "PLANNER_RESPONSE", tool_calls=calls))
+        steps += [_agy_step(len(steps) + k, "MODEL", "GENERIC", f"Created At: {at}\nCompleted At: {at}\n{text}", status=status) for k, (status, text) in enumerate(results)]
+    _agy_transcript(brain, cid, [dict(x, created_at=at) for x in steps])
 
     def argv(*more):
         return ["--rules", str(rules), "--mode", "block", *more]
@@ -2920,6 +2937,11 @@ def test_ki_369_agy_own_scratch(tmp):
                ("a secret on the line", f'rm "{p}/a.txt"; cat .env'), ("a folder with one file it did not make", f'rm -rf "{p}/mixed"'),
                ("what it moved there", f'rm -rf "{p}/moved"'), ("what a script made", f'rm -rf "{p}/ran"'), ("a file it only added to", f'rm "{p}/added/log.txt"'),
                ("the real case again, with a script's file in it", redo("again")), ("a file this very line makes later", again),
+               ("a file whose write a hook stopped", f'rm "{p}/denied/theirs.txt"'), ("a file whose command a hook stopped", f'rm "{p}/denied/run.txt"'),
+               ("a folder of such files", f'rm -rf "{p}/denied"'), ("a file whose command failed", f'rm "{p}/failed.txt"'),
+               ("a file whose command still runs", f'rm "{p}/running.txt"'), ("a step that lacks a result", f'rm "{p}/half1.txt"'),
+               ("a command whose result names no exit code", f'rm "{p}/no_code.txt"'),
+               ("a file older than the call", f'rm "{p}/older.txt"'),
                ("a move into it on the line", f'mv src/evidence.txt "{p}/t1/"; rm -rf "{p}/t1"'),
                ("a move into a new folder on the line", f'mv src "{p}/new"; rm -rf "{p}/new"')]
     stopped += [("a link that leads outside", f'rm -rf "{p}/link"'), ("a file through a link", f'rm "{p}/link/a.txt"')] if linked else []

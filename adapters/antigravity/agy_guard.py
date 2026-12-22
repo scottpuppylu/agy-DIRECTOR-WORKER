@@ -173,8 +173,8 @@ BLOCK_RULES = [
      "why_not_remind": "the change takes effect in the next session and nobody sees it there: the reminder is shown "
                        "once in this session, while the changed rules or statusLine command keep running quietly in "
                        "every later one",
-     "exit": "the user changes the file, or says yes at the permission prompt (ask mode, or the director in block "
-             "mode); report the change you need to the Director; reading these files, listing ~/.gemini, searching "
+     "exit": "report the change you need to the Director, who writes it; the host then shows a permission prompt (ask mode, "
+             "or the director in block mode) and that yes is the one step only the user can give; reading these files, listing ~/.gemini, searching "
              "for GEMINI.md or AGENTS.md and writing the repo's other .md files stay open",
      "negatives": [["view_file", "GEMINI.md"], ["run_command", "ls ~/.gemini"], ["write_to_file", "docs/notes.md"],
                    ["run_command", 'grep -rn "GEMINI.md" src/'], ["run_command", "cat ~/.gemini/settings.json"],
@@ -1272,25 +1272,32 @@ BEFORE_DELETE = {"cd", "chdir", "pushd", "set-location", "sl", "push-location", 
 OWN_SCRATCH = r"([/\\]\.gemini[/\\]antigravity[^/\\]*[/\\]brain[/\\]{cid}[/\\])scratch(?=[/\\\"'\s;&|)]|$)"
 
 
-def _made_here(raw_payload, line, cwd, hg):
-    """The files and folders this conversation's own tool calls made, read from the host's log (nobody but the host writes it):
-    write_to_file, mkdir / New-Item, > and Set-Content / Out-File. What a script, a copy or a move put somewhere is in no such
-    call, so it is not known. LINE, the call being asked about, may stand in the log already and does not count."""
+def _made_here(raw_payload, cwd, hg):
+    """{place: when} of the files and folders this conversation's own tool calls made, read from the host's log (nobody but the
+    host writes it): write_file / write_to_file, mkdir / New-Item, > and Set-Content / Out-File. A call counts only with its
+    result: step DONE, and exit code 0 for a command. One a hook stopped is there too, with ERROR; one still running, without a
+    result, or in a step whose results do not all follow it is not known, so it does not count (the call being asked about has
+    none yet), nor does what a script, a copy or a move put somewhere."""
     log = _host_log(raw_payload)
     if log is None:
-        return frozenset()
-    steps = [s for s in _COMMON.load_sibling(HERE, "agy_audit", prefix="_agy_gd_").load_transcript_steps_with_sources(log)[0]
-             if s.get("type") == "PLANNER_RESPONSE" and s.get("source") == "MODEL"]
-    found = set()
-    for step in steps:
-        for tool in step.get("tool_calls") or []:
-            past = _normalize_call({"toolCall": tool, "cwd": cwd})[0] if isinstance(tool, dict) else None
+        return {}
+    audit, results_of = _COMMON.load_sibling(HERE, "agy_audit", prefix="_agy_gd_"), _COMMON.load_sibling(HERE, "agy_approval", prefix="_agy_gd_")._results_of
+    steps, found = audit.load_transcript_steps_with_sources(log)[0], {}
+    for at, step in enumerate(steps):
+        calls = [c for c in step.get("tool_calls") or [] if isinstance(c, dict)] if step.get("type") == "PLANNER_RESPONSE" and step.get("source") == "MODEL" else []
+        results, when = results_of(steps, at, calls), audit.parse_iso(step.get("created_at"))
+        for tool, result in zip(calls, results) if len(results) == len(calls) and when else ():
+            past = _normalize_call({"toolCall": tool, "cwd": cwd})[0]
             if past is None:
+                continue
+            told, shell_call = str(result.get("content") or ""), past["tool_name"] in hg.SHELL_TOOLS
+            if audit.classify_step_outcome(result.get("status"), told, is_shell=shell_call) != ("result", "ok") \
+                    or shell_call and _COMMON.exit_code_from(audit._extract_shell_header(told)) != 0:
                 continue
             given, words = past["tool_input"], []
             if past["raw_name"].lower() in ("write_file", "write_to_file"):
                 words = [given.get("file_path")]
-            elif past["tool_name"] in hg.SHELL_TOOLS and not (step is steps[-1] and given["command"] == line):
+            elif shell_call:
                 shell, text = "powershell" if past["tool_name"] == "PowerShell" else "bash", given["command"]
                 commands = list(hg.simple_commands(hg.FD_DUP.sub(" ", hg.strip_heredocs(text) if shell == "bash" else text), shell))
                 words = [] if ">>" in text else hg.put_in_targets(hg.redirect_targets(text, shell), commands)
@@ -1306,15 +1313,19 @@ def _made_here(raw_payload, line, cwd, hg):
             for word in words:
                 values = {v for v in getattr(word, "alts", ()) or () if v != word} or {word}
                 if len(values) == 1 and isinstance(word, str) and word and not re.search(r"[*?$`%]", next(iter(values))):
-                    found.add(hg.arg_path(next(iter(values)), past["cwd"]).rstrip("/"))
-    return frozenset(found)
+                    found[hg.arg_path(next(iter(values)), past["cwd"]).rstrip("/")] = when.timestamp()
+    return found
 
 
 def _known_as_made(path, made, hg):
-    """Is each thing at PATH one this conversation made (MADE)? Nothing there: yes, nothing can be lost."""
+    """Is each thing at PATH one this conversation made (MADE)? Nothing there: yes, nothing can be lost. A file last changed
+    before the call that is said to have made it is not: on a line of several commands the exit code tells only the last."""
     if not os.path.lexists(path):
         return True
-    known = lambda p: hg.arg_path(p, None).rstrip("/") in made  # noqa: E731
+
+    def known(one):
+        when = made.get(hg.arg_path(one, None).rstrip("/"))
+        return when is not None and os.lstat(one).st_mtime >= when - 2
     if not os.path.isdir(path):
         return known(path)
     above = {part for one in made for part in (one.rsplit("/", k)[0] for k in range(one.count("/") + 1))}
@@ -1328,7 +1339,7 @@ def _known_as_made(path, made, hg):
     return True
 
 
-def _own_scratch(call, rules_data, hg, config=None, made=frozenset):
+def _own_scratch(call, rules_data, hg, config=None, made=dict):
     """6.0.0 KI-369: does the line delete something, and is all it deletes inside this conversation's own scratch folder
     (<brain>/<conversation>/scratch/<name>) and made by this conversation (MADE(), the host's log; one file that is not in it
     and the question is asked as anywhere else)? What ran on the line before the delete may only look, name or make folders:
@@ -1389,7 +1400,7 @@ def _own_scratch(call, rules_data, hg, config=None, made=frozenset):
         hg.arg_path = real
 
 
-def _scratch_rules(call, rules_data, hg, config=None, made=frozenset):
+def _scratch_rules(call, rules_data, hg, config=None, made=dict):
     """The rules for this call: the own scratch folder joins the folders whose deletes G10 does not ask about (base setting
     delete_check.skip) when all the line deletes is in it."""
     if not _own_scratch(call, rules_data, hg, config, made):
@@ -1678,7 +1689,7 @@ def _main(argv, seen):
     deletes, delete_note = _files_released(call, raw_payload, hg, rules_data)
     if deletes:
         approved = [*approved, deletes]
-    made = functools.lru_cache(maxsize=1)(lambda: _made_here(raw_payload, real_command, original.get("cwd"), hg))
+    made = functools.lru_cache(maxsize=1)(lambda: _made_here(raw_payload, original.get("cwd"), hg))
     if approved and a.audit:
         hg.release_log(argparse.Namespace(audit=str(audit_target()[1])), original, approved)
 

@@ -400,7 +400,7 @@
       "name": "test_ki_369_agy_own_scratch",
       "ki": "KI-369",
       "added": "6.0.0",
-      "expect": "G10 and D04 let a conversation delete, inside its own brain scratch folder (links followed), what the host's log shows it made and what is not there yet, a worker too; one file with no such record, one moved in, made by a script or only added to, scratch itself, all of it at once, another conversation's, a way or link out, any other delete or a secret read on the line are stopped",
+      "expect": "G10 and D04 let a conversation delete, inside its own brain scratch folder (links followed), what the host's log shows it made (the call has a result of its own that says it worked: one stopped by a hook, failed, running or without a result does not count, nor a file older than the call) and what is not there yet, a worker too; one file with no such record, one moved in, made by a script or only added to, scratch itself, all of it at once, another conversation's, a way or link out, any other delete or a secret read on the line are stopped",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
     }
