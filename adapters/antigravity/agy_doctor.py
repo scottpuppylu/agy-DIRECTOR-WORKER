@@ -36,7 +36,7 @@ REQUIRED_BASE_TOOLS = (
 )
 REQUIRED_ADAPTER_FILES = (
     "agy_common.py", "spec_gate_hook.py", "GATE_RULES.json", "agy_guard.py",
-    "agy_audit.py", "agy_hook_bridge.py", "agy_approval.py", "agy_consent_reader.py", "agy_usage.py", "agy_rules_sync.py",
+    "agy_audit.py", "agy_hook_bridge.py", "agy_approval.py", "agy_consent_reader.py", "agy_consent.py", "agy_usage.py", "agy_rules_sync.py",
     "agy_doctor.py", "agy_setup.py", "agy_setup_check.py", "agy_version.py",
     "base_sync_check.py", "VARIANT.json", "BASE_SYNC.json",
 )

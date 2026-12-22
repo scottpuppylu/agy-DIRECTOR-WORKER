@@ -18,6 +18,10 @@
 
 - `agy_guard.py`（KI-372）：不再用詞表判斷使用者是同意還是不要。總監讀完使用者的話，用 `consent.py` 記下是哪一則、哪一條指令，程式只核對事實：話是使用者說的、指令一樣、之後有沒有再說話。沒有紀錄就不放行，擋下的訊息會附完整指令。
 - `agy_guard.py`：已登記的工作者和子代理不能替使用者記同意。
+- 新增 `agy_consent.py`（KI-372）：使用者答應刪檔案之後，總監可以記下來再刪；以前一般模式的整個資料夾刪除一律擋下，使用者答應了也刪不掉。程式只查三件事實：每一項都列在問他的那則訊息裡（或他自己點名）、他在那之後才回答、他後來又說的話先給總監看過。名單多一項、用萬用字元、核准後檔案有變動，都不放行。答應的意思由總監讀。
+- `agy_guard.py`：使用者答應的刪檔只解除「一律不刪」（`G10`、`D04`、`DW6`）；引用檢查、保護資料夾、密鑰、專案自己加的危險規則照擋。擋下的訊息附完整指令。
+- `agy_guard.py`：基板的危險指令檢查在 15 秒內沒有回答時（電腦很忙），改在同一個程序裡直接查一次強制推送、整個資料夾刪除這些規則。以前只記一筆「沒查成」就放行，平台不詢問時動作就真的做了。
+- 專案的規則檔對刪檔另有寫法時照專案的：`agy_consent.py project-rule --rule GEMINI.md:12 -- <刪除指令>` 指出是哪一行，每次刪除在動作紀錄記一筆 `rule_override`。那一行改了就不再算數。
 - `agy_consent_reader.py`（KI-372）：同一個專案也在 Claude Code 開時，那邊的對話照基板的讀法判斷，`consent.py` 記得進去。Antigravity 的守門仍然只認自己宿主的紀錄。
 - `agy_guard.py`：自己出錯時，會改東西的呼叫擋下，總監的對話改成詢問；不碰密鑰的讀取照常。讀不到使用者的話時只是不放行，不影響其他工作。
 - `agy_approval.py`（KI-372）：初衷卡的核准不再只看「原話有沒有出現在訊息裡」。以前使用者說「先不要」又引用那句話，也會被當成核准。現在訊息比原話多，或之後又說了話，就先列出完整原文給總監讀；總監讀完後在卡上加一行就核准，寫法不拘，提到最新那一則的編號或照抄那句話都行；程式只核對那則訊息真的存在，使用者不用多做事。
@@ -37,7 +41,7 @@
 - `agy_hook_bridge.py`：開工時檢查提醒送不送得到（資料夾能不能寫、`hooks.json` 兩邊接得上），送不到就說一次 `REMINDERS_NOT_DELIVERED`。
 - `agy_guard.py`：以前丟掉的提醒補送：暫停檢查的提醒、讀不懂的危險規則、詢問使用者時和重複迴圈時一起出現的提醒；額度不明在一個對話裡說一次。
 - `agy_approval.py`：初衷卡還沒核准時，規格門又擋下一次動作，就再說一次在等什麼。
-- 新增測試組 `test_ki_409_agy_real_pause`、`test_ki_410_agy_plugin_tool_name`、`test_ki_404_agy_reminders_arrive`、`test_ki_372_agy_two_shapes`、`test_ki_372_agy_approval_read_first`、`test_ki_359_agy_delivery`；`test_ki_299_agy_release` 改成測同意紀錄。
+- 新增測試組 `test_ki_372_agy_delete_files`、`test_ki_409_agy_real_pause`、`test_ki_410_agy_plugin_tool_name`、`test_ki_404_agy_reminders_arrive`、`test_ki_372_agy_two_shapes`、`test_ki_372_agy_approval_read_first`、`test_ki_359_agy_delivery`；`test_ki_299_agy_release` 改成測同意紀錄。
 
 ### 規則檔改動
 

@@ -2537,6 +2537,165 @@ def test_ki_410_agy_plugin_tool_name(tmp):
     check("KI-410 plugin: a direct name as before", belt.fallback_eval(direct)["decision"] == "deny")
 
 
+def test_ki_372_agy_delete_files(tmp):
+    """6.0.0 KI-372 (Owner decision 12-22): deleting files goes only when every item stands in the question the user answered, his
+    answer came after it, and what he said since was read; and when the project's own rules file says it another way, that way.
+    The director reads what the words mean. Everything that is not the general "do not delete" keeps its say."""
+    repo = init_git_repo(tmp / "ki372d_repo")
+    home, count, log = tmp / "ki372d_home", [0], tmp / "ki372d_audit.jsonl"
+    brain, env = home / ".gemini" / "antigravity" / "brain", {"USERPROFILE": str(home), "HOME": str(home), "CLAUDE_PROJECT_DIR": "", "CLAUDE_CODE_SESSION_ID": ""}
+    (repo / "GEMINI.md").write_text("# 規則\n\n- old_data 每天會重建，刪掉不用問我。\n", encoding="utf-8")
+    config = repo / "director_work.json"
+    config.write_text("{}", encoding="utf-8")
+    reader = _agy_tool("agy_consent_reader")
+
+    def items():
+        for name in ("old_data/a.txt", "old_data/b.txt", "keep/c.txt", "notes.txt", "other.txt"):
+            (repo / name).parent.mkdir(exist_ok=True)
+            (repo / name).write_text("x", encoding="utf-8")
+
+    def user(text):
+        return _agy_user(1, text)
+
+    def says(text, calls=()):
+        return _agy_step(2, "MODEL", "PLANNER_RESPONSE", text, tool_calls=list(calls))
+
+    def card(question, answer):
+        call = {"name": "ask_question", "args": {"questions": json.dumps([{"question": question, "options": ["好", "不要"]}], ensure_ascii=False)}}
+        return [says("請確認。", [call]), _agy_step(3, "MODEL", "GENERIC", f"Created At: 2026-12-12T02:10:00Z\nCompleted At: 2026-12-12T02:11:00Z\nA1: {answer}")]
+
+    def talk(steps, cid):
+        return _agy_transcript(brain, cid, [dict(s, step_index=i, created_at=f"2026-12-12T02:{i:02d}:00Z") for i, s in enumerate(steps)])
+
+    def ident(cid, step):
+        return f"agy-{cid[:8]}-{step}"
+
+    def tool(cid, *args, script=HERE / "agy_consent.py"):
+        extra = ["--session", cid, "--cwd", str(repo)] if args[0] != "project-rule" else ["--cwd", str(repo)]
+        rc, out, err = run_py(script, [args[0], *extra, *args[1:]], cwd=repo, env_extra=env)
+        return rc, out + err
+
+    def fresh():
+        shutil.rmtree(repo / ".git" / "dw-consents", ignore_errors=True)
+        items()
+        count[0] += 1
+        run_py(TOOLS / "delete_guard.py", ["old_data", "notes.txt", "other.txt", "keep", "--repo", ".", "--record"], cwd=repo, env_extra=env)
+        return f"k372d{count[0]:03d}-conv"
+
+    def hook(cid, line, *extra, mode="block"):
+        payload = agy_tool_payload("run_command", {"CommandLine": line, "Cwd": str(repo)}, cid=cid)
+        payload.update(workspacePaths=[str(repo)], transcriptPath=str(brain / cid / ".system_generated" / "logs" / "transcript.jsonl"))
+        _, dec, out, err = hook_call(HERE / "agy_guard.py", ["--rules", str(TOOLS / "guard_rules.json"), "--mode", mode, "--b7-pre-tool",
+                                                             "--config", str(config), *extra], payload, env_extra=env)
+        return dec or {"decision": "?", "reason": out + err}
+
+    folder, both = "rm -rf old_data", "rm -rf old_data notes.txt"
+    asked = [says("要刪的有兩項：old_data/（2 個檔）和 notes.txt。可以刪嗎？"), user("可以")]
+    # (name, runs, steps, (answer, what it cites, the recorded command) or None, the line, steps after the record)
+    cases = [
+        ("a list the user answered", True, asked, (1, 0, both), both, []),
+        ("less than the list", True, asked, (1, 0, both), folder, []),
+        ("the PowerShell way to write it", True, asked, (1, 0, both), "Remove-Item -Recurse -Force old_data", []),
+        ("an ask_question card", True, card("刪掉 old_data 好嗎？", "好"), (1, None, folder), folder, []),
+        ("his own words name it", True, [user("把 old_data 刪掉吧")], (0, None, folder), folder, []),
+        ("nobody recorded it", False, asked, None, folder, []),
+        ("one item that was not on the list", False, asked, (1, 0, both), both + " other.txt", []),
+        ("a wildcard", False, asked, (1, 0, both), "rm -rf old_data *.txt", []),
+        ("more on the line", False, asked, (1, 0, both), both + "; rm other.txt", []),
+        ("he said something later", False, asked, (1, 0, both), both, [user("等等，notes.txt 我還要用")]),
+    ]
+    for name, want, steps, record, line, after in cases:
+        cid = fresh()
+        talk(steps, cid)
+        said = tool(cid, "grant", "--message", ident(cid, record[0]), *(["--context", ident(cid, record[1])] if record[1] is not None else []),
+                    "--", *record[2].split()) if record else (0, "")
+        if after:
+            talk([*steps, *after], cid)
+        dec = hook(cid, line)
+        check(f"ki372 agy delete, {name}: {'runs' if want else 'stopped'}", said[0] == 0 and (dec.get("decision") == "allow") is want, f"{said} {dec}"[:700])
+        if after:
+            check("ki372 agy delete: what he said later is shown to the director", "notes.txt 我還要用" in str(dec), str(dec)[:700])
+        if record is None:
+            check("ki372 agy delete: the reason says how a yes is recorded", "agy_consent.py" in str(dec) and "--context" in str(dec), str(dec)[:700])
+
+    # what cannot be recorded: a list that came after the answer, an item no message names, a sentence with a full stop for `.`
+    for name, steps, given, words, told in (
+            ("a list after the answer", [user("可以"), asked[0]], (0, 1), folder, "之後才出現"),
+            ("an item the list does not have", asked, (1, 0), folder + " other.txt", "other.txt"),
+            ("the whole project", [says("整理好了. 可以刪嗎？"), user("好.")], (1, 0), "rm -rf .", "沒有提到")):
+        cid = fresh()
+        talk(steps, cid)
+        rc, out = tool(cid, "grant", "--message", ident(cid, given[0]), "--context", ident(cid, given[1]), "--", *words.split())
+        check(f"ki372 agy delete, {name}: refused", rc == 1 and "REFUSED" in out and told in out, f"{rc} {out}"[:500])
+
+    # facts that changed after the yes, and the checks a yes does not take away
+    cid = fresh()
+    talk(asked, cid)
+    grant = ("grant", "--message", ident(cid, 1), "--context", ident(cid, 0), "--", *both.split())
+    tool(cid, *grant)
+    (repo / "old_data" / "new.txt").write_text("new", encoding="utf-8")
+    check("ki372 agy delete: a file that came after the yes stops it", hook(cid, both).get("decision") == "deny" and "有變動" in str(hook(cid, both)), str(hook(cid, both))[:500])
+    cid = fresh()
+    talk(asked, cid)
+    tool(cid, "grant", "--message", ident(cid, 1), "--context", ident(cid, 0), "--", *both.split())
+    (repo / ".dw_delete_guard.jsonl").unlink(missing_ok=True)
+    dec = hook(cid, both)
+    check("ki372 agy delete: the reference check still counts", dec.get("decision") == "deny" and "no delete_guard pass" in str(dec), str(dec)[:500])
+    cid = fresh()
+    talk(asked, cid)
+    tool(cid, "grant", "--message", ident(cid, 1), "--context", ident(cid, 0), "--", *both.split())
+    config.write_text(json.dumps({"runtime": {"danger": {"extra_rules": [{"id": "X01", "what": "old data", "match": "^rm .*old_data", "reason": "ours"}]}}}), encoding="utf-8")
+    dec = hook(cid, both)
+    config.write_text("{}", encoding="utf-8")
+    check("ki372 agy delete: a danger rule of the project still counts", dec.get("decision") == "deny" and "X01" in str(dec), str(dec)[:500])
+    sessions = tmp / "ki372d_sessions.json"
+    sessions.write_text(json.dumps({"schema_version": 1, "default": "worker", "sessions": {"k372dwrk-conv": "worker", cid: "director"}}), encoding="utf-8")
+    talk([user("工單 1")], "k372dwrk-conv")
+    dec = hook("k372dwrk-conv", both, "--sessions", str(sessions))
+    check("ki372 agy delete: a worker may do what the director recorded", dec.get("decision") == "allow", str(dec)[:500])
+    for verb in (f"grant --message {ident(cid, 1)}", "project-rule --rule GEMINI.md:3"):
+        dec = hook("k372dwrk-conv", f"python -I tools/agy_consent.py {verb} -- {folder}", "--sessions", str(sessions))
+        check(f"ki372 agy delete: a worker does not record ({verb.split()[0]})", dec.get("decision") == "deny" and "report the message" in str(dec), str(dec)[:400])
+    dec = hook(cid, f"python -I tools/agy_consent.py project-rule --rule GEMINI.md:3 -- {folder}", "--sessions", str(sessions))
+    check("ki372 agy delete: the director records", dec.get("decision") == "allow", str(dec)[:400])
+
+    # the project's own way wins over the default: no question, one rule_override line, nothing else changes
+    cid = fresh()
+    talk([user("整理一下專案")], cid)
+    check("ki372 agy delete: without the project's rule the default holds", hook(cid, folder).get("decision") == "deny", "")
+    for name, where in (("an empty line", "GEMINI.md:2"), ("no such line", "GEMINI.md:99"), ("not a rules file", "notes.txt:1"), ("another project", "../GEMINI.md:3")):
+        rc, out = tool(cid, "project-rule", "--rule", where, "--", *folder.split())
+        check(f"ki372 agy project rule, {name}: refused", rc == 1 and "REFUSED" in out, f"{rc} {out}"[:300])
+    rc, out = tool(cid, "project-rule", "--rule", "GEMINI.md:3", "--", *folder.split())
+    dec = hook(cid, folder, "--audit", str(log))
+    rows = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()] if log.is_file() else []
+    check("ki372 agy project rule: the delete goes the project's way", rc == 0 and dec.get("decision") == "allow", f"{out} {dec}"[:700])
+    check("ki372 agy project rule: one rule_override line names the project's line", sum(r.get("kind") == "rule_override" and "GEMINI.md:3" in json.dumps(r, ensure_ascii=False) for r in rows) == 1, str(rows)[:500])
+    check("ki372 agy project rule: only for what was recorded", hook(cid, "rm -rf keep").get("decision") == "deny", "")
+    (repo / "GEMINI.md").write_text("# 規則\n\n- 刪任何東西都先問我。\n", encoding="utf-8")
+    check("ki372 agy project rule: a rule that says something else now does not count", hook(cid, folder).get("decision") == "deny", "")
+
+    # the module breaks: no delete goes through because of it, other work goes on
+    broken = tmp / "ki372d_broken"
+    shutil.copytree(TOOLS, broken / "tools", ignore=shutil.ignore_patterns("__pycache__", "samples", "selftest*"))
+    shutil.copytree(HERE, broken / "adapters" / "antigravity", ignore=shutil.ignore_patterns("__pycache__", "selftest*", "fixtures"))
+    (broken / "adapters" / "antigravity" / "agy_consent.py").write_text("raise RuntimeError('broken')\n", encoding="utf-8")
+    for line, want in ((folder, "deny"), ("git status", "allow")):
+        payload = agy_tool_payload("run_command", {"CommandLine": line, "Cwd": str(repo)}, cid=cid)
+        dec = hook_call(broken / "adapters" / "antigravity" / "agy_guard.py", ["--rules", str(broken / "tools" / "guard_rules.json"), "--mode", "block"], payload, env_extra=env)[1]
+        check(f"ki372 agy delete, a broken module, {line}: {want}", (dec or {}).get("decision") == want, str(dec)[:400])
+    # a base check that gives no answer (a busy PC): the danger rules are asked in the guard itself
+    shutil.copyfile(HERE / "agy_consent.py", broken / "adapters" / "antigravity" / "agy_consent.py")
+    slow = broken / "adapters" / "antigravity" / "agy_guard.py"
+    slow.write_bytes(slow.read_bytes().replace(b"timeout=15,", b"timeout=0.001,", 1))
+    for line, want in ((folder, "deny"), ("git push --force origin main", "deny"), ("git status", "allow")):
+        payload = agy_tool_payload("run_command", {"CommandLine": line, "Cwd": str(repo)}, cid="k372dnone-conv")
+        dec = hook_call(slow, ["--rules", str(broken / "tools" / "guard_rules.json"), "--mode", "remind", "--b7-pre-tool", "--config", str(config)], payload, env_extra=env)[1]
+        check(f"ki372 agy the base check gives no answer, {line}: {want}", (dec or {}).get("decision") == want, str(dec)[:400])
+    for left in reader.folder().glob("k372d*.jsonl"):
+        left.unlink()
+
+
 def test_ki_404_agy_reminders_arrive(tmp):
     """6.0.0 (tool audit, items 20-26): what a check says reaches the conversation. Every look here ends at the text of
     PreInvocation / SessionStart, the only one known to reach the model: every line of the Stop tools but their own PASS; the
@@ -5427,6 +5586,7 @@ def main(argv=None):
         _group(test_spec_gate_hook, tmp)
         _group(test_agy_guard, tmp)
         _group(test_ki_299_agy_release, tmp)
+        _group(test_ki_372_agy_delete_files, tmp)
         _group(test_plugin_and_seatbelt, tmp)
         _group(test_hook_bridge, tmp)
         _group(test_audit_and_usage, tmp)

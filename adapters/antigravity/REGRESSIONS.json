@@ -357,6 +357,14 @@
       "suite": "adapters/antigravity/selftest_antigravity.py"
     },
     {
+      "name": "test_ki_372_agy_delete_files",
+      "ki": "KI-372",
+      "added": "6.0.0",
+      "expect": "a file delete goes only when each item stands in the question the user answered (or in his own words), the answer came after it and what he said later was read; refused: one item more, a wildcard, a list after the answer, items that changed since; the reference check and a project's own danger rule still count; a project's rules file wins over this default with one rule_override line; a broken module lets no delete through and stops nothing else",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
       "name": "test_ki_404_agy_reminders_arrive",
       "ki": "KI-404",
       "added": "6.0.0",

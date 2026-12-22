@@ -17,6 +17,7 @@
 | **新增** | `agy_common.py` | 轉接層共用輔助：委派 `tools/_common.py` 的原子寫檔、Git root／worktree／common dir 探索、JSONL 尾端掃描、`G2` exit code 判定與 `D7` usage 數值檢查 |
 | **新增** | `agy_guard.py` | Antigravity `PreToolUse` 安全帶：正規化工具後載入 `tools/hook_guard.py`（`G00`–`G57`、`AG43`、`AG40`、`AG53`、`--protect`、`--hard-only`），並於啟用 `--b7-pre-tool` / `--director-no-edit` / `--usage-line` / `--pause-hook` 時轉呼叫基板 4.0.0 B7 hooks（`hook_guard --hook pre-tool`、`usage_line`、`pause_ctl`） |
 | **新增** | `agy_hook_bridge.py` | **G3** 單一進程 `post-tool`（`audit_log` + `poll_hint` + `inject_scan`）、`session-start`（注入 `LANG:`/`NOW:` 與可選 **N11** `doctor --rules-load-record`）、`pre-invocation`（壓縮偵測與可選 `--lang-hook` 上一則回覆檢查去重）與 **G6** `stop-check`（串接 `--lang-hook` / `--stop-gate` / `--round-guard` 與 worktree-aware RESUME_STATE 檢查） |
+| **新增** | `agy_consent.py` | 記下使用者答應的刪檔（每一項都要列在問他的訊息裡），或照專案規則檔的寫法刪；指令和 `consent.py` 相同，多一個 `project-rule` |
 | **新增** | `agy_approval.py`、`agy_consent_reader.py` | 初衷卡在對話裡核准；把 Antigravity 的對話紀錄轉成基板 `consent.py`、`heard.py` 讀得懂的副本（放 `DIRECTOR/.dw_state/agy/projects/`，每次都從宿主的紀錄重做，改副本沒有用） |
 | **新增** | `agy_rules_sync.py`、`rules/director-work.md` | **N10** 單一來源規則產生器：由純 Python stdlib 從基板 `templates/AGENTS.md` 加上 `trigger: always_on` YAML frontmatter 與短附註產生工作區規則，另支援 `--split-agents-md` 多平台拆分 |
 | **新增** | `agy_audit.py`、`agy_usage.py` | `transcript.jsonl`／`transcript_full.jsonl` 雜湊鏈與單遍串流 Token 統計（**G7**／**D7**）；4.0.0 新增 `--record-statusline`（Antigravity CLI `statusLine` 官方額度寫入 `usage.json`）與 `--reset-plan`（委派 `tools/reset_time.py`，App/IDE 無官方檔時 `--pacific-fallback` 推算太平洋午夜標 `(推算)`） |
