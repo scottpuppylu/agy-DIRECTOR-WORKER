@@ -1529,7 +1529,7 @@ def test_agy8_review_fixes(tmp):
     for mlabel, pay in (("force push", fp_pay), ("reset --hard", rh_pay)):
         _, dec_hm = inproc_hook(g_ho_m, hard, pay, cwd=repo)
         check(f"P2-7 mutation hard-only sets emptied -> {mlabel} allowed", dec_hm.get("decision") == "allow", str(dec_hm))
-    shared.asks_first = real_asks
+    g_ho_m._COMMON.load_base_tool, shared.asks_first = real_load, real_asks
     _, dec_hb = inproc_hook(g_ho_m, hard, fp_pay, cwd=repo)
     check("P2-7 the shared guard asks again after the mutation", dec_hb.get("decision") == "deny", str(dec_hb))
     # a broken runtime config must not open the gate (fail-closed)
