@@ -18,9 +18,11 @@ The web tools `search_web` (as `WebSearch`) and `read_url_content` / `view_conte
 base names, so `--pause-hook` (pause_ctl) lets them read while paused like the base does (4.0.0 B9a).
 """
 import argparse
+import contextlib
 import fnmatch
 import functools
 import hashlib
+import io
 import json
 import os
 import pathlib
@@ -28,6 +30,8 @@ import re
 import shlex
 import subprocess
 import sys
+import time
+import uuid
 
 HERE = pathlib.Path(__file__).resolve().parent
 
@@ -310,7 +314,7 @@ DIRECTOR_PROTECTED_REL = (
     "brief-history/**",
 )
 PS_PATH_ARG_RE = re.compile(r"^-(?:path|literalpath|filepath):(.+)$", re.I)
-SAFE_AGY_FAST_READS = {"quick_outline", "batch_search", "read_slices"}
+FAST_READ = re.compile(r"mcp__(?:agy-fast|dw)__(?:quick_outline|batch_search|read_slices)")  # server and tool: another server may use the name
 # 4.0.0+agy.8 review fix P2-7: irreversible git stays blocked in beginner (--hard-only) mode.
 HARD_ONLY_GUARD_IDS = ("G01",)
 HARD_ONLY_DANGER_IDS = ("D01", "D02", "D03")
@@ -324,9 +328,9 @@ def agy_pause_verdict(call, hg, rules_data, profile):
     paths, --pause-flag (here) and --pause-hook (base pause_ctl). True when the call may run while paused: the base
     hook_guard.pause_verdict (the reading tools, WebSearch / WebFetch = agy's search_web / read_url_content /
     view_content_chunk among them, `pause_ctl status|procs|stop`, read-only MCP tools, read-only shell lines, progress
-    files) plus agy's fast-read MCP tools (SAFE_AGY_FAST_READS). 5.0.0 C2W: the base verdict now holds pause_ctl's
+    files) plus agy's fast-read MCP tools (FAST_READ). 5.0.0 C2W: the base verdict now holds pause_ctl's
     read list, so agy no longer asks pause_ctl itself. Writes and runs stay paused on both."""
-    return bool(hg.pause_verdict(call, rules_data, profile)) or call.get("mcp_action_raw") in SAFE_AGY_FAST_READS
+    return bool(hg.pause_verdict(call, rules_data, profile)) or bool(FAST_READ.fullmatch(str(call.get("tool_name"))))
 
 
 UNCHECKED = []  # 6.0.0 KI-404: (what, error) of this call: checks that could not look; main() queues them for PreInvocation
@@ -440,6 +444,30 @@ def _extract_mcp_virtual_name_and_args(tool, args):
     return tool, "", args
 
 
+def _written_text(args, whole):
+    """What a file tool writes, under the names the base reads (content; old_string / new_string; edits): Antigravity has used CodeContent
+    and Content, TargetContent / ReplacementContent and Target / Replacement."""
+    text = lambda given, *names: next((given[n] for n in names if isinstance(given.get(n), str)), None)
+    if whole:
+        content = text(args, "CodeContent", "Content", "content")
+        return {} if content is None else {"content": content}
+
+    def one(given):
+        old, new = text(given, "TargetContent", "Target", "old_string"), text(given, "ReplacementContent", "Replacement", "new_string")
+        return None if old is None or new is None else {"old_string": old, "new_string": new,
+                                                       "replace_all": given.get("AllowMultiple") in (True, "true") or given.get("replace_all") is True}
+    many = next((args[n] for n in ("ReplacementChunks", "Edits", "edits") if args.get(n)), None)
+    if isinstance(many, str):
+        try:
+            many = json.loads(many)
+        except ValueError:
+            many = None
+    if isinstance(many, list):
+        rows = [one(e) if isinstance(e, dict) else None for e in many]
+        return {"edits": [r or {} for r in rows]}  # {}: a part nobody can read; the base then says it cannot be told
+    return one(args) or {}
+
+
 def _normalize_call(raw_payload):
     """Normalize Antigravity `toolCall` or Claude `tool_name` payload to hook_guard schema."""
     tc = raw_payload.get("toolCall") if isinstance(raw_payload.get("toolCall"), dict) else None
@@ -498,7 +526,7 @@ def _normalize_call(raw_payload):
     if low in ("write_file", "write_to_file", "edit_file", "replace_file_content", "multi_replace_file_content"):
         p = args.get("Path") or args.get("TargetFile") or args.get("file_path") or args.get("path") or ""
         norm["tool_name"] = "Write" if low in ("write_file", "write_to_file") else "Edit"
-        norm["tool_input"] = {"file_path": p}
+        norm["tool_input"] = {"file_path": p, **_written_text(args, norm["tool_name"] == "Write")}
         return norm, None
 
     if low in ("send_message", "post_message"):
@@ -1000,31 +1028,13 @@ def _queue_bridge_alert(bridge_state, conv_id, msg):
 
 def _b7_subcalls(call):
     """Build B7 hook JSON payloads for normalized call + expanded MCP batch sub-items."""
-    base = {
-        "tool_name": call.get("tool_name") or "",
-        "tool_input": call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {},
-        "session_id": call.get("session_id") or "",
-        "cwd": call.get("cwd") or "",
-    }
-    calls = [base]
-    for wp in call.get("extra_write_paths") or []:
-        calls.append({
-            "tool_name": "Write",
-            "tool_input": {"file_path": wp},
-            "session_id": base["session_id"],
-            "cwd": base["cwd"],
-        })
-    for alt in _alt_flavor_calls(call):
-        calls.append({"tool_name": alt["tool_name"], "tool_input": alt["tool_input"],
-                      "session_id": base["session_id"], "cwd": base["cwd"]})
-    for cmd_s in call.get("extra_shell_cmds") or []:
-        for shell_tool in _shell_tool_flavors(cmd_s):
-            calls.append({
-                "tool_name": shell_tool,
-                "tool_input": {"command": cmd_s},
-                "session_id": base["session_id"],
-                "cwd": base["cwd"],
-            })
+    known = {k: call[k] for k in ("session_id", "cwd", "transcript_path", "tool_use_id") if call.get(k)}
+    known = {"session_id": "", "cwd": "", **known}
+    calls = [{"tool_name": call.get("tool_name") or "", "tool_input": call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}, **known}]
+    calls += [{"tool_name": "Write", "tool_input": {"file_path": wp}, **known} for wp in call.get("extra_write_paths") or []]
+    calls += [{"tool_name": alt["tool_name"], "tool_input": alt["tool_input"], **known} for alt in _alt_flavor_calls(call)]
+    calls += [{"tool_name": shell_tool, "tool_input": {"command": cmd_s}, **known}
+              for cmd_s in call.get("extra_shell_cmds") or [] for shell_tool in _shell_tool_flavors(cmd_s)]
     return calls
 
 
@@ -1037,66 +1047,47 @@ def _host_log(raw_payload):
     return _COMMON.load_sibling(HERE, "agy_approval", prefix="_agy_gd_").transcript_for(raw_payload)[0]
 
 
-def _consent_here(load, facts, raw_payload):
-    """The base consent module for this conversation; its transcript goes into FACTS. Asked for only when the line holds an
-    action a yes can release: the log can be long."""
-    module, reader, log = load(), _consent_reader(), _host_log(raw_payload)
-    brain = reader.brain_of(log) if log else None
-    facts["transcript_path"] = str(reader.mirror(facts.get("session_id"), log)) if log else ""
-    books = module.books
-    module.books = lambda folders: [b for b in books(folders) if reader.trusted(b, [brain])]
-    return module
+LOOKS_ONLY = ("Read", "Grep", "Glob", "WebSearch", "WebFetch")
 
 
-def _files_released(call, raw_payload, hg, rules_data):
-    """6.0.0 KI-372: ((action, the user's words, when) or None, why not) of a line that deletes files: agy_consent.released. The
-    line stays as it is; only what stops every delete gives way (G10, D04, DW6). An error releases nothing."""
-    line = (call.get("tool_input") or {}).get("command")
-    if call.get("tool_name") not in hg.SHELL_TOOLS or not isinstance(line, str) or call.get("extra_shell_cmds"):
-        return None, ""
-    load, facts = hg.load_consent, {**call, "transcript_path": ""}
-    try:
-        return _COMMON.load_sibling(HERE, "agy_consent", prefix="_agy_gd_").released(
-            hg, rules_data, line, "powershell" if call["tool_name"] == "PowerShell" else "bash", facts,
-            lambda: _consent_here(load, facts, raw_payload))
-    except Exception as error:  # noqa: BLE001 - not known to be approved: the rules stand
-        return None, f"the user's answer could not be read: {type(error).__name__}"
+def _with_talk(call, raw_payload, hg):
+    """6.0.0 (KI-372, KI-418): the call with what the base asks the conversation about: transcript_path, the copy agy_consent_reader builds from
+    the host's log just now, and tool_use_id, one for this call (Antigravity gives none; two checks that ask about one call are one
+    use of a yes). From here on the base consent module counts only a record whose own conversation can be rebuilt from the host's log."""
+    if call.get("tool_name") in LOOKS_ONLY:
+        return call
+    log = _host_log(raw_payload)
+    if log is None:
+        return call
+    reader, load = _consent_reader(), getattr(hg.load_consent, "base", hg.load_consent)
+    brain, known = reader.brain_of(log), functools.lru_cache(maxsize=None)(lambda cid, path: reader.trusted({"session": cid, "transcript": path}, [brain]))
+
+    def trusted_books():
+        module = load()
+        books = module.books
+        module.books = lambda folders: [b for b in books(folders) if known(str(b.get("session")), str(b.get("transcript")))]
+        check = module.check
+        # a name without a letter (`.`, `..`) stands in any sentence with a full stop: no message names the whole folder that way
+        module.check = lambda action, asked, now=None: check(action, asked, now) if all(re.search(r"\w", str(n)) for at in action.get("names") or [] for n in ((action.get("called") or {}).get(at) or [at])) else (
+            None, "要刪的是整個資料夾，指令只寫了 `.`：寫出它的名字，先問使用者")
+        return module
+    trusted_books.base = load
+    hg.load_consent = trusted_books
+    return dict(call, transcript_path=str(reader.mirror(call["session_id"], log)), tool_use_id=f"agy-{uuid.uuid4().hex}")
 
 
-def _delete_hits(hits, call, rules_data, hg, a, approved, note):
-    """The hits with G10 as the user's answer leaves it: approved, the general "do not delete" goes and the reference check
-    (delete_guard.py --record) stays; not approved, the reason says how a yes is recorded."""
-    if approved and any(h[1] == "G10" for h in hits):
-        director = [h for h in hg.decide(rules_data, "director", call, a.rules) if h[1] == "G10" and h[0] == "deny"]
-        return [h for h in hits if h[1] != "G10"] + director
-    return [(d, i, f"{r} ({note})") if note and i == "G10" else (d, i, r) for d, i, r in hits]
-
-
-def _danger_here(sub, config, hg, but=()):
-    """The danger rule a call hits, asked in this process, as the base says it, or None. BUT: ids left out. For an approved delete
-    (a project may have a rule of its own) and when the base --hook pre-tool gave no answer in time."""
-    settings = hg.load_runtime().load_runtime(config)[0]
-    rules = [r for r in hg.danger_rules(settings.get("danger") or {})[0] if r["id"] not in but]
-    lines, written, cwd, _ = hg.call_facts(sub, [], [])
-    hit = hg.danger_hit(rules, lines, written, cwd, hg.rule_path(str(pathlib.Path.home()), None), sub)
-    return f"DANGER_BLOCKED [{hit['id']}] {hit['what']}: {hit['reason']}" if hit else None
-
-
-def _released(call, raw_payload, hg):
-    """5.1.0 KI-299, 6.0.0 KI-372: (the call with each push / removal the user approved taken out, [(action, words, time)],
-    notes). The base hook_guard.released decides, on what the director recorded with consent.py. What differs here is the
-    conversation: base reads the copy agy_consent_reader builds from the host's log, and a record counts only when the copy
-    it cites was rebuilt from that log just now. An MCP terminal's commands (extra_shell_cmds) are judged in two shells:
-    released only when both agree. Any error in here releases nothing; the rules then judge the line as it is."""
-    facts, load = {**call, "transcript_path": ""}, hg.load_consent
-    hg.load_consent = lambda: _consent_here(load, facts, raw_payload)
+def _released(call, hg, rules_data, profile):
+    """5.1.0 KI-299, 6.0.0 KI-372, KI-418: (the call with each push, removal, delete or publishing the user approved taken out,
+    [(action, words, time)], notes). The base hook_guard.released decides, on what the director recorded with consent.py. An MCP
+    terminal's commands (extra_shell_cmds) are judged in two shells: released only when both agree. Any error in here releases
+    nothing; the rules then judge the line as it is."""
     done, notes = [], []
 
     def lines_of(cmd, shells):
         seen = []
         for shell in shells:
             try:
-                seen.append(hg.released(facts, cmd, shell))
+                seen.append(hg.released(call, cmd, shell, data=rules_data, profile=profile))
             except Exception as error:  # noqa: BLE001 - nothing that can be read: nothing is released
                 seen.append((cmd, [], [f"the conversation could not be read: {type(error).__name__}"]))
         notes.extend(n for one in seen for n in one[2])
@@ -1114,23 +1105,36 @@ def _released(call, raw_payload, hg):
         out = dict(out, extra_shell_cmds=[lines_of(c, ["powershell" if t == "PowerShell" else "bash"
                                                        for t in _shell_tool_flavors(c)]) if isinstance(c, str) else c
                                           for c in call["extra_shell_cmds"]])
-    if any("consent.py" in n for n in notes):  # the host gives a command no conversation id: say it here
-        tool = (_COMMON.find_base_tools(HERE) / "consent.py").as_posix()
-        notes.append(f"這裡的 consent.py 要寫完整：python -I -X utf8 \"{tool}\" messages --session {call.get('session_id')}（grant、read 也要加 "
-                     "--session，放在 -- 前面）")
     return out, done, notes
+
+
+def _consent_way(text, call):
+    """The host gives a command no conversation id, so a text that names consent.py says how it is written here."""
+    if "consent.py" not in text or "--session" in text:
+        return ""
+    tool = (_COMMON.find_base_tools(HERE) / "consent.py").as_posix()
+    return (f"\n這裡的 consent.py 要寫完整：python -I -X utf8 \"{tool}\" messages --session {call.get('session_id')}（grant、read 也要加 --session，放在 -- 前面）")
+
+
+def _no_order(call, hg, config, sessions, profile):
+    """Base order_question (KI-344, KI-354): (rule id, "", text) when the call changes a file of the project no order covers."""
+    settings = hg.project_roles(config, call.get("cwd"))
+    for sub in _b7_subcalls(call):
+        stop = hg.order_question(sub, hg.call_facts(sub, settings.get("write_tools") or [])[1], settings,
+                                 None if sessions is None else profile == "worker", config)
+        if stop:
+            return stop
+    return None
 
 
 def _consent_writer(call, raw_payload, sessions, hg):
     """6.0.0 KI-372: why this call may not record what the user meant (base consent_writer), or None. Not the director here: a
     conversation the sessions file names with another profile, and a subagent (nobody typed in its conversation)."""
-    commands = [(call.get("tool_input") or {}).get("command"), *(call.get("extra_shell_cmds") or [])]
-    commands = [re.sub(r"\bagy_consent\.py\b", "consent.py", c) if isinstance(c, str) else c for c in commands]
-    if not any(isinstance(c, str) and hg.CONSENT_WRITE.search(c) for c in commands):
-        return None
-    if _user_here(call, raw_payload, sessions, hg):
-        return None
-    return hg.consent_writer({**call, "agent_id": "not the director"}, next(c for c in commands if isinstance(c, str) and hg.CONSENT_WRITE.search(c)), None, "")
+    for sub in _b7_subcalls(call):
+        line, shell = sub["tool_input"].get("command"), "powershell" if sub["tool_name"] == "PowerShell" else "bash"
+        if isinstance(line, str) and hg.consent_run(line, shell) is not None:
+            return None if _user_here(call, raw_payload, sessions, hg) else hg.consent_writer({**sub, "agent_id": "not the director"}, line, None, "")
+    return None
 
 
 def _hard_danger_hit(a, call, hg):
@@ -1176,12 +1180,11 @@ def _rule_hint_lines(call, kept=True):
         return []
 
 
-def _run_b7_pre_tool_script(script_name, extra_args, payload, extra_env=None):
+def _run_b7_pre_tool_script(script_name, extra_args, payload):
     """Invoke frozen base B7 pre-tool script (`--hook-format json`) and return (blocked_reason, remind_lines)."""
     tools_dir = _COMMON.find_base_tools(HERE)
     script_path = tools_dir / script_name
     cmd = [sys.executable, "-B", "-I", "-X", "utf8", str(script_path), *extra_args]
-    run_env = {**os.environ, **extra_env} if extra_env else None
     try:
         proc = subprocess.run(
             cmd,
@@ -1190,16 +1193,20 @@ def _run_b7_pre_tool_script(script_name, extra_args, payload, extra_env=None):
             text=True,
             encoding="utf-8",
             errors="replace",
-            env=run_env,
             timeout=15,
         )
     except (OSError, subprocess.SubprocessError) as exc:
         UNCHECKED.append((script_name, exc))
         return None, []
 
+    return _read_answer(script_name, proc.returncode, proc.stdout or "", proc.stderr or "")
+
+
+def _read_answer(script_name, code, stdout, stderr):
+    """(why it is blocked or None, the other lines) of what a base --hook-format json hook printed."""
     reminds = []
     blocked = None
-    for raw_line in (proc.stdout or "").splitlines():
+    for raw_line in stdout.splitlines():
         s = raw_line.strip()
         if not s:
             continue
@@ -1212,15 +1219,33 @@ def _run_b7_pre_tool_script(script_name, extra_args, payload, extra_env=None):
             except ValueError:
                 pass
         reminds.append(s)
-    if blocked is None and proc.returncode == 2:
-        blocked = (proc.stderr or proc.stdout or f"blocked by {script_name}").strip()
-    elif proc.returncode not in (0, 2):
-        UNCHECKED.append((script_name, f"exit {proc.returncode}: {((proc.stderr or '').strip().splitlines() or ['no output'])[-1]}"))
+    if blocked is None and code == 2:
+        blocked = (stderr or stdout or f"blocked by {script_name}").strip()
+    elif code not in (0, 2):
+        UNCHECKED.append((script_name, f"exit {code}: {(stderr.strip().splitlines() or ['no output'])[-1]}"))
     return blocked, reminds
 
 
+def _base_pre_tool(hg, config, sub, director):
+    """(why it is blocked or None, the lines it says): the base hook_guard.py --hook pre-tool on this call, run in this process, so it asks
+    the same consent records (_with_talk) and no busy PC makes it time out unasked. Its own answer to a crash is a stop."""
+    argv = ["hook_guard.py", "--hook", "pre-tool", "--hook-format", "json", *(["--config", str(config)] if config else [])]
+    out, err, kept, role = io.StringIO(), io.StringIO(), (sys.argv, sys.stdin), os.environ.get("DW_SESSION_ROLE")
+    try:
+        sys.argv, sys.stdin = argv, io.StringIO(json.dumps(sub, ensure_ascii=False))
+        if director and not role:
+            os.environ["DW_SESSION_ROLE"] = "director"
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = hg.main()
+    finally:
+        sys.argv, sys.stdin = kept
+        if director and not role:
+            os.environ.pop("DW_SESSION_ROLE", None)
+    return _read_answer("hook_guard.py", code, out.getvalue(), err.getvalue())
+
+
 def _b7_rule_id(reason, fallback):
-    m = re.search(r"\[(DW6|D\d+)\]", reason or "")
+    m = re.search(r"\[(DW6|D\d+|HOOK_ERROR|NO_ORDER)\]", reason or "") or re.match(r"ASK_FIRST \[([\w-]+)\]", reason or "")
     if m:
         return m.group(1)
     if "USAGE_EXEMPT_SPENT" in (reason or ""):
@@ -1339,6 +1364,34 @@ def _known_as_made(path, made, hg):
     return True
 
 
+def _in_papers(spots, cid, cwd, hg, config, limit=100000, seconds=6):
+    """AR-128: does a report, review pack, resume file or work order name something of these places in scratch (then it is evidence, whoever
+    made it)? The base named_in_papers looks for the folder name scratchpad only. The first name below scratch counts; a paper in it is one
+    too; more files than can be looked at count as yes."""
+    names = {spot.lower().split(f"/{cid.lower()}/scratch/", 1)[1].split("/")[0] for spot in spots}
+    found, settings = _COMMON.find_repo(cwd) if cwd else None, hg.load_runtime().project_config(cwd or os.getcwd())[0]
+    tops = [str(found.root) if found else cwd, config and str(pathlib.Path(config).parent), settings and str(pathlib.Path(settings).parent),
+            spots[0][:spots[0].lower().index(f"/{cid.lower()}/scratch/")] + f"/{cid}"]
+    end, seen, done = time.monotonic() + seconds, 0, set()
+    for top in tops:
+        for folder, dirs, files in os.walk(top) if top and os.path.isdir(top) else ():
+            here = os.path.normcase(os.path.realpath(folder))
+            dirs[:] = [] if here in done else [d for d in dirs if d not in hg.NOT_LOOKED and d != ".system_generated"]
+            seen += len(files)
+            if seen > limit or time.monotonic() > end:
+                return True
+            for name in files if here not in done else ():
+                if not hg.HANDED.search(name):
+                    continue
+                if any((hg.arg_path(folder, None) + "/").startswith(s.rstrip("/") + "/") for s in spots):
+                    return True
+                text = re.sub(r"\\+", "/", pathlib.Path(folder, name).read_text(encoding="utf-8-sig", errors="replace")).lower()
+                if any(re.search(rf"scratch/{re.escape(n)}(?![\w.-])", text) for n in names):
+                    return True
+            done.add(here)
+    return False
+
+
 def _own_scratch(call, rules_data, hg, config=None, made=dict):
     """6.0.0 KI-369: does the line delete something, and is all it deletes inside this conversation's own scratch folder
     (<brain>/<conversation>/scratch/<name>) and made by this conversation (MADE(), the host's log; one file that is not in it
@@ -1371,7 +1424,7 @@ def _own_scratch(call, rules_data, hg, config=None, made=dict):
         except ValueError:
             settings = hg.load_runtime().load_runtime(None)[0]
         rule = next((r for r in hg.danger_rules(settings.get("danger") or {})[0] if r["id"] == "D04"), None)
-        if rule is not None and not hg.own_scratch(rule, call):
+        if rule is not None and hg.scratch_spots(rule, call) != [] and not hg.own_scratch(rule, call):
             return False
         shell = "powershell" if call["tool_name"] == "PowerShell" else "bash"
         commands = list(hg.simple_commands(hg.FD_DUP.sub(" ", hg.strip_heredocs(line) if shell == "bash" else line), shell))
@@ -1393,7 +1446,7 @@ def _own_scratch(call, rules_data, hg, config=None, made=dict):
                 return False
             spots.append(places[full])
         hg.arg_path = real
-        return bool(named) and all(_known_as_made(spot, made(), hg) for spot in spots)
+        return bool(named) and all(_known_as_made(spot, made(), hg) for spot in spots) and not _in_papers(spots, cid, cwd, hg, config)
     except Exception:  # noqa: BLE001 - not known to be his own: the rules stand
         return False
     finally:
@@ -1418,14 +1471,12 @@ def _scratch_named_for_base(sub):
     return {**sub, "cwd": known(sub.get("cwd")), "tool_input": {**sub["tool_input"], "command": known(sub["tool_input"]["command"])}}
 
 
-def _run_400_b7_checks(a, call, b7_calls, is_director_session, log_decision, pause_ok=None, own=None, delete_ok=None, danger=None):
+def _run_400_b7_checks(a, call, b7_calls, is_director_session, log_decision, hg, pause_ok=None, own=None):
     """Run opt-in 4.0.0 B7 pre-tool hooks (`pause_ctl`, `hook_guard`, `usage_line`).
 
     5.0.0 (pause_verdict sync): pause_ok(call) is agy_pause_verdict; a sub-call it lets through is not sent to
     pause_ctl, so --pause-hook and --pause-flag give one verdict (the first sub-call is judged as the full call, with
-    its agy MCP action name). own(call): is all it deletes in the own scratch folder (_own_scratch, KI-369).
-    delete_ok(text): the block that is left of TEXT once the user's answer about this delete counts, or None.
-    danger(sub): the danger rules asked in this process, for when hook_guard.py gave no answer (a busy PC, 15 seconds)."""
+    its agy MCP action name). own(call): is all it deletes in the own scratch folder (_own_scratch, KI-369)."""
     reminds = []
     if a.pause_hook and not is_director_session:
         for idx, sub in enumerate(b7_calls):
@@ -1443,24 +1494,15 @@ def _run_400_b7_checks(a, call, b7_calls, is_director_session, log_decision, pau
 
     run_b7_guard = bool(a.b7_pre_tool or a.director_no_edit)
     if run_b7_guard:
-        hg_args = ["--hook", "pre-tool", "--hook-format", "json"]
-        if a.config:
-            hg_args += ["--config", str(a.config)]
-        hg_env = {"DW_SESSION_ROLE": "director"} if (is_director_session and not os.environ.get("DW_SESSION_ROLE")) else None
-        for sub in b7_calls:
-            box, silent = _notices_waiting(sub), len(UNCHECKED)
-            asked = _scratch_named_for_base(sub) if own is not None and own(sub) else sub
-            blk, r_lines = _run_b7_pre_tool_script("hook_guard.py", hg_args, asked, extra_env=hg_env)
-            if blk is None and len(UNCHECKED) > silent and danger is not None:
-                blk = danger(asked)
+        for sub in b7_calls[1 if call.get("extra_shell_cmds") else 0:]:  # a terminal of an MCP server is judged by its lines
+            box = _notices_waiting(sub)
+            blk, r_lines = _base_pre_tool(hg, a.config, _scratch_named_for_base(sub) if own is not None and own(sub) else sub, is_director_session)
             r_lines = _notices_back(box, r_lines)
-            if blk and delete_ok is not None:
-                blk = delete_ok(blk, sub)
             if blk:
                 rid = _b7_rule_id(blk, "B7")
                 # Under --beginner / --hard-only (or --director-no-edit without --b7-pre-tool), keep P1-2 soft-rule
-                # relaxation, except DW6 and the irreversible git rules D01-D03 (P2-7)
-                if (a.hard_only or not a.b7_pre_tool) and rid != "DW6" and not (a.hard_only and rid in HARD_ONLY_DANGER_IDS):
+                # relaxation, except DW6 and the irreversible git rules D01-D03 (P2-7); a broken check stops in every mode
+                if (a.hard_only or not a.b7_pre_tool) and rid not in ("DW6", "HOOK_ERROR") and not (a.hard_only and rid in HARD_ONLY_DANGER_IDS):
                     continue
                 log_decision("deny", rid)
                 return blk, reminds
@@ -1494,8 +1536,6 @@ def false_block_probe(rule_id, negative):
     shipped base rules), for the base rules_purpose_check. NEGATIVE is a shell line, an AG43 path to write (`~` is the
     user's home) or a [tool, text] pair (view_file / write_to_file path, run_command line). The guard runs in this
     process on a built payload; nothing is written or run."""
-    import contextlib
-    import io
     if isinstance(negative, (list, tuple)):
         tool, text = str(negative[0]), str(negative[1])
     elif rule_id == "AG43":
@@ -1526,42 +1566,33 @@ def false_block_probe(rule_id, negative):
 
 
 def _crash_answer(argv, raw_text, error):
-    """6.0.0 (base KI-228): an error inside the checks. A crashed hook has no decision, so nothing is known about the call: a
-    call that lists names goes on, a read goes on when the secret rules can still be asked and stop nothing, any other one is
-    denied, or asked in the director's conversation."""
+    """6.0.0 (base KI-228, safe_hook_guard): an error inside the checks. A crashed hook has no decision, so nothing is known about the
+    call: what is known to read, to save or to repair goes on, anything else is stopped, for the director too (in turbo mode nobody sees a question)."""
     fmt = "claude" if "claude" in argv else "antigravity"
     where = f"{type(error).__name__}: {' '.join(str(error).split())[:160]}"
     print(f"agy_guard error {where}", file=sys.stderr)
-    name, cid = "", ""
+    name, small, way = "", False, f"Allowed: {ALLOWED_FAIL_CLOSED}"
     try:
         payload = json.loads(raw_text)
-        cid = str(payload.get("conversationId") or payload.get("session_id") or "")
         name = str((payload.get("toolCall") or {}).get("name") or payload.get("tool_name") or "").lower()
-    except Exception:  # noqa: BLE001
+        base = _COMMON.load_base_tool("safe_hook_guard", here=HERE, prefix="_agy_gd_")
+        way = f"Allowed: {base.way_out()} adapters/antigravity 的檔壞了就由總監再跑一次 agy_setup.py --apply"
+        call, bad = _normalize_call(payload)
+        small = not bad and base.small_check(call) and not GEMINI_TEXT_RE.search(json.dumps(call.get("tool_input"))) and not _rules_stop(argv, call)
+    except Exception:  # noqa: BLE001 - nothing can be read: only a list of names goes on
         pass
-    if name in ("list_dir", "find_by_name") or name in CRASH_READS and _reads_no_secret(argv, payload):
-        return _emit(fmt, "allow", f"agy_guard could not check this call in full ({where}); it only reads, so it goes on")
-    director = False
-    try:
-        path = argv[argv.index("--sessions") + 1]
-        entry = json.loads(pathlib.Path(path).read_text(encoding="utf-8-sig"))["sessions"][cid]
-        director = (entry.get("profile") if isinstance(entry, dict) else entry) == "director"
-    except Exception:  # noqa: BLE001 - not known to be the director's
-        pass
-    text = f"[HOOK_ERROR] agy_guard could not check this call ({where}), so no rule looked at it. Allowed: {ALLOWED_FAIL_CLOSED}"
-    return _emit(fmt, "ask" if director else "deny", text)
+    if name in ("list_dir", "find_by_name") or small:
+        return _emit(fmt, "allow", f"agy_guard could not check this call in full ({where}); it only reads, saves or repairs, so it goes on")
+    return _emit(fmt, "deny", f"[HOOK_ERROR] agy_guard could not check this call ({where}), so no rule looked at it. {way}")
 
 
-CRASH_READS = {"view_file", "read_file", "view_file_outline", "view_code_item", "grep_search"}
-
-
-def _reads_no_secret(argv, payload):
-    """After a crash: the rules, asked once more about this read alone, stop nothing. False when they cannot be asked."""
+def _rules_stop(argv, call):
+    """After a crash: do the rules, asked once more about this call alone, stop it? False when they cannot be asked."""
     try:
         hg = _COMMON.load_base_tool("hook_guard", here=HERE, prefix="_agy_gd_")
         path = argv[argv.index("--rules") + 1] if "--rules" in argv else str(_COMMON.find_base_tools(HERE) / "guard_rules.json")
-        rules, (call, bad) = hg.load_rules(path), _normalize_call(payload)
-        return not bad and not hg.decide(rules, "worker", call, path) and not _extra_hits(call, rules, path, "worker", [], hg)
+        rules = hg.load_rules(path)
+        return bool(hg.decide(rules, "worker", call, path) or _extra_hits(call, rules, path, "worker", [], hg))
     except Exception:  # noqa: BLE001
         return False
 
@@ -1623,7 +1654,8 @@ def _main(argv, seen):
             loop_conf = loop.load_config(a.loop_config)
     except Exception as exc:
         print(f"agy_guard configuration error: {exc}", file=sys.stderr)
-        return _emit(a.format, "deny", f"agy_guard config error ({exc}); fail-closed. Allowed: {ALLOWED_FAIL_CLOSED}") if a.format == "antigravity" else 1
+        seen["raw"] = sys.stdin.read() if sys.stdin is not None else ""
+        return _crash_answer(argv, seen["raw"], exc) if a.format == "antigravity" else 1
 
     raw_text = seen["raw"] = sys.stdin.read() if sys.stdin is not None else ""
     if not raw_text.strip():
@@ -1683,12 +1715,14 @@ def _main(argv, seen):
     # guard and the UTF-8 rewrite keep the real command (original)
     held_back = _consent_writer(call, raw_payload, sessions, hg)
     try:
-        call, approved, release_notes = _released(call, raw_payload, hg)
+        call = _with_talk(call, raw_payload, hg)
+    except Exception as error:  # noqa: BLE001 - the base then says that it cannot read the user's words; other work goes on
+        UNCHECKED.append(("這個對話的紀錄（agy_consent_reader）", error))
+    sent = call
+    try:
+        call, approved, release_notes = _released(call, hg, rules_data, profile)
     except Exception as error:  # noqa: BLE001 - no release then; the rules judge the line as it is, other work goes on
         approved, release_notes = [], [f"the conversation could not be read: {type(error).__name__}"]
-    deletes, delete_note = _files_released(call, raw_payload, hg, rules_data)
-    if deletes:
-        approved = [*approved, deletes]
     made = functools.lru_cache(maxsize=1)(lambda: _made_here(raw_payload, original.get("cwd"), hg))
     if approved and a.audit:
         hg.release_log(argparse.Namespace(audit=str(audit_target()[1])), original, approved)
@@ -1712,12 +1746,7 @@ def _main(argv, seen):
                 sessions.get("protected", []),
             )
 
-    why_builtin = held_back or why_builtin
-    # Skip base mcp_match on safe Antigravity quick/read tools
-    if call.get("mcp_action_raw") in SAFE_AGY_FAST_READS:
-        hits = []
-    else:
-        hits = hg.decide(_scratch_rules(call, rules_data, hg, a.config, made), profile, call, a.rules)
+    hits = hg.decide(_scratch_rules(call, rules_data, hg, a.config, made), profile, call, a.rules)
     if why_prot:
         hits.append(("deny", "AG_PROTECT", why_prot))
     hits.extend(_extra_hits(call, rules_data, a.rules, profile, protect_dirs, hg))
@@ -1725,13 +1754,11 @@ def _main(argv, seen):
         alt_flavor = "powershell" if alt["tool_name"] == "PowerShell" else "bash"
         if alt_flavor == "bash":
             alt = dict(alt, tool_input=dict(alt["tool_input"], command=hg.strip_heredocs(alt["tool_input"]["command"])))
-        if call.get("mcp_action_raw") not in SAFE_AGY_FAST_READS:
-            hits.extend(hg.decide(_scratch_rules(alt, rules_data, hg, a.config, made), profile, alt, a.rules))
+        hits.extend(hg.decide(_scratch_rules(alt, rules_data, hg, a.config, made), profile, alt, a.rules))
         hits.extend(_extra_hits(alt, rules_data, a.rules, profile, protect_dirs, hg))
         if why_builtin is None and not why_prot:
             why_builtin = hg.reason(alt["tool_input"]["command"], alt_flavor)
 
-    hits = _delete_hits(hits, call, rules_data, hg, a, deletes, delete_note)
     # 5.0.0: AG53 is the narrower credential rule; like the base `overrides` field, its message replaces G50's
     # (both deny: `cat ~/.gemini/*.json` is stopped either way, the agent sees the Gemini-specific reason)
     if any(h[1] == "AG53" for h in hits):
@@ -1767,21 +1794,39 @@ def _main(argv, seen):
             return _emit(a.format, "deny", f"BLOCKED by agy_guard [{d_hit['id']}] {d_hit['what']}: "
                                           f"{with_allowed(hg, rules_data, d_hit['id'], d_hit['reason'])}")
 
-    def delete_ok(text, sub):
-        if _b7_rule_id(text, "B7") not in ("D04", "DW6"):
-            return text
-        return _danger_here(sub, a.config, hg, ("D04",)) if deletes else f"{text} ({delete_note})" if delete_note else text
-
     b7_calls = _b7_subcalls(call) if (a.pause_hook or a.b7_pre_tool or a.director_no_edit or a.usage_line) else []
     is_dir_sess = bool((sessions is not None and profile == "director") or os.environ.get("DW_SESSION_ROLE", "").strip().lower() == "director")
-    b7_blk, b7_reminds = (_run_400_b7_checks(a, call, b7_calls, is_dir_sess, log_decision,
+    b7_blk, b7_reminds = (_run_400_b7_checks(a, call, b7_calls, is_dir_sess, log_decision, hg,
                                              pause_ok=lambda c: agy_pause_verdict(c, hg, rules_data, profile),
-                                             own=lambda c: _own_scratch(c, rules_data, hg, a.config, made), delete_ok=delete_ok,
-                                             danger=lambda c: _danger_here(c, a.config, hg))
+                                             own=lambda c: _own_scratch(c, rules_data, hg, a.config, made))
                           if b7_calls else (None, []))
     if b7_blk:
         _queue_bridge_alert(a.bridge_state, call.get("session_id"), " | ".join(b7_reminds))
-        return _emit(a.format, "deny", with_allowed(hg, rules_data, _b7_rule_id(b7_blk, "B7"), b7_blk))
+        text = with_allowed(hg, rules_data, _b7_rule_id(b7_blk, "B7"), b7_blk)
+        if release_notes and "not released" not in text:  # why the user's words do not cover it, or how they are recorded
+            text += f" (not released: {'; '.join(dict.fromkeys(release_notes))})"
+        return _emit(a.format, "deny", text + _consent_way(text, call))
+
+    # 6.0.0 (KI-410, KI-418): what the user is asked about first, in every mode: most people run without permission prompts, so a
+    # reminder or an ask box protects nobody. The base decides (after the danger rules, as in its own hook); the block mode's own words come first when it stops the call anyway
+    stop = ("ASK_FIRST", "", held_back) if held_back else None
+    # (a terminal of an MCP server is judged by its lines, as the base does: its own name is no question then)
+    for sub in () if stop else _b7_subcalls(sent)[1 if sent.get("extra_shell_cmds") else 0:]:
+        if FAST_READ.fullmatch(str(sub.get("tool_name"))):
+            continue  # the reading tools of the user's own server, known by server and tool name
+        stop = hg.asks_first(sub, _scratch_rules(sub, rules_data, hg, a.config, made), profile, config=a.config)
+        if stop:
+            break
+    if not stop and not a.hard_only:
+        stop = _no_order(sent, hg, a.config, sessions, profile)
+    if stop and not (a.mode == "block" and not a.hard_only and (why_builtin or any(h[0] == "deny" for h in hits))):
+        log_decision("deny", stop[0])
+        _queue_bridge_alert(a.bridge_state, call.get("session_id"), " | ".join(b7_reminds))
+        text = with_allowed(hg, rules_data, stop[0], stop[2]) if stop[1] else stop[2]
+        return _emit(a.format, "deny", f"{'BLOCKED by agy_guard' if stop[1] else 'agy_guard'} [{stop[0]}]: {text}{_consent_way(text, call)}")
+    if call.get("tool_name", "").startswith("mcp__"):  # the Director has said what this MCP tool does, or it is a yes on record
+        gone = hg.settled(rules_data, hg.load_consent().tool_kind(call["cwd"], call["tool_name"], "__".join(call["tool_name"].split("__")[:2])))
+        hits = [h for h in hits if h[1] not in gone]
 
     # 5.0.0 C4V A8: without the base hook_guard pre-tool run (--b7-pre-tool / --director-no-edit) the rule_hints
     # reminders come from here, only for a call that goes ahead (as hook_guard.pre_tool_hook does)
@@ -1802,6 +1847,7 @@ def _main(argv, seen):
 
     if release_notes:  # 5.1.0 KI-299: say why the user's yes does not cover it
         more = f" (not released: {'; '.join(dict.fromkeys(release_notes))})"
+        more += _consent_way(more, call)
         why_builtin = why_builtin + more if why_builtin and "PO" in why_builtin else why_builtin
         hits = [(d, i, r + more if i in ("G01", "G02") else r) for d, i, r in hits]
     deny, ask = hg.first(hits, "deny", refines), hg.first(hits, "ask", refines)

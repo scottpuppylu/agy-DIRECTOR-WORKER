@@ -19,9 +19,11 @@ reminders kept in the base's notices.py and the queue of this bridge, and marks 
 of a session says when reminders cannot arrive. No error in here stops a turn.
 """
 import argparse
+import contextlib
 import datetime
 import glob
 import hashlib
+import io
 import json
 import os
 import pathlib
@@ -42,8 +44,6 @@ def _load_common():
 
 _COMMON = _load_common()
 
-LOG_EXT = (".log", ".out", ".err", ".txt")
-LOG_READ_CMD = re.compile(r"(?:^|[;&|]\s*)(?:tail|head|less|cat|type|get-content|gc)\b", re.I)
 STOP_TERMINATION_REASONS = {"NO_TOOL_CALL", "MODEL_STOP", "END_TURN"}
 
 
@@ -149,7 +149,10 @@ def render_resume_text(resume_path, max_bytes=2048, config=None):
         except Exception as error:  # noqa: BLE001
             UNCHECKED.append(("對話語言的設定", error))
     now_str = ri.now_text() if hasattr(ri, "now_text") else None
-    return ri.render(text, path.as_posix(), max_bytes, ri.DEFAULT_SECTIONS, lang=lang_str, now=now_str).rstrip(chr(10))
+    shown = ri.render(text, path.as_posix(), max_bytes, ri.DEFAULT_SECTIONS, lang=lang_str, now=now_str).rstrip(chr(10))
+    # 6.0.0 (KI-405): the lines the base's own hook adds: a header older than the notes, what waits for the user, a wake that did not come
+    more = [*ri.project_lines_of(path, text, config), ri.missed_wake_line(config)]
+    return "\n".join([shown, *(line for line in more if line)])
 
 
 def _extract_msg_text(obj):
@@ -366,23 +369,36 @@ def count_checkpoints(transcript_path):
     return count_checkpoints_incremental(transcript_path, 0, 0)[0]
 
 
-def log_target_from_call(tool_name, args):
-    """Identify a repeated log-file path from `run_command` or `read_file`/`view_file`, else None."""
-    low = (tool_name or "").lower()
-    if low in ("read_file", "view_file"):
-        path = args.get("Path") or args.get("AbsolutePath") or args.get("path") or ""
-        if isinstance(path, str) and path.lower().endswith(LOG_EXT):
-            return path
-        return None
-    if low == "run_command":
-        cmd = args.get("CommandLine") or args.get("command") or ""
-        if not isinstance(cmd, str) or not LOG_READ_CMD.search(cmd):
-            return None
-        for token in re.findall(r'"([^"]+)"|\'([^\']+)\'|(\S+)', cmd):
-            word = next((t for t in token if t), "")
-            if word.lower().endswith(LOG_EXT):
-                return word
-    return None
+def _poll_line(args, payload, tool_name, tool_args, status, body):
+    """6.0.0 (KI-426): what the base poll_hint.py says about this look at work that runs, or "". It runs in this process on the call in the
+    base's shape: a look at a task (manage_task) is TaskOutput, a .txt opened with the read tool is the same look as Get-Content."""
+    ph, low = _COMMON.load_base_tool("poll_hint", here=HERE, prefix="_agy_bridge_"), (tool_name or "").lower()
+    event = _post_tool_hint_call(payload)
+    if low == "manage_task" and str(tool_args.get("Action") or "").lower() in ("status", "get", "read", "view", "output"):
+        event = {"tool_name": "TaskOutput", "tool_input": {"task_id": str(tool_args.get("TaskId") or "")}}
+    given = dict((event or {}).get("tool_input") or {})
+    if event and event.get("tool_name") == "Read" and str(given.get("file_path") or "").lower().endswith(".txt"):
+        event, given = dict(event, tool_name="PowerShell"), {"command": f'Get-Content "{given["file_path"]}" # {json.dumps(tool_args, sort_keys=True)}'}
+    if not event or event.get("tool_name") not in ph.LOOKS:
+        return ""
+    body = body if isinstance(body, str) else ""
+    if low == "run_command" and str(status or "").upper() == "RUNNING":  # sent to the background: the host says when it ends
+        given["run_in_background"] = True
+    look = ph.look_of(event["tool_name"], given, body)
+    if not (look["targets"] or look["jobs"] or look["waits"] >= ph.LONG_WAIT):
+        return ""
+    event = dict(event, tool_input=given, tool_response=body, session_id=str(payload.get("conversationId") or ""), transcript_path=_talk_copy(payload),
+                 cwd=str(given.get("cwd") or _event_repo(payload) or "."))
+    kept = sys.stdin
+    try:
+        sys.stdin = io.TextIOWrapper(io.BytesIO(json.dumps(event, ensure_ascii=False).encode("utf-8")), encoding="utf-8")
+        with contextlib.redirect_stdout(io.TextIOWrapper(io.BytesIO(), encoding="utf-8")) as out:
+            ph.main(["--state-dir", str(args.state_dir), "--window", str(args.poll_window), "--times", str(args.poll_times)])
+            out.flush()
+            text = out.buffer.getvalue().decode("utf-8")
+    finally:
+        sys.stdin = kept
+    return "poll_hint: " + json.loads(text)["hookSpecificOutput"]["additionalContext"] if text.strip() else ""
 
 
 def _hook_commands(group, event):
@@ -571,7 +587,7 @@ def _waiting_notices(args, payload):
     step, new, keep = _new_user_step(args.state_dir, conv_id, log)
     if step is None:
         return [], None
-    texts, pending = [], []
+    texts, pending = _taken_over(args, conv_id), []
     rh = _COMMON.load_base_tool("rule_hints", here=HERE, prefix="_agy_bridge_")
     home = _COMMON.load_base_tool("notices", here=HERE, prefix="_agy_bridge_").home(repo)
     if new and home is not None:
@@ -586,6 +602,15 @@ def _waiting_notices(args, payload):
     return texts, given
 
 
+def _taken_over(args, conv_id):
+    """B14 (KI-394): what the handover leaves open, said to a new conversation at the first message the user types in it (base
+    resume_inject.taken_over). Here and not at SessionStart: that event does not say whether it is a subagent's."""
+    if not args.resume or (pathlib.Path(args.state_dir) / f"user_{safe_cid(conv_id)}.json").exists():
+        return []
+    lines = _COMMON.load_base_tool("resume_inject", here=HERE, prefix="_agy_bridge_").taken_over(pathlib.Path(args.resume).resolve().parent, str(conv_id))
+    return ["\n".join(lines)] if lines else []
+
+
 def _registered(sessions, conv_id):
     """(is this conversation named in the sessions file, as the director)."""
     try:
@@ -598,12 +623,13 @@ def _registered(sessions, conv_id):
 def _hear(director, conv_id, log, repo, skip=None):
     """KI-375: what the user said joins the request table's reminder (base heard.py, on the copy of agy_consent_reader). The text
     of the newest message, or None."""
-    reader = load_sibling("agy_consent_reader")
+    reader, said = load_sibling("agy_consent_reader"), None
     copy = reader.mirror(conv_id, log)
     heard = _COMMON.load_base_tool("heard", here=HERE, prefix="_agy_bridge_")
     heard.hear(director, {"session_id": conv_id, "transcript_path": str(copy), "cwd": str(repo)}, skip=skip)
-    said = [m for m in (reader.spoken(e) for e in reader.entries(conv_id, log)) if m]
-    return said[-1]["text"] if said else None
+    for entry in reader.entries(conv_id, log, tools=False):
+        said = reader.spoken(entry) or said
+    return said and said["text"]
 
 
 def _event_repo(payload):
@@ -630,8 +656,9 @@ def _post_tool_hint_call(payload):
     if norm.get("tool_name") in ("Write", "Edit"):
         tc = payload.get("toolCall") if isinstance(payload.get("toolCall"), dict) else {}
         raw = _COMMON.parse_raw_args(tc) if tc else {}
-        parts = [raw.get(k) for k in ("CodeContent", "ReplacementContent", "content", "new_string")
+        parts = [raw.get(k) for k in ("CodeContent", "ReplacementContent", "content", "new_string", "Content", "Replacement")
                  if isinstance(raw.get(k), str)]
+        parts += [e.get(k) for e in raw.get("Edits") or [] if isinstance(e, dict) for k in ("Replacement", "new_string") if isinstance(e.get(k), str)]
         for chunk in raw.get("ReplacementChunks") or []:
             if isinstance(chunk, dict) and isinstance(chunk.get("ReplacementContent"), str):
                 parts.append(chunk["ReplacementContent"])
@@ -674,27 +701,10 @@ def cmd_post_tool(args):
         folder = pathlib.Path(args.state_dir)
         folder.mkdir(parents=True, exist_ok=True)
 
-        target = log_target_from_call(tool_name, tool_args)
-        if target:
-            now = datetime.datetime.now(datetime.timezone.utc).timestamp()
-            poll_path = folder / f"polls_{safe_cid(conv_id)}.json"
-            try:
-                state = json.loads(poll_path.read_text(encoding="utf-8")) if poll_path.is_file() else {}
-            except (OSError, ValueError):
-                state = {}
-            key = hashlib.sha256(target.lower().encode("utf-8")).hexdigest()[:12]
-            stamps = [t for t in state.get(key, []) if now - t <= args.poll_window]
-            stamps.append(now)
-            if len(stamps) >= args.poll_times:
-                queue_alert(
-                    args.state_dir,
-                    conv_id,
-                    f"poll_hint: 你已短時間連續讀取 `{pathlib.Path(target).name}` {len(stamps)} 次；"
-                    "若是在等背景任務或測試，請結束本輪等系統喚醒，或改看最後結論，不要輪詢 (docs/04)。",
-                )
-                stamps = []
-            state[key] = stamps
-            _COMMON.write_text_atomic(poll_path, json.dumps(state))
+        try:
+            queue_alert(args.state_dir, conv_id, _poll_line(args, payload, tool_name, tool_args, *(step_info[1:3] if step_info and step_info[0] else ("", ""))))
+        except Exception as error:  # noqa: BLE001
+            UNCHECKED.append(("重複看同一個 log 的提醒（poll_hint）", error))
 
         if args.inject_scan and tp:
             body = (step_info[2] if step_info[0] else "") if step_info is not None else ""
@@ -748,6 +758,11 @@ def cmd_pre_invocation(args):
         if cur > prev or (rotated and cur > 0):
             _COMMON.write_text_atomic(meta_file, json.dumps({"checkpoints": cur, "offset": new_off, "head_sha": cur_head, "head_len": cur_hlen}))
             messages.insert(0, "[compaction detected] " + render_resume_text(args.resume, args.max_bytes, config=cfg_path))
+            try:  # 6.0.0 (KI-405): what was handed out before is gone from the conversation: what is still open goes out again at the next call
+                notices = _COMMON.load_base_tool("notices", here=HERE, prefix="_agy_bridge_")
+                notices.forget(notices.home(_event_repo(payload) or pathlib.Path(args.resume).resolve().parent), str(conv_id))
+            except Exception as error:  # noqa: BLE001
+                UNCHECKED.append(("壓縮後重送還沒處理的提醒", error))
         elif new_off != prev_off or cur_head != prev_head or cur_hlen != prev_hlen or not meta_file.is_file():
             _COMMON.write_text_atomic(meta_file, json.dumps({"checkpoints": cur, "offset": new_off, "head_sha": cur_head, "head_len": cur_hlen}))
 
@@ -1057,6 +1072,16 @@ def _run_b7_stop_tool(script_name, extra_args, b7_payload):
     return block_reason, relay_lines(reminds, script_name)
 
 
+def _talk_copy(payload):
+    """The copy of this conversation the base reads (agy_consent_reader): what was asked, done and run; the host's own log if there is none."""
+    try:
+        log = load_sibling("agy_approval").transcript_for(payload)[0]
+        return str(load_sibling("agy_consent_reader").mirror(payload.get("conversationId"), log)) if log is not None else payload.get("transcriptPath") or ""
+    except Exception as error:  # noqa: BLE001 - the stop checks then see the last message alone
+        UNCHECKED.append(("這個對話做過什麼（收尾檢查看不到，只看最後一則回覆）", error))
+        return payload.get("transcriptPath") or ""
+
+
 def _after_stop_gate(args, payload, rems):
     """6.0.0: stop_gate keeps its reminder in notices.py too. The queue has it (REMS), so that one is not said twice; and the
     conversation is read through the copy, the only shape the base knows."""
@@ -1088,7 +1113,7 @@ def cmd_stop_check(args):
             "session_id": conv_id or "",
             "stop_hook_active": bool(payload.get("continuationActive")),
             "last_assistant_message": extract_last_assistant_message(payload),
-            "transcript_path": payload.get("transcriptPath") or "",
+            "transcript_path": _talk_copy(payload),
             "cwd": payload.get("cwd") or resolve_stop_repo(args.repo, payload),
         }
         if getattr(args, "lang_hook", False):

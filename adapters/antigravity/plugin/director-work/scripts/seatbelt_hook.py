@@ -324,7 +324,7 @@ def _fallback_decide(raw_stdin, mode="remind", hard_only=False):
     if low.startswith("mcp"):
         if any(w in low for w in ("delete", "trash", "destroy", "purge", "wipe")) and not hard_only:
             return {"decision": "deny" if mode == "block" else ("force_ask" if mode == "ask" else "allow"), "reason": f"[{ 'G11' }]: destructive MCP action `{tool}`"}
-        if any(w in low for w in ("buy", "purchase", "checkout", "payment", "pay")):
+        if any(w in low.replace("payload", "") for w in ("buy", "purchase", "checkout", "payment", "pay")):
             return {"decision": "deny", "reason": f"BLOCKED by seatbelt [G30]: payment MCP `{tool}` requires PO"}
 
     return {"decision": "allow"}

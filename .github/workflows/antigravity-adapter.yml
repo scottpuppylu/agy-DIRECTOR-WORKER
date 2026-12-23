@@ -2,7 +2,7 @@ name: Antigravity Adapter & Base Checks
 
 on:
   push:
-    branches: [main, v4-agy, "candidate/**"]
+    branches: [main, v4-agy, "candidate/**", "wip/**"]
   pull_request:
 
 jobs:
@@ -49,7 +49,7 @@ jobs:
       - name: Probe doctor & plugin hooks
         run: python -B -I -X utf8 adapters/antigravity/agy_doctor.py --probe-hooks
       - name: Run base self-test suite
-        run: python -B -I -X utf8 tools/selftest.py
+        run: python -B -I -X utf8 tools/selftest.py --jobs 4
 
   python3-only-linux:
     name: ubuntu-24.04 python3-only fallback

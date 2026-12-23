@@ -8,7 +8,8 @@ So this module writes a copy in the shape the base reads:
 
   mirror(cid, log)        <state>/agy/projects/<conversation id>.jsonl, always built from the host's log and never from an
                           older copy, so a copy somebody edited is gone at the next look; the file is left alone when nothing
-                          changed. A line: what the user typed, his ask_question answer, the agent's text and tool calls
+                          changed. A line: what the user typed, his ask_question answer, the agent's text, its tool calls
+                          under the base names and what came back (6.0.0: stop_gate and hook_guard read those too)
   spoken(entry)           base contract: {"id", "text", "sure", "at"} when a line is something the user said or chose, else None.
                           A line whose id does not begin with agy- is Claude Code's: the base's own reading judges it (6.0.0)
   transcript_of(session)  base contract: the fresh copy of this conversation, found by its id; None when there is no log
@@ -23,13 +24,19 @@ VARIANT.json "consent_reader". Standard library only.
 import hashlib
 import importlib.util
 import json
+import os
 import pathlib
 import re
 import tempfile
+import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 READS_ONLY = {"view_file", "read_file", "view_file_outline", "view_code_item", "list_dir", "grep_search", "find_by_name"}
 CID = re.compile(r"[0-9A-Za-z_-]{8,}")
+SAID_MOST = 20_000  # characters of one tool answer in the copy: what the base looks at
+MADE = re.compile(r"^(?:Created file|File created)\b", re.M)  # the host's answer to a file tool that made a new file
+# the host's own message when a command that went on in the background ends; <step>: the step_index of the call's result
+ENDED = re.compile(r'content=Task id "(?P<cid>[\w-]+)/task-(?P<step>\d+)" finished with result:(?P<said>.*)', re.S)
 _MODULES = {}
 
 
@@ -56,61 +63,121 @@ def step_id(cid, step):
     return f"agy-{re.sub(r'[^0-9A-Za-z]', '', cid)[:8]}-{step.get('step_index')}"
 
 
-def entries(cid, log):
-    """The lines of the copy of conversation CID."""
-    return lines_of(cid, _sibling("agy_audit").load_transcript_steps_with_sources(log)[0])
+def entries(cid, log, tools=True):
+    """The lines of the copy of conversation CID, one at a time."""
+    return lines_of(cid, _sibling("agy_common").HostSteps(log), tools)
 
 
-def lines_of(cid, steps):
-    """The host's steps in the shape the base reads, in the order of the log."""
-    ap, common = _sibling("agy_approval"), _sibling("agy_common")
-    steps = [s for s in steps if isinstance(s, dict) and isinstance(s.get("step_index"), int)]
-    out, answered = [], {}
-    for at, step in enumerate(steps):
+def lines_of(cid, steps, tools=True):
+    """The host's steps in the shape the base reads, in the order of the log. TOOLS: also the tool calls with what came back, under the base
+    names (stop_gate, hook_guard: what was made, changed, run); else only what was said. A command that goes on in the background says so
+    and ends with the host's own message (task-<step> finished)."""
+    ap, common, guard, audit = _sibling("agy_approval"), _sibling("agy_common"), _sibling("agy_guard"), _sibling("agy_audit")
+    kinds, answered, running = getattr(steps, "kinds", None), {}, {}
+    for at in range(len(steps)):
+        kind = kinds[at] if kinds else None
+        if kind == "GENERIC" and at not in answered:  # what a tool said is read with the call it belongs to
+            continue
+        step = steps[at]
+        if not isinstance(step, dict) or not isinstance(step.get("step_index"), int):
+            continue
         text = step.get("content") if isinstance(step.get("content"), str) else ""
         line = {"uuid": step_id(cid, step), "timestamp": step.get("created_at")}
         if (step.get("source"), step.get("type")) == ap.USER_STEP:
             said = ap.user_text(text).strip()
             if said:
-                out.append(dict(line, type="user", origin={"kind": "human"},
-                                message={"role": "user", "content": [{"type": "text", "text": said}]}))
+                yield dict(line, type="user", origin={"kind": "human"}, message={"role": "user", "content": [{"type": "text", "text": said}]})
         elif step.get("type") == "PLANNER_RESPONSE" and step.get("source") == "MODEL":
             calls = [c for c in step.get("tool_calls") or [] if isinstance(c, dict)]
-            for call, result in zip(calls, ap._results_of(steps, at, calls)):
+            parts, back = [{"type": "text", "text": text}] if text.strip() else [], []
+            results = ap._results_of(steps, at, calls) if tools or any(c.get("name") == "ask_question" for c in calls) else []
+            for k, call in enumerate(calls):
+                result, ident = results[k] if k < len(results) else None, f"{line['uuid']}-{k}"
                 if call.get("name") == "ask_question":
-                    answered[id(result)] = (call, line["uuid"])
-            parts = [{"type": "text", "text": text}] if text.strip() else []
-            parts += [{"type": "tool_use", "name": str(c.get("name")), "input": {"questions": ap._questions(c)}
-                       if c.get("name") == "ask_question" else common.parse_raw_args(c)}
-                      for c in calls if c.get("name") not in READS_ONLY]
+                    parts.append({"type": "tool_use", "id": ident, "name": "ask_question", "input": {"questions": ap._questions(call)}})
+                    if result is not None:
+                        answered[at + 1 + k] = (call, line["uuid"])
+                    continue
+                past = guard._normalize_call({"toolCall": call})[0] if tools else None
+                if past is None:
+                    if not tools and call.get("name") not in READS_ONLY:
+                        parts.append({"type": "tool_use", "id": ident, "name": str(call.get("name")), "input": common.parse_raw_args(call)})
+                    continue
+                given, shell = past["tool_input"], past["tool_name"] in ("Bash", "PowerShell")
+                parts.append({"type": "tool_use", "id": ident, "name": past["tool_name"], "input": given})
+                if result is None:
+                    continue
+                told = result.get("content") if isinstance(result.get("content"), str) else ""
+                outcome = audit.classify_step_outcome(result.get("status"), told, is_shell=shell)
+                if outcome == ("result", "running"):
+                    given["run_in_background"] = True
+                    running[str(result.get("step_index"))] = ident
+                bad = outcome[0] == "failure" or outcome[1] == "unverified" and shell
+                more = {"type": "create"} if past["tool_name"] == "Write" and MADE.search(told[:600]) else {}
+                back.append(dict(line, uuid=f"{ident}-said", timestamp=result.get("created_at"), type="user", toolUseResult=more, message={
+                    "role": "user", "content": [{"type": "tool_result", "tool_use_id": ident, "is_error": bad, "content": told[:SAID_MOST]}]}))
             if parts:
-                out.append(dict(line, type="assistant", message={"role": "assistant", "content": parts}))
-        elif id(step) in answered:
-            call, asked_in = answered[id(step)]
+                folder = next((str(a[k]) for a in (common.parse_raw_args(c) for c in calls) for k in ("Cwd",) if a.get(k)), None)
+                yield dict(line, type="assistant", **({"cwd": folder} if folder else {}), message={"role": "assistant", "content": parts})
+            yield from back
+        elif at in answered:
+            call, asked_in = answered.pop(at)
             questions, given = ap._questions(call), ap.ask_answers(call, text)
             if given and len(given) == len(questions):
-                out.append(dict(line, type="user", origin={"kind": "human"}, sourceToolAssistantUUID=asked_in, message={"role": "user", "content": []},
-                                toolUseResult={"answers": {str(q.get("question") or ""): a for q, (a, _) in zip(questions, given)}}))
-    return out
+                yield dict(line, type="user", origin={"kind": "human"}, sourceToolAssistantUUID=asked_in, message={"role": "user", "content": []},
+                           toolUseResult={"answers": {str(q.get("question") or ""): a for q, (a, _) in zip(questions, given)}})
+        elif tools and step.get("source") == "SYSTEM":
+            ended = ENDED.search(text)
+            ident = running.pop(ended.group("step"), None) if ended and ended.group("cid") == str(cid) else None
+            if ident:
+                code = common.exit_code_from(ended.group("said")[:2000])
+                yield dict(line, type="queue-operation", operation="ended", content=f"<task-notification><tool-use-id>{ident}</tool-use-id>"
+                           f"<status>{'completed' if code == 0 else 'failed'}</status>exit code {code}</task-notification>")
 
 
 def mirror(cid, log):
-    """Build the copy of conversation CID from the host's LOG; its path."""
+    """Build the copy of conversation CID from the host's LOG, a line at a time; its path."""
     if not CID.fullmatch(str(cid)):
         raise ValueError("no conversation id")
-    data = "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in entries(cid, log)).encode("utf-8")
     path = folder() / f"{cid}.jsonl"
-    try:
-        if path.read_bytes() == data:
-            return path
-    except OSError:
-        pass
-    common = _sibling("agy_common").load_base_tool("_common", here=HERE, prefix="_agy_consent_")
-    runtime = _sibling("agy_common").load_base_tool("_runtime", here=HERE, prefix="_agy_consent_")
-    runtime.ready_state_dir(path.parents[2])
+    _sibling("agy_common").load_base_tool("_runtime", here=HERE, prefix="_agy_consent_").ready_state_dir(path.parents[2])
     path.parent.mkdir(parents=True, exist_ok=True)
-    common.write_bytes_atomic(path, data)
+    handle, fresh = tempfile.mkstemp(prefix=f"{cid[:40]}.", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(handle, "wb") as out:
+            for entry in entries(cid, log):
+                out.write(json.dumps(entry, ensure_ascii=False).encode("utf-8", "replace") + b"\n")
+        if not _same(fresh, path):
+            _replace(fresh, path)
+    finally:
+        pathlib.Path(fresh).unlink(missing_ok=True)
     return path
+
+
+def _same(one, other):
+    try:
+        if os.path.getsize(one) != os.path.getsize(other):
+            return False
+        with open(one, "rb") as a, open(other, "rb") as b:
+            while True:
+                left, right = a.read(1 << 20), b.read(1 << 20)
+                if left != right:
+                    return False
+                if not left:
+                    return True
+    except OSError:
+        return False
+
+
+def _replace(fresh, path):
+    """os.replace; on Windows another reader may hold the copy for a moment."""
+    for wait in (0.02, 0.05, 0.1, 0.2, 0.4, 0):
+        try:
+            return os.replace(fresh, path)
+        except PermissionError:
+            if not wait:
+                raise
+            time.sleep(wait)
 
 
 def log_of(cid, roots=()):
@@ -144,7 +211,7 @@ def spoken(entry):
         return None
     if not str(entry.get("uuid") or "").startswith("agy-"):
         return _claude_code().spoken(entry)
-    if entry.get("type") != "user":
+    if entry.get("type") != "user" or (entry.get("origin") or {}).get("kind") != "human":
         return None
     out = {"id": entry["uuid"], "sure": True, "at": entry.get("timestamp")}
     answers = (entry.get("toolUseResult") or {}).get("answers")

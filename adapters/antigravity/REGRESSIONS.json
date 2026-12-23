@@ -373,6 +373,14 @@
       "suite": "adapters/antigravity/selftest_antigravity.py"
     },
     {
+      "name": "test_600_agy_base_parts_used",
+      "ki": "KI-426",
+      "added": "6.0.0",
+      "expect": "a repeated look at a running task is said at the next model call; a new conversation hears the open handover; the end of a turn sees what was done; a registered query MCP tool goes on before the brief is locked; code that approves the brief is stopped",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
       "name": "test_ki_372_agy_two_shapes",
       "ki": "KI-372",
       "added": "6.0.0",

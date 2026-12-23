@@ -228,51 +228,18 @@ def find_step_in_transcript(transcript_path, step_idx):
 
 
 def load_transcript_steps_with_sources(transcript_path):
+    """(the steps, read one at a time: _COMMON.HostSteps, the path, what was read with its sha256)."""
     tp = pathlib.Path(transcript_path)
     if not tp.is_file():
         raise FileNotFoundError(f"transcript not found: {tp}")
-    raw_main = tp.read_bytes()
-    sources = [{
-        "path": tp.resolve(), "name": tp.name, "role": "primary",
-        "sha256": hashlib.sha256(raw_main).hexdigest(), "bytes": len(raw_main),
-    }]
-    steps = []
-    truncated_idxs = set()
-    for line in raw_main.decode("utf-8", errors="replace").splitlines():
-        if not line.strip():
-            continue
-        try:
-            obj = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(obj, dict):
-            if obj.get("truncated_fields") and "step_index" in obj:
-                truncated_idxs.add(obj["step_index"])
-            steps.append(obj)
-    if truncated_idxs:
-        full_path = tp.with_name("transcript_full.jsonl")
-        if full_path.is_file() and full_path.resolve() != tp.resolve():
-            raw_full = full_path.read_bytes()
-            sources.append({
-                "path": full_path.resolve(), "name": full_path.name, "role": "full_companion",
-                "sha256": hashlib.sha256(raw_full).hexdigest(), "bytes": len(raw_full),
-            })
-            full_by_idx = {}
-            for line in raw_full.decode("utf-8", errors="replace").splitlines():
-                if not line.strip():
-                    continue
-                try:
-                    obj = json.loads(line)
-                    if isinstance(obj, dict) and obj.get("step_index") in truncated_idxs:
-                        full_by_idx[obj["step_index"]] = obj
-                except ValueError:
-                    continue
-            if full_by_idx:
-                steps = [
-                    full_by_idx[s["step_index"]] if (s.get("truncated_fields") and s.get("step_index") in full_by_idx) else s
-                    for s in steps
-                ]
-    return steps, tp, sources
+    steps = _COMMON.HostSteps(tp)
+    return steps, tp, steps.sources
+
+
+def _log_lines(path):
+    """The lines of a log that hold something, one at a time (6.0.0, KI-427)."""
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        yield from (line for line in fh if line.strip())
 
 
 def load_transcript_steps(transcript_path):
@@ -815,9 +782,7 @@ def cmd_verify(args):
     if rc == 0 and pathlib.Path(args.log).is_file():
         c_ok = c_err = c_unv = c_run = 0
         try:
-            for line in pathlib.Path(args.log).read_text(encoding="utf-8", errors="replace").splitlines():
-                if not line.strip():
-                    continue
+            for line in _log_lines(args.log):
                 obj = json.loads(line)
                 if obj.get("kind") in ("result", "failure") and isinstance(obj.get("result"), dict):
                     st = obj["result"].get("status")
@@ -877,9 +842,7 @@ def cmd_loops(args):
             if not p.is_file():
                 print(f"AGY_LOOPS: INPUT_ERROR missing audit {p}", file=sys.stderr)
                 return 2
-            for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
-                if not line.strip():
-                    continue
+            for line in _log_lines(p):
                 try:
                     entry = json.loads(line)
                 except ValueError:

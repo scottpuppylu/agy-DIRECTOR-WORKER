@@ -16,6 +16,7 @@ A step written twice (transcript.jsonl and transcript_full.jsonl, or an update o
 id is <transcript folder>:step-<step_index>, and the last line of a step wins. A step without a number in a usage field
 counts 0 there and the base report says PARTIAL (never a made-up number). Standard library only; reads, writes nothing.
 """
+import importlib.util
 import json
 import os
 import pathlib
@@ -54,17 +55,20 @@ def _args(call):
     return {k: _unwrap(v) for k, v in raw.items()} if isinstance(raw, dict) else {}
 
 
+def _common():
+    spec = importlib.util.spec_from_file_location("_agy_reader_common", HERE / "agy_common.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def _steps(source):
-    """[(seq, step)] in order, one per step_index (the last line of a step wins, at its first place)."""
+    """(seq, step) in order, one per step_index (the last line of a step wins, at its first place). A file is read one step at a time
+    (6.0.0, KI-427)."""
     if isinstance(source, (list, tuple)):
         rows = [row for row in source if isinstance(row, dict)]
-    else:
-        if isinstance(source, bytes):
-            text = source.decode("utf-8-sig")
-        elif isinstance(source, str) and "\n" in source:
-            text = source
-        else:
-            text = pathlib.Path(source).read_bytes().decode("utf-8-sig")
+    elif isinstance(source, bytes) or isinstance(source, str) and "\n" in source:
+        text = source.decode("utf-8-sig") if isinstance(source, bytes) else source
         rows = []
         for raw in text.splitlines():
             try:
@@ -73,13 +77,16 @@ def _steps(source):
                 continue
             if isinstance(row, dict):
                 rows.append(row)
-    order, last = [], {}
-    for seq, row in enumerate(rows):
-        key = row.get("step_index", f"line-{seq}")
-        if key not in last:
-            order.append((seq, key))
-        last[key] = row
-    return [(seq, last[key]) for seq, key in order]
+    else:
+        rows = _common().HostSteps(source, whole=False)
+    last, seq = {}, 0
+    for spot, row in enumerate(rows):
+        if row:
+            key = row.get("step_index", f"line-{seq}")
+            last[key] = (last[key][0] if key in last else seq, spot)
+            seq += 1
+    for seq, spot in last.values():
+        yield seq, rows[spot]
 
 
 def _base_input(name, args):

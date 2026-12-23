@@ -1190,6 +1190,22 @@ def apply_user_snippet(hooks_obj, cli_status, director_dir, cfg_path, parts="all
     return 0
 
 
+def go_back(old, repo, director, apply):
+    """6.0.0 (KI-422): this project uses the version in the rules folder OLD again. Its own agy_setup.py writes the tools and hooks (the
+    options are kept in the project), so every hook names a program that version has. The lasting yeses are stopped first, as the base
+    rollback does: that version has no such thing. Nothing of the project is deleted; the same line again finishes one that was cut off."""
+    setup = old / "adapters" / "antigravity" / "agy_setup.py"
+    if not setup.is_file() or old == HERE.parent.parent:
+        print(f"AGY_SETUP: FAIL --back-to needs the rules folder of the older version: {old.as_posix()}", file=sys.stderr)
+        return 1
+    consent = _COMMON.load_base_tool("consent", here=HERE, prefix="_agy_setup_")
+    lasting = consent.stop_lasting([director, repo], (old / "VERSION").read_text(encoding="utf-8-sig").strip(), write=apply)
+    if lasting:
+        print(f"~ {'STOPPED' if apply else 'WOULD_STOP'} {len(lasting)} 條長期同意（紀錄都在）：{'、'.join(lasting)}")
+    words = [sys.executable, "-I", "-X", "utf8", str(setup), "--repo", str(repo), "--director", str(director), "--rules", str(old), *(["--apply"] if apply else [])]
+    return subprocess.run(words, stdin=subprocess.DEVNULL).returncode
+
+
 def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -1233,6 +1249,7 @@ def main(argv=None):
     ap.add_argument("--apply-user-snippet", nargs="?", const="all", choices=USER_SNIPPET_PARTS, default=None,
                     help="after the PO agreed in chat: with --apply, back up and merge this package's user-level entries into "
                          "~/.gemini/ (all | statusline | hooks; default all), re-read to verify, print AGY_USER_SNIPPET: APPLIED backup=...")
+    ap.add_argument("--back-to", metavar="FOLDER", help="6.0.0: go back to the older version whose rules folder this is: its own setup writes the hooks and tools again")
     ap.add_argument("--enable", action="store_true")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--apply", action="store_true")
@@ -1259,6 +1276,9 @@ def main(argv=None):
     if director_dir.parent.exists() and not director_dir.parent.is_dir():
         print(f"AGY_SETUP: FAIL path conflict: {director_dir.parent.as_posix()} is not a directory", file=sys.stderr)
         return 1
+
+    if a.back_to:
+        return go_back(pathlib.Path(a.back_to).resolve(), repo, director_dir, a.apply)
 
     def run_setup_pipeline():
         dir_active = bool(a.director or a.init_director or director_dir.is_dir())

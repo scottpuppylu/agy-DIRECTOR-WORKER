@@ -36,7 +36,7 @@ REQUIRED_BASE_TOOLS = (
 )
 REQUIRED_ADAPTER_FILES = (
     "agy_common.py", "spec_gate_hook.py", "GATE_RULES.json", "agy_guard.py",
-    "agy_audit.py", "agy_hook_bridge.py", "agy_approval.py", "agy_consent_reader.py", "agy_consent.py", "agy_usage.py", "agy_rules_sync.py",
+    "agy_audit.py", "agy_hook_bridge.py", "agy_approval.py", "agy_consent_reader.py", "agy_usage.py", "agy_rules_sync.py",
     "agy_doctor.py", "agy_setup.py", "agy_setup_check.py", "agy_version.py",
     "base_sync_check.py", "VARIANT.json", "BASE_SYNC.json",
 )
@@ -112,16 +112,9 @@ def _probe_pretool_command(check_name, cmd_line, cwd_dir, mode="remind", hard_on
         ("deny_shell_oauth", {"toolCall": {"name": "run_command", "args": {"CommandLine": "cat ~/.gemini/oauth_creds.json"}}, "hookEventName": "PreToolUse"}, "deny", None, None),
         ("allow_status", {"toolCall": {"name": "run_command", "args": {"CommandLine": "git status"}}, "hookEventName": "PreToolUse"}, "allow", None, None),
     ]
-    if hard_only:
-        g01_expected = "deny"  # agy.8 P2-7: beginner --hard-only still blocks force push
-        cases.append(("g01_force_push_hard_only", {"toolCall": {"name": "run_command", "args": {"CommandLine": "git push --force origin main"}}, "hookEventName": "PreToolUse"}, "deny", "[G01]", None))
-    elif b7_pre_tool:
-        g01_expected = "deny"
-        cases.append(("d01_force_push_b7", {"toolCall": {"name": "run_command", "args": {"CommandLine": "git push --force origin main"}}, "hookEventName": "PreToolUse"}, "deny", "[D01]", None))
-    else:
-        g01_expected = "deny" if mode == "block" else ("force_ask" if mode == "ask" else "allow")
-        g01_substr = "[G01]" if mode != "block" else None
-        cases.append(("g01_force_push", {"toolCall": {"name": "run_command", "args": {"CommandLine": "git push --force origin main"}}, "hookEventName": "PreToolUse"}, g01_expected, g01_substr, None))
+    # 6.0.0 (base KI-418): in every mode; the danger rule D01 speaks first where the base pre-tool hook is on
+    name, rule = ("d01_force_push_b7", "[D01]") if b7_pre_tool and not hard_only else ("g01_force_push_hard_only" if hard_only else "g01_force_push", "[G01]")
+    cases.append((name, {"toolCall": {"name": "run_command", "args": {"CommandLine": "git push --force origin main"}}, "hookEventName": "PreToolUse"}, "deny", rule, None))
     with tempfile.TemporaryDirectory(prefix="agydw_doctor_probe_") as td:
         probe_cmd = _sanitize_probe_cmd(cmd_line, pathlib.Path(td))
         for cname, payload, expected_dec, want_substr, forbid_substr in cases:
@@ -136,7 +129,7 @@ def _probe_pretool_command(check_name, cmd_line, cwd_dir, mode="remind", hard_on
             if proc.returncode != 0 or got != expected_dec or (want_substr and want_substr not in reason) or (forbid_substr and forbid_substr in reason):
                 return check_item(check_name, "FAIL", f"{cname}: expected {expected_dec!r}, got {got!r} ({reason[:120]}) rc={proc.returncode}")
     label = f"hard-only({mode})" if hard_only else mode
-    return check_item(check_name, "HOOK_EXEC_OK", f"passed 4/4 (.env=deny, oauth_shell=deny, git status=allow, force-push {label}={g01_expected})")
+    return check_item(check_name, "HOOK_EXEC_OK", f"passed 4/4 (.env=deny, oauth_shell=deny, git status=allow, force-push {label}=deny)")
 
 
 def _probe_spec_gate_command(cmd_line, repo_dir):

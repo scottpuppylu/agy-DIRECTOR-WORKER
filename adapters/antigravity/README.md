@@ -17,7 +17,6 @@
 | **新增** | `agy_common.py` | 轉接層共用輔助：委派 `tools/_common.py` 的原子寫檔、Git root／worktree／common dir 探索、JSONL 尾端掃描、`G2` exit code 判定與 `D7` usage 數值檢查 |
 | **新增** | `agy_guard.py` | Antigravity `PreToolUse` 安全帶：正規化工具後載入 `tools/hook_guard.py`（`G00`–`G57`、`AG43`、`AG40`、`AG53`、`--protect`、`--hard-only`），並於啟用 `--b7-pre-tool` / `--director-no-edit` / `--usage-line` / `--pause-hook` 時轉呼叫基板 4.0.0 B7 hooks（`hook_guard --hook pre-tool`、`usage_line`、`pause_ctl`） |
 | **新增** | `agy_hook_bridge.py` | **G3** 單一進程 `post-tool`（`audit_log` + `poll_hint` + `inject_scan`）、`session-start`（注入 `LANG:`/`NOW:` 與可選 **N11** `doctor --rules-load-record`）、`pre-invocation`（壓縮偵測與可選 `--lang-hook` 上一則回覆檢查去重）與 **G6** `stop-check`（串接 `--lang-hook` / `--stop-gate` / `--round-guard` 與 worktree-aware RESUME_STATE 檢查） |
-| **新增** | `agy_consent.py` | 記下使用者答應的刪檔（每一項都要列在問他的訊息裡，或他自己點名）；指令和 `consent.py` 相同 |
 | **新增** | `agy_approval.py`、`agy_consent_reader.py` | 初衷卡在對話裡核准；把 Antigravity 的對話紀錄轉成基板 `consent.py`、`heard.py` 讀得懂的副本（放 `DIRECTOR/.dw_state/agy/projects/`，每次都從宿主的紀錄重做，改副本沒有用） |
 | **新增** | `agy_rules_sync.py`、`rules/director-work.md` | **N10** 單一來源規則產生器：由純 Python stdlib 從基板 `templates/AGENTS.md` 加上 `trigger: always_on` YAML frontmatter 與短附註產生工作區規則，另支援 `--split-agents-md` 多平台拆分 |
 | **新增** | `agy_audit.py`、`agy_usage.py` | `transcript.jsonl`／`transcript_full.jsonl` 雜湊鏈與單遍串流 Token 統計（**G7**／**D7**）；4.0.0 新增 `--record-statusline`（Antigravity CLI `statusLine` 官方額度寫入 `usage.json`）與 `--reset-plan`（委派 `tools/reset_time.py`，App/IDE 無官方檔時 `--pacific-fallback` 推算太平洋午夜標 `(推算)`） |
@@ -55,6 +54,16 @@
    ```
    `DOCTOR_AGY` 印 `fail=0` 即安裝完成。總監接著看一次專案的開關寫在哪裡，把找得到它們的規則填進 `director_work.json` 的 `requests.switch_patterns`；真的沒有開關就填 `[]`，不用問使用者。小白模式和一般模式用同一行：doctor 讀 `agy_setup.py` 寫的 `DIRECTOR/.agydw_setup_state.json` 判斷裝的是哪一種（`INFO setup_mode`），不用另加 `--beginner`。
 
+### 退回上一版（6.0.0 KI-422）
+
+在 6.0.0+agy.13 規則包的資料夾跑，`<OLD>` 是 5.1.0+agy.12 規則包的資料夾；先不加 `--apply` 會列出要改什麼：
+
+```powershell
+python -B -I -X utf8 adapters/antigravity/agy_setup.py --repo <REPO> --back-to <OLD> --apply
+```
+
+舊版自己的安裝程式重寫工具和 `.agents/hooks.json`，安裝時選的開關照舊；「以後都不用問」的同意會停用（紀錄留著）；專案的檔案不動。基板的 `install.py rollback` 只改 Claude Code 的設定，這裡不要用。
+
 ## 三、R6 與已知邊界（不誇大能力）
 
 - **`spec_gate_hook.py` 原則**：讀不到或解析失敗的 stdin JSON、`GATE_RULES.json`、`spec_gate.py`，或缺少 `cwd` 的相對寫入路徑，一律回傳 `{"decision": "deny"}`（Fail-Closed）；永遠即時呼叫 `spec_gate.check()`，不寫通過快取。
@@ -64,10 +73,14 @@
 - **使用者的同意由總監讀、由程式核對（6.0.0 KI-372、KI-351）**：推送、刪分支、刪工作樹、推標籤被擋時，總監讀使用者的話，用 `consent.py grant` 記下是哪一則訊息、哪一條指令，再跑一次就會放行。這裡的指令要寫完整：
   - `python -I -X utf8 DIRECTOR/tools/consent.py messages --session <對話 ID>`：列出使用者說過的話和編號（`agy-…`）；
   - `python -I -X utf8 DIRECTOR/tools/consent.py grant --session <對話 ID> --message <編號> -- git push origin main`；
-  - 使用者後來又說了話，會先列出來，讀完用 `consent.py read --session <對話 ID> --upto <編號> --verdict 仍有效|改了|取消` 記一次。
+  - 使用者後來又說了話，會先列出來，讀完用 `consent.py read --session <對話 ID> --upto <編號> --verdict 同意|不同意|不確定` 記一次。
   `--session` 要寫，因為 Antigravity 不把對話 ID 放進環境變數；擋下的訊息裡已經附上。已登記成工作者的對話和子代理不能記，改成把訊息轉給總監。只有宿主的紀錄算數；強制推送、`git clean`、刪主分支照樣不能放行。
 - **提醒怎麼送到總監（6.0.0 KI-359）**：待送的提醒只由 `PreInvocation` 交出去，印出來之後才記成已送達。工具被放行時附的說明（`PreToolUse` 的 `reason`）模型讀不讀得到，官方文件沒寫、也沒實測（未確認），所以不靠它送，同一句話一定另外排進 `PreInvocation`。沒有查成的檢查也走這裡，寫成 `NOT_CHECKED`，同一個原因一個對話說一次；開工時發現提醒送不到，說一次 `REMINDERS_NOT_DELIVERED`。只有 `runtime.roles.director_sessions` 登記過的對話（安裝時的 `--register-director <CID>`）或 `DW_SESSION_ROLE=director` 會收到；工作者在自己的 worktree、有自己的登記，所以不會收到。
-- **檢查自己壞掉時（6.0.0）**：`agy_guard.py` 內部出錯時，會改東西的呼叫一律擋下（總監的對話改成詢問），不碰密鑰的讀取照常；讀不到使用者的話時不放行推送，其他工作照常。
+- **每種模式都先問使用者的事（6.0.0 KI-418）**：推送、公開或送出、刪除、花錢、放寬安全設定，沒有使用者的同意紀錄就先停，小白模式和 remind 模式也一樣。很多人開著 turbo（平台不跳詢問），靠平台的詢問框擋不住。
+- **檢查自己壞掉時（6.0.0）**：`agy_guard.py` 內部出錯時，照基板 `safe_hook_guard.py` 的判斷：讀檔、存進度、修復的指令照常，其他一律擋下，總監的對話也一樣；訊息附修復的指令。`agy_guard.py` 這個檔本身讀不起來時（語法壞掉），宿主只會看到指令失敗，會不會照樣執行沒有實測。
+- **MCP 工具（6.0.0 KI-404、KI-410）**：初衷卡鎖定前，看名字分不出是不是查詢的工具先停；總監讀過說明，用 `consent.py tool <工具> 查詢 "它做什麼"` 記一次就放行。會花錢、寄出、刪除的每次都要使用者的同意。
+- **在卡片（`ask_question`）上按同意，算什麼**：算使用者自己的話，下一次呼叫模型前由 `PreInvocation` 核准初衷卡，新的版次也一樣。所以這裡不需要、也不能用基板的 `spec_gate.py approve --director`：它沒有接到 Antigravity 的對話紀錄，代理執行會被 `AG_SG_SELF_APPROVE` 擋下。
+- **看檢查有沒有接上（6.0.0 KI-405）**：`dw.py` 只讀 `.claude/settings*.json`，在 Antigravity 會把每個防護都說成沒接。實際有沒有接，看 `agy_doctor.py --probe-hooks`。沒接的判斷只會讓 `dw.py dispatch`、`done` 多跑幾項檢查，不會少跑。
 - **擋下或要確認時附 `Allowed:`（5.0.0 KI-042）**：`agy_guard.py`、`spec_gate_hook.py` 和外掛裡的 `seatbelt_hook.py` 的每個 deny 與 ask 都寫出規則代號、原因和可以改做的事（`Allowed: …`，取自 `guard_rules.json` 的 `allowed`，agy 自己的代號 `AG53`／`AG40`／`G00`／`AG43`／`AG_PROTECT` 各有一句）；只改訊息，放行的呼叫照舊放行、不加字。
 - **代理自己的 brain 檔案照常可寫（5.0.0）**：`AG43` 以前擋下 `~/.gemini/antigravity/` 底下所有寫入，連代理自己的 `task.md`、`implementation_plan.md`、`walkthrough.md`、`scratch/` 和沒開資料夾時的預設工作區 `~/.gemini/antigravity/scratch/` 都寫不了（各種模式都一樣）。現在這些照常可寫；hook、外掛、`.agent/rules/` 檔案（在 scratch 裡也一樣）和 Antigravity 自己的設定與紀錄（`mcp_config.json`、`conversations/`、`knowledge/`、brain 的 `.system_generated/`、`~/.gemini/config/`）照舊擋下。規則的目的、反例和合法出口寫在 `agy_guard.py` 的 `BLOCK_RULES`。
 - **代理可以刪自己暫存夾裡的東西（6.0.0，KI-369）**：`brain/<這個對話>/scratch/` 裡、宿主紀錄看得到是這個對話建立的檔案和資料夾，代理可以自己刪，不必請清理者；還不存在的路徑也可以。裡面只要有一個檔案沒有建立紀錄（例如腳本產生的、搬進來的），就照一般刪檔先問使用者。照擋的有：`scratch/` 整個刪、別的對話、連到外面的連結、同一行還刪別的東西、刪之前同一行先搬東西進去、相對路徑加 `cd`。
@@ -83,6 +96,24 @@
   5. **LOCK 前唯讀白名單（`AG_SG_PRELOCK_OPTION`）只認得寫進去的旗標**：`sort`、`tree`（`-o`、`-R`）、`less`／`more`（`-o`、`-O`、`--log-file` 縮寫，以及啟動時跑 shell、編輯器或存檔的 `+` 指令：`less "+|sh"`、`+!`、`+v`、`+s`；搜尋 `+/字串` 和 `+G`、`+F`、`+100` 照常放行）、`git` 子命令和 `rg --pre` 等。白名單外的新旗標或新版程式多出的寫檔選項，要等複審發現再補；初衷卡 LOCK 後這層就不管了，危險指令改由 `agy_guard` 判斷。
   6. **外掛 `seatbelt_hook.py`**：有完整 `agy_guard.py` 時全交給它，小白模式（讀 `.agydw_setup_state.json`）一樣只擋硬規則。只有外掛單獨裝、找不到 `agy_guard.py` 時才用內建的簡化判斷：憑證路徑用一條正則比對，搜尋憑證檔名的字串（`grep -rn "oauth_creds.json" adapters/`）會被擋，`find ~/.gemini -exec cat`、`xargs` 這類間接讀法擋不到，總監要照第二節第 2 步把完整套件裝進 `DIRECTOR/`。
   7. **反引號**：命令含反引號時，`spec_gate_hook.py` 與 `agy_guard.py` 同時用 bash 與 PowerShell 規則判斷並取較嚴結果（實際執行的 shell 不一定是作業系統預設那個）。
+
+### 基板的提醒怎麼送到（6.0.0 KI-405）
+
+「只用模擬輸入」：用真的 hook 輸入格式在假專案跑過，沒有在 6.0.0 的 App、CLI、IDE 裡看過。模型讀得到 `PreInvocation` 和 `SessionStart` 注入的文字，是從舊版留下的對話紀錄確認的。
+
+| 基板的提醒 | 基板什麼時候說 | 這裡怎麼送 | 狀態 |
+|---|---|---|---|
+| 接續檔開頭、待辦、語言、時間、開頭過期、等使用者決定的事、沒響的鬧鐘 | 開新對話、壓縮後 | `SessionStart`；壓縮後由 `PreInvocation` 重新注入 | 只用模擬輸入 |
+| 換手清單對不起來（B14） | 開新對話 | 使用者說第一句話時由 `PreInvocation` 說一次（`SessionStart` 分不出子代理） | 只用模擬輸入 |
+| 保管的提醒（要求清單、專案檢查、額度等，`notices.py`） | 工具呼叫前後 | `PreInvocation`，只給登記過的總監對話；壓縮後還沒處理的再送一次 | 只用模擬輸入 |
+| 使用者說過、要求清單沒記到的話 | 回合結束 | 使用者說新的話時由 `PreInvocation` 說 | 只用模擬輸入 |
+| 派工前、寄訊息、子代理提示、重工作的提醒（H-178M、H-181、H-182、H-186、H-344、H-403） | 工具呼叫前 | `agy_guard.py` 排進提醒，下一次 `PreInvocation` 送出 | 只用模擬輸入 |
+| 寫檔後的提醒（H-179、H-180D、H-183、H-420）、重複看 log（`poll_hint.py`）、外來文字像指令（`inject_scan.py`） | 工具呼叫後 | `agy_hook_bridge.py post-tool` 排進提醒，下一次 `PreInvocation` 送出；看背景工作是 `manage_task` | 只用模擬輸入 |
+| 回合結束的提醒（H-176、H-177、H-180P、H-386、H-405、`stop_gate.py`、`round_check.py`、`lang_check.py`） | 回合結束 | 要擋的當場擋；只提醒的排到下一次 `PreInvocation`，也就是使用者下次說話或背景工作叫醒時 | 只用模擬輸入 |
+| 額度和暫停的提醒（`usage_line.py`、`pause_ctl.py`） | 工具呼叫前 | 同上，`agy_guard.py` 排進提醒 | 只用模擬輸入 |
+| 只有總監才能開新對話（H-178S） | 開新對話前 | 沒有開新對話的工具 | 不適用 |
+| 壓縮太頻繁（`COMPACT_TOO_OFTEN`） | 壓縮後 | 宿主的紀錄只有 `CHECKPOINT`，沒有壓縮前後的 token 數，算不出來 | 做不到 |
+| 子代理停下時的提醒 | 子代理結束 | hook 清單裡沒有子代理結束的事件，輸入也沒有子代理編號；子代理是另一個對話，由總監看它的回報 | 做不到 |
 
 ## 四、同步與版本紀律
 
@@ -112,6 +143,7 @@
 ### `NOT_VERIFIED` 清單（受限離線實機環境）
 
 0. 6.0.0 的提醒和同意紀錄：用真的 hook 輸入格式在假專案跑過，沒有在 6.0.0 的 App、CLI、IDE 裡實測。`PreInvocation` 注入的文字模型讀得到，是從舊版在 App 和 CLI 留下的對話紀錄確認的；IDE 沒有紀錄可查。工具放行時附的 `reason` 和 hook 的 stderr，模型看不看得到：未確認。
+   6.0.0 後來加的也一樣只用模擬輸入：先問使用者的事、檢查壞掉時的判斷、`manage_task` 重複看的提醒、換手清單、壓縮後重送、回合結束看對話裡做過什麼。退回 5.1.0+agy.12 用真的安裝程式在臨時資料夾跑過一次。
 
 1. Antigravity App 2.0 / IDE 實機介面視窗觸發 `.agents/hooks.json`（`SessionStart`、`PreInvocation`、`PostToolUse`、`Stop`）的端到端事件派送與 subagent 獨立規則載入：已透過 `fixtures/agy_hook_payloads.json`、`selftest_antigravity.py` 與 `agy_doctor.py --probe-hooks` 實跑所有 hook 腳本，live UI 事件觸發仍待實機對話審核（`NOT_VERIFIED`）。
 2. Antigravity CLI 真實執行的 `statusLine` JSON 輸出格式：依官方文件 `cli/statusline.md` 實作 `quota.<bucket>.reset_time` / `reset_in_seconds` / `remaining_fraction` 解析與驗證；真實 `agy` binary live `statusLine` 輸出待連線實機確認（`NOT_VERIFIED`）。

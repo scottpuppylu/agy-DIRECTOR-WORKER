@@ -135,14 +135,14 @@ def find_evidence(words, steps, squash):
             for k, call in enumerate(calls):
                 if call.get("name") != "ask_question" or k >= len(results):
                     continue
-                answer_steps.add(id(results[k]))
+                answer_steps.add(i + 1 + k)
                 for answer, picked in ask_answers(call, results[k].get("content")):
                     if (squash(answer) == want) if picked else (want in squash(answer)):
                         best = ("ask_question", results[k], plain(answer) == plain(words))
             if want in squash(content) or want in squash(json.dumps(calls, ensure_ascii=False)):
                 elsewhere = True
             continue
-        if id(st) not in answer_steps and want in squash(content):
+        if i not in answer_steps and want in squash(content):
             elsewhere = True  # tool output, system / subagent text
     if best:
         return best, None
@@ -162,7 +162,7 @@ def shown(text, most=1500):
 def said_from(steps, step):
     """[(step_index, text)] of everything the user said or chose from STEP on, STEP first."""
     reader = _load(HERE / "agy_consent_reader.py", "_agy_approval_reader")
-    said = {int(e["uuid"].rsplit("-", 1)[1]): (reader.spoken(e) or {}).get("text") for e in reader.lines_of("approval", steps)}
+    said = {int(e["uuid"].rsplit("-", 1)[1]): (reader.spoken(e) or {}).get("text") for e in reader.lines_of("approval", steps, tools=False)}
     return [(at, text) for at, text in said.items() if text and at >= step.get("step_index", 0)]
 
 
@@ -295,7 +295,7 @@ def _record(folder, sha, rev):
 def _find(payload, brain_roots, text, sg, folder, cid):
     """(found, why, transcript path, sources, steps): the user's words in this conversation's host transcript."""
     tpath, why = transcript_for(payload, brain_roots)
-    found, sources, steps = None, [], []
+    found, sources, steps = None, [], ()
     if tpath is not None:
         audit = _load(HERE / "agy_audit.py", "_agy_approval_audit")
         steps, _, sources = audit.load_transcript_steps_with_sources(tpath)

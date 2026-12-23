@@ -38,7 +38,7 @@ REQUIRED_FILES = (
 )
 RESUME_KEYS = ("PROGRESS", "DOING", "NEXT_STEP", "COMMS")
 PO_START = re.compile(r"^[ \t]*ID[ \t]*:[ \t]*((?:OD|ACT)-\S+)", re.M)
-PLACEHOLDER = re.compile(r"^<[^<>]*>$|^TBD$|^待\S*$")
+PLACEHOLDER = re.compile(r"^<[^<>]*>$|^TBD$|^待(?:填|補|定|確認|回覆|回答)?$")  # 6.0.0 KI-404: only blanks; a sentence that begins with 待 is an answer
 
 
 def load_sibling(name):

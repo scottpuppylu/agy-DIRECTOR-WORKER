@@ -8,7 +8,10 @@
 
 | 上游項目 | 怎麼處理（沿用／改寫／不做） | 理由 |
 |---|---|---|
-| 基板 6.0.0 的檔案（KI-340～410） | 沿用 | 逐位元組相同，`base_sync_check --strict` 是 PASS |
+| 基板 6.0.0 的檔案（KI-340～427） | 沿用 | 逐位元組相同，`base_sync_check --strict` 是 PASS |
+| KI-372、KI-418（同意、刪檔、先問的六件事） | 沿用 | 直接用基板的 `asks_first`、`released`、`consent.py`；agy 自己寫過的刪檔同意程式 `agy_consent.py`（沒有發行過）拿掉 |
+| KI-394（換手清單） | 改寫 | 開新對話的事件分不出子代理，改在使用者說第一句話時說 |
+| KI-360（壓縮太頻繁）、子代理停下時的提醒 | 不做 | 宿主的紀錄沒有壓縮前後的 token 數，hook 也沒有子代理結束的事件 |
 | KI-351、KI-372（使用者的同意） | 改寫 | Antigravity 的對話紀錄格式不同，`agy_consent_reader.py` 把它轉成基板讀得懂的副本 |
 | KI-359、KI-375、KI-343（待送提醒） | 改寫 | 這個平台只有 `PreInvocation` 的文字確定進得到對話，改由它送 |
 | KI-369（刪自己暫存夾裡的子資料夾） | 改寫 | 基板認的是 Claude Code 的路徑，這裡換成這個對話自己的 `brain/<對話>/scratch/` |
@@ -18,12 +21,21 @@
 
 - `agy_guard.py`（KI-372）：不再用詞表判斷使用者是同意還是不要。總監讀完使用者的話，用 `consent.py` 記下是哪一則、哪一條指令，程式只核對事實：話是使用者說的、指令一樣、之後有沒有再說話。沒有紀錄就不放行，擋下的訊息會附完整指令。
 - `agy_guard.py`：已登記的工作者和子代理不能替使用者記同意。
-- 新增 `agy_consent.py`（KI-372）：使用者答應刪檔案之後，總監可以記下來再刪；以前一般模式的整個資料夾刪除一律擋下，使用者答應了也刪不掉。程式只查三件事實：每一項都列在問他的那則訊息裡（或他自己點名）、他在那之後才回答、他後來又說的話先給總監看過。名單多一項、用萬用字元、核准後檔案有變動，都不放行。答應的意思由總監讀。
-- `agy_guard.py`：使用者答應的刪檔只解除「一律不刪」（`G10`、`D04`、`DW6`）；引用檢查、保護資料夾、密鑰、專案自己加的危險規則照擋。擋下的訊息附完整指令。
-- `agy_guard.py`：基板的危險指令檢查在 15 秒內沒有回答時（電腦很忙），改在同一個程序裡直接查一次強制推送、整個資料夾刪除這些規則。以前只記一筆「沒查成」就放行，平台不詢問時動作就真的做了。
-- 專案的規則檔寫了刪檔不用問，這個版本還不會因此放行：哪一行管得到哪個動作，等基板的共用判斷。證據、備份和 `DIRECTOR/` 不會因為規則檔的一行字就能刪。
+- 刪檔、推送、送出、花錢、放寬安全設定（KI-372、KI-418）：改用基板同一套判斷，沒有同意紀錄就停，小白模式和 remind 模式也一樣。總監用 `consent.py` 記一次，就放行那一條指令。
+- `agy_guard.py`：放行只解除使用者同意的那一件；引用檢查、保護資料夾、密鑰、專案自己加的危險規則照擋。擋下的訊息附完整指令。
+- `agy_guard.py`：基板的危險指令檢查改在同一個程序裡跑，不再另開程式。以前電腦很忙、15 秒內沒有回答時，只記一筆「沒查成」就放行。
+- 專案的規則檔寫了某個動作不用問：總監記一次使用者說過的話（`consent.py grant --always`），以後各對話都算；規則檔的一行字本身不算同意。
 - `agy_consent_reader.py`（KI-372）：同一個專案也在 Claude Code 開時，那邊的對話照基板的讀法判斷，`consent.py` 記得進去。Antigravity 的守門仍然只認自己宿主的紀錄。
-- `agy_guard.py`：自己出錯時，會改東西的呼叫擋下，總監的對話改成詢問；不碰密鑰的讀取照常。讀不到使用者的話時只是不放行，不影響其他工作。
+- `agy_guard.py`：自己出錯或讀不到規則檔時，照基板 `safe_hook_guard.py`：讀檔、存進度、修復的指令照常，其他擋下，總監的對話也一樣（很多人開著 turbo，詢問框沒有人看）。訊息附修復指令。讀不到使用者的話時只是不放行，不影響其他工作。
+- 對話紀錄改成分段讀（KI-427）：`agy_reader.py`、`agy_audit.py`、`agy_consent_reader.py` 不再把整個檔讀進記憶體；7.3 MB 的紀錄實測約 1 秒、記憶體 4 MB。
+- `agy_hook_bridge.py stop-check`（KI-386）：基板的收尾檢查現在看得到這個對話做過什麼（改了哪些檔、跑過什麼、背景工作結束了沒），以前只看得到最後一則回覆。
+- `agy_hook_bridge.py post-tool`（KI-426）：重複看 log 的判斷改用基板 `poll_hint.py`：看背景工作（`manage_task`）第 2 次就提醒，看沒有變過的 log 的另一段不算，中間使用者說過話就重新算。
+- `agy_hook_bridge.py`（KI-394、KI-405）：換手清單對不起來會說；壓縮後，還沒處理的提醒再送一次；接續檔開頭過期、等使用者決定的事、沒響的鬧鐘，開工時會說。
+- `spec_gate_hook.py`（KI-404）：初衷卡鎖定前，名字看不出是查詢的 MCP 工具先停；總監讀過說明，用 `consent.py tool` 登記成「查詢」就放行。`consent.py`、`heard.py`、`request_ledger.py`、`dw.py start` 鎖定前可以用。
+- `spec_gate_hook.py`（KI-417）：包在 here-document 或 `-c` 裡、真的會執行的 `spec_gate.py approve` 也擋；只是寫進檔案或提交訊息的不擋。
+- `agy_setup_check.py`（KI-404）：`PO_PENDING.md` 的欄位只有空白字（`<…>`、`TBD`、`待填`、`待定` 等）算沒填；「待使用者試玩後定案」算有填。
+- 外掛 `seatbelt_hook.py`：`get_payload` 這類名字不再被當成付款。
+- `agy_setup.py --back-to <舊版資料夾>`（KI-422）：退回上一版，由舊版自己的安裝程式重寫工具和掛鉤。
 - `agy_approval.py`（KI-372）：初衷卡的核准不再只看「原話有沒有出現在訊息裡」。以前使用者說「先不要」又引用那句話，也會被當成核准。現在訊息比原話多，或之後又說了話，就先列出完整原文給總監讀；總監讀完後在卡上加一行就核准，寫法不拘，提到最新那一則的編號或照抄那句話都行；程式只核對那則訊息真的存在，使用者不用多做事。
 - `agy_hook_bridge.py`（KI-359）：待送的提醒印出來之後才記成已送達；hook 中途結束，下一次會再送。工具放行時附的說明不算送達。
 - `agy_hook_bridge.py`（KI-375、KI-343）：使用者說新的話時，列出要求清單更新之後他說過的話；和他以前糾正過的事很像時也會提醒。
@@ -42,7 +54,7 @@
 - `agy_hook_bridge.py`：開工時檢查提醒送不送得到（資料夾能不能寫、`hooks.json` 兩邊接得上），送不到就說一次 `REMINDERS_NOT_DELIVERED`。
 - `agy_guard.py`：以前丟掉的提醒補送：暫停檢查的提醒、讀不懂的危險規則、詢問使用者時和重複迴圈時一起出現的提醒；額度不明在一個對話裡說一次。
 - `agy_approval.py`：初衷卡還沒核准時，規格門又擋下一次動作，就再說一次在等什麼。
-- 新增測試組 `test_ki_372_agy_delete_files`、`test_ki_409_agy_real_pause`、`test_ki_410_agy_plugin_tool_name`、`test_ki_404_agy_reminders_arrive`、`test_ki_372_agy_two_shapes`、`test_ki_372_agy_approval_read_first`、`test_ki_359_agy_delivery`；`test_ki_299_agy_release` 改成測同意紀錄。
+- 新增測試組 `test_ki_372_agy_delete_files`、`test_ki_409_agy_real_pause`、`test_ki_410_agy_plugin_tool_name`、`test_ki_404_agy_reminders_arrive`、`test_ki_372_agy_two_shapes`、`test_ki_372_agy_approval_read_first`、`test_ki_359_agy_delivery`、`test_600_agy_base_parts_used`；`test_ki_299_agy_release` 改成測同意紀錄。
 
 ### 規則檔改動
 
@@ -58,6 +70,8 @@
 ### 延後
 
 - 沒有在 6.0.0 的 App、CLI、IDE 裡實測，見 `adapters/antigravity/README.md` 的 `NOT_VERIFIED` 清單。
+- 前提變了而改的測試：推送和 `git reset --hard` 在 remind、小白模式改成先問（KI-418）；檢查壞掉時總監也擋下；別的對話說過的同意不能直接借用（KI-418）；一個檔不在任何工單裡，每個對話先停一次（KI-418）。
+- 基板的 `dw.py` 只讀 Claude Code 的設定檔，在這裡會把每個防護都說成沒接；看 `agy_doctor.py --probe-hooks`。
 
 對齊初衷：初衷 5（成品要真的對：使用者說的話由總監讀懂，不用關鍵字猜）；不誤擋；使用者不用多做事。
 

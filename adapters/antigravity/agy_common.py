@@ -6,6 +6,8 @@ reading, G2 exit-code parsing, and D7 usage number validation to the frozen
 base `tools/_common.py` module without duplicating upstream implementations.
 """
 import argparse
+import array
+import collections.abc
 import datetime
 import hashlib
 import importlib.util
@@ -265,6 +267,75 @@ def scan_tail_for_step(path, step_idx, require_generic=False, max_scan_bytes=2 *
             continue
         return obj
     return None
+
+
+STEP_TYPE = re.compile(rb'"type"\s*:\s*"([A-Z_]+)"')
+
+
+class HostSteps(collections.abc.Sequence):
+    """The steps of a host log (one JSON object a line), read one at a time (6.0.0, KI-427: a log is never in memory as a whole). Kept are
+    only where each step stands and its type; steps[i], a slice and a loop read the file again. A step the host shortened
+    (truncated_fields) comes from transcript_full.jsonl beside it. A line that is no object counts as a step nobody can read: {}."""
+
+    def __init__(self, path, whole=True):
+        """WHOLE False: the log as it is, without the longer steps of transcript_full.jsonl."""
+        self.path, self.full, self.kinds, self.sources = pathlib.Path(path), None, [], []
+        self._at, self._long, short = array.array("Q"), {}, {}
+        for at, raw in self._lines(self.path, "primary"):
+            if not raw.startswith(b"{"):
+                continue
+            named = STEP_TYPE.search(raw[:600])
+            if whole and b'"truncated_fields"' in raw:
+                step = self._step(raw)
+                if step.get("truncated_fields") and "step_index" in step:
+                    short.setdefault(step["step_index"], []).append(len(self._at))
+            self._at.append(at)
+            self.kinds.append(sys.intern(named.group(1).decode("ascii")) if named else "")
+        full = self.path.with_name("transcript_full.jsonl")
+        if short and full.is_file() and full.resolve() != self.path.resolve():
+            self.full = full
+            for at, raw in self._lines(full, "full_companion"):
+                index = self._step(raw).get("step_index") if raw.startswith(b"{") else None
+                for spot in short.get(index, ()) if isinstance(index, (int, str)) else ():
+                    self._long[spot] = at
+
+    def _lines(self, path, role):
+        """(where it starts, the line) of each line that holds something; then what was read goes into sources."""
+        digest, at = hashlib.sha256(), 0
+        with open(path, "rb") as fh:
+            for raw in fh:
+                digest.update(raw)
+                text = raw.removeprefix(b"\xef\xbb\xbf").strip()
+                if text:
+                    yield at, text
+                at += len(raw)
+        self.sources.append({"path": path.resolve(), "name": path.name, "role": role, "sha256": digest.hexdigest(), "bytes": at})
+
+    @staticmethod
+    def _step(raw):
+        try:
+            step = json.loads(raw.removeprefix(b"\xef\xbb\xbf").decode("utf-8", errors="replace"))
+        except ValueError:
+            return {}
+        return step if isinstance(step, dict) else {}
+
+    def _read(self, spots):
+        with open(self.path, "rb") as main, open(self.full or self.path, "rb") as full:
+            for spot in spots:
+                fh, at = (full, self._long[spot]) if spot in self._long else (main, self._at[spot])
+                fh.seek(at)
+                yield self._step(fh.readline())
+
+    def __len__(self):
+        return len(self._at)
+
+    def __iter__(self):
+        return self._read(range(len(self)))
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return list(self._read(range(len(self))[index]))
+        return next(self._read([range(len(self))[index]]))
 
 
 def split_cmd_tokens(cmd_str):

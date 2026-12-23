@@ -283,9 +283,17 @@ def _extract_mcp_info(tool, args):
     return None, None, args
 
 
-def _mcp_is_readonly(act, prefixes):
+def _mcp_is_readonly(act, prefixes, server="", cwd=None):
+    """By its name, or because the Director read what it does and kept that it only looks (6.0.0 KI-404; base consent.py tool)."""
     if not act:
         return False
+    if server:
+        try:
+            consent = _COMMON.load_base_tool("consent", here=HERE, prefix="_agy_sg_")
+            if consent.tool_kind(str(cwd or os.getcwd()), f"mcp__{server}__{act}") == "查詢":
+                return True
+        except Exception:  # noqa: BLE001 - no record that can be read: the name decides
+            pass
     tokens = [t for t in re.split(r"[^a-z0-9]+", act.lower()) if t]
     if not tokens:
         return False
@@ -550,6 +558,10 @@ def _prelock_option_problem(cmd_str, flavor, rules, director_p, tools_p, cwd, hg
     return None
 
 
+APPROVES = re.compile(r"spec_gate\.py[\"'\s,\]]{1,8}approve\b", re.I)
+INTERPRETERS = {"python", "python3", "py", "pythonw", "bash", "sh", "zsh", "pwsh", "powershell", "cmd", "node", "perl", "ruby"}
+
+
 def _shell_always_blocked(cmd_str, flavor, rules, director_p, cwd, hg):
     """Block self-approval (BLOCK_RULES AG_SG_SELF_APPROVE) and writes to protected hook/tool/host-log files."""
     if not cmd_str or not cmd_str.strip():
@@ -560,6 +572,8 @@ def _shell_always_blocked(cmd_str, flavor, rules, director_p, cwd, hg):
         why = _approval_run(name, rest, hg)
         if why:
             return why
+    if APPROVES.search(cmd_str) and any(n in INTERPRETERS for n, _ in simple) and APPROVES.search(hg.not_text(cmd_str, flavor)):
+        return "code in this line runs spec_gate.py approve: " + CHAT_APPROVAL_PATH  # 6.0.0 KI-417: a here-document or -c that is run
 
     targets = hg.redirect_targets(cmd_clean, flavor)
     prot_names = {"spec_gate_hook.py", "gate_rules.json", "seatbelt_hook.py", "hooks.json", "plugins.json"}
@@ -1153,7 +1167,7 @@ def _subagent_listing(tool, args, rules):
     return False
 
 
-def _danger_class(tool, args, rules, is_write, is_shell):
+def _danger_class(tool, args, rules, is_write, is_shell, cwd=None):
     """The KNOWN dangerous class of a call (write / shell / dispatch / send / mcp), or None when unlisted."""
     if is_write:
         return "write"
@@ -1164,8 +1178,8 @@ def _danger_class(tool, args, rules, is_write, is_shell):
     if tool in (rules.get("send_tools") or []):
         return "send"
     if tool == "call_mcp_tool" or tool.startswith("mcp_") or tool.startswith("mcp__"):
-        _, act, _ = _extract_mcp_info(tool, args)
-        if _mcp_is_readonly(act, rules.get("mcp_read_prefixes", [])):
+        srv, act, _ = _extract_mcp_info(tool, args)
+        if _mcp_is_readonly(act, rules.get("mcp_read_prefixes", []), srv, cwd):
             return None
         return "mcp"
     return None
@@ -1211,7 +1225,7 @@ def evaluate_call(parsed, brief_p, director_p, tools_p, rules, hg, sg, rules_pat
         return True, "", "ALLOW"
 
     # 4. Only KNOWN dangerous classes are gated; everything else is allowed and audited (KI-015).
-    klass = _danger_class(tool, args, rules, is_write, is_shell)
+    klass = _danger_class(tool, args, rules, is_write, is_shell, cwd)
     if klass is None:
         return True, "", "ALLOW_UNLISTED"
 
@@ -1258,7 +1272,10 @@ def evaluate_call(parsed, brief_p, director_p, tools_p, rules, hg, sg, rules_pat
         return False, prefix + f"`{tool}` starts a coding / isolated subagent, which waits until BRIEF.md is LOCKED" + suffix, "DENY"
     if klass == "send":
         return False, prefix + f"`{tool}` sends a message out, which waits until BRIEF.md is LOCKED (talk to the user in this chat instead)" + suffix, "DENY"
-    return False, prefix + f"MCP call `{tool}` may change something and waits until BRIEF.md is LOCKED (read-only MCP actions are allowed)" + suffix, "DENY"
+    srv, act, _ = _extract_mcp_info(tool, args)
+    way = (f"。看過說明、確定它只是查詢：總監記一次 python -I -X utf8 \"{(tools_p / 'consent.py').as_posix()}\" tool "
+           f"mcp__{srv or '伺服器'}__{act or '工具'} 查詢 \"它做什麼\"，之後不再問")
+    return False, prefix + f"MCP call `{tool}` may change something and waits until BRIEF.md is LOCKED (read-only MCP actions are allowed)" + way + suffix, "DENY"
 
 
 def _denied_mark(state_dir, conv_id):
