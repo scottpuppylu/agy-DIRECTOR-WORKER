@@ -4767,6 +4767,118 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a platform that says it has no compact setting is not asked about one; without a reason it is."
+    },
+    {
+      "name": "test_fix11_a_typo_waits_for_no_card",
+      "ki": "KI-354",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "before the card is approved an Edit of three lines in a tracked file and its commit run; a core file, a new file, a larger change and any other command wait."
+    },
+    {
+      "name": "test_fix11_dw_samples_are_no_message",
+      "ki": "KI-399",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "DW's own sample messages, found by the list of the installation, are never taken for the message the user got."
+    },
+    {
+      "name": "test_fix11_an_upgrade_narrows_no_list",
+      "ki": "KI-314",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "migrate_check --write leaves the SCOPE and FORBIDDEN of a project that had 5.1.0 or later, and of every finished order, as they are."
+    },
+    {
+      "name": "test_fix11_the_line_that_goes_back",
+      "ki": "KI-422",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "install.py rollback --version 5.1.0 where the backup is 5.1.0+oth.1 changes nothing and prints the platform's own whole line; a dry run prints it again."
+    },
+    {
+      "name": "test_fix11_a_decision_that_names_what_others_wait_for",
+      "ki": "KI-342",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a line of the register that names an ID others wait for is asked about in any wording and with any prefix, once; 不算 lists the rows that wait."
+    },
+    {
+      "name": "test_fix11_a_secret_in_plain_words_is_masked",
+      "ki": "KI-366",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "every secret 5.1.0 masked is masked: words without a digit, dotted words, NAME=value with brackets; token=token, a type, new X(...), a variable that is read and a call are left."
+    },
+    {
+      "name": "test_fix11_a_test_version_goes_out",
+      "ki": "KI-342",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "1.1.0-beta.1 and -rc.1 pass release.py as pre-releases and are never the latest; +beta.1 stops with the right spelling; an old platform mark still stops."
+    },
+    {
+      "name": "test_fix11_evidence_nobody_read_is_no_ok",
+      "ki": "KI-411",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "dw.py done hands the evidence folder to the report check; evidence that is gone is listed as not checked and the result is not OK."
+    },
+    {
+      "name": "test_fix11_the_draft_names_what_is_left",
+      "ki": "KI-399",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the draft lists put-off work with an owner, open to-dos and open questions; closed and empty rows are left out."
+    },
+    {
+      "name": "test_fix11_the_first_order_finds_its_tables",
+      "ki": "KI-420",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "gate_check.py --papers passes DW's own empty table and still fails rows under other columns; dw.py dispatch and dispatch_check.py --order make the three tables when the project's records came after the install."
+    },
+    {
+      "name": "test_fix11_a_sample_run_takes_no_reminder",
+      "ki": "KI-319",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "rule_hints.hook_lines gives nothing to a DW_HOOK_SAMPLE run and the reminder is still there for the real call."
+    },
+    {
+      "name": "test_fix11_the_next_lines_are_all_there_is_to_do",
+      "ki": "KI-422",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "setup_command of VARIANT.json is printed whole as the last NEXT line of an upgrade; a wrong one is said."
+    },
+    {
+      "name": "test_fix11_a_base_of_head_becomes_a_commit",
+      "ki": "KI-398",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "BASE_REF = HEAD is replaced by the commit when the order goes out, before its hash is made; an order that went out is not changed and scope_check.py says BASE_IS_HEAD."
+    },
+    {
+      "name": "test_fix11_small_things_that_looked_wrong",
+      "ki": "KI-357",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "stop_gate.py leftovers uses resume.max_bytes; a switched-off reminder is named by what it is about; no page, no pin line; later names the rows check complains about."
     }
   ]
 }

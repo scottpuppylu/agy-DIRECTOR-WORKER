@@ -15,7 +15,7 @@ mask(), and the whole value of a key named like a secret (password, api_key, git
 `Bearer <token>`, a space-separated flag (--password X), `mysql -p X` / `-pX` (also mysqldump, mysqladmin, mysqlsh,
 mariadb, sshpass), `--user bob:X` and `curl -u bob:X`, key names like passw0rd / p@ssword, and in mask_tree the
 whole value of an Authorization or Cookie header field.
-6.0.0 (KI-366): program text is left as it is (CODE_VALUE): `const TOKEN = new RegExp(...)`, `token=token`,
+6.0.0 (KI-366): what can only be program text is left as it is (program_text): `const TOKEN = new RegExp(...)`, `token=token`,
 `password: string`, `id-token: write`; a port before ?x=a@b is no password. A tool that shows masked text to the agent says
 in one line that only the view is masked, not the file.
 """
@@ -50,26 +50,63 @@ PATTERNS = [
 KEEP_PREFIX = [
     ("bearer", re.compile(r"(?i)(\bauthorization" + NAME_END + r"""\s*[:=]\s*(?:\\?["'])?(?:bearer|basic|token)\s+)([^\s"'\\]+)""")),
     ("bearer", re.compile(r"(\bBearer\s+)([A-Za-z0-9._~+/-]{8,}=*)")),
-    ("url_password", re.compile(r"(?i)(\b[a-z][a-z0-9+.-]*://[^/\s:@]+:)(?!\d{1,5}[?#])([^/\s@]+)(?=@)")),
+    ("url_password", re.compile(r"(?i)(\b[a-z][a-z0-9+.-]*://(?!(?:localhost|[\w-]+(?:\.[\w-]+)+):\d{1,5}[?#][\w.-]+=)[^/\s:@]+:)([^/\s@]+)(?=@)")),
     ("cli_flag", re.compile(r"(?i)((?<![\w-])--?" + SECRET_NAME + r"\s+)(?!-)" + VALUE)),
     ("p_flag", re.compile(r"(\b(?:mysql|mysqldump|mysqladmin|mysqlsh|mariadb|sshpass)\b[^\n|;&]*?\s-p\s*)(?!-)" + VALUE)),
     ("user_password", re.compile(r"""((?:--user|--proxy-user)(?:\s+|=)["']?[^\s:"'@/]+:|\bcurl\b[^\n|;&]*?\s-[uU]\s*["']?[^\s:"'@/]+:)([^\s"'@\\]+)""")),
     ("assignment", re.compile(r"(?i)(\b" + SECRET_NAME + NAME_END + r"\s*[:=]\s*)" + VALUE)),
 ]
 MASK = re.compile(r"\[MASKED:\w+\]")
-# 6.0.0 (KI-366): what stands right of `token =` in program text and is no secret: new X(, a call name(, a dotted name
-# (process.env.X), $VAR / ${VAR} / {{ x }}, a regular expression, a type or a permission word, or a name that says token /
-# password itself (token=token). A quoted value and a bare word with a digit in it are always taken as a secret.
-CODE_VALUE = re.compile(r"""(?:await\s+|new\s+)?[A-Za-z_$][A-Za-z_$]*(?:\??\.[A-Za-z_$][\w$]*)*\s*[(\[]|new\s+[A-Za-z_$]|"""
-                        r"""[A-Za-z_$]+(?:\??\.[A-Za-z_$]+)+(?=[\s;,)\]}]|$)|\$\{?[A-Za-z_]|\{\{|/[^/\s]+/[a-z]*(?=[\s;,).]|$)|"""
-                        r"""(?:read|write|none|null|nil|true|false|undefined|str|string|bytes|int|bool|boolean|any|optional)(?=[\s;,)\]}|=?]|$)|"""
-                        r"""(?:[A-Za-z_]*(?:token|password|secret|passphrase)s?)(?=[\s;,)\]}]|$)""", re.I)
+# 6.0.0 (KI-366): what stands right of `token =` in program text and is no secret. Everything is masked except what can only be program
+# text: the name itself (token=token, token = self.token), a type behind a colon, new X(...), a variable that is read (process.env.X,
+# os.environ[...], ${X}, $X in capitals), a call name(...), an empty value (None, null, true). When it cannot be told, it is masked: a
+# line NAME=value as in a .env file or before a command, a name in capitals, a dotted word (prod.key.live), a value in quotes.
+END = r"(?=[\s;,)\]}]|$)"
+CALL = r"[A-Za-z_$]+(?:\??\.[A-Za-z_$][\w$]*)*\((?:[^()\n]|\([^()\n]*\))*(?:\)(?=[\s;,.)\]}\[?]|$)|(?=\n|$))"
+READS_ENV = re.compile(r"(?:process\.env|import\.meta\.env)(?:\.[A-Za-z_]\w*" + END + r"|\[)|os\.environ(?:\[|\.get\()|(?:os\.|System\.)?getenv\(|Deno\.env\.get\(|"
+                       r"Environment\.GetEnvironmentVariable\(|\$\{[A-Za-z_]\w*\}" + END + r"|\$[A-Z_][A-Z0-9_]+" + END + r"|\$env:[A-Za-z_]\w*" + END + r"|"
+                       r"\{\{\s*[A-Za-z_][\w.]*\s*\}\}" + END)
+TYPE = re.compile(r"(?:str|string|String|bytes|int|bool|boolean|any|Any|number|Optional\[\w+\])(?=\s*(?:[;,)\]}|=?]|$))", re.M)
+CALLS = re.compile(r"(?:await\s+)?" + CALL, re.M)
+NEW = re.compile(r"new\s+[A-Za-z_$][\w$.]*\(")
+NOTHING = re.compile(r"(?:None|none|null|nil|undefined|true|false|True|False)" + END, re.M)
+
+
+PLAIN_FILE = re.compile(r"(?:.*\.)?env(?:\..*)?|.*\.(?:ini|cfg|conf|properties|toml)", re.I)  # holds values, no program text
+
+
+def program_text(text, start, at, plain=False):
+    """Is what stands at AT, behind the name that starts at START, program text and no secret? plain: the text is a file of values (.env)."""
+    head = re.fullmatch(r"(.*?)[\"'\\]*(\s*)([:=])(\s*)", text[start:at], re.S)
+    if not head:
+        return False
+    name, line = head[1].rsplit(".", 1)[-1], text[max(text.rfind("\n", 0, start) + 1, start - 2000):start]
+    capitals, joined = name == name.upper(), head[3] == "=" and not head[2] and not head[4]
+    inside = line.count("(") + line.count("{") > line.count(")") + line.count("}")
+    if READS_ENV.match(text, at):
+        return True
+    if plain:
+        return False
+    if not capitals and not line.endswith("-") and re.compile(r"\$?" + re.escape(name) + END, re.M).match(text, at):
+        return True
+    if head[3] == ":" and (TYPE.match(text, at) or name == "id-token" and re.compile(r"(?:read|write|none)" + END, re.M).match(text, at)):
+        return True
+    if joined and not inside:  # NAME=value: a .env file, the front of a command, an address, a connection string
+        return False
+    if NEW.match(text, at) or NOTHING.match(text, at):
+        return True
+    called = not capitals and (head[3] == "=" or inside)
+    if called and re.compile(r"[A-Za-z_$]+(?:\??\.[A-Za-z_$]+)*\??\." + re.escape(name) + END, re.M).match(text, at):
+        return True
+    return called and bool(CALLS.match(text, at))
+
+
 # a field whose whole value is masked: a secret name, or a header that carries credentials
 FIELD = re.compile(SECRET_NAME + r"|(?:proxy[_-])?authorization|(?:set[_-])?cookie", re.I)
 
 
-def mask(text):
-    """(masked text, sorted list of the kinds found)."""
+def mask(text, plain=False):
+    """(masked text, sorted list of the kinds found). plain: a file that holds values and no program text (PLAIN_FILE)."""
     found = set()
 
     def whole(kind):
@@ -83,7 +120,7 @@ def mask(text):
             value = match.group(2)
             if MASK.fullmatch(value.strip("\"'\\")) or not value.strip("\"'\\"):
                 return match.group(0)
-            if kind == "assignment" and CODE_VALUE.match(match.string, match.start(2)):
+            if kind == "assignment" and program_text(match.string, match.start(1), match.start(2), plain):
                 return match.group(0)
             found.add(kind)
             return f"{match.group(1)}[MASKED:{kind}]"
@@ -119,10 +156,10 @@ def main():
     if len(a.file) > 1 and not a.check:
         ap.error("several files only with --check")
     if a.file:
-        text = "\n".join(pathlib.Path(f).read_text(encoding="utf-8", errors="replace") for f in a.file)
+        looked = [mask(pathlib.Path(f).read_text(encoding="utf-8", errors="replace"), bool(PLAIN_FILE.fullmatch(pathlib.Path(f).name))) for f in a.file]
     else:
-        text = sys.stdin.read()
-    masked, kinds = mask(text)
+        looked = [mask(sys.stdin.read())]
+    masked, kinds = "\n".join(text for text, _ in looked), sorted({kind for _, found in looked for kind in found})
     if a.check:
         for kind in kinds:
             print(f"FOUND {kind}")

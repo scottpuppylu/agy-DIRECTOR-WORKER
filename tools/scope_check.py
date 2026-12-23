@@ -451,9 +451,10 @@ def main():
     if not base or base.startswith("<"):
         return cannot("no usable BASE_REF in the work order; pass --base")
     shared = shared_mode(text, a.shared)
+    itself = [f"WARN BASE_IS_HEAD the base is {base}: a commit of this order is compared with itself and not seen; pass --base <the commit it was handed out at>"] if base in ("HEAD", "@") else []
     scope_rx = [(g, glob_regex(g)) for g in scope]
     forbidden_rx = [(g, glob_regex(g)) for g in forbidden]
-    notes, others, per_commit, where = [], set(), {}, None
+    notes, others, per_commit, where = itself, set(), {}, None
     beside = [] if shared else same_checkout(order, text)
     if beside:
         notes.append(f"the same WORKTREE folder is named by {', '.join(beside[:4])}{' ...' if len(beside) > 4 else ''}; if they still work there, "

@@ -444,8 +444,12 @@ def about_order(path):
     def attached():
         line = neighbour("have_it").attach(path)
         return [line] if line else []
+
+    def pinned():
+        line = neighbour("have_it").pin_base(path)
+        return [line] if line else []
     out = []
-    for what, look in (("內容是不是空的", lambda: blank_order(path)), ("有沒有做過", attached),
+    for what, look in (("內容是不是空的", lambda: blank_order(path)), ("基準", pinned), ("有沒有做過", attached),
                        ("停做的項目", lambda: neighbour("have_it").order_notes(path)), ("同號的工單", lambda: same_number(path)),
                        ("最像的同類", lambda: neighbour("have_it").siblings(path)), ("以前的結論", lambda: neighbour("have_it").order_lessons(path)),
                        ("引用的決定", lambda: neighbour("have_it").order_decisions(path)), ("這次做哪一步", lambda: order_steps(path))):
@@ -862,6 +866,11 @@ def main(argv=None):
         warned = any(counts(w) for w in warns)
     if a.order:  # 6.0.0 (KI-363): an order nobody can read is not dispatched; exit 1 with or without --strict
         absent = [path for path in a.order if not pathlib.Path(path).is_file()]
+        try:  # a project whose records were made after the install gets its empty tables now
+            homes = {neighbour("_runtime").tool_home(pathlib.Path(path).resolve().parent, a.config) for path in a.order if path not in absent}
+            print("".join(f"{line}\n" for home in homes if home for line in neighbour("install").first_papers(home)), end="")
+        except Exception as error:  # noqa: BLE001 - never stops a dispatch
+            print(f"~ NOTE NOT_CHECKED 專案紀錄的空表（{type(error).__name__}）")
         for path in absent:
             print(f"FAIL ORDER_MISSING {path}: 沒有這個工單檔，先不要派出；把檔案寫好、確認打得開，再跑一次")
             fb_failed = True

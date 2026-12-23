@@ -9,9 +9,12 @@ Read: the project's director folder (the folder of director_work.json, else <pro
 orders/. One line per item, `~ <KIND> [auto|manual] <file>:<line> <what>` and `  -> <how to change it>`:
 
   SCOPE_BARE     an entry of an order's SCOPE / FORBIDDEN / REQUIRED_CHANGES with no slash. Before 5.1.0 it meant the top
-                 folder only, now any folder, as in gitignore (KI-314). auto: `x.py` becomes `/x.py`, the old meaning;
-                 write `**/x.py` yourself where any folder is right. manual: an order that was dispatched (its hash is in
-                 DIRECTOR_LOG.md: a change is a new REVISION); protected_tests in director_work.json
+                 folder only, now any folder, as in gitignore (KI-314). 6.0.0: listed only in a project that had an
+                 older version than 5.1.0 (the backups of tools/ and the rule files say so); a finished order, and one
+                 written since DW 6 came, is left alone. auto: `x.py` becomes `/x.py`, the old meaning;
+                 write `**/x.py` yourself where any folder is right. manual: an order that was dispatched (a change is a new
+                 REVISION) or has a line in DIRECTOR_LOG.md or a review; every order when it is not known which
+                 version the project had; protected_tests in director_work.json
   OLD_VERSION    a rule file that still names another version of the rule pack (the lines install.py lists, KI-308).
                  auto: the one version on an undated line becomes the installed one. manual: a line with a date or with
                  several versions (it may be history). At most 20 lines a run: run again after --write
@@ -123,13 +126,45 @@ class Files:
         return out
 
 
-def scope_items(files, director, dispatched, gate):
+ANY_FOLDER = (5, 1, 0)  # since this version an entry with no slash means any folder (KI-314)
+
+
+def meant_top(director, install):
+    """Did an entry with no slash mean the top folder when this project's orders were written? True: only versions before ANY_FOLDER
+    are known here; False: only later ones; None: both, or none is known. Read: the backups of tools/ and what the rule files say."""
+    key, said = tool("_common").version_key, [version for version, _ in install.backups_of(director / "tools")]
+    for found in install.old_versions(director / "tools", "0.0.0"):
+        hit = re.match(r"~ OLD_VERSION .+:\d+ says (.+), the tools are ", found)
+        said += hit[1].split(", ") if hit and install.NOT_SURE not in found else []
+    old = {k[:3] < ANY_FOLDER for k in map(key, said) if k and k[:3] < (6, 0, 0)}
+    return old.pop() if len(old) == 1 else None
+
+
+def told_of(names, log, director):
+    """"done" / "sent" / "" for an order: a line of the log or a review says so."""
+    word = "|".join(map(re.escape, sorted(names, key=len, reverse=True)))
+    if not word:
+        return ""
+    if re.search(rf"(?mi)(?:\b(?:DONE|CLOSED)[ \t]+(?:{word})|(?<![\w-])(?:{word})[ \t]+(?:PASS|DONE|CLOSED|完成|已完成|結案|已結案))(?![\w-])", log):
+        return "done"
+    reviews = (p.name for p in (director / "reviews").rglob("*") if p.is_file()) if (director / "reviews").is_dir() else ()
+    return "sent" if any(re.search(rf"(?i)(?<![\w-])(?:{word})(?!\d)", text) for text in (log, *reviews)) else ""
+
+
+def scope_items(files, director, dispatched, gate, install):
     """KI-314: list entries with no slash in the orders."""
+    top, log = meant_top(director, install), files.read(director / "DIRECTOR_LOG.md") or ""
+    if top is False:
+        return
     for path in sorted((director / "orders").rglob("*.md")):
         text = files.read(path)
         if text is None:
             continue
-        sent = {name.upper() for name in gate.order_ids(text, path)} & dispatched
+        names = {name.upper() for name in gate.order_ids(text, path)}
+        told = told_of(names, log, director)
+        if told == "done" or tool("_runtime").order_age(path, director / "tools") == "new":
+            continue
+        sent = names & dispatched or told
         lines, inside = text.split("\n"), False
         for n, line in enumerate(lines):
             if re.fullmatch(rf"\s*(?:{'|'.join(LISTS)})\s*[:：]\s*", line):
@@ -143,6 +178,9 @@ def scope_items(files, director, dispatched, gate):
             if sent:
                 files.item("SCOPE_BARE", False, path, n + 1, f"{entry[2]} now matches in any folder",
                            f"{how}; the order was dispatched, so change it only with a new REVISION")
+            elif top is None:
+                files.item("SCOPE_BARE", False, path, n + 1, f"{entry[2]} now matches in any folder",
+                           f"{how}, only if the order was written with DW before 5.1.0: which version this project had then is not known, so nothing is changed")
             else:
                 files.item("SCOPE_BARE", True, path, n + 1, f"{entry[2]} now matches in any folder", how)
                 lines[n] = f"{entry[1]}/{entry[2]}{entry[3]}"
@@ -184,7 +222,8 @@ def state_items(files, director):
     if text is not None:
         lines = text.split("\n")
         at = 1 + next((n for n, line in enumerate(lines) if line.startswith("# ")), -1)
-        for key in STATE_LINES:
+        no_page = any(re.match(r"\s*PO_PAGE_URL\s*[:：]\s*NONE\b", line) for line in lines)  # no page: nothing to pin (setup_check.py)
+        for key in STATE_LINES[:2] if no_page else STATE_LINES:
             here = next((n for n, line in enumerate(lines) if re.match(rf"\s*{key}\s*[:：]", line)), None)
             if here is None:
                 files.item("STATE_MISSING", True, path, None, f"no `{key}:` line", f"add `{key}: {MARK}` under the title")
@@ -271,8 +310,9 @@ def todo_items(files, config, gate):
     files.change(path, lines)
 
 
-def config_items(files, config, director):
+def config_items(files, config, director, install):
     if config:
+        top = meant_top(director, install)
         text = files.read(config)
         for problem in tool("setup_check").check_config(text or "", []):
             files.item("CONFIG", False, config, None, problem.split(": ", 1)[-1], "fix the key (director_work.example.json shows each)")
@@ -281,7 +321,7 @@ def config_items(files, config, director):
         except (ValueError, AttributeError):
             entries = None
         for entry in entries if isinstance(entries, list) else []:
-            if isinstance(entry, str) and "/" not in entry:
+            if isinstance(entry, str) and "/" not in entry and top is not False:
                 files.item("SCOPE_BARE", False, config, None, f"protected_tests {entry} now matches in any folder",
                            f"write /{entry} (the top folder only) or leave it")
     for path in sorted(files.texts):
@@ -302,7 +342,14 @@ NO_ANSWER = "還沒回答，照他原本的"
 OLD_WINDOW, NEW_WINDOW = 250000, 400000
 DANGER = {"D01": "強制推送、刪遠端分支", "D02": "git reset --hard（丟掉還沒提交的修改）", "D03": "git clean（刪掉沒進版控的檔）",
           "D04": "刪除整個資料夾", "D05": "格式化磁碟", "D06": "改使用者層或系統的設定"}
-STILL_ASKED = ("D01", "D03", "D04")  # 6.0.0 (KI-418) waits for the user's yes there, also with the rule off
+# what 6.0.0 (KI-418) still does with the rule off: some wait for his yes, some are not done by the AI even then
+STILL_ASKED = {
+    "D01": "關著也一樣，6.0.0 推送和刪遠端分支會先問你（一般推送想以後不用問，說一聲就登記長期同意）；強制推送你同意了也不由 AI 做，要你自己執行。",
+    "D02": "關著也一樣，還有沒提交的修改會不見時，你同意了也不由 AI 做，要你自己執行；沒有東西會不見就直接放行。",
+    "D03": "關著也一樣，有沒提交過的檔會被刪時，你同意了也不由 AI 做，要你自己執行；沒有東西會被刪就直接放行。",
+    "D04": "關著也一樣，會刪掉拿不回來的東西時每次先問你，不能登記長期同意。",
+    "D05": "關著也一樣，格式化磁碟你同意了也不由 AI 做，要你自己執行。",
+    "D06": "關著時一般設定直接改；會放寬 AI 安全設定的，仍然先問你。"}
 SWITCHES = {"inject_scan": (True, "讀到的內容裡有沒有藏指令"), "language.check": ("po_error", "回覆是不是使用者的語言")}
 
 
@@ -310,6 +357,15 @@ def value_at(data, path):
     for key in path.split("."):
         data = data.get(key) if isinstance(data, dict) else None
     return data
+
+
+def reminder(ident):
+    """What a reminder is about, in the words of the list of rules: its number alone tells the user nothing."""
+    try:
+        rows = json.loads((HERE / "RULES_REGISTRY.json").read_text(encoding="utf-8"))["rules"]
+        return "提醒：" + next(str(r["sentence"]) for r in rows if r.get("id") == ident).strip("。")
+    except (OSError, ValueError, KeyError, StopIteration, TypeError):
+        return "提醒"
 
 
 def closed(data, defaults):
@@ -322,7 +378,7 @@ def closed(data, defaults):
             here, mine = f"{path}.{key}", own.get(key) if isinstance(own, dict) else None
             if key == "off" and isinstance(value, list):
                 kind = path.split(".")[-1]
-                out.extend((f"{kind}:{item}", here, item, DANGER.get(item, "") if kind == "danger" else "提醒") for item in value if isinstance(item, str))
+                out.extend((f"{kind}:{item}", here, item, DANGER.get(item, "") if kind == "danger" else reminder(item)) for item in value if isinstance(item, str))
             elif value is False and mine is True or isinstance(value, str) and value.lower() == "off" and mine not in (None, value):
                 out.append((here.split(".", 1)[1], here, value, "檢查"))
             elif isinstance(value, dict):
@@ -351,10 +407,7 @@ def questions(director, config, windows=(), no_stop=False):
         out.append({"key": "window", "now": str(OLD_WINDOW), "ask": "對話壓縮門檻是 25 萬，這是 DW 以前寫的。建議改成 40 萬：同一批紀錄試算，25 萬比 40 萬多花兩到四成，"
                     "50 萬以上又變貴（試算，不是實測）。要改嗎？"})
     for key, _, value, what in closed(data, tool("_runtime").DEFAULTS):
-        more = ""
-        if key.startswith("danger:") and value in STILL_ASKED:
-            more = ("關著也一樣，6.0.0 推送會先問你；一般推送想以後不用問，說一聲就登記長期同意，強制推送不能登記。" if value == "D01" else
-                    "關著也一樣，6.0.0 這種刪除每次都會先問你，不能登記長期同意。")
+        more = STILL_ASKED.get(value, "") if key.startswith("danger:") else ""
         named = key.split(":", 1)[-1]
         out.append({"key": key, "now": value if isinstance(value, str) and value.lower() == "off" else "關著",
                     "ask": f"你把這個檢查關掉了：{what or '專案自己的規則'}（{named}）。{more}要繼續關著嗎？"})
@@ -530,11 +583,11 @@ def main(argv=None):
             return code
         log = files.read(director / "DIRECTOR_LOG.md") or ""
         dispatched = {hit[1].upper() for hit in map(gate.DISPATCH.fullmatch, log.split("\n")) if hit}
-        scope_items(files, director, dispatched, gate)
+        scope_items(files, director, dispatched, gate, tool("install"))
         version_items(files, director, tool("install"))
         state_items(files, director)
         todo_items(files, config, stop)
-        config_items(files, config, director)
+        config_items(files, config, director, tool("install"))
     except (OSError, ValueError) as error:
         print(f"FAIL {error}")
         print("MIGRATE: INVALID items=0 auto=0 manual=0 changed_files=0")

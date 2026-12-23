@@ -20912,7 +20912,7 @@ def test_variant_mark_400(tmp):
     expect("5.0.0 (KI-092) release: the old -<label>.<n> mark stops, with the + version to use", r, 1, "--repo", old,
            *cfg, says=["1.1.0-x.1 uses the old -<label>.<n> mark (not PEP 440",
                        "NEXT: set VERSION and the CHANGELOG top to 1.1.0+x.1"])
-    module = mutant(TOOLS / r, [('        if sep == "-" and not self.tag_done:', "        if False:")], "b8a_release_no_warn")
+    module = mutant(TOOLS / r, [('        if sep == "-" and not test and not self.tag_done:', "        if False:")], "b8a_release_no_warn")
     if module is not None:
         killed("KI-092 release: without the stop the old mark goes out",
                b8a_main(module, "--repo", old, *cfg)[0] == 0)
@@ -20939,13 +20939,13 @@ def test_variant_mark_400(tmp):
     expect("B8a release: after a + tag of the label, the old mark stops (no going back)", r, 1, "--repo", back, *cfg,
            says=["the label x already uses the +<label>.<n> mark on the remote (v1.1.0+x.3)",
                  "NEXT: set VERSION and the CHANGELOG top to 1.2.0+x.4"])
-    module = mutant(TOOLS / r, [('        if sep == "-" and not self.tag_done:', "        if False:")], "b8a_release_back_only")
+    module = mutant(TOOLS / r, [('        if sep == "-" and not test and not self.tag_done:', "        if False:")], "b8a_release_back_only")
     if module is not None:  # 5.0.0 (KI-092 stops every new - mark): the no-going-back check still works on its own
         code, out = b8a_main(module, "--repo", back, *cfg)
         check("B8a release: without the KI-092 stop, the no-going-back check alone still stops the old mark",
               code == 1 and "already uses the +<label>.<n> mark" in out, out[-300:])
     module = mutant(TOOLS / r, [('            if sep == "-" and moved:\n', "            if False:\n"),
-                                ('        if sep == "-" and not self.tag_done:', "        if False:")], "b8a_release_back")
+                                ('        if sep == "-" and not test and not self.tag_done:', "        if False:")], "b8a_release_back")
     if module is not None:
         killed("B8a release: without the no-going-back check the old mark passes after a + tag",
                b8a_main(module, "--repo", back, *cfg)[0] == 0)
@@ -21120,11 +21120,11 @@ def test_variant_sync_400(tmp):
            says="~ WARN VERSION_MARK VERSION 4.0.0-x.1 uses the old -<label>.<n> mark; the next release is 4.0.0+x.<n>")
     expect("B8a --base: the old mark still passes, with a VERSION_MARK line", t, 0, "--base", base, "--variant", var,
            says=["VERSION_MARK VERSION 4.0.0-x.1 uses the old -<label>.<n> mark", "BASE_SYNC: PASS"])
-    m = mutant(TOOLS / t, [('    elif common.parse_version(var_v)[3] == "-":', "    elif False:")], "b8a_base_mark")
+    m = mutant(TOOLS / t, [('    elif common.parse_version(var_v)[3] == "-" and not common.test_version(var_v):', "    elif False:")], "b8a_base_mark")
     if m is not None:
         killed("B8a --base: without the mark line the old mark passes silently",
                "VERSION_MARK" not in b8a_main(m, "--base", base, "--variant", var)[1])
-    m = mutant(TOOLS / t, [('    if parsed[3] == "-":\n', "    if False:\n")], "b8a_sync_mark")
+    m = mutant(TOOLS / t, [('    if parsed[3] == "-" and not common.test_version(var_v):\n', "    if False:\n")], "b8a_sync_mark")
     if m is not None:
         killed("B8a sync: without the mark warning the old mark passes silently",
                "VERSION_MARK" not in b8a_main(m, *s, "--latest", "4.0.0")[1])
@@ -43615,7 +43615,7 @@ def test_ki_365_other_forms_of_block_and_gate(tmp):
 
 
 F520_CODE = ["const TOKEN = new RegExp(source)", "token = make_token(user)", "const token = process.env.API_TOKEN;", "token: string;",
-             "password=password, user=user", "id-token: write", "secret = None", "token = $TOKEN", "token = /[a-z]+/gi;",
+             "password=password, user=user", "id-token: write", "secret = None", "token = $TOKEN",
              "https://example.com:443?mail=a@b.c", "api_key = settings.api_key", "password: str = None"]
 F520_SECRET = ["token = 'abc def ghi SYNTHTAIL'", "password=hunter2SYNTHTAIL", "API_KEY=SYNTHTAILabcdefgh1234", "token: SYNTHTAIL99x",
                "https://user:SYNTHTAIL9@host/x", "password = correct.horse9.SYNTHTAIL"]
@@ -43630,8 +43630,8 @@ def test_ki_366_mask_leaves_program_text(tmp):
     def wrong(module):
         return [t for t in F520_CODE if module.mask(t)[0] != t] + [t for t in F520_SECRET if "SYNTHTAIL" in module.mask(t)[0]]
     check("ki366 program text is kept, secrets are masked", not wrong(mask), [mask.mask(t)[0] for t in wrong(mask)])
-    for what, swap in (("program text is masked", ('if kind == "assignment" and CODE_VALUE', "if False and CODE_VALUE")),
-                       ("a port is a password", (r"(?!\d{1,5}[?#])", ""))):
+    for what, swap in (("program text is masked", ('if kind == "assignment" and program_text(', "if False and program_text(")),
+                       ("a port is a password", (r":\d{1,5}[?#][\w.-]+=)", ":NEVER)"))):
         module = mutant(TOOLS / "secret_mask.py", [swap], "ki366")
         if module:
             killed(f"ki366 {what}", wrong(module))

@@ -963,7 +963,10 @@ def state_of(a):
 
 def hook_lines(event, payload, repo, *, state_dir=None, audit=None, now=None, pending=None):
     """5.0.0 C3W hook #1: for_event for a hook entry; any error gives [] (a reminder never costs the hook its job).
-    pending: see for_event (5.0.0 C4B B4)."""
+    pending: see for_event (5.0.0 C4B B4). A sample run of setup or doctor gets none: what waits is for the conversation, and a line on a
+    harmless sample looks like a broken hook."""
+    if os.environ.get(_load("_runtime").SAMPLE_ENV):
+        return []
     try:
         lines = for_event(event, payload, repo, state_dir=state_dir, audit=audit, now=now, pending=pending)
         return lines if event == "Stop" else three_lines(lines, payload, repo, state_dir, pending)

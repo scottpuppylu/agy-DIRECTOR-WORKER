@@ -504,6 +504,8 @@ def gate_status(code):
 # mark is PEP 440's local version, +<label>.<n> (4.0.0+cld.2); the old -<label>.<n> (3.0.0-cld.1, not PEP 440) is
 # still read, so a project written before 4.0.0 keeps working. The label is letters only (cld, cdx, agy, ds, ...).
 VERSION_SHAPE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:([+-])([A-Za-z]+)\.(\d+))?$")
+# 6.0.0: 1.2.0-beta.1 is a test version (common.test_version), no old platform mark; behind a + stands a platform, never one of these.
+TEST_LABELS = ("alpha", "beta", "rc", "dev", "test", "internal", "pre")
 # Order of one base version: x.y.z-<label>.n (the old mark, ordered as a pre-release, as release.py always did) <
 # x.y.z < x.y.z+<label>.n (PEP 440: a local version sorts after its public version).
 _MARK_RANK = {"-": 0, "": 1, "+": 2}
@@ -517,6 +519,12 @@ def parse_version(text):
         return None
     major, minor, patch, sep, label, n = m.groups()
     return int(major), int(minor), int(patch), sep or "", label or "", int(n or 0)
+
+
+def test_version(text):
+    """Is this a test version (1.2.0-beta.1, 1.2.0-rc.2), which is not the version users get?"""
+    parsed = parse_version(text)
+    return bool(parsed and parsed[3] == "-" and parsed[4].lower() in TEST_LABELS)
 
 
 def version_key(text):

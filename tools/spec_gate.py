@@ -133,6 +133,7 @@ empty or not UTF-8: no result is never a pass).
 import argparse
 import contextlib
 import datetime
+import difflib
 import hashlib
 import importlib.util
 import json
@@ -141,6 +142,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import time
 
 PLACEHOLDER = re.compile(r"<(?!!--)[^<>\n]+>")
 EMPTY = ("", "none", "無", "n/a", "na", "-", "—")
@@ -1171,6 +1173,211 @@ def switched_off(brief, lines, folders=()):
     if newest[1]:
         return None
     return f"SPEC_GATE: OFF 使用者已關閉規格閘門（原話：{newest[2][:80]}，{newest[3][:10] or '沒有日期'}）"
+
+
+SMALL_LINES, SMALL_FILES, SMALL_TOTAL = 3, 3, 10  # 6.0.0: one change; files and lines of the small fixes nobody committed yet
+SMALL_CHARS = 200  # a line that changes over a longer stretch counts as more than one
+SMALL_STATE, SMALL_FRESH = "small_fixes.json", 600  # so many seconds a change counts though the file does not show it yet
+
+
+def changed_lines(before, after):
+    """How many lines differ, a long changed stretch counted by its length."""
+    a, b = ([line.rstrip("\r") for line in text.split("\n")] for text in (before, after))
+    while a and b and a[0] == b[0]:
+        a, b = a[1:], b[1:]
+    while a and b and a[-1] == b[-1]:
+        a, b = a[:-1], b[:-1]
+    if max(len(a), len(b)) > 3000:
+        return max(len(a), len(b))
+    count = 0
+    for tag, i, j, k, m in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if tag != "equal":
+            old, new = "\n".join(a[i:j]), "\n".join(b[k:m])
+            same = len(os.path.commonprefix([old, new]))
+            tail = len(os.path.commonprefix([old[same:][::-1], new[same:][::-1]]))
+            count += max(j - i, m - k, -(-(max(len(old), len(new)) - same - tail) // SMALL_CHARS))
+    return count
+
+
+def git_out(folder, *args):
+    """What a reading git command prints (bytes), or None."""
+    done = subprocess.run(["git", "-C", str(folder), *args], capture_output=True, stdin=subprocess.DEVNULL, timeout=20)
+    return done.stdout if done.returncode == 0 else None
+
+
+def head_text(top, name):
+    """The text of a file in the last commit, or None: not there, a link, or no text."""
+    row = git_out(top, "ls-tree", "-z", "HEAD", "--", ":(literal,top)" + name)
+    data = git_out(top, "show", f"HEAD:{name}") if row and row.split()[0] in (b"100644", b"100755") else None
+    try:
+        return None if data is None or b"\0" in data else data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return None
+
+
+def small_place(path, director, guard, config):
+    """(top of the checkout, name in it, "") of a file a small fix may change, else (None, None, why not)."""
+    real = os.path.realpath(path)
+    top = git_out(os.path.dirname(real), "rev-parse", "--show-toplevel") if os.path.isfile(real) else None
+    if not top:
+        return None, None, f"{os.path.basename(str(path))} 不是 git 裡已經有的檔"
+    top = os.path.realpath(top.decode("utf-8", "replace").strip())
+    name = os.path.relpath(real, top).replace("\\", "/")
+    if name.startswith("../") or os.path.normcase(real).startswith(os.path.normcase(os.path.realpath(director)) + os.sep):
+        return None, None, f"{name} 是 DIRECTOR 的檔，不算小修"
+    if any(guard.core_file(p, top, None, config) for p in {guard.rule_path(real, top), guard.rule_path(str(path), top)}):
+        return None, None, f"{name} 是登記過的核心檔"
+    return top, name, ""
+
+
+def small_edit(call, director, guard, config):
+    if "content" in call["tool_input"] or call.get("tool_name") not in ("Edit", "MultiEdit"):
+        return None, "整份重寫不算小修"
+    path, before, after = guard.edited(call) or (None, None, None)
+    if after is None or before == after:
+        return None, "看不出這次改了哪幾行"
+    top, name, why = small_place(path, director, guard, config)
+    kept = head_text(top, name) if top else None
+    if kept is None:
+        return None, why or f"{name} 不是 git 裡已經有的文字檔"
+    lines = changed_lines(before, after)
+    if lines > SMALL_LINES:
+        return None, f"這次改 {lines} 行，超過 {SMALL_LINES} 行"
+    where = load_runtime().state_home(director) / SMALL_STATE
+    rows = json.loads(where.read_text(encoding="utf-8")) if where.is_file() else {}
+    mark, head = hashlib.sha256(f"{before}\0{after}".encode("utf-8")).hexdigest()[:16], hashlib.sha256(kept.encode("utf-8")).hexdigest()[:16]
+    left = {}
+    for key, row in rows.items():  # what was committed or taken back since is not counted any more
+        try:
+            was = head_text(row["top"], row["name"])
+            now = pathlib.Path(row["top"], row["name"]).read_text(encoding="utf-8-sig")
+        except (OSError, ValueError):
+            continue
+        if was is None or hashlib.sha256(was.encode("utf-8")).hexdigest()[:16] != row["head"]:
+            continue
+        new = abs(time.time() - row["at"]) < SMALL_FRESH
+        if new or changed_lines(was, now):
+            left[key] = row if new else dict(row, lines=min(row["lines"], changed_lines(was, now)))
+    own = left.get(f"{top}/{name}", {"top": top, "name": name, "head": head, "lines": 0})
+    if own.get("last") != mark:  # the same change asked about twice counts once
+        own = dict(own, lines=min(own["lines"] + lines, changed_lines(kept, after)), last=mark, at=int(time.time()))
+    left[f"{top}/{name}"] = own
+    total = sum(row["lines"] for row in left.values())
+    if len(left) > SMALL_FILES or total > SMALL_TOTAL:
+        return None, f"還沒提交的小修加起來 {len(left)} 個檔、{total} 行，超過 {SMALL_FILES} 個檔或 {SMALL_TOTAL} 行；先把前面的提交"
+    if not os.environ.get("DW_HOOK_SAMPLE"):
+        load_runtime().ready_state_dir(where.parent)
+        load_common().write_json_atomic(where, left)
+    return f"{name} 改 {lines} 行", ""
+
+
+def commit_files(command, shell, cwd, guard):
+    """(top, the files this line commits), or (None, why not): only git add / commit in plain words, beside reading git commands and cd."""
+    line = guard.FIXED_TEXT[shell].sub("'text'", command)
+    if guard.redirect_targets(guard.FD_DUP.sub(" ", line), shell):
+        return None, "這一行還寫了別的檔"
+    if any(re.match(r"(?:\$env:)?[A-Za-z_]\w*=", str(words[0])) for _, words in guard.parse_seps(line, shell) if words):
+        return None, "這一行先設了變數"
+    adds, commits, top = [], [], None
+    for name, rest in guard.simple_commands(guard.FD_DUP.sub(" ", line), shell):
+        words = [str(w) for w in rest]
+        if name in ("cd", "set-location") and len(words) == 1 and not getattr(rest[0], "unknown", False):
+            cwd = guard.arg_path(words[0], cwd)
+            continue
+        if name != "git":
+            return None, f"這一行還跑了 {name}"
+        base, sub, i = cwd, None, 0
+        while i < len(words) and words[i].startswith("-"):
+            if words[i] == "-C" and i + 1 < len(words):
+                base = guard.arg_path(words[i + 1], base)
+            elif not (words[i] == "-c" and re.match(r"user\.(?:name|email)=", (words + [""])[i + 1])) and words[i] != "--no-pager":
+                return None, f"git {words[i]}"
+            i += 1 if words[i] == "--no-pager" else 2
+        sub, args = (words[i] if i < len(words) else ""), words[i + 1:]
+        if sub in ("status", "log", "diff", "show") and not any(re.match(r"--(?:o|ext|textconv)|-o", w) for w in args):
+            continue
+        found = git_out(base, "rev-parse", "--show-toplevel") if sub in ("add", "commit") else None
+        found = os.path.realpath(found.decode("utf-8", "replace").strip()) if found else None
+        if not found or top not in (None, found):
+            return None, f"git {sub}"
+        top, specs, every, message = found, [], False, False
+        k = 0
+        while k < len(args):
+            word = args[k]
+            if word == "--":
+                specs += args[k + 1:]
+                break
+            if sub == "commit" and word in ("-m", "--message", "-am"):
+                message, every, k = True, every or word == "-am", k + 1
+            elif sub == "commit" and re.match(r"-m.|--message=", word):
+                message = True
+            elif word in ("-a", "--all", "-A", "-u", "--update") and (sub == "add" or word in ("-a", "--all")):
+                every = True
+            elif word.startswith("-") and word not in ("-q", "--quiet", "-v", "--verbose", "-s", "--signoff"):
+                return None, f"git {sub} {word}"
+            elif not word.startswith("-"):
+                specs.append(word)
+            k += 1
+        if any(getattr(w, "unknown", False) for w in rest if str(w) in specs) or sub == "commit" and not message:
+            return None, f"git {sub} 的寫法看不出會提交哪些檔"
+        asked = [] if not every and not specs else [p for p in (git_out(base, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all",
+                                                               "--", *specs) or b"").decode("utf-8", "replace").split("\0") if p]
+        if sub == "add":
+            adds += [p[3:] for p in asked]
+        else:
+            commits += [p[3:] for p in asked if p[:2] != "??"]
+            if not specs:
+                commits += [p for p in (git_out(top, "diff", "--cached", "--name-only", "--no-renames", "-z") or b"").decode("utf-8", "replace").split("\0") if p]
+    return (top, sorted({*adds, *commits})) if top else (None, "")
+
+
+def small_commit(call, director, guard, config):
+    top, files = commit_files(call["tool_input"]["command"], "powershell" if call.get("tool_name") == "PowerShell" else "bash",
+                              call.get("cwd") if isinstance(call.get("cwd"), str) else os.getcwd(), guard)
+    if not top or not files:
+        return None, files or "沒有東西要提交"
+    total, way = 0, "；只提交小修的檔：git commit -m \"說明\" -- 檔名"
+    if len(files) > SMALL_FILES:
+        return None, f"這次提交 {len(files)} 個檔，超過 {SMALL_FILES} 個" + way
+    for name in files:
+        kept, why = head_text(top, name), small_place(os.path.join(top, name), director, guard, config)[2]
+        if why or kept is None or os.path.islink(os.path.join(top, name)):
+            return None, (why or f"{name} 不是 git 裡已經有的文字檔") + way
+        now = pathlib.Path(top, name).read_text(encoding="utf-8-sig")
+        staged = git_out(top, "show", f":{name}")
+        total += max(changed_lines(kept, now), changed_lines(kept, (staged or b"").decode("utf-8-sig")))
+    if total > SMALL_TOTAL:
+        return None, f"這次提交改了 {total} 行，超過 {SMALL_TOTAL} 行" + way
+    return f"提交 {len(files)} 個檔、{total} 行", ""
+
+
+def small_fix(call, director, guard=None, config=None):
+    """6.0.0: (True, lines to say) when this call is a small fix that runs before the card is approved, else (False, [why not]). A platform
+    whose hook waits for the card asks it before it stops a call. Facts only: an Edit of a text file the last commit has, no core file
+    (runtime.roles.core_files) and none of the six things the user is asked first; SMALL_LINES lines at most, and with the small fixes
+    nobody committed yet SMALL_FILES files and SMALL_TOTAL lines; or a git add / commit of nothing else. Not for a subagent. call: the hook
+    input in Claude Code's form (another platform translates its own). Said once per conversation. What cannot be read is no small fix."""
+    given = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
+    shell = call.get("tool_name") in ("Bash", "PowerShell") and isinstance(given.get("command"), str)
+    if call.get("agent_id") or not shell and call.get("tool_name") not in ("Edit", "MultiEdit") or shell and not re.search(r"\bgit\b", given["command"]):
+        return False, []
+    guard = guard or load_sibling("hook_guard")
+    try:
+        config = config or load_runtime().config_for(director)
+        if config:
+            json.loads(pathlib.Path(config).read_text(encoding="utf-8-sig"))  # unreadable: which files are core files is not known
+        done, why = (small_commit if shell else small_edit)(call, director, guard, config)
+        if done and guard.asks_first(call, config=config):
+            done, why = None, "這件事要先問使用者"
+    except Exception as error:  # noqa: BLE001 - not known to be small: the gate goes on as before
+        done, why = None, f"查不出來（{type(error).__name__}）"
+    if not done:
+        return False, [f"  不算小修：{why}。（已在 git 裡的檔、一次 {SMALL_LINES} 行以內，不用等初衷卡）"] if why else []
+    line = f"SMALL_FIX: 需求還沒談定，這次只是小修（{done}），先放行。要做新東西或改得更多，就先和使用者談需求、寫初衷卡。這句只說一次。"
+    if os.environ.get("DW_HOOK_SAMPLE"):
+        return True, []
+    hints = load_sibling("hints")
+    return True, [line] if hints.first_in_round("SMALL_FIX", str(call.get("session_id") or "-"), load_runtime().state_home(director)) else []
 
 
 def main(argv=None):

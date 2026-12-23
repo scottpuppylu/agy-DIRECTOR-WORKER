@@ -1796,6 +1796,63 @@ def _sg_setup(tmp, name):
     return repo, director, brief, audit, args
 
 
+def test_fix11_agy_a_typo_waits_for_no_card(tmp):
+    """6.0.0 KI-354: before the card is approved a change of three lines in a file git has runs, and its commit; a core file, more lines, a
+    new file, a subagent and a conversation nobody can name wait as before."""
+    repo, director, brief, _, args = _sg_setup(tmp, "fix11_small")
+    lines = "".join(f"line {n}\n" for n in range(30))
+    for name in ("a.js", "core.js"):
+        (repo / name).write_bytes(lines.encode())
+    (repo / ".git" / "info" / "exclude").write_text("DIRECTOR/\n", encoding="utf-8")
+    run_git(repo, "add", "a.js", "core.js")
+    run_git(repo, "commit", "-m", "two")
+    config = director / "director_work.json"
+    config.write_text('{"runtime": {"roles": {"core_files": ["core.js"]}}}', encoding="utf-8")
+    state, brain, cid = director / ".bridge_state", tmp / "fix11_brain", "fix11-conv"
+    logs = {cid: _agy_transcript(brain, cid, [_agy_user(0, "改一個錯字")]),
+            "fix11-sub": _agy_transcript(brain, "fix11-sub", [_agy_step(0, "MODEL", "PLANNER_RESPONSE", "do it")])}
+
+    def ask(tool, given, who=cid, log=True):
+        payload = dict(agy_tool_payload(tool, given, cid=who, cwd=repo), **({"transcriptPath": str(logs[who])} if log else {}))
+        dec = hook_call(HERE / "spec_gate_hook.py", [*args, "--bridge-state", str(state)], payload, cwd=repo)[1]
+        return dec.get("decision"), dec.get("reason") or ""
+
+    def edit(name, old, new, **more):
+        return "replace_file_content", dict({"TargetFile": str(repo / name), "TargetContent": old, "ReplacementContent": new}, **more)
+
+    three = edit("a.js", "line 1\nline 2\nline 3\n", "one\ntwo\nthree\n")
+    waits = (("a core file", edit("core.js", "line 1\n", "x\n"), {}, "核心檔"),
+             ("four lines", edit("a.js", "line 1\nline 2\nline 3\nline 4\n", "1\n2\n3\n4\n"), {}, "超過 3 行"),
+             ("a new file", edit("new.js", "", "x\n"), {}, "不算小修"),
+             ("a new file, written", ("write_to_file", {"TargetFile": str(repo / "new.js"), "CodeContent": "x\n"}), {}, ""),
+             ("a whole file", ("write_to_file", {"TargetFile": str(repo / "a.js"), "CodeContent": lines + "x\n", "Overwrite": True}), {}, ""),
+             ("a part that is not in the file", ("multi_replace_file_content", {"TargetFile": str(repo / "a.js"), "ReplacementChunks": [
+                 {"TargetContent": "line 1\n", "ReplacementContent": "x\n"}, {"TargetContent": "nowhere", "ReplacementContent": "y"}]}), {}, "看不出"),
+             ("every place at once", edit("a.js", "line", "x", AllowMultiple=True), {}, "超過 3 行"),
+             ("two names for the file", edit("a.js", "line 1\n", "x\n", Path=str(repo / "core.js")), {}, "不算小修"),
+             ("a subagent", three, {"who": "fix11-sub"}, "看不出這是使用者自己的對話"), ("nobody knows who", three, {"log": False}, "看不出這是使用者自己的對話"))
+    for what, call, more, why in waits:
+        got = ask(*call, **more)
+        check(f"fix11 agy small: {what} waits", got[0] == "deny" and why in got[1] and "Allowed:" in got[1], str(got))
+    (director / ".sessions.json").write_text(json.dumps({"schema_version": 1, "sessions": {cid: "worker"}}), encoding="utf-8")
+    check("fix11 agy small: a registered worker waits", ask(*three)[0] == "deny")
+    (director / ".sessions.json").unlink()
+    got = ask(*three)
+    check("fix11 agy small: three lines run", got[0] == "allow", str(got))
+    got = ask("multi_replace_file_content", {"TargetFile": str(repo / "a.js"), "ReplacementChunks": [{"TargetContent": "line 1\r\n", "ReplacementContent": "one\r\n"},
+                                                                                                    {"TargetContent": "line 9\n", "ReplacementContent": "nine\n"}]})
+    check("fix11 agy small: two parts, two lines", got[0] == "allow", str(got))
+    said = [line for path in state.glob("pending_*.jsonl") for line in path.read_text(encoding="utf-8").splitlines() if "SMALL_FIX" in line]
+    check("fix11 agy small: said once, for the next model call", len(said) == 1, str(said))
+    (repo / "a.js").write_bytes(lines.replace("line 1\nline 2\nline 3\n", "one\ntwo\nthree\n").encode())
+    for line, want in (("git commit -am typo", "allow"), ("git add a.js; git commit -m typo", "allow"), ("git commit -am typo; git push", "deny"), ("git push", "deny"),
+                       ("git commit -am typo; rm core.js", "deny"), ("git commit -am `rm core.js`", "deny")):
+        got = ask("run_command", {"CommandLine": line, "Cwd": str(repo)})
+        check(f"fix11 agy small: {line!r} -> {want}", got[0] == want, str(got))
+    config.write_text("{", encoding="utf-8")
+    check("fix11 agy small: which files are core files cannot be read: waits", ask(*edit("a.js", "line 9\n", "x\n"))[0] == "deny")
+
+
 def _audit_decisions(path):
     out = []
     for p in ([path] if pathlib.Path(path).is_file() else sorted(pathlib.Path(path).glob("*.jsonl"))):
@@ -5993,6 +6050,7 @@ def main(argv=None):
         _group(test_ki_015_brief_always_writable, tmp)
         _group(test_ki_015_write_shell_dispatch_still_blocked, tmp)
         _group(test_ki_015_gate_crash_denies, tmp)
+        _group(test_fix11_agy_a_typo_waits_for_no_card, tmp)
         _group(test_ki_016_readonly_git_prelock, tmp)
         _group(test_ki_015_brief_saved_with_plan_mode_on, tmp)
         _group(test_ki_015_plan_mode_on_full_flow, tmp)

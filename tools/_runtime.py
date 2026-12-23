@@ -957,6 +957,35 @@ LEVEL_LINE = re.compile(r"^[ \t>*|`-]*GOVERNANCE[ \t`*]*[:=：＝|]([^\r\n]*)", 
 LEVEL_WORD = re.compile(r"(?<![A-Za-z])(?:Direct|Standard|Strict)(?![A-Za-z])", re.I)
 
 
+def not_dw(paths, director):
+    """The paths below DIRECTOR that are not DW's own: a file the list of an installation names (INSTALL_MANIFEST.json beside it), the
+    folder these tools run from and the backups install.py makes (BACKUP_ORDER.json) are left out."""
+    director, lists, out = pathlib.Path(director).resolve(), {}, []
+    here = pathlib.Path(__file__).resolve().parent
+
+    def listed(folder):
+        """The files of an installation in FOLDER, True for a folder that is DW's as a whole, None for any other."""
+        if folder == here or (folder / "BACKUP_ORDER.json").is_file():
+            return True
+        try:
+            data = json.loads((folder / "INSTALL_MANIFEST.json").read_text(encoding="utf-8-sig"))
+            return {f["path"] for f in data["files"]} if data.get("schema") == "dw-install/1" else None
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return None
+
+    for path in paths:
+        full = pathlib.Path(path).resolve()
+        for folder in full.parents:
+            if folder == director or director not in folder.parents:
+                out.append(path)
+                break
+            if folder not in lists:
+                lists[folder] = listed(folder)
+            if lists[folder] is True or lists[folder] and full.relative_to(folder).as_posix() in lists[folder]:
+                break
+    return out
+
+
 def upgraded_at(tools=None):
     """(seconds, sure): when this project got DW 6. sure: install.py wrote it down (INSTALL_MANIFEST.json, `since`); otherwise the
     date of the VERSION file, which only proves that an older file is older."""

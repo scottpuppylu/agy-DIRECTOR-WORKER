@@ -104,6 +104,28 @@ def wiring(repo, config):
     return have, [name for name in hooks if name not in have and name not in no_use]
 
 
+def evidence_of(report, order, director, repo):
+    """The folder that holds the evidence files the report names, or Skip with the reason; None when it names none (KI-411)."""
+    try:
+        names = set(_load("gate_check").EVIDENCE_FILE.findall(pathlib.Path(report).read_text(encoding="utf-8-sig", errors="replace")))
+    except OSError:
+        return None  # the check of the report says that it is not there
+    if not names:
+        return None
+    tops = [pathlib.Path(report).parent, pathlib.Path(order).parent, director / "evidence", repo / "evidence"]
+    held = {}
+    for top in dict.fromkeys(t.resolve() for t in tops):
+        for path in (p for n in names for p in ([top / n] if top.name != "evidence" else [top / n, *top.rglob(n)])):
+            if path.is_file():
+                held.setdefault(path.parent, set()).add(path.name)
+    if not held:
+        return Skip(f"報告寫的證據一個都找不到：{'、'.join(sorted(names)[:4])}{'…' if len(names) > 4 else ''}")
+    best = max(held, key=lambda folder: len(held[folder]))
+    if set().union(*held.values()) - held[best]:
+        return Skip(f"證據分在 {len(held)} 個資料夾，沒有一個放齊：用 gate_check.py --match 加 --evidence-dir 分開對")
+    return best
+
+
 def lacking(path):
     """Why a file the project may register under another name is not looked at (None: the project says it has none)."""
     return Skip(f"沒有 {path.name}" if path else "專案寫明不用")
@@ -138,11 +160,14 @@ def plan(what, args, repo, director, config, days, fresh=False):
     if what == "done":
         report, order = args
         audit = audit_of(repo, director)
+        proof = evidence_of(report, order, director, repo)
         traps = first(director / "KNOWN_TRAPS.md", repo / "KNOWN_TRAPS.md")
-        return [("報告對工單", "gate_check", ["--match", report, order, *(["--dispatch-log", str(log)] if log.is_file() else []), *conf]),
+        return [("報告對工單", "gate_check", ["--match", report, order, *(["--dispatch-log", str(log)] if log.is_file() else []),
+                                                 *(["--evidence-dir", str(proof)] if isinstance(proof, pathlib.Path) else []), *conf]),
                 ("只動了該動的", "scope_check", ["--order", order, "--repo", str(repo), *conf]),
                 ("報告對實際動作", "report_vs_audit", ["--report", report, "--order", order, "--log", str(audit), "--repo", str(repo)]
                  if audit else Skip("沒有動作紀錄（沒接稽核 hook）")),
+                *([("證據", "gate_check", proof)] if isinstance(proof, Skip) else []),
                 ("不誤擋的例子", "rules_purpose_check", ["order", order] if re.search(r"^#{1,6}[ \t].*不誤擋", pathlib.Path(order).read_text(
                     encoding="utf-8", errors="replace") if pathlib.Path(order).is_file() else "", re.M) else Skip("這張單不改會擋人的規則")),
                 ("踩過的陷阱", "trap_export", [str(traps), "--order", order, "--repo", str(repo)] if traps else Skip("沒有 KNOWN_TRAPS.md")),
@@ -231,7 +256,10 @@ def shown(text, everything=False, whole=False):
     rows = [line for line in text.splitlines() if line.strip()]
     if everything or whole:
         return rows if everything else rows[:40]
-    said = [line for line in rows[:-1] if SAID.search(line)]
+    said, why = [], False
+    for line in rows[:-1]:
+        why = bool(SAID.search(line)) or why and line[:1].isspace()  # the lines set in below a FAIL are its reasons
+        said += [line] if why else []
     more = [f"（另外 {len(said) - MOST} 行，加 --all 看）"] if len(said) > MOST else []
     return said[:MOST] + more + rows[-1:]
 
@@ -270,6 +298,15 @@ def main(argv=None):
     files = [str(pathlib.Path(f).resolve()) if a.what != "pretest" else f for f in a.files]
     if a.map:
         return subprocess.run([sys.executable, "-I", "-X", "utf8", str(HERE / "check_inventory.py"), "map", "--all", "--repo", str(repo), "--director", str(director)]).returncode
+    if a.what == "dispatch" and not a.dry_run:
+        try:
+            print("".join(f"{line}\n" for line in _load("install").first_papers(director)), end="")
+            for order in (f for f in files if pathlib.Path(f).is_file()):  # what changes the order comes first: the line with its hash is made beside the checks
+                for step in (_load("have_it").pin_base, _load("have_it").attach):
+                    line = step(order)
+                    print(line, end="\n") if line else None
+        except Exception as error:  # noqa: BLE001 - the check of the order tries it again and says what it could not do
+            skipped.append(f"派工前的準備（{type(error).__name__}）")
     rows = plan(a.what, files, repo, director, config, a.days, a.fresh)
     if a.dry_run:
         for what, tool, args in rows:
@@ -300,9 +337,13 @@ def main(argv=None):
             name = f"{tool}.py" if tool else what
             if code is None:
                 skipped.append(f"{what}（{text}）")
-                failed += text.startswith(("超過 ", "跑不起來", "工具自己壞了", "沒查成"))
+                failed += what == "證據" or text.startswith(("超過 ", "跑不起來", "工具自己壞了", "沒查成"))
                 continue
             ran.append(what)
+            unread = re.search(r"(?m)^\W*(?:NOTE\s+)?NOT_CHECKED EVIDENCE: (.*)", text)  # a PASS nobody read the evidence of is no OK
+            if unread and "證據" not in [row[0] for row in rows]:
+                skipped.append(f"證據（{unread[1]}）")
+                failed += 1
             print(f"== {what}（{name}）")
             print("\n".join(shown(text, a.all, a.what == "start" and tool == "resume_inject" or a.what == "dispatch" and tool in ("have_it", "gate_check"))) or "（沒有要說的）")
             if code or any(BAD.search(line) for line in text.splitlines()):

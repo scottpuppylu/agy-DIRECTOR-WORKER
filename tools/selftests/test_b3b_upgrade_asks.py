@@ -13,7 +13,7 @@ def test_b3b_asked_once(tmp):
     want = {"window", "inject_scan", "danger:D03", "danger:D06", "hints:H-355", "stop_gate.done_needs_output", "rule:nothing_checked"} - (set() if asked else {"window"})
     check("b3b asks: each of them, nothing else", set(asks) == want, str(sorted(set(asks) ^ want)))
     check("b3b asks: 40 萬 with why, and that it is a calculation", not asked or all(w in asks.get("window", "") for w in ("40 萬", "兩到四成", "不是實測")), asks.get("window"))
-    check("b3b asks: a deletion is still asked about with the rule off", "每次都會先問你" in asks.get("danger:D03", "") and "問你" not in asks.get("danger:D06", ""), str(asks))
+    check("b3b asks: a deletion is still asked about with the rule off", "每次先問你" in migrate.STILL_ASKED["D04"] and all("同意了也不由 AI 做" in asks.get(f"danger:{i}", migrate.STILL_ASKED[i]) for i in ("D01", "D02", "D03", "D05")), str(asks))
     for other in ('{"window": 300000}', '{"window": 400000}', "{}", '{"runtime": {"danger": {"off": []}, "loop_guard": {}}}'):
         config.write_text(other, encoding="utf-8")
         check(f"b3b asks: nothing for {other}", not migrate.questions(director, config))

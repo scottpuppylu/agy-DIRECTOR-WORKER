@@ -31,6 +31,11 @@ prints `install.py rollback`, which takes back the tools only.
   "rollback_command": "adapters/other/setup.py rollback"
   The file takes what the printed line adds: --to "the folder above tools/" --version VERSION --execute.
 
+6.0.0: "setup_command" names the command that puts this platform's own part of the new version in place (its hooks, its copies); an upgrade prints
+it as the last NEXT line, after the settings of the base. Without it only the base's line is printed.
+  "setup_command": "adapters/other/setup.py apply"
+  The file takes what the printed line adds: --repo "the project" --tools "its DIRECTOR/tools".
+
 6.0.0: "read_and_go" names the checks of this platform that stop at words, for _runtime.py director_read(NAME, ...): {"NAME": "what it is"}.
 """
 import argparse

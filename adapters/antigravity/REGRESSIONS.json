@@ -451,6 +451,14 @@
       "expect": "in the package and in an installed project the base finds a report that names something in scratch/, and an upgrade does not ask about a compact setting",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_fix11_agy_a_typo_waits_for_no_card",
+      "ki": "KI-354",
+      "added": "6.0.0",
+      "expect": "before the card is approved a replace_file_content of three lines in a tracked file and its commit run in the user's own conversation; a core file, four lines, a new file, a subagent and an unknown conversation wait",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
     }
   ]
 }

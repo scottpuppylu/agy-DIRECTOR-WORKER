@@ -292,7 +292,7 @@ def check(base, variant, registry, base_commit=None):
         bad.append(f"VERSION     BASE_VERSION is {listed or 'missing'}, the base is {base_v}")
     if not re.fullmatch(re.escape(base_v) + r"[+-][a-z]+\.[1-9]\d*", var_v):
         bad.append(f"VERSION     VERSION {var_v} is not {base_v}+<label>.<n>")
-    elif common.parse_version(var_v)[3] == "-":  # 4.0.0 B8a: the old mark is read, the next release uses +
+    elif common.parse_version(var_v)[3] == "-" and not common.test_version(var_v):  # 4.0.0 B8a: the old mark is read, the next release uses +
         lines.append(f"VERSION_MARK VERSION {var_v} uses the old -<label>.<n> mark; the next release is "
                      f"{base_v}+<label>.<n> (release.py)")
     if v.get("CHANGELOG-upstream.md") != b.get("CHANGELOG.md"):
@@ -398,7 +398,7 @@ def sync_check(variant, table, latest_arg, registry, max_behind=None):
     parsed = common.parse_version(var_v)
     if parsed is None:
         raise CannotRun(f"the variant VERSION {var_v or 'missing'!r} is not X.Y.Z+<label>.<n>")
-    if parsed[3] == "-":
+    if parsed[3] == "-" and not common.test_version(var_v):
         warns.append(f"~ WARN VERSION_MARK VERSION {var_v} uses the old -<label>.<n> mark; the next release is "
                      f"{on_file}+{parsed[4]}.<n>")
     summary = f"base={listed} latest={latest_text} overrides={len(registered)} warnings={len(warns)}"

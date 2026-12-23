@@ -1188,8 +1188,45 @@ def _danger_class(tool, args, rules, is_write, is_shell, cwd=None):
     return None
 
 
+def _small_fix(parsed, targets, shell_cmds, director_p, hg, sg):
+    """6.0.0 KI-354: the base spec_gate.small_fix asked about this call in Claude Code's form (Edit, Bash, PowerShell): (True, lines to say)
+    or (False, why not). agy_guard_main translates, as for the guard. Not for a subagent or a registered worker. What cannot be told
+    (another tool, two names for the file, a text that is not in the file, no record of who is talking) is no small fix."""
+    try:
+        raw, guard = parsed.get("raw") or {}, _COMMON.load_sibling(HERE, "agy_guard_main", prefix="_agy_sg_")
+        call, problem = guard._normalize_call(raw)
+        if problem or call["tool_name"] not in ("Edit", "MultiEdit", "Bash", "PowerShell"):
+            return False, []
+        settings, books = director_p / "director_work.json", director_p / ".sessions.json"
+        if settings.is_file():
+            books = pathlib.Path((json.loads(settings.read_text(encoding="utf-8-sig")).get("agydw") or {}).get("sessions") or books)
+        if raw.get("agent_id") or not guard._user_here(call, raw, hg.load_sessions(books) if books.is_file() else None, hg):
+            return False, ["不算小修：看不出這是使用者自己的對話"]
+        call["cwd"] = os.path.join(parsed["cwd"] or os.getcwd(), call["cwd"])
+        if shell_cmds:  # a backtick: right in both shells, or it waits
+            asked = [dict(call, tool_name="PowerShell" if shell == "powershell" else "Bash", tool_input={"command": line}) for line, shell in shell_cmds]
+        else:
+            given = call["tool_input"]
+            steps = given["edits"] if isinstance(given.get("edits"), list) else [given]
+            before = targets[0][2].read_text(encoding="utf-8-sig") if len(targets) == 1 and targets[0][3] is None and targets[0][2].is_file() else None
+            pairs = [{k: v.replace("\r\n", "\n") if isinstance(v, str) else v for k, v in step.items()} for step in steps]
+            if before is None or any(k in parsed["args"] for k in ("CodeContent", "Content", "content")) or not pairs or len({p.get("old_string") for p in pairs}) < len(pairs) or not all(
+                    p.get("old_string") and p["old_string"] in before and isinstance(p.get("new_string"), str) for p in pairs):
+                return False, ["不算小修：看不出這次改了哪個檔的哪幾行（新檔也不算）"]
+            asked = [dict(call, tool_name="Edit", tool_input={"file_path": str(targets[0][2]), "edits": pairs})]
+        said = []
+        for one in asked:
+            ok, lines = sg.small_fix(one, director_p, hg)
+            said += [line.strip() for line in lines]
+            if not ok:
+                return False, said[-1:]
+        return True, said
+    except Exception as error:  # noqa: BLE001 - not known to be small: the gate stops it as before
+        return False, [f"不算小修：查不出來（{type(error).__name__}）"]
+
+
 def evaluate_call(parsed, brief_p, director_p, tools_p, rules, hg, sg, rules_path=None):
-    """Return `(allow, reason, decision)`; decision is ALLOW, ALLOW_STATE, ALLOW_UNLISTED or DENY."""
+    """Return `(allow, reason, decision)`; decision is ALLOW, ALLOW_STATE, ALLOW_UNLISTED, ALLOW_SMALL (reason: what to say) or DENY."""
     tool = parsed["tool"]
     args = parsed["args"]
     cwd = parsed["cwd"]
@@ -1261,14 +1298,16 @@ def evaluate_call(parsed, brief_p, director_p, tools_p, rules, hg, sg, rules_pat
         for rt, rp, res_p, err in resolved_targets:
             prob = _prebrief_write_problem(rt, rp, res_p, err, rules, brief_p, director_p)
             if prob:
-                return False, prefix + prob + suffix, "DENY"
+                small, said = _small_fix(parsed, resolved_targets, [], director_p, hg, sg)
+                return (True, "\n".join(said), "ALLOW_SMALL") if small else (False, "; ".join([prefix + prob, *said]) + suffix, "DENY")
         return True, "", "ALLOW"
 
     if klass == "shell":
         for cmd_str, flavor in shell_cmds:
             prob = _prebrief_shell_problem(cmd_str, flavor, rules, director_p, tools_p, cwd, hg)
             if prob:
-                return False, prefix + prob + suffix, "DENY"
+                small, said = _small_fix(parsed, [], shell_cmds, director_p, hg, sg)
+                return (True, "\n".join(said), "ALLOW_SMALL") if small else (False, "; ".join([prefix + prob, *said]) + suffix, "DENY")
         return True, "", "ALLOW"
 
     if klass == "dispatch":
@@ -1386,6 +1425,11 @@ def _judged(a, parsed, rules):
     state_dir = a.bridge_state or (director_p / ".bridge_state" if (director_p / ".bridge_state").is_dir() else None)
     if allow and decision == "ALLOW_UNLISTED":
         _audit_unlisted(a.audit, parsed, decision, state_dir)
+    if decision == "ALLOW_SMALL" and reason:  # what an allowed call prints reaches nobody here: the next model call is told
+        try:
+            _COMMON.queue_alert(state_dir or director_p / ".bridge_state", (parsed.get("raw") or {}).get("conversationId"), reason)
+        except OSError as error:
+            print(f"spec_gate_hook: the reminder could not be kept ({error}): {reason}", file=sys.stderr)
     if not allow:
         _denied_mark(state_dir, (parsed.get("raw") or {}).get("conversationId"))
     return _emit(a.format, allow, reason)

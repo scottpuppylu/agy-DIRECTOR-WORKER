@@ -3667,7 +3667,9 @@ def papers_read(base):
         try:
             text = path.read_text(encoding="utf-8-sig")
             if rule == "known_issues_file":
-                rows, other = len(sibling_tool("known_issues_check").read_rows(text)), bool(re.search(r"(?m)^[ \t]*\|.*\n[ \t]*\|[-:| \t]+$", text))
+                known, rule_line = sibling_tool("known_issues_check"), r"(?m)^[ \t]*\|.*\n[ \t]*\|[-:| \t]+$"
+                rows = len(known.read_rows(text))  # a table with DW's columns and no row yet is only empty, as the install makes it
+                other = bool(re.search(rule_line + r"\n[ \t]*\|", text)) or not known.ledger_tables(text) and bool(re.search(rule_line, text))
             elif rule == "requests_file":
                 rows, other = len(sibling_tool("request_ledger").request_rows(text)), bool(text.strip()) and path.name != PAPERS[rule][0]
             elif rule == "frozen_file":

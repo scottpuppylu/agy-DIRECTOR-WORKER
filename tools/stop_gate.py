@@ -1704,7 +1704,10 @@ def leftovers(settings, base, now=None, notes=None):
                 lines.append(f"PROC {word} alive (listed in {pid_file.name})")
     resume = rt.at(base, conf["resume_file"])
     if resume is not None:
-        lines += resume_findings(resume, conf["resume_max_bytes"])
+        limit = conf["resume_max_bytes"]
+        if limit == rt.DEFAULTS["leftovers"]["resume_max_bytes"] and (base / "director_work.json").is_file():  # the project's own limit (resume.max_bytes) holds here too
+            limit = sibling("memory_size_check").config_limits(base / "director_work.json", [])[0]
+        lines += resume_findings(resume, limit)
     return lines
 
 

@@ -43,6 +43,7 @@ import importlib.util
 import json
 import pathlib
 import re
+import subprocess
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -227,6 +228,7 @@ def look(asked, director=None, repo=None, most=8, fresh=None, skip=()):
     notes, kept = [], {pathlib.Path(p).resolve() for p in skip}
     records = [p for p in sorted(director.rglob("*.md")) if p.resolve() not in kept
                and not {"tools", "_trash_pending", "worktrees"} & {x.lower() for x in p.relative_to(director).parts[:-1]}] if director else []
+    records = _load("_runtime").not_dw(records, director) if director else []
     for path in records:
         if path.stat().st_size <= RECORD_LIMIT:
             notes += [(path.relative_to(director).as_posix(), n, line.strip()) for n, line in enumerate(read(path).splitlines(), 1)
@@ -293,6 +295,25 @@ def missing(text, repo):
         return None
     return (f"工單的範圍有專案裡還沒有的東西（{'、'.join(new[:3])}），沒有附「專案裡已經有的」查詢結果；跑 dispatch_check.py --order <工單>"
             "（自動查、自動附上），或寫一行「已有的東西: N/A <理由>」")
+
+
+def pin_base(order):
+    """`BASE_REF = HEAD` compares the work with itself once it is committed: before the order goes out it gets the number of the commit that is
+    there now. -> the line to print, or None. An order that went out already is not changed."""
+    path = pathlib.Path(order)
+    data = path.read_bytes()
+    found = re.search(rb"(?m)^([ \t]*BASE_REF[ \t]*=[ \t]*(?:[^\r\n#@]*@[ \t]*)?)(?:HEAD|@)(?=[ \t\r\n(#]|\xef\xbc\x88|$)", data)
+    director = director_of(path)
+    if not found or director is None:
+        return None
+    if dispatched(director, path):
+        return f"~ WARN BASE_IS_HEAD {path.name}: 基準寫 HEAD，這張單已經派出，檔案不改；收件時 scope_check.py 用 --base 給派工那時的提交編號"
+    done = subprocess.run(["git", "-C", str(repo_of(director)), "rev-parse", "--verify", "-q", "HEAD^{commit}"], capture_output=True, encoding="utf-8", errors="replace")
+    commit = done.stdout.strip()
+    if done.returncode or not commit:
+        return f"~ WARN BASE_IS_HEAD {path.name}: 基準寫 HEAD，專案還沒有任何提交：先提交一次再派，不然收件查不出改了什麼"
+    path.write_bytes(data[:found.end(1)] + commit.encode("ascii") + data[found.end():])
+    return f"~ BASE_PINNED {path.name}: 基準 HEAD 換成現在的提交 {commit[:12]}；檔案內容變了，雜湊請重算"
 
 
 def attach(order, now=None):
@@ -521,7 +542,10 @@ def order_lessons(order):
     if path is None:
         return ["~ NOTE NOT_CHECKED 以前的結論：這個專案沒有 ANTI_REPEAT_INDEX.md（templates/ 有範本），沒有東西可以對"]
     text = read(order)
-    return lesson_lines(lessons(path, changed_files(text, repo_of(director)), about_of(text)), pathlib.Path(order).name)
+    found = lessons(path, changed_files(text, repo_of(director)), about_of(text))
+    if not found["total"]:  # an empty table is no clean result: new, or the old one is somewhere else
+        return [f"~ NOTE NOT_CHECKED 以前的結論：{path.name} 還是空的，沒有東西可以對；這個專案以前有記過的話，先把那一份找回來"]
+    return lesson_lines(found, pathlib.Path(order).name)
 
 
 DECIDED = re.compile(r"(?<![\w-])(?:DD|PO|OD|CH|RULE)-\d+(?![\w-])")

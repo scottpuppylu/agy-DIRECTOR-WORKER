@@ -606,6 +606,32 @@ def papers(to, rules):
     return made
 
 
+def first_papers(director):
+    """Before the first order goes out: the empty tables an install could not make because the project's records were not there yet. Later
+    a table that is not there was lost or moved, and an empty one in its place would hide that: it stays named as not looked at."""
+    director = pathlib.Path(director)
+    if not any((director / n).exists() for n in ("director_work.json", "DIRECTOR_LOG.md", "orders")):
+        return []
+    log = director / "DIRECTOR_LOG.md"
+    if any((director / "orders").rglob("*.md")) and log.is_file() and re.search(r"(?m)^(?:[^|`\n]*\|[ \t]*)?DISPATCH[ \t]", log.read_text(encoding="utf-8-sig", errors="replace")):
+        return []
+    made = neighbour("request_ledger").init(director)
+    return papers(director / "tools", pathlib.Path(__file__).resolve().parent.parent) + ([made] if made else [])
+
+
+def platform_line(to, rules, repo=None):
+    """The rest of the upgrade that only the platform can do: its own command (setup_command of its VARIANT.json), whole and ready to run."""
+    try:
+        own = neighbour("variant_info").own_command("setup_command", pathlib.Path(rules) / "tools")
+    except ValueError as error:
+        return [f"~ NOT_CHECKED {error}; this platform's own part is still the old one"]
+    if not own:
+        return []
+    home = pathlib.Path(to).resolve().parent
+    project = pathlib.Path(repo).resolve() if repo else home.parent if home.name == "DIRECTOR" else home
+    return [f'NEXT 再換這個平台自己的部分：python -I -X utf8 "{pathlib.Path(own[0]).as_posix()}" {" ".join([*own[1:], ""])}--repo "{project.as_posix()}" --tools "{pathlib.Path(to).resolve().as_posix()}"']
+
+
 def back_line(to, rules, before):
     """The line that goes back to BEFORE: the platform's own command for it (rollback_command of its VARIANT.json) takes its own part back too."""
     out, words, top = [], [(pathlib.Path(rules) / "tools" / "install.py").as_posix(), "rollback"], pathlib.Path(to)
@@ -642,7 +668,7 @@ def upgrade_lines(to, rules, version, before, execute, repo=None):
             lines += [f"~ CONSENT_STOPPED {len(stopped)} 條長期同意在退回舊版時停用了：{'、'.join(stopped)}。要再用，總監讀過那句原話再登記一次（{neighbour('consent').called()} grant --always）"] if stopped else []
             lines += ["NEXT 換上新版的掛鉤和設定：" + " ".join(setup_command(to, tree, True)) for tree in wired(to, repo)
                       if {n for _, _, d in settings_of(tree) for *_, n in hooks_on(d, to, tree)} != {"stop_gate.py"}]  # it took only that one
-            lines += back_line(to, rules, before)
+            lines += platform_line(to, rules, repo) + back_line(to, rules, before)
         return lines
     except Exception as error:  # noqa: BLE001 - the tools are in place; what was not done is said
         return [f"~ NOT_CHECKED upgrade questions and empty tables: {type(error).__name__}: {error}; run migrate_check.py"]
@@ -851,6 +877,10 @@ def rollback(to, version=None, rules=None, repo=None, execute=False):
     if back_already:  # only what comes after the swap is left
         source, record = to, read_record(to)
     if source is None:
+        near = next((v for v, _ in found if version and numbers(v) == numbers(version)), None)
+        if near:  # a platform's version carries its mark: 5.1.0+cld.6
+            return 2, lines + [f"ROLLBACK: FAIL 沒有動到任何檔。這個專案的 {version} 是 {near}，跑下面這一行（平台的部分也會一起退）：",
+                               *back_line(to, pathlib.Path(__file__).resolve().parent.parent, near)]
         have = "、".join(dict.fromkeys(v for v, _ in found)) or "none"
         return 2, lines + [f"ROLLBACK: FAIL {now or 'no version'} is what is there now, and there is no backup of {version or 'an older version'} beside {to} (there: {have}); "
                            "give a rules checkout of it with --rules DIR"]
@@ -870,7 +900,8 @@ def rollback(to, version=None, rules=None, repo=None, execute=False):
             lines += settings_back(to, tree, has, False)
         lasting = consent.stop_lasting(places, version, write=False) if stops else []
         lines += [f"~ WOULD_STOP {len(lasting)} 條長期同意：{'、'.join(lasting)}"] if lasting else []
-        return 0, lines + [f"ROLLBACK: DRY_RUN version={version} (add --execute to go back; nothing in the project is deleted)"]
+        return 0, lines + [*back_line(to, pathlib.Path(__file__).resolve().parent.parent, version),
+                           f"ROLLBACK: DRY_RUN version={version} (the BACK line goes back; nothing in the project is deleted)"]
     mine = take_lock(lock)
     if not mine:
         return 1, lines + [f"ROLLBACK: BUSY {lock} exists: another install is running; run again after it ends"]

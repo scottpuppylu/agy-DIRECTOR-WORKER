@@ -115,7 +115,7 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
              --tags), then ls-remote must show the tag peeled to it. 3.0.0 B3: with --execute, before the tag and again
              before the release, ls-remote <branch> must still be the checked commit
   release    gh release create v<version> --verify-tag --latest, notes = the CHANGELOG section of <version>, title from
-             the config; then gh release view must show the release
+             the config (a test version: --prerelease, and describe is SKIP); then gh release view must show the release
   describe   3.0.0 B5 (from dshdw 2.4.0-ds.6): the GitHub repository description names the new version: every
              version in it (<major>.<minor>.<patch>[+|-<label>.<n>], with or without a leading v) becomes <version>,
              through gh repo edit --description, then gh repo view must show it. A description with no version is left
@@ -244,7 +244,7 @@ def major_upgrade_problem(changelog, version, tags=()):
     key = version_key(version)
     if not key:
         return None
-    older = [v for v in changelog_versions(changelog)[1:] + list(tags) if version_key(v) and version_key(v) < key]
+    older = [v for v in changelog_versions(changelog)[1:] + list(tags) if version_key(v) and version_key(v) < key and not common.test_version(v)]
     if not older:
         return None
     previous = max(older, key=version_key)
@@ -531,8 +531,11 @@ class Release:
         version = self.read_version()
         key = version_key(version)
         if not key:
-            raise Stop(f"version {version!r} is not <major>.<minor>.<patch>[+<label>.<n>]", "fix VERSION")
-        sep = common.parse_version(version)[3]
+            raise Stop(f"version {version!r} is not <major>.<minor>.<patch>[+<label>.<n>]", "fix VERSION (a test version is 1.2.0-beta.1 or 1.2.0-rc.1)")
+        sep, test = common.parse_version(version)[3], common.test_version(version)
+        if sep == "+" and key[4].lower() in common.TEST_LABELS:
+            raise Stop(f"{version}: behind the + stands the platform (+cld.1), and a version with a + goes to the users",
+                       f"a test version is {key[0]}.{key[1]}.{key[2]}-{key[4]}.{key[5]}: set VERSION and the CHANGELOG top to it and commit")
         changelog = self.at_head("CHANGELOG.md")
         top, section = changelog_top(changelog) if changelog is not None else (None, "")
         if top != version:
@@ -577,7 +580,8 @@ class Release:
         # 3.0.0 B14 (SPEC 1-8, PO 11-28): and the serial continues the previous tag of the same label, never back to 1
         if key[4] and not self.tag_done:
             same = sorted((name for name in remote_tags if name != tag and version_key(name)
-                           and version_key(name)[4] == key[4]), key=version_key)
+                           and version_key(name)[4] == key[4]
+                           and (not test or version_key(name)[:4] == key[:4])), key=version_key)  # a test version counts from 1 in each version
             if same and key[5] != version_key(same[-1])[5] + 1:
                 want = version_key(same[-1])[5] + 1
                 raise Stop(f"{tag}: the {sep}{key[4]}.N serial continues the previous version {same[-1]}: the next one is "
@@ -590,7 +594,7 @@ class Release:
                 raise Stop(f"{tag}: the label {key[4]} already uses the +<label>.<n> mark on the remote ({moved[-1]}); "
                            "the old -<label>.<n> mark is not used again",
                            f"set VERSION and the CHANGELOG top to {key[0]}.{key[1]}.{key[2]}+{key[4]}.{key[5]} and commit")
-        if sep == "-" and not self.tag_done:  # 5.0.0 (KI-092): stops; 4.0.0 B8a only warned, and old marks kept going out
+        if sep == "-" and not test and not self.tag_done:  # 5.0.0 (KI-092): stops; 4.0.0 B8a only warned, and old marks kept going out
             raise Stop(f"{version} uses the old -<label>.<n> mark (not PEP 440: pip and packaging read 4.0.0-cld.3 as a "
                        "post-release of 4.0.0, so it sorts wrong against 4.0.0+cld.3)",
                        f"set VERSION and the CHANGELOG top to {key[0]}.{key[1]}.{key[2]}+{key[4]}.{key[5]} and commit "
@@ -1034,7 +1038,7 @@ class Release:
     def requests(self, config_path=None):
         """6.0.0 (KI-342, KI-347): request_ledger.py on the project, against the commit that goes out. What the user asked for or somebody
         put off and has no result stops the version he gets; a test version is told."""
-        final = not re.search(r"-(?:alpha|beta|rc|dev|test|internal|pre)\b", self.releasing or "", re.I)
+        final = not common.test_version(self.releasing or "")
         spec = importlib.util.spec_from_file_location("dw_request_ledger", HERE / "request_ledger.py")
         module = importlib.util.module_from_spec(spec)
         try:
@@ -1155,9 +1159,10 @@ class Release:
         repo_name = self.config["gh_repo"] or gh_repo_from_url(git(self.repo, "remote", "get-url", self.remote))
         title = self.config["title"].format(version=version)
         gh = shutil.which("gh")
+        kind = ["--prerelease"] if common.test_version(version) else ["--latest"]  # 6.0.0: a test version is never the latest one
         if not self.execute and not (repo_name and gh):
             self.planned.append(f"gh release create {self.tag} -R {repo_name or '<owner/name: set release.gh_repo>'} "
-                                f"--title {title!r} --notes-file <CHANGELOG section> --latest --verify-tag"
+                                f"--title {title!r} --notes-file <CHANGELOG section> {kind[0]} --verify-tag"
                                 + ("" if gh else "  (gh is not on PATH: --execute will stop here)"))
             return
         if not repo_name:
@@ -1170,14 +1175,14 @@ class Release:
             return
         if not self.execute:
             self.planned.append(f"gh release create {self.tag} -R {repo_name} --title {title!r} --notes-file <CHANGELOG "
-                                f"section, {len(self.notes.splitlines())} lines> --latest --verify-tag")
+                                f"section, {len(self.notes.splitlines())} lines> {kind[0]} --verify-tag")
             return
         with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as handle:
             handle.write(self.notes)
             notes_file = handle.name
         try:
             proc = run([gh, "release", "create", self.tag, "-R", repo_name, "--title", title, "--notes-file", notes_file,
-                        "--latest", "--verify-tag"], self.repo)
+                        *kind, "--verify-tag"], self.repo)
         finally:
             os.unlink(notes_file)
         if proc.returncode != 0:
@@ -1191,6 +1196,9 @@ class Release:
 
     def describe_step(self, version):
         """3.0.0 B5 (from dshdw 2.4.0-ds.6): the repository description shows the released version."""
+        if common.test_version(version):
+            self.step("describe", "SKIP", f"{version} is a test version: the description keeps the version users get")
+            return
         repo_name = self.config["gh_repo"] or gh_repo_from_url(git(self.repo, "remote", "get-url", self.remote))
         gh = shutil.which("gh")
         if not gh:  # the Director's decision: no gh here is SKIP, never a stop after the release
@@ -1316,7 +1324,7 @@ def main(argv=None):
             job.planned.insert(0, f"git switch -c release/{version} {job.upstream}; git merge --no-ff <current branch>")
             job.planned.append(f"git push {job.remote} HEAD:refs/heads/{job.branch}  (the merge, fast-forward)")
             job.planned.append(f"git tag -a {job.tag} on the merge; git push {job.remote} refs/tags/{job.tag}")
-            job.planned.append(f"gh release create {job.tag} --verify-tag --latest")
+            job.planned.append(f"gh release create {job.tag} --verify-tag {'--prerelease' if common.test_version(version) else '--latest'}")
             job.planned.append(f"gh repo edit --description <version -> {version}>")
         else:
             job.push()
