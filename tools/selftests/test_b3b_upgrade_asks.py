@@ -4,35 +4,36 @@
 def test_b3b_asked_once(tmp):
     """KI-360, KI-422: DW's old 250000 and the checks the project has switched off are asked about in one message; without an answer all stays."""
     migrate, root = load_tool_240("migrate_check"), tmp / "asks"
+    asked = not load_tool_240("variant_info").without("compact_window")  # a platform without that setting: the question is not there, and 250000 stays
     director, config = root / "DIRECTOR", root / "DIRECTOR" / "director_work.json"
     text = ('{\n  "window": 250000,\n  "inject_scan": false,\n  "runtime": {\n    "danger": {"off": ["D03", "D06"]},\n    "hints": {"off": ["H-355"]},\n'
             '    "stop_gate": {"done_needs_output": false}\n  },\n  "project_rules": [{"rule": "nothing_checked", "use": "off", "source": "CLAUDE.md:1"}],\n  "mine": [1,2]\n}\n')
     f502_write(root, {"DIRECTOR/director_work.json": text, "DIRECTOR/DIRECTOR_LOG.md": "# log\n", "CLAUDE.md": "x\n"})
     asks = {q["key"]: q["ask"] for q in migrate.questions(director, config)}
-    want = {"window", "inject_scan", "danger:D03", "danger:D06", "hints:H-355", "stop_gate.done_needs_output", "rule:nothing_checked"}
+    want = {"window", "inject_scan", "danger:D03", "danger:D06", "hints:H-355", "stop_gate.done_needs_output", "rule:nothing_checked"} - (set() if asked else {"window"})
     check("b3b asks: each of them, nothing else", set(asks) == want, str(sorted(set(asks) ^ want)))
-    check("b3b asks: 40 萬 with why, and that it is a calculation", all(w in asks.get("window", "") for w in ("40 萬", "兩到四成", "不是實測")), asks.get("window"))
+    check("b3b asks: 40 萬 with why, and that it is a calculation", not asked or all(w in asks.get("window", "") for w in ("40 萬", "兩到四成", "不是實測")), asks.get("window"))
     check("b3b asks: a deletion is still asked about with the rule off", "每次都會先問你" in asks.get("danger:D03", "") and "問你" not in asks.get("danger:D06", ""), str(asks))
     for other in ('{"window": 300000}', '{"window": 400000}', "{}", '{"runtime": {"danger": {"off": []}, "loop_guard": {}}}'):
         config.write_text(other, encoding="utf-8")
         check(f"b3b asks: nothing for {other}", not migrate.questions(director, config))
     config.write_text("{}", encoding="utf-8")
-    check("b3b asks: 250000 only in the settings file", [q["key"] for q in migrate.questions(director, config, [250000])] == ["window"]
+    check("b3b asks: 250000 only in the settings file", [q["key"] for q in migrate.questions(director, config, [250000])] == ["window"] * asked
           and not migrate.questions(director, config, [300000]))
     config.write_text(text, encoding="utf-8")
     call = lambda *args: run("migrate_check.py", "--project", root, *args)  # noqa: E731
     code, out = call()
     check("b3b asks: one list, a no-answer changes nothing", code == 0 and out.count("ASK_USER") == 1 and "[danger:D06]" in out and config.read_text(encoding="utf-8") == text, out[-900:])
-    expect("b3b asks: his words are needed", "migrate_check.py", 2, "--project", root, "--answer", "window=change", says="--words")
+    expect("b3b asks: his words are needed", "migrate_check.py", 2, "--project", root, "--answer", "inject_scan=change", says="--words")
     expect("b3b asks: a key that is not open", "migrate_check.py", 2, "--project", root, "--answer", "danger:D01=keep", "--words", "x", says="danger:D01")
-    code, out = call("--answer", "window=change", "--answer", "danger:D03=keep", "--answer", "danger:D06=change", "--answer", "stop_gate.done_needs_output=change",
+    code, out = call(*["--answer", "window=change"] * asked, "--answer", "danger:D03=keep", "--answer", "danger:D06=change", "--answer", "stop_gate.done_needs_output=change",
                      "--answer", "rule:nothing_checked=change", "--answer", "inject_scan=change", "--words", "照你說的|改，D03 照舊")
     now = json.loads(config.read_text(encoding="utf-8"))
-    check("b3b asks: only what he said yes to is changed", code == 0 and now == {"window": 400000, "inject_scan": True, "runtime": {
+    check("b3b asks: only what he said yes to is changed", code == 0 and now == {"window": 400000 if asked else 250000, "inject_scan": True, "runtime": {
         "danger": {"off": ["D03"]}, "hints": {"off": ["H-355"]}, "stop_gate": {"done_needs_output": True}}, "project_rules": [], "mine": [1, 2]}, str(now))
     check("b3b asks: the file from before is kept", any(p.read_bytes().decode("utf-8").replace("\r\n", "\n") == text for p in director.rglob("director_work.json") if p != config))
     record = (director / "UPGRADES.md").read_text(encoding="utf-8")
-    check("b3b asks: his words are in the record", record.count("照你說的／改，D03 照舊") == 6 and "| danger:D03 | 關著 | 照舊 |" in record, record)
+    check("b3b asks: his words are in the record", record.count("照你說的／改，D03 照舊") == 5 + asked and "| danger:D03 | 關著 | 照舊 |" in record, record)
     code, out = call()
     check("b3b asks: only what he has not answered is still open", "[hints:H-355]" in out and "D03" not in out and "[window]" not in out, out[-900:])
 

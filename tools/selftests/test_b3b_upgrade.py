@@ -327,7 +327,8 @@ def test_b3b_real_510(tmp):
     code2, out2 = go(*load_tool_240("install").setup_command(tools, repo)[4:])
     data = json.loads(settings.read_text(encoding="utf-8"))
     check("b3b real: set up", code2 == 0 and "safe_hook_guard.py" in str(data) and answers("ls") == [0] and answers("git push --force origin main") == [2], out2[-900:])
-    check("b3b real KI-360: the 250000 of 5.1.0 is asked about, not changed", window == 250000 == data["autoCompactWindow"] and "[window]" in out, out[-1500:])
+    asked = not load_tool_240("variant_info").without("compact_window")  # a platform without that setting is not asked
+    check("b3b real KI-360: the 250000 of 5.1.0 is asked about, not changed", window == 250000 == data["autoCompactWindow"] and ("[window]" in out) == asked, out[-1500:])
     code, out = go(TOOLS / "install.py", "rollback", "--to", tools, "--version", tag[1:], "--execute")
     text = settings.read_text(encoding="utf-8")
     check("b3b real: back, set up by 5.1.0 itself", code == 0 and "written and tested by the old version" in out and answers("ls") == [0]

@@ -644,9 +644,18 @@ def note_use(call, hook):
         pass
 
 
+def call_text():
+    """6.0.0: the hook's input as _runtime.hook_text reads it; without that file as before, so a missing helper never costs an audit line."""
+    try:
+        read = runtime().hook_text
+    except Exception:  # noqa: BLE001
+        read = sys.stdin.read
+    return read()
+
+
 def cmd_append(a):
     try:
-        call = json.loads(runtime().hook_text())
+        call = json.loads(call_text())
     except ValueError:
         call = None
     if not isinstance(call, dict):
