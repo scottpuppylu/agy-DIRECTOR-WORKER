@@ -44183,12 +44183,14 @@ def test_ki_380_a_linked_project_folder(tmp):
     os.environ["CLAUDE_CONFIG_DIR"] = str(k.host)
     try:
         check("ki380 which places are the host's", not wrong(consent), wrong(consent))
+        consent._READER[:] = [None]  # a platform's own reader answers first (consent_reader); what is taken out below is the base's own look
+        check("ki380 which places are the host's, without a platform's reader", not wrong(consent), wrong(consent))
         for name, swap in (("links", ("[real(root) for root in _load(\"hook_guard\").transcript_roots(top)]", "[real(top)]")),
                            ("one spelling", ("os.path.normcase(os.path.realpath(path))", "path")),
                            ("the host's own places", ("return real(top) in kept.parents or", "return True or"))):
             module = mutant(TOOLS / "consent.py", [swap], "ki380" + name[:3])
             if module:
-                module._load = consent._load
+                module._load, module._READER[:] = consent._load, [None]
                 killed("ki380 " + name, wrong(module))
     finally:
         os.environ.pop("CLAUDE_CONFIG_DIR", None) if kept is None else os.environ.update(CLAUDE_CONFIG_DIR=kept)

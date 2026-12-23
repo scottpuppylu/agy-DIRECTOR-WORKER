@@ -347,13 +347,17 @@ def report(argv):
     return 0
 
 
+def runtime():
+    spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def note_run(event):
     """5.1.0 (KI-319): keep that this hook did run (tools/_runtime.py note_tool_use); never raises."""
     try:
-        spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        module.note_tool_use(event)
+        runtime().note_tool_use(event)
     except Exception:  # noqa: BLE001 - a record that cannot be kept never stops the hint
         pass
 
@@ -369,7 +373,7 @@ def main(argv=None):
     ap.add_argument("--times", type=int, default=3, help="reads of one file that bring the hint (default 3)")
     a = ap.parse_args(argv)
     try:
-        event = json.loads(sys.stdin.buffer.read().decode("utf-8", errors="replace") or "{}")
+        event = json.loads(runtime().hook_text() or "{}")
         note_run(event)  # 5.1.0 (KI-319)
         if event.get("tool_name") not in LOOKS:
             return 0

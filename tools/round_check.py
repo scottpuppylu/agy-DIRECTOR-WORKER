@@ -379,7 +379,7 @@ def main(argv=None):
     if a.across and a.resume:
         ap.error("--across and --resume do not go together")
     if a.hook:
-        return hook_stop(sys.stdin.read(), a.config, list(map(pathlib.Path, a.across)), a.hook_format)
+        return hook_stop(runtime().hook_text(), a.config, list(map(pathlib.Path, a.across)), a.hook_format)
     if a.across:
         files, bad = across_files(map(pathlib.Path, a.across))
         if not files or bad:

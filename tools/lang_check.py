@@ -665,7 +665,7 @@ def quoted(call, text):
 def hook(kind, settings, state, raw):
     """Run one hook. Prints what the hook returns; always exit 0 (a broken input is ignored, never blocks)."""
     try:
-        data = json.loads(raw.decode("utf-8-sig")) if raw.strip() else {}
+        data = json.loads(raw) if raw.strip() else {}  # bytes: json knows a byte order mark and UTF-16
     except (ValueError, UnicodeDecodeError):
         return 0
     note_use(data, "lang_check")

@@ -317,7 +317,7 @@ def main(argv=None):
         return 0 if stop.code in (0, None) else 2
     if a.cmd == "hook":
         try:
-            out = hook(sys.stdin.read() if sys.stdin is not None else "", a.audit)
+            out = hook(module_of("_runtime").hook_text(), a.audit)
         except Exception:  # noqa: BLE001 - a warning is help, never a reason for the hook to fail
             out = ""
         if out:

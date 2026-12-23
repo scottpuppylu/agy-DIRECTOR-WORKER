@@ -4,7 +4,7 @@
 
 ## 6.0.0+agy.13 — 2026-12-22
 
-跟上基板 DIRECTOR-WORK 6.0.0（commit `b0717aa`）。MAJOR：整合和優化，並修實際專案用 5.1.0 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 6.0.0 段；這裡只寫 agy 自己的部分。
+跟上基板 DIRECTOR-WORK 6.0.0（commit `e7ade40`）。MAJOR：整合和優化，並修實際專案用 5.1.0 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 6.0.0 段；這裡只寫 agy 自己的部分。
 
 | 上游項目 | 怎麼處理（沿用／改寫／不做） | 理由 |
 |---|---|---|
@@ -30,6 +30,8 @@
 - `agy_guard.py` 改成小啟動程式，規則搬到 `agy_guard_main.py`（KI-432）：官方文件寫明 hook 當掉時平台會照做。以前 `agy_guard.py` 或 `agy_common.py` 改壞，或掛鉤選項寫錯，等於沒有守門；現在會擋。
 - 外掛和專案的守門看同一個動作，只算用掉一次同意（以前要用兩次）。
 - `VARIANT.json` 補 `hook_files`、`rollback_command`：`dw.py`、`migrate_check.py`、`install.py` 看的是 Antigravity 的掛鉤檔，不再說防護都沒接。
+- `VARIANT.json` 補 `scratch_folders`、`compact_window`：報告或接續檔提到 `scratch/` 裡的東西時，基板也認得，不讓代理自己刪；升級不再問對話壓縮門檻，這個平台沒有這個設定。
+- 掛鉤收到的內容前面有位元組順序記號（BOM，Windows PowerShell 會自己加）或是 UTF-16 時照樣讀得懂。以前守門、規格門和外掛會連讀檔都擋，`agy_hook_bridge.py`、動作紀錄和用量紀錄則會漏掉那一次。
 - `agy_consent_reader.py` 補 `calls_of`、`WORTH`：基板查「同意之後跑過什麼」時讀得懂這裡的對話，長對話也不用整行解讀。
 - `agy_guard.py`：沒開 `--b7-pre-tool` 時，兩行以上的待送提醒會跟著放行的動作印出來一次；現在只由 `PreInvocation` 送。
 - `/dw-dispatch`：寫明六欄、第 7 欄和 `templates/work_order/` 的說明頁（跟著基板的新工單）。

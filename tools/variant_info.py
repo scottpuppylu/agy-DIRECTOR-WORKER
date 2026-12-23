@@ -18,6 +18,9 @@ without the field they read Claude Code's settings files.
   runs   optional: the base tools a hook program of the platform starts by itself, by event; they count only while the file runs that program
   "hook_files": {"none": "WHY"}    this platform has no hook file: nothing is looked for, and the health check says that it was not (6.0.0)
 
+6.0.0: "compact_window" says that this platform has no setting for when a conversation is compacted; an upgrade then does not ask the user about it (migrate_check.py).
+  "compact_window": {"none": "WHY"}    any other value, or no reason, says nothing: the question stays
+
 6.0.0: "consent_command" names the command that records the user's yes on this platform; without it the texts name tools/consent.py.
   "consent_command": "adapters/codex/cdx_consent.py"     or with fixed words after it: "adapters/other/run.py consent"
   The file, from the folder above tools/, takes what consent.py takes (messages, grant, read, show ...). hook_guard.py holds it to the
@@ -74,11 +77,15 @@ def adapter_files(top, pattern):
     return [p for folder in adapter_folders(top) for p in sorted(folder.glob(pattern))]
 
 
-def no_hook_file(tools_dir=None):
-    """Why this platform has no hook file ("hook_files": {"none": WHY}), or "": it has one, or nothing is said about it."""
-    values = variant_values("hook_files", tools_dir)[0].values()
+def without(key, tools_dir=None):
+    """Why this platform does not have what the field KEY is about (KEY: {"none": WHY}), or "": it has it, or nothing is said about it."""
+    values = variant_values(key, tools_dir)[0].values()
     said = [v["none"].strip() for v in values if isinstance(v, dict) and set(v) == {"none"} and isinstance(v["none"], str)]
-    return "；".join(said) if len(said) == len(values) else ""
+    return "；".join(said) if len(said) == len(values) and all(said) else ""
+
+
+def no_hook_file(tools_dir=None):
+    return without("hook_files", tools_dir)
 
 
 def hook_files(tools_dir=None):

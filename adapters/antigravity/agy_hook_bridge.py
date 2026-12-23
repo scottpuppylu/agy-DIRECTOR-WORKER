@@ -61,14 +61,14 @@ queue_alert = _COMMON.queue_alert
 
 def read_stdin_json():
     """Parse JSON object from stdin, returning {} on empty or malformed input (malformed is said, KI-404)."""
-    raw = sys.stdin.read() if sys.stdin is not None else ""
-    if not raw.strip():
-        return {}
     try:
+        raw = _COMMON.hook_text()
+        if not raw.strip():
+            return {}
         data = json.loads(raw)
         if not isinstance(data, dict):
             raise ValueError("not a JSON object")
-    except ValueError as error:
+    except Exception as error:  # noqa: BLE001 - no error in here stops a turn
         UNCHECKED.append(("這個 hook 收到的內容（讀不懂，所以這一步沒有檢查也沒有記錄）", error))
         return {}
     SEEN["cid"] = data.get("conversationId")

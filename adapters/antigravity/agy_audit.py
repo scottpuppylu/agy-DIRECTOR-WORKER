@@ -655,13 +655,13 @@ def append_payload_entry(log_template, payload, step_info=None, notes=None):
 
 
 def cmd_hook_append(args):
-    raw = sys.stdin.read() if sys.stdin is not None else ""
     notes, payload, code = [], {}, 0
     try:
+        raw = _COMMON.hook_text()
         payload = json.loads(raw) if raw.strip() else {}
         if not isinstance(payload, dict):
             raise ValueError("not a JSON object")
-    except ValueError as exc:
+    except Exception as exc:  # noqa: BLE001 - said below, and the turn goes on
         notes.append(("動作紀錄（這個動作沒有記進 audit）", exc))
         payload = None
     try:

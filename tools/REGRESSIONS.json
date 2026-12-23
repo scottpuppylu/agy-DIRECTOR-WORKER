@@ -4735,6 +4735,38 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a line of another conversation, a teammate or the platform approves no spec."
+    },
+    {
+      "name": "test_fix10_a_mark_before_the_call",
+      "ki": "KI-018",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a call with a byte order mark or in UTF-16 is read: a force push stops, git status runs."
+    },
+    {
+      "name": "test_fix10_every_hook_reads_the_same_way",
+      "ki": "KI-018",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the other hooks read such an input too; no tool reads stdin JSON by itself."
+    },
+    {
+      "name": "test_fix10_an_input_nobody_can_read",
+      "ki": "KI-018",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an input that is no JSON is answered as before and leaves one line without its text."
+    },
+    {
+      "name": "test_fix10_a_platform_that_compacts_by_itself",
+      "ki": "KI-018",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a platform that says it has no compact setting is not asked about one; without a reason it is."
     }
   ]
 }

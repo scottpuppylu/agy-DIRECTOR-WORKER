@@ -55,7 +55,7 @@ def repairs(line):
 def goes_on(raw):
     """May this call run although no rule looked at it? Only what is known to read, to save progress or to repair (base safe_hook_guard)."""
     try:
-        call = json.loads(raw)
+        call = json.loads(raw)  # bytes: json knows a byte order mark and UTF-16
         tool = call["toolCall"] if isinstance(call.get("toolCall"), dict) else {"name": call.get("tool_name"), "args": call.get("tool_input")}
         args = next((tool[k] for k in ("args", "arguments", "tool_input", "input") if tool.get(k)), {})
         name, args = str(tool["name"]).lower(), json.loads(args) if isinstance(args, str) else args
@@ -96,7 +96,8 @@ def checked(argv, raw):
     """(exit, stdout, stderr) of agy_guard_main.py in this process; raises when it gave no decision."""
     kept, out, err = (sys.stdin, sys.stdout, sys.stderr), io.StringIO(), io.StringIO()
     try:
-        sys.stdin, sys.stdout, sys.stderr = io.StringIO(raw), out, err
+        sys.stdin = io.TextIOWrapper(io.BytesIO(raw), encoding="utf-8") if isinstance(raw, bytes) else io.StringIO(raw)
+        sys.stdout, sys.stderr = out, err
         code = _module("_agy_guard_main", HERE / "agy_guard_main.py").main(argv)
     except SystemExit as stop:
         code = stop.code
@@ -115,7 +116,8 @@ def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if "-h" in argv or "--help" in argv:
         return _module("_agy_guard_main", HERE / "agy_guard_main.py").main(argv)
-    raw, one, done, streams = sys.stdin.read() if sys.stdin is not None else "", threading.Lock(), [], (sys.stdout, sys.stderr)
+    raw = b"" if sys.stdin is None else getattr(sys.stdin, "buffer", sys.stdin).read()  # as it came: the guard reads it with the base hook_text
+    one, done, streams = threading.Lock(), [], (sys.stdout, sys.stderr)
 
     def late():
         with one:  # the guard is not done: say so, before the host stops waiting and lets the call through

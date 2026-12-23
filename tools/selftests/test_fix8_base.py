@@ -129,7 +129,7 @@ def test_fix8_another_platforms_conversation(tmp):
     line = lambda n, said, by="person", form="said": {"key": f"line-{n:06}", "by": by, "form": form, "said": said, "when": k.at(1)}  # noqa: E731
     said = "可以刪 old_data，照清單刪"
     for worth in ("", 'WORTH = (b\'"person"\', b\'"model"\')'):
-        consent, guard = fix8_platform(tmp, worth)
+        consent, guard = fix8_platform(tmp / "fix8c", worth)
         kind = "with WORTH" if worth else "without WORTH"
 
         def record(lines):
@@ -163,7 +163,9 @@ def test_fix8_another_platforms_conversation(tmp):
 
 def test_fix8_a_platform_names_its_own_command(tmp):
     """consent_command in VARIANT.json is the command every text names for recording a yes, and a worker cannot record with it either; without the field, tools/consent.py as before."""
-    k = Ki299(tmp / "fix8d") if (tmp / "fix8d").mkdir() is None else None
+    tmp = tmp / "fix8d"  # its own: "none" is a name other groups of the same process use too
+    tmp.mkdir()
+    k = Ki299(tmp / "project") if (tmp / "project").mkdir() is None else None
     push, texts = "git push origin main", {}
     for name, command in (("none", ""), ("a file", "adapters/other/other_run.py"), ("with a word", "adapters/other/other_run.py yes"), ("not there", "adapters/other/gone.py"), ("a line", "adapters/other/other_run.py; rm x")):
         (tmp / name).mkdir()

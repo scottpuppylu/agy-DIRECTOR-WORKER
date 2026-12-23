@@ -121,8 +121,8 @@ def test_fix7_a_yes_to_a_folder_is_a_yes_to_what_was_in_it(tmp):
 
 
 def test_fix7_a_scratch_folder_of_another_name(tmp):
-    """named_in_papers: `scratchpad` as before; the name a platform writes into its VARIANT.json counts as well, and then a report there is evidence too."""
-    guard = load_tool_240("hook_guard")
+    """named_in_papers: `scratchpad` as before; a name made up here is nobody's (a platform may well use `scratch`); the name a platform writes into its VARIANT.json counts as well, and then a report there is evidence too."""
+    guard, mine = load_tool_240("hook_guard"), "pad-" + os.urandom(6).hex()
     pad = lambda name: guard.arg_path(str(tmp / "s-1" / name / "work"), None)  # noqa: E731
     papers = {"named": "結果在 s-1/{0}/work/a.png", "a folder above": "整個 {0}/work", "named with back slashes": "x\\\\{0}\\\\work\\\\a.png", "another thing": "{0}/other/a.png", "nothing": "做完了"}
 
@@ -136,17 +136,17 @@ def test_fix7_a_scratch_folder_of_another_name(tmp):
     want = {"named": True, "a folder above": True, "named with back slashes": True, "another thing": False, "nothing": False}
     check("fix7 scratch: scratchpad, as before", (got := look(guard, "scratchpad")) == want, got)
     try:
-        unknown = look(guard, "scratch")
+        unknown = look(guard, mine)
     except (ValueError, IndexError):
         unknown = "not known"
     check("fix7 scratch: a name no variant gives is not taken for a scratch folder", unknown == "not known", unknown)
     pack = tmp / "pack"
     shutil.copytree(TOOLS, pack / "tools", ignore=shutil.ignore_patterns("selftest*", "samples", "__pycache__"))
-    f502_write(pack, {"adapters/other/VARIANT.json": '{"scratch_folders": ["scratch"]}'})
+    f502_write(pack, {"adapters/other/VARIANT.json": json.dumps({"scratch_folders": [mine]})})
     spec = importlib.util.spec_from_file_location("fix7_other_guard", pack / "tools" / "hook_guard.py")
     other = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(other)
-    check("fix7 scratch: the name of the platform", (got := (look(other, "scratch"), look(other, "scratchpad"))) == (want, want), got)
+    check("fix7 scratch: the name of the platform", (got := (look(other, mine), look(other, "scratchpad"))) == (want, want), got)
 
 
 def test_fix7_what_a_worker_is_told_about_a_yes(tmp):

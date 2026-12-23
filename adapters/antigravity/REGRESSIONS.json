@@ -435,6 +435,22 @@
       "expect": "two guards that see one toolCall.id and step are one use of a counted yes; the next call is another use",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_600_agy_a_mark_before_the_call",
+      "ki": "KI-018",
+      "added": "6.0.0",
+      "expect": "every agy hook reads a call with a byte order mark or in UTF-16: a force push stops and a read goes on in every form, also when the guard is broken; the action log and the usage record have it",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_600_agy_what_the_platform_has",
+      "ki": "KI-369",
+      "added": "6.0.0",
+      "expect": "in the package and in an installed project the base finds a report that names something in scratch/, and an upgrade does not ask about a compact setting",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
     }
   ]
 }

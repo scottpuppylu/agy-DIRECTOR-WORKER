@@ -1045,7 +1045,7 @@ def main(argv=None):
         return 0
     if a.cmd == "event":
         try:
-            raw = sys.stdin.read() if a.payload == "-" else pathlib.Path(a.payload).read_text(encoding="utf-8")
+            raw = _load("_runtime").hook_text() if a.payload == "-" else pathlib.Path(a.payload).read_text(encoding="utf-8")
             payload = json.loads(raw) if raw.strip() else {}
             now = _parse_time(a.now) if a.now else None
         except (OSError, ValueError):

@@ -1390,7 +1390,7 @@ def pre_tool_works(command):
 def rules_load_record(log):
     """--rules-load-record LOG: append the hook's stdin JSON object to LOG as one line, with recorded_at. A hook never
     blocks: exit 0 even when stdin is not JSON or LOG cannot be written (a WARN on stderr then)."""
-    raw = sys.stdin.buffer.read().decode("utf-8", "replace")
+    raw = load("_runtime").hook_text()
     try:
         data = json.loads(raw) if raw.strip() else {}
         if not isinstance(data, dict):

@@ -627,8 +627,7 @@ def main(argv=None):
         return 0 if stop.code in (0, None) else 2
 
     if a.record_statusline:
-        raw_in = sys.stdin.read() if sys.stdin is not None else ""
-        return record_statusline(raw_in, a.usage_file, config=a.config)
+        return record_statusline(_COMMON.hook_text(), a.usage_file, config=a.config)
 
     if a.reset_plan:
         plan = compute_reset_plan(

@@ -31,7 +31,6 @@ import re
 import shlex
 import subprocess
 import sys
-import time
 import uuid
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -1364,35 +1363,6 @@ def _known_as_made(path, made, hg):
     return True
 
 
-def _in_papers(spots, cid, cwd, hg, config, limit=100000, seconds=6):
-    """AR-128: does a report, review pack, resume file or work order name something of these places in scratch (then it is evidence, whoever
-    made it)? The base named_in_papers does it for a platform that writes "scratch_folders" into its VARIANT.json; that field cannot be used
-    here yet (VARIANT.json says why). The first name below scratch counts; a paper in it is one too; more files than can be looked at
-    count as yes."""
-    names = {spot.lower().split(f"/{cid.lower()}/scratch/", 1)[1].split("/")[0] for spot in spots}
-    found, settings = _COMMON.find_repo(cwd) if cwd else None, hg.load_runtime().project_config(cwd or os.getcwd())[0]
-    tops = [str(found.root) if found else cwd, config and str(pathlib.Path(config).parent), settings and str(pathlib.Path(settings).parent),
-            spots[0][:spots[0].lower().index(f"/{cid.lower()}/scratch/")] + f"/{cid}"]
-    end, seen, done = time.monotonic() + seconds, 0, set()
-    for top in tops:
-        for folder, dirs, files in os.walk(top) if top and os.path.isdir(top) else ():
-            here = os.path.normcase(os.path.realpath(folder))
-            dirs[:] = [] if here in done else [d for d in dirs if d not in hg.NOT_LOOKED and d != ".system_generated"]
-            seen += len(files)
-            if seen > limit or time.monotonic() > end:
-                return True
-            for name in files if here not in done else ():
-                if not hg.HANDED.search(name):
-                    continue
-                if any((hg.arg_path(folder, None) + "/").startswith(s.rstrip("/") + "/") for s in spots):
-                    return True
-                text = re.sub(r"\\+", "/", pathlib.Path(folder, name).read_text(encoding="utf-8-sig", errors="replace")).lower()
-                if any(re.search(rf"scratch/{re.escape(n)}(?![\w.-])", text) for n in names):
-                    return True
-            done.add(here)
-    return False
-
-
 def _own_scratch(call, rules_data, hg, config=None, made=dict):
     """6.0.0 KI-369: does the line delete something, and is all it deletes inside this conversation's own scratch folder
     (<brain>/<conversation>/scratch/<name>) and made by this conversation (MADE(), the host's log; one file that is not in it
@@ -1447,7 +1417,15 @@ def _own_scratch(call, rules_data, hg, config=None, made=dict):
                 return False
             spots.append(places[full])
         hg.arg_path = real
-        return bool(named) and all(_known_as_made(spot, made(), hg) for spot in spots) and not _in_papers(spots, cid, cwd, hg, config)
+        if not named or not all(_known_as_made(spot, made(), hg) for spot in spots):
+            return False
+        # AR-128: what a report, review pack, resume file or work order names is evidence; VARIANT.json "scratch_folders" gives the base the name
+        found, settings = _COMMON.find_repo(cwd) if cwd else None, hg.load_runtime().project_config(cwd or os.getcwd())[0]
+        folders = [str(found.root) if found else cwd, config and str(pathlib.Path(config).parent), settings and str(pathlib.Path(settings).parent),
+                   spots[0][:spots[0].lower().index(f"/{cid.lower()}/scratch/")] + f"/{cid}"]
+        if "/scratch/" in f"{folders[-1]}/".lower():
+            return False  # a home below a folder of that name: the base takes the first one, and would not see what a report says
+        return hg.named_in_papers(spots, [f for f in folders if f and os.path.isdir(f)]) is None
     except Exception:  # noqa: BLE001 - not known to be his own: the rules stand
         return False
     finally:
@@ -1656,10 +1634,11 @@ def _main(argv, seen):
             loop_conf = loop.load_config(a.loop_config)
     except Exception as exc:
         print(f"agy_guard configuration error: {exc}", file=sys.stderr)
-        seen["raw"] = sys.stdin.read() if sys.stdin is not None else ""
+        seen["raw"] = _COMMON.hook_raw()
         return _crash_answer(argv, seen["raw"], exc) if a.format == "antigravity" else 1
 
-    raw_text = seen["raw"] = sys.stdin.read() if sys.stdin is not None else ""
+    seen["raw"] = _COMMON.hook_raw()
+    raw_text = _COMMON.hook_text(seen["raw"])
     if not raw_text.strip():
         return _emit(a.format, "deny", f"agy_guard: empty hook stdin (fail-closed). Allowed: {ALLOWED_FAIL_CLOSED}")
     try:

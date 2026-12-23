@@ -1517,6 +1517,8 @@ def test_agy8_review_fixes(tmp):
     g_ho_m.HARD_ONLY_GUARD_IDS = ()
     g_ho_m.HARD_ONLY_DANGER_IDS = ()
     real_load = g_ho_m._COMMON.load_base_tool  # 6.0.0: base asks_first stops both on its own; without it the sets are what stops
+    shared = real_load("hook_guard", here=HERE, prefix="_agy_gd_")  # one copy for this whole process: put back below
+    real_asks = shared.asks_first
 
     def without_asks(name, **more):
         module = real_load(name, **more)
@@ -1527,6 +1529,9 @@ def test_agy8_review_fixes(tmp):
     for mlabel, pay in (("force push", fp_pay), ("reset --hard", rh_pay)):
         _, dec_hm = inproc_hook(g_ho_m, hard, pay, cwd=repo)
         check(f"P2-7 mutation hard-only sets emptied -> {mlabel} allowed", dec_hm.get("decision") == "allow", str(dec_hm))
+    shared.asks_first = real_asks
+    _, dec_hb = inproc_hook(g_ho_m, hard, fp_pay, cwd=repo)
+    check("P2-7 the shared guard asks again after the mutation", dec_hb.get("decision") == "deny", str(dec_hb))
     # a broken runtime config must not open the gate (fail-closed)
     g_ho_f = _load_fresh(guard_py.with_name("agy_guard_main.py"), "_t_agy8_guard_ho_fail")
     g_ho_f._hard_danger_hit = lambda *a_, **k_: (_ for _ in ()).throw(RuntimeError("boom"))
@@ -2923,6 +2928,83 @@ def test_600_agy_upgrade_and_back(tmp):
     check("KI-432 agy the example and the plugin have the same limits", limits(shipped) == wants and re.findall(r'"timeout": (\d+)', json.dumps(belt)) == ["90"], str((limits(shipped), belt))[:700])
 
 
+def test_600_agy_a_mark_before_the_call(tmp):
+    """6.0.0 (base hook_text): Windows PowerShell puts a byte order mark before what it pipes to a program, and some programs write UTF-16. The
+    gates stopped every such call, a read too; the bridge, the action log and the usage record skipped it. Now every form gives the same answer."""
+    forms = {"as it is": lambda t: t.encode("utf-8"), "UTF-8 with a mark": lambda t: b"\xef\xbb\xbf" + t.encode("utf-8"),
+             "UTF-16 with a mark": lambda t: t.encode("utf-16"), "UTF-16 without one": lambda t: t.encode("utf-16-le")}
+    repo, here = init_git_repo(tmp / "mark repo", {"README.md": "# t\n"}), tmp / "mark_rules"
+    shutil.copytree(TOOLS, here / "tools", ignore=shutil.ignore_patterns("__pycache__", "samples", "selftest*"))
+    shutil.copytree(HERE, here / "adapters" / "antigravity", ignore=shutil.ignore_patterns("__pycache__", "selftest*", "fixtures"))
+    folder, director, alone = here / "adapters" / "antigravity", repo / "DIRECTOR", tmp / "mark_alone" / "scripts"
+    director.mkdir()
+    alone.mkdir(parents=True)
+    belt = folder / "plugin" / "director-work" / "scripts" / "seatbelt_hook.py"
+    shutil.copy(belt, alone)
+    push = agy_tool_payload("run_command", {"CommandLine": "git push --force origin main", "Cwd": str(repo)}, cwd=repo)
+    read = agy_tool_payload("view_file", {"AbsolutePath": str(repo / "README.md")}, cwd=repo)
+    guard = [folder / "agy_guard.py", "--rules", here / "tools" / "guard_rules.json", "--mode", "block"]
+    gates = {"agy_guard": guard, "spec_gate_hook": [folder / "spec_gate_hook.py", "--brief", director / "BRIEF.md", "--director", director, "--tools", here / "tools"],
+             "seatbelt_hook": [belt, "--mode", "block"], "seatbelt_hook without DW": [alone / "seatbelt_hook.py", "--mode", "block"]}
+
+    def ask(line, raw):
+        done = subprocess.run([PY, "-B", "-I", "-X", "utf8", *map(str, line)], input=raw, capture_output=True, cwd=str(repo))
+        return done.returncode, done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace")
+
+    def both(line, made):
+        return [(parse_decision(ask(line, made(json.dumps(call, ensure_ascii=False)))[1]) or {}).get("decision") for call in (push, read)]
+
+    for name, line in gates.items():
+        for form, made in forms.items():
+            check(f"mark agy {name}, {form}: a force push stops, a read goes on", (got := both(line, made)) == ["deny", "allow"], str(got))
+    main = folder / "agy_guard_main.py"
+    kept = main.read_bytes()
+    main.write_bytes(kept + b"\ndef broken(:\n")
+    for form, made in forms.items():
+        check(f"mark agy the guard is broken, {form}: a force push stops, a read goes on", (got := both(guard, made)) == ["deny", "allow"], str(got))
+    main.write_bytes(kept)
+    after = json.dumps(dict(agy_tool_payload("run_command", {"CommandLine": "echo 推送", "Cwd": str(repo)}, cwd=repo), hookEventName="PostToolUse", toolResult={"output": "x"}), ensure_ascii=False)
+    quota = json.dumps({"quota": {"five_hour": {"remaining_fraction": 0.5, "reset_time": "2099-01-01T00:00:00Z"}}})
+    for n, (form, made) in enumerate(forms.items()):
+        for name, line in (("agy_hook_bridge post-tool", [folder / "agy_hook_bridge.py", "post-tool", "--audit-log"]), ("agy_audit hook-append", [folder / "agy_audit.py", "hook-append", "--log"])):
+            log = tmp / f"mark_{name.split()[0]}_{n}.jsonl"
+            code, out, err = ask([*line, log], made(after))
+            check(f"mark agy {name}, {form}: the call is in the log", code == 0 and log.is_file() and "推送" in log.read_text(encoding="utf-8"), f"{code} {out[-200:]} {err[-300:]}")
+        use = tmp / f"mark_use_{n}.json"
+        code, out, err = ask([folder / "agy_usage.py", "--record-statusline", "--usage-file", use], made(quota))
+        check(f"mark agy the usage record, {form}", code == 0 and use.is_file(), f"{code} {out[-200:]} {err[-300:]}")
+    code, out, _ = ask([folder / "agy_hook_bridge.py", "post-tool", "--audit-log", tmp / "mark_none.jsonl"], b"\xef\xbb\xbf{broken")
+    check("mark agy what nobody can read does not stop the turn", code == 0 and out.strip() == "{}", f"{code} {out}")
+    # one that opens stdin by itself would miss such a call again
+    found = [p.name for p in sorted(folder.rglob("*.py")) if re.search(r"sys\.stdin(?:\.buffer)?\.read\(", p.read_text(encoding="utf-8"))]
+    check("mark agy no hook reads stdin by itself", found == [], str(found))
+    common = folder / "agy_common.py"
+    kept = common.read_bytes()
+    common.write_bytes(kept.replace(b"hook_text(hook_raw() if raw is None else raw)", b"__name__ and (hook_raw() if raw is None else raw).decode('utf-8', 'replace')"))
+    check("mark agy the test sees a hook that does not take the mark off", common.read_bytes() != kept and both(guard, forms["UTF-8 with a mark"]) == ["deny", "deny"])
+    common.write_bytes(kept)
+
+
+def test_600_agy_what_the_platform_has(tmp):
+    """6.0.0: VARIANT.json names the scratch folder (base KI-369) and says that there is no setting for compacting (base KI-360); both reach the
+    base tools of an installed project."""
+    repo = init_git_repo(tmp / "has repo", {"README.md": "# t\n"})
+    rc, out, err = run_py(HERE / "agy_setup.py", ["--repo", repo, "--rules", ROOT, "--init-director", "--apply"], cwd=repo, env_extra={"USERPROFILE": str(tmp / "has_home"), "HOME": str(tmp / "has_home")})
+    check("has agy the project is set up", rc == 0, f"{rc} {out[-300:]} {err[-300:]}")
+    for name, tools in (("the package", TOOLS), ("the project", repo / "DIRECTOR" / "tools")):
+        info, guard = _load_fresh(tools / "variant_info.py", "_t_600_has_info"), _load_fresh(tools / "hook_guard.py", "_t_600_has_guard")
+        check(f"has agy {name}: no compact setting, with the reason", "壓縮" in info.without("compact_window"), info.without("compact_window"))
+        papers = tmp / f"papers_{name.split()[-1]}"
+        papers.mkdir()
+        spot = guard.arg_path(str(tmp / "brain" / "c1" / "scratch" / "shots"), None)
+        (papers / "REPORT.md").write_text("see scratch/other/a.png\n", encoding="utf-8")
+        check(f"has agy {name}: a report about something else is no reason", guard.named_in_papers([spot], [str(papers)]) is None)
+        (papers / "REPORT.md").write_text("see scratch/shots/a.png\n", encoding="utf-8")
+        check(f"has agy {name}: a report that names it is", str(guard.named_in_papers([spot], [str(papers)])).endswith("REPORT.md"))
+    asks = _load_fresh(TOOLS / "migrate_check.py", "_t_600_has_migrate").questions(repo / "DIRECTOR", repo / "DIRECTOR" / "director_work.json", [250000])
+    check("has agy an upgrade does not ask about a compact setting", "window" not in [q["key"] for q in asks], str(asks)[:300])
+
+
 def test_600_agy_one_call_one_use(tmp):
     """6.0.0 (base consent.look_up): the plugin's guard and the project's guard are two processes that judge one call. Both see the host's
     own id of it, so together they are one use of a yes; the same command again is a second use."""
@@ -3193,6 +3275,15 @@ def test_ki_369_agy_own_scratch(tmp):
             for name, line, *cwd in cases:
                 _, dec, out, err = hook_call(HERE / "agy_guard.py", argv(*more), payload(line, *cwd), env_extra=env)
                 check(f"KI-369 agy {name}{' '.join(('', *more))}: {want}", (dec or {}).get("decision") == want, f"{dec} {out if not dec else ''}{err}"[:500])
+    # a home below a folder that is called scratch itself (some servers): a report that says scratch/NAME must still count
+    far = tmp / "scratch" / "home"
+    there = far / ".gemini" / "antigravity" / "brain" / cid
+    shutil.copytree(brain / cid / ".system_generated", there / ".system_generated")
+    (there / "scratch").mkdir()
+    (repo / "REPORT_2.md").write_text("see scratch/shots_kept/a.png\n", encoding="utf-8")
+    _, dec, out, err = hook_call(HERE / "agy_guard.py", argv("--b7-pre-tool"), payload(f'rm "{(there / "scratch" / "shots_kept").as_posix()}"'),
+                                 env_extra=dict(env, USERPROFILE=str(far), HOME=str(far)))
+    check("KI-369 agy a home below a folder called scratch: what a report names is stopped", (dec or {}).get("decision") == "deny", f"{dec} {err}"[:500])
     (brain / cid / ".system_generated" / "logs" / "transcript.jsonl").unlink()
     _, dec, _, _ = hook_call(HERE / "agy_guard.py", argv("--b7-pre-tool"), payload(f'rm -rf "{p}/t1"'), env_extra=env)
     check("KI-369 agy without the host's log nothing is known: the question, with the way to record the answer",
@@ -5918,6 +6009,8 @@ def main(argv=None):
         _group(test_600_agy_base_parts_used, tmp)
         _group(test_600_agy_guard_always_answers, tmp)
         _group(test_600_agy_upgrade_and_back, tmp)
+        _group(test_600_agy_a_mark_before_the_call, tmp)
+        _group(test_600_agy_what_the_platform_has, tmp)
         _group(test_600_agy_one_call_one_use, tmp)
         _group(test_ki_017_no_paste_instruction_in_docs, tmp)
         _group(test_ki_017_block_rules_purpose, tmp)

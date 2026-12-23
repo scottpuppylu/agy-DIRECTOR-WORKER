@@ -109,6 +109,16 @@ def answer_in_time(seconds, give):
     return clock
 
 
+def hook_raw():
+    """What the host sent this hook, as it came: bytes, or a text when a test or another hook calls it in this process."""
+    return b"" if sys.stdin is None else getattr(sys.stdin, "buffer", sys.stdin).read()
+
+
+def hook_text(raw=None):
+    """6.0.0: the text of a hook's input, with or without a byte order mark, UTF-8 or UTF-16: the base _runtime.hook_text, for every hook here."""
+    return load_base_tool("_runtime", here=HERE).hook_text(hook_raw() if raw is None else raw)
+
+
 def safe_cid(cid):
     """Sanitize conversationId for use in state filenames."""
     return re.sub(r"[^A-Za-z0-9._-]", "_", cid or "default") or "default"

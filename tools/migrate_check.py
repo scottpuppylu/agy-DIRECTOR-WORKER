@@ -347,7 +347,7 @@ def questions(director, config, windows=(), no_stop=False):
     except (OSError, ValueError):
         data = {}
     data, out = data if isinstance(data, dict) else {}, []
-    if data["window"] == OLD_WINDOW if "window" in data else OLD_WINDOW in windows:
+    if (data["window"] == OLD_WINDOW if "window" in data else OLD_WINDOW in windows) and not tool("variant_info").without("compact_window"):
         out.append({"key": "window", "now": str(OLD_WINDOW), "ask": "對話壓縮門檻是 25 萬，這是 DW 以前寫的。建議改成 40 萬：同一批紀錄試算，25 萬比 40 萬多花兩到四成，"
                     "50 萬以上又變貴（試算，不是實測）。要改嗎？"})
     for key, _, value, what in closed(data, tool("_runtime").DEFAULTS):

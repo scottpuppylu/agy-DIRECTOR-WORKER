@@ -7823,15 +7823,18 @@ def judged(a, seen):
     if a.review and (data is None or "review" not in data):
         print("hook_guard: --review needs --rules with a review section", file=sys.stderr)
         return 1
+    runtime = load_runtime()
+    text = runtime.hook_text()
     try:
-        call = json.load(sys.stdin)
+        call = json.loads(text)
     except ValueError:
+        runtime.note_unread(text, config=a.config)
         return 0
     if not isinstance(call, dict):
         return 0
     seen["call"] = original = call
     try:
-        load_runtime().note_tool_use(call, config=a.config)  # 5.1.0 (KI-319): this hook did run
+        runtime.note_tool_use(call, config=a.config)  # 5.1.0 (KI-319): this hook did run
     except Exception:  # noqa: BLE001 - a record that cannot be kept never changes the answer
         pass
     if a.audit:

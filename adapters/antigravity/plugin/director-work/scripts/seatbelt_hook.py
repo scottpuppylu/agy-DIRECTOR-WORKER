@@ -330,6 +330,13 @@ def _fallback_decide(raw_stdin, mode="remind", hard_only=False):
     return {"decision": "allow"}
 
 
+def hook_text():
+    """The text of the call, with or without a byte order mark, UTF-8 or UTF-16: as the base _runtime.hook_text, written here because
+    the plugin also runs where no DW tools are."""
+    raw = b"" if sys.stdin is None else getattr(sys.stdin, "buffer", sys.stdin).read()
+    return (raw.decode(json.detect_encoding(raw), "replace") if isinstance(raw, bytes) else raw).lstrip("\ufeff")
+
+
 def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -339,7 +346,7 @@ def main(argv=None):
         idx = args_l.index("--mode")
         if idx + 1 < len(args_l) and args_l[idx + 1] in ("remind", "ask", "block"):
             mode = args_l[idx + 1]
-    raw_stdin = sys.stdin.read() if sys.stdin is not None else ""
+    raw_stdin = hook_text()
     hard_only = "--hard-only" in (argv or sys.argv[1:]) or setup_state_beginner(raw_stdin)
     found = find_full_guard()
     broke = None

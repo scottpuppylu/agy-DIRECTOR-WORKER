@@ -851,17 +851,45 @@ def dig(data, dotted):
 # ---- hook input and output (the runtime guards share these; lang_check.py --hook keeps its own on purpose: it never
 # exits non-zero and answers with systemMessage, so a broken language check can never block a stop) ----
 
-def read_hook_input(stream=None):
-    """The hook's stdin JSON object; {} when stdin is empty, not JSON or not an object. 5.1.0 (KI-319): also notes that
-    this hook ran (note_tool_use)."""
-    stream = stream or sys.stdin
+def hook_text(source=None):
+    """6.0.0: the text of a hook's input (stdin, another stream, bytes or a text), whatever its bytes start with: Windows PowerShell puts a byte order mark
+    before what it pipes to a program when its console is UTF-8, and some programs write UTF-16. json.loads refused such a call, and a guard that cannot
+    read a call lets it run. Every hook reads through here; safe_hook_guard.py hands its bytes on as they came."""
+    source = sys.stdin if source is None else source
+    if not isinstance(source, (str, bytes)):
+        source = "" if source is None else getattr(source, "buffer", source).read()
+    if isinstance(source, bytes):
+        source = source.decode(json.detect_encoding(source), "replace")
+    return source.lstrip("\ufeff")
+
+
+UNREAD, UNREAD_BYTES = "hook_input_unread.jsonl", 64 * 1024
+
+
+def note_unread(text, hook=None, config=None):
+    """6.0.0: one line in the project's .dw_state/hook_input_unread.jsonl: a hook ran and could not read its input, so it checked nothing. Only when, which hook
+    and how long the input was, never its text. Changes no answer, never raises, prints nothing."""
     try:
-        text = stream.read()
+        home = None if os.environ.get(SAMPLE_ENV) or not text.strip() else tool_home(os.getcwd(), config)
+        path = home and ready_state_dir(home / STATE_DIR_NAME) / UNREAD
+        if path and not (path.is_file() and path.stat().st_size > UNREAD_BYTES):
+            with open(path, "a", encoding="utf-8", newline="\n") as out:
+                out.write(json.dumps({"at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "hook": hook or pathlib.Path(sys.argv[0]).stem, "length": len(text)}) + "\n")
+    except Exception:  # noqa: BLE001 - a record is never worth a broken hook
+        pass
+
+
+def read_hook_input(stream=None):
+    """The hook's stdin JSON object; {} when stdin is empty, not JSON or not an object (6.0.0: note_unread keeps that). 5.1.0 (KI-319): also notes that
+    this hook ran (note_tool_use)."""
+    try:
+        text = hook_text(stream)
     except (OSError, ValueError):
         return {}
     try:
-        data = json.loads(text) if text and text.strip() else {}
+        data = json.loads(text) if text.strip() else {}
     except ValueError:
+        note_unread(text)
         return {}
     note_tool_use(data)
     return data if isinstance(data, dict) else {}

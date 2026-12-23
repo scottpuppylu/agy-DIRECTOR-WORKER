@@ -1342,8 +1342,10 @@ def main(argv=None):
     except Exception as exc:
         return _emit(a.format, False, f"[R6] unreadable GATE_RULES.json ({exc}); fail-closed")
 
-    raw_stdin = sys.stdin.read() if sys.stdin is not None else ""
-    parsed, p_err = _extract_payload(raw_stdin)
+    try:
+        parsed, p_err = _extract_payload(_COMMON.hook_text())
+    except Exception as exc:  # noqa: BLE001 - a crash would let the call through
+        parsed, p_err = None, f"cannot read the hook input ({type(exc).__name__}: {exc}); fail-closed"
     if p_err:
         return _emit(a.format, False, f"[R6] {p_err}")
 

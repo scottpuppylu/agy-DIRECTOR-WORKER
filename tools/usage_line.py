@@ -510,7 +510,7 @@ def main(argv=None):
         return wrap_up(settings, base, a)
     target, _account, why = usage_source(settings, base, a.usage_file)
     if a.action == "record":
-        text = sys.stdin.read()
+        text = rt.hook_text()
         data, bad = read_usage(text=text)
         shown = own_status(a.status_settings, text)
         if data is None or target is None:
@@ -520,7 +520,7 @@ def main(argv=None):
         print(shown or f"USAGE_RECORDED {target.name}")
         return 0
     if a.stdin:
-        data, why = read_usage(text=sys.stdin.read())
+        data, why = read_usage(text=rt.hook_text())
     elif why is None:
         data, why = read_usage(target)
     else:

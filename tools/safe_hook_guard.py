@@ -121,7 +121,7 @@ def way_out():
 def stand_in(raw, argv, why):
     """The answer in place of a guard that is broken."""
     try:
-        call = json.loads(raw.decode("utf-8-sig"))
+        call = json.loads(raw)  # bytes: json knows a byte order mark and UTF-16
     except (UnicodeDecodeError, ValueError):
         call = None
     form = (argv[argv.index("--hook-format") + 1] if "--hook-format" in argv[:-1] else "exit2") if "--hook" in argv else ""

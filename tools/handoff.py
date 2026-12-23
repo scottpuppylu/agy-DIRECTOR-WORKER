@@ -495,7 +495,7 @@ def cmd_takeover(args, director):
 def takeover_hook(director):
     """B14 (KI-394): a new conversation hears by itself what the handover leaves open; a subagent, a broken input or a broken check stops nothing."""
     try:
-        text = "" if sys.stdin is None or sys.stdin.isatty() else sys.stdin.read()
+        text = "" if sys.stdin is None or sys.stdin.isatty() else load("dw_runtime", "_runtime.py").hook_text()
         call = json.loads(text) if text.strip() else {}
         load("dw_runtime", "_runtime.py").note_tool_use(call, "handoff")
         if not call.get("agent_id") and pathlib.Path(director).is_dir():

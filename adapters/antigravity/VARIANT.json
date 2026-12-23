@@ -28,7 +28,10 @@
     }
   },
   "_why_hook_files": "6.0.0 (base KI-405, KI-422): where Antigravity keeps the project's and the user's hooks, so dw.py health, migrate_check and install.py rollback look there and not at Claude Code's settings; a check that agy turns on with an option is listed under the option, so it counts only where it is on",
-  "_why_no_scratch_folders": "6.0.0 (base KI-369): the conversation's own scratch folder is <brain>/<conversation>/scratch/, and scratch_folders is the field for it; but the base's own test test_fix7_a_scratch_folder_of_another_name takes scratch for a name no platform gives, so with the field the suite fails here. Until the base test changes, agy_guard_main._in_papers looks by itself",
+  "scratch_folders": ["scratch"],
+  "_why_scratch_folders": "6.0.0 (base KI-369): the conversation's own scratch folder is <brain>/<conversation>/scratch/; with the name here the base named_in_papers finds a report, resume file or work order that names a thing in it",
+  "compact_window": {"none": "Antigravity 自己決定什麼時候壓縮對話，沒有可以改的門檻設定"},
+  "_why_compact_window": "6.0.0 (base KI-360): an upgrade then does not ask the user about a number this platform does not have",
   "rollback_command": "adapters/antigravity/agy_setup.py rollback",
   "_why_rollback_command": "6.0.0 (base KI-422): the line an upgrade prints takes hooks.json, the adapter and the tools back together: the older version's own setup writes them",
   "rule_files": ["AGENTS.md", "GEMINI.md", ".agent/rules/*.md", ".agents/rules/*.md"],
