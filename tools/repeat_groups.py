@@ -24,6 +24,7 @@ import concurrent.futures
 import datetime
 import importlib.util
 import json
+import os
 import pathlib
 import shutil
 import subprocess
@@ -60,14 +61,18 @@ def child(repo, groups):
 
 
 def one_run(argv, timeout):
-    """(exit code, sorted FAIL lines) of one run; a timeout is exit -1."""
+    """(exit code, sorted FAIL lines) of one run; a timeout is exit -1. Each run has a temp folder of its own (6.0.0): what a tool keeps there
+    under a fixed name was read by the run beside it (cloud run 51283562100)."""
+    own = tempfile.mkdtemp(prefix="dw_run_")
     try:
         done = subprocess.run(argv, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout,
-                              stdin=subprocess.DEVNULL)
+                              stdin=subprocess.DEVNULL, env=dict(os.environ, TEMP=own, TMP=own, TMPDIR=own))
     except subprocess.TimeoutExpired:
         return -1, [f"FAIL timeout after {timeout}s"]
     except OSError as error:
         return -2, [f"FAIL cannot start: {error}"]
+    finally:
+        shutil.rmtree(own, ignore_errors=True)
     fails = []
     for line in (done.stdout or "").splitlines():
         if line.startswith("FAIL"):

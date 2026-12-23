@@ -307,6 +307,10 @@ def test_b3c_a_repeated_failure_says_what_failed(tmp):
     code, out = run("repeat_groups.py", "--count", "2", "--", sys.executable, folder / "suite.py")
     check("b3c repeat: which check failed, with its numbers", code == 1 and "FAIL test_b (KI-2): REG_FAILED test_b: 1 check(s) failed: two seconds at most: cpu 1.5 s" in out and "cpu 2.5 s" in out, out)
     check("b3c repeat: other numbers are not another result", "REPEAT: FAIL runs=2" in out and "a note" not in out, out)
+    f502_write(folder, {"temp.py": "import os, pathlib, tempfile\npathlib.Path(__file__).with_name(f'place_{os.getpid()}').write_text(tempfile.gettempdir())\n"})
+    code, out = run("repeat_groups.py", "--count", "3", "--jobs", "3", "--", sys.executable, folder / "temp.py")
+    places = {p.read_text(encoding="utf-8") for p in folder.glob("place_*")}
+    check("b3c repeat: each run has a temp folder of its own, gone afterwards", code == 0 and len(places) == 3 and not any(os.path.exists(p) for p in places), (out, places))
     f502_write(folder, {"loud.py": "print('FAIL expected by a test: shown\\n' * 8 + 'FAIL the real one: why')\nraise SystemExit(1)\n"})
     code, out = run("repeat_groups.py", "--count", "2", "--", sys.executable, folder / "loud.py")
     check("b3c repeat: a line shown eight times does not hide the real one", code == 1 and out.count("FAIL the real one: why") == 2 and out.count("expected by a test") == 2, out)
