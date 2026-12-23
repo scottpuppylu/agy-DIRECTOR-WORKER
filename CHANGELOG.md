@@ -4,7 +4,7 @@
 
 ## 6.0.0+agy.13 — 2026-12-22
 
-跟上基板 DIRECTOR-WORK 6.0.0（commit `7bfa68c`）。MAJOR：整合和優化，並修實際專案用 5.1.0 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 6.0.0 段；這裡只寫 agy 自己的部分。
+跟上基板 DIRECTOR-WORK 6.0.0（commit `3090182`）。MAJOR：整合和優化，並修實際專案用 5.1.0 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 6.0.0 段；這裡只寫 agy 自己的部分。
 
 | 上游項目 | 怎麼處理（沿用／改寫／不做） | 理由 |
 |---|---|---|
@@ -65,6 +65,8 @@
 - `agy_guard.py`：以前丟掉的提醒補送：暫停檢查的提醒、讀不懂的危險規則、詢問使用者時和重複迴圈時一起出現的提醒；額度不明在一個對話裡說一次。
 - `agy_approval.py`：初衷卡還沒核准時，規格門又擋下一次動作，就再說一次在等什麼。
 - 新增測試組 `test_ki_372_agy_delete_files`、`test_ki_409_agy_real_pause`、`test_ki_410_agy_plugin_tool_name`、`test_ki_404_agy_reminders_arrive`、`test_ki_372_agy_two_shapes`、`test_ki_372_agy_approval_read_first`、`test_ki_359_agy_delivery`、`test_600_agy_base_parts_used`、`test_600_agy_guard_always_answers`、`test_600_agy_upgrade_and_back`、`test_600_agy_one_call_one_use`；`test_ki_299_agy_release` 改成測同意紀錄。
+- KI-435：初衷卡核准前，只讀不寫的指令不再被擋。這些是真實對話裡抓到的誤擋：算雜湊（`md5sum`、`sha256sum`、`git hash-object`）、`unzip -l`、`xxd`、`od`、`jq`、`sed -n '1,90p'`、`python --version`、`git branch -avv`、`git ls-remote <遠端名>`、`git -c core.quotepath=false …`、逐檔讀取的 `for` 迴圈、只列印大小和雜湊的 PowerShell `ForEach-Object`。會寫檔或會執行別的程式的寫法照擋：`git hash-object -w`、`unzip <檔>`、`xxd <檔> <檔>`、`sed` 的 `w` 和 `e`、迴圈變數當成選項或程式名。
+- KI-436：初衷卡核准前可以寫 `DIRECTOR/REQUESTS.md`。規則要總監當場記下使用者的要求，閘門以前卻擋住。
 
 ### 規則檔改動
 

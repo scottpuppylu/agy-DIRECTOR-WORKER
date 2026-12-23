@@ -61,7 +61,12 @@ READONLY_SHELL_CMDS = {
     "?", "test-path", "get-item", "gi", "resolve-path", "get-date", "get-command", "get-filehash", "get-process",
     "write-host", "split-path", "join-path", "group-object", "group",
     "compare-object", "format-wide", "fw", "out-string", "convertto-json", "convertfrom-json", "cut", "tr", "diff", "cmp",
+    # 6.0.0: a real conversation was stopped at these; they count, list or print
+    "md5sum", "sha1sum", "sha224sum", "sha256sum", "sha384sum", "sha512sum", "b2sum", "cksum", "od", "jq", "zipinfo",
 }
+GIT_SHOWS = re.compile(r"(?:core\.quotepath|color\.\w+|i18n\.logoutputencoding)=[\w-]+", re.I)  # 6.0.0: only how git prints
+REMOTE_LOOK = ("--heads", "--branches", "-h", "-b", "--tags", "-t", "--refs", "-q", "--quiet", "--symref", "--get-url", "--exit-code")
+LISTS_ZIP = re.compile(r"-[qv12smhzCTM]*[lvtZ][lvtZqv12smhzCTM]*")
 SAFE_FIND_FLAGS = {"-name", "-iname", "-path", "-ipath", "-type", "-maxdepth", "-mindepth", "-print", "-print0"}
 # Read-only git (KI-016 / AR-038): a subcommand passes when base hook_guard.git_change says it changes nothing.
 # KNOWN_GIT_READ only tells git built-ins apart from aliases / external `git-<name>` programs (an unknown word may
@@ -603,13 +608,48 @@ READ_BLOCK = r"\{" + READ_TOKEN + r"+\}"
 READ_BLOCKS = re.compile(rf"@\{{\s*(?:\w+\s*=\s*(?:'[^']*'|\"[^\"$`]*\"|\w+|{READ_BLOCK})\s*(?:;\s*|(?=\}})))+\}}|{READ_BLOCK}", re.I)
 
 
+# 6.0.0: calls that only read or only cut a text, inside such a block: they count as one variable. No .Replace( here: on a
+# file it writes. Only for a block whose quoted texts are first emptied, so nothing between two texts can hide in one.
+BLOCK_READS = re.compile(
+    r"@?\((?:Get-Location|gl|pwd|Get-Date|(?:Get-FileHash|Get-Item|Get-ChildItem|gci|Get-Content|gc)"
+    r"(?:\s+(?:-(?:LiteralPath|Path|Algorithm|ErrorAction|Force|File|Directory|Recurse|Raw|TotalCount)\b|\$\w+(?:\.\w+)*|\w+|'s'))+)\)"
+    r"|\$\w+(?:\.\w+)*\.(?:Substring|ToString|Trim|TrimStart|TrimEnd|PadLeft|PadRight|ToLower|ToUpper|StartsWith|EndsWith|IndexOf|Split)"
+    r"\((?:[ ,+*/-]|\$\w+(?:\.\w+)*(?![\w.(:\[])|\d+|'s')*\)", re.I)
+
+
+def reads_only(command, start):
+    """Where the script block that begins at START ends, when it only prints what it reads; None when that is not certain."""
+    end, bare = start, []
+    while end < len(command):
+        c = command[end]
+        if c in "'\"":
+            close = command.find(c, end + 1)
+            if close < 0 or c == '"' and "$" in command[end:close]:
+                return None
+            bare.append("'s'")
+            end = close
+        else:
+            if c == "{" and end > start:
+                return None
+            bare.append(c)
+            if c == "}":
+                break
+        end += 1
+    else:
+        return None
+    text, before = "".join(bare), None
+    while text != before:
+        before, text = text, BLOCK_READS.sub("$r", text)
+    return end + 1 if re.fullmatch(READ_BLOCK, text, re.I) else None
+
+
 def read_blocks(command):
     """5.1.0 KI-311: the PowerShell line with every script block that only reads ({ $_.Length -gt 5 }, and the calculated
     column @{n='MB';e={$_.Length/1MB}}) as one word, so a filter does not look like a command named $_.Length. A block
     with anything else in it (a command, a method call, an assignment, | ; &) stays and is judged part by part. A line
     this cannot follow for certain (comments, here-strings, backticks, curly quotes) comes back as it was.
     The same function is in the cld and agy spec gates."""
-    if "{" not in command or re.search("[`\u2018-\u201f#]|@['\"]|\\$'|--%|\\\\['\"{}]", command):
+    if "{" not in command or re.search("[`\u2018-\u201f#]|@['\"]|\\$'|--%|\\\\[\"{}]", command):
         return command
     out, quote, i = [], None, 0
     while i < len(command):
@@ -620,13 +660,47 @@ def read_blocks(command):
             quote = c
         elif c in "@{" and command[i - 1:i] not in ("$", "@"):
             hit = READ_BLOCKS.match(command, i)
-            if hit:
+            end = hit.end() if hit else reads_only(command, i) if c == "{" else None
+            if end:
                 out.append(READ_WORD)
-                i = hit.end()
+                i = end
                 continue
         out.append(c)
         i += 1
     return "".join(out)
+
+
+LOOP_WORD = re.compile(r"(?!-)[\w./*?~+@%,:=\[\]-]+")
+LOOP_CAREFUL = ("find", "sort", "rg", "tree", "date", "git", "less", "more", "bat", "xxd", "sed", "unzip", "py")
+
+
+def unloop(parts):
+    """6.0.0: `for f in a.md *.csv; do echo $f; cat $f; done` as the commands it runs, so a loop that only reads runs like its
+    lines. Stays whole (and waits) when a value is no plain name, or the variable reaches an option, a program that can also
+    write, or the place of a program name."""
+    parts, names, out, ends = list(parts), [], [], 0
+    if not any(w[:1] == ["for"] for w in parts):
+        return parts
+    for words in parts:
+        if words[:1] == ["for"]:
+            if len(words) < 4 or words[2] != "in" or not re.fullmatch(r"[A-Za-z_]\w*", words[1]) or not all(
+                    LOOP_WORD.fullmatch(w) for w in words[3:]):
+                return parts
+            names.append(words[1])
+            continue
+        if words == ["done"]:
+            ends += 1
+            continue
+        words = words[1:] if words[:1] == ["do"] else words
+        if words:
+            out.append(words)
+    used = re.compile(r"\$\{?(?:" + "|".join(names) + r")\b")
+    for words in out:
+        name = re.split(r"[\\/]", words[0])[-1].lower()
+        if used.search(words[0]) or any(used.search(w) and (w.startswith("-") or name in LOOP_CAREFUL or name.startswith("python"))
+                                        for w in words[1:]):
+            return parts
+    return out if ends == len(names) else parts
 
 
 def _iter_prebrief_commands(cmd_str, flavor, hg, depth=0):
@@ -637,7 +711,8 @@ def _iter_prebrief_commands(cmd_str, flavor, hg, depth=0):
             yield None, None, f"shell output redirect `{t or '>'}` blocked before BRIEF.md passes spec_gate"
             return
     line = hg.FD_DUP.sub(" ", cmd_clean)
-    for raw_words in hg.parse(read_blocks(line) if flavor == "powershell" else line, flavor):
+    parts = hg.parse(read_blocks(line) if flavor == "powershell" else line, flavor)
+    for raw_words in unloop(parts) if flavor == "bash" else parts:
         words = list(raw_words)
         while words:
             if re.fullmatch(r"\w+=.*", words[0]):
@@ -682,6 +757,9 @@ def _git_option_problem(rest, hg):
     i = 0
     while i < len(rest) and rest[i].startswith("-"):
         tok = rest[i]
+        if tok == "-c" and i + 1 < len(rest) and GIT_SHOWS.fullmatch(rest[i + 1]):
+            i += 2
+            continue
         if (
             tok in ("-o", "-p", "-c")  # case matters: -C <dir> and -P (--no-pager) are safe
             or tok.startswith("-c")
@@ -713,11 +791,34 @@ def _git_option_problem(rest, hg):
     return None
 
 
+PRINTS = re.compile(r"(?:(?:\d+|\$)(?:,(?:\d+|\$))?p)(?:;(?:\d+|\$)(?:,(?:\d+|\$))?p)*")  # sed -n '1,90p'
+
+
+def only_shows(name, rest):
+    """6.0.0: a program that can also write or run something, in a form that only shows: python --version, sed -n 'A,Bp' FILE,
+    xxd [-l N] FILE (a second name would be the file it writes), unzip -l FILE."""
+    options = [w for w in rest if w.startswith(("-", "/")) and w != "-"]
+    if name in READONLY_PYTHON_BASES:
+        return rest in (["--version"], ["-V"])
+    if name == "sed":
+        return len(rest) > 1 and rest[0] == "-n" and bool(PRINTS.fullmatch(rest[1])) and not any(w.startswith("-") for w in rest[2:])
+    if name == "xxd":
+        names = [w for k, w in enumerate(rest) if not w.startswith("-") and not (k and re.fullmatch(r"-[lscgno]", rest[k - 1]))]
+        return len(names) < 2 and all(re.fullmatch(r"-(?:[lscgno]\d*|[abpuieE])", w) for w in options)
+    return name == "unzip" and bool(options) and all(LISTS_ZIP.fullmatch(w) for w in options)
+
+
 def _is_git_readonly(rest, hg):
     """True when a git command only reads (KI-016). Meaning comes from base `hook_guard.git_change`."""
     if _git_option_problem(rest, hg):
         return False
     sub, args = hg.git_split(rest)
+    if sub == "ls-remote":  # 6.0.0: a remote by its name; an address or --upload-pack can start a program
+        return all(a in REMOTE_LOOK or re.fullmatch(r"\w[\w./-]*", a) for a in args)
+    if sub == "hash-object":  # 6.0.0: without -w it only counts
+        return all(not a.startswith("-") or a in ("--", "--no-filters", "--stdin") for a in args)
+    if sub == "branch":
+        args = [b for a in args for b in (["-" + x for x in a[1:]] if re.fullmatch(r"-[arv]{2,}", a) else [a])]
     if not sub or sub in GIT_PRELOCK_BLOCK:
         return False
     if sub not in KNOWN_GIT_READ and sub not in hg.GIT_CHANGES:
@@ -1060,6 +1161,8 @@ def _prebrief_shell_problem(cmd_str, flavor, rules, director_p, tools_p, cwd, hg
                 low_a = a.lower()
                 if low_a.startswith("-") and low_a not in SAFE_FIND_FLAGS:
                     return f"find flag `{a}` blocked before BRIEF.md passes spec_gate"
+            continue
+        if only_shows(name, rest):
             continue
         if name in READONLY_PYTHON_BASES:
             py_prob = _readonly_python_problem(rest, cwd, director_p, tools_p, rules, hg)

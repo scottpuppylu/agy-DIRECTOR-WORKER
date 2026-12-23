@@ -4919,6 +4919,30 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "install.py rollback --execute of an edition with rollback_command changes nothing and prints that command; --platform-done goes on."
+    },
+    {
+      "name": "test_fix13_a_reminder_does_not_say_the_call_runs",
+      "ki": "KI-434",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a reminder of hook_guard says that this check does not stop the call, never that the call runs."
+    },
+    {
+      "name": "test_fix13_reading_does_not_wait",
+      "ki": "KI-435",
+      "added": "6.0.0",
+      "layer": "cld",
+      "suite": "adapters/claude/selftest_claude.py",
+      "expect": "before the brief passes, a line that only reads runs (hashes, unzip -l, sed -n, a loop over files); the forms that write or run something wait."
+    },
+    {
+      "name": "test_fix13_requests_may_be_written",
+      "ki": "KI-436",
+      "added": "6.0.0",
+      "layer": "cld",
+      "suite": "adapters/claude/selftest_claude.py",
+      "expect": "before the brief passes DIRECTOR/REQUESTS.md may be written; DIRECTOR/tools and the consent records wait."
     }
   ]
 }

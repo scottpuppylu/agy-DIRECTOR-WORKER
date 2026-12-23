@@ -296,6 +296,54 @@ def test_spec_gate_hook(tmp):
         rc, dec, _, _ = hook_call(sg_hook, base_args, agy_tool_payload("run_command", {"CommandLine": sent}), cwd=repo)
         check(f"KI-311 pre-brief {want}: {line}", rc == 0 and dec.get("decision") == want, str(dec))
 
+    # 6.0.0: lines that only read, stopped in real conversations; the forms that write or run something still wait.
+    for want, line, shown in [(w, x, "pwsh") for w, x in (
+        ('allow', "gci -Recurse -File | Where-Object { $_.FullName -notmatch '\\\\\\.git\\\\' } | ForEach-Object { '{0} | {1} | {2:yyyy-MM-dd HH:mm} | {3}' -f $_.FullName.Substring((Get-Location).Path.Length+1), $_.Length, $_.LastWriteTime, (Get-FileHash $_.FullName -Algorithm MD5).Hash.Substring(0,8) }"),
+        ('allow', "gci -Directory | ForEach-Object { '{0} | {1}' -f $_.FullName, @(Get-ChildItem $_.FullName -Force).Count }"),
+        ('deny', "gci | ForEach-Object { $_.Replace('a','b') }"),
+        ('deny', 'gci | ForEach-Object { (Get-Item $_.FullName).Delete() }'),
+        ('deny', "gci | ForEach-Object { '$a.Substring('; Remove-Item app.py; ')' }"),
+        ('deny', 'gci | ForEach-Object { $_.Name.Substring((Remove-Item app.py)) }'),
+        ('deny', "gci | ForEach-Object { 'a\\\\'; Remove-Item app.py; '\\\\b' }"),
+        ('deny', 'gci | ForEach-Object { (Get-Content a.txt) | iex }'),
+        ('deny', 'gci | ForEach-Object { "$(Remove-Item app.py)" }'),
+    )] + [(w, x, "bash") for w, x in (
+        ('deny', 'for f in a b; do rm $f; done'),
+        ('deny', 'for f in a; do cat $f; done > b.py'),
+        ('deny', 'for c in rm; do $c app.py; done'),
+        ('deny', 'for o in "x -delete"; do cat $o; done'),
+        ('deny', 'for o in x; do find . $o; done'),
+        ('deny', 'for o in o; do sort -$o b.py a; done'),
+        ('deny', 'for o in $(rm a); do cat $o; done'),
+        ('deny', 'for s in push; do git $s; done'),
+        ('deny', 'for f in a; do cat $f | tee b.py; done'),
+        ('deny', 'for f in a; do python $f; done'),
+        ('allow', 'python --version'),
+        ('allow', "sed -n '1,90p' a.txt"),
+        ('allow', 'head -c 48 a.txt | xxd'),
+        ('deny', 'python --version x.py'),
+        ('deny', "sed -n '1w b.py' a.txt"),
+        ('deny', 'sed -i -n 1p a.txt'),
+        ('deny', "sed -n '1e rm x' a.txt"),
+        ('deny', 'xxd a.txt b.py'),
+        ('deny', 'xxd -r a.hex b.py'),
+        ('allow', 'md5sum a.txt b.txt'),
+        ('allow', 'unzip -l old.zip'),
+        ('allow', 'jq .a x.json'),
+        ('allow', 'git -c core.quotepath=false ls-files | head -5'),
+        ('deny', 'unzip old.zip'),
+        ('deny', 'unzip -o old.zip -d x'),
+        ('deny', 'git hash-object -w a.txt'),
+        ('deny', 'git ls-remote --upload-pack=x origin'),
+        ('deny', 'git ls-remote ext::sh'),
+        ('deny', 'git -c core.fsmonitor=x status'),
+        ('deny', 'git -c core.quotepath=false branch -avD x'),
+        ('deny', 'md5sum a > b.py'),
+    )]:
+        sent = "pwsh -Command " + shlex.quote(line) if shown == "pwsh" and os.name != "nt" else line
+        rc, dec, _, _ = hook_call(sg_hook, base_args, agy_tool_payload("run_command", {"CommandLine": sent}), cwd=repo)
+        check(f"fix13 pre-brief {want}: {line}", rc == 0 and dec.get("decision") == want, str(dec))
+
     # 4. Write valid BRIEF & approve -> immediately allows src/app.py and git checkout -b
     make_valid_brief(brief, version=1)
     rc_app, out_app, err_app = run_py(TOOLS / "spec_gate.py", ["--brief", str(brief), "approve"])

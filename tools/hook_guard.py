@@ -1464,8 +1464,8 @@ def protected_reason(file_path, cwd, protect):
 
 PROFILES = ("worker", "director")
 MODES = ("remind", "ask", "block")
-REMIND_NOTE = (" (reminder only, not blocked: the call runs. Approved by the user in this conversation: go ahead and do"
-               " not ask again. Not approved: tell the user what ran.)")
+REMIND_NOTE = (" (a reminder: this check does not stop the call. When another check stopped it, follow that one. Approved by the"
+               " user in this conversation: go ahead and do not ask again. Not approved: tell the user what ran.)")
 # cleaner: a worker whose "delete" rules do not apply; the sessions file's protected list still holds (--sessions)
 SESSION_PROFILES = PROFILES + ("cleaner",)
 CLEANER_OPEN = ("delete",)

@@ -108,6 +108,7 @@
   ],
   "director_allow": [
     "BRIEF.md",
+    "REQUESTS.md",
     "RESUME_STATE*.md",
     "TASK_REPORT*.md",
     "DIRECTOR_*.md",

@@ -99,7 +99,7 @@ def test_b3b_cut_off_upgrade(tmp):
                 check(f"b3b {where}: also what comes after the swap", "升到 6.0.0" in (tools.parent / "UPGRADES.md").read_text(encoding="utf-8")
                       and (tools.parent / "KNOWN_ISSUES.md").is_file() and "~ BACK 要退回 5.1.0" in out, out[-700:])
             else:
-                code, out = b3b_run({}, "rollback", "--to", tools, "--version", "5.1.0", "--execute")
+                code, out = b3b_run({}, "rollback", "--to", tools, "--version", "5.1.0", "--platform-done", "--execute")
                 now = {p.name: p.read_bytes() for p in tools.glob("*.py")}
                 check(f"b3b {where}: one command back, file by file", code == 0 and "ROLLBACK: DONE version=5.1.0" in out and now == before, out[-700:])
             check(f"b3b {where} {way}: no lock and no half copy left", not [p.name for p in tools.parent.iterdir() if "lock" in p.name or "staging" in p.name])
@@ -119,7 +119,7 @@ def test_b3b_a_living_install_is_left_alone(tmp):
             lock.mkdir(exist_ok=True)
             if note:
                 (lock / "owner.json").write_text(json.dumps(note), encoding="utf-8")
-            for command in (up, ("rollback", "--to", tools, "--version", "5.1.0", "--execute")):
+            for command in (up, ("rollback", "--to", tools, "--version", "5.1.0", "--platform-done", "--execute")):
                 said = b3b_run(swaps, *command)
                 if said[0] != 1 or ": BUSY" not in said[1] or b3b_version(tools) != "5.1.0":
                     out.append(f"{name} {command[0]}: {said[1][-200:]}")
@@ -157,12 +157,12 @@ def test_b3b_back_to_510(tmp):
             check(f"b3b back, cut off {cut}: up again first", code == 0 and b3b_version(tools) == "6.0.0", out[-500:])
             b3b_settings(repo, tools)
             b3b_book(repo, ("git push origin main", {"always": True}), ("git push origin dev", {}))
-            code, out = b3b_run(swaps, "rollback", "--to", tools, "--execute")
+            code, out = b3b_run(swaps, "rollback", "--to", tools, "--platform-done", "--execute")
             check(f"b3b back, cut off {cut}: the program is gone", code == 9, out[-300:])
             data = json.loads(settings.read_text(encoding="utf-8"))
             files = re.findall(r"tools/(\w+\.py)", json.dumps(data["hooks"]))
             check(f"b3b back, cut off {cut}: every hook has its file", files and all((tools / f).is_file() for f in files), str(files))
-        code, out = b3b_run({}, "rollback", "--to", tools, "--execute")
+        code, out = b3b_run({}, "rollback", "--to", tools, "--platform-done", "--execute")
         name = f"b3b back{f', cut off {cut}' if cut else ''}"
         check(f"{name}: done", code == 0 and "ROLLBACK: DONE version=5.1.0" in out and b3b_version(tools) == "5.1.0", out[-900:])
         data = json.loads(settings.read_text(encoding="utf-8"))
@@ -174,13 +174,13 @@ def test_b3b_back_to_510(tmp):
         check(f"{name}: the lasting yes is stopped, its record stays", states == ["停用", "open"], str(states))
         check(f"{name}: no file of the project changed", not [p.name for p, data in texts.items() if p.read_bytes() != data])
     check("b3b back: what 5.1.0 does not read is named", all(w in out for w in ("REQUESTS.md", "UPGRADES.md", "WO-7.md")), out[-900:])
-    code, out = b3b_run({}, "rollback", "--to", tools, "--version", "5.1.0", "--execute")
+    code, out = b3b_run({}, "rollback", "--to", tools, "--version", "5.1.0", "--platform-done", "--execute")
     check("b3b back: a second time changes nothing", code == 0 and b3b_version(tools) == "5.1.0" and "were back already" in out, out[-500:])
     code, out = b3b_run({}, "install", "--rules", new, "--to", tools, "--execute")
     check("b3b up again: it says which yes was stopped", "~ CONSENT_STOPPED 1" in out and "git push origin main" in out, out[-900:])
     empty = tmp / "no_backup" / "tools"
     f502_write(empty, {"INSTALL_MANIFEST.json": '{"schema": "dw-install/1", "version": "6.0.0", "files": []}'})
-    code, out = b3b_run({}, "rollback", "--to", empty, "--execute")
+    code, out = b3b_run({}, "rollback", "--to", empty, "--platform-done", "--execute")
     check("b3b back: without a backup it says what to give", code == 2 and "--rules" in out and "ROLLBACK: FAIL" in out, out)
 
 
@@ -189,7 +189,7 @@ def b3b_one_second(root, swaps, step=0):
     with a clock that stands `step` seconds further at each command (below 0: it is set back)."""
     repo, tools, old, new = b3b_project(root)
     wrong, seen, clock = [], {}, B3B_NOW
-    up, back = ("install", "--rules", new, "--to", tools, "--execute"), ("rollback", "--to", tools, "--execute")
+    up, back = ("install", "--rules", new, "--to", tools, "--execute"), ("rollback", "--to", tools, "--platform-done", "--execute")
     renames, noted = ({cut: f"    {B3B_END}\n" + cut} for cut in (
         "    try:\n        os.replace(staging, to)\n", "        number_backup(to, backup)\n        lines.append("))
     noted = {k: "    " + v for k, v in noted.items()}
@@ -329,7 +329,7 @@ def test_b3b_real_510(tmp):
     check("b3b real: set up", code2 == 0 and "safe_hook_guard.py" in str(data) and answers("ls") == [0] and answers("git push --force origin main") == [2], out2[-900:])
     asked = not load_tool_240("variant_info").without("compact_window")  # a platform without that setting is not asked
     check("b3b real KI-360: the 250000 of 5.1.0 is asked about, not changed", window == 250000 == data["autoCompactWindow"] and ("[window]" in out) == asked, out[-1500:])
-    code, out = go(TOOLS / "install.py", "rollback", "--to", tools, "--version", tag[1:], "--execute")
+    code, out = go(TOOLS / "install.py", "rollback", "--to", tools, "--version", tag[1:], "--platform-done", "--execute")
     text = settings.read_text(encoding="utf-8")
     check("b3b real: back, set up by 5.1.0 itself", code == 0 and "written and tested by the old version" in out and answers("ls") == [0]
           and "safe_hook_guard" not in text and "python mine.py" in text and json.loads(text)["autoCompactWindow"] == 250000, out[-1200:])
