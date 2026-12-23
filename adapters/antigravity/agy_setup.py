@@ -50,6 +50,10 @@ BASE_LOCAL_EXCLUDES = ("AGENTS.local.md", ".agents/hooks.local.json", "_work/", 
 AGENTS_LOCAL_EXCLUDES = (".agents/hooks.json", ".agents/plugins.json")
 ADAPTER_MANIFEST_NAME = "AGYDW_ADAPTER_MANIFEST.json"
 SETUP_STATE_NAME = ".agydw_setup_state.json"
+# 6.0.0 KI-432: seconds (https://antigravity.google/docs/hooks; without a number the host takes 30). The host lets the call through when a
+# hook runs out of time, so the two that stop things answer by themselves before that (agy_guard.ANSWER_BY)
+GUARD_SECONDS, OTHER_SECONDS = 90, 60
+OUR_HOOKS = re.compile(r"\b(?:agy_guard|agy_hook_bridge|agy_audit|spec_gate_hook|seatbelt_hook)\.py\b", re.I)
 
 
 def _ensure_gitignore(folder, lines):
@@ -529,7 +533,7 @@ def build_hooks_config(args, adapter_dir, tools_dir, director_dir):
             "PreToolUse": [
                 {
                     "matcher": "*",
-                    "hooks": [{"type": "command", "command": spec_cmd, "timeout": 30}],
+                    "hooks": [{"type": "command", "command": spec_cmd, "timeout": GUARD_SECONDS}],
                 }
             ]
         }
@@ -578,7 +582,7 @@ def build_hooks_config(args, adapter_dir, tools_dir, director_dir):
         "PreToolUse": [
             {
                 "matcher": "run_command|read_file|view_file|view_file_outline|view_code_item|list_dir|grep_search|find_by_name|write_file|write_to_file|edit_file|replace_file_content|multi_replace_file_content|send_message|post_message|call_mcp_tool|mcp_.*|run_workflow|manage_task|invoke_subagent|swarm",
-                "hooks": [{"type": "command", "command": guard_cmd, "timeout": 30}],
+                "hooks": [{"type": "command", "command": guard_cmd, "timeout": GUARD_SECONDS}],
             }
         ]
     }
@@ -615,12 +619,12 @@ def build_hooks_config(args, adapter_dir, tools_dir, director_dir):
     stop_cmd = " ".join(stop_parts)
 
     cfg["agydw-audit-and-bridge"] = {
-        "SessionStart": [{"type": "command", "command": session_cmd, "timeout": 10}],
+        "SessionStart": [{"type": "command", "command": session_cmd, "timeout": OTHER_SECONDS}],
         "PostToolUse": [
-            {"matcher": "*", "hooks": [{"type": "command", "command": post_unified_cmd, "timeout": 30}]}
+            {"matcher": "*", "hooks": [{"type": "command", "command": post_unified_cmd, "timeout": OTHER_SECONDS}]}
         ],
-        "PreInvocation": [{"type": "command", "command": pre_inv_cmd, "timeout": 20}],
-        "Stop": [{"type": "command", "command": stop_cmd, "timeout": 30}],
+        "PreInvocation": [{"type": "command", "command": pre_inv_cmd, "timeout": OTHER_SECONDS}],
+        "Stop": [{"type": "command", "command": stop_cmd, "timeout": OTHER_SECONDS}],
     }
     return cfg
 
@@ -896,6 +900,18 @@ def plan_shared_agents_md(agents_path, shared_section_text):
     return shared_section_text.rstrip("\n") + "\n" + sep + existing.lstrip("\n")
 
 
+def with_users_hooks(entries, old):
+    """The new ENTRIES of one event and the hooks in OLD that are not this package's: what the user put into one of our groups stays."""
+    kept = []
+    for entry in old if isinstance(old, list) else ():
+        if isinstance(entry, dict) and isinstance(entry.get("hooks"), list):
+            own = [h for h in entry["hooks"] if not OUR_HOOKS.search(json.dumps(h))]
+            kept += [dict(entry, hooks=own)] if own else []
+        elif not OUR_HOOKS.search(json.dumps(entry)):
+            kept.append(entry)
+    return json.loads(json.dumps(entries)) + kept
+
+
 def merge_hooks_config(hooks_file, hooks_obj, re_enable=False, drop_groups=()):
     try:
         existing = json.loads(hooks_file.read_text(encoding="utf-8-sig"))
@@ -919,7 +935,7 @@ def merge_hooks_config(hooks_file, hooks_obj, re_enable=False, drop_groups=()):
         elif isinstance(old_grp, dict) and old_grp.get("enabled") is False:
             grp["enabled"] = False
         for hk_k, hk_v in v.items():
-            grp[hk_k] = json.loads(json.dumps(hk_v))
+            grp[hk_k] = with_users_hooks(hk_v, grp.get(hk_k))
         merged[k] = grp
     return merged, len(preserved), (merged != existing)
 
@@ -1120,11 +1136,9 @@ def plan_user_snippet(hooks_obj, cli_status, director_dir, cfg_path, parts="all"
             new = dict(cur)
             for k, v in hooks_obj.items():
                 old = cur.get(k)
-                grp = {}
-                if isinstance(old, dict) and old.get("enabled") is False:
-                    grp["enabled"] = False
+                grp = dict(old) if isinstance(old, dict) else {}
                 for hk, hv in v.items():
-                    grp[hk] = json.loads(json.dumps(hv))
+                    grp[hk] = with_users_hooks(hv, grp.get(hk))
                 new[k] = grp
             plans.append((hooks_path, cur, new, tuple(hooks_obj.keys())))
     if parts in ("all", "statusline"):
@@ -1203,13 +1217,59 @@ def go_back(old, repo, director, apply):
     if lasting:
         print(f"~ {'STOPPED' if apply else 'WOULD_STOP'} {len(lasting)} 條長期同意（紀錄都在）：{'、'.join(lasting)}")
     words = [sys.executable, "-I", "-X", "utf8", str(setup), "--repo", str(repo), "--director", str(director), "--rules", str(old), *(["--apply"] if apply else [])]
-    return subprocess.run(words, stdin=subprocess.DEVNULL).returncode
+    hooks_file = repo / ".agents" / "hooks.json"
+    before, _ = _read_json_obj(hooks_file)
+    code = subprocess.run(words, stdin=subprocess.DEVNULL).returncode
+    after, _ = _read_json_obj(hooks_file)
+    if apply and before and after:  # the older setup writes our groups anew, without what the user had put into them
+        groups = {g: {e: x + [h for h in with_users_hooks([], before[g].get(e)) if h not in x] if isinstance(x, list) else x for e, x in v.items()}
+                  for g, v in after.items() if isinstance(v, dict) and isinstance(before.get(g), dict) and g.startswith("agydw-")}
+        if any(after[g] != v for g, v in groups.items()):
+            _COMMON.write_json_atomic(hooks_file, {**after, **groups})
+            print(f"KEPT 使用者自己加的掛鉤：{hooks_file.as_posix()}")
+    return code
+
+
+def earlier_rules(director, now=None):
+    """[{"version", "rules_root"}] of the versions this project had before, the last one first, from the state setup keeps. NOW: the
+    version and rules folder being installed, which then is not one of them."""
+    state, _ = _read_json_obj(pathlib.Path(director) / SETUP_STATE_NAME)
+    rows = [state or {}, *((state or {}).get("earlier") or [])]
+    rows = [{k: r[k] for k in ("version", "rules_root")} for r in rows if isinstance(r, dict) and all(isinstance(r.get(k), str) for k in ("version", "rules_root"))]
+    return [r for k, r in enumerate(rows) if r not in rows[:k] and r["version"] != (now or {}).get("version")][:5]
+
+
+def rollback(words):
+    """`agy_setup.py rollback --to DIRECTOR --version VERSION [--execute]` (6.0.0 KI-422): the line an upgrade prints (VARIANT.json
+    rollback_command). It finds the rules folder that version was installed from and does what --back-to does."""
+    ap = argparse.ArgumentParser(prog="agy_setup.py rollback", description=rollback.__doc__)
+    ap.add_argument("--to", required=True, help="the DIRECTOR folder")
+    ap.add_argument("--version", required=True)
+    ap.add_argument("--execute", action="store_true")
+    a = ap.parse_args(words)
+    director = pathlib.Path(a.to).resolve()
+    repo = pathlib.Path(director_owner_info(director)["project_repo"] or director.parent).resolve()
+    rows = [r for r in earlier_rules(director) if r["version"] == a.version]
+    for row in rows:
+        folder = pathlib.Path(row["rules_root"])
+        if _is_valid_rules_root(folder) and read_version(folder) == a.version:
+            code = go_back(folder.resolve(), repo, director, a.execute)
+            print(f"ROLLBACK: {'FAIL' if code else 'DONE' if a.execute else 'DRY_RUN'} version={a.version} from={folder.as_posix()}")
+            return code
+    was = f"（原本的 {rows[0]['rules_root']} 現在不是那一版）" if rows else ""
+    top = HERE.parent.parent.as_posix()
+    print(f"ROLLBACK: FAIL 找不到 {a.version} 的規則包資料夾{was}，什麼都沒改。總監先拿到那一版（規則包是 git 庫時："
+          f"git -C <規則包> worktree add <新資料夾> v{a.version}），再跑：python -B -I -X utf8 \"{top}/adapters/antigravity/agy_setup.py\" "
+          f"--repo \"{repo.as_posix()}\" --director \"{director.as_posix()}\" --back-to <新資料夾> --apply", file=sys.stderr)
+    return 1
 
 
 def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     argv_list = list(argv) if argv is not None else sys.argv[1:]
+    if argv_list[:1] == ["rollback"]:
+        return rollback(argv_list[1:])
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--repo", required=True, help="target project git repository")
     ap.add_argument("--director", help="DIRECTOR folder path (default: <PRIMARY_REPO>/DIRECTOR)")
@@ -1471,6 +1531,8 @@ def main(argv=None):
                 if rc_inst != 0:
                     print(f"AGY_SETUP: FAIL tools/install.py exit {rc_inst}: {out_inst.strip()} {err_inst.strip()}", file=sys.stderr)
                     return 1
+                # what the upgrade asks the user, the way back, what was not checked; its list of files and Claude Code's settings are not for here
+                notes += [line for line in out_inst.splitlines() if line.strip() and not re.match(r"(?:(?:ADD|UPDATE|REMOVE|SAME|LOCAL|NEXT)\b|INSTALL:)", line)]
             exp_adapter = compute_dir_hashes(src_adapter)
             ad_ok, ad_old = adapter_matches_manifest(active_adapter_dir, ver, exp_adapter)
             if not ad_ok:
@@ -1531,13 +1593,14 @@ def main(argv=None):
             "active_adapter_dir": active_adapter_dir.resolve().as_posix(),
             "rules_root": rules_root.as_posix(),
             "version": ver,
+            "earlier": earlier_rules(director_dir, {"version": ver}) if dir_active else [],
         }
         if dir_active and a.apply:
             _COMMON.write_json_atomic(director_dir / SETUP_STATE_NAME, setup_state)
 
-        if dir_active and a.apply:  # 6.0.0 KI-347, KI-374: what the base install says is not shown above; with --no-copy-tools it does not run
+        if dir_active and a.apply:  # 6.0.0 KI-347, KI-374: with --no-copy-tools, or tools in place already, the base install does not run
             try:
-                notes.extend(_COMMON.load_base_tool("install", here=HERE, prefix="_agy_setup_").request_lines(director_dir / "tools", make=True))
+                notes += [line for line in _COMMON.load_base_tool("install", here=HERE, prefix="_agy_setup_").request_lines(director_dir / "tools", make=True) if line not in notes]
             except Exception as exc:  # noqa: BLE001 - the install is done; this is only a note
                 notes.append(f"~ NOTE REQUESTS.md not made ({type(exc).__name__})")
 

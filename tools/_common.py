@@ -42,6 +42,7 @@ Where each part comes from (the best of the four versions, merged):
   gate results   the agydw tools/agy_audit.py exit-line patterns, read strictly: no line or two codes is no result.
   usage numbers  dshdw ds.7 dsh_usage.read_number / read_usage (A1): bad fields are named and the result is partial.
 """
+import base64
 import collections
 import contextlib
 import datetime
@@ -150,6 +151,39 @@ def write_json_atomic(path, value, indent=2, newline="\n", exclusive=False):
 
 
 # ------------------------------------------------------------------ time from the tool (4.0.0 N6) --------------------
+
+PLAIN_WORD = re.compile(r"(?![-=][^\n]*[.:])[\w./:=+-]+")
+
+
+def shell_word(word):
+    """WORD as one argument that PowerShell, cmd and POSIX shells all take for exactly this text and nothing to run, or None: no quoting does that."""
+    if PLAIN_WORD.fullmatch(word):
+        return word
+    return None if not word or re.search(r"[\"`$%!\u201c-\u201f\x00-\x1f\x7f-\x9f\u2028\u2029]|\\\\|\\$", word) else f'"{word}"'
+
+
+def shell_folder(path):
+    """PATH in quotes for a line that is printed to be copied; a folder whose name a shell would read as something else is not written out."""
+    path = str(path).replace("\\", "/")
+    return f'"{path}"' if shell_word(path) else "這個資料夾"
+
+
+def shell_words(words, before=""):
+    """The words for a line that is printed to be copied (6.0.0): BEFORE and each quoted, or `--words64` with all of them in letters and digits when
+    one cannot be, or when it is long. unpacked() reads that."""
+    out = [shell_word(str(w)) for w in words]
+    if None not in out and sum(map(len, out)) < 300:
+        return " ".join([*([before] if before else []), *out])
+    return "--words64 " + base64.urlsafe_b64encode(json.dumps([str(w) for w in words], ensure_ascii=False).encode("utf-8")).decode("ascii").rstrip("=")
+
+
+def unpacked(text):
+    """The words of `--words64 TEXT`; ValueError: it is not one."""
+    words = json.loads(base64.urlsafe_b64decode(text + "=" * (-len(text) % 4)).decode("utf-8"))
+    if not (isinstance(words, list) and words and all(isinstance(w, str) for w in words)):
+        raise ValueError("no list of words")
+    return words
+
 
 def now_local(override=None):
     """Now as ISO 8601 with this computer's offset, to the second (2026-12-04T15:03:00+08:00). override: an aware

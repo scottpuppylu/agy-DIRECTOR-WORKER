@@ -15,13 +15,29 @@
     {"name": "agy_hook_bridge", "event": "Stop", "path": "adapters/antigravity/agy_hook_bridge.py", "installed_as": "{director}/adapters/antigravity/agy_hook_bridge.py", "repair": "python -B -I -X utf8 <DW 規則包>/adapters/antigravity/agy_setup.py --repo {repo} --director {director} --apply"}
   ],
   "_why_hooks": "5.0.0 C4V A2 (base S5, KI-240): the base doctor (variant_hook_gaps) checks every hook agy installs (hooks.antigravity.json) is where it must be; a missing one is NOT_ENFORCED with this repair line, which the agent runs (<DW 規則包> is the agy rules package the project was set up from; the copy in DIRECTOR/ has no templates to set up again)",
+  "hook_files": {
+    "files": [".agents/hooks.json", "~/.gemini/config/hooks.json"],
+    "runs": {
+      "agy_guard.py": {"PreToolUse": ["hook_guard", "safe_hook_guard"]},
+      "--usage-line": {"PreToolUse": ["usage_line"]},
+      "--loop-guard": {"PreToolUse": ["loop_guard"]},
+      "agy_hook_bridge.py": {"SessionStart": ["resume_inject"], "PostToolUse": ["audit_log", "poll_hint"]},
+      "--inject-scan": {"PostToolUse": ["inject_scan"]},
+      "--lang-hook": {"PreInvocation": ["lang_check"], "Stop": ["lang_check"]},
+      "--stop-gate": {"Stop": ["stop_gate"]}
+    }
+  },
+  "_why_hook_files": "6.0.0 (base KI-405, KI-422): where Antigravity keeps the project's and the user's hooks, so dw.py health, migrate_check and install.py rollback look there and not at Claude Code's settings; a check that agy turns on with an option is listed under the option, so it counts only where it is on",
+  "_why_no_scratch_folders": "6.0.0 (base KI-369): the conversation's own scratch folder is <brain>/<conversation>/scratch/, and scratch_folders is the field for it; but the base's own test test_fix7_a_scratch_folder_of_another_name takes scratch for a name no platform gives, so with the field the suite fails here. Until the base test changes, agy_guard_main._in_papers looks by itself",
+  "rollback_command": "adapters/antigravity/agy_setup.py rollback",
+  "_why_rollback_command": "6.0.0 (base KI-422): the line an upgrade prints takes hooks.json, the adapter and the tools back together: the older version's own setup writes them",
   "rule_files": ["AGENTS.md", "GEMINI.md", ".agent/rules/*.md", ".agents/rules/*.md"],
   "_why_rule_files": "5.0.0 C4V A7 (base S5, KI-161): the rule files Antigravity loads on every turn, relative to the project root; the same set agy_hook_bridge._discover_workspace_rules finds",
   "agent_tools": [{"tool": "invoke_subagent", "prompt_field": "Prompt"}],
   "_why_agent_tools": "5.0.0 C4S (base C4B B2, KI-260): Antigravity starts a subagent with invoke_subagent; its task text is the Prompt argument. The base rule_hints H-182 (a subagent prompt without the project language) reads it like Agent / Task prompt, a reminder only",
   "config_keys": ["agydw"],
   "_why_config_keys": "5.0.0 C4S (base KI-273): the director_work.json key agy's own tools read: agy_setup writes and reads the agydw block (the install choices it repeats on --apply); base setup_check then does not call it a key no tool reads",
-  "block_rule_modules": ["adapters/antigravity/agy_guard.py", "adapters/antigravity/spec_gate_hook.py"],
+  "block_rule_modules": ["adapters/antigravity/agy_guard_main.py", "adapters/antigravity/spec_gate_hook.py"],
   "_why_block_rule_modules": "5.0.0 C4V A1 (base KI-251): the base rules_purpose_check also checks the BLOCK_RULES of these two agy modules (purpose, why_not_remind, a legal way out, 3+ negatives through their false_block_probe)",
   "readme_words": {
     "其他文件照地圖的「何時讀」需要時才讀（PURPOSE.md 在談需求前；小白模式另讀 12a；在 Claude Desktop 上另讀 11）": "其他文件照地圖的「何時讀」需要時才讀（PURPOSE.md 在談需求前；小白模式另讀 12a）",

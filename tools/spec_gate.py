@@ -102,6 +102,8 @@ The approval is still the user's: the tool checks the evidence before it writes 
   unreadable         a --transcript that cannot be read (missing, locked, not UTF-8) is the same honest record, not a
                      block (KI-223, 總監 2026-12-12): a `~ NO_TRANSCRIPT` warning line and why=NO_TRANSCRIPT in the
                      record (the key the Antigravity hook writes), then the UNVERIFIED warning as above.
+  no sender          6.0.0 (KI-018): the words stand only in a typed line that does not say who sent it (an older Claude Code; a message of
+                     another session looks the same): the same record with why=NO_SENDER. An option he picked is verified.
 It writes <DIR>/<版次>-<sha256>.approval.json (schema dw-approval/1: brief sha256, sha256 of the words, confirm time,
 source, verified, transcript path and sha256, message time, recorded_at from the clock) and prints an APPROVAL line.
 check then also reads that record: APPROVAL_MISMATCH when its words hash is not the card's, APPROVAL_BROKEN when it
@@ -532,6 +534,8 @@ def chat_evidence(words, transcript, brief=None, since=None, reader=None, read=N
                               for at, m in [(at_last, stance[2]), *after[-10:]])
             return None, (f"READ_FIRST: 使用者說的不只是卡上那句確認原話，或之後又說了話；先讀完整原文：\n{shown}\n    讀完確定是核准這張卡，"
                           f"再跑一次並加 `--read {newest}`；是反對、要改或看不懂，就改卡或用選項卡問使用者，不要加")
+        if own is tr.CLAUDE and (stance[2].get("meta") or {}).get("unmarked"):  # 6.0.0 (KI-018): another session's line looks the same
+            return None, f"NO_SENDER: 對話紀錄 {path} 沒寫這句確認原話是誰送的；用選項卡請使用者點選一次，再跑一次就對得上"
         evidence = {"source": "transcript", "verified": True, "transcript": path.as_posix(),
                     "transcript_sha256": digest, "message_time": stance[1][2],
                     "said": " ".join(stance[1][1].split())[:2000], "read_upto": newest}
@@ -1036,9 +1040,10 @@ def approve_locked(brief, text, data, folder, sha, rev, lines, from_chat, transc
         if transcript:
             evidence, why = chat_evidence(field(strip_comments(text), "使用者確認原話"), transcript, brief,
                                           approved_since(folder, rev, sha), reader, read)
+            here = why
             if why and why.startswith("NO_USER_WORDS") and isinstance(transcript, OwnTranscript):  # KI-352: there is a record, so he is looked up in it
                 evidence, why = earlier_evidence(field(strip_comments(text), "使用者確認原話"), transcript, brief, approved_since(folder, rev, sha), reader, read)
-            if why and why.startswith("NO_TRANSCRIPT"):  # KI-223 ruling: cannot be read -> recorded, no block
+            if why and (why.startswith("NO_TRANSCRIPT") or why is here and why.startswith("NO_SENDER")):  # KI-223 ruling: cannot be read -> recorded, no block
                 evidence, unread = {"source": "brief", "verified": False, "status": "UNVERIFIED",
                                     "why": why.split(":")[0], "transcript": pathlib.Path(transcript).as_posix()}, why
             elif why:

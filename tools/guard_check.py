@@ -16,7 +16,8 @@ Rule items (always):
               work is written into) -> judgment (written down on purpose, with judgment_reason and verify). Legal
               exit: register it as one of those; a `text` row is MISSING until then.
   claims      (KI-186) with tools/GUARD_CLAIMS.json and tools/selftest.py in the rules checkout: guard_claims.check,
-              every guard the docs promise maps to selftest checks that assert it (a NOTE when the files are not there)
+              every guard the docs promise maps to selftest checks that assert it (a NOTE when the files are not there; in a project's
+              installed copy, which has no docs, a NOTE names the documents that were not compared)
   ar_repeat   with a known-issues ledger (--ledger, else <D>/KNOWN_ISSUES.md): an anti-repeat entry (AR-nnn in the
               「相關防重犯條目」 column) that two or more ledger rows cite is a lesson that came back. At least one
               of those rows must have a regression test: a test_ name in its evidence, a REGRESSIONS.json entry
@@ -272,6 +273,9 @@ def main(argv=None):
         rebuild = f"fix what `python -I -X utf8 \"{tools.as_posix()}/guard_claims.py\" --repo \"{rules.as_posix()}\"` lists"
         try:
             found, _, n = claims.check(rules)
+            without = claims.not_installed(rules)
+            if without:
+                print(f"NOTE    {claims.note(without)}")
             item("claims", not found, f"claims={n['claims']} tested={n['tested']} unmapped={n['unmapped']}"
                  + (f"; {'; '.join(found[:3])}"[:400] if found else ""), rebuild)
         except claims.CannotRun as error:
@@ -282,7 +286,7 @@ def main(argv=None):
         print(f"NOTE    ar_repeat: no known-issues ledger{' at ' + ledger.as_posix() if ledger else ''} (--ledger), not checked")
     else:
         regressions = []
-        variant_files = sorted((rules / "adapters").glob("*/REGRESSIONS.json"))
+        variant_files = _load("variant_info").adapter_files(rules, "REGRESSIONS.json")
         for path in [rules / "tools" / "REGRESSIONS.json"] + variant_files:
             try:
                 regressions += json.loads(path.read_text(encoding="utf-8-sig")).get("tests", [])

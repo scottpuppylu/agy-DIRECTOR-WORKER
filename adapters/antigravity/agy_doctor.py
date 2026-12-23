@@ -35,7 +35,7 @@ REQUIRED_BASE_TOOLS = (
     "guard_rules.json", "vocabulary.json", "consent.py", "heard.py", "notices.py", "request_ledger.py", "rule_hints.py",
 )
 REQUIRED_ADAPTER_FILES = (
-    "agy_common.py", "spec_gate_hook.py", "GATE_RULES.json", "agy_guard.py",
+    "agy_common.py", "spec_gate_hook.py", "GATE_RULES.json", "agy_guard.py", "agy_guard_main.py",
     "agy_audit.py", "agy_hook_bridge.py", "agy_approval.py", "agy_consent_reader.py", "agy_usage.py", "agy_rules_sync.py",
     "agy_doctor.py", "agy_setup.py", "agy_setup_check.py", "agy_version.py",
     "base_sync_check.py", "VARIANT.json", "BASE_SYNC.json",
@@ -78,8 +78,8 @@ def _run_shell_hook(cmd_line, cwd_dir, payload, extra_env=None):
     env = dict(os.environ, **(extra_env or {}))
     try:
         if os.name == "nt":
-            return subprocess.run("cmd /d /c " + cmd_line, cwd=str(cwd_dir), input=inp, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=30)
-        return subprocess.run(["sh", "-c", cmd_line], cwd=str(cwd_dir), input=inp, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=30)
+            return subprocess.run("cmd /d /c " + cmd_line, cwd=str(cwd_dir), input=inp, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=90)
+        return subprocess.run(["sh", "-c", cmd_line], cwd=str(cwd_dir), input=inp, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=90)
     except (OSError, subprocess.SubprocessError) as exc:
         return exc
 

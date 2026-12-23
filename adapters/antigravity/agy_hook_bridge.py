@@ -532,10 +532,10 @@ def own_hint_lines(rh, event, call, repo, mark=True):
     SessionStart) is known to reach the model, so cmd_pre_invocation alone hands those out and marks them (6.0.0, KI-359)."""
     pending = []
     lines = list(rh.hook_lines(event, call, pathlib.Path(repo), pending=pending))
-    kept = [text for item in pending if "sources" in item for text in _box_texts(item["box"], item["sources"])]
+    kept = {part.strip() for item in pending if "sources" in item for text in _box_texts(item["box"], item["sources"]) for part in [text, *str(text).splitlines()]}
     if mark:
         rh.delivered([item for item in pending if "sources" not in item], None)
-    return [line for line in lines if line not in kept]
+    return [line for line in lines if line.strip() not in kept]
 
 
 def _box_texts(box, sources):
@@ -647,7 +647,7 @@ def _post_tool_hint_call(payload):
     """The PostToolUse call in the base shape rule_hints reads (agy_guard._normalize_call), with the text a write
     put in the file (write_to_file CodeContent, replace_file_content ReplacementContent / ReplacementChunks)."""
     try:
-        norm, _ = load_sibling("agy_guard")._normalize_call(payload)
+        norm, _ = load_sibling("agy_guard_main")._normalize_call(payload)
     except Exception:  # noqa: BLE001
         return None
     if not norm:

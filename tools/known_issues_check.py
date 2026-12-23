@@ -344,7 +344,7 @@ def test_names(registry, repos):
         data = json.loads(pathlib.Path(registry).read_text(encoding="utf-8-sig"))  # 5.0.0 KI-105: BOM ok
         names |= {t.get("name", "") for t in data.get("tests", []) if isinstance(t, dict)}
     for repo in repos:
-        files = [pathlib.Path(repo) / "tools" / "selftest.py"] + sorted(pathlib.Path(repo).glob("tools/selftests/test_*.py")) + sorted(pathlib.Path(repo).glob("adapters/*/selftest*.py"))
+        files = [pathlib.Path(repo) / "tools" / "selftest.py"] + sorted(pathlib.Path(repo).glob("tools/selftests/test_*.py")) + [p for p in sorted(pathlib.Path(repo).glob("adapters/*/selftest*.py")) if ".bak" not in p.parent.name]
         for path in files:
             if path.is_file():
                 given = True

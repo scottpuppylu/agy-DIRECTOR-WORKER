@@ -62,7 +62,10 @@ def resume_of(repo, director):
 
 
 def settings_of(repo):
-    """The settings files of the platform that apply here: the user's, the project's, this machine's."""
+    """The settings files of the platform that apply here: the user's, the project's, this machine's; or the ones the variant names (hook_files)."""
+    named = _load("variant_info").hook_settings(repo)
+    if named is not None:
+        return [data for _, data in named]
     out = []
     for path in (pathlib.Path.home() / ".claude" / "settings.json", repo / ".claude" / "settings.json", repo / ".claude" / "settings.local.json"):
         try:
@@ -75,8 +78,12 @@ def settings_of(repo):
 
 def audit_of(repo, director):
     """The action log: where the hooks write it, else the usual places; None when there is none."""
+    try:
+        settings = settings_of(repo)
+    except ValueError:  # what is wrong with the variant's field is said where the guards are listed
+        settings = []
     named = re.findall(r"audit_log\.py[^\n]*?--log[ =]+(?:\\?\"([^\"\\]+)|(\S+))", "\n".join(
-        str(h.get("command", "")) for data in settings_of(repo) for rows in (data.get("hooks") or {}).values() if isinstance(rows, list)
+        str(h.get("command", "")) for data in settings for rows in (data.get("hooks") or {}).values() if isinstance(rows, list)
         for e in rows if isinstance(e, dict) for h in e.get("hooks") or [] if isinstance(h, dict)))
     try:
         named = [pathlib.Path(_load("audit_log").expand(a or b, repo)) for a, b in named]
@@ -278,9 +285,12 @@ def main(argv=None):
         (todo if "WARN" in line else skipped).append(line.split("：")[0].strip("~ "))
     try:
         have, missing = wiring(repo, config)
+        none = _load("variant_info").no_hook_file()
         if a.what == "health" or not have:
-            print("GUARDS 接了：" + ("、".join(f"{n}（{'、'.join(e)}）" for n, e in sorted(have.items())) or "一個都沒有")
+            print("GUARDS 接了：" + ("、".join(f"{n}（{'、'.join(e)}）" for n, e in sorted(have.items())) or f"一個都沒有{f'（這個平台沒有掛鉤檔：{none}）' if none else ''}")
                   + ("；沒接：" + "、".join(missing) if missing else ""))
+        if none:
+            skipped.append("掛鉤檔：平台版寫明沒有，所以沒有去看哪些防護接上了")
         if not have:
             skipped.append("沒接自動檢查：工作途中不會有提醒，也擋不到動作；派工和交件的檢查在這裡跑")
     except Exception as error:  # noqa: BLE001

@@ -201,9 +201,17 @@ def layer_notes(entry, held):
     return []
 
 
+def adapter_files(top, pattern):
+    """The files adapters/*/PATTERN below TOP, without the backup folders of an upgrade (variant_info.py)."""
+    spec = importlib.util.spec_from_file_location("dw_variant_info", pathlib.Path(__file__).with_name("variant_info.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.adapter_files(top, pattern)
+
+
 def elsewhere(repo, suite, name):
     """5.1.0 (KI-336): where a name that its suite lacks is: another self-test of this checkout, or nowhere."""
-    files = [repo / "tools" / "selftest.py", *sorted((repo / "tools" / "selftests").glob("test_*.py")), *sorted((repo / "adapters").glob("*/selftest*.py"))]
+    files = [repo / "tools" / "selftest.py", *sorted((repo / "tools" / "selftests").glob("test_*.py")), *adapter_files(repo, "selftest*.py")]
     found = [f.relative_to(repo).as_posix() for f in files if f != suite and defines(f, name)]
     return f"it is in {', '.join(found)}: fix the row's layer / suite" if found else "in no self-test of this checkout"
 
@@ -1109,7 +1117,7 @@ def main(argv=None):
     repo = pathlib.Path(a.repo).resolve()
     registry = pathlib.Path(a.registry) if a.registry else repo / "tools" / "REGRESSIONS.json"
     # 5.0.0 C2W: a variant's own tests live in adapters/<x>/REGRESSIONS.json (read with the base file)
-    paths = [registry] + ([] if a.registry else sorted((repo / "adapters").glob("*/REGRESSIONS.json")))
+    paths = [registry] + ([] if a.registry else adapter_files(repo, "REGRESSIONS.json"))
     entries, problems, where = [], [], {}
     for path in paths:
         try:

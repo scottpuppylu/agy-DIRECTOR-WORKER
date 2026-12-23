@@ -18,7 +18,7 @@ The built-in reader reads Claude Code JSONL ({"type", "message": {"role", "conte
     user]") stays user / text with meta.host = true, so is_user says no;
   - 6.0.0 KI-351: what the user types while the agent works is no user line but an attachment (queued_command) whose
     origin is human -> user / text (meta.queued); one of another session or of a background task is left out;
-  - a user line whose origin is written and is not human (another session, a task) -> user / text with meta.host;
+  - a user line whose origin is written and is not human (another session, a task) -> user / text with meta.host; one that writes no origin has meta.unmarked;
     an api-request-blob is a copy of a request and never read;
   - isMeta lines and side chains (a subagent's prompt and its turns, meta.sidechain) -> system / system; so is the
     summary the host writes when it compacts a conversation (isCompactSummary, KI-320): the agent wrote it, not the user;
@@ -302,7 +302,7 @@ def claude_stream(source, results=True):
             continue
         typed = HOST_BLOCKS.sub(" ", text).strip()
         if typed and sender in (None, "human"):
-            yield msg("user", text, entry, "text", seq=seq)
+            yield msg("user", text, entry, "text", seq=seq, **({} if sender else {"unmarked": True}))
         elif text.strip():
             yield msg("user", text, entry, "text", seq=seq, host=True)
 

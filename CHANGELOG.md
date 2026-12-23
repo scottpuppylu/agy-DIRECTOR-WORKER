@@ -4,11 +4,11 @@
 
 ## 6.0.0+agy.13 — 2026-12-22
 
-跟上基板 DIRECTOR-WORK 6.0.0（commit `61e3b68`）。MAJOR：整合和優化，並修實際專案用 5.1.0 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 6.0.0 段；這裡只寫 agy 自己的部分。
+跟上基板 DIRECTOR-WORK 6.0.0（commit `d76a679`）。MAJOR：整合和優化，並修實際專案用 5.1.0 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 6.0.0 段；這裡只寫 agy 自己的部分。
 
 | 上游項目 | 怎麼處理（沿用／改寫／不做） | 理由 |
 |---|---|---|
-| 基板 6.0.0 的檔案（KI-340～427） | 沿用 | 逐位元組相同，`base_sync_check --strict` 是 PASS |
+| 基板 6.0.0 的檔案（KI-340～432） | 沿用 | 逐位元組相同，`base_sync_check --strict` 是 PASS |
 | KI-372、KI-418（同意、刪檔、先問的六件事） | 沿用 | 直接用基板的 `asks_first`、`released`、`consent.py`；agy 自己寫過的刪檔同意程式 `agy_consent.py`（沒有發行過）拿掉 |
 | KI-394（換手清單） | 改寫 | 開新對話的事件分不出子代理，改在使用者說第一句話時說 |
 | KI-360（壓縮太頻繁）、子代理停下時的提醒 | 不做 | 宿主的紀錄沒有壓縮前後的 token 數，hook 也沒有子代理結束的事件 |
@@ -27,6 +27,13 @@
 - 專案的規則檔寫了某個動作不用問：總監記一次使用者說過的話（`consent.py grant --always`），以後各對話都算；規則檔的一行字本身不算同意。
 - `agy_consent_reader.py`（KI-372）：同一個專案也在 Claude Code 開時，那邊的對話照基板的讀法判斷，`consent.py` 記得進去。Antigravity 的守門仍然只認自己宿主的紀錄。
 - `agy_guard.py`：自己出錯或讀不到規則檔時，照基板 `safe_hook_guard.py`：讀檔、存進度、修復的指令照常，其他擋下，總監的對話也一樣（很多人開著 turbo，詢問框沒有人看）。訊息附修復指令。讀不到使用者的話時只是不放行，不影響其他工作。
+- `agy_guard.py` 改成小啟動程式，規則搬到 `agy_guard_main.py`（KI-432）：官方文件寫明 hook 當掉時平台會照做。以前 `agy_guard.py` 或 `agy_common.py` 改壞，或掛鉤選項寫錯，等於沒有守門；現在會擋。
+- 外掛和專案的守門看同一個動作，只算用掉一次同意（以前要用兩次）。
+- `VARIANT.json` 補 `hook_files`、`rollback_command`：`dw.py`、`migrate_check.py`、`install.py` 看的是 Antigravity 的掛鉤檔，不再說防護都沒接。
+- `agy_consent_reader.py` 補 `calls_of`、`WORTH`：基板查「同意之後跑過什麼」時讀得懂這裡的對話，長對話也不用整行解讀。
+- `agy_guard.py`：沒開 `--b7-pre-tool` 時，兩行以上的待送提醒會跟著放行的動作印出來一次；現在只由 `PreInvocation` 送。
+- `/dw-dispatch`：寫明六欄、第 7 欄和 `templates/work_order/` 的說明頁（跟著基板的新工單）。
+- `agy_setup.py --apply` 會印出基板升級要問使用者的事、停用的同意、沒查成的項目；以前沒有印。
 - 對話紀錄改成分段讀（KI-427）：`agy_reader.py`、`agy_audit.py`、`agy_consent_reader.py` 不再把整個檔讀進記憶體；7.3 MB 的紀錄實測約 1 秒、記憶體 4 MB。
 - `agy_hook_bridge.py stop-check`（KI-386）：基板的收尾檢查現在看得到這個對話做過什麼（改了哪些檔、跑過什麼、背景工作結束了沒），以前只看得到最後一則回覆。
 - `agy_hook_bridge.py post-tool`（KI-426）：重複看 log 的判斷改用基板 `poll_hint.py`：看背景工作（`manage_task`）第 2 次就提醒，看沒有變過的 log 的另一段不算，中間使用者說過話就重新算。
@@ -35,12 +42,12 @@
 - `spec_gate_hook.py`（KI-417）：包在 here-document 或 `-c` 裡、真的會執行的 `spec_gate.py approve` 也擋；只是寫進檔案或提交訊息的不擋。
 - `agy_setup_check.py`（KI-404）：`PO_PENDING.md` 的欄位只有空白字（`<…>`、`TBD`、`待填`、`待定` 等）算沒填；「待使用者試玩後定案」算有填。
 - 外掛 `seatbelt_hook.py`：`get_payload` 這類名字不再被當成付款。
-- `agy_setup.py --back-to <舊版資料夾>`（KI-422）：退回上一版，由舊版自己的安裝程式重寫工具和掛鉤。
+- `agy_setup.py rollback --to <DIRECTOR> --version <版號> --execute`（KI-422）：升級完會印這一行。它找得到舊版規則包就由舊版自己的安裝程式重寫工具和掛鉤，使用者自己加的掛鉤留著；找不到就什麼都不改，並說怎麼拿到。`--back-to <舊版資料夾>` 直接指定資料夾。
 - `agy_approval.py`（KI-372）：初衷卡的核准不再只看「原話有沒有出現在訊息裡」。以前使用者說「先不要」又引用那句話，也會被當成核准。現在訊息比原話多，或之後又說了話，就先列出完整原文給總監讀；總監讀完後在卡上加一行就核准，寫法不拘，提到最新那一則的編號或照抄那句話都行；程式只核對那則訊息真的存在，使用者不用多做事。
 - `agy_hook_bridge.py`（KI-359）：待送的提醒印出來之後才記成已送達；hook 中途結束，下一次會再送。工具放行時附的說明不算送達。
 - `agy_hook_bridge.py`（KI-375、KI-343）：使用者說新的話時，列出要求清單更新之後他說過的話；和他以前糾正過的事很像時也會提醒。
 - `agy_setup.py`（KI-347、KI-374）：安裝完會印出提醒，請總監看專案的開關寫在哪裡；加 `--no-copy-tools` 時也會建立空的 `DIRECTOR/REQUESTS.md`（已有的不動）。
-- `agy_setup.py`：`PreToolUse`、`PostToolUse`、`Stop` 的時限改成 30 秒，`PreInvocation` 改成 20 秒。電腦很忙時實測會超過原本的 10～15 秒，提醒會被切掉。`agy_doctor.py --probe-hooks` 的等待上限也從 20 秒改成 30 秒，和 hook 一致。
+- 掛鉤時限（KI-432）：會擋人的 90 秒，其他 60 秒（以前 10～15 秒）。電腦很忙時實測會超過，平台就不等檢查直接照做。升級時舊設定一起改，使用者自己加的掛鉤不動，加在我們那幾組裡的也留著（以前會被蓋掉）。守門和規格門 75 秒還沒查完就自己先停，訊息寫「電腦忙，照原樣再跑一次」；讀檔照常。`agy_doctor.py --probe-hooks` 的等待上限也是 90 秒。
 - `agy_guard.py`（KI-381）：附給總監照跑的 `consent.py` 指令，路徑加雙引號，專案路徑有空白時照樣能跑。
 - `agy_hook_bridge.py`（KI-383）：回合結束時 git 太慢沒有回答，不再當成沒有改動，會提醒這次沒有查 `RESUME_STATE.md` 夠不夠新；只提醒，不擋。
 - `agy_guard.py`（KI-369）：代理可以刪自己這個對話 `scratch/` 裡的東西，但只限宿主紀錄看得到是這個對話建立的（寫檔工具、`mkdir`／`New-Item`、`>`、`Set-Content`、`Out-File`），而且那次呼叫有成功的結果：被 hook 擋下、失敗、還在跑、沒有結果的都不算，檔案最後改動早於那次呼叫的也不算；還不存在的路徑也算，因為沒有東西會不見。資料夾裡只要有一個檔案沒有紀錄（腳本產生的、搬進來的、複製來的），就照一般刪檔先問。真實案例：先清空測試資料夾再重建的一行被擋，舊資料夾一直留著。`scratch/` 本身、別的對話、連到外面的連結、同一行還刪別的東西、刪之前同一行先搬東西進去，照擋。
@@ -54,7 +61,7 @@
 - `agy_hook_bridge.py`：開工時檢查提醒送不送得到（資料夾能不能寫、`hooks.json` 兩邊接得上），送不到就說一次 `REMINDERS_NOT_DELIVERED`。
 - `agy_guard.py`：以前丟掉的提醒補送：暫停檢查的提醒、讀不懂的危險規則、詢問使用者時和重複迴圈時一起出現的提醒；額度不明在一個對話裡說一次。
 - `agy_approval.py`：初衷卡還沒核准時，規格門又擋下一次動作，就再說一次在等什麼。
-- 新增測試組 `test_ki_372_agy_delete_files`、`test_ki_409_agy_real_pause`、`test_ki_410_agy_plugin_tool_name`、`test_ki_404_agy_reminders_arrive`、`test_ki_372_agy_two_shapes`、`test_ki_372_agy_approval_read_first`、`test_ki_359_agy_delivery`、`test_600_agy_base_parts_used`；`test_ki_299_agy_release` 改成測同意紀錄。
+- 新增測試組 `test_ki_372_agy_delete_files`、`test_ki_409_agy_real_pause`、`test_ki_410_agy_plugin_tool_name`、`test_ki_404_agy_reminders_arrive`、`test_ki_372_agy_two_shapes`、`test_ki_372_agy_approval_read_first`、`test_ki_359_agy_delivery`、`test_600_agy_base_parts_used`、`test_600_agy_guard_always_answers`、`test_600_agy_upgrade_and_back`、`test_600_agy_one_call_one_use`；`test_ki_299_agy_release` 改成測同意紀錄。
 
 ### 規則檔改動
 

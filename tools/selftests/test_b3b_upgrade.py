@@ -282,11 +282,22 @@ def test_b3b_back_is_tested(tmp):
     check("b3b stop_lasting", consent.stop_lasting([repo], "5.1.0") == ["G-1 git push origin main"] == consent.stopped([repo]))
 
 
+def b3b_tag_510(root):
+    """The released 5.1.0 this repository upgrades from: v5.1.0 in the base; in a platform's repository (VERSION 6.0.0+agy.13) the last of its own,
+    v5.1.0+agy.12, also when the base's tag is there. Where there is none: what is missing, which no `git archive` finds."""
+    own = re.search(r"\+([A-Za-z]+)", (root / "VERSION").read_text(encoding="utf-8-sig"))
+    if not own:
+        return "v5.1.0"
+    said = subprocess.run(["git", "-C", str(root), "tag", "-l", f"v5.1.0+{own[1]}.*"], capture_output=True, encoding="utf-8").stdout.split()
+    return max((t for t in said if t.rsplit(".", 1)[1].isdigit()), key=lambda t: int(t.rsplit(".", 1)[1]), default=f"v5.1.0+{own[1]}.N")
+
+
 def test_b3b_real_510(tmp):
     """X-57 with the real 5.1.0: install, set up, up to this version, set up, back: the hooks answer at every step."""
-    held = subprocess.run(["git", "-C", str(TOOLS.parent), "archive", "--format=zip", "v5.1.0"], capture_output=True)
-    if held.returncode:
-        skip("b3b_real_510", "the tag v5.1.0 is not in this checkout")
+    tag = b3b_tag_510(TOOLS.parent)
+    held = subprocess.run(["git", "-C", str(TOOLS.parent), "archive", "--format=zip", tag], capture_output=True)
+    if held.returncode:  # regress_all.py counts a skip as a failure, and the cloud runs it with every tag (selftest.yml, --new)
+        skip("b3b_real_510", f"the tag {tag} is not in this checkout")
         return
     old, repo = tmp / "v510", tmp / "real"
     with zipfile.ZipFile(io.BytesIO(held.stdout)) as pack:
@@ -317,9 +328,24 @@ def test_b3b_real_510(tmp):
     data = json.loads(settings.read_text(encoding="utf-8"))
     check("b3b real: set up", code2 == 0 and "safe_hook_guard.py" in str(data) and answers("ls") == [0] and answers("git push --force origin main") == [2], out2[-900:])
     check("b3b real KI-360: the 250000 of 5.1.0 is asked about, not changed", window == 250000 == data["autoCompactWindow"] and "[window]" in out, out[-1500:])
-    code, out = go(TOOLS / "install.py", "rollback", "--to", tools, "--version", "5.1.0", "--execute")
+    code, out = go(TOOLS / "install.py", "rollback", "--to", tools, "--version", tag[1:], "--execute")
     text = settings.read_text(encoding="utf-8")
     check("b3b real: back, set up by 5.1.0 itself", code == 0 and "written and tested by the old version" in out and answers("ls") == [0]
           and "safe_hook_guard" not in text and "python mine.py" in text and json.loads(text)["autoCompactWindow"] == 250000, out[-1200:])
     code, out = go(tools / "install.py", "check", "--to", tools)
-    check("b3b real: every file of 5.1.0 is as it was", code == 0 and "INSTALL_CHECK: PASS" in out and "version=5.1.0" in out, out[-500:])
+    check("b3b real: every file of 5.1.0 is as it was", code == 0 and "INSTALL_CHECK: PASS" in out and f"version={tag[1:]}" in out, out[-500:])
+
+
+def test_b3b_the_release_a_platform_upgrades_from(tmp):
+    """b3b_tag_510: the base takes v5.1.0 and nothing else, a platform's repository its own last 5.1.0; a tag that is not there is named and never replaced."""
+    repo = git_fixture(tmp / "tags")
+    cases = (("6.0.0", (), "v5.1.0"), ("6.0.0", ("v5.1.0", "v5.1.0+agy.12"), "v5.1.0"), ("6.0.0+agy.13", ("v5.1.0+agy.9", "v5.1.0+agy.12", "v5.1.0+cld.20", "v5.1.0"), "v5.1.0+agy.12"),
+             ("6.0.0+ds.13", ("v5.1.0+ds.12",), "v5.1.0+ds.12"), ("6.0.0+cdx.20", ("v5.1.0", "v5.1.0+cld.6", "v5.0.0+cdx.1"), "v5.1.0+cdx.N"))
+    for version, tags, want in cases:
+        for tag in subprocess.run(["git", "-C", str(repo), "tag", "-l"], capture_output=True, encoding="utf-8").stdout.split():
+            subprocess.run(["git", "-C", str(repo), "tag", "-d", tag], check=True, capture_output=True)
+        for tag in tags:
+            subprocess.run(["git", "-C", str(repo), "tag", tag], check=True, capture_output=True)
+        f502_write(repo, {"VERSION": version + "\n"})
+        check(f"b3b tag: {version} with {len(tags)} tags", (got := b3b_tag_510(repo)) == want, got)
+    check("b3b tag: a missing one is no archive", subprocess.run(["git", "-C", str(repo), "archive", "v5.1.0+cdx.N"], capture_output=True).returncode != 0)

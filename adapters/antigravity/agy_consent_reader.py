@@ -12,6 +12,7 @@ So this module writes a copy in the shape the base reads:
                           under the base names and what came back (6.0.0: stop_gate and hook_guard read those too)
   spoken(entry)           base contract: {"id", "text", "sure", "at"} when a line is something the user said or chose, else None.
                           A line whose id does not begin with agy- is Claude Code's: the base's own reading judges it (6.0.0)
+  calls_of(entry)         base contract: the tool calls and what came back in a line
   transcript_of(session)  base contract: the fresh copy of this conversation, found by its id; None when there is no log
   trusted(book, roots)    the guard's question: is the conversation a consent record cites really this copy, rebuilt just now
   has_user(log)           did a person type in this conversation (a subagent's has no such step)
@@ -37,6 +38,8 @@ SAID_MOST = 20_000  # characters of one tool answer in the copy: what the base l
 MADE = re.compile(r"^(?:Created file|File created)\b", re.M)  # the host's answer to a file tool that made a new file
 # the host's own message when a command that went on in the background ends; <step>: the step_index of the call's result
 ENDED = re.compile(r'content=Task id "(?P<cid>[\w-]+)/task-(?P<step>\d+)" finished with result:(?P<said>.*)', re.S)
+# base worth(): one of these stands in every line spoken() can read (this copy's lines and Claude Code's); the rest is not parsed
+WORTH = (b'"type": "user"', b'"type":"user"', b'"role": "user"', b'"role":"user"', b'"queued_command"', b'"queue-operation"')
 _MODULES = {}
 
 
@@ -72,7 +75,7 @@ def lines_of(cid, steps, tools=True):
     """The host's steps in the shape the base reads, in the order of the log. TOOLS: also the tool calls with what came back, under the base
     names (stop_gate, hook_guard: what was made, changed, run); else only what was said. A command that goes on in the background says so
     and ends with the host's own message (task-<step> finished)."""
-    ap, common, guard, audit = _sibling("agy_approval"), _sibling("agy_common"), _sibling("agy_guard"), _sibling("agy_audit")
+    ap, common, guard, audit = _sibling("agy_approval"), _sibling("agy_common"), _sibling("agy_guard_main"), _sibling("agy_audit")
     kinds, answered, running = getattr(steps, "kinds", None), {}, {}
     for at in range(len(steps)):
         kind = kinds[at] if kinds else None
@@ -219,6 +222,11 @@ def spoken(entry):
         return dict(out, text="\n".join(f"{q} -> {a}" for q, a in answers.items()), card=True)
     text = "\n".join(p.get("text") or "" for p in entry["message"]["content"]).strip()
     return dict(out, text=text) if text else None
+
+
+def calls_of(entry):
+    """The tool calls and answers a line holds: the copy and Claude Code's own lines have the same form, so the base's reading is right for both."""
+    return _claude_code().parts(entry)
 
 
 def transcript_of(session):

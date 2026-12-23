@@ -308,6 +308,7 @@ def expect(name, tool, code, *args, cwd=None, says=None, lacks=None):
 # git fixtures is skipped, by name, only when no git program is on PATH; with git, a fixture error still fails.
 GIT = shutil.which("git")
 skipped = []
+OTHER_TEXTS = []  # what a group did not look at because this is a platform's repo (other_texts)
 # Groups that build git fixtures (found by a run with git off PATH, 2026-11-08); guarded() skips them by name
 # without git, and also skips any other group that dies on a missing program, so a new git test cannot crash the run.
 GIT_GROUPS = {
@@ -1457,6 +1458,7 @@ def test_must_read_reasons():
         wanted.append(("templates/RESUME_STATE.md", template, field))
     for path, text, needle in wanted:
         total += 1
+        needle = wanted_here(root, path, needle)
         if needle not in text:
             failures.append(f"must-read reasons: {path} lacks {needle!r}; the must-read docs point to docs/10 and the template for it")
 
@@ -11263,7 +11265,7 @@ def learn(logs):
 
 def group_result(test, args):
     """Run one group: {name, total, failures, skipped, ran, seconds} of it alone."""
-    start, marks = time.monotonic(), (total, len(failures), len(skipped), len(RAN_GROUPS))
+    start, marks = time.monotonic(), (total, len(failures), len(skipped), len(RAN_GROUPS), len(OTHER_TEXTS))
     CALLS.update(inside=0, started=0)
     LATE.clear()
     subprocess.run = smart_run
@@ -11271,7 +11273,7 @@ def group_result(test, args):
         guarded(test, *args)
         CALLS["git"] = {True: "yes", False: "no", None: "?"}[saw()]
     return {"name": test.__name__, "total": total - marks[0], "failures": failures[marks[1]:], "skipped": skipped[marks[2]:],
-            "ran": RAN_GROUPS[marks[3]:], "seconds": round(time.monotonic() - start, 1), "calls": dict(CALLS), "late": bool(LATE)}
+            "ran": RAN_GROUPS[marks[3]:], "not_here": OTHER_TEXTS[marks[4]:], "seconds": round(time.monotonic() - start, 1), "calls": dict(CALLS), "late": bool(LATE)}
 
 
 def progress(done, count, got, again=False):
@@ -11279,8 +11281,8 @@ def progress(done, count, got, again=False):
     state = "LATE" if again else "FAIL" if bad else "skip" if got["skipped"] and not got["total"] else "ok"
     print(f"[{done}/{count}] {state} {got['name']} {got['total'] - bad}/{got['total']} {got['seconds']:.0f}s"
           + (f" started={got['calls']['started']} inside={got['calls']['inside']} git={got['calls']['git']}" if got.get("calls") else ""), flush=True)
-    for failure in got["failures"]:
-        print(f"    {failure}", flush=True)
+    for line in [*got["failures"], *(f"NOT_LOOKED_AT here: {x}" for x in dict.fromkeys(got.get("not_here", ())))]:
+        print(f"    {line}", flush=True)
 
 
 def worker_loop(groups):
@@ -15314,6 +15316,39 @@ def own_changelog_197(root):
     return path.read_text(encoding="utf-8") if path.is_file() else upstream_300(root)[1]
 
 
+def platform_repo(root):
+    """6.0.0: is the repo at ROOT a platform's (its README.md and CHANGELOG.md are its own, the base's are in the files upstream_300 reads)?"""
+    return (root / "BASE_VERSION").is_file() and (root / "CHANGELOG-upstream.md").is_file()
+
+
+def wanted_here(root, name, phrase):
+    """6.0.0: PHRASE as the file NAME of the repo at ROOT has to hold it. A platform writes its own README, so of a row of the base's map only the name of the
+    file is asked there, and of a sentence about the base's own history nothing; said in the result (other_texts), and the base keeps every word."""
+    if name != "README.md" or not platform_repo(root):
+        return phrase
+    row = re.match(r"\| (`docs/[^`|]+`) \|", phrase)
+    if not row and phrase != BASE_HISTORY:
+        return phrase
+    other_texts(f"README.md is the platform's own: it only has to name {row[1]}" if row else f"README.md is the platform's own: not the base's sentence {phrase!r}")
+    return row[1] if row else ""
+
+
+def other_texts(what):
+    """6.0.0: a check left out because this is a platform's repo: printed with the group's result, so nothing is left out in silence."""
+    OTHER_TEXTS.append(what)
+
+
+def unanswered_here(root, unsaid, found, known):
+    """6.0.0: (the files and tests with no purpose, the candidates with no answer) DW has to answer for in the repo at ROOT. What is in a platform's own adapters/
+    folder, also a part it shares with a file of the base, is that platform's to answer; the group says how much of it there is."""
+    found, own = [x for x in found if x[0] not in known], platform_repo(root)
+    left = [x for x in unsaid if own and x.startswith("adapters/")], [x for x in found if own and "adapters/" in x[1]]
+    if any(left):
+        other_texts(f"of the platform's own files {len(left[0])} thing(s) without a purpose and {len(left[1])} candidate(s) without an answer: "
+                    + "; ".join([*left[0], *(line for _, line in left[1])])[:600] + " (check_inventory.py map lists them)")
+    return [x for x in unsaid if x not in left[0]], [x for x in found if x not in left[1]]
+
+
 def upstream_300(root):
     """3.0.0 B16 (from the clddw / dshdw selftest override): (VERSION, CHANGELOG text) of the base release this
     checkout carries. A variant keeps the base's in BASE_VERSION and CHANGELOG-upstream.md (its own VERSION and
@@ -18722,14 +18757,20 @@ GOVERN_DOCS_400 = [
 ]
 
 
+def govern_docs_missing(root):
+    """[(file, phrase)] of GOVERN_DOCS_400 that are not in the repo at ROOT; what the base's CHANGELOG says is read where a platform's repo keeps it."""
+    texts = {name: upstream_300(root)[1] if name == "CHANGELOG.md" else (root / name).read_text(encoding="utf-8") if (root / name).is_file() else ""
+             for name in {n for n, _ in GOVERN_DOCS_400}}
+    return [(name, phrase) for name, phrase in GOVERN_DOCS_400 if wanted_here(root, name, phrase) not in texts[name]]
+
+
 def test_govern_docs_400():
     """4.0.0 B5: the governance rules are written where the order says (docs/02, 04, 06b, 07, 13, 15, templates), the
     TASK_REPORT block has the three new lines inside its fence, and docs/10 has the governance lessons 137..146."""
     root = TOOLS.parent
+    lost = govern_docs_missing(root)
     for name, phrase in GOVERN_DOCS_400:
-        path = root / name
-        text = path.read_text(encoding="utf-8") if path.is_file() else ""
-        check(f"docs 4.0.0: {name} has {phrase[:40]!r}", phrase in text)
+        check(f"docs 4.0.0: {name} has {phrase[:40]!r}", (name, phrase) not in lost)
     report = (root / "templates" / "TASK_REPORT.md").read_text(encoding="utf-8")
     fences = [i for i, line in enumerate(report.splitlines()) if line.startswith("```")]
     block = "\n".join(report.splitlines()[fences[0]:fences[1]]) if len(fences) >= 2 else ""
@@ -21656,18 +21697,19 @@ SLIM_MOVED = (
     ("docs/06b_on_demand_procedures.md", "PO 訊息的細節（4.0.0", "`PO_GLOSSARY.md`"),
 )
 
+BASE_HISTORY = "無：已併進基板（`CHANGELOG.md` 3.0.0）。"  # 6.0.0: the 3.0.0 borrow table is history
 # 4.0.0 B8d: what stays in the must-read file: the rule sentence and the pointer to the moved details
 SLIM_KEPT = (
     ("README.md", "**沒寫過程式就選小白模式。**"), ("README.md", "`docs/14`「一般模式和小白模式」"),
-    ("README.md", "無：已併進基板（`CHANGELOG.md` 3.0.0）。"),  # 6.0.0: the 3.0.0 borrow table is history
+    ("README.md", BASE_HISTORY),
     ("BOOTSTRAP.md", "不寫任何檔"), ("BOOTSTRAP.md", "只寫 `<WS>/DIRECTOR/`"), ("BOOTSTRAP.md", "`DIRECTOR/.gitignore`"),
     ("BOOTSTRAP.md", "`docs/13`「快速路徑第 1、2 點」"),
     ("docs/03_communication.md", "術語、英文、代號第一次出現附白話"), ("docs/03_communication.md", "見 `docs/06b`"),
 )
 
 
-def slim_kept_missing(texts, kept=SLIM_KEPT):
-    return [f"{name}: {phrase}" for name, phrase in kept if phrase not in texts.get(name, "")]
+def slim_kept_missing(texts, kept=SLIM_KEPT, root=None):
+    return [f"{name}: {phrase}" for name, phrase in kept if wanted_here(root or TOOLS.parent, name, phrase) not in texts.get(name, "")]
 
 
 def slim_doc_file(texts, doc):
@@ -25931,9 +25973,9 @@ def test_ki_106_disclosure_list(tmp):
     start = readme.find("- hook 擋不到的寫檔")
     block = readme[start:readme.find("\n- ", start + 3)] if start >= 0 else ""
     check("ki106: README has the disclosure list", start >= 0, "no '- hook 擋不到的寫檔' line")
-    upgrading = (TOOLS.parent / "CHANGELOG.md").read_text(encoding="utf-8")  # 6.0.0: the 4.0.0 migration moved there
+    upgrading = upstream_300(TOOLS.parent)[1]  # 6.0.0: the 4.0.0 migration moved there
     check("ki106: the 4.0.0 migration says what the hook cannot stop", "擋不到：用直譯器寫檔" in upgrading and "`curl --output`" in upgrading,
-          "CHANGELOG does not name it")
+          "the base's CHANGELOG does not name it")
     for words, tool, command in KI106_NOT_CAUGHT:
         check(f"ki106: README names {words}", words in block, block[:200])
         got = fb410_shell(command, tool)
@@ -26080,7 +26122,7 @@ def ki031_transcript(path, entries):
 
 
 def ki031_user(text, **extra):
-    return dict({"type": "user", "message": {"role": "user", "content": text}}, **extra)
+    return dict({"type": "user", "origin": {"kind": "human"}, "message": {"role": "user", "content": text}}, **extra)
 
 
 def ki031_agent(text):
@@ -32214,7 +32256,7 @@ def test_ki_211_brief_history_spec_gate_only(tmp):
     home, back = d / "home", []
     talk = home / ".claude" / "projects" / "p" / "s211.jsonl"
     talk.parent.mkdir(parents=True)
-    talk.write_text(json.dumps({"type": "user", "uuid": "user-0211", "timestamp": datetime.datetime.now().astimezone().isoformat(), "sessionId": "s211",
+    talk.write_text(json.dumps({"type": "user", "uuid": "user-0211", "timestamp": datetime.datetime.now().astimezone().isoformat(), "sessionId": "s211", "origin": {"kind": "human"},
                                 "message": {"role": "user", "content": f"可以，核准紀錄照你列的改，{snap} 也刪掉"}}, ensure_ascii=False) + "\n", encoding="utf-8")
     env = dict(os.environ, HOME=str(home), USERPROFILE=str(home), CLAUDE_CODE_SESSION_ID="s211")
     env.pop("CLAUDE_CONFIG_DIR", None)
@@ -32865,7 +32907,7 @@ def test_ki_223_locked_card_latest_yes_only(tmp):
             ("latest rule out", [("        if index < locked and index != latest:", "        if False:")]),
             ("host lines count", []),
             ("locked write not noted", [("locked = -1 if changed else index", "locked = -1")]),
-            ("unreadable fails", [('if why and why.startswith("NO_TRANSCRIPT"):', 'if False:')])):
+            ("unreadable fails", [('if why and (why.startswith("NO_TRANSCRIPT") or why is here and why.startswith("NO_SENDER")):', 'if False:')])):
         module = mutant(source, swaps, f"ki223_{name.replace(' ', '_')}")
         if module is not None and not swaps:  # 5.0.0 KI-253: the host-line rule is transcript_reader.is_user now
             host_reader = mutant(TOOLS / "transcript_reader.py", [(
@@ -34138,9 +34180,9 @@ class Ki299:
             (True, ok, push, [q("<task-notification>done</task-notification>", None)], push, no), (True, ok, push, [told], push, no),
             (True, ok, push, [u("推完了", origin={"kind": "peer"}), u("done", origin={"kind": "task-notification"}), a("要推了")], push, no),
             (True, ok, push, [{"type": "api-request-blob", "message": {"role": "user", "content": "不要推"}, "origin": {"kind": "human"}}], push, no),
-            # no time limit (a night's work), a phone, a message sent while the agent worked, an older version without origin
+            # no time limit (a night's work), a phone, a message sent while the agent worked; an older version without origin: only what he picked (KI-018)
             (False, [u("上線後自己套用", 40)], push, (), push, no), (True, [u("上線後自己套用", 10)], push, (), push, no), (True, [u("推", clientPlatform="android")], push, (), push, no),
-            (True, [q("推")], push, (), push, no), (True, [picked], push, (), push, no), (True, [plain], push, (), push, no),
+            (True, [q("推")], push, (), push, no), (True, [picked], push, (), push, no), (False, [plain], push, (), push, no),
             # nobody typed these
             (False, [a("推 main")], push, (), push, no), (False, [summary], push, (), push, no), (False, [told], push, (), push, no),
             (False, [u("推 main", origin={"kind": "peer"}, isMeta=True)], push, (), push, no), (False, [q("推 main", "peer")], push, (), push, no),
@@ -35396,7 +35438,7 @@ def test_pb2_regress_own_tmp_adapter_registry(tmp):
     rg410_cases("pb2 regress", cases)
     rg410_mutants("pb2 regress", cases, (
         ("shared tmp", [("                more, made = run_one(module, fn, own)", "                more, made = run_one(module, fn, tmp)")]),
-        ("no adapter registry", [('    paths = [registry] + ([] if a.registry else sorted((repo / "adapters").glob("*/REGRESSIONS.json")))',
+        ("no adapter registry", [('    paths = [registry] + ([] if a.registry else adapter_files(repo, "REGRESSIONS.json"))',
                                   "    paths = [registry]")]),
         ("no cross-file duplicate", [("            if name in where and where[name] != label:", "            if False:")]),
     ))
@@ -43136,7 +43178,7 @@ def test_ki_372_what_changed_and_who_records(tmp):
         return out + ["changed before the record"] * (not k.grant([*lines, edit], push, message=0, consent=consent))
     check("ki372 what changed", not (left := changed(k.consent)), left)
     for what, swaps in (("the remote", [('    if mine.get("url") != action.get("url"):', "    if False:")]), ("the commit", [('    if moved and not grant.get("always"):', "    if False:")]),
-                        ("an edit before the record", [('    if action["kind"] not in ("mcp", "run", *OWN_KINDS) and remote_changed(path, cite["offset"]):', "    if False:")])):
+                        ("an edit before the record", [('    if action["kind"] not in ("mcp", "run", *OWN_KINDS) and remote_moved(path, cite["offset"], action, record):', "    if False:")])):
         module = mutant(TOOLS / "consent.py", swaps, "ki372w")
         if module:
             killed(f"ki372 {what}", changed(module))
@@ -44903,11 +44945,13 @@ def test_ki_408_the_words_go_to_the_model(tmp):
     top = pathlib.Path(tmp) / "ki408"
     top.mkdir(parents=True)
     safety, gate, consent = load_tool_240("safety_gate"), load_tool_240("gate_check"), load_tool_240("consent")
+    safety.DEFAULT_STRENGTH = "standard"  # a platform version may have another default; what is tested here is light below standard
     entry = lambda answer, n=7, status="answered": (
         f"ID: OD-{n}\nCREATED: 2026-12-22 10:00\nSTATUS: {status}\nQUESTION: strength light for this project?\nANSWER: {answer}\nRESOLUTION:\n\n")
     page = lambda text: (top / "PO_PENDING.md").write_text(text, encoding="utf-8")
 
     def look(module=safety):
+        module.DEFAULT_STRENGTH = "standard"
         config, notes = module.from_data({"strength": "light"})[0], []
         config["_dir"] = str(top)
         return module.loosening_problems(config, "Standard", notes), "\n".join(notes), config["tests_first"]
@@ -46153,7 +46197,7 @@ def test_ki_418_the_way_named_can_be_gone(tmp):
                 out.append((line, str(why)))
         return out
     check("ki418 the line a stop names can be recorded, or it says how to write it", not wrong(load_tool_240("hook_guard")), wrong(load_tool_240("hook_guard")))
-    module = mutant(TOOLS / "hook_guard.py", [('if notes else ""), command, bool(known))', 'if notes else ""), command)')], "ki418named")
+    module = mutant(TOOLS / "hook_guard.py", [('" if not rows else\n', '" if False else\n'), ('" + "\\n另外記 ".join(rows)', '" + "".join(rows or [f"{tool} grant --message 編號 -- git push"])')], "ki418named")
     if module:
         killed("ki418 a line that cannot be recorded is named", wrong(module))
 

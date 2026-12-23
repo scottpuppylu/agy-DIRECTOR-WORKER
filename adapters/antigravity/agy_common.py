@@ -16,6 +16,7 @@ import os
 import pathlib
 import re
 import sys
+import threading
 
 HERE = pathlib.Path(__file__).resolve().parent
 
@@ -93,6 +94,19 @@ partial_line = _BASE_COMMON.partial_line
 def pause_flag(director):
     """The pause file of a DIRECTOR folder. Its name has one source, the base pause_ctl.py that writes it (6.0.0, KI-409)."""
     return load_base_tool("pause_ctl", here=HERE).flag_paths(argparse.Namespace(flag=None, director=str(director)))[0]
+
+
+def answer_in_time(seconds, give):
+    """6.0.0 KI-432: a clock that runs GIVE() (the decision, printed) and ends this process after SECONDS; cancel() it when the hook is
+    done. The host lets a call through when its hook runs out of time, so a gate has to answer before that."""
+    def late():
+        give()
+        sys.stdout.flush()
+        os._exit(0)
+    clock = threading.Timer(seconds, late)
+    clock.daemon = True
+    clock.start()
+    return clock
 
 
 def safe_cid(cid):

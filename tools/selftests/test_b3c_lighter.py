@@ -198,9 +198,8 @@ def test_b3c_what_the_project_has(tmp):
     empty.mkdir()
     check("b3c map: an empty project hears nothing to do", run("check_inventory.py", "map", "--repo", empty)[0] == 3)
     ours, found, _ = inventory.the_map(TOOLS.parent)
-    known = inventory.answers(TOOLS / "INVENTORY_DECIDED.jsonl")
-    check("b3c map: DW itself has nothing without a kind and a purpose, and an answer for every candidate", len(ours) > 900 and not [r["name"] for r in ours if not r["purpose"]]
-          and not [x for x in found if x[0] not in known], ([r["name"] for r in ours if not r["purpose"]], [x for x in found if x[0] not in known]))
+    unsaid, open_ones = unanswered_here(TOOLS.parent, [r["name"] for r in ours if not r["purpose"]], found, inventory.answers(TOOLS / "INVENTORY_DECIDED.jsonl"))
+    check("b3c map: DW itself has nothing without a kind and a purpose, and an answer for every candidate", len(ours) > 900 and not unsaid and not open_ones, (unsaid, open_ones))
 
 
 def test_b3c_join_or_new(tmp):

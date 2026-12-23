@@ -196,9 +196,17 @@ def read_registry(path):
     return data
 
 
+def adapter_files(top, pattern):
+    """The files adapters/*/PATTERN below TOP, without the backup folders of an upgrade (variant_info.py)."""
+    spec = importlib.util.spec_from_file_location("dw_variant_info", pathlib.Path(__file__).with_name("variant_info.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.adapter_files(top, pattern)
+
+
 def find_registry(variant):
     """The one adapters/*/BASE_SYNC.json of the variant."""
-    found = sorted((pathlib.Path(variant) / "adapters").glob("*/BASE_SYNC.json"))
+    found = adapter_files(variant, "BASE_SYNC.json")
     if len(found) != 1:
         raise CannotRun(f"{len(found)} adapters/*/BASE_SYNC.json in {variant}: give --registry")
     return found[0]

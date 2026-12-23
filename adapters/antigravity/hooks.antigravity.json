@@ -7,7 +7,7 @@
           {
             "type": "command",
             "command": "python -B -I -X utf8 DIRECTOR/adapters/antigravity/spec_gate_hook.py --brief DIRECTOR/BRIEF.md --director DIRECTOR --tools DIRECTOR/tools --audit DIRECTOR/audit/{worktree}.jsonl --bridge-state DIRECTOR/.bridge_state",
-            "timeout": 30
+            "timeout": 90
           }
         ]
       }
@@ -21,7 +21,7 @@
           {
             "type": "command",
             "command": "python -B -I -X utf8 DIRECTOR/adapters/antigravity/agy_guard.py --rules DIRECTOR/tools/guard_rules.json --profile worker --mode remind --protect DIRECTOR --pause-flag DIRECTOR/PAUSE --sessions DIRECTOR/.sessions.json --audit DIRECTOR/audit/{worktree}.jsonl --bridge-state DIRECTOR/.bridge_state",
-            "timeout": 30
+            "timeout": 90
           }
         ]
       }
@@ -32,7 +32,7 @@
       {
         "type": "command",
         "command": "python -B -I -X utf8 DIRECTOR/adapters/antigravity/agy_hook_bridge.py session-start --resume DIRECTOR/RESUME_STATE.md --state-dir DIRECTOR/.bridge_state --banner",
-        "timeout": 10
+        "timeout": 60
       }
     ],
     "PostToolUse": [
@@ -42,7 +42,7 @@
           {
             "type": "command",
             "command": "python -B -I -X utf8 DIRECTOR/adapters/antigravity/agy_hook_bridge.py post-tool --audit-log DIRECTOR/audit/{worktree}.jsonl --state-dir DIRECTOR/.bridge_state --inject-scan",
-            "timeout": 30
+            "timeout": 60
           }
         ]
       }
@@ -51,14 +51,14 @@
       {
         "type": "command",
         "command": "python -B -I -X utf8 DIRECTOR/adapters/antigravity/agy_hook_bridge.py pre-invocation --state-dir DIRECTOR/.bridge_state --resume DIRECTOR/RESUME_STATE.md --config DIRECTOR/director_work.json --brief DIRECTOR/BRIEF.md --tools DIRECTOR/tools --sessions DIRECTOR/.sessions.json",
-        "timeout": 20
+        "timeout": 60
       }
     ],
     "Stop": [
       {
         "type": "command",
         "command": "python -B -I -X utf8 DIRECTOR/adapters/antigravity/agy_hook_bridge.py stop-check --resume DIRECTOR/RESUME_STATE.md --repo . --sessions DIRECTOR/.sessions.json --state-dir DIRECTOR/.bridge_state",
-        "timeout": 30
+        "timeout": 60
       }
     ]
   }

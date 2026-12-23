@@ -22,7 +22,8 @@ Problems (exit 1):
   CLAIM_SAYS          a doc_says phrase is missing from the claim's row or line (L-079: the docs say what the code does)
 Entries with `unmapped` are listed as UNMAPPED lines (reported, not failing): a statement or a decision not to build
 something has no behaviour a test can trigger. Last line `GUARD_CLAIMS: PASS|FAIL claims=N tested=T unmapped=U
-problems=P`; exit 0 PASS, 1 a problem, 2 cannot run (no claims file, no selftest, a section heading not found).
+problems=P`; a project's installed tools/ (INSTALL_MANIFEST.json, no PURPOSE.md) has no docs, so there a NOTE line names the
+documents whose words were not compared, and the entries and their tests are checked; exit 0 PASS, 1 a problem, 2 cannot run (no claims file, no selftest, a section heading not found).
 Standard library only.
 """
 import argparse
@@ -129,10 +130,23 @@ def load(repo, claims_path=None):
     return data
 
 
+def not_installed(repo, claims_path=None):
+    """The documents of the claims that an installation does not have: REPO is the copy a project installed (its record is there, the rule pack's own files are not)."""
+    repo = pathlib.Path(repo)
+    if not (repo / "tools" / "INSTALL_MANIFEST.json").is_file() or (repo / "PURPOSE.md").is_file():
+        return []
+    data = load(repo, claims_path)
+    return sorted({f for c in [*data["claims"], *(data.get("sections") or [])] if isinstance(c, dict) for f in [str(c.get("file") or "")] if f and not f.startswith("tools/")})
+
+
+def note(without):
+    return f"claims: {'、'.join(without)} 不會裝到專案裡，所以沒有比對文件的字；每一條對到的測試照樣查"
+
+
 def check(repo, claims_path=None, selftest=None):
     """(problems, unmapped lines, counts). Raises CannotRun."""
     repo = pathlib.Path(repo)
-    data = load(repo, claims_path)
+    data, without = load(repo, claims_path), not_installed(repo, claims_path)
     bodies, main = selftest_index(selftest or repo / "tools" / "selftest.py")
     problems, unmapped, texts = [], [], {}
     claims = [c for c in data["claims"] if isinstance(c, dict)]
@@ -147,6 +161,9 @@ def check(repo, claims_path=None, selftest=None):
         if bool(c.get("tests")) == bool(c.get("unmapped")):
             problems.append(f"CLAIM_ENTRY {cid}: give either tests or unmapped (a reason), not {'both' if c.get('tests') else 'neither'}")
         file = c.get("file") or ""
+        if file in without:
+            texts[file] = None
+            continue
         if file not in texts:
             try:
                 texts[file] = (repo / file).read_text(encoding="utf-8-sig")
@@ -157,6 +174,8 @@ def check(repo, claims_path=None, selftest=None):
     units_by_file = {}
     for s in data.get("sections") or []:
         file, heading = s.get("file", ""), s.get("heading", "")
+        if file in without:
+            continue
         text = texts.get(file)
         if text is None:
             try:
@@ -170,10 +189,12 @@ def check(repo, claims_path=None, selftest=None):
     for c in claims:
         cid, file = c.get("id"), c.get("file") or ""
         text = texts.get(file)
-        if text is None:
+        if text is None and file not in without:
             continue
-        units = units_by_file.get(file, [])
-        if c.get("row"):
+        units, where = units_by_file.get(file, []), None
+        if text is None:
+            pass
+        elif c.get("row"):
             hits = [u for u in units if u[0] == "row" and u[1] == c["row"]]
             if len(hits) != 1:
                 problems.append(f"CLAIM_STALE {cid}: row {c['row']!r} {'not found' if not hits else 'found twice'} in {file}")
@@ -188,7 +209,7 @@ def check(repo, claims_path=None, selftest=None):
             problems.append(f"CLAIM_ENTRY {cid}: give row or text")
             continue
         for phrase in c.get("doc_says") or []:
-            if phrase not in where:
+            if where is not None and phrase not in where:
                 problems.append(f"CLAIM_SAYS {cid}: {phrase!r} is not in the claim any more ({file})")
         for t in c.get("tests") or []:
             name, words = (t or {}).get("test", ""), (t or {}).get("check", "")
@@ -226,6 +247,9 @@ def main(argv=None):
         print(f"guard_claims: {error}")
         print("GUARD_CLAIMS: FAIL (cannot run)")
         return 2
+    without = not_installed(a.repo, a.claims)
+    if without:
+        print(f"NOTE {note(without)}")
     for line in problems:
         print(line)
     for line in unmapped:

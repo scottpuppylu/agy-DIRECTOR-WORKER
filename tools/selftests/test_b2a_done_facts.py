@@ -175,3 +175,62 @@ def test_b2a_done_without_a_conversation(tmp):
     for name, path in (("none", None), ("no such file", str(root / "no.jsonl")), ("another form", str(other))):
         check(f"b2a n13 {name}: done with nothing to show still stops", "N13" in (said := sg.verdict("全部做完了。", settings, base, now, transcript=path))["why"], said)
         check(f"b2a n13 {name}: a plan does not", "N13" not in sg.verdict("另外兩件做完再一起跟你報。", settings, base, now, transcript=path)["why"])
+
+
+def fix8_shown_cases(root):
+    """{name: (calls, the last message, must it stop)}: nothing of the work was changed, and the message says it is finished. The first ones 5.1.0 stopped."""
+    ran = ("Bash", {"command": "python -m pytest -q"}, "collected 12 items\n12 passed in 3.41s", False)
+    look, listed = ("Read", {"file_path": str(root / "docs/guide.md")}, "說明第一段", False), ("Bash", {"command": "ls DIRECTOR/old_report.md"}, "DIRECTOR/old_report.md", False)
+    fence, done = "```{}\n{}\n```", "全部做完了。結果如下：\n"
+    bad = {"an output nobody saw": ([look], done + fence.format("", "48 passed in 9.99s")), "what a command was given": ([("Bash", {"command": "echo fixture-argument-0473 > /dev/null"}, "", False)], done + fence.format("", "fixture-argument-0473")),
+           "an old file": ([look], "全部做完了，結果在 old_report.md。"), "an old file that was only listed": ([listed], "全部做完了，結果在 old_report.md。"), "no call at all": ([], done + fence.format("text", "BUILD SUCCESSFUL in 4s")),
+           "an output in a shell block": ([ran], done + fence.format("bash", "$ pytest -q\n48 passed in 9.99s")), "English": ([look], "All done. Output:\n" + fence.format("console", "48 passed in 9.99s")),
+           "an empty reason": ([look], done + fence.format("", "48 passed in 9.99s") + "\n出處：無"), "an old file beside a command": ([look], "全部做完了，結果在 old_report.md。\n" + fence.format("bash", "npm start"))}
+    good = {"an earlier output": ([ran, look], done + fence.format("", "12 passed in 3.41s")), "a shortened one": ([ran], done + fence.format("", "...\ncollected 12 items ...")), "cut in the middle of a line": ([ran], done + fence.format("", "collected 12 it… ok")),
+            "a line of a longer one": ([ran], done + fence.format("", "$ pytest\n12 passed in 3.41s")), "from a file that was read": ([look], done + fence.format("", "說明第一段")), "an old file that was read": ([look], "全部做完了，說明在 docs/guide.md。"),
+            "an answer that explains": ([look], "先開終端機，輸出會像這樣：\n" + fence.format("", "Server started on port 3000")), "no output at all": ([look], "全部做完了。"), "a command to run": ([look], "全部做完了，要看就跑：\n" + fence.format("bash", "# 開起來\nnpm start")),
+            "source code": ([look], "全部做完了，用法：\n" + fence.format("python", "print(total(3))")), "not finished": ([look], "還沒做完，現在停在這裡：\n" + fence.format("", "48 passed in 9.99s")), "where it is from": ([look], done + fence.format("", "48 passed in 9.99s") + "\n出處：你昨天傳的截圖"),
+            "not tested, and why": ([look], done + fence.format("", "48 passed in 9.99s") + "\n沒測：這台沒有瀏覽器"), "one real, one of its own": ([ran], done + fence.format("", "12 passed in 3.41s") + "\n" + fence.format("", "A -> B -> C")),
+            "a file that a call wrote": ([("Bash", {"command": "python make.py", "writes": ["DIRECTOR/made.log"]}, "", False), look], "全部做完了，結果在 made.log。")}
+    return {**{k: (*v, True) for k, v in bad.items()}, **{k: (*v, False) for k, v in good.items()}}
+
+
+def test_fix8_a_proof_nobody_saw(tmp):
+    """N13: done, with an output no tool of this conversation gave or an old file nobody opened as the proof, stops once, as 5.1.0 did; a real, shortened or
+    given one, an explanation, and a record that cannot be read or has lost its beginning do not."""
+    sg, root = load_tool_240("stop_gate"), b2a_done_project(tmp, "fix8shown")
+    f502_write(root, {"DIRECTOR/old_report.md": "48 passed\n", "DIRECTOR/docs/guide.md": "說明第一段\n"})
+    for name in ("old_report.md", "docs/guide.md"):
+        os.utime(root / "DIRECTOR" / name, (time.time() - 5 * 86400,) * 2)
+    cases = fix8_shown_cases(root)
+
+    def wrong(module):
+        return [name for name, (calls, said, bad) in cases.items() if b2a_done_stops(module, root, calls, said)[0] != bad]
+    check("fix8 proof: every case", not (left := wrong(sg)), left)
+    said = b2a_done_stops(sg, root, *cases["an output nobody saw"][:2])[1]["why"]
+    check("fix8 proof: the stop says what, and both ways on in one sentence", "48 passed in 9.99s" in said and "「出處：從哪裡來的」或「沒測：原因」就放行" in said, said)
+    settings, base = sg.rt.load_runtime(str(root / "DIRECTOR/director_work.json"))
+    now, text = datetime.datetime.now(datetime.timezone.utc), cases["an output nobody saw"][1]
+
+    def record(change):
+        path = b2a_talk(root, cases["an output nobody saw"][0])
+        rows = change([json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()])
+        path.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n", encoding="utf-8")
+        return sg.verdict(text, settings, base, now, transcript=str(path))
+    mark, block = {"type": "system", "subtype": "compact_boundary", "timestamp": now.isoformat()}, lambda v: v["state"] == "BLOCK" and "N13" in v["why"]
+    user = lambda content: {"type": "user", "timestamp": (now - datetime.timedelta(hours=1)).isoformat(), "message": {"role": "user", "content": content}}  # noqa: E731
+    check("fix8 proof: the user pasted it himself", not block(record(lambda rows: [user("我這邊跑出來是 48 passed in 9.99s"), *rows])))
+    cut = record(lambda rows: [mark, user("摘要"), *rows])
+    check("fix8 proof: a record that lost its beginning says that it was not looked at", not block(cut) and any("NOT_CHECKED" in n for n in cut["notes"]), cut)
+    check("fix8 proof: a compaction after which all of it is still there takes nothing away", block(record(lambda rows: [*rows, mark, user("繼續")])))
+    check("fix8 proof: what the assistant wrote before is no output", block(record(lambda rows: [{"type": "assistant", "timestamp": now.isoformat(), "message": {"role": "assistant", "content": [{"type": "text", "text": text}]}}, *rows])))
+    path = b2a_talk(root, cases["an output nobody saw"][0])
+    call = {"hook_event_name": "Stop", "session_id": "shown", "transcript_path": str(path), "cwd": str(root), "last_assistant_message": text}
+    args = ["--hook", "stop", "--config", root / "DIRECTOR/director_work.json"]
+    got = [sf_hook_400("stop_gate.py", args, dict(call, last_assistant_message=t), root)[0] for t in (text, text + "\n再說一次。", text.replace("9.99", "8.88"))]
+    check("fix8 proof: the hook stops once for one output, and again for another one", got == [2, 0, 2], got)
+    for what, swap in (("the look into the record is gone", ("    if seen or used:\n", "    if True:\n")),
+                       ("the user's and the tools' text does not count", ("            if any(t in whole for t in said):", "            if False:"))):
+        module = mutant(TOOLS / "stop_gate.py", [swap], "fix8shown")
+        if module:
+            killed(f"fix8 proof: {what}", wrong(module))

@@ -57,7 +57,9 @@ Rules, in order:
   N13  6.0.0: read from the conversation, not from the words of the message: work of this conversation (or of an agent it started that has
        ended) was changed and since then nothing was run without an error, opened as a picture or a page, or, for a small change, read
        again: BLOCK, once per change. Ways on: do the check, or a line `沒測：<reason>` (UNVERIFIED: <reason>). Nothing changed: never. Not
-       work: DIRECTOR records, what git ignores, logs, a note git does not hold, a word mended in a document. Below is what holds where no
+       work: DIRECTOR records, what git ignores, logs, a note git does not hold, a word mended in a document. A message that says done and
+       shows as proof an output that came back from no tool in this conversation, or an old file nothing here read or wrote: BLOCK, once; ways
+       on: `出處：<where it is from>` (SOURCE:) or the line 沒測 (shown_from_nowhere). Below is what holds where no
        conversation can be read (no transcript_path, or a platform with another form):
        (4.0.0 B7, BREAKING) the last message says the work is done (runtime.stop_gate.done_claim; default: done,
        finished, completed, RESULT: PASS, 完成, 做完 and the like, not after a "not" / 未 / 沒) and shows no real
@@ -748,6 +750,112 @@ def unverified(message, settings, base, transcript):
     return {"id": f"{rt.iso(did.at)} {files[0].as_posix()}", "files": [f.name for f in files], "at": did.at}
 
 
+FENCED = re.compile(r"^[ \t]*(`{3,})[ \t]*([\w+#.-]*)[^\n`]*\n(.*?)^[ \t]*\1", re.M | re.S)
+SOURCE_TAGS = frozenset("py python js javascript ts typescript tsx jsx html css scss sql c cpp h cs csharp java go rust rs ruby rb php vue svg mermaid markdown md".split())
+TO_RUN = frozenset("git gh npm npx pnpm yarn node python python3 py pip docker cargo go dotnet make cd ls cat cp mv rm mkdir curl bash sh pwsh powershell claude codex".split())
+FROM_WHERE = re.compile(r"^[\s>*_`-]*(?:出處|來源|SOURCE)[*_`]*\s*[:：]\s*(?P<why>\S.*?)[*_`\s]*$", re.I | re.M)
+LISTED_ONLY = re.compile(r"\s*(?:ls|dir|find|stat|get-childitem|gci|git\s+(?:status|add|ls-files))\b[^|;&\n]*", re.I)
+ALL_BYTES = 512 << 20
+
+
+def in_record(path, texts, names, most=ALL_BYTES):
+    """(did one of TEXTS come from anybody but the assistant, the NAMES of files a call was given or the user named, is a part of the record gone). The
+    whole file, a line at a time; only a line that holds one of them is parsed."""
+    forms = lambda x: {json.dumps(x, ensure_ascii=plain)[1:-1].encode("utf-8") for plain in (True, False)}  # noqa: E731
+    texts, names = [(t, forms(t)) for t in texts], [(n, forms(n)) for n in names]
+    size, used, held = os.path.getsize(path), set(), False
+    cut = size > most
+
+    def strings(value):
+        for item in value.values() if isinstance(value, dict) else value if isinstance(value, list) else ():
+            yield from strings(item)
+        if isinstance(value, str):
+            yield value
+    with open(path, "rb") as handle:
+        handle.seek(max(0, size - most))
+        for raw in handle:
+            if b'"api-request-blob"' in raw[:400]:
+                continue
+            held = held or b'"tool_result"' in raw
+            if not held and (b'"compact_boundary"' in raw or re.search(rb'"isCompactSummary":\s*true', raw)):
+                cut = True  # what came before is not in this file
+            said, near = ([x for x, how in rows if any(f in raw for f in how)] for rows in (texts, names))
+            if not said and not near:
+                continue
+            try:
+                entry = json.loads(raw)
+            except ValueError:
+                continue
+            message = entry.get("message") if isinstance(entry, dict) and isinstance(entry.get("message"), dict) else {}
+            if not isinstance(entry, dict):
+                continue
+            parts = [c for c in message.get("content") if isinstance(c, dict)] if isinstance(message.get("content"), list) else []
+            if (message.get("role") or entry.get("type") or entry.get("role")) == "assistant":
+                for c in parts:
+                    given = c.get("input") if c.get("type") == "tool_use" and c.get("name") != "Glob" and isinstance(c.get("input"), dict) else {}
+                    if not LISTED_ONLY.fullmatch(str(given.get("command") or "")):
+                        used.update(n for n in near if any(n in x for x in strings(given)))
+                continue
+            whole = "\n".join(strings(entry))
+            if any(t in whole for t in said):
+                return True, used, cut
+            answered = any(c.get("type") == "tool_result" for c in parts)
+            used.update(n for n in near if n in whole and not answered or re.search(re.escape(n) + r"[:-]\d+[:-]", whole))  # the user, or a search that shows its lines
+    return False, used, cut
+
+
+def shown_from_nowhere(message, settings, base, transcript):
+    """6.0.0 (N13): {} or {"id", "why"} of a message that says done and shows as proof what this conversation never saw: an output that came back from
+    no tool (nor from the user), or a file that was there before and that nothing here read or wrote. {"cut": True}: not found, and a part of the
+    record is gone, so nobody can tell. One proof that is real is enough. Source code and commands in a ``` block are no output."""
+    if done_claim(message, settings["stop_gate"].get("done_claim")) is None or any(
+            m and not NO_REASON.fullmatch(m["why"]) for m in (NOT_TESTED.search(message), FROM_WHERE.search(message))):
+        return {}
+    blocks = []
+    for block in FENCED.finditer(message):
+        lines = [x.strip() for x in block[3].splitlines() if len(x.strip()) >= 4]
+        if lines and block[2].lower() not in SOURCE_TAGS and not re.search(r"^[ \t]*RESULT[ \t]*:", block[3], re.M) and not all(x[0] == "#" or x.split()[0] in TO_RUN for x in lines):
+            blocks.append(lines)
+    named = sorted(set(sibling("gate_check").FILE_WORD.findall(FENCED.sub("", message))))
+    if not blocks and not named:
+        return {}
+    calls, start, _ = calls_of(transcript)
+    now, files, size = rt.now_utc().timestamp(), {}, os.path.getsize(transcript)
+    turn = (start or (calls[0].at if calls else rt.now_utc())).timestamp() - 2
+    for word in named:
+        name = pathlib.Path(word.strip(".").replace("\\", "/"))
+        for path in [name] if name.is_absolute() else [root / name for root in output_roots(base)]:
+            try:
+                if not path.is_file():
+                    continue
+                wrote = path.stat().st_mtime
+                if wrote >= turn or evidence_record(path) or any(c.at.timestamp() - 2 <= wrote <= (now if c.later or c.end is None else c.end.timestamp()) + 2 for c in calls):
+                    return {}
+                files[name.name] = word
+                if size > SEEN_BYTES and calls and began(transcript) <= wrote < calls[0].at.timestamp():
+                    return {}  # written while this conversation ran, before the part whose calls are known
+            except (OSError, ValueError, OverflowError):
+                pass
+    if not blocks and not files:
+        return {}
+    texts = {x for lines in blocks for line in lines for x in (line, *(p.strip() for p in re.split(r"…|\.{3,}|⋯", line) if len(p.strip()) >= 8 and p.strip() != line))}
+    seen, used, cut = in_record(transcript, texts, files)
+    if seen or used:
+        return {}
+    if cut:
+        return {"cut": True}
+    what = f"貼的輸出「{blocks[0][0][:60]}」不是這個對話裡任何工具跑出來的" if blocks else f"拿來當證明的 {'、'.join(list(files.values())[:3])} 是舊檔，這個對話沒有讀過也沒有寫過"
+    return {"id": hashlib.sha256(what.encode("utf-8")).hexdigest()[:16], "why": f"N13: 回覆說做完了，{what}。寫一行「出處：從哪裡來的」或「沒測：原因」就放行，或真的跑一次再貼；只停這一次"}
+
+
+def began(path):
+    """When a conversation began (seconds), or infinity."""
+    with open(path, "rb") as handle:
+        found = re.search(rb'"timestamp":\s*"([^"]+)"', handle.read(1 << 16))
+    at = rt.parse_iso(found[1].decode("ascii", "replace")) if found else None
+    return at.timestamp() if at else float("inf")
+
+
 CODE_FILES = (".py", ".js", ".ts", ".tsx", ".jsx", ".cs", ".c", ".cpp", ".h", ".java", ".go", ".rs", ".rb", ".php", ".html", ".css", ".sh", ".ps1", ".sql", *DOC_FILES)
 
 
@@ -1095,12 +1203,12 @@ def with_local(result, message, base, config=None):
     return {**result, "state": state, "why": f"{result['why']} | LOCAL_CHECKS: {said}"}
 
 
-def evaluate(message, settings, base, now, strict=False, transcript=None, config=None, stopped=None):
+def evaluate(message, settings, base, now, strict=False, transcript=None, config=None, stopped=None, shown=None):
     """{"state": PASS|BLOCK|REMIND, "why": text, "notes": [lines]} for one closing (no state kept here).
     5.0.0 C3W hook #5 (KI-152): with config, the plan table(s) it names in `plan_table` are read too; their problems
     turn PASS into REMIND and ride along on any other state, never a BLOCK of their own.
     5.1.0 (KI-303): then the project's own checks, tools/local_checks/: their BLOCK blocks, their WARN reminds."""
-    result = with_local(verdict(message, settings, base, now, strict, transcript, stopped), message, base, config)
+    result = with_local(verdict(message, settings, base, now, strict, transcript, stopped, shown), message, base, config)
     plan = plan_lines(config)
     if not plan:
         return result
@@ -1133,9 +1241,10 @@ def rule_hint_lines(call, settings, base, now):
         return []
 
 
-def verdict(message, settings, base, now, strict=False, transcript=None, stopped=None):
+def verdict(message, settings, base, now, strict=False, transcript=None, stopped=None, shown=None):
     """evaluate() without the plan tables: N16 / N17 / N2, the PO source check and N13. stopped: the change this conversation was already
-    stopped for; it is not stopped for the same one again. "changed": the change N13 stops for now."""
+    stopped for; it is not stopped for the same one again. "changed": the change N13 stops for now. shown,
+    "shown": the same for a proof this conversation never saw."""
     result = closing(message, settings, base, now)
     po = po_unsourced(message, settings, base)
     if po is not None:
@@ -1152,7 +1261,15 @@ def verdict(message, settings, base, now, strict=False, transcript=None, stopped
         fact, result = None, {**result, "notes": [*result["notes"], f"~ WARN N13 the conversation could not be read ({type(error).__name__}: {error}); judged by the words of the message"]}
     if fact is not None:
         if not fact or fact["id"] == stopped:
-            return result
+            try:
+                proof = shown_from_nowhere(message or "", settings, base, transcript)
+            except Exception as error:  # noqa: BLE001 - what cannot be looked up is no lie
+                proof = {"cut": f"{type(error).__name__}: {error}"}
+            if proof.get("cut"):
+                return {**result, "notes": [*result["notes"], "~ NOTE N13 NOT_CHECKED 這個對話的紀錄不完整，回覆裡貼的輸出或檔案沒有核對" + (f"（{proof['cut']}）" if proof["cut"] is not True else "")]}
+            if not proof or proof["id"] == shown:
+                return result
+            return {**result, "state": "BLOCK", "shown": proof["id"], "why": proof["why"] + " | " + result["why"] if result["state"] != "BLOCK" else result["why"] + " | " + proof["why"]}
         names = "、".join(fact["files"][:3]) + (f" 等 {len(fact['files'])} 個檔案" if len(fact["files"]) > 3 else "")
         why = (f"N13: 改了 {names} 之後（{fact['at'].astimezone():%H:%M}），還沒有跑過、開起來看過，或跑過但失敗。補一次驗證，或在回覆裡寫一行「沒測：原因」，兩種都會放行；同一次修改只停這一次")
         return {**result, "state": "BLOCK", "changed": fact["id"], "why": why + " | " + result["why"] if result["state"] != "BLOCK" else result["why"] + " | " + why}
@@ -1301,7 +1418,7 @@ def hook(call, settings, base, now, fmt, config=None):
         state = state if isinstance(state, dict) else {}
     except (OSError, ValueError):
         state = {}
-    result = evaluate(message, settings, base, now, transcript=call.get("transcript_path"), config=config, stopped=state.get("changed"))
+    result = evaluate(message, settings, base, now, transcript=call.get("transcript_path"), config=config, stopped=state.get("changed"), shown=state.get("shown"))
     hints = rule_hint_lines(call, settings, base, now) + still_open(call, base)  # 5.0.0 C3W hook #1: after the verdict, never part of it
     tail = "".join("\n" + line for line in hints)
     try:
@@ -1325,11 +1442,11 @@ def hook(call, settings, base, now, fmt, config=None):
         print(f"STOP_GATE: PASS {result['why']}{tail}")
         return 0
     max_blocks = settings["stop_gate"]["max_blocks"]
-    again = state.get("hash") == digest and state.get("blocks", 0) >= max_blocks and not result.get("changed")  # another change: asked about again
+    again = state.get("hash") == digest and state.get("blocks", 0) >= max_blocks and not result.get("changed") and not result.get("shown")  # another one: asked about again
     if call.get("stop_hook_active") is True or again or state.get("consecutive", 0) >= CONSECUTIVE:
         return rt.hook_remind(f"STOP_GATE: REMIND (already blocked once) {result['why']}{tail}")
     state = {"hash": digest, "blocks": (state.get("blocks", 0) + 1) if state.get("hash") == digest else 1,
-             "consecutive": state.get("consecutive", 0) + 1, "at": rt.iso(now), "changed": result.get("changed") or state.get("changed")}
+             "consecutive": state.get("consecutive", 0) + 1, "at": rt.iso(now), "changed": result.get("changed") or state.get("changed"), "shown": result.get("shown") or state.get("shown")}
     sibling("_common").write_json_atomic(path, state)
     return rt.hook_block(f"STOP_GATE: BLOCK {result['why']}{tail}", fmt)
 

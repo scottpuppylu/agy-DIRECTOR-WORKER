@@ -411,6 +411,30 @@
       "expect": "G10 and D04 let a conversation delete, inside its own brain scratch folder (links followed), what the host's log shows it made (the call has a result of its own that says it worked: one stopped by a hook, failed, running or without a result does not count, nor a file older than the call) and what is not there yet, a worker too; one file with no such record, one moved in, made by a script or only added to, scratch itself, all of it at once, another conversation's, a way or link out, any other delete or a secret read on the line are stopped",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_600_agy_guard_always_answers",
+      "ki": "KI-432",
+      "added": "6.0.0",
+      "expect": "with agy_guard_main.py or agy_common.py broken or gone, a wrong hook option, or no answer in time, agy_guard.py still prints one decision: push, delete, any other command, a write, a login file, the repair with more on the line and unreadable input are stopped with the way out; a read, a folder list, saving and the exact repair command go on; the time-out message says the PC is busy and to run it again; spec_gate_hook answers in time the same way",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_600_agy_upgrade_and_back",
+      "ki": "KI-432",
+      "added": "6.0.0",
+      "expect": "an upgrade from 15 / 10 seconds writes 90 for the two gates and 60 for the others, the example and the plugin have the same numbers, the user's own hooks (a group of his own, an entry and a hook inside ours) stay once each after an upgrade, a second run and the way back; the printed `~ BACK` line takes the older version back; a version without a folder changes nothing and says how to get it",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_600_agy_one_call_one_use",
+      "ki": "KI-432",
+      "added": "6.0.0",
+      "expect": "two guards that see one toolCall.id and step are one use of a counted yes; the next call is another use",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
     }
   ]
 }

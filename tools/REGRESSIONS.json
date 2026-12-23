@@ -4533,6 +4533,208 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "regress_all.py --new --part K/N: the shares together run every new test once, each says it is not the whole, and the cloud runs all of them."
+    },
+    {
+      "name": "test_fix7_a_dot_is_no_name",
+      "ki": [
+        "KI-372",
+        "KI-418"
+      ],
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a yes to a delete rests on the name or the full path of the folder in the user's words: a full stop, ./, .., /, ~, $PWD or a single letter in a sentence names nothing; ./old, old/ and back slashes name old."
+    },
+    {
+      "name": "test_fix7_a_yes_to_a_folder_is_a_yes_to_what_was_in_it",
+      "ki": [
+        "KI-372",
+        "KI-418"
+      ],
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "what is in a folder is kept when the yes is recorded; a file that came later stops the delete until it is moved away or he agreed again; a cache and a file that went do not."
+    },
+    {
+      "name": "test_fix7_a_scratch_folder_of_another_name",
+      "ki": "KI-369",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "named_in_papers reads scratchpad as before and also the scratch_folders of the variant; a report that names a thing there keeps it."
+    },
+    {
+      "name": "test_fix7_what_a_worker_is_told_about_a_yes",
+      "ki": [
+        "KI-418",
+        "KI-421"
+      ],
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the text for a worker says where a yes counts, and check() does that: one time only where he said it, a lasting one also at a worker."
+    },
+    {
+      "name": "test_fix7_the_hook_file_of_a_platform",
+      "ki": [
+        "KI-405",
+        "KI-422"
+      ],
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "hook_files in VARIANT.json is where dw.py, migrate_check.py and install.py rollback look for the platform's guards; without it Claude Code's settings files, as before; a wrong shape is said."
+    },
+    {
+      "name": "test_b3b_the_release_a_platform_upgrades_from",
+      "ki": "KI-422",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "test_b3b_real_510 takes v5.1.0 in the base and the last own 5.1.0 in a platform's repository; a missing tag is named, never replaced by another."
+    },
+    {
+      "name": "test_fix8_a_printed_line_runs_nothing",
+      "ki": "KI-418",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a line a stop prints for copying names only the pieces that need a yes, quoted for PowerShell, cmd and sh; pasted, it runs nothing of the stopped command; a piece that cannot be recorded gets no line."
+    },
+    {
+      "name": "test_fix8_a_name_in_a_printed_check",
+      "ki": [
+        "KI-404",
+        "KI-418"
+      ],
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "folder and file names in the other printed lines (READ_AND_GO, judged, show) cannot run anything either."
+    },
+    {
+      "name": "test_fix8_another_platforms_conversation",
+      "ki": [
+        "KI-372",
+        "KI-418"
+      ],
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "with a platform's own reader, user_wrote and the ids of messages of the assistant come from that reader; Claude Code's records are read as before."
+    },
+    {
+      "name": "test_fix8_a_platform_names_its_own_command",
+      "ki": "KI-418",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "consent_command in VARIANT.json is the command every printed line names and the guard knows; without it tools/consent.py; a wrong shape is said and the base's is used; a worker cannot record with it."
+    },
+    {
+      "name": "test_fix8_a_proof_nobody_saw",
+      "ki": "KI-383",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "done, with an output no tool of this conversation gave or an old file nobody read or wrote as the proof, stops once as in 5.1.0; real, shortened, given, explained ones and a cut record do not."
+    },
+    {
+      "name": "test_fix8_a_platforms_own_texts",
+      "ki": "KI-197",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "in a platform's repo the document groups ask of its own README only that it names the files, read the base's record where it is and say what they did not ask; the base is asked every word."
+    },
+    {
+      "name": "test_fix8_guard_check_in_an_installed_project",
+      "ki": "KI-186",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an installed project passes the claims item with a line that says which documents were not compared; a gone test fails there, a wrong or missing guide fails in the rule pack's repo."
+    },
+    {
+      "name": "test_fix8_a_line_that_does_not_say_who_sent_it",
+      "ki": "KI-018",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "no grant and no verified approval rests on a typed line without a sender; a marked, queued or picked one does; a missing or home-made conversation lets nothing through."
+    },
+    {
+      "name": "test_fix9_the_words_group_on_a_platform_with_another_default",
+      "ki": "KI-408",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the words group sets the strength it asks about itself; it passes where the default strength is light."
+    },
+    {
+      "name": "test_fix9_the_way_back_of_a_platform",
+      "ki": "KI-418",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "rollback_command in VARIANT.json is the line an upgrade prints for going back; without it install.py rollback; a wrong one is said and the usual line printed."
+    },
+    {
+      "name": "test_fix9_a_backup_folder_is_no_platform",
+      "ki": "KI-192",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "adapters/NAME.bak-... that an upgrade keeps changes no answer of the tools that look through adapters/; a real second platform is still told."
+    },
+    {
+      "name": "test_fix9_a_platform_without_a_hook_file",
+      "ki": "KI-405",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "hook_files {none: WHY}: no guard passes for connected, health and rollback say that nothing was looked at; an empty list or reason stays an error."
+    },
+    {
+      "name": "test_fix9_a_list_of_files_is_asked_like_one",
+      "ki": "KI-418",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a delete of a,b, an array, a pipe, a loop or a cmd list is asked first like one file; tracked, missing and own files are not; a yes covers exactly the names."
+    },
+    {
+      "name": "test_fix9_a_platforms_checks_of_words",
+      "ki": "KI-404",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "read_and_go adds the checks of a platform; an unknown name, or one of the base with another meaning, lets nothing go."
+    },
+    {
+      "name": "test_fix9_a_look_is_no_use",
+      "ki": "KI-372",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "asking first (look) takes no use, doing takes one; one yes never does it twice, also when something else ran after the look."
+    },
+    {
+      "name": "test_fix9_what_ran_in_another_form",
+      "ki": "KI-018",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "calls_of and same_host of the platform's reader are asked; when nobody can tell, the grant says NOT_CHECKED or is refused, and no check counts as run."
+    },
+    {
+      "name": "test_fix9_an_approval_in_another_conversations_words",
+      "ki": "KI-018",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a line of another conversation, a teammate or the platform approves no spec."
     }
   ]
 }

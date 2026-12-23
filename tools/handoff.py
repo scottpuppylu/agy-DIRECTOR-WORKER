@@ -459,7 +459,7 @@ def cmd_verify(args, director):
 
 def whose():
     """Which platform variant and which account's settings folder this is: no name, only a short hash."""
-    variant = sorted(p.parent.name for p in pathlib.Path(__file__).resolve().parent.parent.glob("adapters/*/VARIANT.json"))
+    variant = [p.parent.name for p in load("dw_variant_info", "variant_info.py").adapter_files(pathlib.Path(__file__).resolve().parent.parent, "VARIANT.json")]
     place = os.environ.get("CLAUDE_CONFIG_DIR") or os.environ.get("CODEX_HOME") or str(pathlib.Path.home())
     return hashlib.sha256("|".join([*variant, os.path.normcase(os.path.abspath(place))]).encode("utf-8")).hexdigest()[:12]
 

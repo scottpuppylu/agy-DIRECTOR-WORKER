@@ -1351,6 +1351,53 @@
     "D7 usage_report names the bad values:"
    ],
    "because": "KI-389：usage_report.py 和 usage_mix.py 改成同一種算法，同一次呼叫的後面幾行也讀，所以多指出一個壞值（5 變 6，usage_mix.py 本來就是 6）；加總不變"
+  },
+  {
+   "kind": "old test",
+   "name": "test_c1a_11_from_chat_unverified",
+   "checks": [
+    "c1a11 with the user's words in the transcript: verified, no warning:"
+   ],
+   "because": "KI-018：對話紀錄沒寫這句話是誰送的，核准改記 UNVERIFIED 加警告，不擋；別的對話送來的也長一樣。舊測試的使用者訊息沒寫；加上使用者的標記後同一個檢查全過"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_210_words_after_the_spec",
+   "checks": [
+    "ki210 draft, yes, lock: approved:",
+    "ki210 draft, yes, whole card written again: approved:",
+    "ki210 card shown in the chat, yes, written LOCKED at once: approved:",
+    "ki210 card on disk, yes, lock: approved:",
+    "ki210 second version: words after the first approval: approved:"
+   ],
+   "because": "KI-018：對話紀錄沒寫這句話是誰送的，核准改記 UNVERIFIED 加警告，不擋；別的對話送來的也長一樣。舊測試的使用者訊息沒寫；加上使用者的標記後同一個檢查全過"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_223_locked_card_latest_yes_only",
+   "checks": [
+    "ki223 yes, then the card written LOCKED: approved:",
+    "ki223 yes, host lines and tool output, then the card written LOCKED: approved:",
+    "ki223 an old yes, the card written LOCKED, the user says it again after: approved:"
+   ],
+   "because": "KI-018：對話紀錄沒寫這句話是誰送的，核准改記 UNVERIFIED 加警告，不擋；別的對話送來的也長一樣。舊測試的使用者訊息沒寫；加上使用者的標記後同一個檢查全過"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_031_from_chat_writes_evidence",
+   "checks": [
+    "ki031 from-chat with the user's words passes and writes one record:",
+    "ki031 record: brief hash in the name, words hash, message time, transcript hash:"
+   ],
+   "because": "KI-018：對話紀錄沒寫這句話是誰送的，核准改記 UNVERIFIED 加警告，不擋；別的對話送來的也長一樣。舊測試的使用者訊息沒寫；加上使用者的標記後同一個檢查全過"
+  },
+  {
+   "kind": "old test",
+   "name": "test_c3w_hook8_line_requests",
+   "checks": [
+    "hook #8: a verified approve keeps the approval with the user's words (H-185):"
+   ],
+   "because": "KI-018：對話紀錄沒寫這句話是誰送的，核准改記 UNVERIFIED 加警告，不擋；別的對話送來的也長一樣。舊測試的使用者訊息沒寫；加上使用者的標記後同一個檢查全過"
   }
  ],
  "calls": []

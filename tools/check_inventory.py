@@ -275,7 +275,8 @@ def the_map(repo):
     scope = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(scope)
     repo, rows, texts, others = pathlib.Path(repo), [], {}, 0
-    files = [f for f in scope.repo_files(repo) if not {p.lower() for p in pathlib.PurePosixPath(f).parts} & SKIP_DIRS]
+    files = [f for f in scope.repo_files(repo) if not {p.lower() for p in pathlib.PurePosixPath(f).parts} & SKIP_DIRS
+             and not re.search(r"\.bak-[^/]*/", f)]  # nor the folders an upgrade kept as a backup
     for path in files:
         kind, end = kind_of(path), pathlib.PurePosixPath(path).suffix.lower()
         others += kind is None

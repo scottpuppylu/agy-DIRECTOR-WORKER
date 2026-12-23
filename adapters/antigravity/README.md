@@ -1,6 +1,6 @@
 # Antigravity 轉接層（`adapters/antigravity/`）
 
-本目錄是 `DIRECTOR-WORK 6.0.0`（commit `61e3b68`）的 Antigravity（App 2.0 / IDE / CLI）變體轉接層（版本 `6.0.0+agy.13`），與上游純規則／治理基底分工：**基底 `tools/` 原樣保留，平台適配、Hook 與外掛全部集中於 `adapters/antigravity/`**。
+本目錄是 `DIRECTOR-WORK 6.0.0`（commit `d76a679`）的 Antigravity（App 2.0 / IDE / CLI）變體轉接層（版本 `6.0.0+agy.13`），與上游純規則／治理基底分工：**基底 `tools/` 原樣保留，平台適配、Hook 與外掛全部集中於 `adapters/antigravity/`**。
 
 ## 無頭 CLI（`agy -p`）實跑注意（5.0.0 實跑發現）
 
@@ -15,7 +15,8 @@
 |---|---|---|
 | **新增（Antigravity 轉接層）** | `spec_gate_hook.py`、`GATE_RULES.json` | **R6 初衷卡嚴格閘門**（一般與 `--beginner` 皆安裝）；每次寫檔／建分支／非唯讀命令／動手子代理即時呼叫 `spec_gate.py`，不建快取、Fail-Closed |
 | **新增** | `agy_common.py` | 轉接層共用輔助：委派 `tools/_common.py` 的原子寫檔、Git root／worktree／common dir 探索、JSONL 尾端掃描、`G2` exit code 判定與 `D7` usage 數值檢查 |
-| **新增** | `agy_guard.py` | Antigravity `PreToolUse` 安全帶：正規化工具後載入 `tools/hook_guard.py`（`G00`–`G57`、`AG43`、`AG40`、`AG53`、`--protect`、`--hard-only`），並於啟用 `--b7-pre-tool` / `--director-no-edit` / `--usage-line` / `--pause-hook` 時轉呼叫基板 4.0.0 B7 hooks（`hook_guard --hook pre-tool`、`usage_line`、`pause_ctl`） |
+| **新增** | `agy_guard.py` | `PreToolUse` 安全帶的啟動程式：跑 `agy_guard_main.py`；它壞掉或太慢時由這裡回答（見「檢查自己壞掉時」） |
+| **新增** | `agy_guard_main.py` | Antigravity `PreToolUse` 安全帶：正規化工具後載入 `tools/hook_guard.py`（`G00`–`G57`、`AG43`、`AG40`、`AG53`、`--protect`、`--hard-only`），並於啟用 `--b7-pre-tool` / `--director-no-edit` / `--usage-line` / `--pause-hook` 時轉呼叫基板 4.0.0 B7 hooks（`hook_guard --hook pre-tool`、`usage_line`、`pause_ctl`） |
 | **新增** | `agy_hook_bridge.py` | **G3** 單一進程 `post-tool`（`audit_log` + `poll_hint` + `inject_scan`）、`session-start`（注入 `LANG:`/`NOW:` 與可選 **N11** `doctor --rules-load-record`）、`pre-invocation`（壓縮偵測與可選 `--lang-hook` 上一則回覆檢查去重）與 **G6** `stop-check`（串接 `--lang-hook` / `--stop-gate` / `--round-guard` 與 worktree-aware RESUME_STATE 檢查） |
 | **新增** | `agy_approval.py`、`agy_consent_reader.py` | 初衷卡在對話裡核准；把 Antigravity 的對話紀錄轉成基板 `consent.py`、`heard.py` 讀得懂的副本（放 `DIRECTOR/.dw_state/agy/projects/`，每次都從宿主的紀錄重做，改副本沒有用） |
 | **新增** | `agy_rules_sync.py`、`rules/director-work.md` | **N10** 單一來源規則產生器：由純 Python stdlib 從基板 `templates/AGENTS.md` 加上 `trigger: always_on` YAML frontmatter 與短附註產生工作區規則，另支援 `--split-agents-md` 多平台拆分 |
@@ -56,13 +57,15 @@
 
 ### 退回上一版（6.0.0 KI-422）
 
-在 6.0.0+agy.13 規則包的資料夾跑，`<OLD>` 是 5.1.0+agy.12 規則包的資料夾；先不加 `--apply` 會列出要改什麼：
+升級完印的 `~ BACK` 那一行就是退回的指令；先不加 `--execute` 會列出要改什麼：
 
 ```powershell
-python -B -I -X utf8 adapters/antigravity/agy_setup.py --repo <REPO> --back-to <OLD> --apply
+python -I -X utf8 "<新版規則包>/adapters/antigravity/agy_setup.py" rollback --to "<REPO>/DIRECTOR" --version 5.1.0+agy.12 --execute
 ```
 
-舊版自己的安裝程式重寫工具和 `.agents/hooks.json`，安裝時選的開關照舊；「以後都不用問」的同意會停用（紀錄留著）；專案的檔案不動。基板的 `install.py rollback` 只改 Claude Code 的設定，這裡不要用。
+它照升級時的紀錄找舊版規則包的資料夾。那個資料夾搬走了就什麼都不改，並說怎麼拿到那一版；拿到後用 `agy_setup.py --repo <REPO> --back-to <OLD> --apply`，`<OLD>` 是舊版規則包的資料夾。
+
+舊版自己的安裝程式重寫工具和 `.agents/hooks.json`，安裝時選的開關照舊，使用者自己加的掛鉤留著；「以後都不用問」的同意會停用（紀錄留著）；專案的檔案不動。基板的 `install.py rollback` 只換工具、不重寫 Antigravity 的掛鉤，這裡不要用。
 
 ## 三、R6 與已知邊界（不誇大能力）
 
@@ -77,7 +80,9 @@ python -B -I -X utf8 adapters/antigravity/agy_setup.py --repo <REPO> --back-to <
   `--session` 要寫，因為 Antigravity 不把對話 ID 放進環境變數；擋下的訊息裡已經附上。已登記成工作者的對話和子代理不能記，改成把訊息轉給總監。只有宿主的紀錄算數；強制推送、`git clean`、刪主分支照樣不能放行。
 - **提醒怎麼送到總監（6.0.0 KI-359）**：待送的提醒只由 `PreInvocation` 交出去，印出來之後才記成已送達。工具被放行時附的說明（`PreToolUse` 的 `reason`）模型讀不讀得到，官方文件沒寫、也沒實測（未確認），所以不靠它送，同一句話一定另外排進 `PreInvocation`。沒有查成的檢查也走這裡，寫成 `NOT_CHECKED`，同一個原因一個對話說一次；開工時發現提醒送不到，說一次 `REMINDERS_NOT_DELIVERED`。只有 `runtime.roles.director_sessions` 登記過的對話（安裝時的 `--register-director <CID>`）或 `DW_SESSION_ROLE=director` 會收到；工作者在自己的 worktree、有自己的登記，所以不會收到。
 - **每種模式都先問使用者的事（6.0.0 KI-418）**：推送、公開或送出、刪除、花錢、放寬安全設定，沒有使用者的同意紀錄就先停，小白模式和 remind 模式也一樣。很多人開著 turbo（平台不跳詢問），靠平台的詢問框擋不住。
-- **檢查自己壞掉時（6.0.0）**：`agy_guard.py` 內部出錯時，照基板 `safe_hook_guard.py` 的判斷：讀檔、存進度、修復的指令照常，其他一律擋下，總監的對話也一樣；訊息附修復的指令。`agy_guard.py` 這個檔本身讀不起來時（語法壞掉），宿主只會看到指令失敗，會不會照樣執行沒有實測。
+- **檢查自己壞掉時（6.0.0）**：Antigravity 的 hook 當掉、沒印決定、退出碼不是 0 或超過時限時，平台會照做（[官方文件](https://antigravity.google/docs/hooks)）。所以 `agy_guard.py` 只是一支不靠別的檔案的小啟動程式，規則都在 `agy_guard_main.py`：後者或 `agy_common.py`、基板工具壞掉、選項寫錯、沒查完，都由啟動程式回答。照基板 `safe_hook_guard.py` 的判斷，讀檔、存進度、修復的指令照常，其他一律擋下，總監的對話也一樣；訊息附修復的指令。
+- **時限（6.0.0 KI-432）**：單位是秒，平台沒寫時是 30。會擋人的兩個（`agy_guard.py`、`spec_gate_hook.py`）和外掛的 `seatbelt_hook.py` 寫 90，其他寫 60；升級時舊設定一起改，使用者自己加的掛鉤不動，加在 `agydw-*` 那幾組裡的也留著。會擋人的兩個在 75 秒還沒查完就自己先回答：讀檔照常，其他先停，訊息寫「電腦忙，照原樣再跑一次」。
+- **時限做不到的**：只提醒的 hook（`agy_hook_bridge.py`）超過 60 秒會被平台直接結束，平台不會告訴對話，那一次的提醒就沒有了；`agy_guard.py`、`spec_gate_hook.py`、`seatbelt_hook.py` 這三個檔本身不見或被改壞，或電腦忙到 90 秒內連 Python 都起不來，平台會照做。`agy_doctor.py` 會查出檔案不見或和安裝時不同。
 - **MCP 工具（6.0.0 KI-404、KI-410）**：初衷卡鎖定前，看名字分不出是不是查詢的工具先停；總監讀過說明，用 `consent.py tool <工具> 查詢 "它做什麼"` 記一次就放行。會花錢、寄出、刪除的每次都要使用者的同意。
 - **在卡片（`ask_question`）上按同意，算什麼**：算使用者自己的話，下一次呼叫模型前由 `PreInvocation` 核准初衷卡，新的版次也一樣。所以這裡不需要、也不能用基板的 `spec_gate.py approve --director`：它沒有接到 Antigravity 的對話紀錄，代理執行會被 `AG_SG_SELF_APPROVE` 擋下。
 - **看檢查有沒有接上（6.0.0 KI-405）**：`dw.py` 只讀 `.claude/settings*.json`，在 Antigravity 會把每個防護都說成沒接。實際有沒有接，看 `agy_doctor.py --probe-hooks`。沒接的判斷只會讓 `dw.py dispatch`、`done` 多跑幾項檢查，不會少跑。

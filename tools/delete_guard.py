@@ -254,7 +254,13 @@ def main(argv=None):
     ap.add_argument("--keep", metavar="FILE", help="5.0.0: keep list; nothing on it may be a candidate or reclaimed")
     ap.add_argument("--reclaim", metavar="FILE", help="5.0.0: reclaim list; every candidate must be on it")
     ap.add_argument("--record", action="store_true", help="5.0.0: on CLEAN, write the pass record hook_guard G10 reads")
+    ap.add_argument("--words64", metavar="TEXT", help="6.0.0: the paths as hook_guard.py prints them when no quoting keeps them whole")
     a = ap.parse_args(argv)
+    try:
+        a.paths += dw_common().unpacked(a.words64) if a.words64 else []
+    except ValueError as error:
+        print(f"FAIL input: --words64: {type(error).__name__}: {error}")
+        return 2
     if a.restore or a.trash_list:
         return trash_only(a)
     try:

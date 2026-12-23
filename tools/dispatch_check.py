@@ -120,7 +120,7 @@ def adapter_table(rules=None):
     """3.0.0 B11: the variant's own effort table, the one adapters/*/EFFORT_TABLE*.json of the rules checkout (default
     the folder above tools/), or None. More than one: ValueError."""
     rules = pathlib.Path(rules) if rules else pathlib.Path(__file__).resolve().parent.parent
-    found = sorted(rules.glob("adapters/*/EFFORT_TABLE*.json"))
+    found = [p for p in sorted(rules.glob("adapters/*/EFFORT_TABLE*.json")) if ".bak" not in p.parent.name]  # variant_info.py may not be beside this file
     if len(found) > 1:
         raise ValueError(f"{len(found)} adapters/*/EFFORT_TABLE*.json in {rules}: give --table")
     return found[0] if found else None

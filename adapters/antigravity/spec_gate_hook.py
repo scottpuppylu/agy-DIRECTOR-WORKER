@@ -132,6 +132,9 @@ def _emit(fmt, allow, reason=""):
     return 0
 
 
+ANSWER_BY = 75  # seconds; agy_setup.py gives this hook 90
+
+
 def _load_rules(rules_path):
     p = pathlib.Path(rules_path)
     if not p.is_file():
@@ -1327,7 +1330,12 @@ def main(argv=None):
     try:
         a = ap.parse_args(argv)
     except SystemExit as stop:
-        return 0 if stop.code in (0, None) else 2
+        if stop.code in (0, None):
+            return 0
+        if "claude" in (sys.argv if argv is None else argv):
+            return 2
+        # 6.0.0 KI-432: another exit code than 0 lets the call through here
+        return _emit("antigravity", False, "[R6] 規格門的掛鉤指令寫錯了選項；fail-closed，由總監再跑一次 agy_setup.py --apply")
 
     try:
         rules = _load_rules(a.rules)
@@ -1339,6 +1347,18 @@ def main(argv=None):
     if p_err:
         return _emit(a.format, False, f"[R6] {p_err}")
 
+    def late():  # 6.0.0 KI-432: the host would let the call through; reading goes on
+        reads = parsed["tool"] in rules.get("read_tools", [])
+        _emit("antigravity", reads, "" if reads else "[R6] 電腦忙，初衷卡的檢查在時限內沒做完，這個動作還沒執行。Allowed: 照原樣再跑一次就好，不用問使用者")
+    clock = _COMMON.answer_in_time(ANSWER_BY, late) if a.format == "antigravity" else None
+    try:
+        return _judged(a, parsed, rules)
+    finally:
+        if clock is not None:
+            clock.cancel()
+
+
+def _judged(a, parsed, rules):
     try:
         tools_p = pathlib.Path(a.tools).resolve() if a.tools else _COMMON.find_base_tools(HERE).resolve()
         hg = _COMMON._load_module(tools_p / "hook_guard.py", "_agy_sg_hg_")
