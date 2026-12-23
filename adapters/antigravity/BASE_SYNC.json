@@ -1,7 +1,7 @@
 {
   "schema": "dw-base-sync/1",
   "adapter": "adapters/antigravity/",
-  "base_commit": "fb081f9fddce7699ce68ebbd67407129461162cb",
+  "base_commit": "9ae497c543a8fdcc905f5d1f095602bae0159ddb",
   "overrides": {
     "README.md": {
       "why": "Antigravity variant landing page (4.0.1+agy.9, reviewed against base v410-b3w a9fb599: the base README's must-read line dropped the strict reading order (C3L7 KI-194/255), ported to step 1 here; earlier (6d4730d) the base only slimmed its own must-read wording (KI-066); B8a/B8d must-read slimming + 24,576 B CRLF chain budget with adapters/antigravity/rules/director-work.md; 5.0.0 KI-066: at least 2,048 B free in CRLF, details moved to adapters/antigravity/README.md section 6); 5.0.0 release: the base README only moved the series table to 5.0.0 / cld.5 / ds.11 / cdx.17 / agy.10, which this README's series table has too; 5.0.1: the base README only moved the series table to 5.0.1 / cld.6 / ds.12 / cdx.18 / agy.11; this README's series table has the serials that were released, cld.5 / ds.11 (KI-282: 5.0.0+cld.5 and 5.0.0+ds.11 never went out); 5.1.0: the base README only moved the series table to 5.1.0 / cld.6 / ds.12 / cdx.19 / agy.12, which this README's series table has too; 6.0.0: the base README moved the series table to 6.0.0 and reworded two sentences (AI tools, the pending page) that this README does not have",
@@ -9,7 +9,7 @@
     },
     "CHANGELOG.md": {
       "why": "Variant release history (4.0.1+agy.9; the 5.0.0 section is written by the Director at merge time), upstream handling tables, SPEC_VARIANTS_400 mapping, NOT_PORTED/NOT_VERIFIED, and preserved 3.0.0-agy.7 & 2.6.0-agy.* history; base CHANGELOG.md (v410-b3w a9fb599) kept byte-for-byte in CHANGELOG-upstream.md",
-      "base_sha256": "1252321a1ea412058a3717b737351379fcd0fbc8180d53d7a29d340aa2a7a4f3"
+      "base_sha256": "226629499043213968c94b3b00b79f60c83276276780de839b11e9ee8041be3f"
     },
     "VERSION": {
       "why": "Antigravity variant version identifier in PEP 440 +agy.N continuing monotonic serial from 3.0.0-agy.7 (6.0.0+agy.13)",
