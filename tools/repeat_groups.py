@@ -126,6 +126,11 @@ def signature(code, fails):
     return code, tuple(sorted(line.split(": ", 1)[0] for line in fails))
 
 
+def rarest(fails):
+    """6.0.0: each line once, the one printed least often first: a group that shows the same expected FAIL eight times hid the real one (cloud run 51270906479)."""
+    return sorted(dict.fromkeys(fails), key=fails.count)
+
+
 def verdict(results):
     """PASS / FLAKY / FAIL for a list of (exit code, FAIL lines): different results across runs are FLAKY."""
     if len(set(signature(code, fails) for code, fails in results)) > 1:
@@ -183,13 +188,13 @@ def main(argv=None):
         for n, (code, fails) in enumerate(pool.map(lambda _: one_run(run_argv, a.timeout), range(a.count)), 1):
             results.append((code, fails))
             print(f"RUN {n}/{a.count}: {'PASS' if code == 0 else 'FAIL'} exit={code} failed={len(fails)}", flush=True)
-            for line in fails[:5]:
+            for line in rarest(fails)[:5]:
                 print(f"  {line[:WHY]}")
     result = verdict(results)
     passed = sum(1 for code, _ in results if code == 0)
     print(f"REPEAT: {result} runs={a.count}" + (f" passed={passed}" if result == "FLAKY" else ""))
     if result == "FLAKY" and a.groups:  # 6.0.0 (KI-379): listed, so the next time is the second time
-        first = next((fails[0] for code, fails in results if code and fails), "")
+        first = next((rarest(fails)[0] for code, fails in results if code and fails), "")
         for name in a.groups if len(a.groups) == 1 else sorted({m for _, fails in results for f in fails for m in a.groups if m in f}) or a.groups:
             print(unstable(a.repo, name, f"{passed}/{a.count} 次過；{first}")[0])
     return 0 if result == "PASS" else 1

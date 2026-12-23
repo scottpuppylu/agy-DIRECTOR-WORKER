@@ -307,6 +307,9 @@ def test_b3c_a_repeated_failure_says_what_failed(tmp):
     code, out = run("repeat_groups.py", "--count", "2", "--", sys.executable, folder / "suite.py")
     check("b3c repeat: which check failed, with its numbers", code == 1 and "FAIL test_b (KI-2): REG_FAILED test_b: 1 check(s) failed: two seconds at most: cpu 1.5 s" in out and "cpu 2.5 s" in out, out)
     check("b3c repeat: other numbers are not another result", "REPEAT: FAIL runs=2" in out and "a note" not in out, out)
+    f502_write(folder, {"loud.py": "print('FAIL expected by a test: shown\\n' * 8 + 'FAIL the real one: why')\nraise SystemExit(1)\n"})
+    code, out = run("repeat_groups.py", "--count", "2", "--", sys.executable, folder / "loud.py")
+    check("b3c repeat: a line shown eight times does not hide the real one", code == 1 and out.count("FAIL the real one: why") == 2 and out.count("expected by a test") == 2, out)
 
 
 def test_b3c_a_day_that_ends_during_a_group(tmp):

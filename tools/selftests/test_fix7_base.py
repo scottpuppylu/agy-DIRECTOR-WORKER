@@ -135,6 +135,9 @@ def test_fix7_a_scratch_folder_of_another_name(tmp):
         return out
     want = {"named": True, "a folder above": True, "named with back slashes": True, "another thing": False, "nothing": False}
     check("fix7 scratch: scratchpad, as before", (got := look(guard, "scratchpad")) == want, got)
+    pad = lambda name: guard.arg_path(str(tmp / name / "home" / name / "work"), None)  # noqa: E731 - a home inside a folder of that name
+    check("fix7 scratch: the last folder of that name counts too", (got := look(guard, "scratchpad")) == want, got)
+    pad = lambda name: guard.arg_path(str(tmp / "s-1" / name / "work"), None)  # noqa: E731
     try:
         unknown = look(guard, mine)
     except (ValueError, IndexError):

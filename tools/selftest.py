@@ -29673,7 +29673,7 @@ def test_ki_102_103_run_worker_leftovers(tmp):
     (fake_bin / "docker").chmod(0o755)
     # bytes: a host name can be in the local code page, and run_worker writes it as bash has it
     who = subprocess.run([bash, "-c", 'echo "$(uname -s 2>/dev/null) $(uname -n 2>/dev/null)"'], capture_output=True).stdout.strip()
-    dead = subprocess.run([bash, "-c", "echo $$"], capture_output=True).stdout.strip()
+    dead = b"99999999"  # no system gives out this number; that of a process that ended may be in use again (cloud run 51268991709)
     live = subprocess.Popen([bash, "-c", "echo $$; read x"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8")
     live_pid = live.stdout.readline().strip()
 

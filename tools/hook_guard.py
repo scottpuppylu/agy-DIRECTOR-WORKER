@@ -7325,7 +7325,7 @@ def named_in_papers(spots, folders, limit=100000, seconds=6):
     A platform whose scratch folder has another name writes it into its VARIANT.json: "scratch_folders": ["scratch"]."""
     more = load_consent()._load("variant_info").variant_values("scratch_folders")[0].values()
     pads = dict.fromkeys(["scratchpad", *(n for names in more if isinstance(names, list) for n in names if isinstance(n, str) and re.fullmatch(r"[\w.-]+", n))])
-    own = [[s.split(f"/{pad}/", 1)[1].rstrip("/").lower().split("/") for pad in pads if f"/{pad}/" in s] for s in spots]
+    own = [[s[m.end() + 1:].rstrip("/").lower().split("/") for pad in pads for m in re.finditer(f"/{re.escape(pad)}(?=/)", s)] for s in spots]  # every one: a home may lie in a folder of that name too
     if not all(own):
         raise ValueError("not a place in a scratchpad")
     parts, said_there = [p for one in own for p in one], re.compile("(?:" + "|".join(map(re.escape, pads)) + r")/([^\s\"'`<>|()（）「」，。、；]+)", re.I)
