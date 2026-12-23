@@ -2,9 +2,9 @@
 
 版本號在 `VERSION`（`6.0.0+agy.13`，依 4.0.0 變體規格 `SPEC_VARIANTS_400`（建置文件，不隨本 repo 發佈）採用 PEP 440 `+agy.N` 格式接續 `3.0.0-agy.7`、`4.0.0+agy.8`、`4.0.1+agy.9` 遞增，永不歸 `1`）。基板 `6.0.0` 原文完整保留於 `CHANGELOG-upstream.md`。
 
-## 6.0.0+agy.13 — 2026-12-22
+## 6.0.0+agy.13 — 2026-12-24
 
-跟上基板 DIRECTOR-WORK 6.0.0（commit `69efc03`）。MAJOR：整合和優化，並修實際專案用 5.1.0 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 6.0.0 段；這裡只寫 agy 自己的部分。
+跟上基板 DIRECTOR-WORK 6.0.0（commit `a2be4b1`）。MAJOR：整合和優化，並修實際專案用 5.1.0 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 6.0.0 段；這裡只寫 agy 自己的部分。
 
 | 上游項目 | 怎麼處理（沿用／改寫／不做） | 理由 |
 |---|---|---|
@@ -73,9 +73,10 @@
 - 基板規則檔的改動見 `CHANGELOG-upstream.md` 的 6.0.0 段，這裡照用。
 - `AGENTS.md`（Antigravity 外掛的規則）：只更新標題裡的版本號，規則文字沒有改。
 
-### 從 5.1.0 升級
+### 從 5.x 升級
 
-- 先照 `CHANGELOG-upstream.md` 6.0.0 段的「遷移」做，再重跑一次 `agy_setup.py --apply`；沒重跑的話，暫停仍然擋不住工作。
+- 先照基板 6.0.0 的「從 5.x 升級」做（`CHANGELOG-upstream.md` 的 6.0.0 段），再做下面這些。5.x 的舊設定、舊工單、舊指令照樣能用。
+- 重跑一次 `agy_setup.py --apply`；沒重跑的話，暫停仍然擋不住工作。
 - 總監的對話要登記過（`--register-director <CID>`），才收得到待送的提醒。
 - 總監看一次專案的開關寫在哪裡，填 `requests.switch_patterns`；沒有就填 `[]`。
 
