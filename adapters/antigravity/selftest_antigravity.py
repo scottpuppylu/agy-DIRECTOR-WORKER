@@ -2063,10 +2063,11 @@ def test_ki_016_readonly_git_prelock(tmp):
         f"git -C {_q(pathlib.Path(repo).as_posix())} status", "git reflog show -3", "git notes list", "git cat-file -t HEAD",
         "git blame README.md", "git shortlog -s", "git count-objects -v", "git rev-list --count HEAD",
         "git clean -n", "git -P log -1", "git -C . log -1",
+        "git ls-remote origin",  # 6.0.0 KI-435: it only reads, and a real conversation was stopped at it
     )
     deny = (
         "git commit -m x", "git add -A", "git branch newb", "git branch -D main", "git tag v9", "git tag -d v4.0.0",
-        "git push", "git fetch", "git pull", "git clone x y", "git ls-remote origin", "git checkout -b feat", "git switch -c f",
+        "git push", "git fetch", "git pull", "git clone x y", "git ls-remote --upload-pack=x origin", "git ls-remote ext::sh", "git checkout -b feat", "git switch -c f",
         "git reset --hard", "git stash", "git stash push", "git worktree add ../w", "git config user.name x",
         "git log --output=x.txt", "git diff --output x.txt", "git -c core.pager=sh log", "git -p log", "git st",
         "git archive HEAD", "git difftool", "git submodule update", "git help -w log", "git grep -O sh x", "git notes add -m x",
