@@ -4879,6 +4879,46 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "stop_gate.py leftovers uses resume.max_bytes; a switched-off reminder is named by what it is about; no page, no pin line; later names the rows check complains about."
+    },
+    {
+      "name": "test_fix12_evidence_beside_its_report",
+      "ki": "KI-411",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "dw.py done finds evidence where the report says it is (evidence/AC-1.json beside the report, a path from the top); gone is still a Skip."
+    },
+    {
+      "name": "test_fix12_a_commit_with_a_look_behind_it",
+      "ki": "KI-414",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a small commit runs with git log --oneline, tail or echo on its line; --output, tee, a redirect and a variable set through env wait."
+    },
+    {
+      "name": "test_fix12_the_newest_decision_first",
+      "ki": "KI-342",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "DECISION_MENTIONS shows what was written last first; without the order of first sight the new one is not among the five shown."
+    },
+    {
+      "name": "test_fix12_an_order_that_went_out_by_its_number",
+      "ki": "KI-398",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an order whose log line has only its number went out, unless two files have that number."
+    },
+    {
+      "name": "test_fix12_the_tools_alone_do_not_go_back",
+      "ki": "KI-422",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "install.py rollback --execute of an edition with rollback_command changes nothing and prints that command; --platform-done goes on."
     }
   ]
 }

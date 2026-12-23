@@ -49,7 +49,7 @@ def test_fix11_a_typo_waits_for_no_card(tmp):
         check(f"fix11 small: {what} waits", not got[0], got)
     (root / "new.js").write_text("x\n", encoding="utf-8")
     for command in ("git add -A && git commit -m x", "git add new.js", "git commit -am x && git push", "git commit --amend -m x", "git commit --no-verify -am x", "git commit -m \"$(rm -rf b.js)\" -a",
-                    "git -c core.hooksPath=x commit -am x", "GIT_DIR=y git commit -am x", "git commit -am x > b.js", "echo x; git commit -am x", "bash -c 'git commit -am x; touch y'", "git commit -m x",
+                    "git -c core.hooksPath=x commit -am x", "GIT_DIR=y git commit -am x", "git commit -am x > b.js", "echo x > b.js; git commit -am x", "bash -c 'git commit -am x; touch y'", "git commit -m x",
                     "git checkout -- a.js", "git commit -am x --allow-empty", "git add \"$F\" && git commit -m x"):
         got = ask(fix11_line(root, command))
         check(f"fix11 small: {command!r} waits", not got[0], got)

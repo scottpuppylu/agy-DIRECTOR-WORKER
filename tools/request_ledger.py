@@ -815,7 +815,8 @@ def mentions_state(director):
         data = json.loads(read(path) or "{}")
     except ValueError:
         data = {}
-    return path, {"own": dict(data.get("own") or {}), "read": dict(data.get("read") or {})} if isinstance(data, dict) else {"own": {}, "read": {}}
+    return path, {"own": dict(data.get("own") or {}), "read": dict(data.get("read") or {}), "seen": dict(data.get("seen") or {})} \
+        if isinstance(data, dict) else {"own": {}, "read": {}, "seen": {}}
 
 
 def mentions(director, register, waiting, known=()):
@@ -841,11 +842,15 @@ def mentions(director, register, waiting, known=()):
                 out.append((f"M-{mark(name, now)}", name, name, left, blocks[name][0]))
         out += [(f"M-{mark(name, line)}", ident or "登記", name, left, line) for ident, line in lines
                 if ident != name and ident not in left and names(line, name)]
+    rows, now = [row for row in dict((r[0], r) for r in out).values() if row[0] not in state["read"]], int(time.time())
+    for row in rows:
+        fresh = fresh or row[0] not in state["seen"]
+        state["seen"].setdefault(row[0], now)
     if fresh:
         with contextlib.suppress(OSError):
             _load("_runtime").ready_state_dir(path.parent)
             _load("_common").write_json_atomic(path, state)
-    return [row for row in dict((r[0], r) for r in out).values() if row[0] not in state["read"]]
+    return sorted(rows, key=lambda row: -state["seen"][row[0]])  # what was written last comes first, before the old ones nobody answered
 
 
 def answer_mentions(director, asked, keys, answer, note=""):

@@ -275,7 +275,13 @@ def director_of(order):
 
 
 def dispatched(director, order):
-    return bool(re.search(rf"(?m)^(?:[^|`\n]*\|[ \t]*)?DISPATCH[ \t]+{re.escape(pathlib.Path(order).stem)}(?:\.md)?(?=[\s|]|$)",
+    """Did this order go out? The log names it by its file name, or by its number alone when no other file here has that number."""
+    order, names = pathlib.Path(order), [pathlib.Path(order).stem]
+    number = re.match(r"[A-Za-z]+-\d+(?![\w])", order.stem)
+    if number and number[0] != order.stem:
+        same = [p for p in order.resolve().parent.glob("*.md") if re.match(re.escape(number[0]) + r"(?![\w])", p.stem, re.I)]
+        names += [number[0]] if len(same) < 2 else []
+    return bool(re.search(rf"(?m)^(?:[^|`\n]*\|[ \t]*)?DISPATCH[ \t]+(?:{'|'.join(map(re.escape, names))})(?:\.md)?(?=[\s|]|$)",
                           read(pathlib.Path(director) / "DIRECTOR_LOG.md")))
 
 

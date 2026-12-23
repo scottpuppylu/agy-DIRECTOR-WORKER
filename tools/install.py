@@ -853,6 +853,22 @@ def _rollback_swap(to, source, record, lines, rules):
     return _swap({"version": record["version"], "files": files}, None, to, lines, local, source=source, record=kept, word="ROLLBACK")
 
 
+def platform_first(to, version=None):
+    """The lines that send a rollback to the platform's own command (it takes its part back too), or None: this edition has none, or a
+    project of another edition is none of its business. Going on with the tools alone leaves a project whose every command is stopped."""
+    here = pathlib.Path(__file__).resolve().parent.parent
+    try:
+        own = neighbour("variant_info").own_command("rollback_command", here / "tools")
+    except ValueError:
+        return None  # back_line says so
+    now, found = (read_record(to) or {}).get("version"), backups_of(pathlib.Path(to).resolve())
+    want = version or next((v for v, _ in found if not now or numbers(v) < numbers(now)), None)
+    if not own or not want:
+        return None
+    want = next((v for v, _ in found if numbers(v) == numbers(want)), want)
+    return [f"ROLLBACK: FAIL 沒有動到任何檔。只退共用工具會把專案留在一半；退回 {want} 跑下面這一行（平台的部分也會一起退）：", *back_line(to, here, want)]
+
+
 def rollback(to, version=None, rules=None, repo=None, execute=False):
     """(exit, lines). One command back to the version before (KI-422, X-57)."""
     to = pathlib.Path(to).resolve()
@@ -1075,6 +1091,7 @@ def main(argv=None):
     b.add_argument("--rules", help="a rules checkout of that version, when no backup is left")
     b.add_argument("--repo", help="a repository whose hooks run these tools and which does not lie beside --to")
     b.add_argument("--execute", action="store_true")
+    b.add_argument("--platform-done", action="store_true", help=argparse.SUPPRESS)  # the platform's own command calls this for the tools
     c = sub.add_parser("check", help="the installed files match the install record")
     c.add_argument("--to", required=True)
     a = ap.parse_args(argv)
@@ -1091,6 +1108,10 @@ def main(argv=None):
                 print(f"MANIFEST: version={data['version']} files={len(data['files'])} optional={optional}")
             return 0
         if a.cmd == "rollback":
+            send = platform_first(a.to, a.version) if a.execute and not a.platform_done else None
+            if send:
+                print("\n".join(send))
+                return 2
             code, lines = rollback(a.to, a.version, a.rules, a.repo, a.execute)
             print("\n".join(lines))
             return code

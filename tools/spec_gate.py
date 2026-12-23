@@ -1271,18 +1271,24 @@ def small_edit(call, director, guard, config):
     return f"{name} 改 {lines} 行", ""
 
 
+ONLY_SHOWS = ("echo", "printf", "head", "tail", "wc", "true", "write-output", "write-host", "select-object", "out-null", "out-string")
+
+
 def commit_files(command, shell, cwd, guard):
     """(top, the files this line commits), or (None, why not): only git add / commit in plain words, beside reading git commands and cd."""
     line = guard.FIXED_TEXT[shell].sub("'text'", command)
     if guard.redirect_targets(guard.FD_DUP.sub(" ", line), shell):
         return None, "這一行還寫了別的檔"
-    if any(re.match(r"(?:\$env:)?[A-Za-z_]\w*=", str(words[0])) for _, words in guard.parse_seps(line, shell) if words):
+    ahead = lambda words: words[:next((i for i, w in enumerate(words) if guard.command_name(str(w)) == "git"), 1)]  # noqa: E731 - env X=1 git ...
+    if any(re.match(r"(?:\$env:)?[A-Za-z_]\w*=", str(w)) for _, words in guard.parse_seps(line, shell) for w in ahead(words)):
         return None, "這一行先設了變數"
     adds, commits, top = [], [], None
     for name, rest in guard.simple_commands(guard.FD_DUP.sub(" ", line), shell):
         words = [str(w) for w in rest]
         if name in ("cd", "set-location") and len(words) == 1 and not getattr(rest[0], "unknown", False):
             cwd = guard.arg_path(words[0], cwd)
+            continue
+        if name in ONLY_SHOWS and not any("{" in w or "$(" in w for w in words):  # git commit ... | tail -3
             continue
         if name != "git":
             return None, f"這一行還跑了 {name}"
@@ -1294,7 +1300,7 @@ def commit_files(command, shell, cwd, guard):
                 return None, f"git {words[i]}"
             i += 1 if words[i] == "--no-pager" else 2
         sub, args = (words[i] if i < len(words) else ""), words[i + 1:]
-        if sub in ("status", "log", "diff", "show") and not any(re.match(r"--(?:o|ext|textconv)|-o", w) for w in args):
+        if sub in ("status", "log", "diff", "show") and not any(re.match(r"--(?:o(?!neline$)|ext|textconv)|-o", w) for w in args):
             continue
         found = git_out(base, "rev-parse", "--show-toplevel") if sub in ("add", "commit") else None
         found = os.path.realpath(found.decode("utf-8", "replace").strip()) if found else None

@@ -18108,8 +18108,8 @@ def test_lang_check_400(tmp):
     LANG line (kept over --max-bytes), the optional lingua backend falling back, the word lists' source.
     Mutation tested: --po without its ERROR, a lower ratio threshold, no SKIP, no second-time memory."""
     global total
-    d = tmp / "lang_400"
-    d.mkdir()
+    d = tmp / "lang_400" / "own"  # a folder above it that no other group writes in: a project reads the lists beside it
+    d.mkdir(parents=True)
     texts = lang400_texts()
     files = {}
     for name, text in texts.items():

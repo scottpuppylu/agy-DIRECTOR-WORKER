@@ -107,7 +107,8 @@ def wiring(repo, config):
 def evidence_of(report, order, director, repo):
     """The folder that holds the evidence files the report names, or Skip with the reason; None when it names none (KI-411)."""
     try:
-        names = set(_load("gate_check").EVIDENCE_FILE.findall(pathlib.Path(report).read_text(encoding="utf-8-sig", errors="replace")))
+        said = pathlib.Path(report).read_text(encoding="utf-8-sig", errors="replace")
+        names = set(_load("gate_check").EVIDENCE_FILE.findall(said))
     except OSError:
         return None  # the check of the report says that it is not there
     if not names:
@@ -118,6 +119,10 @@ def evidence_of(report, order, director, repo):
         for path in (p for n in names for p in ([top / n] if top.name != "evidence" else [top / n, *top.rglob(n)])):
             if path.is_file():
                 held.setdefault(path.parent, set()).add(path.name)
+    for word in set(re.findall(r"[\w./\\-]+[/\\][\w.-]+\.json\b", said)):  # evidence/AC-1.json: where the report says it is
+        for path in (top.resolve() / word.replace("\\", "/") for top in (pathlib.Path(report).parent, repo, director)):
+            if path.is_file():
+                held.setdefault(path.resolve().parent, set()).add(path.name)
     if not held:
         return Skip(f"報告寫的證據一個都找不到：{'、'.join(sorted(names)[:4])}{'…' if len(names) > 4 else ''}")
     best = max(held, key=lambda folder: len(held[folder]))
