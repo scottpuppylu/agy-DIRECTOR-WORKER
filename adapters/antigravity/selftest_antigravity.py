@@ -2553,7 +2553,8 @@ def test_ki_409_agy_real_pause(tmp):
     name = _load_fresh(TOOLS / "pause_ctl.py", "_t_ki409_ctl").flag_paths(argparse.Namespace(flag=None, director="DIRECTOR"))[0].as_posix()
     template = (HERE / "hooks.antigravity.json").read_text(encoding="utf-8")
     check("KI-409 the hooks template names pause_ctl's own file", re.findall(r"--pause-flag (\S+)", template) == [name], name)
-    old = command.replace(f"{director.as_posix()}/{pathlib.Path(name).name}", f"{director.as_posix()}/PAUSE.flag")
+    there = director.resolve().as_posix()  # as agy_setup.py writes it: a temp folder may come with its short name
+    old = command.replace(f"{there}/{pathlib.Path(name).name}", f"{there}/PAUSE.flag")
     hooks["agydw-guard"]["PreToolUse"][0]["hooks"][0]["command"] = old
     problems = _load_fresh(HERE / "agy_setup_check.py", "_t_ki409_check").validate_hooks_structure(hooks)[0]
     check("KI-409 an install of an older version is named by setup_check and the doctor", old != command and any("PAUSE.flag" in p and "agy_setup.py" in p for p in problems), str(problems))
@@ -2830,7 +2831,7 @@ def test_600_agy_guard_always_answers(tmp):
         kept = (folder / name).read_bytes()
         (folder / name).write_bytes(kept + b"\ndef broken(:\n")
         said = all_of(f"{name} does not parse")
-        check(f"KI-432 agy {name}: the message says what may go on and the repair", "Allowed:" in said and setup in said and "SyntaxError" in said, said)
+        check(f"KI-432 agy {name}: the message says what may go on and the repair", "Allowed:" in said and pathlib.Path(setup).resolve().as_posix() in said and "SyntaxError" in said, said)
         (folder / name).unlink()
         said = hook_call(folder / "agy_guard.py", options, stopped[0][1], cwd=repo)[1]
         check(f"KI-432 agy {name} is gone: a push is stopped", said.get("decision") == "deny", str(said))
