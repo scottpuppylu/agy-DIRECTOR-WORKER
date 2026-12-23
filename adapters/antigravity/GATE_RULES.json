@@ -126,6 +126,7 @@
     "research/**",
     "evidence/**",
     "reviews/**",
+    "sketch/**",
     "audit/**"
   ],
   "director_config_rel": [

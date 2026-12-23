@@ -1205,7 +1205,7 @@ def _prebrief_write_problem(raw_path, target_rp, resolved_p, err, rules, brief_p
 
 NEXT_STEP_HINT = (
     "what you can do now: read and search files, run read-only git, write DIRECTOR/BRIEF.md and DIRECTOR state "
-    "files, use plan mode / ask_question, and ask the user in chat to confirm the spec; once the user's words are on "
+    "files, draw sketches and samples in DIRECTOR/sketch/, use plan mode / ask_question, and ask the user in chat to confirm the spec; once the user's words are on "
     "the LOCKED card the PreInvocation hook approves it and this call is allowed"
 )
 # 5.0.0 KI-042 / C1A ruling 13: every deny names its rule ([R6]), the reason and the allowed way (`Allowed: ...`)

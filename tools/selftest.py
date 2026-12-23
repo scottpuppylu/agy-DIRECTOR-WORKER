@@ -22808,7 +22808,17 @@ def test_dwlock_race_400b9b(tmp):
     module = mutant(TOOLS / "dwlock.py", [(guard_line, "        if True:"), (rescan_line, "        clash = []")],
                     "b9b_no_guard_no_second_look")
     if module is not None:
-        killed("b9b: without the guard and the second look, threads get both slots", thread_race(module, 200) > 0)
+        # 6.0.0: both looks end at the same moment, so the clash does not wait for luck (a cloud run had none in 200 rounds)
+        real_held, meet = module.held, threading.Barrier(2)
+
+        def look_together(*args):
+            seen = real_held(*args)
+            with contextlib.suppress(threading.BrokenBarrierError):
+                meet.wait(5)
+            return seen
+
+        module.held = look_together
+        killed("b9b: without the guard and the second look, threads get both slots", thread_race(module, 3) == 3)
     module = mutant(TOOLS / "dwlock.py", [(rescan_line, "        clash = []")], "b9b_no_second_look")
     if module is not None:
         killed("b9b: without the second look, a peer the first look missed is ignored",

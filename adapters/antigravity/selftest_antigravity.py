@@ -344,6 +344,11 @@ def test_spec_gate_hook(tmp):
         rc, dec, _, _ = hook_call(sg_hook, base_args, agy_tool_payload("run_command", {"CommandLine": sent}), cwd=repo)
         check(f"fix13 pre-brief {want}: {line}", rc == 0 and dec.get("decision") == want, str(dec))
 
+    # 6.0.0 KI-438: docs/06b sends sketches and samples to DIRECTOR/sketch/, and they come before the card is approved.
+    for rel, want in (("DIRECTOR/sketch/table.html", "allow"), ("DIRECTOR/sketchy.html", "deny"), ("DIRECTOR/tools/x.py", "deny")):
+        rc, dec, _, _ = hook_call(sg_hook, base_args, agy_tool_payload("write_file", {"Path": str(repo / rel)}), cwd=repo)
+        check(f"ki438 pre-brief {want}: {rel}", rc == 0 and dec.get("decision") == want, str(dec))
+
     # 4. Write valid BRIEF & approve -> immediately allows src/app.py and git checkout -b
     make_valid_brief(brief, version=1)
     rc_app, out_app, err_app = run_py(TOOLS / "spec_gate.py", ["--brief", str(brief), "approve"])
