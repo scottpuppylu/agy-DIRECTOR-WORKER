@@ -4929,6 +4929,14 @@
       "expect": "a reminder of hook_guard says that this check does not stop the call, never that the call runs."
     },
     {
+      "name": "test_fix13_a_name_with_a_dollar_sign",
+      "ki": "KI-437",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a file whose name holds a $ (quoted or escaped) is agreed to by name and deleted; a variable or a wildcard still names nothing."
+    },
+    {
       "name": "test_fix13_reading_does_not_wait",
       "ki": "KI-435",
       "added": "6.0.0",

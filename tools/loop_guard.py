@@ -402,7 +402,7 @@ def reminder(hit, window, mode="remind"):
         return f"loop_guard [{hit['category']}]: {hit['tools'][0]}: {text}; the call waits for an answer. {LOOP_ASK_ALLOWED}."
     return (f"loop_guard reminder [{hit['category']}]: {hit['tools'][0]}: {text}. If it is not making progress, change "
             "the approach, or stop and report what blocks you; if this is a planned wait, carry on (reminder only, "
-            "a reminder: this check does not stop the call).")
+            "not blocked by this check).")
 
 
 # ------------------------------------------------------------------ reading --------------------------------------

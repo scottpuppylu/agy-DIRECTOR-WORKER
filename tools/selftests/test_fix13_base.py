@@ -9,4 +9,4 @@ def test_fix13_a_reminder_does_not_say_the_call_runs(tmp):
     done = subprocess.run([sys.executable, "-I", "-X", "utf8", load_tool_240("hook_guard").__file__, "--mode", "remind"], cwd=root, input=json.dumps(
         {"tool_name": "Bash", "tool_input": {"command": "git stash"}, "cwd": str(root)}), capture_output=True, text=True, encoding="utf-8")
     said = json.loads(done.stdout)["hookSpecificOutput"]["additionalContext"] if done.stdout.startswith("{") else done.stdout + done.stderr
-    check("fix13 reminder: names its own check only", done.returncode == 0 and "this check does not stop the call" in said and "call runs" not in said, said)
+    check("fix13 reminder: names its own check only", done.returncode == 0 and "not blocked by this check" in said and "call runs" not in said, said)

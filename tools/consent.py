@@ -738,7 +738,8 @@ def spelled(action, name):
         return []
     if (mine + "/").lower().startswith(full.lower() + "/"):
         words = [name]
-    words = dict.fromkeys(w for w in map(flat, words) if re.search(r"\w", w.rsplit("/", 1)[-1]) and not re.search(r"[*?$%~]", w[:1]))
+    own = full.rsplit("/", 1)[-1].lower()  # KI-437: '~$offer.docx' starts so because it is called so
+    words = dict.fromkeys(w for w in map(flat, words) if re.search(r"\w", w.rsplit("/", 1)[-1]) and (w.lower() == own or not re.search(r"[*?$%~]", w[:1])))
     return [(w, tree or os.path.isabs(w)) for w in words]
 
 

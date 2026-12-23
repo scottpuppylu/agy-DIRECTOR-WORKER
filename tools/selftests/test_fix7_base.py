@@ -209,3 +209,25 @@ def test_fix7_the_hook_file_of_a_platform(tmp):
     check("fix7 hook file: without the field Claude Code's settings, as before", have == ["safe_hook_guard"] and back is None and len(stop) == 1, [have, back, stop])
     have, back, stop = ask("wrong shape", [".other/hooks.json"], None, claude)
     check("fix7 hook file: a field nobody can read is said", "hook_files is written" in str(have) and "NOT_CHECKED" in str(back), [have, back, stop])
+
+
+def test_fix13_a_name_with_a_dollar_sign(tmp):
+    """KI-437: Word leaves '~$offer.docx' behind; its $ is a letter of the name. The user said yes to it by name, so it goes like any other file;
+    a variable still names nothing he can agree to."""
+    k, go = fix7_repo(tmp, "fix13dollar", ("keep",))
+    f502_write(k.repo, {"~$報價單.docx": "x\n", "a.txt": "x\n", "$HOME.txt": "x\n"})
+    said, wrong = [k.user("好，~$報價單.docx、a.txt、$HOME.txt 都刪掉")], []
+    for line, tool, runs in (("Remove-Item -Force -LiteralPath '~$報價單.docx'", "PowerShell", True), ("Remove-Item 'a.txt','~$報價單.docx'", "PowerShell", True),
+                             ('Remove-Item "~`$報價單.docx"', "PowerShell", True), ("rm '~$報價單.docx'", "Bash", True), ('rm "~\\$報價單.docx"', "Bash", True),
+                             ("rm '$HOME.txt'", "Bash", True), ('Remove-Item "~$報價單.docx"', "PowerShell", False), ("rm ~$報價單.docx $X", "Bash", False),
+                             ("Remove-Item '~$*'", "PowerShell", False), ('rm "$HOME"', "Bash", False), ("rm '$HOME.txt' $HOME", "Bash", False), ("rm 'keep'", "Bash", False)):
+        found, note = load_tool_240("hook_guard").run_action(line, tool.lower(), str(k.repo), load_tool_240("hook_guard").load_rules(str(pathlib.Path(load_tool_240("hook_guard").__file__).with_name("guard_rules.json"))), "director")
+        names = [os.path.basename(n) for n in found["names"]] if found else []
+        words = ["Remove-Item" if tool == "PowerShell" else "rm", *(found["called"][n][0] for n in found["names"])] if found else [line]
+        why = k.grant(said, shlex.join(words)) if found else note or "no action"
+        if runs and not why:
+            passed = go(said, shlex.join(words))
+            why = "" if passed[0] else f"recorded, and still stopped: {passed[1]}"
+        if runs != (not why):
+            wrong.append((line, names, why))
+    check("fix13 dollar: agreed by name, and only then", not wrong, wrong)

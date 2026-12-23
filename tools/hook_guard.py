@@ -478,6 +478,7 @@ class Word(str):
     quoted = False
     dynamic = False
     unknown = False
+    plain = False  # 6.0.0 (KI-437): every $ in it was in '...' or escaped: a character of the name, not a variable
 
 
 class Nested(list):
@@ -714,15 +715,18 @@ def parse_seps(command, shell="bash", values=None, top=None):
     separators = SEPARATORS + ("`",) if shell == "bash" else SEPARATORS
     values = {} if values is None else values
     commands, words = [], []
-    st = {"word": None, "quoted": False, "depth": 0, "before": ""}
+    st = {"word": None, "quoted": False, "depth": 0, "before": "", "plain": 0}
 
     def add(part):
         st["word"] = (st["word"] or "") + part
 
     def end_word():
         if st["word"] is not None:
-            words.extend(expand_word(st["word"], st["quoted"], values, shell))
-        st["word"], st["quoted"], st["depth"] = None, False, 0
+            made = expand_word(st["word"], st["quoted"], values, shell)
+            for word in made if st["plain"] else ():
+                word.plain = not word.unknown and str(word).count("$") == st["plain"]
+            words.extend(made)
+        st["word"], st["quoted"], st["depth"], st["plain"] = None, False, 0, 0
 
     def end_command(sep):
         end_word()
@@ -762,12 +766,14 @@ def parse_seps(command, shell="bash", values=None, top=None):
                 quote = None
             else:
                 add(c)
+                st["plain"] += c == "$"
         elif quote:
             ref = ref_at(command, i, shell, True) if c == "$" and not command.startswith("$(", i) else None
             if c == '"':
                 quote = None
             elif c == esc and nxt in ('"', esc, "`", "$"):
                 add(nxt)
+                st["plain"] += nxt == "$"
                 i += 1
             elif shell != "cmd" and (c == "`" and shell == "bash" or command.startswith("$(", i)):
                 end = matching_end(command, i + (c == "$"))
@@ -1464,7 +1470,7 @@ def protected_reason(file_path, cwd, protect):
 
 PROFILES = ("worker", "director")
 MODES = ("remind", "ask", "block")
-REMIND_NOTE = (" (a reminder: this check does not stop the call. When another check stopped it, follow that one. Approved by the"
+REMIND_NOTE = (" (reminder only, not blocked by this check. When another check stopped it, follow that one. Approved by the"
                " user in this conversation: go ahead and do not ask again. Not approved: tell the user what ran.)")
 # cleaner: a worker whose "delete" rules do not apply; the sessions file's protected list still holds (--sessions)
 SESSION_PROFILES = PROFILES + ("cleaner",)
@@ -3917,11 +3923,21 @@ VALUE_OPTS = {"-erroraction", "-ea", "-warningaction", "-wa", "-filter", "-inclu
               "-maxdepth", "-mindepth", "-mtime", "-newer", "-path", "-iname"}
 
 
+def plain_name(text, cwd):
+    """(name, path) of a name whose $ is a character ('~$offer.docx', what Word leaves behind): nothing in it is expanded (KI-437)."""
+    written = text.replace("\\", "/")
+    if re.search(r"[*?%`\[]", written):
+        return written, None
+    return written, rule_path("./" + text if re.match(r"~[^/\\]", text) else text, cwd)
+
+
 def names_in(word, ps, cwd):
     """[(name, path or None)] one word of a delete stands for (6.0.0): each name of a PowerShell or cmd list a,b on its own, and the word as it
     is when there is such a file. None: known only when it runs (a variable, a pattern that finds something)."""
     text, parts = str(word), [a for a in getattr(word, "alts", ()) or () if a != word]
     given = len(parts) == 1 and "," not in text  # $f, and the line gave it one value
+    if getattr(word, "plain", False):
+        return [plain_name(part, cwd) for part in dict.fromkeys(p for p in parts or [text] if p.strip())]
     if getattr(word, "unknown", False) or ps and not given and (word.startswith("@") or re.search(r"(?i)\$(?!env:|\{env:|home\b)", text)):
         return [(text, None)]
     listed = "," in text or not ps and re.search(r"[;=]", text)
@@ -3997,6 +4013,9 @@ def delete_targets(data, commands, cwd, home):
             # 5.0.0 KI-212: {} of find -exec rm {} (or xargs -I {}) is what find / the pipe hands on, a list the hook
             # cannot see, like a wildcard; it is written as those folders / patterns, so a scratch folder still counts
             # 5.1.0 KI-298: S=.../scratchpad; rm -rf "$S/x": the one value the line gives the name
+            if getattr(word, "plain", False):
+                out += names_in(word, bool(rest.ps), cwd)
+                continue
             alts = {a for a in getattr(word, "alts", ()) or () if a != word}
             for one in (list(getattr(rest, "piped", ())) or [word]) if word == "{}" else [alts.pop() if len(alts) == 1 else word]:
                 written = os.path.expanduser(os.path.expandvars(re.sub(
