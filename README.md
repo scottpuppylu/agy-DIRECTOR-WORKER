@@ -40,7 +40,8 @@
 | `docs/02_work_orders_gates.md` | 派工、裁決時 |
 | `docs/07_quality_gates.md` | 審查成品時；含常識閘門、修正上限、第 5a 節領域審查 |
 | `docs/04_quota_efficiency.md`、`docs/05_models_effort.md` | 設定、開新工作線時 |
-| `docs/06b_on_demand_procedures.md`、`docs/09_memory.md`、`docs/10_lessons_learned.md` | 恢復、建機制、刪檔時；每週 |
+| `docs/06b_on_demand_procedures.md`、`docs/09_memory.md` | 恢復、建機制、刪檔時；每週 |
+| `docs/10_lessons_learned.md` | 教訓、規則的理由 |
 | `docs/13_bootstrap_details.md` | 需要時查 |
 | `docs/14_user_guide.md` | 需要時查 |
 | `docs/15_upgrading.md` | 升級時 |

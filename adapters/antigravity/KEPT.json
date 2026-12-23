@@ -1,0 +1,16 @@
+{
+  "schema": "dw-kept/1",
+  "about": "6.0.0+agy.13: where each thing 5.1.0+agy.12 offered went, when it is not simply still there. Check: python -I -X utf8 tools/regress_all.py --kept v5.1.0+agy.12",
+  "from": "5.1.0+agy.12",
+  "rows": [
+    {"kind": "check", "name": "KI-017 a typed ask_question answer holding the words approves", "now": "KI-017 a typed ask_question answer holding the words approves once read", "because": "KI-372、KI-408：打字的回答要由總監讀過全文並記下判斷才算同意（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"},
+    {"kind": "check", "name": "P1-2 + DW6: --hard-only relaxes soft G02 plain push for worker", "now": "KI-418: --hard-only asks the user before a plain push", "because": "KI-418：推送、刪除、送出、花錢、放寬安全設定沒有同意紀錄就停，不分模式（變嚴）"},
+    {"kind": "check", "name": "ki299 agy: the message says what is missing", "changed": "擋下的訊息改查完整指令：說缺什麼，並附可以直接照跑的 consent.py 指令", "because": "KI-372、KI-418：停下的訊息只寫走得通的路"},
+    {"kind": "exit code", "name": "adapters/antigravity/agy_guard.py 0", "changed": "回傳值一樣，只是主程式搬進 _main，外面包一層：出錯時也一定有回答", "because": "KI-228：檢查當掉不能變成默默放行"},
+    {"kind": "exit code", "name": "adapters/antigravity/agy_guard.py 1", "changed": "回傳值一樣，只是主程式搬進 _main，外面包一層：出錯時也一定有回答", "because": "KI-228：檢查當掉不能變成默默放行"},
+    {"kind": "exit code", "name": "adapters/antigravity/agy_guard.py 2", "changed": "回傳值一樣，只是主程式搬進 _main，外面包一層：出錯時也一定有回答", "because": "KI-228：檢查當掉不能變成默默放行"},
+    {"kind": "report", "name": "adapters/antigravity/agy_guard.py USER_INPUT", "changed": "使用者說的話改由 agy_consent_reader.py 讀，再交給基板的 consent.py 核對", "because": "KI-372：同一個判斷只留一份，用基板的"},
+    {"kind": "section", "name": "adapters/antigravity/plugin/director-work/rules/AGENTS.md#Core Layout (5.1.0+agy.12)", "now": "adapters/antigravity/plugin/director-work/rules/AGENTS.md#Core Layout (6.0.0+agy.13)", "because": "標題帶版號，每次發版都會換"},
+    {"kind": "section", "name": "adapters/antigravity/plugin/director-work/rules/AGENTS.md#agy-DIRECTOR-WORKER (`agydw`) Plugin Rules (5.1.0+agy.12)", "now": "adapters/antigravity/plugin/director-work/rules/AGENTS.md#agy-DIRECTOR-WORKER (`agydw`) Plugin Rules (6.0.0+agy.13)", "because": "標題帶版號，每次發版都會換"}
+  ]
+}
