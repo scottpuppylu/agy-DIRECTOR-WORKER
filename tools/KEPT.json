@@ -11,232 +11,1346 @@
   },
   {
    "kind": "check",
-   "name": "KI-172: the words themselves are not printed",
-   "now": "KI-172: the words found and the way out are printed (6.0.0)",
-   "because": "KI-383：訊息要說得出是哪個字，總監才能判斷是不是誤判；審查者看不到這份輸出"
-  },
-  {
-   "kind": "check",
-   "name": "KI-173 C2A: both strict checks are in BLOCK_RULES with purpose and 3+ negatives, and the probe still stops a bare ART_PASS",
-   "now": "KI-173 C2A: {}: --strict fails a record that leads nowhere (with the allowed line), never a word",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "指令自己的輸出，跑指令的代理讀得到"
-  },
-  {
-   "kind": "check",
-   "name": "KI-173 C2A: {}: --strict fails it (with the allowed line) only then",
-   "now": "KI-173 C2A: {}: --strict fails a record that leads nowhere (with the allowed line), never a word",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "指令自己的輸出，跑指令的代理讀得到"
-  },
-  {
-   "kind": "check",
-   "name": "b8c PO source: --strict blocks it",
-   "now": "b8c PO source: --strict reminds too (6.0.0 KI-383)",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "指令自己的輸出，跑指令的代理讀得到"
-  },
-  {
-   "kind": "check",
-   "name": "b8c PO source: runtime.stop_gate.po_source_strict blocks",
-   "now": "b8c PO source: po_source_strict reminds",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "收工 hook 寫進 notices 信箱；同一個對話的下一次工具呼叫前後（hook_guard.py、audit_log.py），或接續時（resume_inject.py）交給模型",
-   "not_proven": "提醒送達未驗（KI-405）"
-  },
-  {
-   "kind": "check",
-   "name": "b8c PO source: the closing check blocks with --strict",
-   "now": "b8c PO source: --strict reminds too (6.0.0 KI-372)",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "收工 hook 寫進 notices 信箱；同一個對話的下一次工具呼叫前後（hook_guard.py、audit_log.py），或接續時（resume_inject.py）交給模型",
-   "not_proven": "提醒送達未驗（KI-405）"
-  },
-  {
-   "kind": "check",
-   "name": "b9a P2-4: the stop hook blocks a done claim that names only an old file",
-   "now": "b9a P2-4: the stop hook reminds of a done claim that names only an old file",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "收工 hook 寫進 notices 信箱；同一個對話的下一次工具呼叫前後（hook_guard.py、audit_log.py），或接續時（resume_inject.py）交給模型",
-   "not_proven": "提醒送達未驗（KI-405）"
-  },
-  {
-   "kind": "check",
-   "name": "c1a15 turn-it-off advice in {} fails",
-   "now": "c1a15 turn-it-off advice in {} is shown",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "指令自己的輸出，每一行都列；release.py 的 manual 步驟也逐行列出"
-  },
-  {
-   "kind": "check",
-   "name": "completion visibility: --strict fails it",
-   "now": "completion visibility: --strict reminds too (6.0.0 KI-383)",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "指令自己的輸出，跑指令的代理讀得到"
-  },
-  {
-   "kind": "check",
-   "name": "hook #2: a doc that hands a step to the user stops at the manual step",
-   "now": "hook #2: a doc that hands a step to the user is shown at the manual step",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "指令自己的輸出，每一行都列；release.py 的 manual 步驟也逐行列出"
-  },
-  {
-   "kind": "check",
-   "name": "hook #8: a record time a day ahead of now fails FUTURE_TIMESTAMP",
-   "now": "hook #8: a record field a day ahead of now fails FUTURE_TIMESTAMP",
-   "because": "KI-383：紀錄欄位的時間照擋；句子裡的日期可能是計畫，改提醒"
-  },
-  {
-   "kind": "check",
-   "name": "ki 289: the stop hook blocks a claim with no output and says the ways out",
-   "now": "ki 289: the stop hook reminds of a claim with no output and says what to add",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "收工 hook 寫進 notices 信箱；同一個對話的下一次工具呼叫前後（hook_guard.py、audit_log.py），或接續時（resume_inject.py）交給模型",
-   "not_proven": "提醒送達未驗（KI-405）"
-  },
-  {
-   "kind": "check",
-   "name": "ki 293 counter: --strict still blocks a new instruction",
-   "now": "ki 293 counter: a new instruction is still reminded of",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "收工 hook 寫進 notices 信箱；同一個對話的下一次工具呼叫前後（hook_guard.py、audit_log.py），或接續時（resume_inject.py）交給模型",
-   "not_proven": "提醒送達未驗（KI-405）"
-  },
-  {
-   "kind": "check",
-   "name": "ki040 every kind of manual step fails",
-   "now": "ki040 every kind of manual step is shown",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "指令自己的輸出，每一行都列；release.py 的 manual 步驟也逐行列出"
-  },
-  {
-   "kind": "check",
-   "name": "ki043 a rules file whose allowed text says to turn the hook off fails",
-   "now": "ki043 a rules file whose allowed text says to turn the hook off is shown",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "指令自己的輸出，每一行都列；release.py 的 manual 步驟也逐行列出"
-  },
-  {
-   "kind": "check",
-   "name": "ki043 every piece of turn-it-off advice fails as GUARD_OFF",
-   "now": "ki043 every piece of turn-it-off advice is shown as GUARD_OFF",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "指令自己的輸出，每一行都列；release.py 的 manual 步驟也逐行列出"
-  },
-  {
-   "kind": "check",
-   "name": "ki152: {} alone fails",
-   "now": "ki152: {} alone is shown",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "指令自己的輸出，跑指令的代理讀得到"
-  },
-  {
-   "kind": "check",
    "name": "ki209 {}: 「{}」 confirms the card",
    "now": "ki209 「{}」: read, then recorded with the whole message",
-   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
   },
   {
    "kind": "check",
    "name": "ki209 {}: 「{}」 is not a confirmation, nothing written",
    "now": "ki209 「{}」: read first, all of it shown, nothing written",
-   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
   },
   {
    "kind": "check",
    "name": "ki253 a pick then a typed refusal: the last mention decides (NEGATED_WORDS)",
    "now": "ki253 a pick, then the user typed more: read it first",
-   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
   },
   {
    "kind": "check",
    "name": "ki299 no yes: blocked, and the message says what is missing",
    "now": "ki299 no record: blocked, and the message says what to do",
-   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
   },
   {
    "kind": "check",
    "name": "ki299: the PO's own yes to exactly this action releases it, nothing else does",
    "now": "ki299: the PO's yes on record releases exactly that action, nothing else does",
-   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
   },
   {
    "kind": "check",
    "name": "ki328 blocked, with what is missing: {} after {}",
    "now": "ki328 blocked, with what is missing: {}",
-   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
   },
   {
    "kind": "check",
    "name": "ki328: the PO's yes releases exactly the branch or tag it names",
    "now": "ki328: the PO's yes releases exactly the recorded branch or tag",
-   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
-  },
-  {
-   "kind": "check",
-   "name": "n13 stop: done with no output blocks",
-   "now": "n13 stop: done with no output reminds",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "收工 hook 寫進 notices 信箱；同一個對話的下一次工具呼叫前後（hook_guard.py、audit_log.py），或接續時（resume_inject.py）交給模型",
-   "not_proven": "提醒送達未驗（KI-405）"
-  },
-  {
-   "kind": "check",
-   "name": "n13 stop: the same claim again only reminds (blocked once)",
-   "now": "n13 stop: done with no output reminds",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "收工 hook 寫進 notices 信箱；同一個對話的下一次工具呼叫前後（hook_guard.py、audit_log.py），或接續時（resume_inject.py）交給模型",
-   "not_proven": "提醒送達未驗（KI-405）"
-  },
-  {
-   "kind": "exit code",
-   "name": "tools/manual_step_scan.py 1",
-   "changed": "找到要使用者動手的句子時印 MANUAL_SCAN: WARN，結束碼 0",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "指令自己的輸出，每一行都列；release.py 的 manual 步驟也逐行列出"
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
   },
   {
    "kind": "report",
    "name": "tools/hook_guard.py CLAUDE_PROJECT_DIR",
    "changed": "同意屬於哪個專案，改看總監登記的紀錄（consent.py），不看環境變數",
-   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
+  },
+  {
+   "kind": "rule",
+   "name": "tools/guard_rules.json G21",
+   "changed": "送出類的外掛工具：從「看名字就擋／問」改成第一次用時停一次請代理看清楚，總監記一句判斷後不再問",
+   "because": "KI-410：由模型判斷，程式提醒和記錄（使用者 12-22 原話：「提醒和記錄」）"
   },
   {
    "kind": "rule",
    "name": "tools/guard_rules.json G30",
-   "changed": "多認 refund；名字以查詢開頭、後面接 and／then／or 加付款字的也擋（KI-410）",
-   "because": "原本 check_and_buy 這種名字會溜過去；原有的字一個都沒少"
+   "changed": "付費類的外掛工具：同 G21；多認 refund。真正付款、下單仍要使用者同意（docs/08）",
+   "because": "KI-410：由模型判斷，程式提醒和記錄（使用者 12-22 原話：「提醒和記錄」）"
   },
   {
    "kind": "rule",
    "name": "tools/guard_rules.json G42",
-   "changed": "多認 authorize／authorise（KI-410）",
-   "because": "授權和改權限同一類，要先問使用者；原有的字一個都沒少"
+   "changed": "改設定：確定會改設定的兩個工具照擋；其他名字像的改由 G58 問一次",
+   "because": "KI-410：由模型判斷，程式提醒和記錄（使用者 12-22 原話：「提醒和記錄」）"
   },
   {
    "kind": "report",
    "name": "tools/spec_gate.py NEGATED_WORDS",
    "changed": "不再猜否定句；使用者又說了話時，先請總監讀完再登記",
-   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
+  },
+  {
+   "kind": "looser",
+   "name": "test_runtime_known_400",
+   "tool": "usage_line.py",
+   "call": "git commit -m",
+   "false_stop": "KI-412",
+   "happened": "真的發生過停下來的時候進度存不了，壓縮或重開後工作不見（計劃第 8 節、附錄二「存檔永遠放行」）",
+   "still_caught": "b8c exempt: past the cap {}"
+  },
+  {
+   "kind": "looser",
+   "name": "test_ki_130_run_folder_and_usage_floor",
+   "tool": "usage_line.py",
+   "call": "git commit -m",
+   "false_stop": "KI-412",
+   "happened": "同上：到用量上限時進度存不了",
+   "still_caught": "ki130 floor: only the safety floor (stop + exempt) blocks light work too"
+  },
+  {
+   "kind": "old test",
+   "name": "test_safety_gate_300",
+   "checks": [
+    "D1 strength light the PO answered passes:"
+   ],
+   "because": "KI-408：使用者的回答要由總監讀過並記下判斷才算同意（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_lang_check_400",
+   "checks": [
+    "lang 4.0.0 hook: stop reads last_assistant_message before the transcript:",
+    "lang 4.0.0: an empty file exits 0 (SKIP):"
+   ],
+   "because": "KI-355：工作途中的說明也檢查語言，多一則提醒；最後一則的檢查沒變"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_173_po_acceptance_passes",
+   "checks": [
+    "KI-173: ART_PASS with PO_ACCEPTANCE does not warn:"
+   ],
+   "because": "附錄一：找不到使用者的驗收紀錄就不過；舊測試寫的紀錄檔不在，所以現在不過（比以前嚴）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_042_deny_audited_with_rule_id",
+   "checks": [
+    "ki042 a rules deny names its rule"
+   ],
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_065_ci_timeout_present",
+   "checks": [
+    "KI-065: selftest.yml has its Windows job"
+   ],
+   "because": "KI-391：雲端測試分成幾個工作，每個都查"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_319_tool_use",
+   "checks": [
+    "ki319 doctor on a fresh project:",
+    "ki319 doctor then names the idle ones"
+   ],
+   "because": "KI-385：沒裝 hook 的專案改說明為什麼沒有紀錄；沒跑過的工具照樣列出"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_209_negated_words_not_approval",
+   "checks": [
+    "ki209 ",
+    "no result: "
+   ],
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_210_words_after_the_spec",
+   "checks": [
+    "ki210 open item settled after the words:"
+   ],
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_223_locked_card_latest_yes_only",
+   "checks": [
+    "ki223 an old yes, a newer yes"
+   ],
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_253_option_pick_scope",
+   "checks": [
+    "ki253 a pick then a typed refusal"
+   ],
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_253_agent_option_not_approval",
+   "checks": [
+    "mutation ki253 every message taken as the user's:"
+   ],
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_299_approved_push_runs_in_block_mode",
+   "checks": [
+    "ki299",
+    "no result: "
+   ],
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_312_mcp_terminal_is_a_shell",
+   "checks": [
+    "ki312 an approved push runs there too:"
+   ],
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_328_approved_delete_and_tag_push",
+   "checks": [
+    "ki328",
+    "no result: "
+   ],
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_hook_rules",
+   "checks": [
+    "hook_guard rules G20 example_block",
+    "hook_guard rules G21 example_block",
+    "hook_guard rules G30 example_block",
+    "hook_guard rules G42 example_block",
+    "hook_guard rules G45 example_block",
+    "hook_guard rules G53 example_block",
+    "hook_guard rules G58 example_block",
+    "hook_guard rules MCP mcp__",
+    "hook_guard rules not deterministic for {'tool_name': 'mcp__shop__buy_and_send'",
+    "hook_guard rules deny beats ask whatever the order",
+    "hook_guard rules Write ",
+    "hook_guard rules self-protection ",
+    "hook_guard rules G00 shell write ",
+    "hook_guard rules G00 brace redirect ",
+    "hook_guard rules G40 shell write ",
+    "hook_guard rules Monitor ",
+    "hook_guard rules two ask rules: the lowest id wins",
+    "guard profile written and tested:"
+   ],
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_guard_fixes_400b9a",
+   "checks": [
+    "b9a P1-1: 'git push origin main -o --force'",
+    "b9a P2-5: the safe look-alike 'git push",
+    "mutation b9a P1-1: git -C . reset --hard would pass"
+   ],
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_safety_400",
+   "checks": [
+    "n7 danger: the safe look-alike 'git push origin main'",
+    "n7 danger: a project can switch one rule off by id:",
+    "mutation n7: a force push would pass without the danger table"
+   ],
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_298_own_files_quiet_others_listed",
+   "checks": [
+    "ki298 remind mode:",
+    "ki298 ask mode:"
+   ],
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_review",
+   "checks": [
+    "review the prompt has the tool input masked:",
+    "review the prompt masks a secret-named field whole:"
+   ],
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）；送出類先停，不再送第二個模型審，遮罩改用仍會詢問的指令測"
+  },
+  {
+   "kind": "old test",
+   "name": "test_doctor",
+   "checks": [
+    "setup --runtime-guard back to remind:"
+   ],
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_pb2_denial_shared",
+   "checks": [
+    "pb2 shared denial: a real ask of hook_guard"
+   ],
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_hook_protect",
+   "checks": [
+    "a protected install tests the hook:"
+   ],
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_pre_tr_230",
+   "checks": [
+    "pre_tr: an unclassified file warns:"
+   ],
+   "because": "KI-411：沒有東西可查時說「沒查」，不算通過（變嚴）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_runtime_known_400",
+   "checks": [
+    "b8c exempt: past the cap a commit is blocked:",
+    "mutation b8c exempt: past the cap light work would still pass"
+   ],
+   "because": "KI-412：計劃附錄二「存檔永遠放行」；其他工作到上限照樣停"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_130_run_folder_and_usage_floor",
+   "checks": [
+    "ki130 floor: only the safety floor"
+   ],
+   "because": "KI-412：計劃附錄二「存檔永遠放行」；其他工作到上限照樣停"
+  },
+  {
+   "kind": "old test",
+   "name": "test_resume_archive_222",
+   "checks": [
+    "resume_archive 2.2.2: "
+   ],
+   "because": "KI-404：只搬標了完成的段落，沒標的列成 ASK 等總監指定（變嚴：不會把沒做完的搬走）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_188_new_block_states_why_not_remind",
+   "checks": [
+    "ki188 why: a rule that never stops needs no fields:"
+   ],
+   "because": "KI-410：舊測試自己加的假規則編號 G58，現在是真的規則，編號重複所以不過；新版測試改用別的編號"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_162_guard_check_rules",
+   "checks": [
+    "ki162 a registry problem is a missing item:"
+   ],
+   "because": "KI-381：印出來的指令路徑加了引號，檢查照樣不過"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_242_since_previous",
+   "checks": [
+    "KI-242: both CI jobs run the new tests"
+   ],
+   "because": "KI-391：雲端測試分成幾個工作，每個都查"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_294_overdue_timers_and_second_file",
+   "checks": [
+    "ki 294: a second registry of the workspace"
+   ],
+   "because": "舊測試用 run 這個字切訊息，暫存資料夾名稱剛好也有；提醒的內容沒變"
+  },
+  {
+   "kind": "check",
+   "name": "remind with rules: git push still runs with a reminder",
+   "now": "remind with rules: a call that can be undone still runs with a reminder",
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "check",
+   "name": "rules in remind mode: a rule hit is a reminder",
+   "now": "rules in remind mode: what deletes stops until somebody has read what it does",
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "check",
+   "name": "lang 4.0.0: an empty file exits 0 (SKIP)",
+   "now": "lang 4.0.0: an empty file is NOT_CHECKED (6.0.0 KI-411)",
+   "because": "KI-411：沒有東西可查時說「沒查」，不算通過（變嚴）"
+  },
+  {
+   "kind": "check",
+   "name": "pre_tr: an unclassified file warns",
+   "now": "pre_tr: an unclassified file warns; no check ran, so it is no pass (6.0.0 KI-411)",
+   "because": "KI-411：沒有東西可查時說「沒查」，不算通過（變嚴）"
+  },
+  {
+   "kind": "check",
+   "name": "KI-074: docs/06b's copier row points to the evaluation",
+   "now": "KI-074: the copier row points to the evaluation",
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
+  },
+  {
+   "kind": "check",
+   "name": "b8c docs: 06b explains why the parallel cap only covers dwlock work, and the new commands",
+   "now": "b8c docs: tools/README explains why the parallel cap only covers dwlock work, and the new commands",
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
+  },
+  {
+   "kind": "check",
+   "name": "gaps 4.0.0: docs/08 says frozen is not verified correct, the README map names docs/07 section 5a",
+   "now": "gaps 4.0.0: the frozen list says frozen is not verified correct, the README map names docs/07 section 5a",
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
+  },
+  {
+   "kind": "check",
+   "name": "hook #7: docs/06b 談需求 still sends the BRIEF.md DRAFT to the PO",
+   "now": "hook #7: docs/12a still shows the user the whole card before work",
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
+  },
+  {
+   "kind": "check",
+   "name": "ki106: docs/15 points to the list",
+   "now": "ki106: the 4.0.0 migration says what the hook cannot stop",
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
+  },
+  {
+   "kind": "check",
+   "name": "ki148 WORK_ORDER has the 維持條件 line with its form",
+   "now": "ki148 the goals page has the 維持條件 line with its form",
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
+  },
+  {
+   "kind": "check",
+   "name": "ki148: WORK_ORDER has the optional 維持條件",
+   "now": "ki148: the goals page has the optional 維持條件",
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
+  },
+  {
+   "kind": "check",
+   "name": "ki159: docs/06b says {}",
+   "now": "ki159: docs/06b or tools/README says {}",
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
+  },
+  {
+   "kind": "check",
+   "name": "ki160: WORK_ORDER has 測試計畫",
+   "now": "ki160: the worker's page says when to run which tests",
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
+  },
+  {
+   "kind": "check",
+   "name": "ki187 docs/07 writes the R-7 method",
+   "now": "ki187 tools/README writes the R-7 method",
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
+  },
+  {
+   "kind": "check",
+   "name": "ki189: WORK_ORDER has 程式／AI",
+   "now": "ki189: the worker's page has 程式／AI",
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
+  },
+  {
+   "kind": "check",
+   "name": "prior art 4.0.0: STOP_RULES ask for REFERENCES_TRIED and say 未查證",
+   "now": "prior art 4.0.0: the worker's page asks for REFERENCES_TRIED and says 未查證",
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
+  },
+  {
+   "kind": "check",
+   "name": "prior art 4.0.0: WORK_ORDER has DW_RULES, RESEARCH_CLASS, PRIOR_ART and a C0 section before C.",
+   "now": "prior art 4.0.0: WORK_ORDER has DW_RULES, RESEARCH_CLASS, PRIOR_ART and names the C0 page",
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
+  },
+  {
+   "kind": "field",
+   "name": "templates/WORK_ORDER.md BORROWED_FROM",
+   "changed": "欄位照用，寫法在 templates/work_order/research.md，用到才加進工單第 7 欄",
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
+  },
+  {
+   "kind": "field",
+   "name": "templates/WORK_ORDER.md BRIEF_FINGERPRINTS_V1",
+   "changed": "欄位照用，寫法在 templates/work_order/header.md，用到才加進工單第 7 欄",
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
+  },
+  {
+   "kind": "field",
+   "name": "templates/WORK_ORDER.md CHECKS",
+   "changed": "欄位照用，寫法在 templates/work_order/acceptance.md，用到才加進工單第 7 欄",
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
+  },
+  {
+   "kind": "field",
+   "name": "templates/WORK_ORDER.md DECISION",
+   "changed": "欄位照用，寫法在 templates/work_order/research.md，用到才加進工單第 7 欄",
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
+  },
+  {
+   "kind": "field",
+   "name": "templates/WORK_ORDER.md QUESTIONS",
+   "changed": "欄位照用，寫法在 templates/work_order/research.md，用到才加進工單第 7 欄",
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
+  },
+  {
+   "kind": "field",
+   "name": "templates/WORK_ORDER.md RELEASE",
+   "changed": "欄位照用，寫法在 templates/work_order/user_decision.md，用到才加進工單第 7 欄",
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
+  },
+  {
+   "kind": "field",
+   "name": "templates/WORK_ORDER.md REQUIRED_CHANGES",
+   "changed": "欄位照用，寫法在 templates/work_order/paths.md，用到才加進工單第 7 欄",
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
+  },
+  {
+   "kind": "field",
+   "name": "templates/WORK_ORDER.md TESTS_LOCKED",
+   "changed": "欄位照用，寫法在 templates/work_order/tests_locked.md，用到才加進工單第 7 欄",
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
+  },
+  {
+   "kind": "field",
+   "name": "templates/WORK_ORDER.md OPTIONAL",
+   "changed": "可有可無的寫在第 2 欄最後一行「有空再做：…」（templates/work_order/acceptance.md）",
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
+  },
+  {
+   "kind": "section",
+   "name": "docs/01_roles_authority.md#為什麼",
+   "changed": "這一節只有一句「其他理由見 docs/10」，改由 README 檔案地圖指到 docs/10",
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
+  },
+  {
+   "kind": "section",
+   "name": "docs/01_roles_authority.md#規則",
+   "changed": "只拿掉這一行標題，底下的規則和小標題都在",
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
+  },
+  {
+   "kind": "section",
+   "name": "docs/03_communication.md#為什麼",
+   "changed": "這一節只有一句「其他理由見 docs/10」，改由 README 檔案地圖指到 docs/10",
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
+  },
+  {
+   "kind": "section",
+   "name": "docs/03_communication.md#規則",
+   "changed": "只拿掉這一行標題，底下的規則和小標題都在",
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
+  },
+  {
+   "kind": "section",
+   "name": "docs/06_resume_lossless.md#為什麼",
+   "changed": "這一節只有一句「其他理由見 docs/10」，改由 README 檔案地圖指到 docs/10",
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
+  },
+  {
+   "kind": "section",
+   "name": "docs/06_resume_lossless.md#規則",
+   "changed": "只拿掉這一行標題，底下的規則和小標題都在",
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
+  },
+  {
+   "kind": "section",
+   "name": "docs/08_safety_rules.md#為什麼",
+   "changed": "這一節只有一句「其他理由見 docs/10」，改由 README 檔案地圖指到 docs/10",
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
+  },
+  {
+   "kind": "section",
+   "name": "docs/08_safety_rules.md#規則",
+   "changed": "只拿掉這一行標題，底下的規則和小標題都在",
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
+  },
+  {
+   "kind": "section",
+   "name": "docs/04_quota_efficiency.md#按需程序要不要改成 skill（2.4.0 實測，結論：不採用）",
+   "changed": "搬到 docs/14「進階」的同名問答",
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
+  },
+  {
+   "kind": "section",
+   "name": "docs/05_models_effort.md#防護是安全帶，不是剎車（1.3.1）",
+   "to": "docs/04_quota_efficiency.md#防護是安全帶，不是剎車（1.3.1）"
+  },
+  {
+   "kind": "section",
+   "name": "docs/06b_on_demand_procedures.md#接手演練：社團出門清單（題 4 P-1）",
+   "to": "templates/HANDOVER_DRILL.md#接手演練：社團出門清單"
+  },
+  {
+   "kind": "section",
+   "name": "docs/14_user_guide.md#2.4.0 新增的小幫手（選用）",
+   "to": "tools/README.md#小幫手工具怎麼用（從使用說明搬來）"
+  },
+  {
+   "kind": "section",
+   "name": "docs/14_user_guide.md#2.5.0 新增的小幫手（選用）",
+   "to": "tools/README.md#2.5.0 新增的小幫手（選用）"
+  },
+  {
+   "kind": "section",
+   "name": "docs/14_user_guide.md#中斷後自動接回",
+   "to": "tools/README.md#中斷後自動接回"
+  },
+  {
+   "kind": "section",
+   "name": "docs/14_user_guide.md#怎麼打開",
+   "to": "tools/README.md#怎麼打開"
+  },
+  {
+   "kind": "section",
+   "name": "docs/14_user_guide.md#怎麼用",
+   "to": "tools/README.md#怎麼用"
+  },
+  {
+   "kind": "section",
+   "name": "docs/14_user_guide.md#打轉提醒怎麼運作",
+   "to": "tools/README.md#打轉提醒怎麼運作"
+  },
+  {
+   "kind": "section",
+   "name": "docs/14_user_guide.md#提示注入警告",
+   "to": "tools/README.md#提示注入警告"
+  },
+  {
+   "kind": "section",
+   "name": "docs/14_user_guide.md#跨變體借用（從 README 移來）",
+   "changed": "表上的做法 3.0.0 都已併進基板，歷史在 CHANGELOG 3.0.0「跨變體補齊」",
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
+  },
+  {
+   "kind": "section",
+   "name": "docs/15_upgrading.md#copier 評估（5.0.0；4.0.0 決定先不用、下一版再評估）",
+   "changed": "結論和追蹤行留在 docs/15「copier 評估」，理由搬到 CHANGELOG「copier 評估」",
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
+  },
+  {
+   "kind": "section",
+   "name": "templates/EXTERNAL_RESEARCH_PROMPT.md#外部研究提示詞（4.0.0；每個 AI 用同一份，`docs/02`「多個 AI 一起做外部研究」）",
+   "to": "templates/EXTERNAL_RESEARCH_PROMPT.md#外部研究提示詞（4.0.0；每個 AI 的背景和快照用同一份，角度可以不同，`docs/02`「多個 AI 一起做外部研究」）"
+  },
+  {
+   "kind": "section",
+   "name": "templates/PO_MESSAGE.md#給 PO（產品負責人）的訊息範本",
+   "to": "templates/PO_MESSAGE.md#給 PO（產品負責人）的正式回報範本（聊想法、聊成品不用套）"
+  },
+  {
+   "kind": "section",
+   "name": "templates/WORK_ORDER.md#A. 背景",
+   "changed": "搬到第 1、3 欄",
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
+  },
+  {
+   "kind": "section",
+   "name": "templates/WORK_ORDER.md#B. 目標",
+   "changed": "搬到第 1、2 欄；數字目標在 goals.md",
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
+  },
+  {
+   "kind": "section",
+   "name": "templates/WORK_ORDER.md#C. 執行前檢查",
+   "changed": "搬到work_rules.md「開工前」",
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
+  },
+  {
+   "kind": "section",
+   "name": "templates/WORK_ORDER.md#C0. 既有做法調查（RESEARCH_CLASS = NEEDS_RESEARCH 時必填，開工前交）",
+   "changed": "搬到research.md，寫進第 7 欄；檢查照舊",
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
+  },
+  {
+   "kind": "section",
+   "name": "templates/WORK_ORDER.md#C1. 不誤擋（SCOPE 列了會擋下動作的檔案時必填：hook_guard.py、guard_rules.json、stop_gate.py、safety_gate.py、delete_guard.py、dispatch_check.py、_runtime.py）",
+   "changed": "搬到no_false_block.md，寫進第 7 欄；檢查照舊",
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
+  },
+  {
+   "kind": "section",
+   "name": "templates/WORK_ORDER.md#D. 實作要求",
+   "changed": "搬到第 4 欄和 work_rules.md「做的時候」",
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
+  },
+  {
+   "kind": "section",
+   "name": "templates/WORK_ORDER.md#E. 驗收條件",
+   "changed": "搬到第 2 欄的表；說明在 acceptance.md",
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
+  },
+  {
+   "kind": "section",
+   "name": "templates/WORK_ORDER.md#F. 安全與版控",
+   "changed": "搬到第 4 欄和 work_rules.md「不能做」",
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
+  },
+  {
+   "kind": "section",
+   "name": "templates/WORK_ORDER.md#G. 交付與停止規則",
+   "changed": "搬到第 6 欄和 work_rules.md「什麼時候停」「交件」",
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
+  },
+  {
+   "kind": "section",
+   "name": "templates/WORK_ORDER.md#H. 變更紀錄",
+   "changed": "搬到change_log.md",
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
+  },
+  {
+   "kind": "section",
+   "name": "templates/WORK_ORDER.md#WO-<編號> — <短名>",
+   "changed": "標題改成「WO-<編號> <做好後看得到什麼，一句話>」",
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_guard_modes",
+   "checks": [
+    "guard modes default remind: exit 0",
+    "guard modes ask: exit 0 and permissionDecision ask",
+    "guard modes remind does not stop",
+    "guard modes remind is on the action log",
+    "guard modes rules in remind mode:",
+    "guard modes remind with rules: git push",
+    "remind mode with a profile written and tested:",
+    "setup --runtime-guard in remind mode:",
+    "ask mode with a profile written:"
+   ],
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_scope_size_protected_300",
+   "checks": [
+    "mutation scope B4: without the OVERSIZE hit",
+    "mutation scope B4: without the append-only rule",
+    "mutation scope B4: without reading director_work.json"
+   ],
+   "because": "舊測試把工具改壞時只複製兩個鄰檔，工具現在多讀 _runtime.py，改壞的那份根本跑不起來，所以看不出差別；檢查本身沒變，新版測試補上鄰檔後證明得到"
+  },
+  {
+   "kind": "old test",
+   "name": "test_scope_candidate_300",
+   "checks": [
+    "mutation scope B1: the candidate-only branch"
+   ],
+   "because": "舊測試把工具改壞時只複製兩個鄰檔，工具現在多讀 _runtime.py，改壞的那份根本跑不起來，所以看不出差別；檢查本身沒變，新版測試補上鄰檔後證明得到"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_173_po_acceptance_field_strict",
+   "checks": [
+    "KI-173 C2A: quote: ",
+    "KI-173 C2A: json: "
+   ],
+   "because": "附錄一：找不到使用者的驗收紀錄就不過；舊測試寫的紀錄檔不在，所以現在不過（比以前嚴）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_164_local_tag_delete_asks",
+   "checks": [
+    "ki164 "
+   ],
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_165_clean_delete_passes",
+   "checks": [
+    "ki165 `rm build/out.txt` after the pass",
+    "ki165 `Remove-Item build/out.txt` after the pass"
+   ],
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_211_brief_history_spec_gate_only",
+   "checks": [
+    "ki211: Director write to brief-history asks the user (G45)"
+   ],
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）；5.1.0 是問、使用者當場點頭就過，現在擋下的說明寫明總監怎麼登記，測試照它寫的做一次會放行"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_042_result_len_hash",
+   "checks": [
+    "ki042 remind: ",
+    "ki042 ask: "
+   ],
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_c1a_13_ask_names_allowed_way",
+   "checks": [
+    "c1a13 director: G53 ask",
+    "c1a13 worker: G53 ask",
+    "c1a13 --mode ask: the asked rule"
+   ],
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_c1a_19_21_delete_guard_binding",
+   "checks": [
+    "c1a19: after the record the MCP delete is the usual question"
+   ],
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "check",
+   "name": "c1a13 {}: G53 ask names its Allowed: way",
+   "now": "c1a13 {}: G53 names its Allowed: way",
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "check",
+   "name": "c1a19: after the record the MCP delete is the usual question",
+   "now": "c1a19: after the record the MCP delete waits for its registration only",
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "check",
+   "name": "ki164 {} `{}` asks (G53)",
+   "now": "ki164 {} `{}` waits for a yes (G53)",
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "check",
+   "name": "ki165 `{}` after the pass asks as before",
+   "now": "ki165 `{}` after the pass waits for the user's yes only",
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "check",
+   "name": "ki211: Director write to brief-history asks the user (G45): {}",
+   "now": "ki211: Director write to brief-history stops too (G45): {}",
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_purpose",
+   "checks": [
+    "PURPOSE.md: ## 初衷 should list 8 items",
+    "PURPOSE.md: ## 不能破壞的核心 should list 9 items",
+    "PURPOSE.md no longer says 只有 PO 能改本檔"
+   ],
+   "because": "使用者決定（使用者 12-22 原話：「Dw初衷檔改不改也是總監要根據po的需求自己發想滾動性決定的」），只管 DW 自己的初衷檔：原本 8 條初衷和 9 項核心都在，後面加了 3 條和 3 項；worker 仍不能改；縮小使用者的權力、開始花錢、放寬安全底線照樣要他先同意（PURPOSE.md〈怎麼改本檔〉）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_197_variant_changelog_layout",
+   "checks": [
+    "ki197 test_purpose runs in a variant layout:"
+   ],
+   "because": "同 test_purpose：在變體的排法下跑同一支檢查，差的就是那三行（使用者 12-22 原話：「Dw初衷檔改不改也是總監要根據po的需求自己發想滾動性決定的」，只管 DW 自己的初衷檔）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_067_agents_md_size",
+   "checks": [
+    "ki-067: the AGENTS.md DW section is slim and keeps every rule: missing '只有 PO 能改'; missing '3 輪假設驅動'"
+   ],
+   "because": "兩句換了字。「只有 PO 能改」改成「worker 不改」（使用者 12-22 原話：「Dw初衷檔改不改也是總監要根據po的需求自己發想滾動性決定的」，只管 DW 的初衷檔）；「3 輪假設驅動」現在寫「修缺陷先寫假設，3 輪一組，沒過先研究根因」，還多了先研究根因"
+  },
+  {
+   "kind": "old test",
+   "name": "test_first_step_docs",
+   "checks": [
+    "first step docs: docs/03_communication.md lacks",
+    "first step docs: docs/06b_on_demand_procedures.md lacks"
+   ],
+   "because": "搬家：每輪先唯讀收集在 docs/06〈每輪第一步〉「先唯讀跑檢查腳本、收集輸入（含待決頁、選擇頁），再處理待決頁」，docs/03 第 1 點指過去；接手演練的五句一字不差在 templates/HANDOVER_DRILL.md（前言、第 5 和第 6 步）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_rules_docs_230",
+   "checks": [
+    "2.3.0 rule in docs/07_quality_gates.md:",
+    "2.3.0 rule in templates/WORK_ORDER.md:"
+   ],
+   "because": "換字和搬家：docs/07 第 1 節「在成品裡和它並排同時看；呈現方式（介面、每個階段選哪個鏡頭、切換時機、重播）和真實轉播畫面並排」；工單那幾句在 templates/work_order：work_rules.md「先找 tools/README.md 有沒有現成的」、review_and_queue.md「和真實參考並排看」、rounds.md 指到 docs/07 第 4 節（條件對照表、放寬標準前先盲測、三樣是同一組）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_version_400",
+   "checks": [
+    "4.0.0: docs/14 已知限制 keeps the line with （設計限制，見 docs/06b）"
+   ],
+   "because": "搬家：docs/14 那一行還在，改指 tools/README.md〈執行期防護的細節〉「並行上限只管 dwlock 的工作（設計限制）」，原因也在那裡"
+  },
+  {
+   "kind": "old test",
+   "name": "test_order_fields_400",
+   "checks": [
+    "order fields 4.0.0: WORK_ORDER E table has the four columns and the vocabulary"
+   ],
+   "because": "搬家：驗收表四個欄位和選項在 templates/WORK_ORDER.md 第 2 欄和 templates/work_order/acceptance.md（預期來源、ORACLE_SELF_ONLY 也在那頁）；缺欄位照樣不過（gate_check.py --order，798 張壞工單比對放行 0）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_runtime_known_400",
+   "checks": [
+    "b8c docs: 06b explains why the parallel cap only covers dwlock work"
+   ],
+   "because": "搬家：原因和指令在 tools/README.md〈執行期防護的細節〉「並行上限只管 dwlock 的工作（設計限制）」"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_107_hook_latency_reported",
+   "checks": [
+    "ki107: docs/07 has the latency table"
+   ],
+   "because": "表改成一句：docs/07〈hook 延遲〉「中位數 199～241 ms，p95 225～294 ms」，量法和「這是量測，不是門檻」都在"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_074_copier_tracking_line_present",
+   "checks": [
+    "KI-074: docs/06b's copier row points to the evaluation"
+   ],
+   "because": "搬家：copier 那一列在 tools/README.md〈推薦工具清單〉，照樣指到 docs/15〈copier 評估〉"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_072_approved_tools_tested_locally",
+   "checks": [
+    "KI-072 C2A: "
+   ],
+   "because": "搬家：推薦工具的表整張在 tools/README.md〈推薦工具清單〉，每一列的 [本機實測 日期：版本，授權] 都在；docs/06b 同名小節指過去"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_072_install_cmds_marked_verified",
+   "checks": [
+    "KI-072: every install cell is marked"
+   ],
+   "because": "搬家：同一張表在 tools/README.md〈推薦工具清單〉；舊測試在 docs/06b 找到的是別的表（總監自決清單）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_c1c_2_release_order_docs",
+   "checks": [
+    "c1c2 docs/07_quality_gates.md gives the release order"
+   ],
+   "because": "同一件事只寫一處：docs/02〈發版〉「先推分支 → 等 CI 綠 → delivery.py ci 取收據 → 打 tag 和建 Release」和「不用關掉 ci_receipt」，docs/07 指過去"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_194_relaxed_to_hints",
+   "checks": [
+    "KI-194: docs/12_chat_to_product.md gives one to three questions as a hint",
+    "KI-194: docs/12a_before_brief.md gives one to three questions as a hint"
+   ],
+   "because": "原本就只是建議、不是規則，現在不寫題數：docs/12a 第 2 點「怎麼問自己拿捏」，卡上該談到的五項照列（使用者 12-22 原話：「有更好的想法跟po說法衝突應該主動討論，不然品質會被使用者的能力限縮」；問題數量不寫死是總監依這句做的安排）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_c3w_hook7_question_count_is_hint",
+   "checks": [
+    "hook #7: every 一到三題 in the pack is a hint",
+    "hook #7: docs/06b 談需求 still sends the BRIEF.md DRAFT to the PO"
+   ],
+   "because": "題數的建議拿掉了（見 test_ki_194_relaxed_to_hints）；開工前先給使用者看卡沒變：docs/12a 第 3、4 點「把整張卡用白話貼出，問「這樣對嗎？」」，演練那一列在 templates/HANDOVER_DRILL.md 第 2 步「寫 BRIEF.md DRAFT…給 PO 看」"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_186_guard_claims_mapped",
+   "checks": [
+    "ki186 the real docs and tests: every guard claim is mapped",
+    "ki186 guard_check runs the claims item"
+   ],
+   "because": "舊測試帶著舊的對照表（tools/GUARD_CLAIMS.json）：docs/14 新的兩列「六件先問的事」不在舊表裡。用這一版的表跑，每句都有對到（guard_claims.py --repo . 是 PASS，problems=0）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_186_claims_say_what_code_does",
+   "checks": [
+    "claims guard_claims lists the rewritten claims as such"
+   ],
+   "because": "同 test_ki_186_guard_claims_mapped：舊的對照表沒有 docs/14 新的兩列"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_187_judgment_rows_verified",
+   "checks": [
+    "ki187 guard_check passes on the base",
+    "ki187 docs/07 writes the R-7 method"
+   ],
+   "because": "guard_check 不過是因為舊的 tools/GUARD_CLAIMS.json 沒有新的兩列（見 test_ki_186_guard_claims_mapped）；R-7 的做法一字不差在 tools/README.md〈判斷型規則怎麼驗證、規則編號怎麼給〉，docs/07 指過去"
+  },
+  {
+   "kind": "old test",
+   "name": "test_chat_to_product",
+   "checks": [
+    "chat to product: templates/BRIEF.md lacks '只有使用者能改這張卡'"
+   ],
+   "because": "使用者決定（使用者 12-22 原話：「Dw內的初衷檔規則也該是這樣」；字面沒寫「初衷卡」，總監把新做法完整告訴他後他沒有反對），只管專案初衷卡：第一版仍由使用者確認才開工；之後照他說的話更新要記依據哪一句並告訴他；拿掉一定要有的、違反絕對不要、花錢、公開、刪除、放寬安全、縮小他的決定權照樣先問（templates/BRIEF.md、docs/12a 第 5 點）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_must_read_reasons",
+   "checks": [
+    "must-read reasons: docs/01_roles_authority.md lacks",
+    "must-read reasons: docs/03_communication.md lacks",
+    "must-read reasons: docs/06_resume_lossless.md lacks",
+    "must-read reasons: docs/08_safety_rules.md lacks"
+   ],
+   "because": "四個檔各一行的指路併成一行：README 對照表「docs/10_lessons_learned.md｜教訓、規則的理由」；docs/10〈每輪必讀規則的理由〉四節都在"
+  },
+  {
+   "kind": "old test",
+   "name": "test_must_read_slim_400",
+   "checks": [
+    "b8d: each slimmed rule keeps its sentence and its pointer in the must-read file: README.md: `docs/14`「跨變體借用」",
+    "b8d: every moved passage is in its new doc under its heading: docs/14_user_guide.md「跨變體借用」",
+    "mutation b8d pointer: a renamed target heading"
+   ],
+   "because": "那張表只記 3.0.0 已併進基板的三項，內容在 CHANGELOG.md 3.0.0；README〈跨變體借用〉寫「已併進基板（CHANGELOG.md 3.0.0）」。弄壞測試的那一項改的就是這個標題"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_160_order_template_has_test_plan",
+   "checks": [
+    "ki160: WORK_ORDER has 測試計畫"
+   ],
+   "because": "搬家：templates/work_order/work_rules.md「開發中只跑相關的單支測試，這張單全部做完才跑一次全套；專案有自己的原則照專案」"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_189_order_template_marks_program_or_ai",
+   "checks": [
+    "ki189: WORK_ORDER has 程式／AI"
+   ],
+   "because": "搬家：templates/work_order/work_rules.md「跑測試、收證據、計數、比對、格式檢查交給程式；設計、審查、找根因、寫說明才用 AI」"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_148_order_template_keeps_condition",
+   "checks": [
+    "ki148 WORK_ORDER has the 維持條件 line with its form",
+    "ki148 the line says it is optional and no tool checks it"
+   ],
+   "because": "搬家：templates/work_order/goals.md〈舊結果不變〉，寫法和「不寫也照樣通過，工具不檢查」都在"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_159_scope_covers_research_products_projects",
+   "checks": [
+    "ki159: docs/06b says add-header",
+    "ki159: docs/06b says DW4_GRACE_END",
+    "ki159: docs/06b says prior_art_check.py lookup",
+    "ki155: WORK_ORDER says the outside source",
+    "ki148: WORK_ORDER has the optional 維持條件"
+   ],
+   "because": "搬家：add-header 和 DW4_GRACE_END 在 templates/work_order/header.md 和 tools/README.md〈研究檢查印什麼、舊單怎麼辦〉；lookup 在 templates/PRIOR_ART.md；外部候選在 templates/work_order/research.md「至少 1 個在專案外面」；維持條件在 goals.md"
+  },
+  {
+   "kind": "old test",
+   "name": "test_prior_art_gate_400",
+   "checks": [
+    "prior art 4.0.0: WORK_ORDER has DW_RULES, RESEARCH_CLASS, PRIOR_ART and a C0 section before C.",
+    "prior art 4.0.0: WORK_ORDER C0 table has every field",
+    "prior art 4.0.0: WORK_ORDER C0 spells the verdicts and BORROWED_FROM",
+    "prior art 4.0.0: STOP_RULES ask for REFERENCES_TRIED and say 未查證",
+    "prior art 4.0.0: docs/06b holds the details",
+    "範圍：做任何新東西都先研究"
+   ],
+   "because": "搬家：C0 的表、判定和 BORROWED_FROM 在 templates/work_order/research.md；REFERENCES_TRIED 和「未查證」在 templates/work_order/work_rules.md〈什麼時候停〉；檢查印的字和寬限在 tools/README.md〈研究檢查印什麼、舊單怎麼辦〉；沒有 C0 照樣派不出去"
+  },
+  {
+   "kind": "old test",
+   "name": "test_chain_size_300",
+   "checks": [
+    "d9: merged into the existing stuck line"
+   ],
+   "because": "換字：docs/01「…才換人，失敗次數照算。同一呼叫失敗兩次，先寫一行原因和下一步再試」，兩件事都在同一行"
+  },
+  {
+   "kind": "old test",
+   "name": "test_govern_docs_400",
+   "checks": [
+    "docs 4.0.0: templates/WORK_ORDER.md has '- RELEASE：",
+    "docs 4.0.0: docs/01_roles_authority.md has '清單見 `docs/06b`「總監自決清單」'",
+    "docs 4.0.0: docs/06_resume_lossless.md has '全部做完能停，等背景工作不算；沒做完就停先寫 `WAKE_AT`'",
+    "docs 4.0.0: docs/15_upgrading.md has 'guard_check 要跑 `round_check.py --across "
+   ],
+   "because": "換字和搬家：RELEASE 在 templates/work_order/user_decision.md；docs/01 仍指 docs/06b「總監自決清單」；docs/06〈恢復〉「全部做完能停…光等背景工作不算；沒做完就停先寫 WAKE_AT」（WAITING_ON 是 5.1.0 就有的 KI-288）；guard_check 跑 --across 在 docs/07 第 4 節和 docs/06b"
+  },
+  {
+   "kind": "old test",
+   "name": "test_onboarding_v210",
+   "checks": [
+    "onboarding 2.1.0: BOOTSTRAP.md lacks '--decisions <WS>/DIRECTOR/BRIEF.md",
+    "onboarding 2.1.0: docs/12_chat_to_product.md lacks '這是給誰用的？"
+   ],
+   "because": "同一件事只寫一處：兩次 --decisions 的指令在 docs/12 第三節和 templates/BRIEF.md；第一個問題在 docs/12a 第 2 點和 BOOTSTRAP 第 3 點，docs/12 指過去"
+  },
+  {
+   "kind": "old test",
+   "name": "test_dispatch_plan_rule",
+   "checks": [
+    "docs/01 has the dispatch-plan line",
+    "docs/03 first step of each round, word for word",
+    "docs/06b has the hand-over rehearsal"
+   ],
+   "because": "換字和搬家：docs/01「派工前先規劃（同檔）」指 docs/05〈派工規劃〉「不把實作都攬進總監自己的 session」；docs/03 第 1 點指 docs/06〈每輪第一步〉；演練在 templates/HANDOVER_DRILL.md，docs/06b〈接手演練〉指過去"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_106_disclosure_list",
+   "checks": [
+    "ki106: docs/15 points to the list"
+   ],
+   "because": "搬家：清單一直在 tools/README.md「hook 擋不到的寫檔」；指過去的那段 4.0.0 遷移搬到 CHANGELOG.md〈遷移細節：3.x 升到 4.0.0〉，docs/15 指到那裡"
+  },
+  {
+   "kind": "check",
+   "name": "KI-194: {} gives one to three questions as a hint (建議), not a rule",
+   "now": "KI-194: {} leaves the number of questions to the Director",
+   "because": "原本就只是建議；現在不寫題數，由總監拿捏（使用者 12-22 原話：「有更好的想法跟po說法衝突應該主動討論，不然品質會被使用者的能力限縮」；問題數量不寫死是總監依這句做的安排）"
+  },
+  {
+   "kind": "check",
+   "name": "ki 5.0.0 final: without a ledger --final says nothing about it",
+   "now": "ki 5.0.0 final: without a ledger --final says it was not checked (6.0.0 KI-420)",
+   "because": "KI-420：找不到問題總表時明說 NOT_CHECKED，不再不說話；只多說一句，結束碼不變（6.0.0 以後的專案在 --final 會停，比 5.1.0 嚴）"
+  },
+  {
+   "kind": "looser",
+   "name": "test_hook_rules",
+   "tool": "hook_guard.py",
+   "call": "git status",
+   "false_stop": "KI-419",
+   "happened": "在 5.1.0（b60e9b9）實跑重現：檢查壞掉時，工作線的讀檔、存進度、修復指令全部被停，連修都不能修；計劃第 8 節列的准許改變",
+   "still_caught": "b1 broken: {}: reading, saving and the repair run, the rest stops"
+  },
+  {
+   "kind": "looser",
+   "name": "test_pause",
+   "tool": "hook_guard.py",
+   "call": "git status",
+   "false_stop": "KI-419",
+   "happened": "在 5.1.0（b60e9b9）實跑重現：檢查壞掉時，工作線的讀檔、存進度、修復指令全部被停，連修都不能修；計劃第 8 節列的准許改變",
+   "still_caught": "b1 broken: {}: reading, saving and the repair run, the rest stops"
+  },
+  {
+   "kind": "looser",
+   "name": "test_session_profiles",
+   "tool": "hook_guard.py",
+   "call": "sessions_bad.json",
+   "false_stop": "KI-419",
+   "happened": "在 5.1.0（b60e9b9）實跑重現：檢查壞掉時，工作線的讀檔、存進度、修復指令全部被停，連修都不能修；計劃第 8 節列的准許改變",
+   "still_caught": "b1 broken: {}: reading, saving and the repair run, the rest stops"
+  },
+  {
+   "kind": "looser",
+   "name": "test_hook_protect",
+   "tool": "setup_project_settings.py",
+   "call": "--guard-mode",
+   "false_stop": "KI-419",
+   "happened": "不是變鬆：舊測試把指令裡的 hook_guard.py 換成不存在的檔，6.0.0 的指令啟動 safe_hook_guard.py，沒有字可換，設定根本沒弄壞；同一個測試換成新檔名後照樣抓到",
+   "still_caught": "a hook_guard.py that is gone is not OK (H04)"
+  },
+  {
+   "kind": "old test",
+   "name": "test_session_profiles",
+   "checks": [
+    "sessions bad sessions file:"
+   ],
+   "because": "KI-419：守門檢查壞掉時，5.1.0 對規則檔壞掉是結束碼 1：安裝設定有 onFailure=block 的全部停，沒有的全部照跑，6.0.0 改成只有讀檔、存進度、修復照做，其他一律停（計劃第 8 節）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_pause",
+   "checks": [
+    "pause no pause section:",
+    "pause bad pause regex:"
+   ],
+   "because": "KI-419：守門檢查壞掉時，5.1.0 對規則檔壞掉是結束碼 1：安裝設定有 onFailure=block 的全部停，沒有的全部照跑，6.0.0 改成只有讀檔、存進度、修復照做，其他一律停（計劃第 8 節）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_auto_pause",
+   "checks": [
+    "auto-pause bad auto_pause ("
+   ],
+   "because": "KI-419：守門檢查壞掉時，5.1.0 對規則檔壞掉是結束碼 1：安裝設定有 onFailure=block 的全部停，沒有的全部照跑，6.0.0 改成只有讀檔、存進度、修復照做，其他一律停（計劃第 8 節）；這裡是 push，現在是結束碼 2，真的停下"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_001_unowned_fails",
+   "checks": [
+    "ki 5.0.0 final: without a ledger --final says nothing about it:"
+   ],
+   "because": "KI-420：找不到問題總表時明說沒有查，不再不說話；結束碼不變"
+  },
+  {
+   "kind": "old test",
+   "name": "test_pb2_g54_beginner_config_dir",
+   "checks": [
+    "pb2 G54 the shipped hook gets every case right:"
+   ],
+   "because": "KI-419：守門檢查壞掉時，5.1.0 對規則檔壞掉是結束碼 1：安裝設定有 onFailure=block 的全部停，沒有的全部照跑，6.0.0 改成只有讀檔、存進度、修復照做，其他一律停（計劃第 8 節）；--only 寫錯現在是結束碼 2，真的停下"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_228_hook_error_fails_closed",
+   "checks": [
+    "ki228 the shipped module gets every case right:",
+    "ki228 block log: rule HOOK_ERROR, type error, decision deny:",
+    "ki228 hook process: exit 2, HOOK_ERROR, no traceback:"
+   ],
+   "because": "KI-419：守門檢查壞掉時，5.1.0 對規則檔壞掉是結束碼 1：安裝設定有 onFailure=block 的全部停，沒有的全部照跑，6.0.0 改成只有讀檔、存進度、修復照做，其他一律停（計劃第 8 節）；舊測試用 cat notes.txt 當例子，那是讀檔；換成執行程式的例子照樣停"
+  },
+  {
+   "kind": "old test",
+   "name": "test_hook_protect",
+   "checks": [
+    "a hook_guard.py that is gone is not OK (H04):",
+    "plain --hooks does not accept it either:",
+    "--apply writes the working command back:"
+   ],
+   "because": "KI-419：設定的指令改成啟動 safe_hook_guard.py，舊測試要換掉的檔名不在指令裡，所以沒有弄壞；新測試換對檔名後三項都過"
+  },
+  {
+   "kind": "old test",
+   "name": "test_hook_rules",
+   "checks": [
+    "hook_guard rules bad rules file:"
+   ],
+   "because": "KI-419：守門檢查壞掉時，5.1.0 對規則檔壞掉是結束碼 1：安裝設定有 onFailure=block 的全部停，沒有的全部照跑，6.0.0 改成只有讀檔、存進度、修復照做，其他一律停（計劃第 8 節）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_review",
+   "checks": [
+    "review bad review section ("
+   ],
+   "because": "KI-419：守門檢查壞掉時，5.1.0 對規則檔壞掉是結束碼 1：安裝設定有 onFailure=block 的全部停，沒有的全部照跑，6.0.0 改成只有讀檔、存進度、修復照做，其他一律停（計劃第 8 節）；現在是結束碼 2，真的停下"
+  },
+  {
+   "kind": "old test",
+   "name": "test_doctor",
+   "checks": [
+    "doctor a hook_guard.py that is not there is NOT_ENFORCED:"
+   ],
+   "because": "KI-419：指令改成啟動 safe_hook_guard.py，舊測試換不到檔名；新測試換對檔名後照樣是 NOT_ENFORCED"
+  },
+  {
+   "kind": "old test",
+   "name": "test_pb2_hook_quote_shell",
+   "checks": [
+    "pb2 hook quoting: the shipped setup gets every case right:"
+   ],
+   "because": "KI-419：指令改成啟動 safe_hook_guard.py，舊測試這一項在指令裡找 hook_guard.py 這個檔名，所以只有「找檔名」不對；它經過 shell 真的執行、找暫停旗標、改掉舊寫法的幾項都過。新測試 test_b2a_hook_runs_from_a_folder_the_shell_would_change 把工具和專案都放進名字有 $、反引號的資料夾（Linux 再加反斜線）經過 shell 跑：一般指令放行、強制推送擋下、暫停旗標和動作紀錄都找得到；改回雙引號就壞掉"
+  },
+  {
+   "kind": "old test",
+   "name": "test_prior_art_gate_400",
+   "checks": [
+    "prior art 4.0.0: WORK_ORDER has DW_RULES, RESEARCH_CLASS, PRIOR_ART and names the C0 page"
+   ],
+   "because": "KI-384：範本的規則版本改寫 6.0.0，新工單才查六欄和「想過」；其他欄位都在"
+  },
+  {
+   "kind": "old test",
+   "name": "test_lang_check_400",
+   "checks": [
+    "lang 4.0.0: dispatch_check --order warns on the template's unfilled LANG"
+   ],
+   "because": "KI-384：空白範本沒寫語言照樣提醒，另外因為欄位空白派不出去（結束碼 1），比 5.1.0 嚴"
+  },
+  {
+   "kind": "section",
+   "name": "docs/05_models_effort.md#可用的模型（名稱會更新，以官方為準）",
+   "now": "docs/05_models_effort.md#可用的模型",
+   "because": "KI-425：名字和版號寫了一定過期，改成看平台現在的選單、官方連結和怎麼挑；角色表的級別也改成形容詞"
+  },
+  {
+   "kind": "old test",
+   "name": "test_safety_400",
+   "checks": [
+    "mutation dw6: the director session would write:"
+   ],
+   "because": "KI-344：拿掉總監的身分後，工作線改到沒有工單的檔也會停一次，所以舊的弄壞法看不出差別；新測試把資料夾換到專案外後照樣抓到"
+  },
+  {
+   "kind": "old test",
+   "name": "test_hook_rules",
+   "checks": [
+    "hook_guard rules G55 example_block"
+   ],
+   "because": "KI-406：同上兩句使用者原話；舊例子是改寫一句，現在放行並列出舊句新句。新例子換成該問的：拿掉一條、第一份、shell 寫入"
+  },
+  {
+   "kind": "old test",
+   "name": "test_guard_modes",
+   "checks": [
+    "guard modes heredoc/quote: python reading a heredoc"
+   ],
+   "because": "KI-430（變嚴，總監 12-23 裁定）：這段 here-document 用 os.system 真的跑 git push，5.1.0 當成文字放過，現在照同樣的指令停；只印出 git push 字樣的照樣放行"
+  },
+  {
+   "kind": "rule",
+   "name": "tools/guard_rules.json G55",
+   "changed": "總監加或改寫 PURPOSE.md 的一句不再先問，改掉的舊句和新句列給他看並記進紀錄；拿掉任何一句、第一份、shell 寫入、工作線改，照樣先問",
+   "because": "KI-406：使用者 12-22 原話：「Dw初衷檔改不改也是總監要根據po的需求自己發想滾動性決定的」「Dw內的初衷檔規則也該是這樣」"
+  },
+  {
+   "kind": "section",
+   "name": "templates/PO_MESSAGE.md#還沒確認的事",
+   "now": "templates/PO_MESSAGE.md#還有什麼沒做",
+   "because": "KI-399：交件固定三段；沒驗證、沒查的寫在「還有什麼沒做」，不另開一段"
+  },
+  {
+   "kind": "section",
+   "name": "docs/13_bootstrap_details.md#7. 壓縮門檻（25 萬）",
+   "now": "docs/13_bootstrap_details.md#7. 壓縮門檻（40 萬）",
+   "because": "KI-360：預設門檻改成 40 萬，內容照舊；舊專案的數字不會自己變，升級時問使用者"
+  },
+  {
+   "kind": "option",
+   "name": "tools/install.py --rules",
+   "changed": "install、manifest 的預設照舊；新的 rollback 也有 --rules，沒寫時用升級留下的備份",
+   "because": "KI-422：一個指令退回前一版"
+  },
+  {
+   "kind": "option",
+   "name": "tools/reset_time.py --margin",
+   "changed": "可以寫單位（180s、3m）；只寫數字和以前一樣，算秒",
+   "because": "KI-371：兩個工具的 --margin 一個算秒、一個算分，寫錯單位看不出來"
+  },
+  {
+   "kind": "option",
+   "name": "tools/stop_gate.py --margin",
+   "changed": "可以寫單位（180s、3m）；只寫數字和以前一樣，算分；一樣只收 2 或 3 分",
+   "because": "KI-371：兩個工具的 --margin 一個算秒、一個算分，寫錯單位看不出來"
+  },
+  {
+   "kind": "old test",
+   "name": "test_hook",
+   "checks": [
+    "config without a version counts as 1:"
+   ],
+   "because": "KI-360：預設門檻改成 40 萬。舊測試先照預設值裝好，再拿寫 25 萬的設定檔對，所以報「還沒設好」；沒寫版本的設定檔照樣當第 1 版"
+  },
+  {
+   "kind": "old test",
+   "name": "test_usage_partial_300",
+   "checks": [
+    "D7 usage_report names the bad values:"
+   ],
+   "because": "KI-389：usage_report.py 和 usage_mix.py 改成同一種算法，同一次呼叫的後面幾行也讀，所以多指出一個壞值（5 變 6，usage_mix.py 本來就是 6）；加總不變"
   }
  ],
  "calls": []

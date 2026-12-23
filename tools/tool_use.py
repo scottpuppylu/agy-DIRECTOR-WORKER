@@ -14,6 +14,9 @@ two sessions never overwrite each other's line; a tool noted less than an hour a
   seen(director)                      {tool name: the last run, ISO time}; None when nothing was ever recorded
   tools_in(command, cwd=None)         the tools a command line runs (not the ones it only reads or names)
   from_audit(log)                     the same, read from the action log: runs from before the record existed
+  from_conversations(director)        6.0.0 (KI-385): the same, read from the conversations of this project and its subagents
+  every_tool(...)                     how long ago each tool of the table ran, all of them, also the ones that belong to no step
+  due(director)                       what is due in the project's records: work nobody answered for, reviews, wake times
   unused(...) / lines(...)            what doctor.py, setup and install print. A note: nothing here is a failure.
   ledger_note(director, step)         run known_issues_check on the project's ledger, read only: one note, or None
   wired(settings)                     the tools the hooks of a settings file run; doctor names the ones with no run noted
@@ -227,6 +230,131 @@ def from_audit(log, rows=None):
     return found
 
 
+READ_SECONDS, OLD = 20, 30  # KI-385: how long doctor reads conversations; a tool not run for that many days is named
+
+
+def from_conversations(director, days=90, seconds=READ_SECONDS, projects=None, keep=False):
+    """({tool: ISO time}, conversations read, conversations not read) of this project, newest first, for SECONDS at most: what ran is in there
+    whether or not a hook kept a record. Only a Bash / PowerShell call counts, not a name in a text. A conversation that did not grow since
+    it was read is not read again (tool_talks.json); KEEP writes that book, so the next run goes on where this one stopped."""
+    found, rows, read, left = {}, table(), 0, 0
+    book, told = {}, state_folder(director).parent / "tool_talks.json"
+    try:
+        book = json.loads(told.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    try:
+        doctor, guard = _load("doctor"), _load("hook_guard")
+        root = pathlib.Path(projects) if projects else pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude") / "projects"
+        home = pathlib.Path(director).parent
+        names = {doctor.project_folder_name(p) for p in (home, os.path.realpath(home))}
+        begun, since = time.time(), time.time() - days * 86400
+        folders = [p for p, called in guard.transcript_folders(root) if any(c == n or c.startswith(n + "-") for n in names for c in called)]
+        files = sorted(((p.stat().st_mtime, p.stat().st_size, p) for f in folders for p in f.rglob("*.jsonl")), reverse=True)
+        for stamp, size, path in files:
+            if stamp < since:
+                break
+            at, here = book.get(str(path)) or [0, {}]
+            at, here = (at, here) if at <= size else (0, {})
+            whole = at >= size
+            if not whole and time.time() - begun > seconds:
+                left += 1
+                continue
+            with open(path, "rb") as handle:
+                handle.seek(at)
+                for line in handle:
+                    if time.time() - begun > seconds:
+                        break
+                    if not line.endswith(b"\n"):
+                        whole = True  # the line being written now
+                        break
+                    at += len(line)
+                    if b".py" not in line or b'"tool_use"' not in line or b'"command"' not in line or b'"api-request-blob"' in line[:400]:
+                        continue
+                    try:
+                        entry = json.loads(line)
+                        content = entry["message"]["content"]
+                    except (ValueError, KeyError, TypeError):
+                        continue
+                    for part in content if isinstance(content, list) else []:
+                        given = part.get("input") if isinstance(part, dict) and part.get("name") in ("Bash", "PowerShell") else None
+                        for name in tools_in(given.get("command"), entry.get("cwd"), rows) if isinstance(given, dict) else ():
+                            here[name] = max(here.get(name, ""), str(entry.get("timestamp") or ""))
+            book[str(path)] = [at, here]
+            for name, when in here.items():
+                found[name] = max(found.get(name, ""), when)
+            whole = whole or at >= size
+            read, left = read + whole, left + (not whole)
+        if keep and told.parent.is_dir():
+            _load("_common").write_json_atomic(told, book, indent=None)
+    except Exception:  # noqa: BLE001 - what was not read is said by the two numbers
+        pass
+    return found, read, left
+
+
+def every_tool(director, config=None, audit=None, now=None, projects=None, seconds=READ_SECONDS, keep=False):
+    """The lines about all tools of the table, by how long ago each ran. A library is loaded by others and leaves no trace: said, not counted
+    as never used."""
+    try:
+        rows, no_use = table(), decided(config)
+        talked, read, left = from_conversations(director, seconds=seconds, projects=projects, keep=keep)
+        used, today = {}, now or datetime.datetime.now(datetime.timezone.utc)
+        for source in (from_audit(audit, rows) if audit else {}, seen(director) or {}, talked):
+            for name, stamp in source.items():
+                used[name] = max(used.get(name, ""), stamp)
+        parse, groups = _load("_runtime").parse_iso, {"never": {}, "long": {}}
+        ran = quiet = 0
+        for name, row in sorted(rows.items()):
+            when = row.get("when")
+            if name in no_use or when == "library" and name not in used:
+                quiet += when == "library"
+                continue
+            stamp = parse(used.get(name) or "")
+            days = (today - stamp).days if stamp else None
+            if days is not None and days <= OLD:
+                ran += 1
+                continue
+            groups["never" if days is None else "long"].setdefault(when, []).append(name if days is None else f"{name}（{days} 天前）")
+        total = lambda kind: sum(len(v) for v in groups[kind].values())  # noqa: E731
+        out = [f"NOTE                     tool use: 全部 {len(rows)} 支：{ran} 支 {OLD} 天內跑過，{total('long')} 支更久以前，{total('never')} 支沒看到跑過"
+               f"，{quiet} 支是別的工具載入的（看不出來）；看了 {read} 份對話紀錄" + (f"，還有 {left} 份沒看" if left else "") + ("" if read else "（沒有可看的）")]
+        for kind, words in (("long", f"超過 {OLD} 天"), ("never", "沒看到跑過")):
+            out += [f"{'':25}{words} {when}: {', '.join(names)}" for when, names in sorted(groups[kind].items())]
+        return out
+    except Exception as error:  # noqa: BLE001 - a note never stops what prints it
+        return [f"NOTE                     tool use: 全部工具沒查（{type(error).__name__}）"]
+
+
+def due(director, config=None, now=None):
+    """["~ WARN DUE ..."] of what the project's own records say is due: work handed out that nobody answered for, the review of a changed
+    setting, a wake time that went by. [] when nothing is; what cannot be read is said."""
+    out, now = [], now or datetime.datetime.now().astimezone()
+    now = now if now.tzinfo else now.astimezone()
+
+    def look(what, find):
+        try:
+            found = find()
+            if found:
+                out.append(f"~ WARN DUE_{what[0]} {'、'.join(found[:5])}{f' 等 {len(found)} 項' if len(found) > 5 else ''}：{what[1]}")
+        except Exception as error:  # noqa: BLE001
+            out.append(f"~ NOTE DUE_{what[0]} 沒查（{type(error).__name__}）")
+    director = pathlib.Path(director)
+    log = director / "DIRECTOR_LOG.md"
+    text = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
+    look(("ACK", "派出去過了回報時間還沒有 ACK／DONE：去看它做到哪，記一行"), lambda: [wo for wo, _ in _load("dispatch_check").overdue(text, now, state_folder(director).parent)])
+    look(("REVIEW", "設定改動的複查到期：看有沒有效，記一行 CHECKED"), lambda: [item for item, _ in _load("rule_hints").due_reviews(text.splitlines(), now)])
+
+    def timers():
+        gate, runtime = _load("stop_gate"), _load("_runtime")
+        settings, base = runtime.load_runtime(str(config or director / "director_work.json"))
+        path = gate.timer_path(settings, base)
+        found = gate.read_timers(path)[0] if path else None
+        return [str(t.get("id")) for t in found or [] if gate.overdue_timer(t, now)]
+    if (director / "director_work.json").is_file():
+        look(("TIMER", "叫醒時間過了超過一天還沒處理：做掉或取消（stop_gate.py timer）"), timers)
+    return out
+
+
 def wired(settings, rows=None):
     """KI-318: {tool: [event, ...]} for the rules' tools the hooks of a settings file (its data) run."""
     rows, out = table() if rows is None else rows, {}
@@ -316,9 +444,8 @@ def lines(director, config=None, tools_dir=None, audit=None, settings=None):
                        "：看不出工具是沒跑還是沒記到，也沒有東西會提醒。下列工具要由總監自己安排")
             out += [f"{'':25}{'派工前' if step == 'dispatch' else '收工前'} ({step}): {', '.join(names)}"
                     for step, names in by_hand(rows, installed, no_use).items() if names]
-        elif not known:
-            out.append("NOTE                     tool use: no record yet; it starts with the next command or hook of a "
-                       "session here")
+        if not known:
+            out = out or ["NOTE                     tool use: no record yet; it starts with the next command or hook of a session here"]
         elif idle:
             out.append(f"NOTE                     tool use: {idle} tool(s) that belong to a step were never run in this project")
             out += [f"{'':25}{step} ({STEPS[step]}): {', '.join(v[0])}" for step, v in left.items() if v[0]]
@@ -360,9 +487,13 @@ def ledger_note(director, step, config=None, once=True):
     try:
         director = pathlib.Path(director)
         ledger = director / "KNOWN_ISSUES.md"
-        if not ledger.is_file() or ledger.stat().st_size > LEDGER_LIMIT \
+        if not ledger.is_file() \
                 or "known_issues_check" in decided(config or director / "director_work.json"):
             return None
+        size = ledger.stat().st_size
+        if size > LEDGER_LIMIT:  # 6.0.0 (KI-423): too long to read at every step is said, never silence
+            return (f"~ NOTE KNOWN_ISSUES {step}: NOT_CHECKED，{ledger.name} 有 {size / 1e6:.1f} MB，超過 {LEDGER_LIMIT / 1e6:.0f} MB，"
+                    "這裡沒有讀，不知道還有幾項沒做完；把結案的列搬去封存檔，或自己跑 known_issues_check.py")
         check = _load("known_issues_check")
         try:
             problems, _, _, rows = check.check_ledger(ledger)
@@ -407,6 +538,7 @@ def main(argv=None):
         return 2
     said = lines(home, config)
     print("\n".join(said) if said else "every tool that belongs to a step was run")
+    print("\n".join([*every_tool(home, config, seconds=60, keep=True), *due(home)]))  # 6.0.0 (KI-385, KI-386)
     print(f"TOOL_USE: {'NOTE' if said else 'OK'} recorded={len(seen(home) or {})}")
     return 0
 

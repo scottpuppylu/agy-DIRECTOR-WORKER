@@ -323,19 +323,29 @@ def main(argv=None):
         if out:
             print(out)
         return 0
-    results = []
+    results, notes = [], []
     for name in a.files:
         try:
             text = pathlib.Path(name).read_text(encoding="utf-8", errors="replace")
         except OSError as error:
             print(f"INJECT_SCAN: INPUT_ERROR {name}: {type(error).__name__}")
             return 2
-        results += [(name, c, n) for c, n in scan_text(text)]
+        found = [f"{c} line={n}" for c, n in scan_text(text)]
+        if found:  # KI-404: a notice to people, or a document about injection; the hook's warning is not touched
+            spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+            runtime = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(runtime)
+            left, said = runtime.director_read("outside_text", pathlib.Path(name).resolve().parent, [f"{pathlib.Path(name).name} {x}" for x in found], None, text)
+            notes += said
+            found = found if left else []
+        results += [(name, *(x.split(" line=")[0], int(x.split(" line=")[1]))) for x in found]
     if a.json:
         print(json.dumps([{"file": f, "category": c, "line": n} for f, c, n in results], ensure_ascii=False))
     else:
         for f, c, n in results:
             print(f"INJECT {c} line={n} file={f}")
+        for line in notes:
+            print(f"~ {line}")
         print(f"INJECT_SCAN: FOUND {len(results)}" if results else "INJECT_SCAN: NONE")
     return 1 if results else 0
 

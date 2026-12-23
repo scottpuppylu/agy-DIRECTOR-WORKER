@@ -647,6 +647,21 @@ def note_use(call, hook):
         pass
 
 
+def quoted(call, text):
+    """6.0.0 (KI-404): None when the Director read this reply and said why it stays (a name, a quotation); else how he says so ("" when the call
+    names no folder). What is copied word for word is not translated."""
+    if not isinstance(call.get("cwd"), str) or not call["cwd"]:
+        return ""
+    try:
+        spec = importlib.util.spec_from_file_location("dw_lang_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        left, said = module.director_read("reply_language", call["cwd"], [text[:300]], None, text)
+    except Exception:  # noqa: BLE001 - the reply is stopped as before
+        return ""
+    return "照抄的名稱、引文不要改。" + said[0] if left and said else None if not left else ""
+
+
 def hook(kind, settings, state, raw):
     """Run one hook. Prints what the hook returns; always exit 0 (a broken input is ignored, never blocks)."""
     try:
@@ -685,10 +700,13 @@ def hook(kind, settings, state, raw):
     path = state_path(state, session)
     again = data.get("stop_hook_active") is True or seen_before(path, session, digest)
     if settings["check"] == "po_error" and not again:
+        said = quoted(data, text)
+        if said is None:
+            return 0
         remember(path, session, digest)
         print(json.dumps({"decision": "block",
                           "reason": f"這一則回覆{what_off(result, label)}（{why}）。改用 {label} 重寫這一則回覆；"
-                                    f"程式碼、指令、檔名、識別字維持原文。"}, ensure_ascii=False))
+                                    f"程式碼、指令、檔名、識別字維持原文。" + said}, ensure_ascii=False))
         return 0
     print(json.dumps({"systemMessage": remind}, ensure_ascii=False))
     return 0
@@ -1003,6 +1021,15 @@ def plain_notes(text, settings, where="", glossary_from=None):
 
 
 # ------------------------------------------------------------------ main ----------------------------------------------
+def nothing_checked(name, why, folder=None):
+    """6.0.0 (KI-411): the last line and exit code 3 when nothing was looked at (_runtime.py): never a pass."""
+    import importlib.util  # noqa: PLC0415
+    spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.nothing_checked(name, why, folder)
+
+
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")  # before parse_args: --help prints during parsing
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -1075,6 +1102,8 @@ def main(argv=None):
     if a.plain:
         return plain_main(a, settings, texts)
     code = 0
+    if texts and not any(text.strip() for text in texts):
+        return nothing_checked("LANG_CHECK", "units=0: the text is empty")
     for name, text in zip(a.files or ["-"], texts):
         result = analyze(text, settings, po=a.po, backend=a.backend)
         if len(texts) > 1:

@@ -3260,7 +3260,7 @@
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "a changed remote or a new commit ends the yes; a worker or a subagent records nothing and may use what the director recorded; only the new part of a long conversation is read; a platform without one says so."
+      "expect": "a changed remote or a new commit ends the yes; a worker or a subagent records nothing, and a worker cannot use what the director recorded in his own conversation; only the new part of a long conversation is read; a platform without one says so."
     },
     {
       "name": "test_ki_372_files_hold_words_remind",
@@ -3268,7 +3268,7 @@
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "what reads wording only reminds, and the checks of files stay hard: gate_check --report and --final and delivery.py check fail with no evidence, whatever the text says. --final lists what the user's words let through."
+      "expect": "a done claim with no output stops the closing, and the checks of files stay hard: gate_check --report and --final and delivery.py check fail with no evidence, whatever the text says. --final lists what the user's words let through."
     },
     {
       "name": "test_ki_369_own_scratch_folder",
@@ -3276,7 +3276,7 @@
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "the hook lets a recursive delete go when every folder it names is a subfolder of this conversation's own scratchpad, and stops all others. The commands are text for the hook; none is run."
+      "expect": "the hook lets a recursive delete go when every folder it names is a subfolder of this conversation's own scratchpad, made by it (its record says so) and named by no paper, and stops all others. The commands are text for the hook; none is run."
     },
     {
       "name": "test_ki_352_own_record_and_one_conversation",
@@ -3460,7 +3460,7 @@
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "under --strict the PO's acceptance is judged by the record PO_ACCEPTANCE names (a date and a source that is there, or an accepted record bound to a reply); the words ART_PASS / 已驗收 in a sentence only remind."
+      "expect": "under --strict the PO's acceptance needs a record (a date and a source that is there, or an accepted record bound to a reply): the words ART_PASS / 已驗收 with none fail, and so does a record that leads nowhere."
     },
     {
       "name": "test_ki_383_future_time_field",
@@ -3468,15 +3468,15 @@
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "a time later than now fails in a record field only (UPDATED:, ts:, RAN ...); any other line may be a plan, so it reminds, whatever words it has."
+      "expect": "a time later than now in a record field (UPDATED:, ts:, RAN ...) fails whatever plan words follow it; every other record time later than now fails as in 5.1.0."
     },
     {
-      "name": "test_ki_383_words_only_remind",
+      "name": "test_ki_383_words_that_stopped_still_stop",
       "ki": "KI-383",
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "checks that read a sentence show their line and end with exit 0, --strict too; the facts beside them still fail."
+      "expect": "what 5.1.0 stops on a sentence still stops: a row of the plan with nowhere to go, a step handed to the user, a visible part put off with no decision, the user's words with no source and a leading review request (--strict), a done claim with no output, a plain date later than now, a conclusion in the blind text whatever reason the author gives for it."
     },
     {
       "name": "test_ki_383_a_busy_pc_changes_no_answer",
@@ -3493,14 +3493,6 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a git call that ran out of time is `not known`: the yes is not used, the reason says so and to run it again; it is never reported as a remote or a branch that does not exist, and never lets a line through."
-    },
-    {
-      "name": "test_ki_383_a_way_out_of_the_blind_check",
-      "ki": "KI-383",
-      "added": "6.0.0",
-      "layer": "base",
-      "suite": "tools/selftest.py",
-      "expect": "a plain sentence that holds a stopped word gets through the blind check when somebody names its file and line and says why; the record lies beside the pack, never in it, and holds for that text only."
     },
     {
       "name": "test_ki_384_what_the_order_check_looked_at",
@@ -3543,6 +3535,14 @@
       "expect": "`regress_all.py --kept OLD` names each thing the earlier version offered and this one does not, for any project; what moved or changed on purpose is written in KEPT.json, and the place it names must exist."
     },
     {
+      "name": "test_ki_419_what_was_stopped_is_stopped",
+      "ki": "KI-419",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "every call the earlier version's self-test makes is made on both versions, and every real work order is broken in every way: what the earlier one stopped and this one lets through is a failure, except with the user's words or a real false stop."
+    },
+    {
       "name": "test_ki_407_the_old_tests_on_the_new_tools",
       "ki": "KI-407",
       "added": "6.0.0",
@@ -3559,12 +3559,12 @@
       "expect": "the action log holds the whole message the agent saw, in a project with a remote too, where it is longest (the cloud run of 6.0.0 found it cut at 500 characters)."
     },
     {
-      "name": "test_ki_408_a_no_is_not_a_yes",
+      "name": "test_ki_408_the_words_go_to_the_model",
       "ki": "KI-408",
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "loosening a safety gate needs a PO_PENDING entry whose DECISION line says YES and whose SOURCE says where the user's words are; NO, an empty line, no line and a later NO all count as no consent. The words are never judged by a program."
+      "expect": "what the user answered is put before the model word for word and the model judges it; no field, no list of words. Until it did, the safety gate stays as strict as before and nothing else fails; what it wrote down is then followed."
     },
     {
       "name": "test_ki_409_one_name_for_the_pause_flag",
@@ -3575,12 +3575,964 @@
       "expect": "the pause flag's name is written once, in pause_ctl.py. `pause_ctl.py on` stops the command an install writes into the settings, `off` lets it write again; an older install that names another file in the same folder is stopped too."
     },
     {
-      "name": "test_ki_410_what_an_mcp_tool_does",
+      "name": "test_ki_410_a_tool_name_only_asks",
       "ki": "KI-410",
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "every platform asks hook_guard.mcp_kind what an MCP tool's name says. Every word counts, not only the first: check_and_buy is a purchase. A name that only sounds like one runs once the Director confirmed it, for that project."
+      "expect": "the name of an MCP tool never decides. The first call comes back once, before anything happened, with a question the model answers itself; the same call again runs, and a tool with a judgement on record is not asked about."
+    },
+    {
+      "name": "test_ki_404_nothing_vanishes",
+      "ki": "KI-404",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a word in a sentence takes nothing out of sight. A to-do is blocked only by a mark, a result is decided only by a cell that says so, a part of the resume file moves only when it is marked as done (the rest is listed)."
+    },
+    {
+      "name": "test_ki_161_new_defaults_give_way",
+      "ki": "KI-161",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the project's own rule takes the place of each new default (one row in director_work.json), one rule_override line says so, doctor shows it; a row with no source in the project's files does not count."
+    },
+    {
+      "name": "test_ki_411_nothing_checked_is_no_pass",
+      "ki": "KI-411",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "every check run on an empty folder, an empty file or a path that is not there: no PASS / OK / CLEAN in what it says, and no exit code 0. A project may set the exit code back to 0; the line still says NOT_CHECKED."
+    },
+    {
+      "name": "test_ki_412_saving_always_runs",
+      "ki": "KI-412",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "git add / commit and the resume file go through at any time: over the usage line, past the wrap-up budget, paused, or repeated. What only looks like saving does not."
+    },
+    {
+      "name": "test_ki_408_one_consent_cell",
+      "ki": "KI-408",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "one form for a judgement about the user's words (judgement, his sentence, message id, what it covers), written by consent.py only. 不同意 and 不確定 let nothing through; words that do not fit are counted and must be shown before 同意 is taken."
+    },
+    {
+      "name": "test_ki_410_a_kind_for_each_tool",
+      "ki": "KI-410",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the Director registers once what an MCP tool does. One that looks or can be undone never stops again; one that pays, sends or deletes must match a consent of the user at every single call."
+    },
+    {
+      "name": "test_ki_418_a_yes_from_another_conversation",
+      "ki": "KI-418",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a yes given in one conversation counts in that one only, as in 5.1.0: not for a worker (the user wrote nothing there; it reports to the Director), and in another conversation he writes in once the director recorded it for that one after reading his words there."
+    },
+    {
+      "name": "test_ki_421_only_the_user_makes_a_rule_a_yes",
+      "ki": "KI-421",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a yes for one time counts for the commit he saw, once, for 12 hours. What needs no asking any more is recorded with the message in which the user said so; a line of the project's rule file alone lets nothing through, whoever wrote it and when."
+    },
+    {
+      "name": "test_ki_411_a_level_nobody_can_read",
+      "ki": "KI-411",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an order whose level or version cannot be read is checked as strictly as can be and the check says so; one from before the upgrade is listed as not checked."
+    },
+    {
+      "name": "test_ki_418_six_things_wait_for_a_yes_in_every_mode",
+      "ki": "KI-418",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "pushing, publishing, deleting, paying and loosening the guard stop without the user's yes on record in every mode, also when the host is told not to ask; with the record they run. Looking, a trial run and what git can bring back never stop."
+    },
+    {
+      "name": "test_ki_419_a_vague_word_fails_an_order",
+      "ki": "KI-419",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a vague scope, forbidden scope or criterion fails an order as in 5.1.0. The Director may read exactly that entry and keep one line why it is clear; other words, another order, no reason or a no change nothing."
+    },
+    {
+      "name": "test_ki_424_sent_is_not_received",
+      "ki": "KI-424",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "with a book of sent messages the status page says for each open order whether its worker got the message; what did not arrive, is not in the book or cannot be read is never shown as arrived, and without a book the page is as before."
+    },
+    {
+      "name": "test_ki_410_the_projects_rule_and_a_lasting_yes",
+      "ki": "KI-410",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "where the project says that MCP tools need no question, a tool that pays, sends or deletes still waits for the user's yes, and the text names the one lasting record that makes the project's rule count; without such a rule the text is as before."
+    },
+    {
+      "name": "test_ki_418_an_action_of_a_platform",
+      "ki": "KI-418",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a platform version adds a kind of action of its own with own_kind() and replaces no function of consent.py. The grant and every check of it are those of the other actions: this action only, said by the user, nothing he said since unread, a loss named by him."
+    },
+    {
+      "name": "test_ki_418_the_way_named_can_be_gone",
+      "ki": "KI-418",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.1.0 asked the user on the spot; now the line stops until his yes is recorded, so the stop never names a line consent.py refuses."
+    },
+    {
+      "name": "test_ki_427_a_huge_conversation",
+      "ki": "KI-427",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a conversation can be over 2 GB, and a check that held it whole nearly stopped the user's PC. With 200 MB the check before an action and the approval of a card take under 100 MB, the first in two seconds, and what the user said right after his yes or at the very end is still seen."
+    },
+    {
+      "name": "test_ki_427_the_readers_keep_little",
+      "ki": "KI-427",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the one reader gives the same messages, calls and numbers line by line as with every line parsed; a line that cannot matter is counted, a last line that is still being written is left out, and a file that is no UTF-8 is not read as empty."
+    },
+    {
+      "name": "test_ki_427_no_test_meets_a_real_conversation",
+      "ki": "KI-427",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "during a test run no conversation is the current one and the home folder is an empty one, so that no test reads what the user said today."
+    },
+    {
+      "name": "test_b1_a_broken_guard_lets_only_reading_and_saving_run",
+      "ki": "KI-419",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a guard that is gone, has a syntax error, a rules file nobody can read or an error inside: reading, saving work and the repair run, everything else is stopped in every mode and for the Director too; --restore puts the last good version back and changes nothing when there is none."
+    },
+    {
+      "name": "test_b1_the_installed_hook_is_the_safe_starter",
+      "ki": "KI-419",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "setup installs safe_hook_guard.py; moving to it takes no protection away, moving back does; a guarded session may not edit it."
+    },
+    {
+      "name": "test_b1_a_name_in_text_is_not_run",
+      "ki": "KI-417",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a report, a search word, a comment or a commit message that names consent.py grant goes on; every form that runs it is stopped for a worker, code in a here-document included, and what cannot be told names its piece; --hook pre-tool asks who records too."
+    },
+    {
+      "name": "test_b1_a_change_no_order_covers_stops_once",
+      "ki": "KI-344",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a worker, a subagent or a conversation nobody registered that changes a project file no order out covers stops once and says what to do; covered files, documents, logs, ignored files and the user's own conversation never stop; a core file stops every time."
+    },
+    {
+      "name": "test_b1_both_hooks_ask_for_the_order",
+      "ki": "KI-354",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the installed hook and --hook pre-tool both stop it once, by a file tool or a shell line, in a linked worktree too."
+    },
+    {
+      "name": "test_b1_the_director_makes_a_small_fix",
+      "ki": "KI-344",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a small fix the Director recorded (consent.py small) goes through the platform-neutral hook with its commit; another file, a core file, the settings, a push, a delete and a commit of everything do not."
+    },
+    {
+      "name": "test_b1_words_of_an_earlier_conversation",
+      "ki": "KI-352",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an approval recorded afterwards rests on his words: said in an older conversation of the project they count once what he said since was read; found nowhere, only in another project or taken back they are none; a platform with no record still records UNVERIFIED."
+    },
+    {
+      "name": "test_b1_a_paper_nobody_reads_is_not_checked",
+      "ki": "KI-420",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "gate_check --final says NOT_CHECKED for a ledger or an anti-repeat index that is not there or cannot be read, and stops a project that works by DW 6; empty is not unread; a project that has none, or keeps it elsewhere, says so with its source."
+    },
+    {
+      "name": "test_b1_old_conclusions_and_the_users_words",
+      "ki": "KI-420",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "plan_check: a foundation entry is replaced only with the user's own words; without index or ledger it says what it did not look at; tool_use says a ledger is too big to read (KI-423)."
+    },
+    {
+      "name": "test_b1_release_needs_its_ledger",
+      "ki": "KI-423",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "release.py: a repo that ships the ledger check stops without a ledger, with an unowned row or without a row for a KI its CHANGELOG names; a check the previous release had, or its tag, that is gone stops too; another project without a ledger still releases."
+    },
+    {
+      "name": "test_b1_unstable_groups_are_written_down",
+      "ki": "KI-379",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a group that only passed when it ran again is in the register; the second time without a cause fails the run, the third without a work order; a stable group never gets there."
+    },
+    {
+      "name": "test_b1_error_action_is_no_file",
+      "ki": "KI-369",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "-ErrorAction SilentlyContinue and its kind are no file for a copy, a write, a move or a delete, and the file really written is looked at."
+    },
+    {
+      "name": "test_b1_what_goes_with_a_repo",
+      "ki": "KI-376",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "before a folder with a .git folder is deleted the worktrees elsewhere, the commits no remote has, stashes and open changes are named, at the first try and with the yes; a pushed clean clone or a plain folder brings no line."
+    },
+    {
+      "name": "test_b1_bad_examples_stop_and_normal_work_goes_on",
+      "ki": "KI-419",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "what the audit found looser than 5.1.0, one by one, and the commands DW is there for stop; normal work that looks like them goes on; the same list is read by the older version for the comparison."
+    },
+    {
+      "name": "test_b1_the_talk_is_kept",
+      "ki": "KI-353",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a note in the memory folder is written or changed, the record of a conversation beside it is not changed or deleted by a write, an edit, a redirection or a delete, and it can be read."
+    },
+    {
+      "name": "test_b1_rulings",
+      "ki": "KI-418",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "push, release and a named branch can get a lasting yes, a force push, a history rewrite, a whole folder, throwing changes away and a git setting cannot; two candidates fail whatever reason is written; an order without a known level fails."
+    },
+    {
+      "name": "test_b2a_hook_runs_from_a_folder_the_shell_would_change",
+      "ki": "KI-419",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the hook the setup writes runs through the hook shell when the tools and the project stand in a folder named with $, a backtick or (where possible) a backslash: normal work goes, a forced push stops, pause flag and log are found."
+    },
+    {
+      "name": "test_b2a_every_put_off_item_has_an_end",
+      "ki": "KI-342",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "each item of a registered list of put-off work needs a result, a person and a moment anybody can see; what has none is named."
+    },
+    {
+      "name": "test_b2a_a_list_nobody_registered_is_not_looked_at",
+      "ki": "KI-342",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a list of put-off work nobody registered is named, not read as fine."
+    },
+    {
+      "name": "test_b2a_what_waits_for_a_cancelled_moment",
+      "ki": "KI-342",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a cancelled decision or moment lists what waits for it."
+    },
+    {
+      "name": "test_b2a_no_result_does_not_go_to_the_user",
+      "ki": "KI-342",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a release for the user stops while something has no result; an internal test version is only reminded."
+    },
+    {
+      "name": "test_b2a_what_python_does_is_asked_like_the_plain_command",
+      "ki": "KI-430",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a delete, push, release or history rewrite Python code really calls is asked about like the command; code that prints, reads or only names it runs."
+    },
+    {
+      "name": "test_b2a_python_deletes_its_own_file_and_what_was_agreed",
+      "ki": "KI-430",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the same yes and the same exceptions as for the plain command."
+    },
+    {
+      "name": "test_b2a_done_is_read_from_what_was_done",
+      "ki": "KI-372",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "work changed with nothing run or looked at since stops the closing whatever the words; checked work, or nothing changed, does not."
+    },
+    {
+      "name": "test_b2a_done_two_real_answers",
+      "ki": "KI-372",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a list of what is left goes; 今晚已上線 after an unchecked change stops once; a line 沒測：reason lets it go."
+    },
+    {
+      "name": "test_b2a_done_by_an_agent",
+      "ki": "KI-372",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "what an ended agent of the conversation changed counts; one still at work does not."
+    },
+    {
+      "name": "test_b2a_done_without_a_conversation",
+      "ki": "KI-372",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "with no readable conversation the check by words stands as in 5.1.0."
+    },
+    {
+      "name": "test_b2a_done_in_a_very_long_turn",
+      "ki": "KI-372",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a change is found back to where the turn began, however much the platform wrote after it."
+    },
+    {
+      "name": "test_b2a_one_command_reads_the_whole_order",
+      "ki": "KI-384",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": 7
+    },
+    {
+      "name": "test_b2a_what_is_like_it_and_what_was_found_before",
+      "ki": "KI-420",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": 8
+    },
+    {
+      "name": "test_b2a_a_long_agent_is_told_once",
+      "ki": "KI-425",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": 4
+    },
+    {
+      "name": "test_b2a_no_model_name_in_the_rules",
+      "ki": "KI-425",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": 1
+    },
+    {
+      "name": "test_b2a_the_director_keeps_the_card",
+      "ki": "KI-406",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": 10
+    },
+    {
+      "name": "test_b2a_purpose_by_the_director",
+      "ki": "KI-406",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": 1
+    },
+    {
+      "name": "test_b2b1_three_lines_at_most",
+      "ki": "KI-388",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "at most three lines a tool call, the rest with the next ones, nothing lost; nothing to say is no output."
+    },
+    {
+      "name": "test_b2b1_problem_nobody_takes",
+      "ki": "KI-395",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a problem still there the next day with nobody on it asks who takes it or why not; answered or handled it does not."
+    },
+    {
+      "name": "test_b2b1_waits_for_the_same",
+      "ki": "KI-396",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "three lines that wait for memory are one group, the largest and longest first."
+    },
+    {
+      "name": "test_b2b1_one_true_record",
+      "ki": "KI-394",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a copy that says another thing than the true record is listed; one that agrees is not."
+    },
+    {
+      "name": "test_b2b1_dates_have_a_source",
+      "ki": "KI-400",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a day to come with no source is told; a source, a machine field, a quotation or the user's own day is not."
+    },
+    {
+      "name": "test_b2b1_handing_in",
+      "ki": "KI-399",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a message to the user that lacks one of the three parts, or a decision with no way back, does not go."
+    },
+    {
+      "name": "test_b2b1_every_tool_counts",
+      "ki": "KI-385",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "every tool of the table is in the count, read from the conversations; what is due is listed."
+    },
+    {
+      "name": "test_b2b1_health_and_open_programs",
+      "ki": "KI-386",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an import that names no file, a mode unlike the settings and programs still open are told."
+    },
+    {
+      "name": "test_b2b2_one_way_in",
+      "ki": "KI-386",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "seven words, each runs the tools of its moment, says first what is due, ends the same way and names what it did not look at."
+    },
+    {
+      "name": "test_b2b2_one_broken_tool_does_not_stop_the_rest",
+      "ki": "KI-386",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a tool that breaks, is missing or takes too long is named as not checked, and the others still run; pretest runs only what is set up."
+    },
+    {
+      "name": "test_b2b2_what_was_not_compared_is_said",
+      "ki": "KI-411",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "each used to end with OK, or with nothing at all."
+    },
+    {
+      "name": "test_b2b2_examples_that_must_go_through_are_tried",
+      "ki": "KI-371",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the no-false-block examples of an order are judged by the guards, not only counted; a report field that says nothing is named."
+    },
+    {
+      "name": "test_b2b2_looks_at_running_work",
+      "ki": "KI-426",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the two ways of looking that nothing saw - the Read tool, and a wait in front of the look - and work in the background whose end is announced."
+    },
+    {
+      "name": "test_b2b2_normal_looks_stay_quiet",
+      "ki": "KI-426",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a fresh start, finding out why, the call's own output and a look beside other work bring no reminder."
+    },
+    {
+      "name": "test_b2b2_the_weekly_line",
+      "ki": "KI-426",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "poll_hint.py report says how much was looking again and how much was standing still."
+    },
+    {
+      "name": "test_b2b2_a_design_changed_and_nobody_asked_outside",
+      "ki": "KI-403",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a design or a decision changed and nothing was looked up outside: said once; a small repair, a lookup, another file: silence."
+    },
+    {
+      "name": "test_b2b2_sent_again_and_what_went_out_unchecked",
+      "ki": "KI-405",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "what is still open goes out again after a compaction; an order handed out that was never checked is named at the end of the turn."
+    },
+    {
+      "name": "test_b2b2_evidence_in_the_new_test_folder",
+      "ki": "KI-423",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "A test file of tools/selftests is found from the project's folder or a --repo; one that is nowhere still fails."
+    },
+    {
+      "name": "test_b2b2_an_answer_is_late_after_working_hours",
+      "ki": "KI-386",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "ACK_BY is 6 hours unless the project says otherwise; a pause and a usage stop do not count, other hours do."
+    },
+    {
+      "name": "test_b2b2_groups_close_to_a_change",
+      "ki": "KI-391",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "always the groups of the foundation, the groups that use what changed, and how many did not run; no release evidence."
+    },
+    {
+      "name": "test_b2b2_a_changed_document_runs_who_reads_it",
+      "ki": "KI-362",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "two groups that quote docs/03 and docs/07 were red in the cloud after --docs had passed."
+    },
+    {
+      "name": "test_b3a_words_in_orders_reports_and_plans",
+      "ki": "KI-404",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "Items 3, 5, 6, 9, 10, 11: orders, duplicates, reports, surveys, plans."
+    },
+    {
+      "name": "test_b3a_words_in_packs_handovers_and_rule_files",
+      "ki": "KI-404",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "Items 4, 7, 8, 12, 13, 17, 18."
+    },
+    {
+      "name": "test_b3a_words_a_hook_stops_at",
+      "ki": "KI-404",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "Items 14, 15, 16: the hooks for the language, the usage line and the same call again."
+    },
+    {
+      "name": "test_b3a_who_may_let_words_go",
+      "ki": "KI-404",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "Not the six things the user is asked about; not a worker; not without the record."
+    },
+    {
+      "name": "test_b3a_word_lists_that_only_remind",
+      "ki": "KI-404",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "Items 23 to 29: known issues, what was said before, stopped work, dates, manual steps, plan rows, new things."
+    },
+    {
+      "name": "test_b3a_word_lists_in_reports_and_records",
+      "ki": "KI-404",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "Items 30, 32 to 35, 38, 39."
+    },
+    {
+      "name": "test_b3a_registered_files_are_read_at_once",
+      "ki": "KI-420",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "N2 (KI-420): a registered file in another format says that nothing is read from it; one that is read gives its number; none is needed."
+    },
+    {
+      "name": "test_b3a_own_checks_are_tried",
+      "ki": "KI-420",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "B12 (KI-420): doctor.py --local-checks runs each of the project's own checks once: one that loads and then fails is BROKEN."
+    },
+    {
+      "name": "test_b3a_a_handover_is_checked",
+      "ki": "KI-394",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "B14 (KI-394): the first conversation after an export runs verify by itself, once; the same hands going on hear nothing; another account with no export is told."
+    },
+    {
+      "name": "test_b3a_traps_are_searched_at_hand_in",
+      "ki": "KI-405",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "B16 (KI-405): the files an order changed are searched for the known traps; other files are not."
+    },
+    {
+      "name": "test_b3a_three_small_tools",
+      "ki": "KI-371",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "KI-371: a scan inside the project's own hook program is in place; status_gen reads director_work.json; a margin has a unit."
+    },
+    {
+      "name": "test_b3a_one_state_folder",
+      "ki": "KI-371",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "The same place from every folder of the project; a worktree, a repo inside a repo and a folder of its own name keep theirs."
+    },
+    {
+      "name": "test_b3a_older_state_is_taken_over",
+      "ki": "KI-371",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "notices_rest.json, problems.json, hints_count.json, tool_talks.json, approvals and line-by-line logs from the older folder: nothing is lost, the newer record wins, the older files stay, and it happens once."
+    },
+    {
+      "name": "test_b3a_own_request_and_frozen_lists",
+      "ki": "KI-420",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "B10, B11 (KI-420): the project's own request list and frozen list, under their own names, are the ones the checks read."
+    },
+    {
+      "name": "test_b3b_secret_in_a_folder",
+      "ki": "KI-402",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the secret stays known when its folder is moved or copied, when a search would print its line, and when a file like .env gets another name; searches that do not print it, and a move alone, pass."
+    },
+    {
+      "name": "test_b3b_linked_transcript_file",
+      "ki": "KI-402",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "one transcript that is itself a link: deleting or rewriting the real file is stopped like deleting the link."
+    },
+    {
+      "name": "test_b3b_delete_by_colon",
+      "ki": "KI-402",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "`git push REMOTE :BRANCH` is not released (as in 5.1.0), and the stop says how to write it."
+    },
+    {
+      "name": "test_b3b_mac_wake_finishes_first",
+      "ki": "KI-402",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a macOS wake opens its target and deletes its plist before launchd takes the task out, because that ends the task itself."
+    },
+    {
+      "name": "test_b3b_cut_off_upgrade",
+      "ki": "KI-422",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a program that ends in the middle of an upgrade, at three places: the same command goes on, and `rollback` goes back."
+    },
+    {
+      "name": "test_b3b_a_living_install_is_left_alone",
+      "ki": "KI-422",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "only the lock of a program that is gone is taken over; without a note whose it is, it is BUSY as in 5.1.0."
+    },
+    {
+      "name": "test_b3b_back_to_510",
+      "ki": "KI-422",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "rollback: the hooks still run, new records stay, a lasting yes is stopped, the project's files are as they were."
+    },
+    {
+      "name": "test_b3b_one_second",
+      "ki": "KI-422",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "up, back, up, cut off and on again in one second or with the clock set back: no backup takes the place of another, the way back is the last one."
+    },
+    {
+      "name": "test_b3b_copies_of_one_second",
+      "ki": "KI-422",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "two memory files of one name and two settings files keep a copy each."
+    },
+    {
+      "name": "test_b3b_back_is_tested",
+      "ki": "KI-422",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "with one step of the rollback taken out, the project is worse off, and the test sees it."
+    },
+    {
+      "name": "test_b3b_real_510",
+      "ki": "KI-422",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "install, set up, up to this version, set up, back: the hooks answer at every step."
+    },
+    {
+      "name": "test_b3b_asked_once",
+      "ki": "KI-360",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "DW's old 250000 and the checks the project has switched off are asked about in one message; without an answer all stays."
+    },
+    {
+      "name": "test_b3b_text_of_the_config",
+      "ki": "KI-360",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "one value of the config is changed and the rest of its text stays as the project wrote it."
+    },
+    {
+      "name": "test_b3b_empty_tables",
+      "ki": "KI-422",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an upgrade makes the two tables --final reads, empty, and never touches one that is there or that the project keeps elsewhere."
+    },
+    {
+      "name": "test_b3b_window",
+      "ki": "KI-360",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "400000 for a project without a number; one that is there stays unless it is given."
+    },
+    {
+      "name": "test_b3b_poll_hint_matcher",
+      "ki": "KI-426",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the matcher DW gave before is widened; the project's own matcher and its own hooks stay."
+    },
+    {
+      "name": "test_b3b_which_line_names_the_pack",
+      "ki": "KI-404",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "only the number right behind the pack's name is its version; another program's number is a hint and --write leaves it."
+    },
+    {
+      "name": "test_b3b_own_checks_are_tried",
+      "ki": "KI-405",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an install tries the project's own checks once; a broken one is named and the install is done."
+    },
+    {
+      "name": "test_b3b_stop_check_is_offered_once",
+      "ki": "KI-405",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "asked once at an upgrade when hooks run without it; yes adds that one hook and nothing else."
+    },
+    {
+      "name": "test_b3c_no_git_is_not_asked",
+      "ki": "KI-387",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a folder with no repository above it costs no git process; a bare repository is still asked about; without git a project that is no checkout hands over."
+    },
+    {
+      "name": "test_b3c_the_repository_is_found_as_git_finds_it",
+      "ki": "KI-387",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a checkout, a worktree and a submodule are found from the files as git finds them; one line asks git no question twice, the next line asks again."
+    },
+    {
+      "name": "test_b3c_the_projects_own_wake_margin",
+      "ki": "KI-323",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the project's rule wake_margin (from 1 minute, with the line where the user said so) sets the wake time in both tools; without such a line DW's margin holds."
+    },
+    {
+      "name": "test_b3c_a_new_conversation_hears_of_the_handover",
+      "ki": "KI-394",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the setup wires the handover check for a new conversation beside resume_inject; it says what does not match, never fails, and a way back to a version without it takes it out."
+    },
+    {
+      "name": "test_b3c_usage_is_counted_one_way",
+      "ki": "KI-389",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "usage_report.py and usage_mix.py count a forked session and a call on two lines the same way: once, with the largest numbers."
+    },
+    {
+      "name": "test_b3c_what_the_project_has",
+      "ki": "KI-390",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "check_inventory.py map: kind, purpose and state of every thing from the files; first look remembers, later ones say what came and went once; answers are kept; DW itself has none unclassified."
+    },
+    {
+      "name": "test_b3c_join_or_new",
+      "ki": "KI-390",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an order that adds a tool, test, rule, template or list hears the nearest of its kind; one line answers; other orders hear nothing."
+    },
+    {
+      "name": "test_b3c_the_same_code_stays_the_same",
+      "ki": "KI-389",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "functions kept in two tools on purpose stay identical."
+    },
+    {
+      "name": "test_b3c_branches_are_tried_before_the_merge",
+      "ki": "KI-401",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "worktree.py try names the branches that collide, with whom and where, before a merge; nothing of the project changes; nothing to try is not a pass."
+    },
+    {
+      "name": "test_b3c_the_same_check_is_not_run_twice",
+      "ki": "KI-393",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "evidence_record.py run --reuse points at the passed record while the commit, the changed files, the named files and settings are the same; a failure, a change, every tenth time, --fresh and outside git run."
+    },
+    {
+      "name": "test_b3c_a_repeated_failure_says_what_failed",
+      "ki": "KI-391",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "repeat_groups.py prints what regress_all.py says below a FAIL line, numbers and all; the numbers do not make two runs differ."
+    },
+    {
+      "name": "test_b3c_a_day_that_ends_during_a_group",
+      "ki": "KI-391",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a group that failed while the calendar day changed is run once more in its own folder and that run counts; a failure within one day stays."
+    },
+    {
+      "name": "test_b3c_the_shares_of_the_new_tests_are_the_whole",
+      "ki": "KI-391",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "regress_all.py --new --part K/N: the shares together run every new test once, each says it is not the whole, and the cloud runs all of them."
     }
   ]
 }

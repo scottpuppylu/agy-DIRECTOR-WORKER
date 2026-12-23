@@ -1,0 +1,310 @@
+"""One way in to the tools, by the moment (6.0.0, KI-386). It decides nothing: it runs the tools that belong to the moment, shows what each one
+found, and says what was not looked at. The tools keep their names and options; hooks and projects go on calling them.
+
+  python -I -X utf8 tools/dw.py start                      where the work stands, what the user said since, what waits
+  python -I -X utf8 tools/dw.py dispatch ORDER ...         before work is handed out: the order, what is there already, open issues, the DISPATCH line
+  python -I -X utf8 tools/dw.py list                       requests, decisions, issues, the plan, the completion table
+  python -I -X utf8 tools/dw.py done REPORT ORDER          before work is called done: report against order, scope, evidence, language, rounds
+  python -I -X utf8 tools/dw.py health                     the set-up: guards, settings, folders, which guards this project has wired and which not;
+                                                           what the project has and what could be put together (--map: all of it, KI-390)
+  python -I -X utf8 tools/dw.py usage [--days 7]           where the tokens went, looking again at logs, standing still
+  python -I -X utf8 tools/dw.py pretest [CHANGED ...]      the checks the project set up, before a test on a shared machine
+
+  --repo DIR (default: here)   --config director_work.json   --all: everything each tool prints   --dry-run: only name the calls
+
+Every one of them first says what is due by the project's own records (tool_use.py due): work nobody answered for, a review, a wake time.
+A tool that breaks or takes longer than --timeout seconds does not stop the others: it is listed as not checked, with the reason. A project
+without hooks gets the checks of the end of a turn in `dispatch` and `done` (KI-405). The last lines are always the same:
+
+  CHECKED dw done: 6 項 ...        NOT_CHECKED dw done: evidence（...）        TODO dw done: 2 ...
+  DW done: OK|TODO|NOT_CHECKED ran=n not_checked=n todo=n
+
+Exit 0 nothing to do, 1 something to do, 2 nothing was checked or a tool that should run did not (never OK then). pretest: director_work.json "pretest": {"pre_tr": ["--config", "PRE_TR.json"],
+"hash_check": [...], "own name": {"cmd": [...]}}: only what is named there runs; {python}, {repo} and {director} are filled in.
+A check of the project's own with "reuse": {"files": [...], "env": [...]} (what it depends on besides what git sees) does not run again while
+nothing changed (evidence_record.py run --reuse, KI-393); --fresh runs it. Not for one that measures speed or hunts a fault that comes and goes.
+"""
+import argparse
+import concurrent.futures
+import datetime
+import importlib.util
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+SAID = re.compile(r"^(?:~\s*)?(?:FAIL|WARN|MISSING|BLOCK|STOP|INVALID|NOT_|HINT|OVERDUE|DUE_|UNREADABLE|NOTE KNOWN|EMPTY|TODO|LATE|STALE)|\bFAIL\b")
+BAD = re.compile(r"^(?:~\s*)?(?:FAIL|MISSING|BLOCK|STOP|INVALID|OVERDUE)\b|^~?\s*WARN DUE_")
+MOST = 12  # lines of one tool without --all
+PRETEST = ("pre_tr", "run_plan_check", "flag_check", "sim_check", "ruler_check", "hash_check", "measure_guard")
+
+
+def _load(name):
+    spec = importlib.util.spec_from_file_location(f"dw_entry_{name}", HERE / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class Skip(str):
+    """Why a check does not run here."""
+
+
+def first(*paths):
+    return next((p for p in paths if p.is_file()), None)
+
+
+def resume_of(repo, director):
+    return first(repo / "RESUME_STATE.md", director / "RESUME_STATE.md")
+
+
+def settings_of(repo):
+    """The settings files of the platform that apply here: the user's, the project's, this machine's."""
+    out = []
+    for path in (pathlib.Path.home() / ".claude" / "settings.json", repo / ".claude" / "settings.json", repo / ".claude" / "settings.local.json"):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            continue
+        out += [data] if isinstance(data, dict) else []
+    return out
+
+
+def audit_of(repo, director):
+    """The action log: where the hooks write it, else the usual places; None when there is none."""
+    named = re.findall(r"audit_log\.py[^\n]*?--log[ =]+(?:\\?\"([^\"\\]+)|(\S+))", "\n".join(
+        str(h.get("command", "")) for data in settings_of(repo) for rows in (data.get("hooks") or {}).values() if isinstance(rows, list)
+        for e in rows if isinstance(e, dict) for h in e.get("hooks") or [] if isinstance(h, dict)))
+    try:
+        named = [pathlib.Path(_load("audit_log").expand(a or b, repo)) for a, b in named]
+    except Exception:  # noqa: BLE001 - the usual places then
+        named = []
+    return first(*named, director / ".dw_state" / "audit.jsonl", repo / ".dw_state" / "audit.jsonl")
+
+
+def wiring(repo, config):
+    """(which guards the hooks of this project run, which they do not), from the settings files that apply (KI-405)."""
+    use = _load("tool_use")
+    rows, have = use.table(), {}
+    for data in settings_of(repo):
+        for name, events in use.wired(data, rows).items():
+            have.setdefault(name, []).extend(e for e in events if e not in have.get(name, []))
+    hooks = sorted(name for name, row in rows.items() if row.get("when") == "hook")
+    no_use = use.decided(config)
+    return have, [name for name in hooks if name not in have and name not in no_use]
+
+
+def lacking(path):
+    """Why a file the project may register under another name is not looked at (None: the project says it has none)."""
+    return Skip(f"沒有 {path.name}" if path else "專案寫明不用")
+
+
+def plan(what, args, repo, director, config, days, fresh=False):
+    """[(what it looks at, tool, its arguments or Skip)] of one moment."""
+    log, resume = director / "DIRECTOR_LOG.md", resume_of(repo, director)
+    own = _load("_runtime").registered  # KI-420: the files this project registered, not only DW's names
+    named = own("known_issues_file", director)
+    ledger, no_ledger = named or director / "-", lacking(named)
+    conf = ["--config", str(config)] if config else []
+    index = own("anti_repeat_file", director) or director / "-"
+    issues = ("問題總表", "known_issues_check", [str(ledger), "--root", str(director)] if ledger.is_file() else no_ledger)
+    if what == "start":
+        return [("接續檔", "resume_inject", ["--file", str(resume), *conf] if resume else Skip("沒有 RESUME_STATE.md")),
+                ("要求和到期的事", "request_ledger", ["waits", "--director", str(director), *conf]),
+                ("換手", "handoff", ["takeover", "--director", str(director)]),
+                ("沒收尾的工作", "stop_gate", ["leftovers", *conf])]
+    if what == "dispatch":
+        rows = [("工單", "dispatch_check", ["--order", *args, *(["--log", str(log)] if log.is_file() else []), "--repo", str(repo), *conf])]
+        rows += [("以前做過、踩過、叫停過", "have_it", ["lessons", *args, "--director", str(director), "--repo", str(repo)]), issues]
+        return rows + [("派工行", "gate_check", ["--hash", *args, *conf])]
+    if what == "list":
+        table = first(director / "COMPLETION.md", director / "COMPLETION_TABLE.md")
+        planned = own("plan_file", director)
+        plans = first(planned or director / "-", director / "MASTER_PLAN.md")
+        return [("登記的檔讀不讀得懂", "gate_check", ["--papers", str(director)]), ("使用者的要求", "request_ledger", ["check", "--director", str(director), "--repo", str(repo), *conf]), issues,
+                ("計劃", "plan_check", [str(plans), "--root", str(director), *(["--ledger", str(ledger)] if ledger.is_file() else []),
+                                      *(["--index", str(index)] if index.is_file() else [])] if plans else lacking(planned)),
+                ("完成表", "completion", [str(table), "--root", str(director)] if table else Skip("沒有 COMPLETION.md"))]
+    if what == "done":
+        report, order = args
+        audit = audit_of(repo, director)
+        traps = first(director / "KNOWN_TRAPS.md", repo / "KNOWN_TRAPS.md")
+        return [("報告對工單", "gate_check", ["--match", report, order, *(["--dispatch-log", str(log)] if log.is_file() else []), *conf]),
+                ("只動了該動的", "scope_check", ["--order", order, "--repo", str(repo), *conf]),
+                ("報告對實際動作", "report_vs_audit", ["--report", report, "--order", order, "--log", str(audit), "--repo", str(repo)]
+                 if audit else Skip("沒有動作紀錄（沒接稽核 hook）")),
+                ("不誤擋的例子", "rules_purpose_check", ["order", order] if re.search(r"^#{1,6}[ \t].*不誤擋", pathlib.Path(order).read_text(
+                    encoding="utf-8", errors="replace") if pathlib.Path(order).is_file() else "", re.M) else Skip("這張單不改會擋人的規則")),
+                ("踩過的陷阱", "trap_export", [str(traps), "--order", order, "--repo", str(repo)] if traps else Skip("沒有 KNOWN_TRAPS.md")),
+                ("語言", "lang_check", [report, *conf]),
+                ("這次多了什麼、少了什麼", "check_inventory", ["map", "--look", "--repo", str(repo), "--director", str(director)]),
+                ("各條線合得起來嗎", "worktree", ["try", str(repo)]),
+                ("修了幾輪", "round_check", ["--resume", str(resume), *conf] if resume else Skip("沒有 RESUME_STATE.md")),
+                ("沒收尾的工作", "stop_gate", ["leftovers", *conf]),
+                ("交付紀錄", "delivery", ["check", "--director", str(director), "--repo", str(repo), *conf]
+                 if (director / "evidence" / "DELIVERY.json").is_file() else Skip("還沒有交付紀錄"))]
+    if what == "health":
+        return [("環境和設定", "doctor", ["--repo", str(repo), "--director", str(director)]),
+                ("專案自己的檢查", "doctor", ["--repo", str(repo), "--local-checks"]), ("建置", "setup_check", [str(director)]),
+                ("防護", "guard_check", ["all", "--director", str(director), "--repo", str(repo), *conf]),
+                ("分類和整理", "check_inventory", ["map", "--repo", str(repo), "--director", str(director)]),
+                ("升級", "migrate_check", ["--project", str(repo), *conf]), ("工具有沒有用", "tool_use", ["--repo", str(repo), *conf])]
+    if what == "usage":
+        since = (datetime.date.today() - datetime.timedelta(days=days)).isoformat()
+        audit = audit_of(repo, director)
+        return [("額度花在哪", "quota_report", ["--since", since]), ("各對話用量", "usage_report", ["--since", since]),
+                ("用在哪類工作", "usage_mix", ["--since", since, "--check"]),
+                ("重看紀錄和乾等", "poll_hint", ["report", "--log", str(audit), "--days", str(days)] if audit else Skip("沒有動作紀錄（沒接稽核 hook）"))]
+    return pretest(args, repo, director, config, fresh)
+
+
+def pretest(changed, repo, director, config, fresh=False):
+    """Only what the project set up."""
+    try:
+        conf = json.loads(pathlib.Path(config).read_text(encoding="utf-8-sig")).get("pretest") if config else None
+    except (OSError, ValueError, AttributeError) as error:
+        return [("設定", "pre_tr", Skip(f"讀不到 pretest 設定（{type(error).__name__}）"))]
+    conf = dict(conf) if isinstance(conf, dict) else {}
+    own = first(director / "PRE_TR.json", director / "pre_tr.json")
+    if own and "pre_tr" not in conf:
+        conf["pre_tr"] = ["--config", str(own)]
+    fill = lambda words: [str(w).replace("{python}", sys.executable).replace("{repo}", str(repo)).replace("{director}", str(director)) for w in words]  # noqa: E731
+    out = []
+    for name in [*PRETEST, *(n for n in conf if n not in PRETEST)]:
+        row = conf.get(name)
+        reuse = row.get("reuse") if isinstance(row, dict) else None
+        if isinstance(row, dict) and isinstance(row.get("cmd"), list) and isinstance(reuse, dict):  # KI-393
+            uses = [x for key, flag in (("files", "--uses"), ("env", "--uses-env")) for word in fill(reuse.get(key) or []) for x in (flag, word)]
+            out.append((name, "evidence_record", ["run", "--reuse", "--verbose", "--out-dir", str(_load("_runtime").state_home(director) / "reuse"), "--label", name,
+                                                  "--cwd", str(repo), *uses, *(["--fresh"] if fresh else []), "--", *fill(row["cmd"])]))
+        elif isinstance(row, dict) and isinstance(row.get("cmd"), list):
+            out.append((name, None, fill(row["cmd"])))
+        elif name in PRETEST and isinstance(row, list):
+            row = fill(row)
+            if name == "pre_tr":
+                if "--config" in row and not pathlib.Path(row[row.index("--config") + 1]).is_absolute():
+                    row[row.index("--config") + 1] = str(director / row[row.index("--config") + 1])
+                row += [] if {"--changed", "--git-diff", "--classes"} & set(row) else ["--changed", *changed] if changed else ["--git-diff", "HEAD"]
+                row += [] if "--repo" in row else ["--repo", str(repo)]
+            out.append((name, name, row))
+        else:
+            out.append((name, name, Skip("專案沒有設定")) if row is None else (name, name, Skip("設定要是一串參數")))
+    return out
+
+
+def ask(row, repo, seconds):
+    """(what, tool, exit code or None, output or why it was not checked)."""
+    what, tool, args = row
+    if isinstance(args, Skip):
+        return what, tool, None, str(args)
+    if tool and not (HERE / f"{tool}.py").is_file():
+        return what, tool, None, "這個專案沒裝這支工具"
+    call = [sys.executable, "-I", "-X", "utf8", str(HERE / f"{tool}.py"), *args] if tool else args
+    try:
+        done = subprocess.run(call, capture_output=True, encoding="utf-8", errors="replace", timeout=seconds, cwd=repo, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return what, tool, None, f"超過 {seconds} 秒"
+    except OSError as error:
+        return what, tool, None, f"跑不起來（{type(error).__name__}）"
+    text = (done.stdout + ("\n" + done.stderr if done.returncode else "")).strip()
+    empty = next((line for line in text.splitlines() if line.startswith("NO_DATA")), "")
+    if done.returncode == 3 or done.returncode and empty:  # KI-411: the tool itself says that it found nothing to look at
+        return what, tool, None, (empty or (text.splitlines() or ["沒有訊息"])[-1])[:200]
+    broken = "Traceback (most recent call last)" in done.stderr
+    if broken or done.returncode not in (0, 1):
+        return what, tool, None, f"{'工具自己壞了' if broken else '沒查成'}（結束碼 {done.returncode}）：{(text.splitlines() or ['沒有訊息'])[-1][:200]}"
+    return what, tool, done.returncode, text
+
+
+def shown(text, everything=False, whole=False):
+    """The lines of a tool that say something is wrong, and its last line; all of them with --all."""
+    rows = [line for line in text.splitlines() if line.strip()]
+    if everything or whole:
+        return rows if everything else rows[:40]
+    said = [line for line in rows[:-1] if SAID.search(line)]
+    more = [f"（另外 {len(said) - MOST} 行，加 --all 看）"] if len(said) > MOST else []
+    return said[:MOST] + more + rows[-1:]
+
+
+def main(argv=None):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("what", choices=["start", "dispatch", "list", "done", "health", "usage", "pretest"])
+    ap.add_argument("files", nargs="*", help="dispatch: the orders; done: the report and its order; pretest: the changed files")
+    ap.add_argument("--repo", default=".", help="a folder of the project (default: here)")
+    ap.add_argument("--config", help="its director_work.json (default: found)")
+    ap.add_argument("--days", type=int, default=7, help="usage: the last N days (default 7)")
+    ap.add_argument("--timeout", type=int, default=120, help="seconds for one tool (default 120)")
+    ap.add_argument("--all", action="store_true", help="everything each tool prints")
+    ap.add_argument("--dry-run", action="store_true", help="only name the calls")
+    ap.add_argument("--fresh", action="store_true", help="pretest: also run the checks that passed on the same content before")
+    ap.add_argument("--map", action="store_true", help="health: every rule, tool, test, list and document with its kind, purpose and state")
+    a = ap.parse_args(argv)
+    if a.map and a.what != "health":
+        ap.error("--map goes with health")
+    if a.what == "dispatch" and not a.files or a.what == "done" and len(a.files) != 2:
+        ap.error("dispatch needs the order file(s); done needs REPORT ORDER")
+    if a.files and a.what not in ("dispatch", "done", "pretest"):
+        ap.error(f"{a.what} takes no file")
+    runtime, repo = _load("_runtime"), pathlib.Path(a.repo).resolve()
+    try:
+        config = runtime.config_for(repo, a.config)
+    except ValueError as error:
+        print(f"DW {a.what}: NOT_CHECKED {error}")
+        return 2
+    director = runtime.tool_home(repo, config)
+    if director is None:
+        print(f"DW {a.what}: NOT_CHECKED 這裡沒有 director_work.json，也沒有 DIRECTOR 資料夾：用 --repo 指到專案")
+        return 2
+    director, todo, skipped, ran, failed = pathlib.Path(director).resolve(), [], [], [], 0
+    files = [str(pathlib.Path(f).resolve()) if a.what != "pretest" else f for f in a.files]
+    if a.map:
+        return subprocess.run([sys.executable, "-I", "-X", "utf8", str(HERE / "check_inventory.py"), "map", "--all", "--repo", str(repo), "--director", str(director)]).returncode
+    rows = plan(a.what, files, repo, director, config, a.days, a.fresh)
+    if a.dry_run:
+        for what, tool, args in rows:
+            print(f"{what}: " + (f"NOT_CHECKED {args}" if isinstance(args, Skip) else " ".join([f"{tool}.py" if tool else "", *args]).strip()))
+        return 0
+    try:
+        due = _load("tool_use").due(director, config)
+    except Exception as error:  # noqa: BLE001 - what is due is said to be unknown, the rest goes on
+        due = []
+        skipped.append(f"到期的事（{type(error).__name__}）")
+    for line in due:
+        print(line)
+        (todo if "WARN" in line else skipped).append(line.split("：")[0].strip("~ "))
+    try:
+        have, missing = wiring(repo, config)
+        if a.what == "health" or not have:
+            print("GUARDS 接了：" + ("、".join(f"{n}（{'、'.join(e)}）" for n, e in sorted(have.items())) or "一個都沒有")
+                  + ("；沒接：" + "、".join(missing) if missing else ""))
+        if not have:
+            skipped.append("沒接自動檢查：工作途中不會有提醒，也擋不到動作；派工和交件的檢查在這裡跑")
+    except Exception as error:  # noqa: BLE001
+        skipped.append(f"接了哪些防護（{type(error).__name__}）")
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+        for what, tool, code, text in pool.map(lambda row: ask(row, repo, a.timeout), rows):
+            name = f"{tool}.py" if tool else what
+            if code is None:
+                skipped.append(f"{what}（{text}）")
+                failed += text.startswith(("超過 ", "跑不起來", "工具自己壞了", "沒查成"))
+                continue
+            ran.append(what)
+            print(f"== {what}（{name}）")
+            print("\n".join(shown(text, a.all, a.what == "start" and tool == "resume_inject" or a.what == "dispatch" and tool in ("have_it", "gate_check"))) or "（沒有要說的）")
+            if code or any(BAD.search(line) for line in text.splitlines()):
+                todo.append(what)
+    for line in _load("check_scope").lines(f"dw {a.what}", [(len(ran), "項：" + "、".join(ran) if ran else "項")], skipped):
+        print(line)
+    if todo:
+        print(f"TODO dw {a.what}: {len(todo)} " + "、".join(todo))
+    print(f"DW {a.what}: {'TODO' if todo else 'OK' if ran and not failed else 'NOT_CHECKED'} ran={len(ran)} not_checked={len(skipped)} todo={len(todo)}")
+    return 1 if todo else 0 if ran and not failed else 2
+
+
+if __name__ == "__main__":
+    os.environ.setdefault("PYTHONUTF8", "1")
+    sys.exit(main())

@@ -31,7 +31,7 @@
 | 檔案 | 何時讀 |
 |---|---|
 | `README.md`、`BOOTSTRAP.md` | 第一次 |
-| `PURPOSE.md`（初衷，只有 PO 能改） | 談需求前；改規則、工具、範本前 |
+| `PURPOSE.md`（初衷和核心，總監維護） | 談需求前；改規則、工具、範本前 |
 | `docs/01_roles_authority.md` | **每輪必讀** |
 | `docs/03_communication.md` | **每輪必讀** |
 | `docs/06_resume_lossless.md` | **每輪必讀**（恢復時） |
@@ -49,7 +49,7 @@
 
 ## 所屬系列
 
-本變體＝基板 `6.0.0`（`a6f34ce`）＋`adapters/antigravity/`。
+本變體＝基板 `6.0.0`（`61e3b68`）＋`adapters/antigravity/`。
 
 | repo | 給哪個平台用 | 目前版號 |
 |---|---|---|
@@ -73,7 +73,7 @@
 
 ## 跨變體借用
 
-無，見 `docs/14`「跨變體借用」。
+無：已併進基板（`CHANGELOG.md` 3.0.0）。
 
 ## 安裝
 

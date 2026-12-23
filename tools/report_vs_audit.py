@@ -1061,7 +1061,8 @@ def check(claim, mine, offset, tolerance, session):
                     f"this session has status error, so its status does not carry the exit code")
         else:
             got = ", ".join(sorted({str((e.get("result") or {}).get("status")) for e in runs}))
-            problems.append(f"exit={claim['exit']}, but the log says {got} (seq {runs[-1].get('seq')})")
+            word = "" if EXIT.search(claim["line"]) else f"; the report writes no exit code, only this sentence: {claim['line'][:100]}"  # KI-404
+            problems.append(f"exit={claim['exit']}, but the log says {got} (seq {runs[-1].get('seq')}){word}")
     if not problems and not matches(claim, runs[-1], subset=False):
         left = left_out(claim, runs[-1])
         if left:

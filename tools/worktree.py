@@ -6,6 +6,7 @@
   python -I -X utf8 tools/worktree.py temp WORK_DIR
   python -I -X utf8 tools/worktree.py same A B
   python -I -X utf8 tools/worktree.py merged REPO [--into REF]          (4.0.0 B7, L-400-20)
+  python -I -X utf8 tools/worktree.py try REPO [BRANCH ...] [--into REF]     do these branches go together? (6.0.0, KI-401; dw.py done runs it)
   python -I -X utf8 tools/worktree.py unlisted REPO --register DECISION_REGISTER.md [--trunk B] [--config CFG]  (G-19)
 
 open    `git worktree add -b <branch> <root>/<WO> <base>`: one worktree per worker, so two workers never write the
@@ -34,6 +35,11 @@ merged  4.0.0 B7 (N7, L-400-20): lists the linked worktrees whose commit is alre
         fast-forward) is not merged: `NOT_MERGED_NO_COMMITS <path>`, not counted. A merged worktree with files not
         committed is `DIRTY_MERGED <path> ... uncommitted: <files>` with no removal hint. Last line `WORKTREES: CLEAN`
         (exit 0) or `WORKTREES: LEFT n` (exit 1). Reads only: it never removes a worktree, a branch or a folder.
+try     6.0.0 (KI-401): merges the branches (default: those the linked worktrees are on and that REF does not have yet) into REF one after the
+        other, and says where they collide before anybody merges: `~ WARN MERGE_CONFLICT <branch> with <REF or branch>: <files>`; that branch is
+        left out and the rest goes on. Last line `MERGE_TRY: OK|CONFLICT|NOT_CHECKED`. OK is about text only: whether the parts work together
+        nobody has tested. Files not committed are named, not looked at. No branch, no worktree and no file changes: what git
+        writes for the trial goes into a folder of its own that is gone afterwards. Needs git 2.38.
 unlisted  4.0.0 G-19: half-done work is a TODO too. Lists the local branches not merged into the trunk
         (`git branch --no-merged <trunk>`) and the linked worktrees (`git worktree list`, the main checkout left out)
         whose name the register's text never mentions: `~ WARN UNMERGED_NOT_IN_TODO ...`, one line each (a worktree is
@@ -58,6 +64,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 _spec = importlib.util.spec_from_file_location("dw_common", pathlib.Path(__file__).with_name("_common.py"))
 common = importlib.util.module_from_spec(_spec)
@@ -249,6 +256,71 @@ def merged_left(repo_path, into=None):
     return (1 if lines else 0), infos + lines + [f"WORKTREES: {'LEFT ' + str(len(lines)) if lines else 'CLEAN'}"]
 
 
+def try_merge(repo_path, branches=(), into=None, most=20):
+    """(exit, lines) of `try`."""
+    repo = common.find_repo(repo_path)
+    try:
+        entries = worktree_entries(repo.root) if repo else []
+    except (OSError, RuntimeError):
+        entries = []
+    if not entries:
+        return 3, [f"MERGE_TRY: NOT_CHECKED {repo_path} is not a git checkout, or git gave no answer"]
+    main, trunk, lines, left = entries[0]["worktree"], into or "HEAD", [], []
+    folders = {str(e.get("branch", "")).replace("refs/heads/", ""): e["worktree"] for e in entries[1:] if e.get("branch") and not e.get("prunable")}
+    with tempfile.TemporaryDirectory(prefix="dw_try_") as tmp:
+        code, objects = _git(main, "rev-parse", "--path-format=absolute", "--git-path", "objects")
+        old = os.environ.get("GIT_ALTERNATE_OBJECT_DIRECTORIES")
+        env = dict(os.environ, GIT_OBJECT_DIRECTORY=tmp, GIT_ALTERNATE_OBJECT_DIRECTORIES=os.pathsep.join([objects] + ([old] if old else [])),
+                   **{f"GIT_{who}_{what}": "dw-try" for who in ("AUTHOR", "COMMITTER") for what in ("NAME", "EMAIL")})
+
+        def git(*args):
+            done = subprocess.run(["git", "-C", main, "-c", "core.quotepath=off", *args], capture_output=True, encoding="utf-8", errors="replace", env=env)
+            return done.returncode, done.stdout.strip(), done.stderr.strip()
+
+        def merged(one, other):
+            """(tree or None, files that collide); a git that cannot do it raises."""
+            code, out, error = git("merge-tree", "--write-tree", "--name-only", "--no-messages", one, other)
+            rows = out.splitlines()
+            if code not in (0, 1) or not rows:
+                raise RuntimeError((error or f"exit {code}").splitlines()[0][:200])
+            return (rows[0], []) if code == 0 else (None, sorted(set(rows[1:])))
+        code, tip, _ = git("rev-parse", "--verify", f"{trunk}^{{commit}}")
+        if code:
+            return 3, [f"MERGE_TRY: NOT_CHECKED {trunk} is not a commit"]
+        start, wanted = tip, list(dict.fromkeys(branches))
+        if not wanted:
+            wanted = sorted(b for b in folders if git("merge-base", "--is-ancestor", b, tip)[0] == 1)
+        wanted, left = wanted[:most], [f"{b}（一次最多 {most} 條）" for b in wanted[most:]]
+        went, stuck = [], []
+        for branch in wanted:
+            if git("rev-parse", "--verify", f"{branch}^{{commit}}")[0]:
+                left.append(f"{branch}（沒有這條分支）")
+                continue
+            try:
+                tree, files = merged(tip, branch)
+                if tree is None:
+                    who = [trunk] if merged(start, branch)[1] else [b for b in went if merged(b, branch)[1]] or ["、".join([trunk, *went])]
+                    stuck.append(branch)
+                    lines.append(f"~ WARN MERGE_CONFLICT {branch} with {'、'.join(who)}: {'、'.join(files[:8])}" + (f" 等 {len(files)} 個檔" if len(files) > 8 else ""))
+                    continue
+                code, made, error = git("commit-tree", tree, "-p", tip, "-p", branch, "-m", "try")
+                if code:
+                    raise RuntimeError(error[:200])
+            except RuntimeError as error:
+                left.append(f"{branch}（{error}）")
+                continue
+            tip = made
+            went.append(branch)
+    for branch in went + stuck:
+        dirty = uncommitted(folders[branch]) if branch in folders else []
+        left += [f"{branch} 有 {len(dirty)} 個檔還沒存檔"] if dirty else []
+    lines += [f"NOT_LOOKED_AT {'；'.join(left)}"] if left else []
+    if not went and not stuck:
+        return 3, lines + [f"MERGE_TRY: NOT_CHECKED 沒有還沒合併的分支可試（{trunk}）"]
+    return (1 if stuck else 0), lines + [f"MERGE_TRY: {'CONFLICT' if stuck else 'OK'} into={trunk} fits={len(went)}（{'、'.join(went) or '無'}）conflicts={len(stuck)}；"
+                                         "只看文字有沒有撞在一起，合起來能不能用還沒測"]
+
+
 def uncommitted(path):
     """The files `git status --porcelain` lists in a worktree (changed, staged or untracked), [] when clean."""
     code, out = _git(path, "status", "--porcelain", "--untracked-files=all")
@@ -347,6 +419,10 @@ def main(argv=None):
     m = sub.add_parser("merged", help="4.0.0: linked worktrees already merged but not removed (reads only)")
     m.add_argument("repo")
     m.add_argument("--into", help="the commit they are checked against (default: HEAD of the main checkout)")
+    t = sub.add_parser("try", help="6.0.0: do the branches go together? changes nothing")
+    t.add_argument("repo")
+    t.add_argument("branches", nargs="*", help="in the order they would be merged (default: the unmerged ones of the linked worktrees)")
+    t.add_argument("--into", help="what they go into (default: HEAD of the main checkout)")
     u = sub.add_parser("unlisted", help="4.0.0 G-19: unmerged branches and worktrees the register never names")
     u.add_argument("repo")
     u.add_argument("--register", required=True, metavar="FILE", help="the DECISION_REGISTER.md searched for the names")
@@ -369,6 +445,10 @@ def main(argv=None):
             return 0
         print("\n".join([f"~ {n}" for n in notes] + [f"UNLISTED: {'WARN ' + str(len(notes)) if notes else 'CLEAN'}"]))
         return 0
+    if a.cmd == "try":
+        code, lines = try_merge(a.repo, a.branches, a.into)
+        print("\n".join(lines))
+        return code
     if a.cmd == "merged":
         code, lines = merged_left(a.repo, a.into)
         print("\n".join(lines))

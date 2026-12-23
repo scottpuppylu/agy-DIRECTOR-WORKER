@@ -41,7 +41,10 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
              (commits looked up in the repo): every row done with evidence; an open, reset-to-open or deferred row
              stops (KI_NOT_CLEAR, a release carries no known problem forward). The 延後 part of the version's
              CHANGELOG section at HEAD must match the ledger (`known_issues_check.py --changelog-deferred` prints
-             it). No ledger: SKIP. 5.0.0 C4B T1: --decisions FILE (repeatable, or "decisions" in the config: a path
+             it). No ledger: SKIP; 6.0.0 (KI-423): a repo that ships tools/known_issues_check.py, or a ledger named by
+             --ledger or the config, stops instead, and so does a KI the version's CHANGELOG section starts a line with
+             that has no row. A check tool or a release tag the previous release had stops the same way when it is
+             gone: SKIP is only for a repo that never had it. 5.0.0 C4B T1: --decisions FILE (repeatable, or "decisions" in the config: a path
              or a list, relative to the repo) is passed on: a 不做 / 延後 row whose decision is 有效 in a decision
              table of FILE (RULING_410_PLAN.md's 決定表) is decided and does not stop; a decision that is not there or
              not 有效, or no decision ID, still stops. A FILE that is missing or has no decision table stops.
@@ -94,8 +97,10 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
   plain      4.0.0 (P-PLAIN), dry run only: `lang_check.py --plain` on the 「PO 版」 part of the CHANGELOG section (a
              heading with PO 版 or 給 PO inside it): `~` lines and `STEP plain: WARN`; no such part is SKIP. Never stops
   requests   6.0.0 (KI-342, KI-347): request_ledger.py on <director>/REQUESTS.md against the commit that goes out: a request
-             whose commit is not in it, a switch that is off and nobody decided, a result nobody decided. `~` lines and
-             `STEP requests: WARN`; no table is SKIP. Never stops
+             whose commit is not in it, a switch that is off and nobody decided, a result nobody decided, an item of a list of
+             put-off work with no end. `~` lines. What has no result (request_ledger.NO_RESULT: no owner, past its date, nobody
+             decided, never read) stops a version for the user; a test version (1.2.0-beta.1, -alpha, -rc, -dev, -test) is only
+             told, `STEP requests: WARN`. No DIRECTOR folder with work handed out: SKIP
   delivery   3.0.0 B3 (C2 hard line, from cdx_release): when <director>/evidence/DELIVERY.json exists (default
              DIRECTOR/ of the repo, --director or "director" in the config), `delivery.py check --delivered <the
              checked commit>` must exit 0 with `DELIVERY_CHECK: PASS`: the commit about to be pushed is the delivered,
@@ -182,6 +187,13 @@ def git(repo, *args, check=True):
     if check and proc.returncode != 0:
         raise RuntimeError(f"git {' '.join(args)}: {(proc.stderr or proc.stdout).strip()[:400]}")
     return proc.stdout.strip() if check else proc
+
+
+def own_issues(text, version):
+    """6.0.0 (KI-423): the KI-<n> the bullet lines of VERSION's CHANGELOG section start with."""
+    part = re.search(r"^## +v?" + re.escape(version) + r"(?![\w.+-])[^\n]*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+    heads = re.findall(r"^\s*[-*]\s+((?:KI-\d+[、,，\s]*)+)", part.group(1), re.M) if part else []
+    return sorted({i for head in heads for i in re.findall(r"KI-\d+", head)})
 
 
 def version_key(text):
@@ -408,6 +420,7 @@ class Release:
         self.planned = []
         self.director = pathlib.Path(director) if director else repo / config["director"]
         self.target = self.verified_remote = None  # 3.0.0 B3: set by pin() right after the state step
+        self.releasing = None  # the version check_version() read
         self.today = None  # 5.0.0 C2W (KI-195): the release day for the heading date (tests: --release-day), else today
 
     def pin(self):
@@ -592,13 +605,20 @@ class Release:
         """5.0.0 (KI-001, KI-006): the known-issues ledger passes known_issues_check.py --require-clear (every row done
         with evidence: a release carries no known problem forward), and the CHANGELOG 延後 part of this version
         matches it (generated from the ledger, never written by hand)."""
+        path_named = bool(path or self.config.get("ledger"))
         if path:
             path = pathlib.Path(path)
         elif self.config.get("ledger"):
             path = self.repo / self.config["ledger"]
         else:
             path = self.director / "KNOWN_ISSUES.md"
+        ships = git(self.repo, "ls-tree", "--name-only", "HEAD", "--", "tools/known_issues_check.py")
+        if not path.is_file() and (ships or path_named):  # 6.0.0 (KI-423): what a release needs and nobody finds stops it
+            raise Stop(f"the known-issues ledger {path.name} is not there ({path.as_posix()}): nobody knows what is still open",
+                       "write it (templates/KNOWN_ISSUES.md: every problem of this version, its owner, red and green commit), or name it: --ledger "
+                       "FILE, or \"ledger\" in the config")
         if not path.is_file():
+            self.lost("tools/known_issues_check.py")
             self.step("ledger", "SKIP", f"no known-issues ledger ({path.name}): nothing to compare the 延後 part with")
             return
         spec = importlib.util.spec_from_file_location("dw_known_issues_check", HERE / "known_issues_check.py")
@@ -612,6 +632,10 @@ class Release:
             known = tool.read_decisions(files) if files else None  # C4B T1: the legal exit
             clear, _ = tool.require_clear(rows, repos, known)  # --require-clear (KI-001, KI-158)
             problems = problems + clear
+            if ships:  # 6.0.0 (KI-423): the ledger is the one of this version
+                there = {row["id"] for row in rows}
+                problems += [f"KI_NOT_IN_LEDGER {i}: the {version} section of CHANGELOG.md starts a line with it, {path.name} has no such row"
+                             for i in own_issues(self.at_head("CHANGELOG.md") or "", version) if i not in there]
         except (OSError, UnicodeDecodeError, ValueError) as error:
             raise Stop(f"the known-issues ledger {path.name} cannot be checked: {error}",
                        f"run python -I tools/known_issues_check.py \"{path}\" and fix it")
@@ -702,6 +726,7 @@ class Release:
         """3.0.0 (PO 11-28): a series README has every section; no exit code or no PASS line is FAIL."""
         # 4.0.0 B9e: ls-tree, so a git that fails stops the release (RuntimeError) instead of skipping the README gate
         if not git(self.repo, "ls-tree", "--name-only", "HEAD", "--", "tools/readme_check.py"):
+            self.lost("tools/readme_check.py")
             self.step("readme", "SKIP", "HEAD has no tools/readme_check.py: not a DIRECTOR-WORK series repo")
             return
         command = [sys.executable, "-I", "-X", "utf8", str(HERE / "readme_check.py"), "--repo", str(self.repo),
@@ -725,6 +750,7 @@ class Release:
         """5.0.0 C3L4 (KI-170): memory_size_check.size_limits on the checkout (the worktree step made it equal HEAD):
         the must-read chain (24 KB) and each platform rule file it holds (200 lines). Anything not OK stops."""
         if not git(self.repo, "ls-tree", "--name-only", "HEAD", "--", "tools/memory_size_check.py"):
+            self.lost("tools/memory_size_check.py")
             self.step("size", "SKIP", "HEAD has no tools/memory_size_check.py: no size limits to measure")
             return
         spec = importlib.util.spec_from_file_location("dw_memory_size_check", HERE / "memory_size_check.py")
@@ -749,7 +775,7 @@ class Release:
         # 5.1.0 (KI-331). Purpose: a release is backed by the full self-test, never by --quick / --changed / --only.
         # Not stopped: the full run, also with skipped groups; a project's own test program, whatever its options and
         # words; a partial run outside the release. Way out: run the full self-test (the default command).
-        partial = next((arg for arg in command if re.match(r"--(?:quick|changed|only|install-only|part|without-git)(?:=|$)", arg)), None) \
+        partial = next((arg for arg in command if re.match(r"--(?:quick|changed|near|only|install-only|part|without-git)(?:=|$)", arg)), None) \
             if any(re.search(r"(?:^|[\\/])(?:tools[\\/]selftest|adapters[\\/]\w+[\\/]selftest\w*)\.py$", arg)
                    for arg in command) else None
         if partial:
@@ -768,6 +794,7 @@ class Release:
     def regress(self, version):
         """5.0.0 C2W (KI-004): the tests added after the previous release pass 3 runs in a row (regress_all --new)."""
         if not git(self.repo, "ls-tree", "--name-only", "HEAD", "--", "tools/regress_all.py"):
+            self.lost("tools/regress_all.py")
             self.step("regress", "SKIP", "HEAD has no tools/regress_all.py: no regression registry")
             return
         heads = [v for v, _ in changelog_dates(self.at_head("CHANGELOG.md") or "") if version_key(v)]
@@ -793,7 +820,12 @@ class Release:
         for rev in (f"v{since}", since) if since else ():
             if run(["git", "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}"], self.repo).returncode == 0:
                 tag = tag or rev
-        if tag is None or not git(self.repo, "ls-tree", "--name-only", "HEAD", "--", "tools/regress_all.py"):
+        checks = git(self.repo, "ls-tree", "--name-only", "HEAD", "--", "tools/regress_all.py")
+        if not checks:
+            self.lost("tools/regress_all.py")
+        if tag is None and since and checks:
+            self.no_tag(since)
+        if tag is None or not checks:
             self.step("kept", "SKIP", f"no tag of the previous release ({since or 'none'}) or no tools/regress_all.py: nothing to compare with")
             return
         proc = run([sys.executable, "-I", "-X", "utf8", str(HERE / "regress_all.py"), "--repo", str(self.repo), "--kept", tag], self.repo)
@@ -811,6 +843,18 @@ class Release:
                        "show it (a test that finds the reminder in what the agent was given), take not_proven out of tools/KEPT.json, commit, run again")
         self.step("kept", "OK", lines[0])
 
+    def lost(self, tool):
+        """6.0.0 (KI-423): a check of the previous release that HEAD no longer has stops the release; one it never had is a SKIP."""
+        since = self.previous_version(self.releasing) if getattr(self, "releasing", None) else None
+        for rev in (f"v{since}", since) if since else ():
+            if run(["git", "cat-file", "-e", f"{rev}:{tool}"], self.repo).returncode == 0:
+                raise Stop(f"{tool} was in {rev} and is not in HEAD: its check cannot run, and a check that did not run is no pass",
+                           f"bring it back (git checkout {rev} -- {tool}), commit, run again")
+
+    def no_tag(self, since):
+        raise Stop(f"no tag of the previous release {since} in this checkout: nothing to compare with, so nobody knows what got lost",
+                   f"git fetch {self.remote} --tags, or tag that commit v{since}; then run again")
+
     def previous_version(self, version):
         """The next version heading of CHANGELOG.md at HEAD under VERSION (the regress step's rule), or None."""
         heads = [v for v, _ in changelog_dates(self.at_head("CHANGELOG.md") or "") if version_key(v)]
@@ -822,6 +866,7 @@ class Release:
         section of VERSION with its 對齊初衷 line (rule_change.py changelog). Exit 1 stops; no tool or no previous
         release tag in the repo: SKIP."""
         if not git(self.repo, "ls-tree", "--name-only", "HEAD", "--", "tools/rule_change.py"):
+            self.lost("tools/rule_change.py")
             self.step("rules", "SKIP", "HEAD has no tools/rule_change.py: no rule-change check")
             return
         since = self.previous_version(version)
@@ -829,6 +874,8 @@ class Release:
                                                                       f"{r}^{{commit}}"], self.repo).returncode == 0),
                    None)
         if rev is None:
+            if since:
+                self.no_tag(since)
             self.step("rules", "SKIP", f"no tag of the previous release ({since or 'none'}): nothing to compare with")
             return
         command = [sys.executable, "-I", "-X", "utf8", str(HERE / "rule_change.py"), "changelog", "--repo",
@@ -842,13 +889,15 @@ class Release:
                        f"{len(lines) or 'no'} problem line(s) {(proc.stderr or '').strip()[-200:]}".rstrip(),
                        f"name each changed rule file in the {version} section of CHANGELOG.md and add its 對齊初衷 "
                        "line (the PURPOSE five questions), commit, run again")
+        for line in [x for x in lines if x.startswith("~ ")]:  # KI-404: what the Director let go, and what he should read
+            print(f"  {line}")
         self.step("rules", "OK", f"DW rule changes since {rev} are named in the {version} section")
 
     def manual_steps(self):
         """5.0.0 C3W hook #2 (KI-040, L4 ruling): manual_step_scan.py on the pack of the checkout (README, docs/,
-        templates/, tools/README.md, guard_rules.json). 6.0.0 (KI-383): a hit is a guess from words, so it is shown as
-        WARN for the agent who releases to read, and does not stop; a scan that could not run does."""
+        templates/, tools/README.md, guard_rules.json); any hit (a step handed to the user) stops."""
         if not git(self.repo, "ls-tree", "--name-only", "HEAD", "--", "tools/manual_step_scan.py"):
+            self.lost("tools/manual_step_scan.py")
             self.step("manual", "SKIP", "HEAD has no tools/manual_step_scan.py: no manual-step scan")
             return
         paths = [p for p in ("README.md", "docs", "templates", "tools/README.md", "tools/guard_rules.json")
@@ -863,14 +912,12 @@ class Release:
         if verdict.startswith("MANUAL_SCAN: EMPTY"):  # 5.0.0 R-1: nothing scanned is said as such, not as OK
             self.step("manual", "SKIP", verdict)
             return
-        if proc.returncode != 0 or not verdict.startswith(("MANUAL_SCAN: OK", "MANUAL_SCAN: WARN")):
+        if proc.returncode != 0 or not verdict.startswith("MANUAL_SCAN: OK"):
+            for line in [l for l in lines if l.startswith("MANUAL_STEP ")][:40]:
+                print(f"  - {line}")
             raise Stop(f"manual_step_scan: exit {proc.returncode}, {verdict or 'no MANUAL_SCAN line'}",
-                       "run tools/manual_step_scan.py by itself, repair what it cannot read, run again")
-        hits = [l for l in lines if l.startswith("MANUAL_STEP ")]
-        for line in hits[:40]:
-            print(f"  - {line}")
-        self.step("manual", "WARN" if hits else "OK", verdict + (
-            " (read each line above: a step a tool or the agent can do is not the user's, P-06)" if hits else ""))
+                       "let a tool or the agent do each step above instead of the user (P-06), commit, run again")
+        self.step("manual", "OK", verdict)
 
     def scan(self):
         base = None if self.first_release else self.upstream
@@ -985,23 +1032,36 @@ class Release:
                   "release notes (lang_check.py --plain); never stops")
 
     def requests(self, config_path=None):
-        """6.0.0 (KI-342, KI-347): request_ledger.py on the project, against the commit that goes out. Never a stop."""
-        if not (self.director / "REQUESTS.md").is_file():
-            self.step("requests", "SKIP", f"no {self.director.name}/REQUESTS.md")
-            return
+        """6.0.0 (KI-342, KI-347): request_ledger.py on the project, against the commit that goes out. What the user asked for or somebody
+        put off and has no result stops the version he gets; a test version is told."""
+        final = not re.search(r"-(?:alpha|beta|rc|dev|test|internal|pre)\b", self.releasing or "", re.I)
         spec = importlib.util.spec_from_file_location("dw_request_ledger", HERE / "request_ledger.py")
         module = importlib.util.module_from_spec(spec)
         try:
             spec.loader.exec_module(module)
+            if not (self.director / "REQUESTS.md").is_file() and (not self.director.is_dir() or module.scope.fresh(self.director)):
+                self.step("requests", "SKIP", f"no {self.director.name}/REQUESTS.md and no work handed out there")
+                return
             config = config_path or self.director / "director_work.json"
             found = module.look(self.director, config if pathlib.Path(config).is_file() else None, self.repo, self.target)
-        except Exception as error:  # noqa: BLE001 - said, never a stop
+        except Exception as error:  # noqa: BLE001 - said; what was not looked at is no pass
+            if final:
+                raise Stop(f"what the user asked for was not checked ({type(error).__name__}: {error})",
+                           f"run python -I tools/request_ledger.py check --director \"{self.director}\" and fix what it says")
             self.step("requests", "WARN", f"not checked ({type(error).__name__}: {error})")
             return
         for line in found["lines"] + found["scope"]:
             print(f"  ~ {line}")
+        spec = importlib.util.spec_from_file_location("dw_release_gate", HERE / "gate_check.py")
+        gate = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gate)
+        older = bool(found["stops"]) and not gate.unread_blocks(self.director)  # no order for DW 6 yet: told, as gate_check.py tells it
+        if final and found["stops"] and not older:
+            raise Stop(f"requests or put-off work with no result: {', '.join(found['stops'])}",
+                       "give each a result (done and what shows it / not done and why / who and the version, order or day that wakes it), or "
+                       "release a test version (1.2.0-beta.1)")
         self.step("requests", "WARN" if found["warnings"] else "OK", f"{found['rows']} request(s) of the user, {found['warnings']} "
-                  f"kind(s) of open point against {self.target[:12]}; never stops")
+                  f"kind(s) of open point against {self.target[:12]}")
 
     def delivery(self):
         """3.0.0 B3 (C2 hard line, from cdx_release): the commit about to be pushed is the delivered, verified one."""
@@ -1208,7 +1268,7 @@ def main(argv=None):
     ap.add_argument("--ledger-registry", metavar="FILE",
                     help="5.0.0 C4B T2: a REGRESSIONS.json whose test names the ledger step counts as found")
     ap.add_argument("--ledger", help="5.0.0: the known-issues ledger (default: \"ledger\" in the config, else "
-                                     "<director>/KNOWN_ISSUES.md); no ledger: the ledger step is SKIP")
+                                     "<director>/KNOWN_ISSUES.md); no ledger: the ledger step is SKIP, or stops in a repo that ships known_issues_check.py (KI-423)")
     ap.add_argument("--reason", help="4.0.0 R-07: why this release cannot wait for the milestone; needed once "
                                      "release_cadence.per_day_warn (default 2) version tags were made today")
     ap.add_argument("--today", help=argparse.SUPPRESS)  # tests: the day whose release tags are counted (4.0.0 R-07)
@@ -1235,7 +1295,7 @@ def main(argv=None):
         job.check_worktree()
         state = job.state()
         job.pin()
-        version = job.check_version()
+        version = job.releasing = job.check_version()
         job.ledger(version, a.ledger)  # 5.0.0 (KI-001, KI-006)
         cadence_step(job, a.config, a.reason, a.today)  # 4.0.0 R-07
         job.readme()
@@ -1250,7 +1310,7 @@ def main(argv=None):
         job.lang(a.config)  # 4.0.0 (P-LANG): WARN only
         if not a.execute:
             job.plain(a.config)  # 4.0.0 (P-PLAIN): WARN only, dry run
-        job.requests(a.config)  # 6.0.0 (KI-342, KI-347): WARN only
+        job.requests(a.config)  # 6.0.0 (KI-342, KI-347)
         job.delivery()
         if state == "diverged" and not a.execute:
             job.planned.insert(0, f"git switch -c release/{version} {job.upstream}; git merge --no-ff <current branch>")

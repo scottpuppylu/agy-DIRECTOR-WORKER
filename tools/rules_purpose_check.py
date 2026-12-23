@@ -17,6 +17,9 @@
       "expect": "block" for a call that must be stopped) through every check above. A stop of an unmarked call prints
       `FALSE_BLOCK line N <check> <tool>`, a marked call that passes `MISSED line N <tool>`; either is exit 1. Prints
       nothing when all is well (--summary adds one count line).
+  rules_purpose_check.py order ORDER.md [--rules F]
+      6.0.0: the examples of the order's 不誤擋 section that name a command in `backticks`, each judged by every check above; the command
+      itself never runs. `FALSE_BLOCK example n` is exit 1; an example with no command is NOT_CHECKED (the Director reads it). dw.py done runs it.
   rules_purpose_check.py corpus --transcript FILE.jsonl|FOLDER [...] --out FILE.jsonl
       The tool calls of Claude Code transcripts (a folder: every *.jsonl under it) as hook inputs with no content: only
       the tool name and its command, path, pattern or url. File contents, edit strings, prompts, tool results and
@@ -283,6 +286,34 @@ def replay(calls, rules_path, profile, summary):
     return 1 if problems else 0
 
 
+def order_examples(order, rules_path):
+    """Exit code: 1 when a check would stop an example the order says must go through, 3 when there is nothing to judge."""
+    dispatch = load("dispatch_check")
+    text = pathlib.Path(order).read_text(encoding="utf-8-sig")
+    head = dispatch.FB_HEADING.search(text)
+    if not head:
+        return load("_runtime").nothing_checked("FALSE_BLOCK_EXAMPLES", "工單沒有「不誤擋」段")
+    body = re.split(r"^#{1,6}[ \t]", text[head.end():], maxsplit=1, flags=re.M)[0]
+    rows = [m.group(0) + body[m.end():].split("\n", 1)[0] for m in dispatch.FB_ITEM.finditer(body)]
+    rows = [r.strip() for r in rows if not dispatch.FB_PURPOSE.match(r) and not dispatch.FB_WHY.match(r)]
+    hook, stopped, unread = Hook(rules_path), 0, []
+    for n, row in enumerate(rows, 1):
+        commands = re.findall(r"`([^`]+)`", row)
+        if not commands:
+            unread.append(str(n))
+        for command in commands:
+            got = hook.stops({"tool_name": "Bash", "tool_input": {"command": command}})
+            stopped += bool(got)
+            if got:
+                print(f"FALSE_BLOCK example {n} {','.join(got)}: {command[:120]}")
+    if unread:
+        print(f"NOT_CHECKED FALSE_BLOCK_EXAMPLES: 第 {'、'.join(unread)} 個例子沒有用反引號寫指令，由總監自己試")
+    if len(unread) == len(rows):
+        return load("_runtime").nothing_checked("FALSE_BLOCK_EXAMPLES", "沒有一個例子寫了指令")
+    print(f"FALSE_BLOCK_EXAMPLES: {'FAIL' if stopped else 'OK'} examples={len(rows)} stopped={stopped}")
+    return 1 if stopped else 0
+
+
 HEREDOC = re.compile(r"(<<-?[ \t]*(['\"]?)([A-Za-z_][\w-]*)\2[^\n]*\n)(.*?)(^[ \t]*\3[ \t]*$)", re.S | re.M)
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 
@@ -396,7 +427,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0], formatter_class=argparse.RawDescriptionHelpFormatter,
                                  epilog=__doc__)
     sub = ap.add_subparsers(dest="mode", required=True)
-    for name in ("check", "replay", "latency"):
+    for name in ("check", "replay", "latency", "order"):
         p = sub.add_parser(name)
         p.add_argument("--rules", default=str(TOOLS / "guard_rules.json"))
     sub.choices["check"].add_argument("--tools-dir", default=None)  # 5.0.0 KI-251: where adapters/ is looked for
@@ -404,6 +435,7 @@ def main(argv=None):
     sub.choices["replay"].add_argument("--profile", choices=PROFILES, default="worker")
     sub.choices["replay"].add_argument("--summary", action="store_true")
     sub.choices["latency"].add_argument("--runs", type=int, default=5)
+    sub.choices["order"].add_argument("order")
     p = sub.add_parser("corpus")
     p.add_argument("--transcript", nargs="+", required=True)
     p.add_argument("--out", required=True)
@@ -417,6 +449,8 @@ def main(argv=None):
             return check(a.rules, a.tools_dir)
         if a.mode == "replay":
             return replay(a.calls, a.rules, a.profile, a.summary)
+        if a.mode == "order":
+            return order_examples(a.order, a.rules)
         if a.mode == "corpus":
             return corpus(a.transcript, a.out)
         if a.mode == "overrides":

@@ -97,7 +97,12 @@ def selftest_index(path):
         raise CannotRun(f"cannot read {path}: {error}")
     bodies = {m.group(1): m.group(0) for m in re.finditer(r"^def (test_\w+)\(.*?(?=^def |\Z)", src, re.M | re.S)}
     cut = src.rfind("\ndef main(")
-    return bodies, (src[cut:] if cut >= 0 else "")
+    main = src[cut:] if cut >= 0 else ""
+    for extra in sorted(pathlib.Path(path).parent.glob("selftests/test_*.py")):  # 6.0.0: main() runs every group of these files
+        more = {m.group(1): m.group(0) for m in re.finditer(r"^def (test_\w+)\(.*?(?=^def |\Z)", extra.read_text(encoding="utf-8"), re.M | re.S)}
+        bodies.update(more)
+        main += "".join(f"\n{name}" for name in more)
+    return bodies, main
 
 
 def asserted(body, text):

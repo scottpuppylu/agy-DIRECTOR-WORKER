@@ -9,8 +9,7 @@
 - 下載、上傳、匯出也一樣：看到檔案、大小合理才算完成；按了按鈕不算（6.0.0，KI-378）。離開頁面之前就看。
 - 寫了程式、worker 說完成、commit 成功、單一測試通過、文件更新，都不等於完成。必要驗收全部達成且有證據才是 PASS，沒驗證的寫 UNVERIFIED。
 - 開發中就要看真實輸出：每個重要修改之後就看，不是只在最後看。
-- 和真實影片對照（2.3.0）：AI、動作、物理這類「像不像真的」的成品，事後拿真實影片（例如真實比賽錄影）比對，涵蓋**每一種情境類型**，不是挑一兩段；在成品裡（遊戲內）和真實影片**並排**同時看，不是各看各的。
-- 呈現方式也比對（2.3.0）：HUD、每個階段選哪個鏡頭、切鏡時機、重播，和真實轉播畫面並排，每一種情境類型都要。設計保持原創：只學版面和節奏，不複製任何轉播單位或其他產品的素材、標誌。
+- 「像不像真的」的成品（2.3.0）：AI、動作、物理這類會動的，事後拿真實影片（例如真實比賽錄影），在成品裡和它**並排**同時看；呈現方式（介面、每個階段選哪個鏡頭、切換時機、重播）和真實轉播畫面並排；外形、材質可以拿照片或實物比。都要涵蓋**每一種情境類型**，不是挑一兩段。設計保持原創：只學版面和節奏，不複製任何轉播單位或其他產品的素材、標誌。
 - 完成度（2.3.0）：被問「做到幾成」時用 `tools/completion.py`：每項只給 0/25/50/75/100，100 要附實際行為的證據路徑，沒附算 75；玩家看得到（visibility 高）的項目要延後，要有紀錄的決定。
 - **讀回實際值（4.0.0）。** 驗收條件是「改某個設定、樣式或參數」時，驗證方法要讀回執行時真正生效的值（例如計算後的樣式、程式讀到的設定、服務實際監聽的連接埠），和想要的值並排比對；不是看原始碼或設定檔改了哪一行。被別的設定蓋掉的改動，等於沒改。
 - **已知陷阱（4.0.0，選用）。** 踩過的坑寫進專案的 `KNOWN_TRAPS.md`（`templates/KNOWN_TRAPS.md`：症狀、為什麼、檢查指令、讀回實際值、出現時怎麼做），每條附一個能跑的檢查（`pygrep:` 正規表示式或 `run:` 指令），guard_check 每次跑。只有文字禁令、沒有檢查指令的陷阱，算還沒登記完（`TRAP_NO_CHECK`）。`tools/trap_export.py` 把 pygrep 那幾條匯出成 pre-commit 的設定片段（專案已經在用 pre-commit 才接；DW 不安裝），沒有 pre-commit 時用 `--scan` 直接查。
@@ -56,16 +55,16 @@
 - 證據規格不由作者挑：固定的視角或測試情境、全尺寸（全解析度）的局部、關鍵時刻前後的連續樣本、從啟動開始的完整流程抽樣。縮圖或總覽不算通過。
 - Worker 交件前先填這張表，附在 TASK REPORT；沒附就退回。有 `REVIEW_PACK:` 的報告，`gate_check.py --report` 查 10 題都答了、`KNOWN_DEFECTS` 在 `RESULT` 前、`PO_FOUND_MISSES` 和 `REVIEW_SYSTEM_FAILURES` 都在；`--verdict` 還要 `PACK_CHECK: PASS`（`pack_check.py`：盲審包不准有分數、PASS、結論字樣，單檔 50 MB 以內）和 `BLIND_AUDIT: PASS`（`transcript_audit.py blind`），缺就是 `REVIEW_INVALID`（5.0.0）。請審訊息可先跑 `dispatch_check.py --review-request`（只提示）。
 - **給 PO 之前，總監的責任**：
-  1. 大量查看交給短上下文（新的 subagent 或短 session）逐項填表，每格附檔案路徑和位置；總監主 session 只開標 WRONG 或「不確定」的幾個（約 6 個以內），全部沒疑點時至少抽看 1 個。代看的人不是盲審。
+  1. 大量查看交給短上下文（新的 subagent 或短 session）逐項填表，每格附檔案路徑和位置；總監自己看標 WRONG 或「不確定」的，全部沒疑點時至少抽看 1 個。代看的人不是盲審。
   2. 盲審另外跑一次，和總監的表格對照，兩邊都沒有 WRONG 才給 PO。
-  3. 有已知缺點仍要給，第一行就寫出來。
+  3. 修不掉、或 PO 要先看的已知缺點仍要給，第一行就寫出來。
   4. PO 指定的急件也不能跳過第 1 點；第 2 點可以因時間省略，但要寫明沒有盲審。
 - **漏檢紀錄**：每次 PO 先發現問題，就加一行（日期、PO 發現什麼、為什麼漏、補了哪條檢查），並把那條檢查加進閘門。
 
 ### 4. 修正
 
 - **在隔離的候選版本裡修，不直接改主線**；每次修正先寫根因假設。
-- **3 輪為一組**（1 個主修正 + 2 次有根因的定向修正）。同一根因兩輪沒進展就停，比對證據，判斷是不是環境、架構、測試或治理本身的問題。
+- **3 輪為一組**（1 個主修正 + 2 次有根因的定向修正）。到了是先停手找根因，不是停工。同一個缺陷不管叫「修正」還是「調整方向」都算輪數。欄位和正文寫的輪數不一樣，停下來問總監。同一根因兩輪沒進展就停，比對證據，判斷是不是環境、架構、測試或治理本身的問題。
 - 一組沒過，第 4 輪（之後每組結束）必須是**深度根因研究**，寫進 `ROOT_CAUSE_STUDY.md`：問題實際出在哪裡（`WHERE:`）、有沒有更好的解法，例如現成素材、其他方法或改設計（`ALTERNATIVES:`）、決定（`DECISION:`）。研究完才開下一組 3 輪，可以循環。換人不重置次數（L-032）。
 - **第 2 組也沒過，找獨立診斷**（2.5.0）：同一個實作者再試一組通常只是重複。研究那一節寫 `DIAGNOSIS_BY:`（不同的審查者或模型，只讀不改）和 `DIAGNOSIS_RESULT:`（它找到問題在哪）；診斷者不實作，實作的人照診斷改。`round_check.py` 沒看到就印 `~ WARN NO_INDEPENDENT_DIAGNOSIS`。根因要由別人審過才算夠深（Google SRE〈Postmortem Culture〉，https://sre.google/sre-book/postmortem-culture/ ，2026-11-16 查）。
 - 根因研究的每一節**先放一張「測試條件 vs 參考條件」表**（2.3.0）：`| 項目 | 測試條件 | 參考條件 |`，逐項寫這次測試怎麼跑、被比對的參考（真實影片、基準版本、規格）怎麼跑：輸入、設定、版本、取樣、鏡頭、環境。條件不同就先對齊條件，再談修正；`round_check.py` 找不到這張表印 `~ WARN NO_CONDITIONS_TABLE`。
@@ -112,7 +111,7 @@
 - 一個版本所有已知問題記在一份總表（`templates/KNOWN_ISSUES.md`），一列一個問題：負責工單、狀態、證據。總表放私有的總監資料夾，不放公開 repo。
 - 每個沒結的問題都要有負責工單（工單編號，不是人名，不是「之後再說」）。沒有工單的問題沒人會修。
 - 標「完成」要附找得到的證據：改到相關檔的 commit、回歸測試名或證據檔。沒有證據的完成改回 `reset-to-open`，還是那張工單要做完。修好的問題要綁回歸測試。
-- 「不做」「等資料」「延後」都不是結案，要附決定編號（`DD-<數字>`），由總監或 PO 決定。
+- 「不做」「等資料」「延後」都不是結案，要附決定編號（`DD-<數字>`），由總監或 PO 決定；發版時還沒做完的照下面「發版規則」。
 - CHANGELOG 的「延後」段由總表產生（`known_issues_check.py --changelog-deferred`），有沒結的問題就不能寫「沒有」；`release.py` 發版前比對，不一致就停。
 - 發版規則：已知問題不帶過版本。發版時總表每一列都要是「完成且有證據」（open=0、reset=0）；`release.py` 的 ledger 步驟用 `known_issues_check.py --require-clear` 的規則，還有沒結的列（含有決定編號的延後）就停，印出 KI 編號和負責工單。
 - 完成要證明「紅轉綠」（KI-158）：證據欄寫 `red:<commit>`（回歸測試在修正前的 commit 上實跑會失敗）和 `green:<commit>`（修正後通過）。只交報告、沒改程式的列，用不上的一邊寫 `N/A（理由）`。發版時（`--require-clear`）缺一邊就停。
@@ -138,7 +137,7 @@
 ### 6. 最終驗收屬於 PO
 
 - 總監和 worker **絕不自稱最終通過**（例如 ART_PASS、OWNER_PASS、RELEASE_READY）。總監最高只寫「建議 PO 驗收」。
-- 報告或裁決裡出現 ART_PASS、已驗收這類字時，要有一行 `PO_ACCEPTANCE: <日期> <PO 原話出處>`（檔名#行、訊息編號或原話），或寫 PO_ACCEPTANCE.json 的路徑（5.0.0）。代理可以記錄 PO 的核准，但不能自己核准。`gate_check.py --report／--verdict` 平常只提醒（WARN SELF_ACCEPTANCE）；加 `--strict` 時，紀錄查不到 PO 的話就擋，字句本身只提醒（6.0.0），有 DOWNSTREAMS 卻沒寫 `DOWNSTREAM_SYNC:` 的 P0／P1 報告也一樣。
+- 報告或裁決裡出現 ART_PASS、已驗收這類字時，要有一行 `PO_ACCEPTANCE: <日期> <PO 原話出處>`（檔名#行、訊息編號或原話），或寫 PO_ACCEPTANCE.json 的路徑（5.0.0）。代理可以記錄 PO 的核准，但不能自己核准。`gate_check.py --report／--verdict` 平常只提醒（WARN SELF_ACCEPTANCE）；加 `--strict` 才擋；6.0.0 起寫了紀錄卻查不到 PO 的話（檔案、那一行或回覆不在）也擋，有 DOWNSTREAMS 卻沒寫 `DOWNSTREAM_SYNC:` 的 P0／P1 報告也一樣。
 - 審查系統本身沒驗證、審查失敗、或沒跑，都要照實寫，不可以說檢查通過。
 - PO 的回覆要綁到 PO 看的那個成品：候選 ID、commit、入口檔、manifest SHA-256 和訊息編號，寫成 `PO_PRODUCT_REVIEW` 或 `PO_ACCEPTANCE.json`（`docs/02`）。綁不到的回覆不能拿來說「PO 看過這一版」。初衷卡改過之後，舊版的「看過」不算看過新條件。
 - 「綁到成品」是指成品檔現在還在、內容和紀錄的雜湊相同（2.2）。只寫了雜湊、沒有檔可以核對的回覆是「成品待核對」，不是已驗收。
@@ -162,13 +161,13 @@
 ### 8. 說「做完」之前、除錯、請人審查（2.4.0）
 
 - **先重跑，再說做完。** 報告「完成 / 修好 / 測試通過」之前，在同一輪重新跑一次驗收指令，把指令和輸出結尾原樣貼上（`ran_line.py` 印 RAN 行）。前幾輪的結果、記得的結果、「應該會過」都不算；沒重跑就寫 `NOT_VERIFIED` 和原因。完成度表的 100 也一樣要指向實際行為的證據（`tools/completion.py`，沒有證據算 75）。
-- **系統化除錯，一次只改一件事。** 順序固定：
+- **系統化除錯，一次只改一件事。** 通常照這個順序；有更快能證明根因的做法就用：
   1. 重現：寫下最短的重現步驟和看到的結果；重現不了，先找條件差在哪（上面「測試條件 vs 參考條件」表），不猜著修。
   2. 一個假設：寫下根因假設和「如果它對，會看到什麼」。
   3. 一個改動：只改支持這個假設的一處。
   4. 重驗：用同一個重現步驟再跑一次，前後結果都留下。
   沒變好就退回改動，回到第 2 步；這算一輪，記進 `FIX_ROUNDS:`。三輪一組沒過，下一步是根因研究（第 4 節，`round_check.py` 會檢查），不是第四次嘗試。
-- **請人審查時，給成品不給結論。** 審查請求只寫：要看的東西（路徑、commit、怎麼跑）、要回答的問題、驗收條件；不寫自己的判斷或「應該沒問題」。視覺類照第 2 節三層盲審包；程式類給 diff 範圍和要跑的測試。審查回來的每一項都要處理：修、或寫明為什麼不修，不能默默略過。
+- **請人審查時，給成品不給結論。** 審查請求只寫：要看的東西（資料索引，寫法見 `templates/work_order/data_index.md`；加上 commit、怎麼跑）、要回答的問題、驗收條件；不寫自己的判斷或「應該沒問題」。索引的「重點」只寫請看什麼，不寫結論、分數、改了哪裡。視覺類照第 2 節三層盲審包；程式類給 diff 範圍和要跑的測試。審查回來的每一項都要處理：修、或寫明為什麼不修，不能默默略過。
 - 概念參考 obra/superpowers（MIT）的 verification-before-completion、systematic-debugging、requesting-code-review 三個做法，沒有複製文字或程式（CHANGELOG 2.4.0 Credits）。
 
 ## 範例：視覺類專案（選用）
@@ -190,73 +189,52 @@
 
 ## 發布前看 CI（1.3.2，L-046）
 
-- 合併、打 tag、建 Release 之前先看遠端 CI（`gh pr checks <PR>`）：全綠才發布。發版順序（5.0.0 C1C 裁定 2）：先推分支 → 等 CI 綠 → `delivery.py ci` 取收據 → 打 tag；不先關 `ci_receipt` 再發。本機三版 selftest 通過不能取代 CI：runner 的 Python 小版本和本機不同。
+- 合併、打 tag、建 Release 之前先看遠端 CI（`gh pr checks <PR>`）：全綠才發布。發版順序照 `docs/02`「發版」。本機三版 selftest 通過不能取代 CI：runner 的 Python 小版本和本機不同。
+- 雲端顯示斷線（lost communication）是沒有結果：不算失敗，也不算通過；看同一個 commit 的其他幾次找原因，照舊全綠才發布。
 - tag 打錯不移動、不刪；修好後發下一個 PATCH。
-- CI 收據（4.0.0，C5，預設關閉）：要把「交付的這個 commit 在 CI 上的結果」留成紀錄，就在交付紀錄寫好之後跑 `python -I -X utf8 tools/delivery.py ci --director DIRECTOR`。它讀 `gh run list --commit <交付的 commit> --json ...` 和 `gh workflow list --json ...`，把每個 workflow 最新一次的 run id、attempt、結論，和 workflow 檔在那個 commit 的 sha256 寫進 `DELIVERY.json` 的 `ci` 區。印 `DELIVERY_CI: PASS`（全過）／`FAIL`（有沒過的）／`PENDING`（還在跑）／`NO_RUN`（有 workflow 但這個 commit 沒跑）／`NOT_AVAILABLE`（專案沒有 CI，不算失敗）；`gh` 不能用、沒登入、輸出讀不懂，印 `INVALID`、什麼都不寫。要強制每次交付都有收據，在 `director_work.json` 寫 `"delivery": {"ci_receipt": true}`；有收據或開了這個選項，`delivery.py check` 和 `gate_check.py --final` 才核對：收據不是交付的 commit（`CI_OTHER_COMMIT`）、workflow 檔後來改了（`CI_WORKFLOW_CHANGED`）、結論不是全過（`CI_NOT_PASSED`）、開了選項卻沒收據（`CI_RECEIPT_MISSING`）都判 FAIL。測試或離線時用 `--runs-json`、`--workflows-json` 讀存好的 gh 輸出檔；`DW_GH` 指定別的 gh 程式，`DW_GH=off` 當成 gh 不能用。
+- CI 收據（4.0.0，預設關閉）：要把交付的 commit 在 CI 上的結果留成紀錄，跑 `delivery.py ci`。開了 `delivery.ci_receipt` 或已有收據，對不上、沒全過或沒收據，`delivery.py check` 和 `gate_check.py --final` 判 FAIL。細節在 `tools/README.md`〈CI 收據〉。
 - CI 時間預算（4.0.0，R-08）：整個 CI job 跑完不超過它 `timeout-minutes` 的 80%；單一測試不超過總時間的 10%。超過就先拆或加速，不先調高逾時。pytest 專案用 `--durations=20` 找最慢的測試；pytest-timeout 給單一測試上限（Windows 用 `timeout_method=thread`）；workflow 每個 job 都寫 `timeout-minutes`。
-- 不穩的測試（flaky，同一份程式有時過、有時不過）：第一次失敗、重跑就過的，就記進 `FLAKY_REGISTER.md`（`templates/FLAKY_REGISTER.md`），不只重跑。同一個測試記到第 3 次，必須開工單找根因；找根因的期間可以移到隔離的 job，但不刪測試。pytest-rerunfailures 只能用在那個隔離的 job，主 job 不自動重跑。
+- 不穩的測試（flaky，同一份程式有時過、有時不過）：第一次失敗、重跑就過的，就記進 `FLAKY_REGISTER.md`（`templates/FLAKY_REGISTER.md`），不只重跑。同一個測試記到第 2 次，先查原因並寫下來，沒寫原因就不算通過；記到第 3 次，必須開工單找根因。DW 自己的測試由程式登記和擋（`selftest.py --jobs`、`repeat_groups.py`，6.0.0）：`repeat_groups.py --flaky` 列出來，`--why 測試 原因 --order 工單` 寫原因，修好用 `--fixed`；其他專案的測試由總監看登記簿。找根因的期間可以移到隔離的 job，但不刪測試。pytest-rerunfailures 只能用在那個隔離的 job，主 job 不自動重跑。
 - 新測試要在 CI 條件下連過 3 次才算數：`python -I -X utf8 tools/repeat_groups.py --count 3 <selftest 組名>`，或 `tools/repeat_groups.py -- <命令>`（pytest 專案可用 pytest-repeat 的 `--count=3`）。印 `REPEAT: FLAKY` 就照上一條處理。參考：https://testing.googleblog.com/2016/05/flaky-tests-at-google-and-how-we.html ；https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions
 
 ## 不誤擋（5.0.0，KI-156、KI-188）
 
 - 每條會擋下動作的規則（`guard_rules.json` 的 deny／ask 規則，和 hook_guard、stop_gate、dispatch_check、safety_gate、delete_guard 各自的 `BLOCK_RULES` 表）都寫三件事：`purpose`（要防什麼）、`why_not_remind`（為什麼提醒不夠）、至少 3 個貼近邊界、一定要放行的反例（`example_allow`／`negatives`）。只提醒、不擋的規則不用寫。
 - `python -I -X utf8 tools/rules_purpose_check.py check`：缺欄位、反例不到 3 個、或反例被任何一道檢查（不只它自己那條）擋下，就印 `FAIL ...`、exit 1；全部正常時什麼都不印。
-- `rules_purpose_check.py replay --calls tools/samples/normal_work_calls.jsonl`：一份手寫的正常工作紀錄，所有檢查一起跑；沒標 `"expect": "block"` 的被擋是 `FALSE_BLOCK`，標了卻放行是 `MISSED`。`corpus --transcript <檔或資料夾> --out <repo 外的檔>` 可從本機對話紀錄做一份只留工具名、指令、路徑的紀錄，再拿去 `replay`：對話、工具結果、檔案內容、編輯字串都不留，指令裡的 here-doc 內文、密鑰、email、家目錄也遮掉；`--out` 落在 git 工作樹裡會拒絕（exit 2），這份紀錄只放本機（C1A 裁定 4）。真實紀錄沒有 `expect` 標記，裡面本來就該擋的動作也會列成 `FALSE_BLOCK`，要逐條看是不是真的誤擋。
-- 誤擋統計：`hook_guard.py --block-log FILE` 每次擋下記一行（時間、規則、類型、決定、工具、tool_use_id，不記指令內容）；`rules_purpose_check.py overrides --log <動作紀錄>` 算每條規則擋了幾次、之後照原樣執行了幾次；`doctor.py --block-overrides <動作紀錄>` 對「至少 2 次、過半照原樣執行」的規則印 WARN，代表疑似誤擋，回頭看它的目的和反例。
-- 改這些檔案的工單要有「C1. 不誤擋」段（`templates/WORK_ORDER.md`），否則 `dispatch_check.py --order` 是 `FAIL FB_MISSING`；不動判斷的寫 `誤擋: N/A <理由>`。
+- 用正常工作紀錄試跑（`replay`）、統計擋下後照原樣執行的次數（`overrides`、`doctor.py --block-overrides`）：至少 2 次、過半照原樣執行的規則就是疑似誤擋，回頭看目的和反例。本機對話做成的紀錄只放本機。做法在 `tools/README.md`〈誤擋怎麼量〉。
+- 改這些檔案的工單要有「不誤擋」段（寫法見 `templates/work_order/no_false_block.md`），否則 `dispatch_check.py --order` 是 `FAIL FB_MISSING`；不動判斷的寫 `誤擋: N/A <理由>`。例子用反引號寫出指令，交件時 `rules_purpose_check.py order <工單>` 逐個判斷會不會被擋（不會真的執行；`dw.py done` 自動跑）；沒寫指令的例子印 `NOT_CHECKED`，由總監試（6.0.0）。
 - `rules_purpose_check.py latency` 量一次 hook 執行的時間（中位數、p95、最大），大部分是 Python 啟動。
-- 變體的擋下規則模組（5.0.0 C3L1，KI-249）要登記在 `adapters/<x>/VARIANT.json` 的 `block_rule_modules`（從 repo 根算的 .py 路徑清單）。每個模組要有 `BLOCK_RULES`，每條規則要有 `purpose`、`why_not_remind`、出口（`exit`、`allowed` 或 `way_out`）和 3 個以上 `negatives`（只提醒、不擋的規則除外）；模組還要有 `false_block_probe(rule_id, negative) -> bool`。規則如果是某條基板規則的平台版，加 `"refines": "G40"` 這類欄位，擋下時就會顯示那條基板規則的原因和出口。
+- 變體的擋下規則模組要登記在 `adapters/<x>/VARIANT.json`，一樣要有目的、理由、出口和 3 個反例：`tools/README.md`〈變體的擋下規則怎麼登記〉。
 
 ## hook 延遲（5.0.0，KI-107）
 
-每次呼叫工具前，平台都會啟動一次 `hook_guard.py`。量法：`python tools/rules_purpose_check.py latency --runs 7`（每種呼叫跑 7 次，印 `LATENCY <呼叫> runs= median= p95= max=`）。5.0.0 發版前在 Windows 11、Python 3.11.9 量到：
-
-| 呼叫 | 中位數 | p95 | 最大 |
-|---|---|---|---|
-| bash git status | 203 ms | 232 ms | 232 ms |
-| bash pipeline | 212 ms | 253 ms | 253 ms |
-| read file | 199 ms | 246 ms | 246 ms |
-| write file | 200 ms | 225 ms | 225 ms |
-| denied rm | 241 ms | 294 ms | 294 ms |
-
-- 大部分是 Python 啟動和載入規則；擋下的那筆多約 40 ms（寫 stderr、找規則說明）。
-- 數字會隨機器與防毒軟體變動；換機器或改規則後重量一次，貼在發版紀錄。
-- 這是量測，不是門檻：沒有「超過幾 ms 就失敗」的規則。
+量法：`python tools/rules_purpose_check.py latency --runs 7`。5.0.0 在 Windows 11 量到每次約 0.2 秒（中位數 199～241 ms，p95 225～294 ms），大部分是 Python 啟動；數字隨機器變動，換機器或改規則後重量一次，貼在發版紀錄。這是量測，不是門檻。
 
 ## 規則登記與提醒（5.0.0）
 
-- 每條新加或改過的規範句，都要在 `tools/RULES_REGISTRY.json` 登記它怎麼落實。
+- 每條新加或改過的規範句，都要在 `tools/RULES_REGISTRY.json` 登記它怎麼落實，並寫「什麼時候用到」和「後果多大」；說不出何時用到、靠什麼提醒、漏了怎麼發現的，先不收（總監檢查，6.0.0，KI-414）。
   - 登記的方式分成 block、ask、remind、hint、check、test、standard、text、judgment 幾種。
   - 檢查指令：`rules_registry.py check`。
+- 寫規則先照 `PURPOSE.md` 核心 11 問：擋的是損害還是價值？擋到價值的，改成提醒、給目標或拿掉。擋損害的再分（6.0.0，KI-414）：
+  - 救不回來、花錢、公開、安全、隱私、造假 → 寫死：先寫後果，程式查事實，動手那一刻提醒或擋，一定有合法出口。
+  - 順序錯一步就全部白做（發版、搬資料、還原）→ 做進一個指令，不靠人記。
+  - 踩過坑、或能省使用者麻煩的 → 一句做法加理由，寫誰在什麼時候做；有更好的做法可以改用，說明理由。
+  - 發想、設計、討論 → 只寫目標和品質標準。這一類只給總監；派給 worker 的工單照樣寫完整，每條限制附理由。
+- 規則太死板，先改寫法（比對太寬、用字猜意思、沒理由、沒出口），不急著刪。看到某些字只能提醒，結論由模型下。數字寫「到了先做什麼」。新規則取代舊的，同一次改掉舊條文。
 - 新規則照這個順序選落實方式（R-6）：能刪就刪 → 檢查（工具或測試）→ 標準（範本或格式檔，form standard 要寫出檔案）→ 判斷（judgment，寫理由和驗證方法）。
   - 只寫成文字（form text）的規則，`guard_check.py` 會列成 MISSING；改登記成上面任一種就過。
-- 判斷型規則（5.0.0 KI-187，R-7）：
-  - 登記 judgment 要寫 `judgment_reason`（為什麼不用工具）和 `verify`（驗證情境：會用到這條規則的情境，和要看什麼）；少一項 `rules_registry.py check` 失敗。
-  - 判斷型不做成關鍵字檢查，規則有沒有用看 AI 的行為。
-  - 驗證方法：同一個情境分兩組跑，一組照常給規則，一組完全不給這條規則（對照組）；規則的每種寫法都要跑，每組每種寫法至少 5 次。
-  - 每次記下有沒有做到 `verify` 寫的事。比兩組做到的比例，也看同一組每次結果差多少（變異）：變異大表示寫法不穩，先改寫法；兩組差不多表示規則可能沒用，照 R-6 考慮刪掉。
-  - 5.0.0 只寫方法、不實跑；要跑時由總監排，用自己帳號的額度。
-- 規則編號：基板和變體共用一份登記 `tools/RULE_IDS.json`（5.0.0 KI-192）。
-  - G 加數字的編號歸基板。變體沿用基板的 G 編號，只能是同一條規則；變體自己的規則用自己的前綴（agy `AG`、cdx `CDX_`、dsh `DSH_`、cld `CLD_`）。
-  - 撞號時 `rules_registry.py check` 失敗（RULE_ID_COLLISION／RULE_ID_PREFIX），訊息寫出改名建議。
-  - 同一個編號在基板和變體指不同規則，由人判斷後記在登記檔的 `collisions`；變體還在用就失敗，直到改名。
-- 同一條教訓第二次出事，就要升級成回歸測試。
+- 判斷型規則（R-7）要寫為什麼不用工具、怎麼驗證；驗證用「有給規則」和「沒給規則」兩組比。規則編號 G 歸基板，變體用自己的前綴。做法在 `tools/README.md`〈判斷型規則怎麼驗證、規則編號怎麼給〉。
+- 同一條教訓第二次出事，先查上次的防護為什麼沒擋住（`docs/02`「不再犯同樣的錯」），再升級成回歸測試。
   - 已知問題總表裡，同一個防重犯條目（AR）被兩列以上引用，至少一列要有回歸測試；`guard_check.py --ledger` 檢查。
   - 程式看不到的教訓，在登記表寫一列 judgment，`ar` 列出那個條目，寫明理由。
+- 檢查要證明自己有用（KI-395）：`notices.py report` 列每個檢查說過幾天、處理掉幾次；問題隔天還在又沒人接，用 `notices.py answer` 寫誰處理或為什麼不處理。只給建議，不關。
 - 規則改動要留紀錄：
   - `rule_change.py diff --since <版>` 會列出改了哪幾句、哪條防護、哪個設定。
   - DW 自己的規則檔改了，這版的 CHANGELOG 段要寫到它，也要寫一行「對齊初衷」。發版時由 `rule_change.py changelog` 檢查。
-- 專案規則最大：
-  - 專案自己的規則檔（CLAUDE.md、AGENTS.md…）有寫的事，照專案的規則。
-  - DW 預設讓位，讓位時記一行 `rule_override`。doctor 會用 `rule_change.py overrides` 列出來（`doctor.py --health`）。
+- 專案規則最大（`PURPOSE.md`）：
+  - DW 讓位時記一行 `rule_override`。doctor 會用 `rule_change.py overrides` 列出來（`doctor.py --health`）。
   - 使用者改自己的規則檔時，稽核 hook 自動記一行 `rule_change`，不擋。
-- 提醒只提醒、不擋：
-  - `rule_hints.for_event` 在 Stop、PostToolUse、PreToolUse 給 `HINT <id>: …` 行（stop_gate、audit_log、hook_guard 都接上了）。
-  - 沒觸發時沒有任何輸出，同一輪最多一次。
-  - 一輪是指兩次 Stop 之間。
-  - 設定在 `director_work.json` 的 `runtime.hints`：message_limit、go_board、heavy_patterns、approval_patterns、self_decide、director_log。
-  - 用 `off` 列出 id，就能關掉那條提醒。
-  - 各條提醒在什麼時候出現，看 `RULES_REGISTRY.json` 的 H-* 列。
+- 提醒只提醒、不擋；沒觸發就不出聲，同一輪最多一次。怎麼設定、怎麼關掉一條，在 `tools/README.md`〈提醒怎麼設定〉。
 - 影響結果的設定改了，算一次發版：
   - 在 DIRECTOR_LOG 寫兩行 `CHECK_AT <時間> <項>`，分別在 24 小時和 7 天後複查（`rule_hints.py check-at <項>` 產生；release.py 發版完成時也會印）。
   - 複查完記一行 `CHECKED <項>`。到期還沒複查，Stop 時會提醒（H-176）。
@@ -264,7 +242,7 @@
   - PO 的核准要記下原話（遮罩過）和範圍：`rule_hints.py approve`；`spec_gate.py approve --from-chat` 驗過原話後也記一份（核准只存一處）。
   - 範圍內的同一個動作，引用原話照做，不重問（H-185）。
   - 同類動作超出範圍，要另外問（H-185S）。
-- 紀錄裡的時間要讀時鐘再寫：`check_future_time.py scan`（P-20 `FUTURE_TIMESTAMP`）；`gate_check.py --resume` 遇到紀錄欄位（`UPDATED:`、`ts:`…）晚於現在判不過，其他行只提醒，doctor 只顯示。
+- 紀錄裡的時間要讀時鐘再寫：`check_future_time.py scan`（P-20 `FUTURE_TIMESTAMP`）；`gate_check.py --resume` 遇到晚於現在的紀錄時間判不過，doctor 只顯示。
 - 接手盤點：
   - `check_inventory.py handoff` 檢查秘密、可見性、部署快取、凍結清單四項（`handoff.py export --inventory` 一起跑）。
   - `check_inventory.py code --plan` 找出程式裡有、計畫裡沒寫的開關（`handoff.py export --code-inventory <計畫>`）。

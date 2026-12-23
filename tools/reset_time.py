@@ -1,7 +1,7 @@
 """When to wake after a quota limit (4.0.0 R-13): from the real reset time, never a guess presented as real.
 
   python -I -X utf8 tools/reset_time.py [--official V] [--message TEXT] [--estimate V] [--now ISO] [--json]
-                                           [--margin SECONDS] [--config director_work.json]
+                                           [--margin 180s|3m] [--config director_work.json]
 
 Sources, in this order (the first that gives a time still in the future wins):
   --official   the reset time the platform itself reports (a field such as resets_at): Unix seconds (milliseconds are
@@ -18,7 +18,8 @@ Output, one line:
   RESET_AT: UNKNOWN poll_every=1800s
 5.1.0 (KI-291): local= is the same reset moment in this computer's time, so 10:00Z is not read as 10:00 local.
 5.1.0 (KI-323): the margin after the reset is --margin, else runtime.stop_gate.wake_margin_min (minutes, 2-60) of the
-project's director_work.json (--config, else the one found from this folder), else 3 minutes.
+project's director_work.json (--config, else the one found from this folder), else 3 minutes. A shorter one is the project's own
+rule (6.0.0): "project_rules": [{"rule": "wake_margin", "use": "1", "source": "CLAUDE.md:12"}], where the user said so; it wins.
 --json prints the plan as JSON instead. Always exit 0: an unreadable value is the same as no value.
 Read the value again on every wake and set one one-shot timer; never carry the last value forward.
 
@@ -137,8 +138,23 @@ def wake_plan(official=None, message=None, estimate=None, now=None, margin=WAKE_
             "line": f"RESET_AT: UNKNOWN poll_every={POLL_SECONDS}s"}
 
 
-def config_margin(settings):
-    """5.1.0 (KI-323): (minutes or None, problem or None) of runtime.stop_gate.wake_margin_min in loaded settings."""
+def margin_seconds(text, unit=1):
+    """6.0.0 (KI-371): seconds of a --margin: `90s`, `2m`; a number alone counts in UNIT (seconds here, minutes in stop_gate.py wake, as
+    before)."""
+    found = re.fullmatch(r"(-?\d+)\s*(s|sec|m|min)?", str(text).strip().lower())
+    if not found:
+        raise argparse.ArgumentTypeError(f"{text!r}: write 180s or 3m")
+    return int(found.group(1)) * (unit if not found.group(2) else 1 if found.group(2)[0] == "s" else 60)
+
+
+def config_margin(settings, own=None):
+    """5.1.0 (KI-323): (minutes or None, problem or None) of runtime.stop_gate.wake_margin_min in loaded settings. OWN (6.0.0): the project's
+    rule wake_margin (_runtime.project_rule); it comes first, and only it can go below 2 minutes."""
+    if own:
+        said = re.fullmatch(r"(\d{1,3})\s*(?:m|min|分|分鐘)?", own["use"].strip().lower())
+        if said and 1 <= int(said.group(1)) <= MARGIN_MAX:
+            return int(said.group(1)), None
+        return None, f"project_rules wake_margin {own['use']!r} is not a whole number of minutes from 1 to {MARGIN_MAX}"
     value = ((settings or {}).get("stop_gate") or {}).get("wake_margin_min")
     if value is None:
         return None, None
@@ -154,7 +170,8 @@ def project_margin(config=None):
         spec = importlib.util.spec_from_file_location("dw_reset_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
         rt = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(rt)
-        minutes, problem = config_margin(rt.load_runtime(rt.config_for(os.getcwd(), config))[0])
+        path = rt.config_for(os.getcwd(), config)
+        minutes, problem = config_margin(rt.load_runtime(path)[0], rt.project_rule("wake_margin", os.getcwd(), path))
     except (OSError, ValueError) as error:
         minutes, problem = None, str(error)
     return (WAKE_MARGIN if minutes is None else minutes * 60), problem
@@ -166,7 +183,7 @@ def main(argv=None):
     ap.add_argument("--message", help="the text of the quota message")
     ap.add_argument("--estimate", help="a computed value (e.g. from a usage tool); marked 推算")
     ap.add_argument("--now", help="the time to compare with (ISO 8601; default: now)")
-    ap.add_argument("--margin", type=int, help="seconds after the reset to wake (default: the project's "
+    ap.add_argument("--margin", type=margin_seconds, help="how long after the reset to wake: 180s or 3m; a number alone is seconds (default: the project's "
                     "runtime.stop_gate.wake_margin_min, else 180)")
     ap.add_argument("--config", help="director_work.json (default: the project's own, found from this folder)")
     ap.add_argument("--json", action="store_true", help="print the plan as JSON")

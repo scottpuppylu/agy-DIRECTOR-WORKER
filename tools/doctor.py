@@ -494,6 +494,36 @@ def project_folder_name(path):
     return re.sub(r"[^A-Za-z0-9]", "-", str(path))
 
 
+def last_mode(repo, projects=None):
+    """6.0.0 (KI-386): the permission mode of the newest conversation of this project, as the host wrote it down; None: not known."""
+    try:
+        root = pathlib.Path(projects) if projects else pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude") / "projects"
+        names = {project_folder_name(p) for p in (repo, os.path.realpath(repo))}
+        files = [p for f, called in load("hook_guard").transcript_folders(root) if names & set(called) for p in f.glob("*.jsonl")]
+        path = max(files, key=lambda p: p.stat().st_mtime)
+        with open(path, "rb") as handle:
+            handle.seek(max(0, path.stat().st_size - 4_000_000))
+            found = re.findall(rb'"permissionMode":\s*"(\w+)"', handle.read())
+        return found[-1].decode() if found else None
+    except (OSError, ValueError):
+        return None
+
+
+def missing_imports(repo):
+    """6.0.0 (KI-386): [(rule file, what it imports)] of the `@path` lines of the project's CLAUDE.md files that name no file: those rules are
+    never loaded, and nothing else says so. Code is left out; so is a name with no dot or slash (a person)."""
+    out = []
+    for name in ("CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md"):
+        path = pathlib.Path(repo) / name
+        if not path.is_file():
+            continue
+        text = re.sub(r"(?ms)^[ \t]*```.*?^[ \t]*```|`[^`\n]*`", "", path.read_text(encoding="utf-8", errors="replace"))
+        for target in re.findall(r"(?m)(?:^|\s)@((?:~/|\.{0,2}/)?[\w.\-/]*\w\.md)\b", text):
+            if not (path.parent / os.path.expanduser(target)).is_file():
+                out.append((name, target))
+    return out
+
+
 def launch_counts(home, folders, days):
     """{folder: [sessions, last start date]} for sessions whose transcript says they started in that folder or below it
     (the deepest folder wins); None when HOME/.claude/projects does not exist. 5.1.0 (KI-329): a project folder that is a
@@ -640,6 +670,8 @@ def health_main(a):
     rows = health_rows(repo, a.memory_index, a.audit_log, a.time_file or (), now)
     for status, name, detail in rows:
         print(f"{'~ WARN' if status == 'WARN' else 'INFO':24} {name}: {detail}")
+    if not any(s != "INFO" or "MISSING" not in d and not d.startswith("SKIP") for s, _, d in rows):
+        return load("_runtime").nothing_checked("HEALTH", f"no file of the rules in {repo}", repo)
     print(f"HEALTH: {'WARN' if any(s == 'WARN' for s, _, _ in rows) else 'OK'} "
           f"warn={sum(s == 'WARN' for s, _, _ in rows)}")
     return 0
@@ -712,8 +744,16 @@ def main():
     a = ap.parse_args()
     if a.local_checks:  # 6.0.0 (KI-370)
         rows = load("_runtime").local_check_files()
-        for name, gates, problem in rows:
-            print(f"BROKEN {name}: {problem}" if problem else f"OK {name}: runs in {', '.join(gates)}")
+        # KI-420: and run once here, as its gates will: a file can load and still fail when it is asked
+        asked = {g: load("_runtime").local_checks(g, {"repo": str(pathlib.Path(a.repo or ".").resolve()), "config": a.config, "text": ""})
+                 for g in {g for _, gates, problem in rows if not problem for g in gates}}
+        for n, (name, gates, problem) in enumerate(rows):
+            said = [] if problem else [f"{g}: {level} {text}" for g in gates for level, text in asked[g] if name in text]
+            broken = next((x for x in said if "LOCAL_CHECK_BROKEN" in x), None)
+            rows[n] = (name, gates, problem or broken)
+            print(f"BROKEN {name}: {problem or broken}" if problem or broken else f"OK {name}: runs in {', '.join(gates)}")
+            for line in said if not broken else []:
+                print(f"  ~ tried now, {line[:300]}")
         print(f"LOCAL_CHECKS: files={len(rows)} broken={sum(1 for r in rows if r[2])}" + ("" if rows else " (this project has none)"))
         return 1 if any(r[2] for r in rows) else 0
     if a.health:  # 5.0.0 C3W hook #3
@@ -786,6 +826,12 @@ def main():
     waivers.update(valid_waivers)
     for note in notes:
         item("WARN", "waivers", note)
+    own_rules, notes = load("_runtime").project_rules(repo, project_config)  # 6.0.0: the project's rules win; shown, never stopped
+    for note in notes:
+        item("WARN", "project rule", note)
+    for name, row in own_rules.items():
+        what, safety = load("_runtime").PROJECT_DEFAULTS[name]
+        item("WARN" if safety else "INFO", "project rule", f"{name}: {row['use']} ({row['source']}); DW's default: {what}" + (" SAFETY" if safety else ""))
 
     for name, gates, problem in load("_runtime").local_check_files():  # 6.0.0 (KI-370)
         if problem:
@@ -992,6 +1038,11 @@ def main():
             mode = d["permissions"]["defaultMode"]
     if mode == "bypassPermissions":
         item("WARN", "permission mode", "defaultMode is bypassPermissions: only the hook and deny / ask rules stand")
+    chosen = last_mode(repo)  # 6.0.0 (KI-386)
+    if chosen and chosen != (mode or "default"):
+        item("WARN", "permission mode", f"最近一次對話用的模式是 {chosen}，設定檔寫的是 {mode or 'default（沒寫）'}：照使用者選的改設定檔，或告訴他這次不一樣")
+    for name, target in missing_imports(repo):
+        item("WARN", "rules file", f"{name} 裡的 @{target} 找不到，那一份規則沒有載進來：改對路徑或拿掉那一行")
 
     # isolation, worktree, pause, review
     container = in_container(pathlib.Path(a.fs_root))
@@ -1144,6 +1195,7 @@ def main():
             print("\n".join(tool_use.lines(director, project_config, tool_use.tools_folder(*places), used_log,
                                            [layer for _, layer in data]))
                   or "INFO                     tool use: every tool that belongs to a step was run in this project")
+            print("\n".join(tool_use.every_tool(director, project_config, used_log) + [f"{'':25}{line[2:]}" for line in tool_use.due(director, project_config)]))
     except Exception as error:  # noqa: BLE001 - never stops doctor
         print(f"INFO                     tool use: not checked ({type(error).__name__})")
     c = counts

@@ -145,8 +145,9 @@ def content_text(content):
     return ""
 
 
-def read_calls(files):
-    """(calls in reading order, results by tool_use_id, counts, transcript records)."""
+def read_calls(files, keep=None):
+    """(calls in reading order, results by tool_use_id, counts, transcript records). KEEP(result): what is kept of a result, made at once:
+    all the answers of the tools of one conversation do not fit in memory (6.0.0, KI-427)."""
     calls, results, counts, sources = {}, {}, {"duplicates": 0, "bad_lines": 0}, []
     order = 0
     for path in files:
@@ -158,7 +159,7 @@ def read_calls(files):
                 nlines += 1
                 line = parse(raw, counts)
                 if line is not None:
-                    order = take(line, order, calls, results, counts)
+                    order = take(line, order, calls, results, counts, keep)
         sources.append({"name": path.name, "sha256": sha.hexdigest(), "lines": nlines, "bytes": size})  # 3.0.0 (C9)
     return calls, results, counts, sources
 
@@ -175,7 +176,7 @@ def parse(raw, counts):
     return line if isinstance(line, dict) else None
 
 
-def take(line, order, calls, results, counts):
+def take(line, order, calls, results, counts, keep=None):
     """Record the tool_use / tool_result blocks of one assistant / user line (the api-request copies of the same
     blocks are other line types and are skipped); returns the reading order reached."""
     if line.get("type") == "assistant":
@@ -207,6 +208,7 @@ def take(line, order, calls, results, counts):
             results[key] = {"order": order, "ts": utc_ms(line.get("timestamp")), "is_error": result.get("is_error") is True,
                             "content": result.get("content"), "has_structured": single,
                             "structured": line["toolUseResult"] if single else None}
+            results[key] = keep(results[key]) if keep else results[key]
     return order
 
 
@@ -223,16 +225,18 @@ class CutAudit:
         return getattr(self.audit, name)
 
 
-def entry_of(audit, call, result):
+def record_of(audit, result):
+    """(kind, the record of the output) of one result, as the hook writes them."""
     if result["is_error"]:
         text = content_text(result["content"])
-        record = audit.output_record("interrupted" if text.startswith(INTERRUPT) else "error", text)
-        kind = "failure"
-    else:
-        output = result["structured"] if result["has_structured"] else result["content"]
-        interrupted = isinstance(output, dict) and output.get("interrupted") is True
-        record = audit.output_record("interrupted" if interrupted else "ok", output)
-        kind = "result"
+        return "failure", audit.output_record("interrupted" if text.startswith(INTERRUPT) else "error", text)
+    output = result["structured"] if result["has_structured"] else result["content"]
+    interrupted = isinstance(output, dict) and output.get("interrupted") is True
+    return "result", audit.output_record("interrupted" if interrupted else "ok", output)
+
+
+def entry_of(audit, call, result):
+    kind, record = result["record"]
     return {"ts": result["ts"], "session_id": call["session_id"], "agent_id": call["agent_id"], "tool": call["tool"],
             "tool_use_id": None, "input": audit.summary(call["input"]), "kind": kind, "result": record,
             "duration_ms": None}
@@ -247,7 +251,7 @@ def build(a):
     if out.exists() and not a.force:
         print(f"REFUSED {out} exists; pick a new --out or add --force")
         return 1
-    calls, results, counts, sources = read_calls(files)
+    calls, results, counts, sources = read_calls(files, lambda r: {"ts": r["ts"], "order": r["order"], "record": record_of(audit, r)})
     if not calls:
         raise CannotRun(f"no tool call found in {len(files)} transcript file(s) (has the transcript format changed?)")
     rows, no_result, no_time = [], 0, 0
@@ -318,7 +322,7 @@ def blind(a):
     fields = reader_module.path_fields(reader)
     seen, outside, tools = set(), [], set()
     for number, name in enumerate(a.transcript):
-        for call in reader_module.tool_calls(pathlib.Path(name), reader):
+        for call in reader_module.iter_tool_calls(pathlib.Path(name), reader):
             meta = call.get("meta") if isinstance(call.get("meta"), dict) else {}
             key = meta.get("id") if meta.get("id") is not None else (number, meta.get("seq"), len(seen))
             if key in seen:

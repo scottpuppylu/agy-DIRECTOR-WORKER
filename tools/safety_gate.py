@@ -55,6 +55,7 @@ Exit 0 done, 1 a file is missing or the config is invalid, 2 usage.
 """
 import argparse
 import hashlib
+import importlib.util
 import json
 import pathlib
 import re
@@ -233,9 +234,19 @@ def on(config, key):
     return bool(value) and not (key == "stop_after_rounds" and value == 0)
 
 
-def governance(text):
-    m = re.search(r"^\s*GOVERNANCE\s*=\s*(\w+)", text, re.M)
-    return m.group(1) if m else None
+_LEVEL = None
+UNNAMED_ROUNDS = " (the sentence names no root cause)"  # KI-404: only then may the Director read it as another number; the rest is a looser limit
+
+
+def governance(text, path=None):
+    """The order's level; one that cannot be read counts as Strict (_runtime.order_level, KI-411). None: an old order."""
+    global _LEVEL
+    if _LEVEL is None:
+        spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _LEVEL = module.order_level
+    return _LEVEL(text, path)[0]
 
 
 def field(text, key):
@@ -318,7 +329,7 @@ def po_entries(director):
     return entries
 
 
-NO_VALUE = re.compile(r"[-—–]?|<[^<>]*>|TBD|NONE|待\S*", re.I)
+NO_VALUE = re.compile(r"[-—–]?|<[^<>]*>|TBD|NONE|待(?:回覆|答覆|答|定|補)?", re.I)
 
 
 def entry_field(block, key):
@@ -327,36 +338,50 @@ def entry_field(block, key):
 
 
 def po_answer(director, word):
-    """6.0.0 (KI-408): (state, entry) of the PO_PENDING entries naming `word`. The words of the answer are read by the
-    Director, who writes DECISION: YES or NO; this only looks up that line. 'answered' (YES, the words in ANSWER and where
-    they are in SOURCE), 'no', 'unread' (an answer with no DECISION, or a YES that names no place), 'open' (no answer yet),
-    None (no entry). Of a YES and a NO the later CREATED counts; when the dates do not tell, the NO."""
-    asked, yes, noes = [], [], []
-    for status, answer, block in po_entries(director):
-        if not re.search(rf"(?<![\w.]){re.escape(word)}(?!\w)", block, re.I):
-            continue
-        if status not in ("answered", "closed") or NO_VALUE.fullmatch(answer):
-            asked.append(("open", block))
-            continue
-        decision, placed = entry_field(block, "DECISION").upper(), not NO_VALUE.fullmatch(entry_field(block, "SOURCE"))
-        if decision == "NO":
-            noes.append((entry_field(block, "CREATED"), block))
-            continue
-        if decision != "YES" or not placed:
-            asked.append(("unread", block))
-            continue
-        yes.append((entry_field(block, "CREATED"), block))
-    last_yes, last_no = (max(rows, key=lambda r: r[0], default=None) for rows in (yes, noes))
-    if last_yes and (not last_no or last_yes[0] > last_no[0]):
-        return "answered", last_yes[1]
-    if last_no:
-        return "no", last_no[1]
-    return next((a for a in asked if a[0] == "unread"), asked[-1] if asked else (None, None))
+    """6.0.0 (KI-408): (state, text) of the PO_PENDING entries naming `word`: 'answered' with every entry that holds words of the PO,
+    'open' when there are none yet, None without an entry. What the words mean is not looked at: the Director reads them (loosened)."""
+    named = [(status, answer, block) for status, answer, block in po_entries(director)
+             if re.search(rf"(?<![\w.]){re.escape(word)}(?!\w)", block, re.I)]
+    said = [block.strip() for status, answer, block in named if status in ("answered", "closed") and not NO_VALUE.fullmatch(answer)]
+    return ("answered", "\n".join(said)) if said else ("open", named[-1][2]) if named else (None, None)
 
 
 def po_decided(director, word):
-    """The state of po_answer: only 'answered' is the user's yes."""
+    """The state of po_answer."""
     return po_answer(director, word)[0]
+
+
+def consent_tool():
+    """tools/consent.py: the record of what the model judged."""
+    spec = importlib.util.spec_from_file_location("dw_consent", pathlib.Path(__file__).with_name("consent.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def loosened(director, word, what, entry):
+    """6.0.0 (KI-408): (may this gate be looser?, note). The PO's words go to the Director as they are, with what stands around
+    them; what he judged is followed. Not read yet: only this gate stays as strict as the default, nothing fails for it."""
+    consent = consent_tool()
+    row, text = consent.ask_to_read(director, f"{what}：使用者對這件事的回答", entry.strip(),
+                                    consent.around(director, entry_field(entry, "ANSWER")))
+    if row:
+        yes = consent.agreed(row)
+        return yes, f"{what}; read by the Director: {consent.cell_line(row)}" + ("" if yes else f" (so {word} stays at the default; {consent.ASK_AGAIN})")
+    return False, f"{text}\n  還沒讀之前，{word} 先照預設的嚴格度；其他事照做"
+
+
+def looser(key, value, want):
+    """Is VALUE of a switch looser than WANT?"""
+    return bool(want and (value == 0 or value > want)) if key == "stop_after_rounds" else bool(want and not value)
+
+
+def hold(config, words):
+    """Put these gates back to the default strength; what the project set stricter stays."""
+    if "strength" in words:
+        want = STRENGTHS[DEFAULT_STRENGTH]
+        config.update({k: want[k] for k in want if k not in config.get("_set", []) or looser(k, config[k], want[k])}, strength=DEFAULT_STRENGTH)
+    config.update({w: STRENGTHS[config["strength"]][w] for w in words if w in SWITCHES})
 
 
 def loosening(config):
@@ -369,34 +394,30 @@ def loosening(config):
     base = STRENGTHS[strength]
     for key in config.get("_set", []):
         value, want = config[key], base[key]
-        if key == "stop_after_rounds":
-            if want and (value == 0 or value > want):
-                out.append((key, f"safety.{key} is {value} ({strength} has {want})"))
-        elif want and not value:
-            out.append((key, f"safety.{key} is off ({strength} has it on)"))
+        if looser(key, value, want):
+            out.append((key, f"safety.{key} is {value} ({strength} has {want})" if key == "stop_after_rounds" else f"safety.{key} is off ({strength} has it on)"))
     return out
 
 
 def loosening_problems(config, gov, notes):
-    """A gate loosened for a Standard / Strict order needs the PO's answer in PO_PENDING.md; prefer_auto off is only a
-    note (a hint, not a gate)."""
-    problems = []
+    """A gate loosened for a Standard / Strict order needs the PO's answer in PO_PENDING.md, read by the Director; until then that gate
+    stays at the default (config is changed). prefer_auto off is only a note (a hint, not a gate)."""
+    problems, held = [], []
     for word, what in loosening(config):
         if word == "prefer_auto":
             notes.append(f"{what}: no note about a missing AUTO criterion (a hint, not a gate)")
             continue
         decided, entry = po_answer(config.get("_dir"), word)
         if decided == "answered":
-            notes.append(f"{what}; the PO answered it in PO_PENDING.md")
+            go, note = loosened(config["_dir"], word, what, entry)
+            notes.append(note)
+            held += [] if go else [word]
             continue
-        name, said = (entry_field(entry, "ID"), entry_field(entry, "ANSWER")) if entry else ("", "")
-        wait = {"open": "the PO_PENDING entry is still open: wait for the PO",
-                "no": f"the PO said no ({name}: {said}); ask again only when something changed",
-                "unread": f"read the PO's words yourself ({name} ANSWER: {said}) and write them down in that entry: "
-                          "`DECISION: YES` or `DECISION: NO`, and in SOURCE where the words are (KI-408)"}.get(
-            decided, f"write a PO_PENDING entry naming {word} and wait for the PO's answer")
+        wait = "the PO_PENDING entry is still open: wait for the PO" if decided == "open" else (
+            f"write a PO_PENDING entry naming {word} and wait for the PO's answer")
         problems.append(f"SAFETY: {what} for a {gov} order; a worker may not turn a safety gate off: set it back, "
                         f"or {wait}")
+    hold(config, held)
     return problems
 
 
@@ -474,10 +495,10 @@ def check_tests(text, repo, problems, notes, candidate=None):
                             "tests (report BLOCKED instead)")
 
 
-def order_problems(text, repo, config, notes, candidate=None):
+def order_problems(text, repo, config, notes, candidate=None, path=None):
     """The safety gates of one Standard / Strict work order (gate_check.py --order and --match): loosening, locked
     tests, the round limit and the AUTO hint. Direct orders: none."""
-    gov = governance(text)
+    gov = governance(text, path)
     if gov not in GOVERNED:
         return []
     problems = loosening_problems(config, gov, notes)
@@ -488,7 +509,14 @@ def order_problems(text, repo, config, notes, candidate=None):
     if on(config, "stop_after_rounds") and stop:
         # 6.0.0 (KI-404): the number has its own line; the sentence may name other rounds (of measuring, of review)
         rounds = re.search(r"^[ \t]*(?:-[ \t]+)?STOP_AFTER_ROUNDS[ \t]*[:：=][ \t]*(\d+)[ \t]*(?:#.*)?$", text, re.M)
-        if not rounds:
+        parts = re.split(r"[；;。\n]", stop.group(1))  # ten rounds of measuring in another part are not about the root cause
+        named = [p for p in parts if re.search(r"根因|root cause", p, re.I) and re.search(r"\d+\s*(?:輪|rounds?)", p)]
+        parts = named or parts
+        said = [int(n) for p in parts for n in re.findall(r"(\d+)\s*(?:輪|rounds?)", p)]
+        if not rounds and said and max(said) > limit:  # KI-419: without the line the sentence is read as before
+            problems.append(f"STOP_RULES: allows {max(said)} rounds on one root cause; at most {limit} (safety.stop_after_rounds, strength "
+                            f"{config.get('strength')}). Is that number about something else, write `- STOP_AFTER_ROUNDS: {limit}` on its own line" + ("" if named else UNNAMED_ROUNDS))
+        elif not rounds:
             notes.append(f"STOP_RULES: how many rounds without progress on one root cause is not checked; write "
                          f"`- STOP_AFTER_ROUNDS: {limit}` (at most {limit}). The sentence says: {stop.group(1).strip()[:200]}")
         elif int(rounds.group(1)) > limit:

@@ -38,7 +38,7 @@ def _load(name):
 
 
 def state_file(director):
-    return pathlib.Path(director) / ".dw_state" / STATE
+    return _load("_runtime").state_home(director) / STATE
 
 
 def load_state(director):
@@ -62,7 +62,7 @@ def save_state(director, data):
 def kept_at(director, data):
     """The time up to which the user's words are taken care of: the table was written, or `seen` was recorded."""
     try:
-        times = [datetime.datetime.fromtimestamp((pathlib.Path(director) / LEDGER).stat().st_mtime, UTC)]
+        times = [datetime.datetime.fromtimestamp(_load("request_ledger").listed(director).stat().st_mtime, UTC)]
     except OSError:
         return None  # no table: REQUESTS_NONE says so
     upto = _load("_runtime").parse_iso(data["seen"].get("said_at"))
@@ -149,7 +149,7 @@ def text_of(messages, floor, most=SHOWN):
     """The reminder: when, the first letters, and the one command that ends it."""
     rows = "\n".join(f"  [{when(m['at'])}] {m['text']}" for m in messages[-most:])
     more = f"（更早還有 {len(messages) - most} 則：request_ledger.py check）\n" if len(messages) > most else ""
-    return (f"USER_SAID_MORE {LEDGER} 上次更新（{floor.astimezone():%m-%d %H:%M}）之後，使用者又說了 {len(messages)} 則話：看有沒有新要求，有就記一列\n"
+    return (f"USER_SAID_MORE {LEDGER} 上次更新（{floor.astimezone():%m-%d %H:%M}）之後，使用者又說了 {len(messages)} 則話：看有沒有新要求，有就記一列；講的是以前糾正過的事，就把 ANTI_REPEAT_INDEX.md 那一列的次數加 1\n"
             f"{more}{rows}\n  都看過、沒有要記的：python -I -X utf8 \"{(HERE / 'request_ledger.py').as_posix()}\" seen --upto {messages[-1]['id']} --note 無新要求")
 
 
@@ -158,7 +158,7 @@ def hear(director, call, skip=None):
     round answers, or True for the newest one: the agent is only just reading it."""
     try:
         director = pathlib.Path(director)
-        if not (director / LEDGER).is_file() or "request_ledger" in _load("tool_use").decided(director / "director_work.json") \
+        if not _load("request_ledger").listed(director).is_file() or "request_ledger" in _load("tool_use").decided(director / "director_work.json") \
                 or not of_director(director, call):
             return False
         session, data, notices = str(call["session_id"]), load_state(director), _load("notices")

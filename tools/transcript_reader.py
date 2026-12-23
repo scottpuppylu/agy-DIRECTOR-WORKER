@@ -8,6 +8,7 @@ blind, the rule hints) do not each parse a host format:
       kind  text | question_answer | option_pick | tool_result | system
   is_user(msg) -> bool          the user's own words (KI-253, 總監 ruling 7)
   tool_calls(source, reader=None) -> [{"name", "input", "timestamp", "meta"}]
+  iter_messages / iter_tool_calls   the same one at a time: what a tool that reads a whole conversation uses
   load_reader(name_or_path)     None or "claude": this module; else a platform reader module
 
 The built-in reader reads Claude Code JSONL ({"type", "message": {"role", "content"}, "timestamp"} lines) and plain
@@ -40,11 +41,15 @@ read_messages(source) giving this shape. It may also give is_user(msg), tool_cal
 name: Read / Glob / Grep / Write / Edit / ...}) and PATH_FIELDS (input fields holding a path); the defaults are this
 module's. A reader without read_messages, or one that cannot be loaded -> ReaderError.
 
+6.0.0 (KI-427): a conversation can be over 2 GB. A file is read line by line and never held: numbered() is the one way in, a line that
+cannot matter is counted and not parsed, and the caller keeps only what it needs.
+
 Limits: the Claude Code format is not documented; the AskUserQuestion answer is read from toolUseResult.answers and,
 failing that, from the result text ("question"="answer"). Standard library only; reads the transcript, writes nothing.
 """
 import datetime
 import importlib.util
+import io
 import json
 import pathlib
 import re
@@ -67,26 +72,40 @@ class ReaderError(Exception):
     """A reader that cannot be loaded or has no read_messages."""
 
 
-def lines_of(source):
-    """The JSON object lines of a transcript: a path, a list of dicts, or JSONL text with newlines. OSError /
-    UnicodeDecodeError go to the caller (a transcript that cannot be read is the caller's verdict)."""
+BLOB = b'"api-request-blob"'  # a copy of a request, never read; the host writes the type of a line at its start
+
+
+def numbered(source, wanted=None):
+    """(seq, entry) of each JSON object line of a transcript, one at a time: a path, a list of dicts, or JSONL text with newlines.
+    WANTED(raw line) False: the line is counted and not parsed. OSError / UnicodeDecodeError go to the caller (a transcript that cannot
+    be read is the caller's verdict); a last line that is still being written is left out."""
     if isinstance(source, (list, tuple)):
-        return [entry for entry in source if isinstance(entry, dict)]
-    if isinstance(source, bytes):
-        text = source.decode("utf-8-sig")
-    elif isinstance(source, str) and "\n" in source:
-        text = source
-    else:
-        text = pathlib.Path(source).read_bytes().decode("utf-8-sig")
-    entries = []
-    for raw in text.splitlines():
-        try:
-            entry = json.loads(raw)
-        except ValueError:
-            continue
-        if isinstance(entry, dict):
-            entries.append(entry)
-    return entries
+        yield from enumerate(entry for entry in source if isinstance(entry, dict))
+        return
+    text = isinstance(source, str) and "\n" in source
+    seq = 0
+    with io.BytesIO(source.encode("utf-8", "surrogatepass") if text else source) if text or isinstance(source, bytes) else open(source, "rb") as fh:
+        for n, raw in enumerate(fh):
+            line = (raw[3:] if n == 0 and raw.startswith(b"\xef\xbb\xbf") else raw).strip()
+            if n and wanted is not None and line[:1] == b"{" and line[-1:] == b"}" and not wanted(line):
+                seq += 1
+                continue
+            try:
+                entry = json.loads(line.decode("utf-8", "surrogatepass" if text else "strict"))
+            except UnicodeDecodeError:
+                if raw.endswith(b"\n"):
+                    raise
+                continue
+            except ValueError:
+                continue
+            if isinstance(entry, dict):
+                yield seq, entry
+                seq += 1
+
+
+def lines_of(source):
+    """The JSON object lines of a transcript, one at a time."""
+    return (entry for _, entry in numbered(source))
 
 
 COMPACT_TAIL = 48 * 1024 * 1024
@@ -218,28 +237,41 @@ def answer_messages(entry, part, asked, seq):
     return out
 
 
+TOOL_USE_ID = re.compile(rb'"tool_use_id":\s*"([^"]+)"')
+
+
 def claude_messages(source):
     """The built-in reader: Claude Code JSONL (and plain role / content lines) as messages."""
-    out, asked = [], {}
-    for seq, entry in enumerate(lines_of(source)):
+    return list(claude_stream(source))
+
+
+def claude_stream(source, results=True):
+    """claude_messages one at a time. RESULTS False: a tool's result is left out, unless it holds the user's answer to a question."""
+    asked = {}
+
+    def wanted(raw):
+        if BLOB in raw[:400] or not any(word in raw for word in (b'"user"', b'"assistant"', b'"system"', b'"queued_command"')):
+            return False
+        return results or b'"toolUseResult":' not in raw or b'"tool_result"' not in raw or any(
+            ident.decode("utf-8", "replace") in asked for ident in TOOL_USE_ID.findall(raw))
+    for seq, entry in numbered(source, wanted):
         if entry.get("type") == "api-request-blob":
             continue
         attached = entry.get("attachment")
         if entry.get("type") == "attachment" and isinstance(attached, dict):  # KI-351
             origin = attached.get("origin") if isinstance(attached.get("origin"), dict) else {}
             if attached.get("type") == "queued_command" and origin.get("kind") == "human" and not entry.get("isSidechain"):
-                out.append(msg("user", result_text(attached.get("prompt")), entry, "text", seq=seq, queued=True))
+                yield msg("user", result_text(attached.get("prompt")), entry, "text", seq=seq, queued=True)
             continue
         sender = entry["origin"].get("kind") if isinstance(entry.get("origin"), dict) else None
         message = message_of(entry)
         role = message.get("role") or entry.get("type")
         if entry.get("isMeta") or entry.get("isSidechain") or entry.get("isCompactSummary"):  # KI-320
             text = result_text(message.get("content"))
-            out.append(msg("system", text, entry, "system", seq=seq, sidechain=bool(entry.get("isSidechain")),
-                           was=role))
+            yield msg("system", text, entry, "system", seq=seq, sidechain=bool(entry.get("isSidechain")), was=role)
             continue
         if role == "system":
-            out.append(msg("system", result_text(message.get("content")), entry, "system", seq=seq))
+            yield msg("system", result_text(message.get("content")), entry, "system", seq=seq)
             continue
         if role not in ("user", "assistant"):
             continue
@@ -251,35 +283,42 @@ def claude_messages(source):
             elif kind == "tool_use" and role == "assistant" and part.get("name") in QUESTION_TOOLS:
                 questions = questions_of(part.get("input"))
                 asked[part.get("id")] = {"questions": questions}
-                out.append(msg("assistant", question_text(questions), entry, "text", seq=seq,
-                               question_id=part.get("id"), questions=questions))
+                yield msg("assistant", question_text(questions), entry, "text", seq=seq,
+                          question_id=part.get("id"), questions=questions)
             elif kind == "tool_result" and role == "user":
                 known = asked.get(part.get("tool_use_id"))
                 if known and not part.get("is_error"):
-                    out.extend(answer_messages(entry, part, known, seq))
-                out.append(msg("tool", result_text(part.get("content")), entry, "tool_result", seq=seq,
-                               tool_use_id=part.get("tool_use_id"), is_error=bool(part.get("is_error"))))
+                    yield from answer_messages(entry, part, known, seq)
+                yield msg("tool", result_text(part.get("content")), entry, "tool_result", seq=seq,
+                          tool_use_id=part.get("tool_use_id"), is_error=bool(part.get("is_error")))
         if not texts:
             continue
         text = REMINDER.sub(" ", "\n".join(texts))
         if role == "user" and "toolUseResult" in entry:  # a tool's output the host wrote as a user line
-            out.append(msg("tool", text, entry, "tool_result", seq=seq, tool_use_id=None, is_error=False))
+            yield msg("tool", text, entry, "tool_result", seq=seq, tool_use_id=None, is_error=False)
             continue
         if role == "assistant":
-            out.append(msg("assistant", text, entry, "text", seq=seq))
+            yield msg("assistant", text, entry, "text", seq=seq)
             continue
         typed = HOST_BLOCKS.sub(" ", text).strip()
         if typed and sender in (None, "human"):
-            out.append(msg("user", text, entry, "text", seq=seq))
+            yield msg("user", text, entry, "text", seq=seq)
         elif text.strip():
-            out.append(msg("user", text, entry, "text", seq=seq, host=True))
-    return out
+            yield msg("user", text, entry, "text", seq=seq, host=True)
 
 
 def claude_tool_calls(source):
     """The built-in reader's tool calls: every assistant tool_use, in order (meta: seq, id, cwd, sidechain)."""
-    out, seen = [], set()
-    for seq, entry in enumerate(lines_of(source)):
+    return list(claude_tool_stream(source))
+
+
+def claude_tool_stream(source, names=()):
+    """claude_tool_calls one at a time; NAMES: only the calls of these tools."""
+    seen, words = set(), [json.dumps(name).encode("ascii") for name in names]
+
+    def wanted(raw):
+        return b'"tool_use"' in raw and BLOB not in raw[:400] and (not words or any(word in raw for word in words))
+    for seq, entry in numbered(source, wanted):
         message = message_of(entry)
         if entry.get("type") == "api-request-blob" or (message.get("role") or entry.get("type")) != "assistant":
             continue
@@ -287,11 +326,11 @@ def claude_tool_calls(source):
             if part.get("type") != "tool_use" or (part.get("id") is not None and part.get("id") in seen):
                 continue
             seen.add(part.get("id"))
-            out.append({"name": str(part.get("name")), "input": part.get("input") if isinstance(part.get("input"), dict)
-                        else {}, "timestamp": entry.get("timestamp"),
-                        "meta": {"seq": seq, "id": part.get("id"), "cwd": entry.get("cwd"),
-                                 "sidechain": bool(entry.get("isSidechain"))}})
-    return out
+            if names and part.get("name") not in names:
+                continue
+            yield {"name": str(part.get("name")), "input": part.get("input") if isinstance(part.get("input"), dict) else {},
+                   "timestamp": entry.get("timestamp"),
+                   "meta": {"seq": seq, "id": part.get("id"), "cwd": entry.get("cwd"), "sidechain": bool(entry.get("isSidechain"))}}
 
 
 def base_is_user(message):
@@ -311,6 +350,21 @@ def read_messages(source, reader=None):
     if reader is CLAUDE:
         return claude_messages(source)
     return [m for m in reader.read_messages(source) if isinstance(m, dict)]
+
+
+def iter_messages(source, reader=None, results=True):
+    """read_messages one at a time; RESULTS False may leave out what a tool answered. A platform reader gives its own list."""
+    reader = load_reader(reader)
+    yield from claude_stream(source, results) if reader is CLAUDE else read_messages(source, reader)
+
+
+def iter_tool_calls(source, reader=None, names=()):
+    """tool_calls one at a time, only those of NAMES (base tool names) when given."""
+    reader = load_reader(reader)
+    if reader is CLAUDE:
+        yield from claude_tool_stream(source, names)
+    else:
+        yield from (call for call in tool_calls(source, reader) if not names or call["name"] in names)
 
 
 def tool_calls(source, reader=None):
@@ -396,6 +450,7 @@ def load_reader(name_or_path=None):
     return module
 
 
+INPUT_KEPT = 20_000  # letters of one input kept for the usage report: it looks at the tool, the command and the path, not at a whole file
 USAGE_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
 
 
@@ -408,13 +463,13 @@ def claude_usage_calls(source):
     """5.0.0 KI-190: the model calls of a Claude Code transcript, one per message id (its lines merged: the usage on
     one line, the tool calls on the next; each usage value is the largest seen)."""
     calls, by_id = [], {}
-    for seq, entry in enumerate(lines_of(source)):
+    for seq, entry in numbered(source, lambda raw: b'"assistant"' in raw and BLOB not in raw[:400]):
         if entry.get("type") != "assistant":
             continue
         message = message_of(entry)
         mid = message.get("id") or entry.get("requestId") or entry.get("uuid") or f"line-{seq}"
-        tools = [{"name": str(part.get("name", "")), "input": part.get("input") if isinstance(part.get("input"), dict)
-                  else {}} for part in parts_of(message.get("content")) if part.get("type") == "tool_use"]
+        tools = [{"name": str(part.get("name", "")), "input": {k: v[:INPUT_KEPT] if isinstance(v, str) else v for k, v in part["input"].items()}
+                  if isinstance(part.get("input"), dict) else {}} for part in parts_of(message.get("content")) if part.get("type") == "tool_use"]
         raw = message.get("usage") if isinstance(message.get("usage"), dict) else {}
         call = by_id.get(mid)
         if call is None:

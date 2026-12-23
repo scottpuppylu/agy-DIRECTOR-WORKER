@@ -461,7 +461,20 @@ def events_from_transcripts(files, since=None, until=None):
         raise InputError("--transcript needs tools/transcript_audit.py, an optional tool (Claude Code transcripts) "
                          "that is not installed here; use --audit LOG")
     reader, audit = load_sibling("transcript_audit"), load_sibling("audit_log")
-    calls, results, counts, _ = reader.read_calls(files)
+
+    def keep(result):
+        # The output is hashed as it is, not masked first like an action-log line: the hash is only compared
+        # with other hashes of the same input and never printed, and masking every output made a week of
+        # transcripts several times slower (2.4.0 measurement).
+        if result["is_error"]:
+            error_text = reader.content_text(result["content"])
+            status, output = ("interrupted" if error_text.startswith(reader.INTERRUPT) else "error"), error_text
+        else:
+            output = result["structured"] if result["has_structured"] else result["content"]
+            status = "interrupted" if isinstance(output, dict) and output.get("interrupted") is True else "ok"
+            error_text = ""
+        return {"status": status, "sha256": raw_hash(output), "error_text": error_text}
+    calls, results, counts, _ = reader.read_calls(files, keep)
     events = []
     for key, call in sorted(calls.items(), key=lambda kv: kv[1]["order"]):
         if not in_window(call.get("ts"), since, until):
@@ -471,17 +484,8 @@ def events_from_transcripts(files, since=None, until=None):
                  "tool": call["tool"], "input": plain_summary(audit, call["input"])}
         error_text = None
         if result is not None:
-            # The output is hashed as it is, not masked first like an action-log line: the hash is only compared
-            # with other hashes of the same input and never printed, and masking every output made a week of
-            # transcripts several times slower (2.4.0 measurement).
-            if result["is_error"]:
-                error_text = reader.content_text(result["content"])
-                status, output = ("interrupted" if error_text.startswith(reader.INTERRUPT) else "error"), error_text
-            else:
-                output = result["structured"] if result["has_structured"] else result["content"]
-                status = "interrupted" if isinstance(output, dict) and output.get("interrupted") is True else "ok"
-                error_text = ""
-            entry.update(kind="failure" if status != "ok" else "result", result={"status": status, "sha256": raw_hash(output)})
+            status, error_text = result["status"], result["error_text"]
+            entry.update(kind="failure" if status != "ok" else "result", result={"status": status, "sha256": result["sha256"]})
         event = event_of(entry, error_text=error_text, seq=call["order"])
         if event is not None:
             events.append(event)
@@ -696,13 +700,21 @@ def hook_run(a):
     ring = (ring + [[fp, now, bool(is_write)]])[-int(conf["keep"]):]
     rt.ready_state_dir(state.parent)  # 5.0.0 C4B B3: a .dw_state folder ignores itself
     load_sibling("_common").write_json_atomic(state, {"ring": ring})
+    if verdict == "block" and rt.is_saving(call):
+        verdict = "warn"  # 6.0.0 (KI-412): saving is reminded, never stopped
+    said = []
+    if verdict in ("poll", "block") and isinstance(call.get("cwd"), str):  # KI-404: waiting again can be right (a cold device, a long render)
+        left, said = rt.director_read("repeat_call", cwd, [f"{name}: {command[:300]}"], None, session)
+        if not left:
+            return rt.hook_remind(f"LOOP_WARN {verdict}: {said[0]}")
+    more = "".join(f"\n{x}" for x in said)
     if verdict == "poll":
         return rt.hook_block(f"LOOP_BLOCK poll: the same poll again within {conf['poll_window_s'] // 60} min and "
                              "nothing changed. Allowed: wait on an event instead (a completion notification, a "
-                             "background task's exit, a file watch), not a timed re-check", a.hook_format)
+                             "background task's exit, a file watch), not a timed re-check" + more, a.hook_format)
     if verdict == "block":  # 5.0.0 KI-213: both LOOP_BLOCK texts name their way out as Allowed: (C1A ruling 13)
         return rt.hook_block(f"LOOP_BLOCK repeat: the same call {count} times with no change in between (block at "
-                             f"{conf['block']}). Allowed: change the approach or the input, or ask", a.hook_format)
+                             f"{conf['block']}). Allowed: change the approach or the input, or ask" + more, a.hook_format)
     if verdict == "warn":
         return rt.hook_remind(f"LOOP_WARN repeat: the same call {count} times with no change in between (warn at "
                               f"{conf['warn']}, block at {conf['block']})")

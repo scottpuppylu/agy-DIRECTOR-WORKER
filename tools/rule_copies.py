@@ -110,6 +110,15 @@ def row_reason(lines, rule, new, name):
     return None
 
 
+def nothing_checked(name, why, folder=None):
+    """6.0.0 (KI-411): the last line and exit code 3 when nothing was looked at (_runtime.py): never a pass."""
+    import importlib.util  # noqa: PLC0415
+    spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.nothing_checked(name, why, folder)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("rule", help="the rule ID being relaxed (RULE-07, DD-016, G51 ...)")
@@ -134,6 +143,8 @@ def main(argv=None):
         for digest, places in sorted(kinds.items(), key=lambda kv: (-len(kv[1]), kv[0])):
             for path, n in places:
                 print(f"  VERSION {digest} {path.as_posix()}:{n}")
+    if not hits and not a.register:
+        return nothing_checked("RULE_COPIES", f"rule={a.rule} copies=0: nothing here names it; is the ID right?", roots[0])
     reason = register_closed(pathlib.Path(a.register), a.rule, a.new) if a.register else None
     if reason:
         print(f"MISSING {reason}")

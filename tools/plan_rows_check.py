@@ -5,19 +5,16 @@
 
 A table row that says ❓, 狀態不明, 沒工單, 沒人追 or 等 PO is a row with nowhere to go unless the same row names where it
 goes: a work order (WO-...), a decision (DD-..., PO-..., L0-...) or evidence (an http(s) address or a file such as
-report.md). Such a row gets `~ WARN PLAN_ORPHAN_ROW`. 等 PO is kept for what only the user can give: their identity, an account,
+report.md). Such a row fails PLAN_ORPHAN_ROW. 等 PO is kept for what only the user can give: their identity, an account,
 a key or password, a payment, or a taste / art call; any other 等 PO row writes how the agent checks it itself
-(`自驗: <how>`) and gets `~ WARN PLAN_WAIT_OWNER_NO_REASON` without one. A 等 PO row with its reason needs no work order (the
+(`自驗: <how>`) and fails PLAN_WAIT_OWNER_NO_REASON without one. A 等 PO row with its reason needs no work order (the
 user is where it goes); `自驗: <how>` also counts as a place for the other words. With two plan files or more, one is the master and
 every other one says so in a line naming it (`以 <master file name> 為準`, or `MASTER = <name>`), or PLAN_NOT_ONE.
 
 Not checked (never blocked): words in prose outside a table, the header row of a table, anything inside a ``` block,
 a word quoted in 「」 or a `code span` (a rule naming the word, not a row's status).
-6.0.0 (KI-383): the two row checks read words, so they only remind (exit 0) and their word lists stay as they are; what an
-item needs is held by the columns of the plan, plan_check.py. PLAN_NOT_ONE, a file that cannot be read and a plan with no
-row are facts and fail.
 Exit 1 when a file fails, 0 otherwise; a `--config` without `plan_table` prints NOT_CONFIGURED and exits 0.
-Module use (stop_gate): problems(text, label) and check_files(paths) return the `✗` and `~ WARN` lines.
+Module use (stop_gate): problems(text, label) and check_files(paths) return the `✗` lines.
 """
 import argparse
 import json
@@ -58,7 +55,7 @@ def table_rows(text):
 
 
 def problems(text, label):
-    """The `~ WARN` lines for one plan file's text."""
+    """The `✗` lines for one plan file's text."""
     found = []
     for n, row in table_rows(text):
         said = QUOTED.sub(" ", row)
@@ -67,18 +64,18 @@ def problems(text, label):
             continue
         short = row if len(row) <= 160 else row[:157] + "..."
         if WAIT_OWNER.search(said) and not OWNER_ONLY.search(row) and not SELF_CHECK.search(row):
-            found.append(f"~ WARN PLAN_WAIT_OWNER_NO_REASON {label}:{n}: 等 PO is for the user's identity, an account, a key, "
+            found.append(f"✗ PLAN_WAIT_OWNER_NO_REASON {label}:{n}: 等 PO is for the user's identity, an account, a key, "
                          f"a payment or a taste call; say which, or write `自驗: <how the agent checks it>`: {short}")
             continue
         other = STOP.search(WAIT_OWNER.sub(" ", said))  # a 等 PO with its reason goes to the user; other words still need a place
         if other and not WHERE.search(STOP.sub(" ", row)) and not SELF_CHECK.search(row):
-            found.append(f"~ WARN PLAN_ORPHAN_ROW {label}:{n}: says {other.group(0)} with nowhere to go; write on the same "
+            found.append(f"✗ PLAN_ORPHAN_ROW {label}:{n}: says {other.group(0)} with nowhere to go; write on the same "
                          f"row its work order (WO-...), decision (DD-... / PO-...) or evidence file / address: {short}")
     return found
 
 
 def check_files(paths):
-    """{path: [✗ and ~ WARN lines]} for the plan files; with two or more, the ones after the first name the first as master."""
+    """{path: [✗ lines]} for the plan files; with two or more, the ones after the first name the first as master."""
     result = {}
     master = pathlib.Path(paths[0]).name if paths else None
     for i, name in enumerate(paths):
@@ -131,12 +128,15 @@ def main(argv=None):
         except OSError:
             rows = 0
         empty = not found and not rows
-        wrong = any(line.startswith("✗") for line in found)
-        failed = failed or wrong or empty
+        failed = failed or bool(found) or empty
         print(f"EMPTY {name} rows=0: no table row to check (not a pass)" if empty
-              else f"{'FAIL' if wrong else 'WARN' if found else 'OK'} {name} rows={rows}")
+              else f"{'FAIL' if found else 'OK'} {name} rows={rows}")
         for line in found:
             print(f"  {line}")
+        if rows and not found:
+            bare = [str(n) for n, row in table_rows(pathlib.Path(name).read_text(encoding="utf-8-sig", errors="replace")) if not WHERE.search(row)]
+            if bare:  # KI-404: a fact, whatever words the row uses for 沒人做
+                print(f"  ~ PLAN_ROW_NO_PLACE {len(bare)} 列沒有寫工單、決定或證據檔（第 {'、'.join(bare[:10])} 行{'…' if len(bare) > 10 else ''}）：沒做完的，確認有人在做")
     return 1 if failed else 0
 
 

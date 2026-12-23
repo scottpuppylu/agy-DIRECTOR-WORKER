@@ -18,6 +18,7 @@ folder of the same kind of files was outside its list. So a check prints both si
   ignored_folders(repo)     what git ignores: never listed by repo_files, so a tool names it as not looked at
   matcher(globs)       a function: does a path match one of the globs (** crosses folders)
   ignored_left(folder)     what git ignores in a checkout and nothing builds again (KI-376): it goes with the folder
+  repo_note(folder)        before a folder with a .git folder in it is deleted: worktrees elsewhere, commits no remote has (KI-376)
   fresh(director)      True for a project that has not handed out any work yet
 
 It only reads; every answer is a reminder and never stops anything. Standard library only.
@@ -90,6 +91,45 @@ def ignored_note(folder):
         return None
     return (f"這個工作樹有 {len(left)} 項被 git 忽略的檔，會跟著刪掉，git 不會說：{'、'.join(left[:5])}{' …' if len(left) > 5 else ''}；"
             "先看要不要留，要留的先備份（git status --ignored 看全部）")
+
+
+def repos_in(folder, levels=3):
+    """The checkouts whose own .git folder lies in FOLDER, down to LEVELS folders below it (a linked worktree has a .git file: not one)."""
+    found, here = [], [pathlib.Path(folder)]
+    for _ in range(levels + 1):
+        below = []
+        for path in here:
+            try:
+                if (path / ".git").is_dir():
+                    found.append(path)
+                below += [p for p in path.iterdir() if p.is_dir() and not p.is_symlink() and p.name.lower() not in THIRD_PARTY][:500]
+            except OSError:
+                continue
+        here = below
+    return found
+
+
+def repo_note(folder):
+    """6.0.0 (KI-376): what is lost with the .git folders in FOLDER, before it is deleted: the worktrees elsewhere that stop working, the
+    commits no remote has, stashes and changes nobody committed. None: no repo in it, or nothing of the kind."""
+    out = []
+    for repo in repos_in(folder):
+        code, trees = git(repo, "worktree", "list", "--porcelain", timeout=30)
+        if code != 0:
+            out.append(f"{repo.as_posix()} 是 git 專案，但讀不出它的工作樹和提交：先自己跑 git worktree list 和 git log --branches --not --remotes")
+            continue
+        root = os.path.normcase(os.path.realpath(folder))
+        away = [t[9:] for t in trees.splitlines() if t.startswith("worktree ")]
+        away = [t for t in away if not (os.path.normcase(os.path.realpath(t)) + os.sep).startswith(root + os.sep)]
+        lost = git(repo, "log", "--branches", "--tags", "--not", "--remotes", "--format=%h %s", timeout=30)[1].splitlines()
+        stashed = git(repo, "stash", "list", timeout=30)[1].splitlines()
+        changed = git(repo, "--no-optional-locks", "status", "--porcelain", timeout=30)[1].splitlines()
+        said = ([f"別處有 {len(away)} 個工作夾靠這裡的 .git，刪掉就都不能用：{'、'.join(away[:5])}"] if away else []) \
+            + ([f"{len(lost)} 個提交沒推上任何遠端：{'、'.join(lost[:3])}"] if lost else []) \
+            + ([f"{len(stashed)} 份暫存（stash）"] if stashed else []) + ([f"{len(changed)} 個檔有沒提交的修改"] if changed else [])
+        if said:
+            out.append(f"{repo.as_posix()} 刪掉救不回來的：" + "；".join(said))
+    return "\n".join(out) or None
 
 
 def matcher(globs):

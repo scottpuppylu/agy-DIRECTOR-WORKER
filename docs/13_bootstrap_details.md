@@ -15,7 +15,7 @@
 | 4 | 專案 `CLAUDE.md` 最上方加總監段落 | git 身分、push |
 | 5 | 登記 PO 指示，寫總監自己的 RESUME_STATE | — |
 | 6 | 待決頁：網頁發布並置頂、本機帳、備援、`setup_check` | 不要網頁時改用本機帳 |
-| 7 | 壓縮門檻 25 萬：開第一位 worker 前，只設那位 worker 的資料夾 | `.gitignore` 要不要改 |
+| 7 | 壓縮門檻 40 萬：開第一位 worker 前，只設那位 worker 的資料夾 | `.gitignore` 要不要改 |
 | 8 | 量固定成本基準（不花額度） | — |
 | 9 | 列無關 plugin | 要關哪些 |
 | 10 | 記憶索引大小 | — |
@@ -144,18 +144,18 @@ DIRECTOR/
 6. 從這一步起，照 `docs/06` 每輪第一步，在唯讀收集時讀待決頁（網頁和 `PO_PENDING.md`）上 PO 已回覆的項目，和聊天裡還沒處理的回答（`docs/03`）。對外分享另循 `docs/08`。
 7. 檢查：`python -I -X utf8 <RULES>/tools/setup_check.py <WS>/DIRECTOR` 要 exit 0。兩行缺了、格式不對，exit 1。它只驗格式：偽造的 Artifact 網址、`NONE reason=x` 也會過，所以第一份回報（第 13 步）要貼出發布和置頂時工具回傳的結果原文。
 
-## 7. 壓縮門檻（25 萬）
+## 7. 壓縮門檻（40 萬）
 
 **時點**：壓縮門檻只在開第一位 worker 前設定，而且只設定那位 worker 的資料夾：`setup_project_settings.py --repo <worker 的資料夾> --only-this` 報告模式 → 確認忽略規則（下面第 3 點）→ 加 `--apply` → 再跑報告模式要 `OK` → `git -C <worker 的資料夾> check-ignore -q .claude/settings.local.json`（exit 0）→ 開線 → 用 `get_usage` 讀該 worker 的 `contextWindow`（讀不到記 NOT_VERIFIED，不當成已生效）。設定完同步寫進 `GUARDS.md`（第 11 步）。小白快速路徑一定這樣做；一般模式也可以在建置時照下面 7.1～7.6 整批做，但那不是談需求的前提。
 
-1. 填好 `DIRECTOR/director_work.json`（`window`: 250000；固定載入的規則和工具很多時要更高，見 `docs/04` 的 `COMPACT_TOO_OFTEN`，6.0.0；`plugins_off` 先留空，`mode` 填一開始選的 `general` 或 `beginner`）。
+1. 填好 `DIRECTOR/director_work.json`（`window`: 400000，為什麼見 `docs/04` 規則 1；固定載入的規則和工具很多時要更高，見 `docs/04` 的 `COMPACT_TOO_OFTEN`，6.0.0；`plugins_off` 先留空，`mode` 填一開始選的 `general` 或 `beginner`）。
 2. 報告模式：`python -I -X utf8 <WS>/DIRECTOR/tools/setup_project_settings.py --repo <REPO> --config <WS>/DIRECTOR/director_work.json`
 3. 確認每個 worktree 都是 `MISSING` 或 `OK`。`NOT_IGNORED` 代表 `.claude/settings.local.json` 會被 commit；沒有 `.gitignore` 的新 repo 一定會這樣。處理：
    - 先把 `.claude/settings.local.json` 和 `DIRECTOR/` 加進 git 的 exclude 檔（只在本機、不進版控，所有 worktree 共用）：`python -I -X utf8 <WS>/DIRECTOR/tools/bootstrap_repo.py --repo <REPO>`，要印 `BOOTSTRAP_REPO: DONE`。不要手打 `echo ... >> <REPO>/.git/info/exclude`：`<REPO>` 是 linked worktree 時 `.git` 是檔案，那個路徑不存在。重跑報告模式要變成 `MISSING`。
    - 在待決頁開一題：要不要改成寫進 `.gitignore`（這會改 repo，要 commit）。PO 回覆前不動 `.gitignore`。
 4. 寫入：同一行加 `--apply`。再跑一次報告模式，要全部 `OK`。
-5. 驗證生效（不花額度）：`python -I -X utf8 <WS>/DIRECTOR/tools/context_probe.py --cwd <REPO> --json-out <WS>/DIRECTOR/research/probe-<日期>.json`（約 20 秒，會啟動一次完整的 claude CLI）。預期 `maxTokens: 250000`、`autoCompactThreshold: 217000`（25 萬減去預留緩衝，CLI 改版可能略有不同）；`autocompactSource` 說明是哪個鍵生效。
-   設定只對之後開的 session 生效，建置中的這個 session 看不到。總監換到下一個 session 時再確認自己的上下文視窗：Desktop 上用 `get_usage` 看 `contextWindow` 是不是 250000（`docs/11`）；找不到能看的工具才寫 NOT_VERIFIED，列進風險。
+5. 驗證生效（不花額度）：`python -I -X utf8 <WS>/DIRECTOR/tools/context_probe.py --cwd <REPO> --json-out <WS>/DIRECTOR/research/probe-<日期>.json`（約 20 秒，會啟動一次完整的 claude CLI）。預期 `maxTokens: 400000`、`autoCompactThreshold` 約 367000（40 萬減去預留緩衝；25 萬時實測是 217000，40 萬的數字照同樣的緩衝推算，CLI 改版可能略有不同）；`autocompactSource` 說明是哪個鍵生效。
+   設定只對之後開的 session 生效，建置中的這個 session 看不到。總監換到下一個 session 時再確認自己的上下文視窗：Desktop 上用 `get_usage` 看 `contextWindow` 是不是 400000（`docs/11`）；找不到能看的工具才寫 NOT_VERIFIED，列進風險。
 6. 「已設好」只在第 4、5 步都看到結果後才能寫。只寫了檔案不算。
 7. `tools/hook_guard.py`（擋 push、`reset --hard` 等）是選用的；要不要裝放上待決頁。小白模式不問，第 2、4 步那一行直接加 `--guard-only G54 --guard-mode block`：只擋刪對話紀錄（G54；`CLAUDE_CONFIG_DIR` 搬走的設定資料夾也算），其他動作照常（5.0.0）。
 
@@ -182,13 +182,13 @@ DIRECTOR/
 
 ## 11. 機制清單（給續航用）
 
-把建好的每個機制（壓縮設定、背景計時器、排程任務、監看程序）寫成一張表：擁有者、中斷會怎樣、怎麼檢查、重建指令。放在 `DIRECTOR/GUARDS.md`（`templates/DIRECTOR_FILES.md`）。檢查用 DW 的 `tools/guard_check.py`（5.0.0 起有通用版，第 3 步 `install.py` 一起裝進 `DIRECTOR/tools`，不用自己寫）：`python -I -X utf8 <WS>/DIRECTOR/tools/guard_check.py all --director <WS>/DIRECTOR --repo <REPO>`。它查規則登記表、只寫成文字的規則、回頭的教訓（有已知問題總表時加 `--ledger`），加上 `setup_project_settings.py` 報告模式全部 `OK`、`git -C <REPO> check-ignore -q .claude/settings.local.json` exit 0、`setup_check.py <WS>/DIRECTOR` exit 0（待決頁網址與置頂，第 6 步）和每個 worktree 的 `round_check.py`。專案自己的機制在 GUARDS.md 的「怎麼檢查」欄寫 `` `run: 指令` ``，`all` 逐列跑；沒寫的印 NOTE，由人看。沒有寫進表的機制，不算建好。壓縮設定一設完就寫進表：檢查是 `setup_project_settings.py --repo <worker> --only-this` 報告模式 `OK` 加 `check-ignore`，重建是同一個指令加 `--apply`。
+把建好的每個機制（壓縮設定、背景計時器、排程任務、監看程序）寫成一張表：擁有者、中斷會怎樣、怎麼檢查、重建指令。放在 `DIRECTOR/GUARDS.md`（`templates/DIRECTOR_FILES.md`）。檢查用 DW 的 `tools/guard_check.py`（通用版，第 3 步 `install.py` 一起裝進 `DIRECTOR/tools`，不用自己寫）：`python -I -X utf8 <WS>/DIRECTOR/tools/guard_check.py all --director <WS>/DIRECTOR --repo <REPO>`。它查規則登記表、只寫成文字的規則、回頭的教訓（有已知問題總表時加 `--ledger`），加上 `setup_project_settings.py` 報告模式全部 `OK`、`git -C <REPO> check-ignore -q .claude/settings.local.json` exit 0、`setup_check.py <WS>/DIRECTOR` exit 0（待決頁網址與置頂，第 6 步）和每個 worktree 的 `round_check.py`。專案自己的機制在 GUARDS.md 的「怎麼檢查」欄寫 `` `run: 指令` ``，`all` 逐列跑；沒寫的印 NOTE，由人看。沒有寫進表的機制，不算建好。壓縮設定一設完就寫進表：檢查是 `setup_project_settings.py --repo <worker> --only-this` 報告模式 `OK` 加 `check-ignore`，重建是同一個指令加 `--apply`。
 
 ## 12. 工作線編制草案（問 PO）
 
 在 `ACTIVE_WORKSTREAMS.md` 寫草案：要幾條 worker 線、各做什麼、要不要總管和清理員、各線的模型和 effort（`docs/05`）。第 2 步記下沒有產品方向時，草案寫成假設，等第 14 步初衷卡鎖定後再定。**開新 session 會花額度，第一批由 PO 同意後才開。** 小白模式由總監照 `docs/05` 定第一批並登記 DD；開線的同意併進第 14 步那一則回覆（卡片對，請開助手），不另外問第二次。
 
-開 worker 的提示加一句：開工時把 TEMP、TMP（及 TMPDIR）設成工單的 `WORK_DIR/tmp`；harness 的 scratchpad 和系統暫存資料夾算工作區外（2.2.4，`docs/02`）。更正（2.2.5）：在 Git Bash 裡 `export TEMP=...` 對 Windows 的 Python 沒用：Git Bash 自己匯出 TMPDIR，Python 先讀 TMPDIR；agent 每次 Bash 呼叫又是新的 shell，export 不會留到下一次。所以提示改成「設環境變數 `WORK_DIR`，自寫的指令在同一個呼叫裡加 `TMPDIR=<WORK_DIR>/tmp`」；DW 工具看到 `WORK_DIR` 會自己把暫存檔放到 `WORK_DIR/tmp`。
+開 worker 的提示加一句：暫存檔放工單的 `WORK_DIR/tmp`（做法見 `docs/02`「暫存檔」）。
 
 ## 13. 第一份回報給 PO
 
@@ -209,20 +209,14 @@ DIRECTOR/
 
 小白快速路徑下，選完模式的那一輪就開始（見「先問模式」）。
 
-1. 照 `docs/12` 第三節：和使用者談到 `templates/BRIEF.md` 每一列都填得出來，寫成 `DIRECTOR/BRIEF.md`，整張貼給使用者確認。使用者說對才改成 `LOCKED`，之後只有使用者能改。卡可以只鎖「第一階段」；看過真實畫面才能選的事（配色、字型這類）放卡上的「待預覽」，不編 B 號。
+1. 照 `docs/12` 第三節：和使用者談到 `templates/BRIEF.md` 每一列都填得出來，寫成 `DIRECTOR/BRIEF.md`，整張貼給使用者確認，說對才改成 `LOCKED`；之後怎麼更新照 `docs/12a` 第 5 點。卡可以只鎖「第一階段」；看過真實畫面才能選的事（配色、字型這類）放卡上的「待預覽」，不編 B 號。
 2. **一句回覆同時確認卡和授權開工**：把卡和開工說明（交付與停點、開幾位助手、額度與費用、會動哪些檔）放在同一則貼出。使用者回「卡片對，請開一位 AI 助手做這一批」這類明確包含兩件事的話，才同時鎖卡並開線；只說「對」只鎖卡。範本和狀態（`LOCK_ONLY`、`NO_START`、`LOCK_AND_USER_ASKED`……）見 `docs/12` 第三節。
-3. 之後每張工單的 `TRACES_TO` 都寫 B 編號，派工前跑：
-
-   ```text
-   python -I -X utf8 <WS>/DIRECTOR/tools/trace_report.py --orders <WS>/DIRECTOR/orders --reports <報告資料夾> --decisions <WS>/DIRECTOR/BRIEF.md --decisions <WS>/DIRECTOR/DECISION_REGISTER.md
-   ```
-
-   舊專案還沒有 `DECISION_REGISTER.md` 才只給 `BRIEF.md` 一個。只有 B 開頭的列算待做項目；DD、PO、OD 列出現在「沒有工單的需求」不代表缺工單（`docs/12` 第三節）。
+3. 之後每張工單的 `TRACES_TO` 都寫 B 編號，派工前跑 `docs/12` 第三節第 8 點的追溯指令。
 4. 卡沒鎖定前不派工單。
 
 ## 驗收條件的預期來源和獨立性（4.0.0，R-02）
 
-工單 E 節的 `預期來源` 一格寫下面其中一個；`gate_check.py --order` 照 `tools/vocabulary.json` 的 `oracle_sources` 把它對應成 SELF 或 INDEPENDENT。要改對應，改那個檔，不改程式。
+工單驗收表的 `預期來源` 一格寫下面其中一個；`gate_check.py --order` 照 `tools/vocabulary.json` 的 `oracle_sources` 把它對應成 SELF 或 INDEPENDENT。要改對應，改那個檔，不改程式。
 
 | 預期來源 | 意思 | 對應 | 什麼時候不算獨立 |
 |---|---|---|---|

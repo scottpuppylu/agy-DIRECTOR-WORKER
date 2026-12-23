@@ -184,7 +184,7 @@ def render(res):
     out += [f"  {name}  {p(row['share'])}  呼叫 {row['calls']}" for name, row in res["by_model"].items()]
     c = res["context"]
     out.append(f"每次呼叫的上下文：中位數 {k(c['median'])}，九成在 {k(c['p90'])} 以下，最大 {k(c['max'])}")
-    out.append("花在哪：" + "、".join(f"{g} {p(s)}" for g, s in res["groups"].items()))
+    out.append("花在哪（照工具和指令的名字分，是估計）：" + "、".join(f"{g} {p(s)}" for g, s in res["groups"].items()))
     out.append(f"  其中跑測試 {p(res['tests']['share'])}（{res['tests']['calls']} 次呼叫）；等待 "
                f"{p(res['waiting']['share'])}（{res['waiting']['calls']} 次呼叫）")
     if res["partial"]:

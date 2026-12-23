@@ -176,7 +176,11 @@ def allow_text_of(repo, rev=None):
 def scan(repo, rev=None, words_files=()):
     """(hits [(rule, path, line, masked)], files scanned, binary skipped); Invalid when it cannot run."""
     repo = pathlib.Path(repo).resolve()
-    if subprocess.run(["git", "-C", str(repo), "rev-parse", "--git-dir"], capture_output=True).returncode:
+    try:
+        found = subprocess.run(["git", "-C", str(repo), "rev-parse", "--git-dir"], capture_output=True)
+    except FileNotFoundError:
+        raise Invalid("there is no git on this PC, so nothing was scanned; this is not a pass") from None
+    if found.returncode:
         raise Invalid(f"{repo} is not a git checkout")
     files = files_of(repo, rev)
     by_name = dict(files)

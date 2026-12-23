@@ -56,6 +56,7 @@
     "guard_review": {"type": "boolean"},
     "runtime_guard": {"type": "boolean"},
     "lang_hook": {"type": "boolean"},
+    "stop_gate_hook": {"type": "boolean"},
     "session_map": {"type": ["string", "null"]},
     "pause_flag": {"type": ["string", "null"]},
     "audit_log": {"type": ["string", "null"]},
@@ -83,6 +84,7 @@
     "release": {"type": "object"},
     "release_cadence": {"type": "object"},
     "version_lag": {"type": "object"},
+    "status": {"type": "object"},
     "delivery": {"type": "object", "properties": {"ci_receipt": {"type": "boolean"}}},
     "runtime": {
       "type": "object",
@@ -168,7 +170,10 @@
         "switch_files": {"type": "array", "items": {"type": "string"}},
         "switches_ok": {"type": "object"},
         "results_days": {"type": "integer", "minimum": 0},
-        "results_ok": {"type": "object"}
+        "results_ok": {"type": "object"},
+        "later_lists": {"type": ["array", "string"], "items": {"type": "string"}},
+        "later_outcomes": {"type": "string"},
+        "later_ok": {"type": "object"}
       }
     },
     "have_it": {
@@ -176,6 +181,17 @@
       "properties": {
         "synonyms": {"type": "object"},
         "roots": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "project_rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "rule": {"type": "string"},
+          "use": {"type": "string"},
+          "source": {"type": "string"}
+        }
       }
     }
   }

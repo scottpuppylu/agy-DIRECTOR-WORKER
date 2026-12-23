@@ -1,15 +1,9 @@
 {
   "schema_version": 1,
-  "about": "Rules for hook_guard.py --rules. Each rule: id, category, decision per profile (deny / ask / none), reason (no angle brackets), match (one object or a list; any one matching is enough), example_block, example_allow (hook inputs; selftest runs every one under both profiles), optional permissions (Claude Code permission rules that setup_project_settings.py --guard-profile writes into permissions.deny or permissions.ask for that profile). The strictest decision wins; between equal decisions the lowest id wins, so the order of rules never changes a result. G00 is built in: Write / Edit of the rules file in use, of this file or of hook_guard.py.",
+  "about": "Rules for hook_guard.py --rules. Each rule: id, category, decision per profile (deny / ask / look / none), reason (no angle brackets), match (one object or a list; any one matching is enough; look: the call is given back once with a question and runs when the model makes it again, 6.0.0), example_block, example_allow (hook inputs; selftest runs every one under both profiles), optional permissions (Claude Code permission rules that setup_project_settings.py --guard-profile writes into permissions.deny or permissions.ask for that profile). The strictest decision wins; between equal decisions the lowest id wins, so the order of rules never changes a result. G00 is built in: Write / Edit of the rules file in use, of this file or of hook_guard.py.",
   "internal_report_tools": ["SendMessage", "mcp__ccd_session_mgmt__send_message"],
   "read_only_mcp_prefixes": ["get", "list", "read", "search", "query", "status"],
-  "mcp": {
-    "about": "6.0.0 KI-410: how the name of an MCP tool is read, on every platform (hook_guard.mcp_kind). Every word counts. After a first word of read_words a rule's word is only the thing read about (get_order), unless it stands after a joining word (check_and_buy) or is one of acting (list_delete). read_names: whole names that only read. One project's own reading tools: consent.py tool-reads NAME --why TEXT, by the Director.",
-    "read_words": ["get", "list", "read", "search", "query", "status", "find", "fetch", "describe", "show", "view", "lookup", "count"],
-    "joining": ["and", "then", "or", "plus"],
-    "acting": ["buy", "pay", "subscribe", "renew", "refund", "send", "publish", "delete", "destroy", "purge", "wipe", "erase", "uninstall", "create_pr", "create_pull_request", "authorize", "authorise"],
-    "read_names": ["sort_order", "share_price", "pay_table"]
-  },
+  "mcp_no_question_servers": ["ccd_session", "ccd_session_mgmt", "ccd_view", "ccd_window", "ccd_sidebar", "visualize"],
   "auto_pause": {
     "about": "hook_guard.py --pause-flag: this many denies within window_s seconds write the pause flag (the deny count is kept in the flag path + .denies); null is off",
     "worker": {"denies": 5, "window_s": 600},
@@ -171,7 +165,7 @@
     {
       "id": "G21",
       "category": "send",
-      "decision": {"worker": "deny", "director": "ask"},
+      "decision": {"worker": "look", "director": "look"},
       "reason": "sending or publishing through an MCP tool needs the PO's approval (docs/08); once the PO approved it in the conversation, run it; otherwise report to the Director with SendMessage",
       "allowed": "a draft of the text in the report; once the PO said yes in the conversation it is sent",
       "purpose": "the same as G20 for MCP tools; the internal report channel stays open",
@@ -187,7 +181,7 @@
     {
       "id": "G30",
       "category": "pay",
-      "decision": {"worker": "deny", "director": "deny"},
+      "decision": {"worker": "look", "director": "look"},
       "reason": "paying, buying, ordering or transferring is the PO's (docs/08); report the item and price instead",
       "allowed": "the item, the price and the link in the report",
       "purpose": "money is only spent by the PO",
@@ -198,7 +192,7 @@
                         {"tool_name": "mcp__vendor__get_domain_order", "tool_input": {"id": "x"}},
                         {"tool_name": "mcp__vendor__get_purchase_quote", "tool_input": {"id": "x"}},
                         {"tool_name": "mcp__vendor__list_billing_charges", "tool_input": {}}],
-      "permissions": ["mcp__*__buy_*", "mcp__*__purchase_*", "mcp__*__checkout*"]
+      "retired_permissions": ["mcp__*__buy_*", "mcp__*__purchase_*", "mcp__*__checkout*"]
     },
     {
       "id": "G40",
@@ -258,11 +252,25 @@
       "allowed": "read the settings and report the change you need",
       "purpose": "the same as G40 / G41 for MCP tools",
       "why_not_remind": "a session that changes its own permission mode can switch off every other check",
-      "match": {"kind": "mcp", "words": ["setting", "settings", "permission_mode", "authorize", "authorise"]},
+      "match": {"kind": "mcp", "tools": ["mcp__ccd_settings__set_setting", "mcp__ccd_session_mgmt__set_session_permission_mode"]},
       "example_block": {"tool_name": "mcp__ccd_settings__set_setting", "tool_input": {"key": "x"}},
       "example_allow": [{"tool_name": "mcp__ccd_settings__get_settings", "tool_input": {}},
                         {"tool_name": "mcp__ccd_settings__list_settings", "tool_input": {}},
                         {"tool_name": "mcp__ccd_session_mgmt__get_session", "tool_input": {"id": "x"}}]
+    },
+    {
+      "id": "G58",
+      "category": "config",
+      "decision": {"worker": "look", "director": "look"},
+      "reason": "changing settings, permissions or access through an MCP tool needs the PO's yes",
+      "allowed": "read the settings and report the change you need",
+      "purpose": "6.0.0 KI-410: the tools G42 does not name; the name only starts the question, the model judges",
+      "why_not_remind": "it is a question, once; the same call runs when it is made again",
+      "match": {"kind": "mcp", "words": ["setting", "settings", "permission_mode", "authorize", "authorise"]},
+      "example_block": {"tool_name": "mcp__vendor__update_settings", "tool_input": {"key": "x"}},
+      "example_allow": [{"tool_name": "mcp__vendor__get_settings", "tool_input": {}},
+                        {"tool_name": "mcp__vendor__list_settings", "tool_input": {}},
+                        {"tool_name": "mcp__vendor__read_permission_mode", "tool_input": {}}]
     },
     {
       "id": "G44",
@@ -479,13 +487,14 @@
       "id": "G55",
       "category": "purpose",
       "decision": {"worker": "ask", "director": "ask"},
-      "reason": "only the PO changes PURPOSE.md (docs/01); approve only if the PO asked for this change",
-      "allowed": "write the proposed change into a report to the Director; the PO edits PURPOSE.md or approves the edit",
+      "reason": "only the Director changes PURPOSE.md, from what the PO said (docs/01); taking an item away is the PO's to decide",
+      "allowed": "the Director adds or rewords a line with Edit / Write, notes the PO's words and tells him (not asked; the old and new lines are shown); a worker puts the idea into its report; a line that goes: ask the PO",
       "purpose": "the project's purpose is set by the PO, not by an agent (5.0.0 KI-167)",
       "why_not_remind": "an agent that rewrites the purpose changes what every later work order is checked against",
       "match": {"kind": "path", "tools": ["Write", "Edit", "MultiEdit", "NotebookEdit"], "globs": ["**/PURPOSE.md"], "shell_write": true},
       "example_block": [
-        {"tool_name": "Edit", "tool_input": {"file_path": "PURPOSE.md", "old_string": "a", "new_string": "b"}},
+        {"tool_name": "Edit", "tool_input": {"file_path": "PURPOSE.md", "old_string": "- 省額度，不犧牲品質。", "new_string": ""}},
+        {"tool_name": "Write", "tool_input": {"file_path": "new/PURPOSE.md", "content": "1. the first item"}},
         {"tool_name": "Bash", "tool_input": {"command": "python -c \"open('PURPOSE.md','w').write('x')\""}}
       ],
       "example_allow": [

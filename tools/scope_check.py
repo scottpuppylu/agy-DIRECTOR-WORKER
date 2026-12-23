@@ -91,6 +91,42 @@ def parse_list(text, key):
     return None
 
 
+def orders_in(director):
+    """The order files a DIRECTOR folder has out: those of the dispatch log with no DONE line; all of them when the log names none."""
+    files = [p for p in sorted((director / "orders").rglob("*.md")) if p.is_file()] if (director / "orders").is_dir() else []
+    try:
+        text = (director / "DIRECTOR_LOG.md").read_text(encoding="utf-8-sig", errors="replace")
+    except OSError:
+        text = ""
+    if not re.search(r"^(?:[^|`]*\|[ \t]*)?DISPATCH[ \t]", text, re.M):
+        return files
+    spec = importlib.util.spec_from_file_location("dw_pause_ctl", pathlib.Path(__file__).with_name("pause_ctl.py"))
+    pause = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pause)
+    out = [wo.lower() for wo in pause.open_orders(text)]
+    return [p for p in files if any(p.stem.lower() == wo or p.stem.lower().startswith(wo + "-") for wo in out)]
+
+
+def covering_order(rel, directors):
+    """6.0.0 (KI-344, KI-354): the order that is out and whose SCOPE holds the file REL (from the project's top), or None. An order without a
+    SCOPE list (the project's own form) covers what it names: the file, or a folder above it."""
+    rel = rel.replace("\\", "/")
+    for order in dict.fromkeys(p for d in directors for p in orders_in(d)):
+        try:
+            text = order.read_text(encoding="utf-8-sig", errors="replace")
+        except OSError:
+            continue
+        scope = parse_list(text, "SCOPE")
+        if scope is not None:
+            if any(g != "NONE" and glob_regex(g).fullmatch(rel) for g in scope):
+                return order
+        else:
+            said = set(re.findall(r"[\w.@+~*?-]+(?:/[\w.@+~*?-]*)*", text.replace("\\", "/")))
+            if any(w.rstrip("/") in (rel, rel.rsplit("/", 1)[-1]) or "/" in w and (rel.startswith(w.rstrip("/*") + "/") or glob_regex(w).fullmatch(rel)) for w in said if len(w) > 2):
+                return order
+    return None
+
+
 NOTE = re.compile(r"(?<=[^/\s])\s*（[^（）/]*）\s*$")
 
 
@@ -209,6 +245,21 @@ def shared_mode(text, flag):
     return bool(m and re.search(r"共用|shared", m.group(1), re.I))
 
 
+def same_checkout(order, text):
+    """KI-404: the other orders beside this one that name the same WORKTREE folder, whatever words they use for sharing it."""
+    def place(body):
+        found = re.search(r"^[ \t]*WORKTREE[ \t]*=[ \t]*`?([^\s`#（(<]+)", body, re.M)
+        return found.group(1).replace("\\", "/").rstrip("/").lower() if found and "/" in found.group(1).replace("\\", "/") else None
+    mine, out = place(text), []
+    for path in sorted(pathlib.Path(order).resolve().parent.glob("*.md"))[:400] if mine else []:
+        try:
+            if path.resolve() != pathlib.Path(order).resolve() and place(path.read_text(encoding="utf-8-sig", errors="replace")) == mine:
+                out.append(path.stem)
+        except OSError:
+            continue
+    return out
+
+
 def own_commits(root, since, until, ids):
     """Commits in since..until whose message names one of ids (as a whole word), oldest first."""
     if not ids:
@@ -303,6 +354,12 @@ def protected_summary(repo, order_text, order_path, config, candidate=None):
     locked, globs = safety.protected_paths(order_text, config)
     if not (locked or globs):
         return None
+    root, since, commit, paths = order_files(repo, order_text, order_path, candidate)
+    return check_protected(root, since, commit, paths, locked, globs)
+
+
+def order_files(repo, order_text, order_path, candidate=None):
+    """(root, merge base, candidate commit or None, the paths the order changed). RuntimeError when git cannot tell."""
     base = order_base(order_text)
     if not base:
         raise RuntimeError("no usable BASE_REF in the work order")
@@ -323,7 +380,7 @@ def protected_summary(repo, order_text, order_path, config, candidate=None):
     else:
         paths = {p for p in git(root, *names, since).split("\0") if p}
         paths |= {p for p in git(root, "ls-files", "--others", "--exclude-standard", "-z").split("\0") if p}
-    return check_protected(root, since, commit, paths, locked, globs)
+    return root, since, commit, paths
 
 
 # 2.2.5 (B10) the WORKTREE line; 5.0.0 (KI-099): _common.worktree_line is the one copy (worktree.py status uses it too)
@@ -397,6 +454,10 @@ def main():
     scope_rx = [(g, glob_regex(g)) for g in scope]
     forbidden_rx = [(g, glob_regex(g)) for g in forbidden]
     notes, others, per_commit, where = [], set(), {}, None
+    beside = [] if shared else same_checkout(order, text)
+    if beside:
+        notes.append(f"the same WORKTREE folder is named by {', '.join(beside[:4])}{' ...' if len(beside) > 4 else ''}; if they still work there, "
+                     "say so with --shared or `共用` in WORKTREE")
     config, problems = safety.load_config(order, a.config)  # 3.0.0 B4: size limits and protected tests
     problems = [p for p in problems if "cannot be read" in p or "not a JSON object" in p
                 or p.startswith(("SAFETY order_limits", "SAFETY protected_tests"))]

@@ -14,10 +14,16 @@ Every run prints `RUN n/N: PASS|FAIL exit=<code> failed=<k>`. Last line:
   REPEAT: FLAKY runs=N passed=p    the runs differ (same code, different results): record it in FLAKY_REGISTER.md
   REPEAT: FAIL runs=N              every run failed the same way (a real failure, not flaky)
 Exit 0 only for PASS; 1 for FLAKY or FAIL; 2 cannot run. Per-run timeout --timeout seconds (default 1800); a run that
-times out counts as a failed run. Standard library only; installs nothing.
+times out counts as a failed run.
+6.0.0 (KI-379): a group that is FLAKY here, or that selftest.py --jobs only passed when it ran again alone, goes into the register of
+unstable tests (in the repo's git folder, shared by its worktrees, never committed). The second time needs a cause (--why TEST CAUSE), the
+third a work order (--order), else the self-test fails; --fixed TEST HOW starts it anew; --flaky lists them. Standard library only; installs nothing.
 """
 import argparse
+import concurrent.futures
+import datetime
 import importlib.util
+import json
 import pathlib
 import shutil
 import subprocess
@@ -26,6 +32,7 @@ import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 CHILD = "--child-run"
+WHY = 900  # characters of a failure that are shown
 
 
 def child(repo, groups):
@@ -61,8 +68,56 @@ def one_run(argv, timeout):
         return -1, [f"FAIL timeout after {timeout}s"]
     except OSError as error:
         return -2, [f"FAIL cannot start: {error}"]
-    fails = sorted(line.strip() for line in (done.stdout or "").splitlines() if line.startswith("FAIL"))
-    return done.returncode, fails
+    fails = []
+    for line in (done.stdout or "").splitlines():
+        if line.startswith("FAIL"):
+            fails.append(line.strip())
+        elif fails and line.startswith("  - ") and len(fails[-1]) < WHY:  # 6.0.0: what regress_all.py says below it, numbers and all; after ": ", so it is no part of the result
+            fails[-1] += (": " if ": " not in fails[-1] else " | ") + line[4:].strip()
+        else:
+            fails += [""] if fails and fails[-1] else []
+    return done.returncode, sorted(line for line in fails if line)
+
+
+def register_path(repo):
+    """6.0.0 (KI-379): the register of unstable tests, one for all worktrees of a repo and never part of a commit."""
+    done = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=str(repo), capture_output=True, encoding="utf-8",
+                          errors="replace")
+    folder = pathlib.Path(done.stdout.strip()) / "dw" if done.returncode == 0 and done.stdout.strip() else pathlib.Path(repo) / ".dw_state"
+    return folder / "flaky_tests.json"
+
+
+def register(repo, change=None):
+    """{test: {"seen": [[time, what]], "why", "order"}}; change(rows) is applied and written under a lock."""
+    path = register_path(repo)
+
+    def read():
+        return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    if change is None:
+        return read()
+    spec = importlib.util.spec_from_file_location("dw_audit_log", HERE / "audit_log.py")
+    audit = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(audit)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with audit.locked(path):
+        rows = read()
+        change(rows)
+        new = path.with_name(path.name + ".new")
+        new.write_text(json.dumps(rows, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        new.replace(path)
+    return rows
+
+
+def unstable(repo, name, what):
+    """6.0.0 (KI-379): put NAME in the register, seen once more. (line to print, may the run pass). The second time needs a cause
+    written down, the third a work order: a test that only passes when it runs again is looked into, not run until it passes."""
+    row = register(repo, lambda rows: rows.setdefault(name, {"seen": []})["seen"].append(
+        [datetime.datetime.now().astimezone().isoformat(timespec="seconds"), " ".join(what.split())[:300]]))[name]
+    times, why, order = len(row["seen"]), row.get("why"), row.get("order")
+    lacks = "工單編號" if times > 2 and not order else "原因" if times > 1 and not why else ""
+    return (f"FLAKY {name} 第 {times} 次（{what}）" + (f"；原因：{why}" if why else "") + (f"；工單：{order}" if order else "")
+            + (f"。沒寫{lacks}，不算通過：先查為什麼會時好時壞，再寫 repeat_groups.py --why {name} \"原因\"" + (" --order 工單編號" if times > 2 else "") if lacks else ""),
+            not lacks)
 
 
 def signature(code, fails):
@@ -92,7 +147,29 @@ def main(argv=None):
     ap.add_argument("--count", type=int, default=3, help="how many runs (default 3)")
     ap.add_argument("--repo", default=str(HERE.parent), help="the rules checkout whose tools/selftest.py runs")
     ap.add_argument("--timeout", type=int, default=1800, help="seconds per run (default 1800)")
+    ap.add_argument("--flaky", action="store_true", help="6.0.0: list the register of unstable tests")
+    ap.add_argument("--why", nargs=2, metavar=("TEST", "CAUSE"), help="6.0.0: write down why TEST is unstable (--order: who works on it)")
+    ap.add_argument("--order", help="with --why: the work order or KI that repairs it")
+    ap.add_argument("--fixed", nargs=2, metavar=("TEST", "HOW"), help="6.0.0: TEST is repaired (HOW: the commit or what was wrong); counted anew")
+    ap.add_argument("--jobs", type=int, default=1, help="runs at a time (default 1)")
     a = ap.parse_args(argv)
+    if a.flaky or a.why or a.fixed:  # 6.0.0 (KI-379)
+        name, text = a.why or a.fixed or (None, "")
+        if name and (name not in register(a.repo) or not text.strip(" -—?？")):
+            print(f"FLAKY_REGISTER: NOT_WRITTEN {name}：" + ("登記簿裡沒有這個測試" if name not in register(a.repo) else "要寫出原因"))
+            return 2
+
+        def change(rows):
+            if a.fixed:
+                rows["(fixed) " + name] = dict(rows.pop(name), fixed=text)
+            elif name:
+                rows[name].update(why=text, **({"order": a.order} if a.order else {}))
+        rows = register(a.repo, change if name else None)
+        for test, row in sorted(rows.items()):
+            print(f"  {test}：{len(row['seen'])} 次，最近 {row['seen'][-1][0]}（{row['seen'][-1][1]}）；原因：{row.get('why') or '還沒寫'}；工單：{row.get('order') or '沒有'}"
+                  + (f"；已修：{row['fixed']}" if row.get("fixed") else ""))
+        print(f"FLAKY_REGISTER: {sum(1 for row in rows.values() if not row.get('fixed'))} open [{register_path(a.repo)}]")
+        return 0
     if bool(a.groups) == bool(command):
         print("REPEAT: NOT_RUN name selftest groups, or a command after --, not both")
         return 2
@@ -102,15 +179,19 @@ def main(argv=None):
     run_argv = command or [sys.executable, "-I", "-X", "utf8", str(pathlib.Path(__file__).resolve()), CHILD,
                            a.repo, *a.groups]
     results = []
-    for n in range(1, a.count + 1):
-        code, fails = one_run(run_argv, a.timeout)
-        results.append((code, fails))
-        print(f"RUN {n}/{a.count}: {'PASS' if code == 0 else 'FAIL'} exit={code} failed={len(fails)}")
-        for line in fails[:5]:
-            print(f"  {line[:300]}")
+    with concurrent.futures.ThreadPoolExecutor(max(1, a.jobs)) as pool:  # 6.0.0 (KI-391): --jobs runs at a time, printed in order
+        for n, (code, fails) in enumerate(pool.map(lambda _: one_run(run_argv, a.timeout), range(a.count)), 1):
+            results.append((code, fails))
+            print(f"RUN {n}/{a.count}: {'PASS' if code == 0 else 'FAIL'} exit={code} failed={len(fails)}", flush=True)
+            for line in fails[:5]:
+                print(f"  {line[:WHY]}")
     result = verdict(results)
     passed = sum(1 for code, _ in results if code == 0)
     print(f"REPEAT: {result} runs={a.count}" + (f" passed={passed}" if result == "FLAKY" else ""))
+    if result == "FLAKY" and a.groups:  # 6.0.0 (KI-379): listed, so the next time is the second time
+        first = next((fails[0] for code, fails in results if code and fails), "")
+        for name in a.groups if len(a.groups) == 1 else sorted({m for _, fails in results for f in fails for m in a.groups if m in f}) or a.groups:
+            print(unstable(a.repo, name, f"{passed}/{a.count} 次過；{first}")[0])
     return 0 if result == "PASS" else 1
 
 

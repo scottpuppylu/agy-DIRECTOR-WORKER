@@ -10,16 +10,27 @@ in a box in the state folder, and the next hook whose text does reach the agent 
   home(folder)                       where the box of a project is
   project_check(state_dir)           every CHECK_EVERY seconds at most: look at the project's own lists
                                      (request_ledger.py, known_issues_check.py, the size of RESUME_STATE.md) and post
+  few(state_dir, who, lines)         KI-388, the one way out while work goes on: at most LINES lines a time, in the order given; the rest
+                                     is kept for the next calls (keep_rest) and "另外 n 件" says so. Nothing to say: nothing
+  track(state_dir, lines)            KI-395: counts what the project's lists report. A problem that is still there on another day asks for
+                                     who does it or why nobody does; one that went away counts as handled
+
+  python -I -X utf8 tools/notices.py report [--repo DIR]                    each check: how often it spoke, how often what it named was handled, what
+                                                                            nobody took. Advice only: nothing is switched off, no safety guard is in it
+  python -I -X utf8 tools/notices.py answer CODE --text "who, or why not"   the answer to such a problem, kept until it goes away
 
 A text is given once to a session, and again only when it changed; a text posted for one session goes to that one only. A subagent is never given one: it is about the
 project, not about its task. Nothing here blocks, and no error leaves it.
 """
+import argparse
 import datetime
 import hashlib
 import importlib.util
 import json
 import os
 import pathlib
+import re
+import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 BOX, TICK = "notices.json", "project_check.txt"
@@ -27,6 +38,9 @@ CHECK_EVERY = 1800
 MOST = 1500  # characters of one text
 KEEP_SESSIONS = 20
 KEEP_SOURCES = 40
+LINES, REST, KEEP_REST = 3, "notices_rest.json", 60  # KI-388: lines a time; the ones kept for later, for the last 20 conversations
+PROBLEMS, IDLE = "problems.json", 5  # KI-395; a check that spoke this often about nothing anybody handled is named in the report
+FIRST = ("heard:", "stop:")  # what the user said goes before how the last turn ended, and both before the project's lists
 
 
 def _load(name):
@@ -57,14 +71,7 @@ def digest(text):
 def home(folder):
     """The state folder of the project FOLDER belongs to: its DIRECTOR folder's .dw_state, or None (no such project). The
     same place whichever hook asks, so one box serves them all."""
-    folder = pathlib.Path(folder or ".").resolve()
-    for place in [folder, *folder.parents]:
-        for director in (place, place / "DIRECTOR"):
-            if any((director / n).is_file() for n in ("director_work.json", "DIRECTOR_LOG.md")):
-                return director / ".dw_state"
-        if (place / ".git").exists():
-            break
-    return None
+    return _load("_runtime").project_state(folder)
 
 
 def post(state_dir, source, text, now=None, session=None):
@@ -90,9 +97,10 @@ def waiting(state_dir, session, most=2):
     """[(source, text)] SESSION has not been given yet, at most MOST of them. Reads only."""
     if not (pathlib.Path(state_dir) / BOX).is_file():
         return []
-    return [(source, entry["text"]) for source, entry in read_box(state_dir).items()
+    rows = [(source, entry["text"]) for source, entry in read_box(state_dir).items()
             if isinstance(entry.get("text"), str) and session not in (entry.get("given") or [])
-            and entry.get("session") in (None, session)][:most]
+            and entry.get("session") in (None, session)]
+    return sorted(rows, key=lambda row: next((n for n, name in enumerate(FIRST) if row[0].startswith(name)), len(FIRST)))[:most]
 
 
 def given(state_dir, session, sources):
@@ -107,6 +115,18 @@ def given(state_dir, session, sources):
         pass
 
 
+def forget(state_dir, session):
+    """KI-405: SESSION was compacted, so it no longer has what it was given: what is still open goes out again."""
+    try:
+        box = read_box(state_dir)
+        if any(session in (entry.get("given") or []) for entry in box.values()):
+            for entry in box.values():
+                entry["given"] = [s for s in entry.get("given") or [] if s != session]
+            write_box(state_dir, box)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def take(state_dir, session, most=2):
     """The texts of waiting(), marked as given."""
     try:
@@ -116,6 +136,107 @@ def take(state_dir, session, most=2):
         return [text for _, text in rows]
     except Exception:  # noqa: BLE001
         return []
+
+
+def read_json(path):
+    try:
+        data = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def write_json(state_dir, name, data):
+    _load("_runtime").ready_state_dir(pathlib.Path(state_dir))
+    _load("_common").write_json_atomic(pathlib.Path(state_dir) / name, data)
+
+
+def few(state_dir, who, lines, most=LINES):
+    """(the lines to show now, the ones to keep for WHO's next calls). LINES first, in their order, then what was kept before. Reads only."""
+    old = read_json(pathlib.Path(state_dir) / REST).get(who)
+    rows = [row for text in lines for row in str(text).splitlines() if row.strip()]
+    rows = list(dict.fromkeys([*rows, *(old if isinstance(old, list) else [])]))
+    if len(rows) <= most:
+        return rows, []
+    left = rows[most - 1:]
+    return [*rows[:most - 1], f"（另外 {len(left)} 件，接下來幾次工具呼叫會送到）"], left
+
+
+def keep_rest(state_dir, who, left):
+    """What few() left over is kept, or the old rest taken away. A file is only written when it changes."""
+    try:
+        data = read_json(pathlib.Path(state_dir) / REST)
+        if data.get(who, []) == left:
+            return
+        data.pop(who, None)
+        if left:
+            data[who] = left[:KEEP_REST]
+        write_json(state_dir, REST, dict(list(data.items())[-KEEP_SESSIONS:]))
+    except Exception:  # noqa: BLE001 - a reminder never costs the hook its job
+        pass
+
+
+PROBLEM = re.compile(r"^~ (?:WARN|NOTE) ([A-Z][A-Z_]+)\s*([^：\n]*)")
+
+
+def track(state_dir, lines, now=None):
+    """LINES with a sentence behind each one that names the same thing as on an earlier day and that nobody answered. What a line is about
+    is its code and the names before its colon; a code that says nothing any more, or only about other names, was handled."""
+    day = (now or datetime.datetime.now()).date().isoformat()
+    try:
+        book = read_json(pathlib.Path(state_dir) / PROBLEMS)
+        before, out, here = json.dumps(book), [], set()
+        for line in lines:
+            hit = PROBLEM.match(line)
+            if not hit:
+                out.append(line)
+                continue
+            code, about = hit[1], sorted({w for w in re.split(r"[、,，;\s]+", re.sub(r"[（(][^（()）]*[）)]", " ", hit[2])) if re.search(r"[A-Za-z\u4e00-\u9fff]", w) and w != "等"})
+            here.add(code)
+            row = book.setdefault(code, {"days": 0, "handled": 0})
+            if row.get("open") and row.get("about") and about and not set(about) & set(row["about"]):
+                row.update(open=None, answer=None, handled=row["handled"] + 1)
+            if row.get("last") != day:
+                row.update(days=row["days"] + 1, last=day)
+            row.update(open=row.get("open") or day, about=about)
+            if row["open"] != day and not row.get("answer"):
+                line += (f"（{row['open']} 起就在，還沒有人接：處理掉，或寫誰處理、為什麼不處理：notices.py answer {code} --text \"…\"）")
+            out.append(line)
+        for code, row in book.items():
+            if code not in here and row.get("open"):
+                row.update(open=None, answer=None, handled=row["handled"] + 1)
+        if json.dumps(book) != before:
+            write_json(state_dir, PROBLEMS, book)
+        return out
+    except Exception:  # noqa: BLE001
+        return list(lines)
+
+
+def report(state_dir):
+    """The lines of `report`: only counted facts. A hint about the call in hand has no fact that says whether it helped, and that is said."""
+    book, out = read_json(pathlib.Path(state_dir) / PROBLEMS), []
+    for code, row in sorted(book.items(), key=lambda x: (-x[1]["days"], x[0])):
+        says = f"說過 {row['days']} 天，處理掉 {row['handled']} 次"
+        if row.get("open"):
+            says += f"；{row['open']} 起還在，" + (f"回答：{row['answer']}" if row.get("answer") else "沒有人接")
+        if row["days"] >= IDLE and not row["handled"]:
+            says += "。建議：先改文字，再縮小什麼時候說；要不要關由總監決定"
+        out.append(f"  {code} {says}")
+    for name, count in sorted(read_json(pathlib.Path(state_dir) / "hints_count.json").items(), key=lambda x: (-x[1], x[0])):
+        out.append(f"  {name} 送到 {count} 次（有沒有用，沒有事實看得出來）")
+    alone = sum(1 for row in book.values() if row.get("open") and not row.get("answer"))
+    return out + [f"NOTICES: checks={len(book)} nobody_took={alone} never_handled={sum(1 for r in book.values() if r['days'] >= IDLE and not r['handled'])}"
+                  + ("" if out else "（還沒有紀錄）")]
+
+
+def count(state_dir, rule):
+    """One more reminder RULE reached the agent."""
+    try:
+        data = read_json(pathlib.Path(state_dir) / "hints_count.json")
+        data[str(rule)] = int(data.get(str(rule)) or 0) + 1
+        write_json(state_dir, "hints_count.json", data)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def resume_size(director):
@@ -145,8 +266,37 @@ def project_check(state_dir, config=None, now=None):
         tick.write_text("", encoding="utf-8")
         os.utime(tick, (stamp, stamp))
         found = [ledger.note(director, "project", config, once=False), _load("tool_use").ledger_note(director, "project", config, once=False),
-                 resume_size(director)]
-        post(state_dir, "project", "\n".join(x for x in found if x), now)
+                 resume_size(director), "\n".join(_load("tool_use").due(director, config, now))]
+        post(state_dir, "project", "\n".join(track(state_dir, "\n".join(x for x in found if x).splitlines(), now)), now)
         return True
     except Exception:  # noqa: BLE001
         return False
+
+
+def main(argv=None):
+    sys.stdout.reconfigure(encoding="utf-8")
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("action", choices=("report", "answer"))
+    ap.add_argument("code", nargs="?", help="answer: the code of the problem, as the reminder names it")
+    ap.add_argument("--text", help="answer: who does it, or why nobody does")
+    ap.add_argument("--repo", default=".", help="a folder of the project (default: the current one)")
+    a = ap.parse_args(argv)
+    state = home(a.repo)
+    if state is None:
+        print("NOTICES: NOT_RUN no DIRECTOR folder here")
+        return 3
+    if a.action == "report":
+        print("\n".join(report(state)))
+        return 0
+    book = read_json(state / PROBLEMS)
+    if not (a.code and (a.text or "").strip()) or not (book.get(a.code) or {}).get("open"):
+        print(f"NOTICES: NOT_KEPT {'needs CODE and --text' if not (a.code and (a.text or '').strip()) else f'{a.code} is no open problem here'}")
+        return 2
+    book[a.code]["answer"] = " ".join(a.text.split())[:300]
+    write_json(state, PROBLEMS, book)
+    print(f"NOTICES: KEPT {a.code}：{book[a.code]['answer']}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

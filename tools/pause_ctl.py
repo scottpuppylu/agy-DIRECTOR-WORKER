@@ -673,9 +673,10 @@ def main():
         still_out(log_path)
         return 0
     if flag.exists():
+        who, since, _ = read_flag(flag)
         for f in flags:
             f.unlink(missing_ok=True)
-        log(log_path, f"PAUSE off by={by} at={stamp}")
+        log(log_path, f"PAUSE off by={by} at={stamp}" + (f" since={since}" if who == "hook_guard" else ""))  # its pause wrote no "on" line
         print(f"PAUSE: off by {by} at {stamp}")
     else:
         print("PAUSE: off (it was not on)")

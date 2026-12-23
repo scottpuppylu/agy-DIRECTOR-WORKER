@@ -84,7 +84,6 @@ OUTCOMES = ("PASS", "FAIL", "NOT_RUN")
 NEEDS = {"AUTO": "auto", "REVIEW": "review", "PO": "po"}
 CANDIDATE_LINE = re.compile(r"^[ \t]*CANDIDATE[ \t]*[:=][ \t]*`?([0-9a-fA-F]{7,40})\b", re.M)
 CANDIDATE_HEAD = re.compile(r"^[ \t]*CANDIDATE_HEAD[ \t]*[:=][ \t]*`?([0-9a-fA-F]{7,40})\b", re.M)
-DIRECT = re.compile(r"^[ \t]*GOVERNANCE[ \t]*[:=][ \t]*`?Direct\b", re.M | re.I)
 # 4.0.0 B8b (C5): GitHub Actions run conclusions (gh run list --json conclusion)
 CI_FAILED = ("failure", "cancelled", "timed_out", "action_required", "startup_failure", "stale")
 CI_PASSED = ("success", "neutral", "skipped")
@@ -144,6 +143,15 @@ def committed(repo, sha, path):
     if blob.returncode != 0:
         raise git_failed(blob, f"cat-file blob {sha[:12]}:{path}")
     return blob.stdout
+
+
+def is_direct(text, path=None):
+    """The order says it is Direct, and nothing else (_runtime.order_level, KI-411): the one kind with no gate verdict."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.order_level(text, path)[0] == "Direct"
 
 
 def expand(repo, names):
@@ -270,7 +278,7 @@ def cmd_record(a, director, repo):
         path, problem = order_file(director, a.order)
         if problem:
             problems.append(problem)
-        elif not DIRECT.search(path.read_bytes().decode("utf-8-sig", errors="replace")):
+        elif not is_direct(path.read_bytes().decode("utf-8-sig", errors="replace"), path):
             verdict, judged, problem = verdict_candidate(director, repo, a.order)
             if problem:
                 problems.append(problem)
@@ -627,7 +635,7 @@ def check_delivery(director, repo=None, shipped=None, skip_old_e2e=False, config
     path, problem = order_file(director, order) if order else (None, None)
     text = path.read_bytes().decode("utf-8-sig", errors="replace") if path else ""
     conditions, unknown = order_conditions(text)
-    direct = bool(DIRECT.search(text))
+    direct = is_direct(text, path)
     if not order:  # review P1-5: no order, no judgments checked, no final PASS
         problems.append("NO_ORDER: 交付紀錄沒寫工單（record --order），沒辦法核對每個驗收條件")
     elif problem:

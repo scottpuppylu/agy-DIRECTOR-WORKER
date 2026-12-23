@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"<PYTHON>\" -I -X utf8 \"<DW>/tools/hook_guard.py\" --rules \"<DW>/tools/guard_rules.json\" --profile worker --pause-flag \"<PAUSE_FLAG>\" --audit \"<AUDIT_LOG>\"",
+            "command": "\"<PYTHON>\" -I -X utf8 \"<DW>/tools/safe_hook_guard.py\" --rules \"<DW>/tools/guard_rules.json\" --profile worker --pause-flag \"<PAUSE_FLAG>\" --audit \"<AUDIT_LOG>\"",
             "onFailure": "block"
           }
         ]

@@ -5,6 +5,13 @@ what it produced. The full output stays out of the record and out of the convers
           record's `order` field holds the order's ID, REVISION and hash (the hash gate_check.py --hash prints for
           its DISPATCH line), so gate_check --match can tell evidence for an older revision (required from the next
           MAJOR version; exit 2 NOT_RUN when the order cannot be read or its title and file name name two IDs)
+          6.0.0 (KI-393) --reuse: the same check on the same content is not run twice. When --out-dir holds a passed record with the same
+          fingerprint, nothing runs: `EVIDENCE: REUSED file=...`, exit 0. The fingerprint: the commit, every changed or new file, the command and
+          its folder, the program, the packages of its Python, this system, and what the project names as used besides: --uses FILE (an ignored
+          file, a build, settings), --uses-env NAME (only its hash is kept). It is taken before and after; when they differ the record can never be
+          reused. Never reused: a check without --reuse, outside git, one that failed once on this content, a missing or changed artifact, a
+          record of another order. Every tenth time it runs all the same, and --fresh makes it run. A check that measures speed or looks for a
+          fault that comes and goes must not have --reuse; a release runs everything.
   verify  check the record's fields, hash the artifacts again and compare. The last line reports three things apart:
           integrity (artifacts unchanged), test (passed only when the approved check reruns with exit 0; not-rerun
           otherwise) and artifacts (a missing one is never OK)
@@ -59,6 +66,7 @@ import json
 import locale
 import os
 import pathlib
+import platform
 import re
 import shutil
 import subprocess
@@ -232,6 +240,69 @@ def git_state(cwd):
     return {"head": head.strip() if head else None, "dirty": bool(status.strip()) if status is not None else None}
 
 
+REUSE_CHECK = 10  # every tenth time a reusable check runs all the same (provisional: change it when records say so)
+
+
+def fingerprint(command, cwd, uses=(), env=()):
+    """KI-393: the hash of everything a check is known to depend on, or None: not in a git checkout, or something cannot be read."""
+    def ask(*args):
+        done = subprocess.run(["git", "-C", cwd, "--no-optional-locks", *args], capture_output=True, timeout=120)
+        if done.returncode:
+            raise OSError(done.stderr.decode("utf-8", "replace")[:200])
+        return done.stdout.decode("utf-8", "surrogateescape")
+    try:
+        top = pathlib.Path(ask("rev-parse", "--show-toplevel").strip())
+        changed = [p for args in (("diff", "--name-only", "-z", "HEAD"), ("ls-files", "-z", "--others", "--exclude-standard")) for p in ask("-C", str(top), *args).split("\0") if p]
+        files = {f"changed {p}": hash_artifact(top / p)["sha256"] for p in sorted(set(changed))}
+        for path in uses:
+            files[f"uses {path}"] = hash_artifact(pathlib.Path(cwd, path))["sha256"]
+            if files[f"uses {path}"] is None:
+                return None
+        program = shutil.which(command[0]) or python_fallback(command[0])
+        packages = None
+        if re.fullmatch(r"(?i)(?:python[\d.]*|py)(?:\.exe)?", pathlib.Path(program).name):
+            done = subprocess.run([program, "-c", "import sys,importlib.metadata as m;print(sys.version,sorted({(str(d.metadata['Name']),str(d.version)) for d in m.distributions()}))"],
+                                  capture_output=True, timeout=120, cwd=cwd)
+            if done.returncode:
+                return None
+            packages = done.stdout.decode("utf-8", "replace")
+        found = pathlib.Path(program).resolve()
+        facts = {"head": ask("rev-parse", "HEAD").strip(), "files": files, "command": list(command), "cwd": os.path.relpath(cwd, top), "packages": packages,
+                 "program": [found.as_posix(), found.stat().st_size, found.stat().st_mtime_ns], "system": [sys.platform, platform.version(), platform.machine()],
+                 "env": {n: hashlib.sha256(os.environ[n].encode("utf-8", "surrogateescape")).hexdigest() if n in os.environ else None for n in sorted(env)}}
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+    return hashlib.sha256(json.dumps(facts, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def reusable(out_dir, print_, label, binding, artifacts, cwd):
+    """(the record to point at or None, why it runs all the same)."""
+    same = []
+    for path in sorted(pathlib.Path(out_dir).glob("*.json")) if print_ else []:
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(record, dict) and record.get("fingerprint") == print_ and record.get("label") == label:
+            same.append((path, record))
+    if not same:
+        return None, "no record of this content" if print_ else "what it depends on could not all be read"
+    if any(r.get("exit_code") != 0 or r.get("timed_out") or r.get("log_error") for _, r in same):
+        return None, "it failed once on this content"
+    path, record = same[-1]
+    if record.get("order") != binding:
+        return None, "the record belongs to another order"
+    kept = {x.get("path"): x.get("sha256") for x in record.get("artifacts") or []}
+    now_ = {x["path"]: x["sha256"] for x in (hash_artifact(pathlib.Path(cwd, p)) for p in artifacts)}
+    if kept != now_ or None in now_.values():
+        return None, "what it made is not there any more or is not the same"
+    try:
+        used = sum(json.loads(x).get("fingerprint") == print_ for x in (pathlib.Path(out_dir) / "reused.jsonl").read_text(encoding="utf-8").splitlines() if x.strip())
+    except (OSError, ValueError, AttributeError):
+        used = 0
+    return (None, f"every {REUSE_CHECK}th time it runs") if (used + len(same)) % REUSE_CHECK == 0 else ((path, record), "")
+
+
 def cmd_run(a):
     command = a.cmd[1:] if a.cmd[:1] == ["--"] else a.cmd
     if not command:
@@ -249,6 +320,18 @@ def cmd_run(a):
             print(f"EVIDENCE: NOT_RUN {problem}")
             return 2
     cwd = str(pathlib.Path(a.cwd).resolve())
+    print_ = fingerprint(command, cwd, a.uses, a.uses_env) if a.reuse else None
+    if a.reuse:
+        found, why = (None, "--fresh") if a.fresh else reusable(a.out_dir, print_, a.label, binding, a.artifact, cwd)
+        if found:
+            path, record = found
+            with open(pathlib.Path(a.out_dir) / "reused.jsonl", "a", encoding="utf-8", newline="\n") as fh:
+                fh.write(json.dumps({"at": now(), "label": a.label, "fingerprint": print_, "file": path.name}) + "\n")
+            if a.verbose:
+                print("\n".join(record.get("output_tail") or []))
+            print(f"EVIDENCE: REUSED label={a.label} ran={record.get('finished')} seconds_saved={record.get('seconds')} (same content, did not run again; --fresh runs it) file={path}")
+            return 0
+        print(f"~ NOTE EVIDENCE runs: {why}")
     log_file, log_errors = None, []
     if a.log:  # 2.2 (F15): a --log that cannot be opened is NOT_RUN before anything runs, never a record with exit 0
         try:  # a missing parent folder is created (v2.1.0 known issue); one that cannot be made is NOT_RUN
@@ -267,6 +350,8 @@ def cmd_run(a):
               "order": binding}
     if log_errors:
         record["log_error"] = log_errors[0]
+    if print_ and fingerprint(command, cwd, a.uses, a.uses_env) == print_:
+        record["fingerprint"] = print_
 
     out_dir = pathlib.Path(a.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -518,7 +603,7 @@ def approved_check(a, record):
     # the same identity gate_check --match hands check_binding, so both tools judge a record's `order` alike (G03b)
     binding = {"ids": ids, "rev": int(gate.order_revision(text)), "sha": now, "path": a.order,
                "equivalent": gate.equivalent_records(log),
-               "strict": bool(re.search(r"^\s*GOVERNANCE\s*=\s*Strict\b", text, re.M))}
+               "strict": gate.RUNTIME.order_level(text, a.order)[0] == "Strict"}
     if a.brief or a.order_history:  # v2.1.0 known issue: the brief comparison gate_check --match makes, same functions
         brief_lines = []
         try:
@@ -712,6 +797,10 @@ def main():
     run.add_argument("--tail", type=int, default=40, help="last output lines to keep (default 40)")
     run.add_argument("--timeout", type=float, help="seconds before the command is killed")
     run.add_argument("--log", help="also write the full output to this file")
+    run.add_argument("--reuse", action="store_true", help="6.0.0: point at the passed record of the same content instead of running again")
+    run.add_argument("--uses", action="append", default=[], metavar="FILE", help="with --reuse: a file or folder it depends on that git does not see; repeatable")
+    run.add_argument("--uses-env", action="append", default=[], metavar="NAME", help="with --reuse: an environment variable it depends on; repeatable")
+    run.add_argument("--fresh", action="store_true", help="with --reuse: run it all the same")
     run.add_argument("--verbose", action="store_true", help="also print the kept lines")
     run.add_argument("cmd", nargs=argparse.REMAINDER, help="-- command and arguments")
     verify = sub.add_parser("verify", help="compare artifacts with a record")

@@ -100,6 +100,7 @@ PLIST = """<?xml version="1.0" encoding="UTF-8"?>
   <key>ProgramArguments</key><array>{arguments}</array>
   <key>StartCalendarInterval</key><dict><key>Month</key><integer>{month}</integer><key>Day</key><integer>{day}</integer>
     <key>Hour</key><integer>{hour}</integer><key>Minute</key><integer>{minute}</integer></dict>
+  <key>AbandonProcessGroup</key><true/>
 </dict>
 </plist>
 """
@@ -295,8 +296,8 @@ def os_arm(kind, command, name, moment, argv, why):
     return code, out
 
 
-def os_disarm(kind, command, name):
-    """(gone, output): the OS task is removed, or was not there any more."""
+def os_disarm(kind, command, name, own=False):
+    """(gone, output): the OS task is removed, or was not there any more. own: this process is that task."""
     if kind == "schtasks":
         code, out = call(command, ["/Delete", "/TN", name, "/F"])
         low = out.lower()
@@ -314,6 +315,9 @@ def os_disarm(kind, command, name):
     plist = launchd_dir() / f"dw.wake.{name}.plist"
     if not plist.is_file():
         return True, "no plist"
+    if own:  # launchd ends a job it unloads, this process too: the file goes first, nothing may come after the call
+        plist.unlink()
+        return True, call(command, ["remove", f"dw.wake.{name}"])[1]
     code, out = call(command, ["unload", str(plist)])
     plist.unlink()
     return True, out
@@ -548,19 +552,19 @@ def fired(name, *, record, audit_file=None):
     write_record(record, data)
     audit(audit_file, "fired", task)
     kind = task.get("kind")
-    if kind in ("cron", "launchd"):  # one-time: remove the entry that ran (schtasks deletes its own)
-        try:
-            _, command = scheduler()
-            if command:
-                os_disarm(kind, command, name)
-        except CannotRun as error:
-            lines.append(f"~ WARN {error}")
     if task.get("open"):
         try:
             open_it(task["open"])
             lines.append(f"  OPENED {task['open']}")
         except OSError as error:
             lines.append(f"~ WARN OPEN_FAILED {task['open']}: {error}")
+    if kind in ("cron", "launchd"):  # one-time: remove the entry that ran (schtasks deletes its own); last, see os_disarm
+        try:
+            _, command = scheduler()
+            if command:
+                os_disarm(kind, command, name, own=True)
+        except CannotRun as error:
+            lines.append(f"~ WARN {error}")
     return 0, lines + [f"WAKE_OS: FIRED task={name} at={task['fired_at']}"]
 
 

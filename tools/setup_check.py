@@ -67,7 +67,7 @@ CONFIG_MODES = ("general", "beginner")
 CONFIG_STRINGS = ("backup_dir", "protect_director", "director_worktree", "session_map", "pause_flag", "audit_log",
                   "loop_config", "resume_inject")  # 5.0.0 KI-275: loop_config / resume_inject (setup_project_settings)
 CONFIG_LISTS = ("skip_worktrees", "po_pending_files")
-CONFIG_BOOLS = ("hooks", "runtime_guard", "guard_review", "lang_hook",  # 4.0.0: lang_hook (setup_project_settings)
+CONFIG_BOOLS = ("hooks", "runtime_guard", "guard_review", "lang_hook", "stop_gate_hook",  # 4.0.0: lang_hook (setup_project_settings)
                 "inject_scan", "loop_guard")  # 5.0.0 KI-275: setup_project_settings reads both (top-level loop_guard is
                 # the install switch; runtime.loop_guard is the hook's thresholds, a different key)
 CONFIG_PATTERNS = ("trace_id_pattern", "po_item_pattern", "po_open_pattern")
@@ -87,7 +87,9 @@ CONFIG_KEYS = CONFIG_KEYS + ("trunk",)  # 5.0.0 KI-274: the trunk branch, read b
 CONFIG_KEYS = CONFIG_KEYS + ("guard_only", "resume_max_bytes", "order_limits", "protected_tests", "plan_table")  # 5.0.0
 CONFIG_KEYS = CONFIG_KEYS + ("guard_wrapper",)  # 5.1.0 KI-305: read by setup_project_settings.py and doctor.py
 CONFIG_KEYS = CONFIG_KEYS + ("tools_not_used",)  # 5.1.0 KI-319: read by tool_use.decided (doctor, setup, install)
+CONFIG_KEYS = CONFIG_KEYS + ("project_rules",)  # 6.0.0: read by _runtime.project_rules (doctor and every default of 6.0.0)
 CONFIG_KEYS = CONFIG_KEYS + ("waivers",)  # 5.1.0 KI-306: read by _runtime.read_waivers (doctor, guard_check)
+CONFIG_KEYS = CONFIG_KEYS + ("status",)  # 6.0.0 KI-371: read by status_gen.py --config
 CONFIG_KEYS = CONFIG_KEYS + ("requests", "have_it")  # 6.0.0 KI-347, KI-340: read by request_ledger.py and have_it.py
 # KI-275: guard_only / resume_max_bytes (setup_project_settings), order_limits / protected_tests (safety_gate, read by
 # gate_check / scope_check), plan_table (plan_rows_check, stop_gate); selftest reads the tools to keep this complete
@@ -413,6 +415,14 @@ NEIGHBOURS = (("PO_PENDING.md", check_po_pending), ("RESUME_STATE.md", check_res
               ("director_work.json", check_config))
 
 
+def _papers(folder):
+    import importlib.util  # noqa: PLC0415
+    spec = importlib.util.spec_from_file_location("setup_check_gate", pathlib.Path(__file__).with_name("gate_check.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.papers_read(folder)
+
+
 def check_neighbours(folder, notes):
     """2.2.1: problems in the three files beside DIRECTOR_STATE.md; a file not there yet is a note."""
     problems, missing = [], []
@@ -431,6 +441,10 @@ def check_neighbours(folder, notes):
             problems += check_resume_size(path, notes)
     if missing:
         notes.append(f"not checked, not there yet: {', '.join(missing)}")
+    if (folder / "director_work.json").is_file():  # 6.0.0 (KI-420): what is registered is read right here
+        bad, read = _papers(folder)
+        problems += bad
+        notes += read
     check_resume_todo(folder, notes)  # 5.0.0 (KI-045): a note, never a failure
     check_ci_timeout(folder, notes)  # 5.0.0 (C1C ruling 4): a note, never a failure
     check_chain_margin(folder, notes)  # 5.0.0 (KI-066): a note, never a failure

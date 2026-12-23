@@ -9,6 +9,9 @@ character that is not a letter or digit replaced by '-'. Without --project-dir t
 5.1.0 (KI-329): a project folder that is a link (a junction or a symlink) is found by the link's name and by the name of
 the real folder, and is counted once; a current folder reached through a link counts by both of its names.
 
+6.0.0 (KI-389): counted as usage_mix.py counts: a call, a tool call, its result and a compaction once, though a resumed or forked session
+copies them into a second file; a call whose lines carry different numbers has the largest of each.
+
 3.0.0 (D7): a usage value that is not a non-negative number (a bool, text, a negative number) counts as 0, the
 result says `partial: true` with the field names and a `PARTIAL usage:` line; the totals are then a lower bound.
 """
@@ -97,16 +100,24 @@ def main():
     sizes, first_ctx, per_turn = [], [], []
     compacts = files = 0
     common, invalid = load_common(), []  # 3.0.0 (D7): values that are not token counts
+    counted = set()
+
+    def once(kind, key):
+        """True the first time this session record is met, in any file; one without a name of its own always counts."""
+        new = key is None or (kind, key) not in counted
+        counted.add((kind, key))
+        return new
+
     for d in dirs:
         if not d.is_dir():
             print(f"NOT_FOUND {d.name}")
             continue
-        for f in d.rglob("*.jsonl"):
+        for f in sorted(d.rglob("*.jsonl")):  # a copied call always counts in the same file
             if since and os.path.getmtime(f) < since.timestamp():
                 continue
             files += 1
             kind = "subagent" if "subagents" in f.as_posix() else "main"
-            seen, id2tool, last, first, calls_turn = set(), {}, None, True, 0
+            mine, id2tool, last, first, calls_turn = {}, {}, None, True, 0
             with open(f, encoding="utf-8", errors="replace") as fh:
                 for line in fh:
                     if '"usage"' not in line and '"tool_result"' not in line and "compact_boundary" not in line \
@@ -119,7 +130,7 @@ def main():
                     ts = stamp(o)
                     if ts is None or (since and ts < since):
                         continue
-                    if o.get("subtype") == "compact_boundary":
+                    if o.get("subtype") == "compact_boundary" and once("compact", o.get("uuid")):
                         compacts += 1
                     m = o.get("message") if isinstance(o.get("message"), dict) else {}
                     content = m.get("content")
@@ -132,6 +143,8 @@ def main():
                             calls_turn = 0
                         for b in content if isinstance(content, list) else []:
                             if not (isinstance(b, dict) and b.get("type") == "tool_result"):
+                                continue
+                            if not once("result", b.get("tool_use_id")):
                                 continue
                             name = id2tool.get(b.get("tool_use_id"), "?")
                             c = b.get("content")
@@ -148,40 +161,44 @@ def main():
                     for b in content if isinstance(content, list) else []:
                         if isinstance(b, dict) and b.get("type") == "tool_use":
                             id2tool[b.get("id")] = b.get("name", "?")
-                            tool_calls[b.get("name", "?")] += 1
+                            tool_calls[b.get("name", "?")] += once("tool", b.get("id"))
                     u = m.get("usage")
-                    key = m.get("id") or o.get("requestId")
-                    if not u or key in seen:
+                    key = m.get("id") or o.get("requestId") or o.get("uuid")
+                    if not u or key not in mine and not once("call", key):
                         continue
-                    seen.add(key)
+                    numbers = common.usage_numbers(u, USAGE_KEYS, "usage.", invalid)
+                    if key in mine:  # a later line of the same call
+                        mine[key][2] = [max(pair) for pair in zip(mine[key][2], numbers)]
+                        continue
+                    mine[key] = [ts, m.get("model", "?"), numbers]
                     calls_turn += 1
-                    inp, cr, cc, out = common.usage_numbers(u, USAGE_KEYS, "usage.", invalid)
-                    ctx = inp + cr + cc
-                    tot["calls"] += 1
-                    tot["input"] += inp
-                    tot["cache_read"] += cr
-                    tot["cache_create"] += cc
-                    tot["output"] += out
-                    part[kind]["calls"] += 1
-                    part[kind]["context"] += ctx
-                    model[m.get("model", "?")] += ctx
-                    sizes.append(ctx)
-                    b = ("<100k" if ctx < 1e5 else "100-250k" if ctx < 2.5e5 else "250-500k" if ctx < 5e5
-                         else "500-750k" if ctx < 7.5e5 else ">=750k")
-                    buckets[b] += 1
-                    buckets[b + " tokens"] += ctx
-                    if first and kind == "main":
-                        first_ctx.append(ctx)
-                    first = False
-                    if cc > 50000:
-                        gap = (ts - last).total_seconds() / 60 if last else None
-                        g = "start" if gap is None else "gap<5m" if gap < 5 else "gap5-60m" if gap < 60 else "gap>60m"
-                        big_create["count"] += 1
-                        big_create["tokens"] += cc
-                        gap_create[g] += 1
-                    last = ts
             if calls_turn:
                 per_turn.append(calls_turn)
+            for ts, name, (inp, cr, cc, out) in mine.values():
+                ctx = inp + cr + cc
+                tot["calls"] += 1
+                tot["input"] += inp
+                tot["cache_read"] += cr
+                tot["cache_create"] += cc
+                tot["output"] += out
+                part[kind]["calls"] += 1
+                part[kind]["context"] += ctx
+                model[name] += ctx
+                sizes.append(ctx)
+                b = ("<100k" if ctx < 1e5 else "100-250k" if ctx < 2.5e5 else "250-500k" if ctx < 5e5
+                     else "500-750k" if ctx < 7.5e5 else ">=750k")
+                buckets[b] += 1
+                buckets[b + " tokens"] += ctx
+                if first and kind == "main":
+                    first_ctx.append(ctx)
+                first = False
+                if cc > 50000:
+                    gap = (ts - last).total_seconds() / 60 if last else None
+                    g = "start" if gap is None else "gap<5m" if gap < 5 else "gap5-60m" if gap < 60 else "gap>60m"
+                    big_create["count"] += 1
+                    big_create["tokens"] += cc
+                    gap_create[g] += 1
+                last = ts
     if not sizes:
         print(f"NO_DATA: no usage records found (files: {files}); this is not a measured 0")
         return 1

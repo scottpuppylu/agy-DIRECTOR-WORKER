@@ -3,7 +3,7 @@
 
 Usage: python -I -X utf8 tools/browser_check.py [--chrome PATH] [--page PATH]
 Browser lookup: --chrome, env DW_CHROME, google-chrome / chromium / chrome on PATH, Windows Chrome and Edge install paths.
-No browser found: prints "SKIP browser_check: <reason>" and exits 0; with env DW_REQUIRE_BROWSER=1 it exits 1 instead (CI).
+No browser found: prints "SKIP browser_check: NOT_CHECKED <reason>" and exits 3 (6.0.0, KI-411: not a pass); with env DW_REQUIRE_BROWSER=1 it exits 1 instead (CI).
 Prints one line per check "name=True/False" and the browser version at the end; exit 1 if any check fails.
 Uses a fake Artifact SDK, no network, no real data. Standard library only (Python 3.9+)."""
 import argparse
@@ -137,9 +137,18 @@ def find_chrome(explicit):
     return None
 
 
+def nothing_checked(name, why, folder=None):
+    """6.0.0 (KI-411): the last line and exit code 3 when nothing was looked at (_runtime.py): never a pass."""
+    import importlib.util  # noqa: PLC0415
+    spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.nothing_checked(name, why, folder)
+
+
 def skip(reason):
-    print("SKIP browser_check: " + reason)
-    return 1 if os.environ.get("DW_REQUIRE_BROWSER") == "1" else 0
+    code = nothing_checked("SKIP browser_check", reason)
+    return 1 if os.environ.get("DW_REQUIRE_BROWSER") == "1" else code
 
 
 def version(chrome):

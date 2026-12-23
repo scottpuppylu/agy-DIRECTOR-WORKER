@@ -659,7 +659,8 @@ def interrupted_hint(resume_path, created=None):
     redo = [i for i in items if i[2]]
     names = ", ".join(f"PID {pid}" for pid, *_ in items[:4])
     text = (f"IN_FLIGHT 有 {len(items)} 件被打斷（{names}）：程序不在或 PID 已換人，完成檔也不在。"
-            + ("擷取／量測／打包／匯入要重做，不沿用舊產物。" if redo else "確認產物完整再用。"))
+            + ("擷取／量測／打包／匯入要重做，不沿用舊產物。" if redo else "確認產物完整再用。")
+            + ("" if len(redo) == len(items) else "其他的讀一下是什麼工作：產生檔案或數字的，也要重做。"))  # KI-404
     return text
 
 

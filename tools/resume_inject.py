@@ -36,6 +36,7 @@ import importlib.util
 import json
 import pathlib
 import re
+import subprocess
 import sys
 
 DEFAULT_SECTIONS = ("OPEN ITEMS", "OPEN_ITEMS", "OPEN_DECISIONS", "IN_FLIGHT", "未完成", "待辦")
@@ -241,7 +242,11 @@ def project_lines_of(path, text, config=None, now=None, stdin_text=""):
         notices = load("notices")
         state = notices.home(path.resolve().parent)
         if isinstance(call, dict) and state is not None and not call.get("agent_id"):
+            if call.get("source") == "compact":  # KI-405
+                notices.forget(state, str(call.get("session_id") or "-"))
             out += notices.take(state, str(call.get("session_id") or "-"))
+        if isinstance(call, dict) and state is not None and call.get("source") != "compact" and not call.get("agent_id"):  # KI-394: another one takes over
+            out += taken_over(path.resolve().parent, str(call.get("session_id") or ""))
         if isinstance(call, dict) and call.get("source") == "compact" and call.get("transcript_path"):  # KI-360
             reader = load("transcript_reader")
             line = reader.compact_advice(reader.compactions(call["transcript_path"]))
@@ -249,6 +254,20 @@ def project_lines_of(path, text, config=None, now=None, stdin_text=""):
     except Exception:  # noqa: BLE001 - a hook never fails, and the state itself is printed already
         pass
     return out
+
+
+def taken_over(director, session, seconds=8):
+    """KI-394: what handoff.py takeover finds wrong, at most four lines; nothing when the same hands go on."""
+    try:
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(pathlib.Path(__file__).with_name("handoff.py")), "takeover", "--director", str(director),
+                               "--session", session], capture_output=True, encoding="utf-8", errors="replace", timeout=seconds, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return [f"~ WARN HANDOFF 換手檢查 {seconds} 秒沒跑完，還沒查：跑 handoff.py verify"]
+    if done.returncode == 0:
+        return []
+    lines = [line for line in done.stdout.splitlines() if line.startswith("  - ")]
+    return ["~ WARN HANDOFF 換了人接手，紀錄對不起來，先補齊再往下做（handoff.py verify）：", *lines[:3],
+            *([f"  - 還有 {len(lines) - 3} 項"] if len(lines) > 3 else [])]
 
 
 def missed_wake_line(config=None, now=None, grace_min=10.0):

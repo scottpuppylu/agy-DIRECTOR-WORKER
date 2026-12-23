@@ -126,6 +126,11 @@ CONDITIONS_HEAD = re.compile(r"^[ \t]*\|(?=[^\n]*(?:test|測試))(?=[^\n]*(?:ref
                              re.M | re.I)
 
 
+def tables_in(section):
+    """KI-404: the heading lines of the tables a section has, for the Director to see whether one is the table that is asked for."""
+    return "; ".join(m.group(1).strip()[:80] for m in list(re.finditer(r"(?m)^[ \t]*(\|[^\n]*)\n[ \t]*\|[-:| \t]+$", section))[:3])
+
+
 def has_conditions_table(section):
     """True when the section holds a test-vs-reference conditions table with at least one data row."""
     m = CONDITIONS_HEAD.search(section)
@@ -211,7 +216,9 @@ def check_defect(defect, fields, folder, c0=True):
             problems += diagnosis_warnings(sections[n], f"{study} SET {n}")
         if not has_conditions_table(sections[n]):
             problems.append(f"~ WARN NO_CONDITIONS_TABLE {study} SET {n}: start the study with a `| item | test conditions "
-                            "| reference conditions |` table (how the test ran vs how the reference ran)")
+                            "| reference conditions |` table (how the test ran vs how the reference ran)"
+                            + (f"; tables found there: {tables_in(sections[n])}. If one of them is it, write 測試 and 參考 in its heading"
+                               if tables_in(sections[n]) else ""))
     return problems
 
 
@@ -383,7 +390,7 @@ def main(argv=None):
         print(f"ROUNDS: {'FAIL' if failed else 'PASS'} files={len(files)} defects={defects} failed={failed} across=yes")
         return 1 if failed else 0
     files = [pathlib.Path(p) for p in a.resume] or sorted(pathlib.Path(a.dir).glob("RESUME_STATE*.md"))
-    defects = failed = 0
+    defects = failed = told = 0
     if not files:
         print(f"ROUNDS: FAIL no RESUME_STATE*.md in {a.dir}")
         return 1
@@ -402,6 +409,7 @@ def main(argv=None):
         if rows is None:
             print(f"OK   {f}: no FIX_ROUNDS field")
             continue
+        told += 1
         for defect, fields, raw in rows:
             defects += 1
             problems = check_defect(defect, fields, f.parent, prior_art_found(text, f.parent))
@@ -410,6 +418,9 @@ def main(argv=None):
             print(f"{'FAIL' if hard else 'OK  '} {f}: {raw.lstrip('- ')}")
             for p in problems:
                 print(p if p.startswith("~") else f"  - {p}")
+    if not told and not failed:  # 6.0.0 (KI-411): no file says how many rounds, so nothing was looked at
+        print(f"ROUNDS: NOT_CHECKED files={len(files)} defects=0: no file has a FIX_ROUNDS field")
+        return 0
     print(f"ROUNDS: {'FAIL' if failed else 'PASS'} files={len(files)} defects={defects} failed={failed}")
     return 1 if failed else 0
 

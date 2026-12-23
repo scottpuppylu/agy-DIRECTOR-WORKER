@@ -75,7 +75,7 @@ DEFAULTS = {
                   # 5.1.0 (KI-323): minutes after the reset to wake, 2-60; None = the tools' own (stop_gate 2, reset_time 3)
                   "wake_margin_min": None,
                   "max_blocks": 1, "dispatch_log": None, "legal_marker": "BLOCKED_ON_PO",
-                  # 4.0.0 B7 (N13): a done claim with no real output is reminded of (None = stop_gate.DONE_CLAIM)
+                  # N13: work changed and not checked stops once (false: off); done_claim: the words where no conversation can be read
                   "done_needs_output": True, "done_claim": None,
                   # 4.0.0 B9a (P2-4): with no transcript, a file named as output must be newer than this many seconds
                   "output_fresh_s": 3600,
@@ -126,7 +126,9 @@ DEFAULTS = {
               "write_tools": ["Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch", "mcp__*__write*",
                               "mcp__*__edit*", "mcp__*__create_file", "mcp__*__create_directory", "mcp__*__move_file",
                               "mcp__*__delete_file", "mcp__*__apply_patch", "mcp__*__str_replace*"],
-              "director_may_write": []},
+              "director_may_write": [],
+              # 6.0.0 (KI-344): globs of the files the project lives on, and those the user called important: no change without an order
+              "core_files": []},
     "restart": {"inflight_globs": ["*.lock", ".dw_locks/*.lock"], "dispatch_log": None, "typing_file": None,
                 "typing_window_s": 120},
     # 4.0.0 B7 (N11): proof that the rules were really loaded (doctor.py --rules-load). log: the rule-load records the
@@ -157,12 +159,16 @@ def merge(base, extra):
     return out
 
 
+CONFIG_IN_USE = None  # 6.0.0: the --config this process was given; project_rules reads the same file
+
+
 def load_runtime(config=None):
     """(settings, base folder): the runtime block of director_work.json over DEFAULTS. A config that cannot be read
     raises ValueError; no config gives the defaults with the current folder as base."""
+    global CONFIG_IN_USE
     if not config:
         return copy.deepcopy(DEFAULTS), pathlib.Path.cwd()
-    path = pathlib.Path(config)
+    path = CONFIG_IN_USE = pathlib.Path(config)
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
     except OSError as error:
@@ -425,6 +431,165 @@ def guard_wrapper(data, tree, wrapper, trees=()):
     return {"command": command, "entries": wanted, "change": wanted != now}, f"{wrapper} stands in for hook_guard.py ({detail})"
 
 
+# ---- 6.0.0: the project's own rules win: which of DW's defaults this project does another way, `project_rules` ----
+
+# name: (what DW does when the project says nothing, is it about safety)
+PROJECT_DEFAULTS = {
+    "mcp_question": ("外掛工具第一次用時問一次：會不會花錢、寄出、刪除、公開（KI-410）", True),
+    "consent_reading": ("使用者對放寬安全、驗收的回答，總監讀過並記下判斷才算（KI-408）", True),
+    "delete_names": ("刪分支、標籤或工作資料夾：每個名字都列給使用者看過（consent.py）", True),
+    "own_scratch": ("這個對話自己建立、沒有報告提到的暫存夾可以刪（KI-369）", True),
+    "order_first": ("改到專案的檔案卻對不到工單：每個對話停一次，先說明（KI-344、KI-354）", False),
+    "nothing_checked": ("什麼都沒查到就印 NOT_CHECKED，結束碼 3，不算通過（KI-411）", False),
+    "known_issues_file": ("已知問題總表放在 DIRECTOR/KNOWN_ISSUES.md；use 寫檔案路徑，沒有這種東西寫 off（gate_check.py --final，KI-420）", True),
+    "anti_repeat_file": ("防重犯索引放在 DIRECTOR/ANTI_REPEAT_INDEX.md；use 寫檔案路徑，沒有寫 off（KI-420）", True),
+    "plan_file": ("計畫放在 DIRECTOR/PLAN.md；use 寫檔案路徑，沒有寫 off（KI-420）", False),
+    "requests_file": ("使用者的要求清單放在 DIRECTOR/REQUESTS.md；use 寫檔案路徑，沒有寫 off（request_ledger.py，KI-420）", False),
+    "frozen_file": ("不能改的清單放在 DIRECTOR/FROZEN_LIST.md；use 寫檔案路徑，沒有寫 off（gate_check.py --final，KI-420）", True),
+    "saving": ("存檔（git add／commit、寫接續檔）在用量到停止線時也放行（KI-412）", False),
+    "blocked_mark": ("待辦寫 BLOCKED、「卡住：」或 UNBLOCK_AT 才算卡住（stop_gate.py）", False),
+    "decided_state": ("成果的狀態欄只寫決定的字（已放進、不用…）才算決定了（request_ledger.py）", False),
+    "wake_margin": ("額度重置後隔幾分鐘才醒：2 到 3 分；use 寫分鐘數，最少 1（stop_gate.py wake、reset_time.py）", False),
+    "archive_done": ("接續檔只搬標了完成的段落（resume_archive.py）", False),
+}
+SOURCE_FILE = re.compile(r"`?(?P<file>[^`]+?\.\w+)`?(?::(?P<line>\d+))?(?=$|[\s,，;；（(、#])")
+
+
+def rule_source(path, source):
+    """Does the file (and the line, when given) a project rule names as its source exist? The rule has to be the project's: written
+    in its own files, where the user can read it. Looked for beside the config, in the worktree and in the main checkout."""
+    hit = SOURCE_FILE.match(source)
+    if not hit:
+        return False
+    top, common = git_folders(path.parent)
+    for root in (path.parent, path.resolve().parent.parent, top, common.parent if common is not None else None):
+        found = root / hit["file"] if root is not None else None
+        if found is not None and found.is_file():
+            lines = found.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+            return not hit["line"] or 0 < int(hit["line"]) <= len(lines) and bool(lines[int(hit["line"]) - 1].strip())
+    return False
+
+
+def project_rules(folder, config=None):
+    """({name: {"rule", "use", "source"}}, [note]) from `project_rules` of the project's director_work.json. A row takes the place
+    of DW's default of that name: "off" (as before 6.0.0), or the project's own words, used in the place of DW's. source: the
+    project's file that says so (`CLAUDE.md:12`, `DIRECTOR/DECISION_REGISTER.md DD-012`); without it, with a file or line that is
+    not there, or with a name nobody knows, the row does not count and one note says why."""
+    try:
+        path = pathlib.Path(config or CONFIG_IN_USE or project_config(folder)[0] or "")
+        rows = json.loads(path.read_text(encoding="utf-8-sig")).get("project_rules") if path.name else None
+    except (OSError, ValueError, AttributeError):
+        return {}, []
+    if rows is None:
+        return {}, []
+    if not isinstance(rows, list):
+        return {}, ['PROJECT_RULE_INVALID "project_rules" is not a list: none applied']
+    valid, notes = {}, []
+    for number, row in enumerate(rows, 1):
+        row = row if isinstance(row, dict) else {}
+        texts = {k: row[k].strip() for k in ("rule", "use", "source") if isinstance(row.get(k), str) and row[k].strip()}
+        lacks = [k for k in ("rule", "use", "source") if k not in texts]
+        if lacks:
+            notes.append(f"PROJECT_RULE_INVALID {texts.get('rule') or f'#{number}'}: no {', '.join(lacks)}; DW's default holds")
+        elif texts["rule"] not in PROJECT_DEFAULTS:
+            notes.append(f"PROJECT_RULE_UNKNOWN {texts['rule']}: not one of {', '.join(PROJECT_DEFAULTS)}")
+        elif not rule_source(path, texts["source"]):
+            notes.append(f"PROJECT_RULE_SOURCE {texts['rule']}: {texts['source']!r} is not a file (or line) of this project; write "
+                         "where the user's words or the project's rule stands, such as CLAUDE.md:12; DW's default holds")
+        else:
+            valid[texts["rule"]] = texts
+    return valid, notes
+
+
+def project_rule(name, folder, config=None):
+    """The project's row for one of DW's defaults, else None: the one question every check of 6.0.0 asks before it does its default."""
+    try:
+        return project_rules(folder or os.getcwd(), config)[0].get(name)
+    except Exception:  # noqa: BLE001 - a config that cannot be read changes nothing
+        return None
+
+
+PAPER_FILES = {"known_issues_file": "KNOWN_ISSUES.md", "anti_repeat_file": "ANTI_REPEAT_INDEX.md", "plan_file": "PLAN.md",
+               "requests_file": "REQUESTS.md", "frozen_file": "FROZEN_LIST.md"}
+
+
+def registered(rule, base):
+    """6.0.0 (KI-420): the file the project registered for RULE (project_rules), else DW's own name in BASE, the DIRECTOR folder; None: the
+    project says it has none. The file may not be there."""
+    base = pathlib.Path(base)
+    use = (project_rule(rule, str(base)) or {}).get("use", "")
+    if use.lower() == "off":
+        return None
+    tried = [base / use, base.parent / use] if use else [base / PAPER_FILES[rule]]
+    return next((p for p in tried if p.is_file()), tried[0])
+
+
+NOT_CHECKED = 3  # not 0 (passed), 1 (failed) or 2 (could not start): it ran and found nothing to look at
+
+
+def nothing_checked(name, why, folder=None):
+    """6.0.0 (KI-411): the last line of a check that looked at nothing, and its exit code. A project whose rule is `off` gets the
+    exit code 0; the line still says that nothing was checked."""
+    own = project_rule("nothing_checked", folder)
+    print(f"{name}: NOT_CHECKED {why}" + (f" (exit 0: the project's rule, {own['source']})" if own else "; this is not a pass"))
+    return 0 if own and own["use"].lower() == "off" else NOT_CHECKED
+
+
+def director_read(name, folder, problems, which=None, bind="", offer=True):
+    """6.0.0 (KI-404): (what still stops, notes) of a check that stops at words. The PROBLEMS that match WHICH (all without it) go once the
+    Director read exactly these and kept one line why (consent.py stopped_at, READ_AND_GO); until then all of them stop and one note says
+    how. BIND: the thing they are about; when it changes he reads again. Nothing can be kept there: nothing goes."""
+    problems = list(problems)
+    picked = [p for p in problems if which is None or re.search(which, p)]
+    if not picked:
+        return problems, []
+    tool = pathlib.Path(__file__).with_name("consent.py")
+    try:
+        spec = importlib.util.spec_from_file_location("dw_consent", tool)
+        consent = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(consent)
+        key, why = consent.stopped_at(str(folder), name, "\n".join(picked), bind)
+    except (OSError, ValueError) as error:
+        return problems, [f"READ_AND_GO {type(error).__name__}：這裡記不了，只能照上面說的改"] if offer else []
+    if why:
+        return [p for p in problems if p not in picked], [f"{p}; read by the Director: {why}" for p in picked]
+    command = f"python -I -X utf8 \"{tool.as_posix()}\" judged {key} 同意 --cwd \"{pathlib.Path(folder).as_posix()}\" --note \"為什麼沒有問題\""
+    some = "" if len(picked) == len(problems) else f"（只有這 {len(picked)} 項：{'；'.join(p[:50] for p in picked[:3])}）"
+    return problems, [f"READ_AND_GO 真的有問題就改；總監讀過、確定沒有問題，記一句就放行{some}：{command}"] if offer else []
+
+
+def rule_words(name, folder):
+    """(is DW's default off, the project's own words) of a default that looks for written marks."""
+    own = project_rule(name, folder)
+    if not own:
+        return False, []
+    return own["use"].lower() == "off", [w.strip() for w in re.split(r"[、,，]", own["use"]) if w.strip()]
+
+
+def note_project_rules(folder, audit, config=None, session_id=None):
+    """One kind=rule_override line in the action log per row, once (again when the row changed)."""
+    try:
+        rows = project_rules(folder, config)[0]
+        if not rows or not audit:
+            return
+        parts = {}
+        for name in ("rule_change", "audit_log", "_common"):
+            spec = importlib.util.spec_from_file_location("dw_pr_" + name, pathlib.Path(__file__).with_name(f"{name}.py"))
+            parts[name] = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(parts[name])
+        log = parts["audit_log"].expand(audit)
+        done = pathlib.Path(str(log) + ".project_rules")
+        kept = json.loads(done.read_text(encoding="utf-8")) if done.is_file() else {}
+        for name, row in rows.items():
+            if kept.get(name) == row:
+                continue
+            parts["rule_change"].log_override(log, name, row["source"], row["use"], session_id, safety=PROJECT_DEFAULTS[name][1])
+        if kept != rows:
+            parts["_common"].write_json_atomic(done, rows)
+    except Exception:  # noqa: BLE001 - the record is best effort; the project's rule holds without it
+        pass
+
+
 # ---- 5.1.0 (KI-319): which tools the project uses (tool_use.py keeps the record) ----
 
 def tool_home(folder, config=None):
@@ -584,11 +749,94 @@ def local_checks(gate, context, folder=None, seconds=LOCAL_CHECK_SECONDS):
 
 
 def at(base, value):
-    """A configured path, relative to base; None stays None."""
+    """A configured path, relative to base; None stays None. 6.0.0 (KI-371): `.dw_state` and what is in it is in the one state folder of the
+    project (state_home); a project that names another folder keeps it."""
     if value in (None, ""):
         return None
     path = pathlib.Path(value)
-    return path if path.is_absolute() else base / path
+    if path.is_absolute():
+        return path
+    return state_home(base).joinpath(*path.parts[1:]) if path.parts[:1] == (STATE_DIR_NAME,) else base / path
+
+
+def project_state(folder):
+    """The state folder of the project FOLDER is in: that of its DIRECTOR folder (the one with the log, else with director_work.json), or None.
+    Looked for from FOLDER up to the top of its checkout, so a worktree and a repo inside a repo keep their own."""
+    folder = pathlib.Path(folder or ".").resolve()
+    for place in [folder, *folder.parents]:
+        for name in ("DIRECTOR_LOG.md", CONFIG_NAME):
+            for director in (place, place / "DIRECTOR"):
+                if (director / name).is_file():
+                    return director / STATE_DIR_NAME
+        if (place / ".git").exists():
+            break
+    return None
+
+
+ADOPTED = "adopted.json"  # {an older state folder: when its files were taken over}
+
+
+def state_home(folder):
+    """6.0.0 (KI-371): the one state folder for FOLDER: the project's (project_state), else the one at the top of the checkout, else FOLDER's own.
+    Before, each hook used the folder it was started in. What is kept in FOLDER/.dw_state from then is taken over once and stays there;
+    when that cannot be done, the older folder goes on being used, so no record is lost."""
+    folder = pathlib.Path(folder or ".").resolve()
+    old, new = folder / STATE_DIR_NAME, project_state(folder)
+    top = git_folders(folder)[0]
+    if new and not top and new.parent not in (folder, folder / "DIRECTOR") and not (new.parent / "DIRECTOR_LOG.md").is_file():
+        new = None  # without git, a settings file somewhere above says nothing about this folder: it may be another project's
+    if new is None:
+        new = (top or folder) / STATE_DIR_NAME
+    if new == old or not old.is_dir():
+        return new
+    try:
+        taken = json.loads((new / ADOPTED).read_text(encoding="utf-8")) if (new / ADOPTED).is_file() else {}
+        if old.as_posix() not in taken:
+            adopt(old, new)
+            taken[old.as_posix()] = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+            whole_file(new / ADOPTED, json.dumps(taken, ensure_ascii=False, indent=1))
+    except (OSError, ValueError, AttributeError, TypeError):
+        return old
+    return new
+
+
+def taken_over(folder):
+    """Were the records of this older state folder copied into the project's one? Then they are read there."""
+    folder = pathlib.Path(folder).resolve()
+    try:
+        return folder.as_posix() in json.loads((state_home(folder.parent) / ADOPTED).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+
+
+def whole_file(path, text):
+    spec = importlib.util.spec_from_file_location("dw_common", pathlib.Path(__file__).with_name("_common.py"))
+    common = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(common)
+    common.write_text_atomic(path, text)
+
+
+def both(old, new):
+    """Two records of the same kind as one: what only one has is kept; what both have is as in NEW."""
+    if isinstance(old, dict) and isinstance(new, dict):
+        return {**old, **{k: both(old[k], v) if k in old else v for k, v in new.items()}}
+    return [x for x in old if x not in new] + new if isinstance(old, list) and isinstance(new, list) else new
+
+
+def adopt(old, new):
+    """Copy every state file of OLD into NEW; where NEW has one of that name, both() of them. OLD is not touched."""
+    ready_state_dir(new)
+    for path in sorted(p for p in old.rglob("*") if p.is_file() and p.name not in (".gitignore", ADOPTED)):
+        there = new / path.relative_to(old)
+        there.parent.mkdir(parents=True, exist_ok=True)
+        text = path.read_text(encoding="utf-8")
+        if there.is_file():
+            kept = there.read_text(encoding="utf-8")
+            if path.suffix == ".json":
+                text = json.dumps(both(json.loads(text), json.loads(kept)), ensure_ascii=False, indent=1)
+            else:  # a record line by line
+                text = "".join(f"{x}\n" for x in [*[x for x in text.splitlines() if x not in kept.splitlines()], *kept.splitlines()])
+        whole_file(there, text)
 
 
 def dig(data, dotted):
@@ -660,7 +908,83 @@ def tool_text(call):
     return json.dumps(data, ensure_ascii=False, sort_keys=True)
 
 
+def is_saving(call):
+    """6.0.0 (KI-412): hook_guard.saving for the other hooks: a call that only saves work is never stopped by a limit. A project
+    whose rule `saving` is off keeps its limits for it. When hook_guard cannot be loaded nothing changes."""
+    try:
+        if (project_rule("saving", call.get("cwd")) or {}).get("use", "").lower() == "off":
+            return False
+        spec = importlib.util.spec_from_file_location("dw_hook_guard", pathlib.Path(__file__).with_name("hook_guard.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.saving(call)
+    except Exception:  # noqa: BLE001
+        return False
+
+
 # ---- time ----
+
+LEVELS = ("Direct", "Standard", "Strict")
+LEVEL_LINE = re.compile(r"^[ \t>*|`-]*GOVERNANCE[ \t`*]*[:=：＝|]([^\r\n]*)", re.M)
+LEVEL_WORD = re.compile(r"(?<![A-Za-z])(?:Direct|Standard|Strict)(?![A-Za-z])", re.I)
+
+
+def upgraded_at(tools=None):
+    """(seconds, sure): when this project got DW 6. sure: install.py wrote it down (INSTALL_MANIFEST.json, `since`); otherwise the
+    date of the VERSION file, which only proves that an older file is older."""
+    here = pathlib.Path(tools or pathlib.Path(__file__).parent)
+    try:
+        said = parse_iso((json.loads((here / "INSTALL_MANIFEST.json").read_text(encoding="utf-8")).get("since") or {}).get("6") or "", local=True)
+        if said is not None:
+            return said.timestamp(), True
+    except (OSError, ValueError, AttributeError):
+        pass
+    for path in (here / "VERSION", here.parent / "VERSION"):
+        with contextlib.suppress(OSError):
+            return path.stat().st_mtime, False
+    return None, False
+
+
+def made_at(path):
+    """When a file was first there: its first commit or its own date, the earlier one; None when it is gone."""
+    import subprocess
+    path = pathlib.Path(path)
+    try:
+        dates = [path.stat().st_mtime]
+        done = subprocess.run(["git", "-C", str(path.resolve().parent), "log", "--format=%ct", "--", path.name], capture_output=True, encoding="utf-8",
+                              errors="replace", timeout=30)
+        dates += [int(line) for line in done.stdout.split() if line.isdigit()]
+    except (OSError, subprocess.SubprocessError):
+        return dates[0] if "dates" in locals() else None
+    return min(dates)
+
+
+def order_age(path, tools=None):
+    """"old": the order was there before the project got DW 6; "new": it was not; "" when nobody can tell."""
+    when, sure = upgraded_at(tools)
+    made = made_at(path) if path is not None and when is not None else None
+    if made is None:
+        return ""
+    return "old" if made < when else "new" if sure else ""
+
+
+def order_level(text, path=None, tools=None):
+    """6.0.0 (KI-411): (level, why). level: Direct, Standard or Strict as the order's GOVERNANCE line says it; why is then "".
+    A line that names none, or more than one, cannot be read: such an order is checked as Strict and why says so. Only an order
+    that was there before the project got DW 6 stays as it was: level None, and why says what is not checked."""
+    values = [m.group(1).split(" #")[0].strip(" \t`*|") for m in LEVEL_LINE.finditer(text)]
+    if any(re.match(r"Strict\b", v) for v in values):
+        return "Strict", ""
+    said = values[0] if values else None
+    names = LEVEL_WORD.findall(said or "")
+    if len({n.lower() for n in names}) == 1 and said.lower().startswith(names[0].lower()):
+        return names[0].capitalize(), ""
+    what = "工單沒有 GOVERNANCE 這一行" if said is None else f"等級寫成「{said[:60]}」，認不得"
+    fix = "把那行寫成 GOVERNANCE = Direct、Standard 或 Strict 其中一個"
+    if order_age(path, tools) == "old":
+        return None, f"NOT_CHECKED GOVERNANCE: {what}；這是升級前的舊工單，Strict 才有的檢查沒有做，不算通過。要查就{fix}"
+    return "Strict", f"GOVERNANCE: {what}，照最嚴的 Strict 查。{fix}"
+
 
 def now_utc(override=None):
     """Now (aware, UTC), or the --now ISO text a test passes."""
@@ -797,11 +1121,11 @@ def toml_key(text, key, default=None):
     return data.get(key, default)
 
 
-def suggest_wake(reset, margin_min=2, most=3):
-    """The wake time for a known reset time: reset + 2-3 minutes (most: a project that set a longer margin). It never computes a reset time itself."""
+def suggest_wake(reset, margin_min=2, most=3, least=2):
+    """The wake time for a known reset time: reset + 2-3 minutes (most, least: a project that set another margin). It never computes a reset time itself."""
     if reset is None:
         raise ValueError("no reset time: write RESET_AT: UNKNOWN and poll every 30 minutes instead")
-    if not 2 <= margin_min <= most:
+    if not least <= margin_min <= most:
         raise ValueError("the margin is 2 or 3 minutes" if most == 3 else f"the margin is 2 to {most} minutes")
     return reset + datetime.timedelta(minutes=margin_min)
 

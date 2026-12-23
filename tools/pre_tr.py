@@ -114,6 +114,15 @@ def run_check(check, base, repo, timeout):
     return done.returncode == 0, time.monotonic() - start, lines[-5:] + [f"exit {done.returncode}"]
 
 
+def nothing_checked(name, why, folder=None):
+    """6.0.0 (KI-411): the last line and exit code 3 when nothing was looked at (_runtime.py): never a pass."""
+    import importlib.util  # noqa: PLC0415
+    spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.nothing_checked(name, why, folder)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", required=True, help="the pre-tr-v1 JSON config")
@@ -144,6 +153,7 @@ def main(argv=None):
     base = pathlib.Path(a.config).resolve().parent
     checks = failed = missing = 0
     bad_inputs = input_findings(a.config, repo)
+    inputs = json.loads(pathlib.Path(a.config).read_text(encoding="utf-8-sig")).get("inputs")
     for line in bad_inputs:
         print(line)
     for name in sorted(hit):
@@ -175,6 +185,15 @@ def main(argv=None):
     blocked = failed or missing or bad_inputs or (a.strict and free)
     if blocked:
         print("BLOCK: the test request waits until every check passes and every touched class has a check")
+    if a.dry_run and not blocked:
+        print(f"PRE_TR: DRY_RUN classes={len(hit)} checks={checks} unclassified={len(free)}: listed, nothing was run (dry run)")
+        return 0
+    if not checks and not blocked and not inputs:  # an input that was looked at is a check
+        why = f"classes={len(hit)} checks=0 unclassified={len(free)}: no check ran"
+        if hit:  # each class says why it has none: the project decided that
+            print(f"PRE_TR: NOT_CHECKED {why} (by design, see the reasons above)")
+            return 0
+        return nothing_checked("PRE_TR", why, repo)
     print(f"PRE_TR: {'BLOCK' if blocked else 'PASS'} classes={len(hit)} checks={checks} failed={failed} "
           f"missing={missing} unclassified={len(free)} inputs_bad={len(bad_inputs)}" + (" (dry run)" if a.dry_run else ""))
     return 1 if blocked else 0

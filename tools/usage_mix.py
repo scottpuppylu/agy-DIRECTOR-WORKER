@@ -513,7 +513,7 @@ def kfmt(x):
 
 def render(res):
     lines = [f"USAGE_MIX files={res['files']} sessions={res['sessions_read']} calls={res['calls']} "
-             f"eq={res['eq_total'] / 1e6:.1f}M range={res['range']}" + (f" session={res['session']}" if res["session"] else "")]
+             f"eq={res['eq_total'] / 1e6:.1f}M range={res['range']}" + (f" session={res['session']}" if res["session"] else "") + " groups=estimate(by tool and command names)"]
     for g in GROUPS:
         t = res["targets"].get(g)
         mark = f"  target {t['target']} {'OK' if t['ok'] else 'MISSED'}" if t else ""

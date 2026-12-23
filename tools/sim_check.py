@@ -112,6 +112,15 @@ def key_tolerances(items):
     return out
 
 
+def nothing_checked(name, why, folder=None):
+    """6.0.0 (KI-411): the last line and exit code 3 when nothing was looked at (_runtime.py): never a pass."""
+    import importlib.util  # noqa: PLC0415
+    spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.nothing_checked(name, why, folder)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--patch-config", required=True, metavar="JSON", help="the named config the patch reads")
@@ -160,6 +169,10 @@ def main(argv=None):
     if failed:
         print("fix the simulation first: the test request waits until the patch and the simulation agree"
               + (" and the simulation reproduces the last measured run" if a.measured else ""))
+    params = len(lines) - sum(l.startswith("~") for l in lines)
+    if not failed and (not params or a.measured and not count):
+        return nothing_checked("SIM_CHECK", f"params={params} measured={count}: " + ("no parameter to compare" if not params else
+                               "the measured file holds no number"), pathlib.Path(a.patch_config).resolve().parent)
     print(f"SIM_CHECK: {'FAIL' if failed else 'PASS'} params={len(lines) - sum(l.startswith('~') for l in lines)} "
           f"mismatched={bad} measured={count} off={off}")
     return 1 if failed else 0

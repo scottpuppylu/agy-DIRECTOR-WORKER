@@ -2,6 +2,8 @@
 
 Claude Code runs it before every Bash / PowerShell tool call and passes the call as JSON on stdin. A call nothing
 flags exits 0 silently, so it costs no context. What a flagged call gets depends on --mode:
+6.0.0 (KI-418): pushing, publishing or sending, deleting, paying and loosening the safety settings stop in EVERY mode (exit 2) while the
+user's yes is not on record (consent.py): asks_first. What follows is about everything else.
   remind (default)  exit 0, the call runs; one JSON line on stdout: "systemMessage" (shown to the user) and
                     hookSpecificOutput.additionalContext (shown to the model), both "hook_guard reminder [ID]: reason",
                     the second with a note that this is only a reminder. A call the user approved in the conversation
@@ -166,16 +168,19 @@ rule of guard_rules.json in "purpose"); rules_purpose_check.py runs their near-b
 5.0.0 KI-228 (fail closed): an error inside the checks (a line the parser cannot handle, a bug) used to end the hook
 with a traceback and exit 1, and the platform runs a call whose hook exited 1, so no rule had looked at it. Now any
 such error ends as HOOK_ERROR, in every --mode and with --hook pre-tool too: a worker (and a cleaner) is denied (exit
-2, or the json block), the Director is asked (with --hook pre-tool, which has no ask, the Director gets the same text
-as a reminder and the call runs). The message names the error and the way out. A bad option, rules, sessions or loop
-config file stays exit 1 with its own message (a setup error, shown by doctor / guard_check), and an error of the
-loop reminder, which runs after every rule passed the call, is ignored.
+2, or the json block), and from 6.0.0 (KI-419) the Director too; reading, saving work and the repair command run
+(safe_hook_guard.py small_check). A rules or sessions file that cannot be read is such an error too: exit 1 let every call run. The
+message names the error and the way out. A bad option or loop config file stays exit 1 with its own message (a setup error, shown by
+doctor / guard_check; started by safe_hook_guard.py such a call is stopped too), and an error of the loop reminder, which runs after every rule passed the call, is ignored.
 """
 import argparse
+import ast
 import base64
 import binascii
 import bisect
 import datetime
+import fnmatch
+import functools
 import glob
 import importlib.util
 import json
@@ -186,6 +191,8 @@ import re
 import shutil
 import subprocess
 import sys
+import textwrap
+import time
 import traceback
 
 GIT_OPTS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"}
@@ -222,7 +229,7 @@ BLOCK_RULES = [
                    ["Bash", "powershell -NoProfile -EncodedCommand RwBlAHQALQBEAGEAdABlAA=="],
                    ["PowerShell", "pwsh -File scripts/run.ps1 -e prod"]]},
     {"id": "HOOK_ERROR", "purpose": "5.0.0 KI-228: a call the checks fail on (an error inside hook_guard) is not let "
-     "through unchecked: a worker is denied, the Director is asked",
+     "through unchecked: it is stopped, the Director's too; reading, saving work and the repair go on (6.0.0 KI-419)",
      "why_not_remind": "no rule looked at such a call, so it may be any call, a secret read or a guarded-file write "
      "included (those are denied in every mode); a crashed hook used to exit 1, which the platform runs as if allowed",
      "allowed": "run the step in a simpler form (one command per call, or the commands in a script file run as bash "
@@ -232,6 +239,13 @@ BLOCK_RULES = [
                    ["Bash", "for f in a b; do echo \"$f\" > /dev/null; done"],
                    ["Bash", "echo ${HOME:-/tmp} `date` $'a\\tb'"], ["PowerShell", "$f = 'a.md'; Get-Content $f | Select-Object -First 3"],
                    ["Bash", "sort -ro out.txt in.txt"]]},
+    {"id": "ASK_FIRST", "purpose": "6.0.0 KI-418: pushing, publishing or sending, deleting, paying and loosening the safety settings wait "
+     "for the user's yes on record, in every mode",
+     "why_not_remind": "none of them can be taken back, and a host told not to ask runs what an ask or a reminder lets through",
+     "allowed": "the user agreed: the Director records which message (consent.py messages, then grant) and the same call runs; not asked "
+                "yet: ask him once (a worker reports to the Director)",
+     "negatives": [["Bash", "git fetch origin main"], ["Bash", "gh pr view 3"], ["Bash", "npm pack --dry-run"],
+                   ["Bash", "git status && git log -3"]]},
     {"id": "protected", "purpose": "stop a delete or move of a path the sessions file protects",
      "why_not_remind": "the protected files are other lines' inputs; deleting them breaks work that is not visible here",
      "negatives": [["Bash", "cp notes/a.txt notes/b.txt"], ["Bash", "mv a.txt b.txt"], ["Bash", "ls DIRECTOR"]]},
@@ -248,8 +262,17 @@ BLOCK_RULES = [
                    ["Bash", "git restore --staged notes.txt"], ["Bash", "echo \"git reset --hard\""]]},
     {"id": "DW6", "purpose": "a session marked director does not change files itself",
      "why_not_remind": "the Director's writes skip the worker's review; the platform setting is the fence, this the belt",
+     "allowed": "dispatch it; a small fix (a typo, a colour, one number) he records with consent.py small --why TEXT FILE and makes himself, "
+                "then git add / git commit -m TEXT -- FILE",
      "negatives": [["Bash", "git status"], ["Bash", "git branch --list"], ["Read", "PLAN.md"],
                    ["Bash", "tree -L 2 docs"], ["Bash", "tree -R docs"], ["Bash", "tree -P R -L 1 docs"]]},
+    {"id": "NO_ORDER", "purpose": "6.0.0 KI-344, KI-354: a worker or subagent that changes a project file no order covers stops once and says what it "
+     "is; a file registered as a core file (runtime.roles.core_files) waits for its order",
+     "why_not_remind": "work handed out by chat skips every check of the order, and nobody notices until it is merged",
+     "allowed": "covered by an order that is out: nothing stops. No order: tell the Director, who adds it, or, when it is a small thing or what the "
+                "user just asked for, make the same call again (stopped once per conversation)",
+     "negatives": [["Bash", "git diff src/app.py"], ["Write", "DIRECTOR/RESUME_STATE.md"], ["Write", "docs/notes.md"], ["Bash", "python -m pytest -q"],
+                   ["Bash", "python build.py > build.log"]]},
 ]
 WRAPPERS = {"sudo", "env", "command", "exec", "nohup", "time", "xargs", "call", "timeout", "nice", "ionice", "stdbuf",
             "doas", "watch"}
@@ -954,6 +977,9 @@ def git_reason(args):
         return ("deleting a branch needs the PO's approval (docs/08). Allowed: ask the PO about this branch by its whole name "
                 "(delete the local branch NAME?), after the yes record it (tools/consent.py grant) and run `git branch -d NAME` (-D when "
                 "it is not merged): the hook checks the record; without a yes report it to the Director")
+    if sub in ("filter-branch", "filter-repo") and not {"--analyze", "--dry-run", "--help", "-h"} & set(rest):
+        return ("git filter-branch / filter-repo rewrites history (docs/08): every commit gets another number and what it leaves out is gone. "
+                "Allowed: take the content out in a new commit; a secret that is already public needs its key changed, report it")
     # 5.0.0 (KI-164): git tag -d / -f is rule G53 in guard_rules.json (ask), not a built-in deny
     return None
 
@@ -1425,8 +1451,9 @@ SESSION_PROFILES = PROFILES + ("cleaner",)
 CLEANER_OPEN = ("delete",)
 # rule categories whose deny holds in every mode (remind and ask too): an approval does not cover reading a secret
 HARD_DENY = ("secret",)
-DECISIONS = ("deny", "ask", "none")
-KINDS = {"shell": ("cmd",), "path": ("tools", "globs"), "mcp": ("words",)}
+# 6.0.0 (KI-410): "look": the first call is given back once with a question, the model judges and calls again
+DECISIONS = ("deny", "ask", "look", "none")
+KINDS = {"shell": ("cmd",), "path": ("tools", "globs"), "mcp": ()}
 WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 SHELL_TOOLS = ("Bash", "PowerShell", "Monitor")  # Monitor runs a shell command; checked as Bash
 PATH_FIELDS = ("file_path", "notebook_path", "path")
@@ -1572,7 +1599,7 @@ def rule_problems(rule, seen):
     seen.add(rid)
     decision = rule.get("decision")
     if not (isinstance(decision, dict) and set(decision) == set(PROFILES) and all(d in DECISIONS for d in decision.values())):
-        out.append(f"{rid}: decision must give worker and director each deny, ask or none")
+        out.append(f"{rid}: decision must give worker and director each deny, ask, look or none")
     text = rule.get("reason")
     if not (isinstance(text, str) and text.strip()) or re.search(r"[<>]", text or ""):
         out.append(f"{rid}: reason must be text without angle brackets")
@@ -1593,6 +1620,8 @@ def rule_problems(rule, seen):
         for key in ("bare", "shell_write", "shown"):
             if key in m and not isinstance(m[key], bool):
                 out.append(f"{rid}: {key} must be true or false")
+        if m["kind"] == "mcp" and not (string_list(m.get("words", m.get("tools"))) and string_list(m.get("tools", m.get("words")))):
+            out.append(f"{rid}: match mcp needs a list tools (whole tool names, * allowed) or words, or both")
         for key in ("path_args", "path_except"):
             if key in m and not string_list(m[key], empty=key == "path_except"):
                 out.append(f"{rid}: {key} must be a list of globs")
@@ -2118,6 +2147,26 @@ def edit_script_words(name, rest):
     return words if script_given else words[1:]
 
 
+# 6.0.0: the parameters every cmdlet has that take a value, and their short names
+PS_COMMON = ("erroraction", "warningaction", "informationaction", "progressaction", "errorvariable", "warningvariable",
+             "informationvariable", "outvariable", "outbuffer", "pipelinevariable")
+PS_COMMON_SHORT = {"ea", "wa", "infa", "proga", "ev", "wv", "iv", "ov", "ob", "pv"}
+
+
+def without_common(rest):
+    """REST without `-ErrorAction SilentlyContinue`, `-ea 0` and the like: that value is no file. Read as one it was the destination
+    of `Copy-Item a b -ErrorAction Stop`, so the real one was not looked at. The short names only on a PowerShell line."""
+    out, words, ps = [], list(rest), getattr(rest, "ps", False)
+    while words:
+        word = words.pop(0)
+        key = word[1:].lower() if word.startswith("-") and not getattr(word, "quoted", False) else ""
+        if key in PS_COMMON or ps and key and (key in PS_COMMON_SHORT or len([p for p in PS_COMMON if p.startswith(key)]) == 1):
+            words = words[1:]
+        else:
+            out.append(word)
+    return out
+
+
 def cmdlet_words(name, rest):
     """A PowerShell-style write verb: the values of -Path / -LiteralPath / -FilePath / -NewName and the positional
     words, without the values of parameters that are not paths (-ItemType File, -Value x, -Encoding utf8);
@@ -2154,6 +2203,7 @@ def written_words(name, rest, cwd):
         return edit_script_words(name, rest)
     if name in OUTPUT_OPTIONS:
         return option_outputs(name, rest)
+    rest = without_common(rest)
     if "-" in name or name in FIRST_PATH_ONLY or any(a.lower() in PS_PATH_PARAMS | PS_VALUE_PARAMS | {"-name"} for a in rest):
         if name not in COPY_VERBS:
             return cmdlet_words(name, rest)
@@ -2871,10 +2921,13 @@ def inline_writes(command, shell="bash", commands=None, cwd=None, unseen=None):
     return [p for p in exact if p], [p for p in guessed if p]
 
 
-def read_inline(command, shell, commands, cwd, unseen=None):
+def read_inline(command, shell, commands, cwd, unseen=None, codes_seen=None):
     exact, guessed, stdin, dynamic, counted = [], [], {}, {}, set()
 
     def scan(kind, code, args):
+        if codes_seen is not None:  # 6.0.0 (KI-430): the Python code itself is wanted, not what it writes
+            codes_seen.extend([str(code)] if kind == "py" else [])
+            return
         paths, partial, unknown = code_writes(code, kind, cwd)
         exact.extend(paths)
         guessed.extend(partial)
@@ -2982,7 +3035,8 @@ def pause_allows(data, profile, call):
     if tool in pause.get("allow_tools", []) or tool in data.get("internal_report_tools", []):
         return True
     if tool.startswith("mcp__") and pause.get("allow_mcp_read_only"):
-        return mcp_kind(tool, data, cwd)[0] == "read"
+        read_only = data.get("read_only_mcp_prefixes", ["get", "list", "read", "search", "query", "status"])
+        return mcp_action(tool).split("_")[0] in read_only
     if tool in WRITE_TOOLS:
         value = next((tool_input[f] for f in PATH_FIELDS if isinstance(tool_input.get(f), str) and tool_input[f]), None)
         home = rule_path(str(pathlib.Path.home()), None)
@@ -3005,6 +3059,30 @@ def pause_allows(data, profile, call):
                                   for n, rest in commands)
 
 
+# 6.0.0 (KI-412): saving what is done. git add / commit in any order with looking (no --amend, no --no-verify: those change or
+# skip something), and writing the files the next session reads
+SAVE_GIT = r"git(?-i: -C \S+| --no-pager| -c user\.(?:name|email)=(?:\S+|'[^']*'|\"[^\"]*\"))* "
+SAVING = {"pause": {"allow_write": ["**/RESUME_STATE*.md", "**/RESUME_HISTORY_*.md", "**/TASK_REPORT*.md"], "allow_shell": {p: [
+    SAVE_GIT + r"(?:status|log|diff|show|rev-parse)(?!.*--output)(?: .*)?",
+    SAVE_GIT + r"(?:add|commit)(?!.* (?:--amend|--no-verify|-n)(?: |$))(?: .*)?"] for p in ("worker", "director")}}}
+# the text of a commit message written as a here-document whose end word is quoted (nothing in it runs), or a PowerShell '...' one. The first
+# line that is the end word ends it: what stands after that line runs, so no such line may stand before the last one
+FIXED_TEXT = {"bash": re.compile(r"\"\$\(cat <<-?[ \t]*(['\"])(\w+)\1[ \t]*\r?\n(?:(?![ \t]*\2[ \t]*\r?\n)[^\n]*\n)*[ \t]*\2[ \t]*\r?\n?[ \t]*\)\""),
+              "powershell": re.compile(r"@'[ \t]*\r?\n(?:(?!'@)[^\n]*\n)*'@")}
+
+
+def saving(call):
+    """Does this call only save work: git add / commit, or a write to the resume file or the task report? Such a call runs at any
+    time: paused, over the usage line, or repeated."""
+    call = shell_view(call)
+    data = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
+    if isinstance(data.get("command"), str):
+        call = {**call, "tool_input": {**data, "command": FIXED_TEXT["powershell" if call.get("tool_name") == "PowerShell" else "bash"].sub('"text"', data["command"])}}
+        if not re.search(r"\bgit\b[^\n;|&]*\s(?:add|commit)(?![\w-])", call["tool_input"]["command"]):
+            return False  # only looking saves nothing
+    return pause_allows(SAVING, "worker", call)
+
+
 def pause_verdict(call, data=None, profile="worker"):
     """5.0.0 (KI-060, KI-061, WO-410-32, KI-213): the one pause verdict of both pause paths, hook_guard.py --pause-flag
     and pause_ctl.py --hook pre-tool: True when the call may run while paused. Always: the reading tools
@@ -3012,7 +3090,7 @@ def pause_verdict(call, data=None, profile="worker"):
     pause section (its tools, read-only MCP tools, read-only shell lines, progress files). data None: the
     guard_rules.json beside this file; a file that cannot be read, or data with no pause section, leaves the first part."""
     tool = call.get("tool_name") if isinstance(call.get("tool_name"), str) else ""
-    if tool in PAUSE_READ_TOOLS or pause_ctl_line(call):
+    if tool in PAUSE_READ_TOOLS or pause_ctl_line(call) or saving(call):
         return True
     if data is None:
         try:
@@ -3068,11 +3146,9 @@ def load_rules(path):
     seen, problems = set(), []
     for rule in data["rules"]:
         problems += rule_problems(rule, seen)
-    for key in ("internal_report_tools", "read_only_mcp_prefixes"):
+    for key in ("internal_report_tools", "read_only_mcp_prefixes", "mcp_no_question_servers"):
         if key in data and not string_list(data[key], empty=True):
             problems.append(f"{key} must be a list of strings")
-    if "mcp" in data and not (isinstance(data["mcp"], dict) and all(string_list(data["mcp"].get(k, []), empty=True) for k in MCP_WORDS)):
-        problems.append(f"mcp must be an object of word lists: {', '.join(MCP_WORDS)}")
     if "pause" in data:
         problems += pause_problems(data["pause"])
     if "auto_pause" in data:
@@ -3134,6 +3210,7 @@ class Args(list):
     piped = ()
     ps = False  # 5.1.0 (KI-296): a command of a PowerShell script
     text = False  # 5.1.0 (KI-296): 'set' alone is text in PowerShell (ps_shown reads & 'printenv')
+    first = ""  # 6.0.0 (KI-369): the command name as written, for $T='x', which is no command
 
 
 PIPE_RESET = ("", ";", "&&", "||", "&", "\n", "$(", "`")
@@ -3298,7 +3375,7 @@ def simple_commands(command, shell="bash", depth=0, values=None, scripts=None):
         if not args:
             continue
         name, rest = command_name(args[0]), Args(args[1:])
-        rest.ps = shell == "powershell"
+        rest.ps, rest.first = shell == "powershell", str(args[0])
         rest.text = rest.ps and not rest and getattr(args[0], "quoted", False)
         if "xargs" in wrappers or shell == "powershell":
             rest.piped = tuple(piped)
@@ -3467,6 +3544,7 @@ def path_words(name, rest):
         if not given and out:
             out = out[1:]
         return [w for w in out if not URL_WORD.match(w)]
+    rest = without_common(rest)
     out, i, with_value = [], 0, OPTS_WITH_VALUE.get(name, set())
     while i < len(rest):
         if rest[i].startswith("-") and len(rest[i]) > 1:
@@ -3638,6 +3716,26 @@ def transcript_folders(projects):
 
 
 PROJECTS_GLOB = re.compile(r"(?:~/\.claude|\{claude_config\})/projects(?:/[^/]*/?|$)")
+def transcript_links(projects):
+    """6.0.0 (KI-402): [(real file, "project/name.jsonl")] of the transcripts right below a project folder that are links
+    themselves. Asked only for a file whose name ends as a transcript's."""
+    found = []
+    for folder in transcript_projects(projects):
+        try:
+            found += [(os.path.realpath(e.path), f"{os.path.basename(folder)}/{e.name}") for e in os.scandir(folder)
+                      if e.name.lower().endswith(".jsonl") and e.is_symlink()]
+        except OSError:
+            continue
+    return found
+
+
+def transcript_projects(projects):
+    try:
+        return [e.path for e in os.scandir(projects) if e.is_dir()]
+    except OSError:
+        return []
+
+
 LINKED = {}  # projects/ as the rules write it -> [(real folder, the same folder as the rules write it)]; one look per run
 
 
@@ -3652,6 +3750,10 @@ def both_places(target, home):
         for real, at in LINKED[base]:
             if real != at and (target.rstrip("/") == real or target.startswith(real + "/")):
                 out.append(at + target[len(real):])
+        if target.lower().endswith(".jsonl"):
+            if base + "/*" not in LINKED:
+                LINKED[base + "/*"] = [(rule_path(real, None), base + "/" + name) for real, name in transcript_links(base)]
+            out += [at for real, at in LINKED[base + "/*"] if real == target]
     return out
 
 
@@ -3676,13 +3778,6 @@ def mcp_action(tool):
     return re.sub(r"[^a-z0-9]+", "_", action.lower()).strip("_")
 
 
-# 6.0.0 (KI-410): what a rules file of an older version does not say
-MCP_WORDS = {"read_words": ["get", "list", "read", "search", "query", "status", "find", "fetch", "describe", "show", "view", "lookup", "count"],
-             "joining": ["and", "then", "or", "plus"], "read_names": ["sort_order", "share_price", "pay_table"],
-             "acting": ["buy", "pay", "subscribe", "renew", "refund", "send", "publish", "delete", "destroy", "purge", "wipe", "erase", "uninstall",
-                        "create_pr", "create_pull_request", "authorize", "authorise"]}
-
-
 def mcp_call(call):
     """6.0.0 (KI-410): the call of a wrapper tool (Antigravity's call_mcp_tool) as the call of the MCP tool it names, with that
     tool's input; any other call as it is."""
@@ -3700,69 +3795,92 @@ def mcp_call(call):
     return dict(call, tool_name=f"mcp__{server}__{tool}", tool_input=inner if isinstance(inner, dict) else {})
 
 
-def mcp_words(data):
-    """The word lists of the rules file's "mcp" section over MCP_WORDS; read_only_mcp_prefixes (before 6.0.0) are reading words too."""
-    own = data.get("mcp") if isinstance(data, dict) and isinstance(data.get("mcp"), dict) else {}
-    out = {k: own.get(k, v) for k, v in MCP_WORDS.items()}
-    return dict(out, read_words=[*out["read_words"], *((data or {}).get("read_only_mcp_prefixes") or [])])
-
-
-def mcp_match(m, action, words):
-    """The word of the rule's list that the action name says, or None. Every word of the name counts. A name that begins with a
-    reading word (get_order, list_comments) is about the thing, unless the word stands after and / then / or
-    (check_and_buy, list_or_purchase) or can only be something done (list_delete, get_pay)."""
-    if action is None or action in words["read_names"]:
-        return None
-    parts, acting, reads = action.split("_"), words["acting"], action.split("_")[0] in words["read_words"]
-    says = lambda names: [w for w in m["words"] if (f"_{w}_" in f"_{'_'.join(names)}_" if "_" in w else w in names)]
-    found = says(parts)
-    if not found:
-        return None
-    if not reads:
-        return found[0]
-    joined = mcp_joined(parts, words)
-    return next((w for w in found if w in acting), None) or next(iter(says(joined)), None)
-
-
-def mcp_joined(parts, words):
-    """The words after the first and / then / or of a name, [] when none joins two things."""
-    joined = []
-    for at, word in enumerate(parts):
-        if word in words["joining"] and 0 < at < len(parts) - 1:
-            joined = parts[at + 1:]
-            break
-    return joined
-
-
-def mcp_confirmed(tool, cwd):
-    """Whether the Director confirmed for this project that the tool only reads (consent.py tool-reads); a record that cannot be
-    read confirms nothing."""
-    try:
-        return tool in load_consent().read_tools(cwd or os.getcwd())
-    except Exception:  # noqa: BLE001 - no record, no exception to the rule
+def mcp_match(m, action, read_only, tool=""):
+    """Does the match name this tool (`tools`: whole names), or a word of its name (`words`, not when the name begins with a
+    reading word)? Words are a guess: the rules of this pack only ask about them (decision look); a rules file of the user's
+    own may still stop on words he chose."""
+    if action is None:
         return False
+    if any(fnmatch.fnmatchcase(tool, pattern) for pattern in m.get("tools", [])):
+        return True
+    words = action.split("_")
+    if words[0] in read_only:
+        return False
+    return any(f"_{w}_" in f"_{action}_" if "_" in w else w in words for w in m.get("words", []))
 
 
-def mcp_kind(tool, data=None, cwd=None):
-    """6.0.0 (KI-410): (what an MCP tool's name says it does, the word that says so). The one place every platform asks:
-    "pay" / "send" / "delete" / "config" (the category of the rule that stops it: wait for the user's yes), "read", or None: the
-    name says neither, so the platform does what it did before. data: the rules, default the guard_rules.json beside this file."""
-    data = data or load_rules(str(pathlib.Path(__file__).with_name("guard_rules.json")))
-    action, words = mcp_action(tool), mcp_words(data)
-    for rule in data["rules"]:
-        for m in as_list(rule["match"]):
-            word = mcp_match(m, action, words) if m["kind"] == "mcp" else None
-            if word:
-                return ("read", "confirmed") if mcp_confirmed(tool, cwd) else (rule["category"], word)
-    parts = action.split("_")
-    if action in words["read_names"] or parts[0] in words["read_words"] and not mcp_joined(parts, words):
-        return "read", action if action in words["read_names"] else parts[0]
-    return None, None
+# 6.0.0 (KI-410): a name that begins so and joins nothing on (get_order, list_comments) is not asked about. The words 5.1.0 did not know
+# (read_only_mcp_prefixes of the rules file are the ones it did) excuse no name it stopped: view_update_settings waits (KI-419)
+MCP_READING = {"get", "list", "read", "search", "query", "status", "find", "fetch", "describe", "show", "view", "lookup", "count", "check",
+               "guide", "help", "wait"}
+MCP_ASK = "請看這個工具會做什麼；會花錢、寄出、刪除、公開或改設定的，使用者同意過嗎？"
 
 
-def mcp_way_out(tool, word):
-    return (f" [the name says `{word}`; if this tool only reads, the Director reads its description and confirms it once: "
-            f"consent.py tool-reads {tool} --why TEXT]")
+def lasting_yes(tool, own, kind=None):
+    """6.0.0 (KI-410): what the Director does when the project says OWN, no questions about MCP tools, and this tool still waits: the rule
+    counts, by one lasting record that rests on the user's own words (consent.py grant --always)."""
+    if kind == "刪除":  # consent.py takes no lasting yes for it
+        return "專案規則寫了外掛工具不用問；會刪東西的例外，每次都要列清單問使用者。"
+    source = own.get("source") or ""
+    line = source if re.search(r":\d+$", source) else "檔案:行號"
+    return (f"專案規則（{source}）寫了外掛工具不用問：會花錢、送出的，總監用使用者那句話登記一次長期，以後就不再問："
+            f"consent.py grant --always --rule {line} --message 編號 -- {tool}（花錢的再加 --limit 總額 --field 金額欄位；"
+            "不知道是哪一則，先不寫 --message，它會告訴你怎麼找、怎麼問）")
+
+
+def mcp_question(call, data, profile="worker", now=None, config=None):
+    """6.0.0 (KI-410): the text to give back INSTEAD of running this MCP call, or None: run it. Nothing is concluded from the name.
+    A tool whose name holds a word of a rule (paying, sending, deleting, settings: MCP_ASKED) waits until somebody has read what it does
+    and the Director has registered it, once for the project, in every mode. Before the first call to a server
+    at all, when the name does not begin with a reading word (a payment can be called anything), the call comes back once per
+    conversation and agent. The Director registers what a tool does (consent.py
+    tool, KINDS): one that looks or can be undone is never asked about again; one that pays, sends or deletes needs a consent of
+    the user that covers this call, every time. -> (rule id, text). Every platform's guard calls this one; a record that cannot be kept asks nothing."""
+    call = mcp_call(call)
+    tool = call.get("tool_name") if isinstance(call.get("tool_name"), str) else ""
+    rules = [r for r in (data or {}).get("rules", []) if rule_decision(r, profile) != "none"]
+    if not re.match(r"mcp__.+?__.", tool) or tool in data.get("internal_report_tools", []) or shell_view(call) is not call:
+        return None
+    action, server = mcp_action(tool), re.match(r"mcp__.+?(?=__)", tool).group(0)
+    parts, cwd = action.split("_"), call.get("cwd")
+    own = load_runtime().project_rule("mcp_question", cwd, config)  # the project's own rule wins
+    asked = [r for r in rules if r.get("category") in MCP_ASKED]
+    hit = next((r for r in asked for m in as_list(r["match"]) if m["kind"] == "mcp" and mcp_match(m, action, (), tool)), None)
+    reads = parts[0] in MCP_READING and not {"and", "then", "or"} & set(parts[1:-1])
+    reads = reads and (hit is None or parts[0] in data.get("read_only_mcp_prefixes", ["get", "list", "read", "search", "query", "status"]))
+    try:
+        consent = load_consent()
+        kind = consent.tool_kind(cwd if isinstance(cwd, str) else os.getcwd(), tool, None if reads else server)
+    except Exception:  # noqa: BLE001 - nothing can be read: nothing is registered
+        consent = kind = None
+    if kind and consent.KINDS[kind]:
+        try:
+            fine, why = consent.tool_call(call, tool, now=now)
+        except Exception as error:  # noqa: BLE001 - not known is never a yes
+            fine, why = False, f"同意的紀錄讀不到（{type(error).__name__}）：先問使用者"
+        lasting = f"\n{lasting_yes(tool, own, kind)}" if own and own["use"].lower() == "off" else ""
+        return None if fine else ("MCP", f"這一步還沒執行：`{tool}` 登記的是「{kind}」，每次都要對得到使用者的同意。{why}{lasting}")
+    if reads or kind and consent.tool_kind(cwd if isinstance(cwd, str) else os.getcwd(), tool) or not any(rule_decision(r, profile) == "look" for r in asked):
+        return None
+    rule = held = hit and hit["id"]
+    if own and own["use"].lower() == "off" and not held:  # the project may leave out the question, not the yes to a payment
+        return None
+    if rule is None and server[5:] in data.get("mcp_no_question_servers", []):
+        return None
+    try:
+        if not held and not load_consent().ask_tool(call, tool if rule else server, server, now=now):
+            return None
+    except Exception:  # noqa: BLE001 - a question that cannot be remembered would come back for ever
+        return None
+    record = f"python -I -X utf8 \"{str(pathlib.Path(__file__).with_name('consent.py')).replace(chr(92), '/')}\" tool"
+    text = (f"這一步還沒執行：`{tool}` {own['use'] if own else MCP_ASK}\n"
+            + ("先讀它的說明，總監登記它是哪一類之後，照原樣再呼叫就會執行。" if held else "沒有這些後果，或使用者已經同意這一次：照原樣再呼叫一次就會執行。")
+            + "還沒同意：先問使用者（工作線和子代理回報總監），不要換別的工具做同一件事。")
+    text += (f"\n總監登記一次它是哪一類：{record} {tool if rule else server} 查詢|可還原|花錢|送出|刪除（查詢、可還原以後不再問；其他三類每次都要對得到使用者的同意）"
+             + ("" if rule else "。登記整個伺服器時，名字有明顯字樣的工具仍各問一次"))
+    if own and own["use"].lower() == "off":
+        text += "\n" + lasting_yes(tool, own)
+    return rule or "MCP", text
 
 
 DELETE_CHECK = {"record": ".dw_delete_guard.jsonl", "ttl_hours": 12,
@@ -3785,8 +3903,8 @@ def delete_targets(data, commands, cwd, home):
     for name, rest in commands:
         if not any(shell_match(m, name, rest, cwd, home) for m in shells):
             continue
-        skip = False
-        for word in rest:
+        skip, words = False, deleted_words(name, rest) if rest.ps else None
+        for word in rest if words is None else words:  # 6.0.0 (KI-369): PowerShell's parameters read as it reads them
             if skip:
                 skip = False
                 continue
@@ -4200,7 +4318,10 @@ def memory_backup(call, now=None):
             archive = pathlib.Path(match.group(1)) / "_archive"
             try:
                 archive.mkdir(exist_ok=True)
-                target = archive / f"{stamp}-{pathlib.Path(full).name}"
+                target, count = archive / f"{stamp}-{pathlib.Path(full).name}", 1
+                while os.path.lexists(target):  # 6.0.0 (KI-422): two of one name in one second are two copies
+                    count += 1
+                    target = archive / f"{stamp}-{count}-{pathlib.Path(full).name}"
                 shutil.copy2(full, target)
                 kept.append(str(target).replace("\\", "/"))
             except OSError as error:
@@ -4362,6 +4483,79 @@ SCREEN = re.compile(r"(?i)/dev/(?:stdout|stderr|tty|console|fd/\d+)|/proc/[^/]+/
 NOWHERE = re.compile(r"(?i)\$null|\$\{null\}|nul:?|/dev/null")
 
 
+class Search:
+    """6.0.0 (KI-402): what a search asks: patterns, whether the case counts, which file names it reads. What cannot be told
+    from the words (a pattern file, -v, a pattern this reader cannot read) counts as found."""
+
+    def __init__(self, patterns, case=True, unknown=False, only=(), but=()):
+        self.patterns, self.case, self.unknown, self.only, self.but = patterns, case, unknown, tuple(only), tuple(but)
+
+    def reads(self, path):
+        import fnmatch  # noqa: PLC0415
+        parts = path.split("/")
+        named = lambda globs, names: any(fnmatch.fnmatchcase(n, g.strip("/").split("/")[-1]) for g in globs for n in names)
+        return (not self.only or named(self.only, parts[-1:])) and not named(self.but, parts)
+
+    def finds(self, path):
+        if self.unknown or not self.patterns:
+            return True
+        try:
+            with open(path, "rb") as fh:
+                text = fh.read(HELD_BYTES)
+            text = text.decode("utf-16" if text[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8", "replace")
+            return any(re.search(p, text, re.M | (0 if self.case else re.I)) for p in self.patterns)
+        except (OSError, ValueError, re.error, RecursionError):
+            return True
+
+
+def search_asked(name, rest):
+    """The Search of a grep / rg / findstr command."""
+    patterns, only, but, words, i = [], [], [], [], 0
+    case, unknown, fixed = True, False, name in ("fgrep", "findstr")
+    spec = SEARCH_OPTS[name]
+    while i < len(rest):
+        word, i = str(rest[i]), i + 1
+        if name == "findstr":
+            if word[:1] in "/-" and len(word) > 1:
+                key, _, value = word[1:].partition(":")
+                case, unknown = case and key.lower() != "i", unknown or key.lower() in ("v", "g", "r")
+                patterns += [value] if key.lower() == "c" else []
+            else:
+                words.append(word)
+            continue
+        if not word.startswith("-") or word in ("-", "--"):
+            words += [rest[i - 1]] if word != "--" else []
+            continue
+        if word.startswith("--"):
+            opt, eq, value = word.partition("=")
+            kind, letters = spec["long"].get(opt), opt
+        else:
+            at = next((k for k in range(1, len(word)) if spec["short"].get(word[k])), None)
+            opt, kind = ("-" + word[at], spec["short"][word[at]]) if at else ("", None)
+            value, letters = (word[at + 1:], word[1:at]) if at else ("", word[1:])
+            eq = value
+        if kind and not eq:
+            value, i = (str(rest[i]) if i < len(rest) else ""), i + 1
+        short = letters if not letters.startswith("--") else ""
+        case = case and not ("i" in short or "S" in short and name == "rg" or letters in ("--ignore-case", "--smart-case"))
+        fixed = fixed or "F" in short or letters == "--fixed-strings"
+        unknown = unknown or "v" in short or letters == "--invert-match" or kind == "pattern_file"
+        patterns += [value] if kind == "pattern" else []
+        if opt in ("--include", "--glob", "--iglob", "-g") and value:
+            (but if value.startswith("!") else only).append(value.lstrip("!"))
+        elif opt in ("--exclude", "--exclude-dir"):
+            but.append(value)
+    if not patterns and words:
+        unknown = unknown or getattr(words[0], "unknown", False)
+        patterns = str(words[0]).split() if name == "findstr" else [str(words[0])]  # findstr "a b": either word
+    if fixed:
+        patterns = [re.escape(p) for p in patterns]
+    elif name == "grep" and not any(re.fullmatch(r"-[A-Za-z]*[EP][A-Za-z]*|--(?:extended|perl)-regexp", str(w)) for w in rest):
+        # a basic pattern: \| \( \+ are the operators, the plain ones are text
+        patterns = [re.sub(r"\\?[|(){}+?]", lambda m: m[0][1:] if m[0][0] == "\\" else "\\" + m[0], p) for p in patterns]
+    return Search(patterns, case, unknown, only, but)
+
+
 class SecretFiles:
     """The files a line put a secret in, each with that secret's (kind, text); cwd follows a cd of the line. 5.1.0
     (KI-327): doubt: for a file an earlier call wrote, a check whether it is still that file; wrote: what this line puts
@@ -4370,6 +4564,50 @@ class SecretFiles:
     def __init__(self, cwd):
         self.cwd, self.holds, self.sunk = cwd or os.getcwd(), {}, False
         self.doubt, self.wrote = {}, {}
+        self.real = {}  # key -> the path as it is written on the disk (a key is lower case)
+        self.named = None  # named(word): the rule that keeps this file from being read by its name (.env), or None
+
+    def below(self, word):
+        """6.0.0 (KI-402): [(key, the rest of its path)] of the files with a secret somewhere below a folder a word names."""
+        import fnmatch  # noqa: PLC0415
+        top, out = self.path(word).rstrip("/"), []
+        for key in list(self.holds):
+            parts = key.split("/")
+            for n in range(1, len(parts)):
+                folder = "/".join(parts[:n])
+                if (folder == top or WILDCARD.search(top) and folder.count("/") == top.count("/") and fnmatch.fnmatchcase(folder, top)) \
+                        and (key not in self.doubt or self.doubt[key]()):
+                    real = self.real.get(key, key).split("/")
+                    out.append((key, "/".join(real[n:]), real[n - 1]))
+                    break
+        return out
+
+    def searched(self, name, rest):
+        """6.0.0 (KI-402): a search through a folder (grep -r X keys, rg X) prints the lines that match: the secret of the
+        first file below it that has such a line, or None. A search that does not find the secret's file is no look at it."""
+        if not self.holds or name not in ("grep", "egrep", "fgrep", "rg", "findstr"):
+            return None
+        plain_words = [str(w) for w in rest]
+        deep = {"rg": True, "findstr": any(re.fullmatch(r"(?i)[/-]s", w) for w in plain_words)}.get(name, any(
+            re.fullmatch(r"-[A-Za-z]*[rR][A-Za-z]*|--(?:dereference-)?recursive|--directories=recurse", w) for w in plain_words))
+        if not deep:
+            return None
+        words, asked = path_words(name, rest), search_asked(name, rest)
+        for word in words or ["."]:
+            for key, inner, _ in self.below(word):
+                if asked.reads(inner) and asked.finds(self.real.get(key, key)):
+                    return (self.holds[key][0], f"{word}/{inner} holds {self.holds[key][1]}", *self.holds[key][2:])
+        return None
+
+    def below_asked(self, given):
+        """searched() for the Grep tool: its pattern, -i, glob and the folder it looks in."""
+        glob, text = str(given.get("glob") or ""), given.get("pattern")
+        asked = Search([text] if isinstance(text, str) and text else [], given.get("-i") is not True, False, [glob] if glob and "{" not in glob else [])
+        folder = str(given.get("path") or ".")
+        for key, inner, _ in self.below(folder):
+            if asked.reads(inner) and asked.finds(self.real.get(key, key)):
+                return self.holds[key][0], f"{folder}/{inner} holds {self.holds[key][1]}"
+        return None
 
     def path(self, word):
         word = re.sub(r"(?i)^\$\{?pwd\}?[/\\]", "", str(word)).replace("\\", "/")
@@ -4378,6 +4616,7 @@ class SecretFiles:
     def put(self, words, hit):
         for word in (a for w in words for a in word_alts(w) if a):
             self.holds[self.path(word)] = hit
+            self.real[self.path(word)] = arg_path(word.replace("\\", "/"), self.cwd)
             self.wrote[self.path(word)] = (arg_path(word.replace("\\", "/"), self.cwd), hit[0])
             self.doubt.pop(self.path(word), None)
 
@@ -4428,7 +4667,12 @@ class SecretFiles:
         dests = written_words(name, rest, self.cwd) if name in COPY_VERBS else [w for w in path_words(name, rest)][-1:]
         if dests and name not in COPY_VERBS and (dests[0].endswith(("/", "\\")) or os.path.isdir(arg_path(dests[0], self.cwd))):
             dests += [dests[0].rstrip("/\\") + "/" + re.split(r"[/\\]", str(w).rstrip("/\\"))[-1] for w in path_words(name, rest)[:-1]]
-        hit = self.get([w for w in path_candidates(name, rest) if w not in dests])
+        sources = [w for w in path_candidates(name, rest) if w not in dests]
+        for word in sources if self.holds else ():  # 6.0.0 (KI-402): a whole folder: each file in its new place
+            for key, inner, folder in self.below(word):
+                self.put([f"{str(d).rstrip('/')}/{part}{inner}" for d in dests for part in ("", folder + "/")], self.holds[key])
+        rule = next((r for w in sources for r in [self.named(w)] if r), None) if self.named and name in MOVERS else None
+        hit = self.get(sources) or rule and (rule, HELD_TEXT)
         if hit:
             self.put(dests, hit)
 
@@ -4438,7 +4682,7 @@ class SecretFiles:
             if name in ("sed", "gsed"):  # sed -i: the rest of the file stays
                 self.written(written_words(name, rest, self.cwd), True)
             return None
-        return self.get(path_candidates(name, rest))
+        return self.get(path_candidates(name, rest)) or self.searched(name, rest)
 
     def moved(self, rest):
         """cd FOLDER: where the next relative path starts."""
@@ -4885,6 +5129,12 @@ class PsShown:
         return " , ".join(ps_split(parts[1], (" : ",)))
 
 
+def secret_by_name(rules, cwd, home):
+    """named(word): the id of the rule under which `cat word` is stopped by the name of the file, or None."""
+    return lambda word: next((r["id"] for r in rules for m in as_list(r["match"]) if m["kind"] == "shell" and m.get("path_args")
+                              and shell_match(m, "cat", Args([word]), cwd, home)), None)
+
+
 def ps_shown(script, rules, cwd, home, files=None):
     """5.1.0 (KI-296, KI-297): (rule id or "name", text) of each secret a PowerShell script shows, judged with the
     secret rules; None when this reader trips over the script (the rules then read its words as before)."""
@@ -4901,8 +5151,10 @@ def ps_shown(script, rules, cwd, home, files=None):
     def bash(text, shell, held):
         inner = ShShown(held, lambda n, r: None, lambda s, f: None)  # its own secrets are read as commands of the line
         return [h[:2] for h in [inner.inner(text, shell)] if h]
+    files = files or SecretFiles(cwd)
+    files.named = files.named or secret_by_name(rules, cwd, home)
     try:
-        return PsShown(secret_name, secret_command, files or SecretFiles(cwd), bash).script(script)
+        return PsShown(secret_name, secret_command, files, bash).script(script)
     except (RecursionError, ValueError, IndexError, KeyError, TypeError, AttributeError, re.error):
         return None
 
@@ -5138,6 +5390,7 @@ def sh_shown(line, rules, cwd, home, files=None):
         return next(((r["id"], matched_text(m, name, rest, cwd, home)) for r in rules for m in as_list(r["match"])
                      if m["kind"] == "shell" and not m.get("path_args") and shell_match(m, name, rest, cwd, home)), None)
     files = files or SecretFiles(cwd)
+    files.named = secret_by_name(rules, cwd, home)
     try:
         hits = ShShown(files, secret, lambda s, f: ps_shown(s, rules, cwd, home, f)).output(strip_heredocs(line))
         return [h[:2] for h in hits], files.sunk
@@ -5236,6 +5489,7 @@ class Held:
             if row.get("hash"):
                 key = path.lower()
                 out.holds[key] = (row.get("rule"), HELD_TEXT)
+                out.real[key] = path
                 out.doubt[key] = lambda p=path, h=row["hash"]: self.digest(p) == h
         self.used.append(out)
         return out
@@ -5359,10 +5613,11 @@ def decide(data, profile, call, rules_path, full=None, held=None):
                           if isinstance(pattern, str) and pattern else [])
     home = rule_path(str(pathlib.Path.home()), None)
     action = mcp_action(mcp_tool) if mcp_tool.startswith("mcp__") else None
-    words = mcp_words(data)
+    read_only = data.get("read_only_mcp_prefixes", ["get", "list", "read", "search", "query", "status"])
     hits = []
     own = pathlib.Path(__file__)
-    guarded = {rule_path(str(rules_path), None), rule_path(str(own), None), rule_path(str(own.with_name("guard_rules.json")), None)}
+    guarded = {rule_path(str(rules_path), None), rule_path(str(own), None), rule_path(str(own.with_name("guard_rules.json")), None),
+               rule_path(str(own.with_name("safe_hook_guard.py")), None)}
     names = {pathlib.Path(str(rules_path)).name.lower(), "guard_rules.json", own.name.lower()}
     # 5.0.0 KI-219: what code written in the command writes is a write of the line; a computed path is a guess
     source = resolve_names(full, shell)[0] if shell_call and isinstance(full, str) else command
@@ -5378,7 +5633,7 @@ def decide(data, profile, call, rules_path, full=None, held=None):
     # 5.1.0 (KI-296): in Bash, output that goes to a file (echo $API_KEY > .env) is shown when the line prints the file
     sinks = bool(shell_call and re.search(r">|<<<|\btee\b", command))
     flow = (sh_shown(FD_DUP.sub(" ", command), secret, cwd, home, held and held.files(cwd)) if secret and shell_call
-            and shell == "bash" and (sinks or held and held.rows) else None)
+            and shell == "bash" and (sinks or held and (held.rows or re.search(r"\bmv\b", command))) else None)
     if flow and not sinks:  # 5.1.0 (KI-327): a line without a > is judged by its words; only a file of an earlier call is news
         flow = [h for h in flow[0] if h[1].endswith(HELD_TEXT)], False
     sunk = bool(flow and flow[1])
@@ -5386,6 +5641,8 @@ def decide(data, profile, call, rules_path, full=None, held=None):
     if held and held.rows and value and not shell_call and (tool in ("Read", "NotebookRead") or tool == "Grep" and
             tool_input.get("output_mode") == "content" or action and "read" in action.split("_")):
         shown += [h for h in [held.files(cwd).get([value])] if h]
+    if held and held.rows and tool == "Grep" and tool_input.get("output_mode") == "content" and not shown:  # 6.0.0 (KI-402): a folder
+        shown += [h for h in [held.files(cwd).below_asked(tool_input)] if h]
     # 5.1.0 (KI-296): another rule with a "shown" match (G57) is read the same way, on its own
     other = {r["id"]: [ps_shown(s, [r], cwd, home) for s in scripts] for r in data["rules"] if scripts and r not in secret
              and any(m.get("shown") for m in as_list(r["match"]))}
@@ -5419,13 +5676,8 @@ def decide(data, profile, call, rules_path, full=None, held=None):
                             if not (read and m.get("shown") and getattr(r, "ps", False)))
                     or m["kind"] == "path" and path_match(m, tool, targets, home)
                     or m["kind"] == "path" and m.get("shell_write") and shell_write_match(m, commands, line_targets + inline, cwd, home, command if shell_call else "")
-                    ):
+                    or m["kind"] == "mcp" and mcp_match(m, action, read_only, mcp_tool)):
                 hits.append((decision, rule["id"], rule["reason"]))
-                break
-            word = mcp_match(m, action, words) if m["kind"] == "mcp" else None
-            if word:  # 6.0.0 (KI-410): the record is looked up only for a name that would be stopped
-                if not mcp_confirmed(mcp_tool, cwd):
-                    hits.append((decision, rule["id"], rule["reason"] + mcp_way_out(mcp_tool, word)))
                 break
         else:
             word = next((w for m in as_list(rule["match"]) if m["kind"] == "path" and m.get("shell_write")
@@ -5442,6 +5694,10 @@ def decide(data, profile, call, rules_path, full=None, held=None):
         hits = [(d, i, r + SSH_WAYS) if i in files else (d, i, r) for d, i, r in hits]
     dropped = {o for r in data["rules"] if any(h[1] == r.get("id") for h in hits) for o in r.get("overrides", [])}
     hits = [h for h in hits if h[1] not in dropped]
+    if any(h[1] == "G55" for h in hits) and base_profile(profile) == "director" and not shell_call:
+        pairs = purpose_kept(call)
+        if pairs is not None:  # KI-406: more, or other words; what takes a line away is still asked
+            hits = [h for h in hits if h[1] != "G55"] + ([("remind", "G55", purpose_note(pairs))] if pairs else [])
     if unresolved:
         hits.append(("ask", "INDIRECT", f"the command name comes from ${unresolved}, which this line does not set and "
                      "which is not a known interpreter variable, so no rule can see what runs. Allowed: set it on the "
@@ -5616,6 +5872,7 @@ BRANCH_DELETE = {"-d", "-D", "--delete"}
 
 
 GIT_WAIT = 10  # seconds: a hook has little time; consent.py, which the Director runs, gives git more
+ROUND = {}  # "asked": what git said while one line is looked at (released); nothing runs in between, so the same question is asked once (KI-387)
 
 
 class GitSilent(Exception):
@@ -5625,6 +5882,9 @@ class GitSilent(Exception):
 def git_text(folder, *args):
     """Output of a read-only git command in folder, or None when git says no. GitSilent when git gave no answer (6.0.0,
     KI-383): on a busy PC a slow `git remote` was reported as `no remote named origin`."""
+    asked, question = ROUND.get("asked"), (str(folder), args)
+    if asked is not None and question in asked:
+        return asked[question]
     try:
         done = subprocess.run(["git", "-C", str(folder), *args], capture_output=True, encoding="utf-8", errors="replace",
                               timeout=GIT_WAIT, stdin=subprocess.DEVNULL)
@@ -5636,12 +5896,32 @@ def git_text(folder, *args):
                         "let through: run the same command again") from None
     except ValueError:
         return None
-    return done.stdout.strip() if done.returncode == 0 else None
+    said = done.stdout.strip() if done.returncode == 0 else None
+    if asked is not None:
+        asked[question] = said
+    return said
+
+
+def push_urls(folder):
+    """{remote: where a push to it goes} as `git remote` and `git remote get-url --push` say it, in one git call (a remote with no
+    address is its name, as git has it)."""
+    urls = {}
+    for line in (git_text(folder, "remote", "-v") or "").splitlines():
+        name, _, rest = line.partition("\t")
+        urls.setdefault(name.strip(), None)
+        if rest.endswith(" (push)") and urls[name.strip()] is None:
+            urls[name.strip()] = rest[:-len(" (push)")]
+    return {name: url or name for name, url in urls.items()}
 
 
 def common_dir(folder):
     """The shared .git folder of the repository folder is in (the same for every worktree of it), or None."""
-    found = git_text(folder, "rev-parse", "--git-common-dir") if folder else None
+    try:
+        found = git_text(folder, "rev-parse", "--git-common-dir") if folder else None
+    except GitSilent:  # no git on this PC, and the files show no repository around it: git's own answer would be no
+        if shutil.which("git") or any(os.environ.get(n) for n in ("GIT_DIR", "GIT_COMMON_DIR")) or load_runtime().git_folders(folder)[0]:
+            raise
+        found = None
     return rule_path(os.path.join(str(folder), found), None) if found else None
 
 
@@ -5668,6 +5948,8 @@ def release_action(words):
         names = [n[10:] if n.startswith("refs/tags/") else n for k, n in enumerate(names) if not (k and n == "tag" and k + 1 < len(names))]
         if any(w.startswith("-") and w not in PUSH_FLAGS for w in rest) or len(names) < 2 or not re.fullmatch(r"[\w.-]+", names[0]) \
                 or any(not re.fullmatch(r"\w[\w./-]*", n) or n == "HEAD" or n.startswith("refs/") or ".." in n for n in names[1:]):
+            if len(names) > 1 and re.fullmatch(r"[\w.-]+", names[0]) and all(re.fullmatch(r":\w[\w./-]*", n) for n in names[1:]):  # 6.0.0 (KI-402)
+                return None, f"`:BRANCH` deletes it there; write `git push {names[0]} --delete {' '.join(n[1:] for n in names[1:])}`, that form can be released"
             return None, ("only the forms `git push REMOTE BRANCH` (or TAG) and `git push REMOTE --delete BRANCH` can be released (no bare "
                           "push, URL, SRC:DST, force, --all or --tags)")
         if gone and tags:
@@ -5681,7 +5963,7 @@ def release_action(words):
 
 
 def release_pieces(command, shell, cwd):
-    """[(separator, text, action or None, note)] of a line: each top-level piece, the approvable action it runs (with
+    """[(separator, text, action or None, note, length of the command, folder)] of a line: each top-level piece, the approvable action it runs (with
     the folder it runs in) and, for a push in another form, what to change."""
     # 2>&1 holds an & that is no separator; main2>&1 pushes main2, so only a stream number on its own is taken out
     masked = re.sub(r"(?<!\S)[\d*]?>&(?:\d+|-)(?=[\s;|&]|$)", lambda m: " " * len(m.group(0)), command)
@@ -5715,7 +5997,7 @@ def release_pieces(command, shell, cwd):
                 action["folder"] = at
         elif re.search(r"(?i)(?<![\w-])(?:cd|chdir|pushd|set-location)(?![\w-])", text):
             folder = None  # builtin cd, if ...; then cd: where the rest runs is not known
-        out.append((sep, text, action, note, len(head)))
+        out.append((sep, text, action, note, len(head), folder))
     return out
 
 
@@ -5762,15 +6044,20 @@ def only_here(action):
 def action_facts(action):
     """"" with the facts of the action filled in from git (which remote, what the branches point at, which worktree), or
     why nothing can release it."""
+    if action["kind"] == "run":
+        return ""
     if action["kind"] == "push":
-        if action["remote"] not in (git_text(action["folder"], "remote") or "").split():
+        urls = push_urls(action["folder"])
+        if action["remote"] not in urls:
             return f"this repository has no remote named {action['remote']}"
+        action["url"] = urls[action["remote"]]
         if action["gone"]:
             return branch_refs(action)
         # a plain name is a tag when the repository has one of that name and no such branch
-        heads = (git_text(action["folder"], "for-each-ref", "--format=%(refname)", *(
-            f"refs/{kind}/{n}" for n in action["names"] for kind in ("heads", "tags"))) or "").split()
+        heads = {ref: sha for sha, _, ref in (line.partition(" ") for line in (git_text(action["folder"], "for-each-ref", "--format=%(objectname) %(refname)", *(
+            f"refs/{kind}/{n}" for n in action["names"] for kind in ("heads", "tags"))) or "").splitlines())}
         action["tags"] |= {n for n in action["names"] if f"refs/tags/{n}" in heads and f"refs/heads/{n}" not in heads}
+        action["at"] = {n: heads.get(f"refs/{'tags' if n in action['tags'] else 'heads'}/{n}", "") for n in action["names"]}  # 6.0.0 (KI-418): the user agreed to what was there
         return ""
     if action["kind"] == "branch":
         return branch_refs(action)
@@ -5786,11 +6073,16 @@ def action_facts(action):
 
 def consent_action(action, text):
     """The action as consent.py records and compares it (after action_facts)."""
+    if action["kind"] == "run":
+        folder = action["folder"] or os.getcwd()
+        return {"kind": "run", "gone": action["gone"], "hard": False, "folder": folder, "repo": common_dir(folder), "remote": None, "url": None,
+                "names": action["names"], "at": {}, "called": action.get("called") or {}, "text": " ".join(text.split()), "head": action.get("head"),
+                "args": None if action["gone"] or action["names"][0].startswith("edit ") else rule_path(folder, None)}
     tree = action["kind"] == "worktree"
     remote = action.get("remote")
     return {"kind": "tag" if action["kind"] == "push" and action["tags"] else action["kind"], "gone": bool(action.get("gone")),
             "hard": bool(action.get("hard")), "folder": action["folder"], "repo": common_dir(action["folder"]), "remote": remote,
-            "url": git_text(action["folder"], "remote", "get-url", "--push", remote) if remote else None,
+            "url": action.get("url") if remote else None,
             "names": [action["path"]] if tree else list(action["names"]), "at": action.get("at") or {},
             "called": {action["path"]: [action["names"][0]] + ([action["path"].rsplit("/", 1)[-1]] if action["unique"] else [])} if tree else {},
             "text": " ".join(text.split())}
@@ -5803,19 +6095,37 @@ def load_consent():
     return module
 
 
-def released(call, command, shell, now=None):
-    """(the line with each approved action replaced by `git version`, [(action text, the user's words, time)], notes).
+def one_round(look):
+    """look, asking git the same question only once while it runs. A question git did not answer is asked again."""
+    @functools.wraps(look)
+    def inside(*args, **kwargs):
+        ROUND["asked"] = {}
+        try:
+            return look(*args, **kwargs)
+        finally:
+            ROUND.clear()
+    return inside
+
+
+@one_round
+def released(call, command, shell, now=None, data=None, profile="worker"):
+    """data (6.0.0, KI-418): the rules, so that a yes also covers a line that publishes or deletes files (run_action). (the line with each approved action replaced by `git version`, [(action text, the user's words, time)], notes).
     The line as it is when nothing on it is approved."""
-    if not isinstance(command, str) or not re.search(
+    words = {c for r in (data or {}).get("rules", ()) if r.get("category") in RUN_KINDS for m in as_list(r["match"]) if m["kind"] == "shell" for c in m["cmd"]}
+    asked = isinstance(command, str) and words and re.search(rf"(?i)(?<![\w-])(?:{'|'.join(sorted(words))})(?![\w-])", command)
+    if not isinstance(command, str) or not asked and not re.search(
             r"\b(?:push|worktree)\b|\bbranch\b[^\n;|&]*\s(?:-d|-D|--delete)(?![\w-])", command):
         return command, [], []
     pieces = release_pieces(command, shell, call.get("cwd") if isinstance(call.get("cwd"), str) else None)
+    if asked:
+        found = [(None, None) if p[2] or p[3] else run_action(p[1][:p[4]], shell, p[5], data, profile) for p in pieces]
+        pieces = [(p[0], p[1], a or p[2], n or p[3], *p[4:]) for p, (a, n) in zip(pieces, found)]
     notes = [p[3] for p in pieces if p[3]]
     if not any(p[2] for p in pieces):
         return command, [], notes
     consent = load_consent()
     out, done = "", []
-    for sep, text, action, _, length in pieces:
+    for sep, text, action, _, length, _ in pieces:
         out += sep
         if action:
             try:
@@ -5832,21 +6142,640 @@ def released(call, command, shell, now=None):
             if action["kind"] == "worktree" and action.get("path"):  # 6.0.0 (KI-376): before it goes, not after
                 note = load_consent()._load("check_scope").ignored_note(action["path"])
                 notes += [note] if note else []
+            if action["kind"] == "run" and action["gone"]:
+                scope = load_consent()._load("check_scope")
+                notes += [note for note in (scope.repo_note(n) for n in action["names"] if os.path.isdir(n)) if note]
         out += text
     return out, done, notes
 
 
-CONSENT_WRITE = re.compile(r"\bconsent\.py\b[\"']?\s+(?:grant|read|done|tool-reads)\b")
+# ---- 6.0.0 (KI-418): what the user is asked about first. In remind mode it only gave a reminder, and in ask mode nobody asks when the
+# host is told not to ask (bypassPermissions): so these stop in every mode, unless his yes is on record (consent.py). One question for
+# main, --hook pre-tool and every platform's guard: asks_first. ----
+SIX = {"force_push": "推送", "push": "推送", "send": "公開或送出", "delete": "刪除", "disk": "刪除", "tag": "刪除或移動標籤", "session": "刪除對話",
+       "rewrite": "改寫歷史", "approval": "改使用者同意的紀錄", "self": "改這個守門", "config": "放寬安全"}
+RUN_KINDS = ("send", "delete", "tag")  # a yes can be recorded for exactly this line (send, tag) or for these files (delete)
+MCP_ASKED = ("delete", "send", "pay", "config")  # of an MCP tool the Director registers what it does (mcp_question)
+LOOSER = {"bypassPermissions", "dontAsk", "auto", "acceptEdits"}
+
+
+def first_words(m, name, rest):
+    """The command and the words the match asked for (gh release create), which a lasting yes covers."""
+    return " ".join([name, *positional(name, rest)[:len(m.get("args", []))]])
+
+
+def nobody_sees(name, rest):
+    """Does a command a send rule finds send nothing: a trial run, a question to an API, a registry on this machine?"""
+    low = [str(w).lower() for w in rest]
+    if {"--dry-run", "--help"} & set(low):
+        return True
+    if name in ("docker", "podman"):
+        return any(re.match(r"(?:localhost|127\.0\.0\.1)(?::\d+)?/", w) for w in low)
+    if name == "gh" and "api" in low[:1]:
+        method = next((w.split("=", 1)[-1] if "=" in w else w[2:] or (low + [""])[k + 1] for k, w in enumerate(low) if re.match(r"-x|--method", w)), "")
+        if "--method" in low:
+            method = (low + [""])[low.index("--method") + 1]
+        return method == "get" or not method and "graphql" in low and not any("mutation" in w or w.startswith("--input") or "=@" in w for w in low)
+    return False
+
+
+def comes_back(path):
+    """Can this file or folder be had again after a delete: it is not there, git holds all of it as it is, or a tool builds it again?"""
+    if not os.path.lexists(path):
+        return True
+    above = os.path.dirname(path.rstrip("/"))
+    if os.path.lexists(os.path.join(path, ".git")) or "/.git/" in path + "/" or not os.path.isdir(above):
+        return False
+    try:
+        if git_text(above, "rev-parse", "--show-toplevel") is None:
+            return False
+        if os.path.isdir(path) and path.rstrip("/").rsplit("/", 1)[-1].lower() in load_consent()._load("check_scope").REBUILT:
+            return git_text(above, "check-ignore", "-q", "--", path) is not None
+        held = git_text(above, "ls-files", "-s", "--", path)
+        return bool(held) and not re.search(r"^160000 ", held, re.M) and git_text(
+            above, "status", "--porcelain", "--ignored", "--untracked-files=all", "--", path) == ""
+    except GitSilent:
+        return False
+
+
+def git_loses(rest, folder):
+    """What a git command takes away for good (or a branch, a worktree), or ""; what would lose nothing now is not one."""
+    sub, args = git_split(rest)
+    if sub == "branch" and BRANCH_DELETE & set(args):
+        return "刪除分支"
+    if sub == "worktree" and args[:1] == ["remove"]:
+        return "刪除工作資料夾"
+    if sub == "stash" and args[:1] in (["drop"], ["clear"]):
+        return "刪除暫存的修改"
+    if sub in ("filter-branch", "filter-repo") and not {"--analyze", "--dry-run", "--help", "-h"} & set(args):
+        return SIX["rewrite"]  # KI-430: every commit gets another number, and what was filtered out is gone
+    try:
+        if sub == "reset" and "--hard" in args:
+            return "" if folder and git_text(folder, "status", "--porcelain", "--untracked-files=no") == "" else "丟掉還沒提交的修改"
+        if sub == "clean" and not {"-n", "--dry-run"} & set(args) and not any(re.fullmatch(r"-[a-z]*n[a-z]*", a) for a in args):
+            return "" if folder and git_text(folder, "clean", "-n", *args) == "" else "刪除沒提交過的檔案"
+    except GitSilent:
+        return "丟掉沒提交的東西"
+    return ""
+
+
+def run_action(text, shell, folder, data, profile="worker"):
+    """(the action of a command that publishes or deletes, as one the user can agree to; what to write differently). (None, None): it is none."""
+    commands = list(simple_commands(text, shell))
+    if len(commands) != 1 or not folder:
+        return None, None
+    (name, rest), home = commands[0], rule_path(str(pathlib.Path.home()), None)
+    hit = next(((r["category"], m) for r in data["rules"] if r.get("category") in RUN_KINDS and rule_decision(r, profile) != "none"
+                for m in as_list(r["match"]) if m["kind"] == "shell" and shell_match(m, name, rest, folder, home)), None)
+    line = " ".join([name, *map(str, rest)])
+    if hit and hit[0] == "delete":
+        named = delete_targets(data, commands, folder, home)
+        if not named or any(full is None for _, full in named):
+            return None, "write out the whole name of every file (no wildcard, no variable): the user agrees to names"
+        return {"kind": "run", "gone": True, "folder": folder, "names": [full for _, full in named],
+                "called": {full: [word, full.rstrip("/").rsplit("/", 1)[-1]] for word, full in named}}, ""
+    if hit and not (hit[0] == "send" and nobody_sees(name, rest)):
+        return {"kind": "run", "gone": False, "folder": folder, "names": [line], "head": first_words(hit[1], name, rest)}, ""
+    if name == "git" and git_loses(rest, folder) and git_split(rest)[0] in ("reset", "clean", "stash"):
+        return {"kind": "run", "gone": False, "folder": folder, "names": [line]}, ""
+    return None, None
+
+
+def edited(call):
+    """(path, the text before, the text after) of a call that writes one file; (path, before, None) when it cannot be told."""
+    given = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
+    path = given.get("file_path")
+    if not isinstance(path, str) or not path:
+        return None
+    path = arg_path(path, call.get("cwd") if isinstance(call.get("cwd"), str) else None)
+    try:
+        old = pathlib.Path(path).read_text(encoding="utf-8-sig")
+    except (OSError, ValueError):
+        old = ""
+    if isinstance(given.get("content"), str):
+        return path, old, given["content"]
+    new = old
+    for step in given["edits"] if isinstance(given.get("edits"), list) else [given]:
+        a, b = (step.get("old_string"), step.get("new_string")) if isinstance(step, dict) else (None, None)
+        if not isinstance(a, str) or not isinstance(b, str):
+            return path, old, None
+        new = new.replace(a, b) if step.get("replace_all") else new.replace(a, b, 1)
+    return path, old, new
+
+
+def purpose_kept(call):
+    """6.0.0 KI-406: None when this edit of PURPOSE.md is asked about (the first one, one nobody can read, a subagent's, one that takes a line
+    away: an item, a sentence or a heading); else [(old line, new line)] it rewords, [] when it only adds. What a line means is not read here."""
+    import difflib
+    done = edited(call)
+    if done is None or not (done[1] or "").strip() or not (done[2] or "").strip() or call.get("agent_id"):
+        return None  # the first one is the PO's to confirm, as the first card is
+    named = call["tool_input"].get("old_string")
+    if isinstance(named, str) and named.replace("\r\n", "\n") not in done[1]:
+        return None  # not in the file: what the edit does cannot be told
+    old, new = ([line.strip() for line in text.splitlines() if re.search(r"\w", line)] for text in done[1:])
+    came, out = [line for line in new if line not in old], []
+    for line in dict.fromkeys(line for line in old if line not in new):
+        best = max(came, key=lambda other: difflib.SequenceMatcher(None, line, other).ratio(), default=None)
+        if best is None or difflib.SequenceMatcher(None, line, best).ratio() < 0.5:
+            return None
+        came.remove(best)  # one new line stands for one old line: two put into one is one gone
+        out.append((line, best))
+    return out
+
+
+def purpose_note(pairs, most=8):
+    """What the Director is shown when he rewords PURPOSE.md."""
+    rows = "\n".join(f"  舊：{a[:300]}\n  新：{b[:300]}" for a, b in pairs[:most]) + (f"\n  另有 {len(pairs) - most} 句，看 git diff" if len(pairs) > most else "")
+    return f"初衷檔改了 {len(pairs)} 句（程式不判斷意思，你自己比）：\n{rows}\n意思變窄、變相反、開始花錢或放寬安全，要先問他；其他的改完把這幾句告訴他"
+
+
+def looser_settings(old, new):
+    """What a new text of a settings file takes away from the protection the old one gave, or ""."""
+    def read(text):
+        data = json.loads(text) if text.strip() else {}
+        return data if isinstance(data, dict) else {}
+
+    def hooks(data):
+        found = data.get("hooks") if isinstance(data.get("hooks"), dict) else {}
+        rows = [(event, str(h.get("command"))) for event, groups in found.items() for g in groups or () if isinstance(g, dict)
+                for h in g.get("hooks") or () if isinstance(h, dict)]
+        return {(event, *(sorted(set(re.findall(r"[\w.-]+\.(?:py|js|mjs|sh|ps1|exe)\b", line))) or [line])) for event, line in rows}
+    try:
+        before = read(old)
+    except ValueError:
+        before = {}
+    try:
+        after = read(new)
+    except (ValueError, TypeError):
+        return "改完的設定檔讀不出來，裡面的守門就不會跑"
+    a, b = (d.get("permissions") if isinstance(d.get("permissions"), dict) else {} for d in (before, after))
+    gone = [str(x) for key in ("deny", "ask") for x in a.get(key) or () if x not in (b.get("deny") or []) + (b.get(key) or [])]
+    kept = hooks(after)
+    kept |= {tuple("hook_guard.py" if w == "safe_hook_guard.py" else w for w in h) for h in kept}  # 6.0.0: it starts hook_guard.py
+    lost = [" ".join(h) for h in sorted(hooks(before) - kept)]
+    box = lambda d: (d.get("sandbox") or {}).get("enabled") if isinstance(d.get("sandbox"), dict) else None
+    return "；".join(filter(None, (
+        f"拿掉守門 {'、'.join(lost)[:200]}" if lost else "", f"拿掉不准做的項目 {'、'.join(gone)[:200]}" if gone else "",
+        "關掉所有守門（disableAllHooks）" if after.get("disableAllHooks") and not before.get("disableAllHooks") else "",
+        f"平台不再詢問（{b.get('defaultMode')}）" if b.get("defaultMode") in LOOSER and b.get("defaultMode") != a.get("defaultMode") else "",
+        "關掉沙箱" if box(before) and not box(after) else "")))
+
+
+def edit_action(path, folder):
+    return {"kind": "run", "gone": False, "folder": folder, "names": [f"edit {path}"]}
+
+
+def settled(data, kind):
+    """The ids of the rules on a name, once the Director has said what the MCP tool does (kind)."""
+    return {r.get("id") for r in data["rules"] if kind and r.get("category") in MCP_ASKED and any(m["kind"] == "mcp" for m in as_list(r["match"]))}
+
+
+# ---- 6.0.0 KI-430: what Python code in the line really does: a delete, or a program it starts. Read from its syntax tree, never from its
+# words, so a string, a comment or a file that names git push is nothing. ----
+PY_DELETES = {"shutil.rmtree": "rm -rf", "os.remove": "rm", "os.unlink": "rm", "os.rmdir": "rmdir", "os.removedirs": "rmdir"}
+PY_STARTS = {"os.system", "os.popen", *(f"subprocess.{n}" for n in ("run", "call", "check_call", "check_output", "Popen", "getoutput", "getstatusoutput"))}
+PY_SAME_PATH = {"Path", "PurePath", "pathlib.Path", "os.path.abspath", "os.path.realpath", "os.path.normpath", "os.path.expanduser", "os.fspath", "str",
+                "sorted", "list", "reversed", "set", "glob.glob", "glob.iglob"}
+
+
+def python_lines(code, quote):
+    """The shell lines that do what this code does with PY_DELETES and PY_STARTS. A name is followed to what the code gives it; an unknown part of a
+    path is `*`. A path or a program nobody can tell from the code gives no line: this check adds nothing for it."""
+    try:
+        nodes = list(ast.walk(ast.parse(textwrap.dedent(code))))
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return []
+    called, given = {}, {}
+    for n in nodes:
+        if isinstance(n, ast.Import):
+            called.update({a.asname or a.name.split(".")[0]: a.name if a.asname else a.name.split(".")[0] for a in n.names})
+        elif isinstance(n, ast.ImportFrom) and n.module:
+            called.update({a.asname or a.name: f"{n.module}.{a.name}" for a in n.names})
+        pairs = [(t, n.value) for t in n.targets] if isinstance(n, ast.Assign) else [(n.target, n.iter)] if isinstance(n, (ast.For, ast.comprehension)) \
+            else [(n.target, n.value)] if isinstance(n, (ast.AnnAssign, ast.NamedExpr)) and n.value else []
+        for target, value in pairs:
+            if isinstance(target, ast.Name):
+                given.setdefault(target.id, []).append(value)
+
+    def dotted(node):
+        if isinstance(node, ast.Name):
+            return called.get(node.id, node.id)
+        inner = dotted(node.value) if isinstance(node, ast.Attribute) else ""
+        return f"{inner}.{node.attr}" if inner else ""
+
+    def texts(node, depth=0):
+        """Every text this expression may be, [] when nobody can tell."""
+        if depth > 8 or node is None:
+            return []
+        deeper = lambda other: texts(other, depth + 1)  # noqa: E731
+        if isinstance(node, ast.Constant):
+            return [node.value] if isinstance(node.value, str) and node.value else []
+        if isinstance(node, ast.Name):
+            return [t for value in given.get(node.id, []) for t in deeper(value)][:20]
+        if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+            return [t for e in node.elts for t in deeper(e)][:20]
+        if isinstance(node, ast.JoinedStr):
+            whole = "".join(v.value if isinstance(v, ast.Constant) else (deeper(v.value) or ["*"])[0] for v in node.values)
+            return [whole] if whole.strip("*") else []
+        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Div, ast.Add)):
+            between = "/" if isinstance(node.op, ast.Div) else ""
+            return [left + between + right for left in deeper(node.left) for right in (deeper(node.right) or ["*"])][:20]
+        if isinstance(node, ast.Call):
+            name = dotted(node.func)
+            if name == "os.path.join" and node.args:
+                return ["/".join([left, *((deeper(a) or ["*"])[0] for a in node.args[1:])]) for left in deeper(node.args[0])]
+            if name in PY_SAME_PATH and node.args or name.endswith(".Path") and node.args:
+                return deeper(node.args[0])
+            if name in ("os.listdir", "os.scandir") and node.args:
+                return [t + "/*" for t in deeper(node.args[0])]
+            if isinstance(node.func, ast.Attribute) and node.func.attr in ("glob", "rglob", "iterdir"):
+                return [t + "/" + (deeper(node.args[0]) if node.args else ["*"] or ["*"])[0] for t in deeper(node.func.value)] if not node.args or deeper(node.args[0]) else []
+            if isinstance(node.func, ast.Attribute) and node.func.attr in ("resolve", "absolute", "expanduser", "with_suffix"):
+                return deeper(node.func.value)
+        return []
+    out = []
+    for n in nodes:
+        if not isinstance(n, ast.Call):
+            continue
+        name, first = dotted(n.func), n.args[0] if n.args else next((k.value for k in n.keywords if k.arg in ("path", "args", "cmd", "command")), None)
+        method = n.func.attr if isinstance(n.func, ast.Attribute) else ""
+        if name in PY_DELETES:
+            out += [f"{PY_DELETES[name]} {quote(t)}" for t in texts(first)]
+        elif method in ("unlink", "rmdir") and not name.startswith("os."):
+            out += [f"{'rm' if method == 'unlink' else 'rmdir'} {quote(t)}" for t in texts(n.func.value)]
+        elif name in PY_STARTS:
+            words = first
+            while isinstance(words, ast.Name) and len(given.get(words.id, [])) == 1:
+                words = given[words.id][0]
+            if isinstance(words, (ast.List, ast.Tuple)):
+                found = [(texts(e) or [None])[0] if not isinstance(e, ast.Starred) else None for e in words.elts]
+                line = " ".join(quote(w) if w else '"$UNKNOWN"' for w in found) if found and found[0] else ""
+            else:
+                line = (texts(words) or [""])[0]
+            where = next((texts(k.value) for k in n.keywords if k.arg == "cwd"), [])
+            out += [f"cd {quote(where[0])} && {line}" if where else line] if line else []
+    return list(dict.fromkeys(out))
+
+
+def python_asks(call, command, shell, data, profile, config, now):
+    """The first line of python_lines the user is asked about first, or None: the same rule as for the plain command, his recorded yes and the
+    agent's own temporary files included."""
+    if not re.search(r"py", command, re.I) or call.get("python_line"):
+        return None
+    codes, inner = [], "'\\''" if shell == "bash" else "''"
+    quote = lambda w: w if re.fullmatch(r"[\w./:=@%+,*-]+", w) else "'" + w.replace("'", inner) + "'"  # noqa: E731
+    try:
+        read_inline(command, shell, list(simple_commands(FD_DUP.sub(" ", command), shell)), call.get("cwd"), None, codes)
+    except Exception:  # noqa: BLE001 - not readable: the other checks still look at the line
+        return None
+    for line in dict.fromkeys(line for code in codes for line in python_lines(code, quote)):
+        found = asks_first(dict(call, tool_name="PowerShell" if shell == "powershell" else "Bash", tool_input={"command": line}, python_line=True),
+                           data, profile, config=config, now=now)
+        if found:
+            return found[0], found[1], "這一行的 Python 真的會做：" + line + "。" + found[2]
+    return None
+
+
+def asks_first(call, data=None, profile="worker", hits=None, notes=(), config=None, now=None):
+    """What the user is asked about first and has not agreed to: (rule id, what it is, the reason and what to do), or None. The same answer
+    in every mode of the guard and whether the host asks or not. call: the hook input; hits: what decide() gave for the line WITHOUT the
+    parts he agreed to (released); without hits all of it is done here, so another platform's guard only calls asks_first(call).
+    Nothing is asked for what can be had again (comes_back, git_loses), the agent's own files (delete_check), a trial run or a question."""
+    beside = pathlib.Path(__file__).with_name("guard_rules.json")
+    data = load_rules(str(beside)) if data is None else data
+    viewed = shell_view(mcp_call(call))
+    tool, given = viewed.get("tool_name"), viewed.get("tool_input") if isinstance(viewed.get("tool_input"), dict) else {}
+    cwd = call.get("cwd") if isinstance(call.get("cwd"), str) else None
+    command, shell = given.get("command"), "powershell" if tool == "PowerShell" else "bash"
+    is_shell = tool in SHELL_TOOLS and isinstance(command, str)
+    if hits is None:
+        full = command
+        if is_shell:
+            command = strip_heredocs(command) if shell == "bash" else command
+            command, _, notes = released(call, command, shell, now, data, profile)
+            viewed = dict(viewed, tool_input=dict(given, command=command))
+        hits = decide(data, profile, viewed, str(beside), full)
+    kinds = dict({r.get("id"): r.get("category") for r in data["rules"]}, G00="self")
+    six = [(i, kinds[i], r) for _, i, r in hits if kinds.get(i) in SIX]
+    if not is_shell:
+        if str(mcp_call(call).get("tool_name") or "").startswith("mcp__"):
+            looked = mcp_question(call, data, profile, now=now, config=config)
+            if looked:
+                return looked[0], "", looked[1]
+            six = [s for s in six if s[1] not in MCP_ASKED]
+        found = edited(call) if tool in WRITE_TOOLS else None
+        for rule, category, why in six:
+            if category == "config":
+                if not found or not re.search(r"/(?:\.claude/settings[^/]*|managed-settings(?:\.d/[^/]*)?)\.json$", found[0], re.I):
+                    continue
+                why = "看不出改完會怎樣" if found[2] is None else looser_settings(found[1], found[2])
+                if not why:
+                    continue
+            line = f"edit {quote_blank(found[0])}" if found else ""
+            if found and agreed(call, edit_action(found[0], cwd), line, now):
+                continue
+            return rule, SIX[category], ask_text(category, why, line)
+        return None
+    home = rule_path(str(pathlib.Path.home()), None)
+    commands = list(simple_commands(FD_DUP.sub(" ", command), shell))
+    for rule, category, why in six:
+        matched = [(n, r) for n, r in commands for x in data["rules"] if x.get("id") == rule for m in as_list(x["match"])
+                   if m["kind"] == "shell" and shell_match(m, n, r, cwd, home)]
+        if category in ("send", "push", "force_push") and matched and all(nobody_sees(n, r) for n, r in matched):
+            continue
+        if category == "delete":
+            named, base = delete_targets(data, commands, cwd, home), delete_folder(commands, cwd)
+            if base and named and all(full and comes_back(arg_path(word, base)) for word, full in named):
+                continue
+        if category == "config" and not (matched or re.search(r"(?i)settings[\w.-]*\.json", command)) or category == "config" and matched:
+            continue  # a setting of git or of the machine loosens nothing here; another file is no settings file
+        if category == "config":
+            why = "用指令改設定檔，看不出改完守門還在不在；用 Edit 改，程式才看得到"
+        known = run_action(command, shell, cwd, data, profile)[0] if category in ("approval", "config") else notes
+        return rule, SIX[category], ask_text(category, why + (f" (not released: {'; '.join(dict.fromkeys(notes))})" if notes else ""), command, bool(known))
+    if re.search(r"\bgit(?:\.exe)?\b", command):
+        for piece in release_pieces(command, shell, cwd):
+            for name, rest in simple_commands(piece[1], shell):
+                lost = git_loses(rest, piece[5]) if name == "git" else git_loses([name[4:], *rest], piece[5]) if name.startswith("git-") else ""
+                if lost:
+                    return "builtin", lost, ask_text("rewrite" if lost == SIX["rewrite"] else "delete", (git_reason(rest) or lost) + (f" (not released: {'; '.join(dict.fromkeys(notes))})" if notes else ""), piece[1])
+    whole = shell_view(call.get("sent") or call).get("tool_input") or {}
+    return python_asks(call, whole.get("command") if isinstance(whole.get("command"), str) else command, shell, data, profile, config, now)
+
+
+def agreed(call, action, line, now=None):
+    try:
+        return load_consent().check(consent_action(action, line), call, now)[0]
+    except Exception:  # noqa: BLE001 - not known is never a yes
+        return None
+
+
+WRITTEN = {"push": "一行只寫一個 git push <遠端> <分支>", "delete": "一行只刪一次，寫出每個檔案的完整名字，不用萬用字元、變數和 find -exec",
+           "approval": "用改檔案的工具（Write、Edit）一次改一個檔案", "config": "用改檔案的工具（Write、Edit）一次改一個檔案"}
+
+
+def ask_text(category, why, line, known=True):
+    """The reason, and how his yes lets it through. KNOWN False: a yes cannot be recorded for a line written this way, so the text says which
+    way can (5.1.0 asked him on the spot; a way that leads nowhere would be stricter than that for no gain)."""
+    tool = f"python -I -X utf8 \"{str(pathlib.Path(__file__).with_name('consent.py')).replace(chr(92), '/')}\""
+    never = category in ("force_push", "disk", "session", "rewrite")
+    line = " ".join(line.split())
+    return (f"這一步還沒執行：{SIX[category]}要先有使用者的同意，現在查不到紀錄。{why}。"
+            + ("這種動作同意了也不由 AI 做，要做請使用者自己執行。" if never else
+               f"這一行的寫法記不了同意。他同意過：{WRITTEN.get(category, '一行只寫這一個指令')}，再做一次；那時擋下的說明會印出總監要登記的那一行。"
+               "還沒問：先問他一次（工作線和子代理回報總監），沒同意就不要做。" if not known else
+               f"他同意過：總監用 {tool} messages 找那則的編號，記 {tool} grant --message 編號{' --cwd 這個資料夾' if line.startswith('edit ') else ''} -- {line[:300] or '要做的指令'}，再照原樣做一次。"
+               "還沒問：先問他一次（工作線和子代理回報總監），不要換別的寫法做同一件事。"))
+
+
+# ---- 6.0.0 KI-417: may a name in this line stand for something that is run, or is it only text? (from the Claude edition) ----
+# commands that only show, search or store the words they are given, so a name in their words is text. A
+# command that is not here may run its words: the whole line is then searched for the names.
+TEXT_COMMANDS = frozenset("""cat ls echo printf grep egrep fgrep rg head tail wc cut tr uniq nl diff date pwd cd mkdir sleep true false tee
+ for done fi select-string sls get-content gc write-output write-host get-date get-childitem out-null out-string set-content
+ add-content out-file""".split())
+GIT_TEXT = frozenset("log show diff status grep blame add commit rev-parse ls-files".split())
+TEXT_FILES = (".md", ".txt", ".log", ".rst", ".csv")
+PY_MODULES = frozenset("os sys re json pathlib io datetime collections textwrap subprocess csv hashlib time itertools math".split())
+PY_NAMES = frozenset("""print open len str repr sorted range min max sum enumerate zip int float dict list set tuple isinstance any all
+ Path""".split())
+PY_ATTRS = frozenset("""write writelines read readline readlines read_text write_text read_bytes write_bytes open close mkdir exists is_file is_dir
+ glob rglob iterdir relative_to resolve replace split rsplit join strip lstrip rstrip splitlines format encode decode append extend
+ insert startswith endswith get items keys values count index find search match sub findall finditer group start end dumps loads
+ dump load lower upper Path StringIO argv stdout stderr stdin path name stem suffix parent parents datetime now today isoformat
+ strftime dirname basename abspath getcwd returncode DEVNULL PIPE STDOUT""".split())
+PY_CALL_OPTIONS = {"capture_output", "text", "check", "encoding", "errors", "cwd", "stdout", "stderr", "timeout"}
+
+
+def no_comments(command):
+    """(the Bash line without its comments, {placeholder: text} of each "$(cat <<'WORD' ... WORD)" in it), or None when it
+    cannot be told for sure. simple_commands leaves a comment in the words, and a ' in one would hide the next lines."""
+    held = {}
+
+    def hold(found):
+        held[f"HELD_{len(held)}_"] = found.group(2)
+        return f'"HELD_{len(held) - 1}_"'
+    command = re.sub(r"\"\$\(cat <<'(\w+)'\n(.*?)\n\1\n\)\"", hold, command, flags=re.S)
+    out, quote, pending, i = [], None, [], 0
+    while i < len(command):
+        c = command[i]
+        if quote:
+            if quote == '"' and (c == "`" or command.startswith("$(", i)):
+                return None
+            step = 2 if quote == '"' and c == "\\" else 1
+            quote = None if c == quote and step == 1 else quote
+        elif c == "#" and (i == 0 or command[i - 1] in " \t\n;&|()"):
+            i = command.find("\n", i)
+            if i < 0:
+                break
+            continue
+        elif command.startswith("<<", i) and not command.startswith("<<<", i):
+            word = re.compile(r"<<(-?)[ \t]*(['\"]?)([\w.-]+)\2").match(command, i)
+            if not word:
+                return None
+            pending.append(word.group(3))
+            step = word.end() - i
+        elif c == "\n" and pending:
+            end = i
+            for word in pending:
+                close = re.compile(rf"\n[ \t]*{re.escape(word)}(?=\n|$)").search(command, end)
+                if not close:
+                    return None
+                end = close.end()
+            pending, step = [], end - i
+        else:
+            step = 3 if command.startswith("<<<", i) else 2 if c == "\\" else 1
+            quote = c if c in "'\"" else None
+        out.append(command[i:i + step])
+        i += step
+    return None if quote or pending else ("".join(out), held)
+
+
+def only_text(name, args, line):
+    """Whether this command only shows, searches or stores its words (`$GIT grep X` too, when the line does not set GIT)."""
+    args = [str(a) for a in args]
+    if name.startswith("$") and args[:1] and args[0] in GIT_TEXT and not re.search(rf"\b{re.escape(name[1:])}\W*=", line, re.I):
+        name = "git"
+    if name == "git":
+        while args[:1] and args[0].startswith("-"):
+            if args[0] == "--no-pager":
+                args = args[1:]
+            elif args[0] == "-C" or args[0] == "-c" and re.match(r"user\.(?:name|email)=", args[1] if len(args) > 1 else ""):
+                args = args[2:]
+            else:
+                return False
+        return bool(args) and args[0] in GIT_TEXT and not any(re.match(r"--(?:op|ou|ex)", a) for a in args) \
+            and not any(a.startswith("-O") for a in args)
+    if name == "printf" and args[:1] and args[0].startswith("-") or name == "rg" and any(a.startswith("--") and a != "--" for a in args):
+        return False
+    return name in TEXT_COMMANDS
+
+
+def harmless_python(code):
+    """Whether Python code only reads, builds and stores text: every module, name and method in it is on the lists above, and
+    a program it starts is an only_text one written out word by word. Second: whether all files it names are text files."""
+    try:
+        nodes = list(ast.walk(ast.parse(textwrap.dedent(code))))
+    except (SyntaxError, ValueError):
+        return False, False
+    known, files, bound = set(), True, set()
+    called = lambda n: n.id if isinstance(n, ast.Name) else f"{n.value.id}.{n.attr}" if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) else ""  # noqa: E731
+    for n in nodes:
+        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store):
+            bound.add(n.id)
+        if isinstance(n, (ast.Import, ast.ImportFrom)):
+            if isinstance(n, ast.Import) and any(a.name not in PY_MODULES or a.asname for a in n.names):
+                return False, False
+            if isinstance(n, ast.ImportFrom) and (n.module not in PY_MODULES or any(
+                    a.asname or a.name not in PY_ATTRS for a in n.names)):
+                return False, False
+    for n in nodes:
+        if isinstance(n, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            return False, False
+        if not isinstance(n, ast.Call):
+            continue
+        name = called(n.func)
+        if name in ("open", "Path", "pathlib.Path"):
+            files = files and bool(n.args) and isinstance(n.args[0], ast.Constant) and str(n.args[0].value).endswith(TEXT_FILES)
+        if name in ("subprocess.run", "subprocess.check_output", "subprocess.call"):
+            words = [e.value if isinstance(e, ast.Constant) else None for e in getattr(n.args[0], "elts", [])] if len(n.args) == 1 else []
+            if not words or not all(isinstance(w, str) for w in words) or any(k.arg not in PY_CALL_OPTIONS for k in n.keywords) \
+                    or not only_text(words[0], words[1:], ""):
+                return False, False
+            known.add(id(n.func))
+        elif isinstance(n.func, ast.Name) and n.func.id not in PY_NAMES or not isinstance(n.func, (ast.Name, ast.Attribute)):
+            return False, False
+    for n in nodes:
+        if isinstance(n, ast.Attribute) and id(n) not in known and n.attr not in PY_ATTRS:
+            return False, False
+        if isinstance(n, ast.Name) and n.id not in PY_NAMES | PY_MODULES | bound and not n.id == "__file__":
+            return False, False
+    return not bound & (PY_NAMES | PY_MODULES), files
+
+
+def not_text(command, shell_name, plain=lambda name, args: False, depth=0):
+    """The part of a line in which a name may stand for something that is run: the line without what is proved to be text
+    only. Not proved is the whole line (KI-417: the first form of this looked for what runs, and 34 of 52 odd ways to run
+    it passed). plain(name, args): is this command read word by word, and not what is looked for?"""
+    try:
+        line, held = no_comments(command) if shell_name == "bash" else (command, {})
+        parts, scripts, written, unsure = [], [], [], False
+        for text, bodies in line_segments(line, shell_name):
+            shown = text
+            for body in bodies if shell_name == "powershell" else ():
+                shown = shown.replace(str(body), "")
+            commands = [(n, [str(a) for a in rest], rest) for n, rest in simple_commands(text, shell_name)]
+            whole = " ".join([text, *map(str, bodies), *(t for k, t in held.items() if k in text)])
+            if re.search(r"[<>]\(|\(\s*\)", shown) or shell_name == "powershell" and re.search(r"[({]|::", shown):
+                return command
+            targets = [t for t in redirect_targets(text, shell_name) if t.lower() not in ("/dev/null", "$null")]
+            for name, args, _ in commands:
+                if name in ("tee", "set-content", "add-content", "out-file"):
+                    known = ("-a", "-path", "-literalpath", "-filepath", "-value", "-encoding", "-append", "-force", "-nonewline")
+                    if any(a.startswith("-") and a.lower() not in known for a in args):
+                        return command
+                    named = [args[i + 1] for i, a in enumerate(args[:-1]) if a.lower() in ("-path", "-literalpath", "-filepath")]
+                    words = [a for a in args if not a.startswith("-")]
+                    targets += (words or [""]) if name == "tee" else named or words[:1] or [""]
+            for i, target in enumerate(targets):
+                given = re.findall(rf"(?<![\w$]){re.escape(target[1:])}=([^\s;&|'\"$]+)", line) if re.fullmatch(r"\$\w+", target) else ()
+                targets[i] = given[0] if len(given) == 1 else target
+            if any("$" in t or not t.endswith(TEXT_FILES) for t in targets):
+                return command
+            written += [re.split(r"[\\/]", t)[-1] for t in targets]
+            if not commands:
+                parts.append(whole)  # NAME=value: kept, and searched
+                continue
+            if any(plain(n, a) for n, a, _ in commands) and not bodies and all(plain(n, a) or only_text(n, a, line) for n, a, _ in commands):
+                continue  # named, read and not it
+            if all(only_text(n, a, line) for n, a, _ in commands):
+                unsure = unsure or any("commit" in a for n, a, _ in commands)
+                continue
+            name, args, rest = commands[0]
+            kind, words = interpreter(name, rest)
+            inner = string_run(name, rest)
+            code = [(k, inline_code(k, w)) for k, w in (interpreter(n, r) for n, _, r in commands) if k == "py"]
+            if inner and depth < 4 and len(args) == 2 and inner[1] in ("bash", "powershell") \
+                    and not re.search(r"[|<>]", shown.replace(inner[0], "")) and not not_text(*inner, plain, depth + 1).strip():
+                continue
+            if len(code) == 1 and code[0][1][0] and all(k == "python" or only_text(k, a, line) for k, a, _ in commands):
+                how, given = code[0][1][:2]
+                given = [str(g) for g in given] if how == "code" else [str(b) for b in bodies]
+                fine, files = harmless_python(given[0]) if len(given) == 1 else (False, False)
+                if not fine:
+                    return command
+                written.append(given[0])
+                unsure = unsure or not files and "file"
+                continue
+            script = str(words[0]) if kind and words else args[0] if name in SHELL_NAMES and args else ""
+            if name in ("pwsh", "powershell") and len(args) == 2 and args[0].lower() == "-file":
+                script = args[1]
+            if len(commands) != 1 or bodies or not re.fullmatch(r"[\w./\\:$-]+\.(?:py|sh|ps1)", script) or re.search(r"[*?\[]|[<|]", shown):
+                return command
+            parts.append(whole)
+            scripts += [re.split(r"[\\/]", str(a))[-1] for a in words or args if re.search(r"\w", str(a)) and str(a)[0] != "-"]
+        files = unsure == "file"
+        if files and (scripts or "commit" in line) or any("$" in s or s and any(s in w for w in written) for s in scripts):
+            return command
+        return " ".join(parts)
+    except Exception:  # noqa: BLE001 - what cannot be read is not proved
+        return command
+
+
+CONSENT_VERBS = r"(?:small|grant|ready|read|done|tool|judged|project[-_]rule|rule)"
+CONSENT_NAMED = re.compile(r"consent\.py|import\s+consent\b|from\s+consent\b|['\"]consent['\"]", re.I)
+
+
+def consent_words(name, args):
+    """The words after consent.py when this command runs it, or None."""
+    words = [str(name), *map(str, args)]
+    at = next((i for i, w in enumerate(words) if re.split(r"[\\/]", w)[-1].lower() == "consent.py"), None)
+    return None if at is None else [w for w in words[at + 1:]]
+
+
+def consent_run(command, shell):
+    """The piece of a line that records a yes with consent.py, or that may (then it says so); None when it surely does not."""
+    lines = [(command, shell)]
+    try:
+        lines += [(t, "powershell") for t in encoded_commands(command, shell)]
+    except Exception:  # noqa: BLE001 - not readable: the line itself is searched below
+        pass
+    for text, kind in lines:
+        if "consent" not in re.sub(r"[\"'`^\\\r\n]", "", text).lower():
+            continue
+        try:
+            for name, args in simple_commands((no_comments(text) or (text,))[0] if kind == "bash" else text, kind):
+                words = consent_words(name, args)
+                if words and re.fullmatch(CONSENT_VERBS, words[0]):
+                    return " ".join(["consent.py", *words])[:80]
+        except Exception:  # noqa: BLE001 - searched below
+            pass
+        looks = lambda name, args: (consent_words(name, args) or [""])[0] in ("messages", "show", "status", "--help", "-h")  # noqa: E731
+        left = not_text(text, kind, looks)
+        named = CONSENT_NAMED.search(left)
+        if named and (re.search(rf"\b{CONSENT_VERBS}\b", left) or re.search(r"consent\.py[\"']?[\s,]+[\"']?[$({]", left)):
+            line = next((x for x in left.splitlines() if CONSENT_NAMED.search(x)), left)
+            return f"{' '.join(line.split())[:80]}（看不出這一段會不會執行；只是要寫文字就改用 Write、Edit 寫檔）"
+    return None
 
 
 def consent_writer(call, command, sessions, profile):
     """6.0.0 (KI-372): only the director records what the user meant. Why this call may not, or None. A subagent is
-    known by agent_id, a worker session by the sessions file."""
-    if not isinstance(command, str) or not CONSENT_WRITE.search(command):
+    known by agent_id, a worker session by the sessions file. KI-417: a line that only names the command is no record, and code in a
+    here-document is read too."""
+    given = shell_view(call).get("tool_input") if isinstance(call, dict) else None
+    full = given.get("command") if isinstance(given, dict) and isinstance(given.get("command"), str) else command
+    piece = consent_run(full, "powershell" if shell_view(call).get("tool_name") == "PowerShell" else "bash") if isinstance(full, str) else None
+    if piece is None:
         return None
+    piece = f" [{re.sub(r'[<>]', ' ', piece)}]"
     if call.get("agent_id") or sessions is not None and profile != "director":
         return ("the user's words are read and recorded by the Director, not by a worker or a subagent (KI-372); report the message and "
-                "the command to the Director, who records it, and then run the command: the record counts for you too")
+                "the command to the Director, who records it, and then run the command: the record counts for you too" + piece)
+    if sessions is None and not load_consent().user_wrote(call.get("transcript_path")):  # KI-421: nobody is registered as the director
+        return ("the user wrote nothing in this conversation, so it is a worker's: his words are read and recorded where he said them (KI-372, "
+                "KI-421); report the message and the command to the conversation that sent you this work" + piece)
     return None
 
 
@@ -6150,33 +7079,220 @@ def call_facts(call, write_tools, unseen=None):
     return lines, list(dict.fromkeys(written)), cwd, gits
 
 
+# 6.0.0 (KI-369): the parameters of Remove-Item: 0 a switch, 1 one with a value, 2 one whose value is what it deletes
+PS_REMOVE = {"path": 2, "literalpath": 2, "filter": 1, "include": 1, "exclude": 1, "credential": 1, "stream": 1, "recurse": 0, "force": 0,
+             "whatif": 0, "confirm": 0, "usetransaction": 0, "verbose": 0, "debug": 0, "erroraction": 1, "warningaction": 1,
+             "informationaction": 1, "progressaction": 1, "errorvariable": 1, "warningvariable": 1, "informationvariable": 1,
+             "outvariable": 1, "outbuffer": 1, "pipelinevariable": 1}
+PS_REMOVE_SHORT = {"pspath": "path", "lp": "literalpath", "wi": "whatif", "cf": "confirm", "vb": "verbose", "db": "debug", "ea": "erroraction",
+                   "wa": "warningaction", "infa": "informationaction", "proga": "progressaction", "ev": "errorvariable", "wv": "warningvariable",
+                   "iv": "informationvariable", "ov": "outvariable", "ob": "outbuffer", "pv": "pipelinevariable"}
+
+
+def deleted_words(name, rest):
+    """The words that say what a delete command deletes, or None when that cannot be read. PowerShell: a parameter with a value takes the
+    next word (or what stands after its colon), by its whole name, its short name or a beginning only one of them has, as PowerShell
+    reads it; a parameter nobody knows, a value that is worked out when it runs and @splatting are not read. Else: all but options."""
+    if not rest.ps:
+        end = rest.index("--") if "--" in rest else len(rest)
+        return [w for w in rest[:end] if not w.startswith("-") and not re.fullmatch(r"/[a-z]", w, re.I)] + list(rest[end + 1:])
+    out, words = [], list(rest)
+    while words:
+        word = words.pop(0)
+        if word.startswith("@") or not word.strip():
+            return None
+        if not word.startswith("-") or getattr(word, "quoted", False):
+            out.append(word)
+            continue
+        if name == "rm" and re.fullmatch(r"-[rRfdvI]{1,5}", word):  # the rm of Linux and macOS, also from pwsh
+            continue
+        key, colon, value = word[1:].partition(":")
+        key = PS_REMOVE_SHORT.get(key.lower(), key.lower())
+        full = [key] if key in PS_REMOVE else [p for p in PS_REMOVE if key and p.startswith(key)]
+        if len(full) != 1:
+            return None
+        if PS_REMOVE[full[0]] == 0:
+            continue
+        values = [value] if value else words[:1]
+        words = words if value else words[1:]
+        while values and values[-1].endswith(",") and words:  # a, b
+            values.append(words.pop(0))
+        if not values or any(not v.strip() or v[0] in "-@(" for v in values):
+            return None
+        out += values if PS_REMOVE[full[0]] == 2 else []
+    return out
+
+
+def made_here(calls, cwd=None):
+    """The files and folders CALLS made: [(tool, its input, its folder)] of one conversation, each one that ran. Write, mkdir / New-Item, > and
+    Set-Content / Out-File. What a script, a copy or a move put somewhere is in no such call, so it is not known."""
+    found = set()
+    for tool, given, folder in calls:
+        folder, words, text = folder or cwd, [], given.get("command")
+        if tool == "Write":
+            words = [given.get("file_path")]
+        elif tool in SHELL_TOOLS and isinstance(text, str):
+            shell = "powershell" if tool == "PowerShell" else "bash"
+            commands = list(simple_commands(FD_DUP.sub(" ", strip_heredocs(text) if shell == "bash" else text), shell))
+            words = [] if ">>" in text else put_in_targets(redirect_targets(text, shell), commands)
+            for name, rest in commands:
+                if name.startswith("$") and rest[:1] == ["="] and len(rest) > 2:  # $m = New-Item ...
+                    name, rest = str(rest[1]).lower(), rest[2:]
+                if name in MAKE_DIRS:
+                    words += made_words(name, rest)
+                elif name in ("new-item", "ni", "set-content", "sc", "out-file") and not any(w.lower().startswith("-app") for w in rest):
+                    words += written_words(name, rest, folder)
+            if any(name in CD_WORDS for name, _ in commands):
+                words = [w for w in words if os.path.isabs(w)]
+        for word in words:
+            values = {v for v in getattr(word, "alts", ()) or () if v != word} or {word}
+            if len(values) == 1 and isinstance(word, str) and word and not re.search(r"[*?$`%]", next(iter(values))):
+                found.add(arg_path(next(iter(values)), folder).rstrip("/"))
+    return found
+
+
+def all_made(path, made):
+    """Is each thing at PATH one of MADE? Nothing there: yes, nothing can be lost."""
+    if not os.path.lexists(path):
+        return True
+    known = lambda p: arg_path(p, None).rstrip("/") in made
+    if not os.path.isdir(path):
+        return known(path)
+    above = {part for one in made for part in (one.rsplit("/", k)[0] for k in range(one.count("/") + 1))}
+
+    def stop(error):
+        raise error
+    for folder, dirs, files in os.walk(path, onerror=stop):
+        if arg_path(folder, None).rstrip("/") not in above or not all(known(os.path.join(folder, f)) for f in files) \
+                or any(os.path.islink(os.path.join(folder, d)) for d in dirs):
+            return False
+    return True
+
+
+LOG_BYTES = 256 * 1024 * 1024  # how much of a conversation is read for what it made, from its end
+
+
+def past_calls(path, names=()):
+    """made_here()'s CALLS from the transcript at PATH: those the host wrote a result for that is no error (the one asked about now has none
+    yet). NAMES: only lines that hold one of these words are read. [] when it cannot be read: then nothing is known to be his."""
+    asked, ran, answered = {}, set(), re.compile(rb'"tool_use_id":\s*"([^"]+)"')
+    look = [n.lower().encode("utf-8") for n in names] + [json.dumps(n)[1:-1].lower().encode("ascii") for n in names]
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(max(0, os.path.getsize(path) - LOG_BYTES))
+            for raw in fh:
+                use = b'"tool_use"' in raw and (not look or any(n in raw.lower() for n in look))
+                if not use and (b'"tool_result"' not in raw or not any(i.decode("utf-8", "replace") in asked for i in answered.findall(raw))):
+                    continue  # the answer to a call that is not looked for is not parsed (KI-427)
+                try:
+                    entry = json.loads(raw.decode("utf-8", "replace"))
+                    parts = entry["message"]["content"]
+                except (ValueError, KeyError, TypeError):
+                    continue
+                for part in parts if isinstance(parts, list) else ():
+                    kind = part.get("type") if isinstance(part, dict) else None
+                    if kind == "tool_use" and isinstance(part.get("input"), dict):
+                        asked[part.get("id")] = (part.get("name"), part["input"], entry.get("cwd"))
+                    elif kind == "tool_result" and not part.get("is_error"):
+                        ran.add(part.get("tool_use_id"))
+    except OSError:
+        return []
+    return [one for ident, one in asked.items() if ident in ran]
+
+
+HANDED = re.compile(r"(?i)^(?:resume|report|task_report|wo-|review|handoff|delivery|manifest).*\.(?:md|json|txt)$|manifest\.json$")
+NOT_LOOKED = {".git", "node_modules", "__pycache__", ".venv", "venv", "Library", ".dw_trash"}
+
+
+def named_in_papers(spots, folders, limit=100000, seconds=6):
+    """The first report, review pack, resume file or work order in FOLDERS that names one of SPOTS (a place in a scratchpad), a folder it is
+    in or a thing in it, or None (AR-128: what a paper points to is evidence, whoever made it). A paper inside one of SPOTS is one too. More than LIMIT files, or SECONDS: says so."""
+    parts = [s.split("/scratchpad/", 1)[1].rstrip("/").lower().split("/") for s in spots]
+    seen, done, end = 0, set(), time.monotonic() + seconds
+    for top in folders:
+        for folder, dirs, files in os.walk(top):
+            here = os.path.normcase(os.path.realpath(folder))
+            dirs[:] = [] if here in done else [d for d in dirs if d not in NOT_LOOKED]
+            files = [] if here in done else files
+            done.add(here)
+            seen += len(files)
+            if seen > limit or time.monotonic() > end:
+                return f"more files under {top} than can be looked at"
+            for name in files:
+                if not HANDED.search(name):
+                    continue
+                if any((arg_path(folder, None) + "/").startswith(s.rstrip("/") + "/") for s in spots):
+                    return str(pathlib.Path(folder, name))
+                try:
+                    text = pathlib.Path(folder, name).read_text(encoding="utf-8-sig", errors="replace")
+                except OSError:
+                    return str(pathlib.Path(folder, name))
+                for m in re.finditer(r"scratchpad/([^\s\"'`<>|()（）「」，。、；]+)", re.sub(r"\\+", "/", text).lower()):
+                    said = [p for p in m[1].rstrip("/.,;:*").split("/") if p]
+                    if any(said[:len(p)] == p[:len(said)] for p in parts):
+                        return str(pathlib.Path(folder, name))
+    return None
+
+
+LOOKS = {"echo", "write-output", "write-host", "ls", "dir", "get-childitem", "gci", "test-path", "pwd", "get-location", "true", ":"} | MAKE_DIRS
+
+
 def own_scratch(rule, call):
     """6.0.0 (KI-369): every recursive delete RULE finds in this call names folders inside a subfolder of this conversation's
-    own scratchpad (<session id>/scratchpad/<name>, links followed). The scratchpad itself, a variable the hook cannot read,
-    a relative path after a cd, find -delete and a path that leads outside are not."""
+    own scratchpad (<session id>/scratchpad/<name>, links followed), the conversation's own record says that it made all that is in them,
+    and no report, review pack, resume file or work order names them. The scratchpad itself, a variable the hook cannot read, a relative
+    path after a cd, find -delete, a path that leads outside and a parameter the hook does not know are not. Before the delete the line may
+    only look, name or make folders: a move could have put another file there."""
+    spots = scratch_spots(rule, call)
+    if not spots:
+        return False
+    try:
+        if any(os.path.lexists(s) for s in spots):
+            made = made_here(past_calls(call.get("transcript_path"), [s.rstrip("/").rsplit("/", 1)[1] for s in spots])
+                             if isinstance(call.get("transcript_path"), str) else [], call.get("cwd"))
+            if not all(all_made(s, made) for s in spots):
+                return False
+        pad = spots[0].split("/scratchpad/", 1)[0] + "/scratchpad"
+        cwd, common = call.get("cwd") if isinstance(call.get("cwd"), str) else None, load_runtime()
+        if common.project_rule("own_scratch", cwd):  # the project says who deletes
+            return False
+        top = git_text(cwd, "rev-parse", "--show-toplevel") if cwd else None
+        config = common.project_config(cwd or os.getcwd())[0]
+        folders = [(top or "").strip() or cwd, config and str(pathlib.Path(config).parent), pad]
+        return named_in_papers(spots, [f for f in folders if f and os.path.isdir(f)]) is None
+    except (OSError, ValueError, IndexError, GitSilent):  # not known is not its own
+        return False
+
+
+def scratch_spots(rule, call):
+    """The places in this conversation's own scratchpad that every recursive delete of this call names, or None (see own_scratch)."""
     session, given = call.get("session_id"), call.get("tool_input")
     if not isinstance(session, str) or not re.fullmatch(r"[\w-]{8,}", session) or not isinstance(given, dict):
-        return False
-    command, cwd = str(given.get("command") or ""), call.get("cwd") if isinstance(call.get("cwd"), str) else None
+        return None
+    spots, command, cwd = [], str(given.get("command") or ""), call.get("cwd") if isinstance(call.get("cwd"), str) else None
     shell = "powershell" if call.get("tool_name") == "PowerShell" else "bash"
     commands = list(simple_commands(FD_DUP.sub(" ", strip_heredocs(command) if shell == "bash" else command), shell))
     inside = re.compile(r".*/" + re.escape(session) + r"/scratchpad/[^/].*", re.I)
-    for name, rest in commands:
+    final = max((k for k, (name, rest) in enumerate(commands) if rule["match"].search(danger_line(name, rest))), default=0)
+    for at, (name, rest) in enumerate(commands):
         if not rule["match"].search(danger_line(name, rest)):
+            if at < final and name not in LOOKS | CD_WORDS and not (rest.ps and re.match(r"\$\w+$", rest.first) and rest[:1] == ["="] and len(rest) == 2) \
+                    and not (rest.ps and not rest and re.match(r"\$\w+=", rest.first)):
+                return None
             continue
-        words = [w for w in rest if not w.startswith("-") and not re.fullmatch(r"/[a-z]", w, re.I)]
+        words = deleted_words(name, rest)
         if name == "find" or not words:
-            return False
-        for word in words:
-            alts = {a for a in getattr(word, "alts", ()) or () if a != word}
-            text = (alts.pop() if len(alts) == 1 else str(word)).replace("\\", "/")
+            return None
+        for word in [a for w in words for a in ({a for a in getattr(w, "alts", ()) or () if a not in ("", w)} or {w})]:
+            text = str(word).replace("\\", "/")
             head, _, last = text.rstrip("/").rpartition("/")
             text = head if re.search(r"[*?]", last) else text  # what a wildcard stands in counts
             moved = any(n in ("cd", "pushd", "set-location", "sl") for n, _ in commands) and not os.path.isabs(os.path.expandvars(text))
             full = arg_path(text, cwd)
             if moved or re.search(r"[*?`$]", full) or not inside.fullmatch(full):
-                return False
-    return True
+                return None
+            spots.append(full)
+    return spots
 
 
 def danger_hit(rules, lines, written, cwd, home, call=None):
@@ -6223,6 +7339,141 @@ def director_write(roles, written, gits, cwd, home, unseen=None):
     return next((f"git {g}" for g in gits), None)
 
 
+def project_roles(config, cwd):
+    """runtime.roles of the project's director_work.json (the one given, else the one of CWD's project)."""
+    rt = load_runtime()
+    try:
+        return rt.load_runtime(config or rt.config_for(cwd or os.getcwd()))[0].get("roles") or {}
+    except Exception:  # noqa: BLE001 - doctor reports a config nobody can read
+        return {}
+
+
+def load_scope():
+    spec = importlib.util.spec_from_file_location("dw_scope_check", pathlib.Path(__file__).with_name("scope_check.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# files a run leaves behind, not the product
+RUN_OUTPUT = (".log", ".tmp", ".out", ".diff", ".patch", ".bak", ".pyc")
+
+
+def project_file(path, config=None):
+    """(the file from the top of its working tree, that top, the DIRECTOR folders of the project) for a file of a project that uses DW and
+    has work orders; None for a document, a DIRECTOR file, the output of a run and a file of no such project."""
+    here = pathlib.Path(path)
+    top = next((p for p in here.parents if (p / ".git").exists()), None)
+    if top is None:
+        return None
+    rel = here.relative_to(top).as_posix()
+    low, parts = rel.lower(), rel.lower().split("/")
+    if "director" in parts[:-1] or parts[0] == "docs" and len(parts) > 1 or low.endswith((".md", ".rst", ".txt", *RUN_OUTPUT)):
+        return None
+    tops = [top]
+    if (top / ".git").is_file():  # a linked worktree: the orders may stand in the main checkout only
+        found = re.match(r"gitdir:\s*(.+?)[\\/]\.git[\\/]worktrees[\\/]", (top / ".git").read_text(encoding="utf-8", errors="replace"))
+        tops += [pathlib.Path(found.group(1))] if found else []
+    folders = [d for t in tops for d in (t / "DIRECTOR",) if any((d / n).exists() for n in ("director_work.json", "DIRECTOR_LOG.md", "orders"))]
+    if config and pathlib.Path(config).is_file():
+        folders.append(pathlib.Path(config).resolve().parent)
+    return (rel, top, list(dict.fromkeys(folders))) if folders else None
+
+
+def core_file(path, cwd, roles=None, config=None):
+    """Is this one of the files the project registered in runtime.roles.core_files?"""
+    if roles is None:
+        roles = project_roles(config, cwd)
+    globs = [g if "/" in g else "**/" + g for g in roles.get("core_files") or [] if isinstance(g, str)]
+    if not globs:
+        return False
+    top = next((p for p in pathlib.Path(path).parents if (p / ".git").exists()), None)
+    inside = [pathlib.Path(path).relative_to(top).as_posix()] if top else []
+    return any(re.fullmatch(load_scope().glob_body(g.replace("\\", "/")), t, re.I if os.name == "nt" else 0) for g in globs for t in inside)
+
+
+def order_stop(call, written, roles, worker, config=None):
+    """6.0.0 (KI-344, KI-354): (rule id, "", text) when this call changes a file of the project that no order covers: once per conversation and
+    agent for a worker, every time for a core file; else None. worker: True / False as the project registered the session, None when it did
+    not: then a subagent is one, and a conversation in which the user wrote nothing. Whether the work is a small thing nobody can read
+    from the file: the agent says so by doing the same again, and the Director gets a note. Anything that cannot be read stops nothing."""
+    cwd = call.get("cwd") if isinstance(call.get("cwd"), str) else os.getcwd()
+    found = []
+    for word in written:
+        if not isinstance(word, str) or KI276_HOLDS_VAR.search(word) or word.lower() in NULL_SINKS:
+            continue
+        path = arg_path(word, cwd)
+        place = project_file(path, config)
+        if place:
+            found.append((path, *place, core_file(path, cwd, roles)))
+    if not found:
+        return None
+    if worker is None:
+        worker = bool(call.get("agent_id")) or not load_consent().user_wrote(call.get("transcript_path"))
+    core = [f for f in found if f[4]]
+    if not core and (not worker or (load_runtime().project_rule("order_first", cwd, config) or {}).get("use", "").lower() == "off"):
+        return None
+    scope = load_scope()
+    loose = [f for f in (core or found) if scope.covering_order(f[1], f[3]) is None]
+    loose = [f for f in loose if subprocess.run(["git", "-C", str(f[2]), "check-ignore", "-q", f[1]], capture_output=True, timeout=10).returncode != 0]
+    if not loose:
+        return None
+    names = "、".join(dict.fromkeys(f[1] for f in loose))[:200]
+    if core:
+        return "NO_ORDER", "", (f"這一步還沒執行：{names} 是登記過的核心檔（runtime.roles.core_files），派出去還沒完成的工單沒有一張的 SCOPE 包含它。"
+                                "總監先開工單、SCOPE 寫進這個檔、記 DISPATCH，再照原樣做一次。工作線和子代理回報總監，不要換別的寫法做同一件事。")
+    if not load_consent().ask_tool(call, "NO_ORDER", "NO_ORDER"):
+        return None
+    try:
+        spec = importlib.util.spec_from_file_location("dw_notices", pathlib.Path(__file__).with_name("notices.py"))
+        notices = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(notices)
+        notices.post(loose[0][3][0] / ".dw_state", f"no_order:{call.get('agent_id') or call.get('session_id') or '-'}",
+                     f"NO_ORDER 有人改了 {names}，對不到派出去的工單（KI-344）：是正式的工作就補工單，是小東西就不用理")
+    except Exception:  # noqa: BLE001 - the note is extra, the stop stands
+        pass
+    return "NO_ORDER", "", (f"這一步還沒執行，每個對話只停這一次：{names} 不在任何一張派出去還沒完成的工單的 SCOPE 裡。"
+                            "是正式的工作：回報總監補工單（或補 SCOPE），再做。是小東西，或使用者剛剛直接交代的：回報裡寫一句改了什麼，照原樣再做一次就會執行。")
+
+
+def order_question(call, written, roles, worker, config=None):
+    try:
+        return order_stop(call, written, roles, worker, config)
+    except Exception:  # noqa: BLE001 - which orders there are cannot be read: rule_hints and the review still look
+        return None
+
+
+def small_fix(call, written, gits):
+    """(written, gits) without what the Director recorded as a small fix of his own (consent.py small): those files, and git add / commit that
+    names only them."""
+    if not written and not gits:
+        return written, gits
+    cwd = call.get("cwd") if isinstance(call.get("cwd"), str) else os.getcwd()
+    try:
+        files = load_consent().small_files(cwd, call.get("session_id"))
+    except Exception:  # noqa: BLE001 - not known: nothing is recorded
+        files = set()
+    if not files or call.get("agent_id"):
+        return written, gits
+    left = [w for w in written if arg_path(w, cwd) not in files]
+    if gits and set(gits) <= {"add", "commit"}:
+        given = shell_view(call)
+        line, kind = given["tool_input"]["command"], "powershell" if given.get("tool_name") == "PowerShell" else "bash"
+        named = []
+        for name, rest in simple_commands(FIXED_TEXT[kind].sub("'text'", line), kind):
+            if name != "git":
+                continue
+            sub, words = git_split(rest)
+            if sub == "add":
+                named.append(bool(words) and all(w == "--" or arg_path(w, cwd) in files for w in words))
+            elif sub == "commit":
+                at = words.index("--") if "--" in words else len(words)
+                named.append(len(words) > at + 1 and words[:at - 1] == ["-m"] and at == 2 and all(arg_path(w, cwd) in files for w in words[at + 1:]))
+        if named and all(named):
+            gits = []
+    return left, gits
+
+
 def pre_tool_hook(config, fmt, block_path=None, seen=None):
     """--hook pre-tool: block a dangerous command (runtime.danger) and any write by a director session (DW6).
     seen: what is known so far (call, director), for hook_error when a check fails (5.0.0 KI-228)."""
@@ -6242,12 +7493,39 @@ def pre_tool_hook(config, fmt, block_path=None, seen=None):
     lines, written, cwd, gits = call_facts(call, roles.get("write_tools") or [], unseen)
     home = rule_path(str(pathlib.Path.home()), None)
     if seen["director"]:
-        what = director_write(roles, written, gits, cwd, home, unseen)
+        what = director_write(roles, *small_fix(call, written, gits), cwd, home, unseen)
         if what:
             block_log(block_path, call, "deny", "DW6")
             return rt.hook_block(f"DIRECTOR_WRITE_BLOCKED [DW6] {what}: this session is marked director in the config "
-                                 "(runtime.roles); the Director dispatches and reviews, a worker changes files", fmt)
+                                 "(runtime.roles); the Director dispatches and reviews, a worker changes files. A small fix (a typo, a colour, one number; "
+                                 f"no core file) he records and then makes himself: python -I -X utf8 \"{pathlib.Path(__file__).with_name('consent.py').as_posix()}\" "
+                                 "small --why TEXT FILE, then the same call again; save it with git add FILE and git commit -m TEXT -- FILE", fmt)
+    data = load_rules(str(pathlib.Path(__file__).with_name("guard_rules.json")))
+    left, notes = call, []
+    if isinstance(call.get("tool_input"), dict) and isinstance(call["tool_input"].get("command"), str) and call.get("tool_name") in SHELL_TOOLS:
+        shell = "powershell" if call["tool_name"] == "PowerShell" else "bash"
+        line = strip_heredocs(call["tool_input"]["command"]) if shell == "bash" else call["tool_input"]["command"]
+        line, agreed_to, notes = released(call, line, shell, data=data, profile="director" if seen["director"] else "worker")
+        if agreed_to:  # 6.0.0 (KI-418): what the user agreed to is no danger any more
+            left = dict(call, tool_input=dict(call["tool_input"], command=line))
+            lines = call_facts(left, [])[0]
     hit = danger_hit(rules, lines, written, cwd, home, call)
+    if not hit and shell_view(call).get("tool_name") in SHELL_TOOLS:  # KI-417: this hook never asked who records the user's yes
+        named = roles.get("director_sessions")
+        held_back = consent_writer(call, None, named or None, "director" if seen["director"] else "worker") if named or call.get("agent_id") or call.get("transcript_path") else None
+        if held_back:
+            block_log(block_path, call, "deny", "ASK_FIRST")
+            return rt.hook_block(f"ASK_FIRST {held_back}", fmt)
+    if not hit:
+        stop = asks_first(dict(left, sent=call), data, "director" if seen["director"] else "worker", None if left is call else decide(
+            data, "director" if seen["director"] else "worker", left, str(pathlib.Path(__file__).with_name("guard_rules.json"))), notes, config)
+        if stop:
+            block_log(block_path, call, "deny", stop[0])
+            return rt.hook_block(f"ASK_FIRST [{stop[0]}] {stop[2]}", fmt)
+        stop = order_question(call, written, roles, not seen["director"] if roles.get("director_sessions") else False if seen["director"] else None, config)
+        if stop:
+            block_log(block_path, call, "deny", stop[0])
+            return rt.hook_block(f"[{stop[0]}] {stop[2]}", fmt)
     if hit:
         block_log(block_path, call, "deny", hit["id"])
         return rt.hook_block(f"DANGER_BLOCKED [{hit['id']}] {hit['what']}: {hit['reason']}", fmt)
@@ -6273,8 +7551,7 @@ def rule_hint_lines(call, settings, base):
                                                       pathlib.Path(__file__).with_name("rule_hints.py"))
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        state = pathlib.Path((settings.get("stop_gate") or {}).get("state_dir") or ".dw_state")
-        state = state if state.is_absolute() else base / state
+        state = module._load("_runtime").at(base, (settings.get("stop_gate") or {}).get("state_dir") or ".dw_state")
         pending = []
         lines = module.hook_lines("PreToolUse", call, base, state_dir=state, pending=pending)
         return lines, lambda: module.delivered(pending, state)
@@ -6295,44 +7572,34 @@ def error_text(error):
 
 
 def hook_error(a, seen, error):
-    """5.0.0 KI-228: an error inside the checks never lets the call run unchecked (a crashed hook exits 1, which the
-    platform treats as allowed). A worker or cleaner is denied, the Director is asked; the role is the sessions file's, else
-    --profile (with --hook pre-tool: runtime.roles). Logged as HOOK_ERROR."""
+    """5.0.0 KI-228: an error inside the checks never lets the call run unchecked (a crashed hook exits 1, which the platform treats as
+    allowed). 6.0.0 (KI-419): safe_hook_guard.small_check, which needs no other file, lets reading, saving work and the repair run (5.1.0
+    stopped a worker's too, so nobody could save or mend anything); all else is denied, for the Director too: an ask is no question
+    when the host is told not to ask, and --hook pre-tool only gave him a reminder. Logged as HOOK_ERROR."""
     call = seen.get("call") if isinstance(seen.get("call"), dict) else {}
-    director = seen.get("director")
-    if director is None:
-        profile = a.profile
-        if seen.get("sessions") is not None:
-            try:
-                profile = session_profile(seen["sessions"], call, a.profile)
-            except Exception:  # noqa: BLE001 - the --profile fallback stands
-                pass
-        director = profile == "director"
     what = error_text(error)
-    if director:
-        text = (f"[HOOK_ERROR] hook_guard could not check this call ({what}), so no rule looked at it; you decide "
-                f"whether it runs. Allowed: {HOOK_ERROR_ALLOWED}")
-        if a.hook:  # the platform-neutral hook has no ask: the Director sees the text and the call runs
-            print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": text}})
-                  if a.hook_format == "pretool-json" else text)  # 5.0.0 C4B B4
-            decision = "remind"
-        else:
-            print(json.dumps(decision_output("ask", text)))
-            decision = "ask"
-        code = 0
+    form = a.hook_format if a.hook else ""
+    try:
+        spec = importlib.util.spec_from_file_location("dw_safe_hook_guard", pathlib.Path(__file__).with_name("safe_hook_guard.py"))
+        safe = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(safe)
+        goes, way = safe.small_check(call), safe.way_out()
+    except Exception:  # noqa: BLE001 - not even that one: nothing is known, nothing runs
+        goes, way = False, ""
+    if goes:
+        decision, code = "remind", 0
+        text = f"hook_guard reminder [HOOK_ERROR]: 守門的檢查壞了（{what}），這次沒有查到；只是讀取、存進度或修復，所以照做。{way}"
+        print(text if form in ("exit2", "json") else json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": text}}))
     else:
+        decision, code = "deny", 0 if form in ("json", "pretool-json") else 2
         text = (f"BLOCKED by hook_guard [HOOK_ERROR]: hook_guard could not check this call ({what}), and a call no "
-                f"rule looked at is not run. Allowed: {HOOK_ERROR_ALLOWED}")
-        decision = "deny"
-        if a.hook and a.hook_format == "pretool-json":  # 5.0.0 C4B B4
+                f"rule looked at is not run. Allowed: {HOOK_ERROR_ALLOWED}. {way}")
+        if form == "pretool-json":  # 5.0.0 C4B B4
             print(json.dumps(decision_output("deny", text)))
-            code = 0
-        elif a.hook and a.hook_format == "json":
+        elif form == "json":
             print(json.dumps({"decision": "block", "reason": text}))
-            code = 0
         else:
             sys.stderr.write(text + "\n")
-            code = 2
     try:
         record(a, seen.get("data"), call, decision, "HOOK_ERROR", text)
     except Exception:  # noqa: BLE001 - a record, never a reason to change the decision
@@ -6426,8 +7693,9 @@ def judged(a, seen):
             sessions = load_sessions(a.sessions) if a.sessions else None
             seen["data"], seen["sessions"] = data, sessions
         except RulesError as error:
-            print(f"hook_guard: bad {'sessions' if a.sessions and data else 'rules'} file: {error}", file=sys.stderr)
-            return 1
+            error = RulesError(f"bad {'sessions' if a.sessions and data else 'rules'} file: {error}")
+            seen["call"] = load_runtime().read_hook_input()  # 6.0.0 (KI-419): exit 1 let every call run
+            return hook_error(a, seen, error)
     elif a.pause_flag or a.only:
         print(f"hook_guard: {'--pause-flag' if a.pause_flag else '--only'} needs --rules", file=sys.stderr)
         return 1
@@ -6445,6 +7713,8 @@ def judged(a, seen):
         load_runtime().note_tool_use(call, config=a.config)  # 5.1.0 (KI-319): this hook did run
     except Exception:  # noqa: BLE001 - a record that cannot be kept never changes the answer
         pass
+    if a.audit:
+        load_runtime().note_project_rules(call.get("cwd") or os.getcwd(), a.audit, a.config, call.get("session_id"))
     if (call.get("tool_name") in ("Bash", "Monitor") and isinstance(call.get("tool_input"), dict)
             and isinstance(call["tool_input"].get("command"), str)):
         # a here-document body is data: every check below sees the line without it; the log keeps the call as sent
@@ -6471,7 +7741,7 @@ def judged(a, seen):
     if isinstance(command, str) and call.get("tool_name") in SHELL_TOOLS and not a.only:
         # 5.1.0 (KI-299, KI-328), 6.0.0 (KI-372): the PO's yes on record lets exactly that push / removal / delete through
         try:
-            command, approved, notes = released(call, command, shell)
+            command, approved, notes = released(call, command, shell, data=data, profile=a.profile)
         except Exception as error:  # noqa: BLE001 - no release then, the checks below judge the line as it is
             approved, notes = [], [f"the conversation could not be read: {type(error).__name__}"]
         if approved:
@@ -6499,7 +7769,20 @@ def judged(a, seen):
         more = f" (not released: {'; '.join(dict.fromkeys(notes))})"
         why = why + more if why and "PO" in why else why
         hits = [(d, i, r + more if i in ("G01", "G02") else r) for d, i, r in hits]
+    stop = None if a.only else asks_first(dict(call, sent=original), data, a.profile, hits if data is not None else None, notes, a.config)
+    if not stop and not a.only and data is not None:
+        roles = project_roles(a.config, call.get("cwd"))
+        stop = order_question(original, call_facts(call, roles.get("write_tools") or [])[1], roles, None if sessions is None else a.profile == "worker", a.config)
+    if data is not None and not stop and not isinstance(command, str):  # the Director has said what this MCP tool does, or it is a yes on record
+        name = str(mcp_call(call).get("tool_name") or "")
+        gone = settled(data, name.startswith("mcp__") and load_consent().tool_kind(call.get("cwd") or os.getcwd(), name, re.match(r"mcp__.+?(?=__)|", name).group(0)))
+        hits = [h for h in hits if h[1] not in gone]
     deny, ask = first(hits, "deny"), first(hits, "ask")
+    if stop and not (a.mode == "block" and (deny or why)):  # 6.0.0 (KI-418): in every mode, asked or not
+        text = with_allowed(data, stop[0], stop[2]) if stop[1] else stop[2]  # "": a question about an MCP tool (KI-410), no verdict
+        print(f"{'BLOCKED by hook_guard' if stop[1] else 'hook_guard'} [{stop[0]}]: {text}", file=sys.stderr)
+        record(a, data, original, "deny" if stop[1] else "look", stop[0], text)
+        return 2
     if a.mode != "block" and data is not None:
         kinds = {r.get("id"): r.get("category") for r in data["rules"]}
         hard = first([h for h in hits if h[0] == "deny" and kinds.get(h[1]) in HARD_DENY], "deny")
@@ -6515,6 +7798,7 @@ def judged(a, seen):
             text = with_allowed(data, rule, text)  # 5.0.0 C1A ruling 13: an ask names its allowed way too
             print(json.dumps(decision_output("ask", f"[{rule}] {text}")))
         else:
+            text += memory_backup(original) if rule == "G56" else ""  # 6.0.0: the copy is kept in this mode too
             line = f"hook_guard reminder [{rule}]: {text}"
             print(json.dumps({"systemMessage": line, "hookSpecificOutput": {
                 "hookEventName": "PreToolUse", "additionalContext": line + REMIND_NOTE}}))
@@ -6548,6 +7832,12 @@ def judged(a, seen):
         print(json.dumps(decision_output("ask", f"[{ask[1]}] {asked}{note}")))
         record(a, data, original, "ask", ask[1] + (f" review={reviewed[0]} via={reviewed[2]}" if reviewed else ""),
                f"[{ask[1]}] {asked}{note}")
+        return 0
+    told = first(hits, "remind")
+    if told:  # 6.0.0 (KI-406): goes, and the Director sees what he changed
+        text = f"hook_guard [{told[1]}]: {told[2]}"
+        print(json.dumps({"systemMessage": text, "hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": text}}))
+        record(a, data, original, "remind", told[1], text)
         return 0
     if loop is not None:
         try:  # 5.0.0 KI-228: every rule passed this call already; a loop-reminder error only loses the reminder

@@ -25,10 +25,20 @@ Stopped work: a register row that holds `停做：keyword` (more than one: 停�
 requests and NEXT_STEP. A line that removes the stopped thing, or says it is not done, does not count; neither do the
 background of an order and records that only name it.
 
+  python -I -X utf8 tools/have_it.py siblings ORDER.md     the three files most like the ones an order changes (KI-392)
+  python -I -X utf8 tools/have_it.py lessons [ORDER.md ...] [--files PATH ...] [--about WORDS] [--foundation]     what was found out before (KI-420)
+  python -I -X utf8 tools/have_it.py decisions FILE ...     each decision a file names, with what was said then
+
+lessons reads ANTI_REPEAT_INDEX.md of the DIRECTOR folder ("have_it": {"lessons": "path"} in director_work.json names another file). With files: the
+entries that name one of them or its folder; else, and also, those that share a word with the work. An entry that happened twice comes
+first; the entries of the foundation are always counted, --foundation shows them all. Nothing found says how many there are and what was
+looked for. decisions puts the line that names a decision and the user's words side by side: whether they agree is for the reader.
+
 Last line HAVE_IT: FOUND|NONE|BROKEN or STOPPED_WORK: WARN|OK. Exit 0; 1 for BROKEN; 2 when it cannot run.
 """
 import argparse
 import datetime
+import difflib
 import importlib.util
 import json
 import pathlib
@@ -60,7 +70,7 @@ STOP_EN = {"the", "and", "for", "with", "from", "into", "that", "this", "new", "
 STOP_ROW = re.compile(r"停做[ \t]*[:：][ \t]*([^|。；;（(\n]+)")
 START_ROW = re.compile(r"(?:重啟|恢復做)[ \t]*[:：][ \t]*([^|。；;（(\n]+)")
 REMOVES = re.compile(r"移除|刪除|刪掉|拿掉|清掉|清除|下架|關閉|停用|停做|不做|不含|不包含|排除|禁止|不用|不要|已停|\b(?:remov\w+|delet\w+|drop\w*|disabl\w+|retir\w+|exclud\w+|without|not? longer|forbidden|stopped)\b", re.I)
-CLOSED = re.compile(r"取消|被取代|\bdone\b|完成|SUPERSEDED|closed", re.I)
+CLOSED = re.compile(r"[\s*`✅]*已?(?:取消|被取代|done\b|完成|SUPERSEDED|closed)", re.I)  # KI-404: how a cell begins; 未完成 is not closed
 RECORD_LIMIT = 4_000_000
 
 
@@ -344,7 +354,7 @@ def project_lines(director):
     director, out = pathlib.Path(director), []
     part = re.search(r"(?ms)^##[^\n]*總待辦.*?(?=^## |\Z)", read(director / "DECISION_REGISTER.md"))
     for line in part.group(0).splitlines() if part else []:
-        if re.match(r"\s*\|\s*TODO-\d+", line) and not CLOSED.search("|".join(line.split("|")[6:])):
+        if re.match(r"\s*\|\s*TODO-\d+", line) and not any(CLOSED.match(cell) for cell in line.split("|")[6:]):
             out.append((re.search(r"TODO-\d+", line).group(0), line.split("|")[3] if line.count("|") > 3 else line))
     ledger = _load("request_ledger")
     out += [(cells[0], cells[1]) for cells in ledger.request_rows(read(director / "REQUESTS.md")) if len(cells) == 7 and cells[3] == "未生效"]
@@ -374,6 +384,20 @@ def stopped_work(director, rows, order=False):
     return out
 
 
+def join_or_new(text, repo, most=3):
+    """KI-390: an order that adds a tool, a test, a rule, a template or a list hears which ones of the same kind are most like it; one line of the
+    order answers. Nothing alike, or a line that says it: nothing to say."""
+    if re.search(r"^[\s>*-]*(?:併入|另開)\s*[:：]\s*\S", text, re.M):
+        return []
+    kind, files, out = _load("check_inventory").kind_of, scope.repo_files(repo), []
+    for path in new_paths(text, repo):
+        ours = None if re.search(r"[*?\[]", path) else kind(path)
+        if ours in ("工具", "測試", "規則", "範本", "清單"):
+            near = sorted(((-alike(f, path), f) for f in files if kind(f) == ours))[:most]
+            out += [f"{path}（{ours}）最像 {'、'.join(f for score, f in near if score <= -1.2)}"] if near and near[0][0] <= -1.2 else []
+    return [f"WARN JOIN_OR_NEW: 要新增 {'；'.join(out[:most])}。能放進現有的就不另開：工單寫一行「併入：<哪個>」或「另開：<理由>」"] if out else []
+
+
 def order_notes(path, text=None):
     """What gate_check.py --order and dispatch_check.py --order say about one order file: [WARN ...]. Never raises."""
     try:
@@ -381,26 +405,197 @@ def order_notes(path, text=None):
         director = director_of(path)
         if director is None:
             return []
-        why = None if dispatched(director, path) else missing(text, repo_of(director))
-        return ([f"WARN HAVE_IT_MISSING: {why}"] if why else []) \
+        out = dispatched(director, path)
+        why = None if out else missing(text, repo_of(director))
+        return ([f"WARN HAVE_IT_MISSING: {why}"] if why else []) + ([] if out else join_or_new(text, repo_of(director))) \
             + stopped_work(director, order_lines(text), order=True)
     except Exception:  # noqa: BLE001 - a reminder that cannot be made never stops an order
         return []
 
 
+# ---- before the work starts: what is like it, what was found out, what was decided ----
+
+def changed_files(text, repo, most=60):
+    """The files of the project the SCOPE and REQUIRED_CHANGES of an order name (a pattern: those it covers now)."""
+    gate, files, out = _load("gate_check"), scope.repo_files(repo), []
+    for key in ("SCOPE", "REQUIRED_CHANGES"):
+        for word in gate.parse_list(text, key) or []:
+            word = str(word).split("  #")[0].strip().strip("`").replace("\\", "/").removeprefix("./")
+            if word and word.upper() != "NONE":
+                body = re.compile(_load("scope_check").glob_body(word), re.I)
+                out += [f for f in files if f == word or body.fullmatch(f)]
+    return list(dict.fromkeys(out))[:most]
+
+
+def alike(one, other):
+    """How much two files of a project look like the same kind of thing, 0 to 3: the same name in another folder, or nearly the same name."""
+    a, b = pathlib.PurePosixPath(one), pathlib.PurePosixPath(other)
+    if a.suffix.lower() != b.suffix.lower():
+        return 0
+    name = 1.0 if a.name.lower() == b.name.lower() else difflib.SequenceMatcher(None, a.stem.lower(), b.stem.lower()).ratio()
+    same = sum(x == y for x, y in zip(a.parts[:-1], b.parts[:-1])) / max(len(a.parts) - 1, len(b.parts) - 1, 1)
+    near = a.parts[:-1] == b.parts[:-1] or a.parts[:-2] == b.parts[:-2] or len(a.parts) == len(b.parts) and same >= 0.5
+    return name * 2 + same if name >= 0.99 or name >= 0.6 and near else 0
+
+
+def siblings(order, most=3):
+    """KI-392: ["~ SIBLINGS ..."]: the three files most like those this order changes, so one of a kind is not mended alone."""
+    director = director_of(order)
+    if director is None:
+        return []
+    repo = repo_of(director)
+    ours = changed_files(read(order), repo)
+    if not ours:
+        return []
+    best = {}
+    for other in scope.repo_files(repo):
+        if other not in ours and not other.lower().endswith((".meta", ".md", ".txt", ".lock")):
+            score, mine = max((alike(f, other), f) for f in ours[:30])
+            folder = str(pathlib.PurePosixPath(other).parent)
+            if score >= 1.2 and score > best.get(folder, (0,))[0]:
+                best[folder] = (score, other, mine)
+    top = sorted(best.values(), key=lambda x: (-x[0], x[1]))[:most]
+    if not top:
+        return []
+    return [f"~ SIBLINGS {pathlib.Path(order).name}: 和這次要改的檔最像的：{'、'.join(f'{o}（像 {m}）' for _, o, m in top)}。「想過」寫一起修還是分開、為什麼；交件寫同類查了哪些"]
+
+
+def lessons_file(director):
+    named = settings(director)[0].get("lessons")
+    place = pathlib.Path(director) / (named if isinstance(named, str) else "ANTI_REPEAT_INDEX.md")
+    return place if place.is_file() else None
+
+
+def lessons(path, files=(), about=""):
+    """{"rows": [(id, conclusion, foundation, times, why it was picked)], "total", "foundation": [(id, conclusion)], "by": what was looked for}."""
+    plan, text = _load("plan_check"), read(path)
+    base, times, rows = plan.foundation_ars(text), {}, []
+    for head, body in plan.KI.tables(text):
+        again = next((n for n, c in enumerate(head) if "再犯" in c), None)
+        for _, got in body:
+            cells = [plan.plain(c) for c in got]
+            if cells and re.fullmatch(r"(?:AR|US)-\d+", cells[0]):
+                named = next((n for n, c in enumerate(head) if plan.plain(c) in ("結論", "規則")), 1)
+                rows.append((cells[0], cells[min(named, len(cells) - 1)], " ".join(cells[1:])))
+                count = cells[again] if again is not None and len(cells) > again else ""
+                times[cells[0]] = int(count) if count.isdigit() else 1
+    names = {w for f in files for w in (pathlib.PurePosixPath(f).name.lower(), *(p.lower() for p in pathlib.PurePosixPath(f).parts[:-1] if len(p) > 3))}
+    want, wholes = concepts(words(about)) if about else {}, [flat(whole) for _, _, whole in rows]
+    pairs = {run[n:n + 2] for run in re.findall(r"[\u3400-\u9fff]{2,}", NOISE.sub(" ", about)) for n in range(len(run) - 1)}
+    rare = [p for p in sorted(pairs) if 0 < sum(p in w for w in wholes) <= max(1, len(rows) // 25)]  # two characters few entries have say what it is about
+    picked = []
+    for key, conclusion, whole in rows:
+        low, flat_row = whole.lower(), flat(whole)
+        hit = next((n for n in sorted(names, key=lambda n: "." not in n) if re.search(rf"(?<![\w-]){re.escape(n)}(?![\w-])", low)), None)
+        hit = hit or next((w for w, same in want.items() if any(holds(flat_row, x) for x in same)), None) or next((p for p in rare if p in flat_row), None)
+        if hit:
+            picked.append((key, conclusion, key in base, times[key], hit))
+    picked.sort(key=lambda r: (-(r[3] >= 2), not r[2]))
+    return {"rows": picked, "total": len(rows), "foundation": [(k, c) for k, c, _ in rows if k in base], "by": sorted(names)[:8] + list(want)[:8]}
+
+
+def lesson_lines(found, name="", most=8, foundation=False):
+    out = [f"~ LESSONS {name}: 以前的結論對到 {len(found['rows'])} 條（共 {found['total']} 條，用這些找的：{'、'.join(found['by']) or '沒有可以找的字'}）；每條寫「照做」或「這次不照，因為…」"]
+    out += [f"  - {k}{'（地基）' if base else ''}{f'（犯過 {n} 次）' if n >= 2 else ''} {said[:160]}（對到：{hit}）" for k, said, base, n, hit in found["rows"][:most]]
+    if len(found["rows"]) > most:
+        out.append(f"  - 還有 {len(found['rows']) - most} 條：have_it.py lessons")
+    if foundation:
+        out += [f"  地基 {k} {said}" for k, said in found["foundation"]]
+    elif found["foundation"]:
+        out.append(f"  地基的共 {len(found['foundation'])} 條，動到派工檢查、先問的六件事、驗收證據、使用者的決定、接續檔、回歸測試時全部看一次：have_it.py lessons --foundation")
+    return out
+
+
+def about_of(text):
+    """What an order is about: its title, the bold line under it and what its first part says."""
+    why = re.search(r"(?ms)^\*\*1\.[^\n]*\n(.*?)(?=^\*\*\d\.|^---|^#|\Z)", text)
+    return "。".join([*head(text), why.group(1) if why else ""])
+
+
+def order_lessons(order):
+    """KI-420: what was found out before about the files and the subject of this order. A project with no index is told once per order."""
+    director = director_of(order)
+    if director is None:
+        return []
+    path = lessons_file(director)
+    if path is None:
+        return ["~ NOTE NOT_CHECKED 以前的結論：這個專案沒有 ANTI_REPEAT_INDEX.md（templates/ 有範本），沒有東西可以對"]
+    text = read(order)
+    return lesson_lines(lessons(path, changed_files(text, repo_of(director)), about_of(text)), pathlib.Path(order).name)
+
+
+DECIDED = re.compile(r"(?<![\w-])(?:DD|PO|OD|CH|RULE)-\d+(?![\w-])")
+
+
+def decided_words(director):
+    """{decision id: the row of the register, without its id}: the first table row that begins with the id."""
+    out = {}
+    for path in [pathlib.Path(director) / "DECISION_REGISTER.md", *sorted(pathlib.Path(director).glob("*DECISION*.md"))]:
+        for line in read(path).splitlines() if path.is_file() else []:
+            cells = [c.strip(" *`") for c in line.strip().strip("|").split("|")]
+            if line.lstrip().startswith("|") and len(cells) > 1 and DECIDED.fullmatch(cells[0]):
+                out.setdefault(cells[0], "｜".join(c for c in cells[1:] if c and c not in "-—"))
+    return out
+
+
+def decisions(files, director, most=12):
+    """["~ DECISION file:line ..."]: each line that names a decision beside what the register has of it, so whoever reads sees when they differ."""
+    said, out, seen = decided_words(director), [], set()
+    for path in files:
+        path = pathlib.Path(path)
+        try:
+            text = path.read_text(encoding="utf-8-sig") if path.stat().st_size <= RECORD_LIMIT else ""
+        except (OSError, UnicodeError):
+            continue
+        for n, line in enumerate(text.splitlines(), 1):
+            for key in dict.fromkeys(DECIDED.findall(re.sub(r"<[^<>]*>", "", line) if path.suffix.lower() == ".md" else line)):  # not a blank of a template
+                if (key, line.strip()) in seen:
+                    continue
+                seen.add((key, line.strip()))
+                out.append(f"~ DECISION {path.name}:{n} 寫「{line.strip()[:120]}」；{key} 當時的紀錄：" + (f"「{said[key][:240]}」" if key in said else "決策登記表裡沒有這一條"))
+    return out[:most] + ([f"~ DECISION 還有 {len(out) - most} 處：have_it.py decisions <檔案>"] if len(out) > most else [])
+
+
+def order_decisions(order):
+    director = director_of(order)
+    if director is None:
+        return []
+    repo = repo_of(director)
+    lines = decisions([order, *(pathlib.Path(repo) / f for f in changed_files(read(order), repo))], director)
+    return lines + (["  引用的內容和當時的紀錄不合，先改對再派；看不懂就問使用者"] if lines else [])
+
+
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("action", choices=("find", "order", "stopped"))
+    ap.add_argument("action", choices=("find", "order", "stopped", "siblings", "lessons", "decisions"))
     ap.add_argument("what", nargs="*", help="words (find) or order files (order, stopped)")
     ap.add_argument("--director", help="the DIRECTOR folder (default: DIRECTOR/ here, when there is one)")
     ap.add_argument("--repo", help="the project folder (default: the folder above DIRECTOR, else the current one)")
     ap.add_argument("--max", type=int, default=8, help="results shown per group (default 8)")
+    ap.add_argument("--files", nargs="+", default=[], help="lessons: the files that will change")
+    ap.add_argument("--about", default="", help="lessons: what the work is about (a plan with no files yet: its kind, and what part of the foundation it touches)")
+    ap.add_argument("--foundation", action="store_true", help="lessons: every entry of the foundation too")
     a = ap.parse_args(argv)
     director = pathlib.Path(a.director) if a.director else pathlib.Path("DIRECTOR") if pathlib.Path("DIRECTOR").is_dir() else None
     if a.director and not director.is_dir():
         print(f"HAVE_IT: NOT_RUN no folder {director}")
         return 2
+    if a.action in ("siblings", "decisions", "lessons"):
+        home = director or next((d for d in map(director_of, a.what) if d), None)
+        index = lessons_file(home) if home and a.action == "lessons" else None
+        if a.action == "siblings":
+            lines = [line for order in a.what for line in siblings(order)] or ["沒有找到像的檔（或工單沒有寫到現有的檔）"]
+        elif home is None or a.action == "lessons" and index is None:
+            print("HAVE_IT: NOT_RUN " + ("no DIRECTOR folder" if home is None else "這個專案沒有 ANTI_REPEAT_INDEX.md"))
+            return 2
+        elif a.action == "decisions":
+            lines = decisions(a.what, home, 200) or ["這些檔沒有引用決定編號"]
+        else:
+            files = a.files + [f for order in a.what for f in changed_files(read(order), repo_of(home))]
+            lines = lesson_lines(lessons(index, files, "。".join([a.about, *(about_of(read(o)) for o in a.what)])), index.name, 200, a.foundation)
+        print("\n".join(lines))
+        return 0
     if a.action == "stopped":
         rows = project_lines(director) if director else []
         said = stopped_work(director, rows) if director else []
@@ -416,6 +611,8 @@ def main(argv=None):
     result = look(asked, director or (director_of(a.what[0]) if a.action == "order" else None), a.repo, a.max,
                   skip=a.what if a.action == "order" else ())
     print("\n".join(result["lines"] + result["scope"]))
+    if not result["found"]:  # KI-404: another word for the same thing is not found; whether it is the same thing the Director reads
+        print(f"~ 只找了這些字：{'、'.join(asked[:12])}。同一件事可能用別的說法，換個字再用 find 找一次")
     print(f"HAVE_IT: {'BROKEN' if result['broken'] else 'FOUND' if result['found'] else 'NONE'} found={result['found']}")
     return 1 if result["broken"] else 0
 

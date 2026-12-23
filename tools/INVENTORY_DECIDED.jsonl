@@ -1,0 +1,4 @@
+{"id": "f963f8", "what": "2 個檔有相同的 27 行：tools/gate_check.py:394、tools/scope_check.py:77", "answer": "保留", "why": "parse_list：範圍檢查要能單獨複製出去跑；test_b3c_the_same_code_stays_the_same 保證兩份逐字相同", "at": "2026-12-23T07:08:01+08:00"}
+{"id": "e1f173", "what": "2 個檔有相同的 26 行：tools/gate_check.py:444、tools/prior_art_check.py:73", "answer": "保留", "why": "split_cells：找現成做法的檢查要能單獨複製出去跑（KI-159 壞過一次）；同一個測試保證相同", "at": "2026-12-23T07:08:04+08:00"}
+{"id": "f026ee", "what": "3 個檔有相同的 12 行：tools/browser_check.py:167、tools/evidence_record.py:687、tools/release.py:1235", "answer": "保留", "why": "use_work_temp：各工具要能單獨跑，共用檔每次都載入不能變胖；同一個測試保證四份相同", "at": "2026-12-23T07:08:07+08:00"}
+{"id": "2acb7f", "what": "2 個檔有相同的 18 行：tools/hints.py:37、tools/rule_hints.py:187", "answer": "保留", "why": "_ready_state_dir：每次寫檔都會跑，不多載入一支程式；同一個測試保證相同", "at": "2026-12-23T07:08:10+08:00"}

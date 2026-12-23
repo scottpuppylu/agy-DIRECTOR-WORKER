@@ -13,6 +13,9 @@ Body sections (a block between blank lines or headings; a block of list items is
   - the block holding `UPDATED:` (the current state), headings, blank lines and earlier index lines;
   - a section whose heading, first line, or any line's leading word holds a word of resume.protect_headings
     (default 現況 未結 OPEN BLOCKED TODO 待辦 IN_FLIGHT DO_NOT_REPEAT; case does not matter);
+  - 6.0.0 (KI-404): a section nobody marked as done. Marks: `[x]`, `DONE`, `完成` or `已完成` first on its first line (after
+    the bullet and the date) or alone in its heading. The others are listed as `ASK`: the Director reads them and moves the
+    finished ones with --done 14-16 (their line numbers; more than once for more);
   - a section with no full date (YYYY-MM-DD, YYYY/MM/DD or YYYYMMDD) in it: its place in the order is unclear, so it
     stays (`~ shadow: RESUME_ORDER ...` counts them);
   - the newest resume.keep_recent dated sections. The date only puts the sections in order (a section's date is the
@@ -61,6 +64,8 @@ DATE = re.compile(r"(?<!\d)(20\d\d)([-/.])(\d{1,2})\2(\d{1,2})(?!\d)|(?<!\d)(20\
 LEAD = re.compile(r"^[\s>*_`#+-]*(?:\d{1,3}[.)]\s*)?")
 HEADER_KEY = re.compile(r"([A-Z][A-Z_]*):")
 CHAIN = re.compile(r"(?<=\s)Before:")
+DONE = re.compile(r"[\s>*_`#+-]*(?:\d{1,3}[.)]\s*)?(?:[(（\[]?20\d\d[-/.]?\d\d?[-/.]?\d\d?(?:[ T]\d\d:\d\d)?[)）\]]?[\s:：*_-]*)?"
+                  r"(?:\[[xX]\]|(?:DONE|已?完成)(?=$|[\s:：,，;；.。、|*_`）)\]]))")
 ENTRY_DATE = re.compile(r"\s*\(?\s*(?:(20\d\d)-)?(\d{1,2})-(\d{1,2})[ T]\d{1,2}:\d")
 
 
@@ -71,6 +76,14 @@ def size_tool():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def project_marks(folder):
+    """(date and count alone decide, the project's own marks): what this project says in place of the done marks."""
+    spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.rule_words("archive_done", folder)
 
 
 def sha(text):
@@ -156,8 +169,16 @@ def chain_pieces(line, line_no, settings, history_name, notes):
             {"start": line_no, "end": line_no, "text": ending, "kind": "structure", "reason": "line ending"}]
 
 
-def sections(text, words):
-    """Split into units: dicts with start / end line (1-based), text, kind (structure, index, header, keep,
+def is_done(first, heading, marks=()):
+    """Is a section marked as done, on its first line or by its heading? marks: the project's own (project_rules archive_done)."""
+    if marks:
+        return any(m in first or m in heading for m in marks)
+    return bool(DONE.match(first) or DONE.match(heading))
+
+
+def sections(text, words, done=(), all_done=False, marks=()):
+    """done: [(first, last)] line numbers the Director read and calls finished; all_done: date and count alone decide.
+    Split into units: dicts with start / end line (1-based), text, kind (structure, index, header, keep,
     candidate), reason and date."""
     units, block, heading, line_no, seen_block = [], [], "", 0, False
 
@@ -198,6 +219,8 @@ def sections(text, words):
                 unit.update(kind="keep", reason=f"protected word ({word})")
             elif date is None:
                 unit.update(kind="keep", reason="no full date (order unclear, stays)")
+            elif not (all_done or is_done(part[0][1], heading, marks) or any(a <= part[0][0] and part[-1][0] <= b for a, b in done)):
+                unit.update(kind="ask", reason="not marked as done", date=date)
             else:
                 unit.update(kind="candidate", reason=None, date=date)
             units.append(unit)
@@ -226,7 +249,7 @@ def index_line(unit, history_name):
     return f"{INDEX} {title} | {unit['date']} | {history_name} | sha256={sha(unit['text'])[:16]}{ending}"
 
 
-def plan(raw, settings, today=None, notes=None):
+def plan(raw, settings, today=None, notes=None, done=()):
     """What a move would do. raw: the file's bytes (strict UTF-8). settings: memory_size_check.resume_settings.
     Returns units (kind keep / move / structure / index, in file order), the new text, the history name and sizes."""
     text = raw.decode("utf-8")
@@ -234,7 +257,7 @@ def plan(raw, settings, today=None, notes=None):
     today = today or datetime.date.today()
     history_name = f"RESUME_HISTORY_{today:%Y%m%d}.md"
     units = []
-    for unit in sections(text, settings["protect_headings"]):
+    for unit in sections(text, settings["protect_headings"], done, *settings.get("archive_done", (False, []))):
         if unit["kind"] != "header":
             units.append(unit)
             continue
@@ -243,16 +266,22 @@ def plan(raw, settings, today=None, notes=None):
                 units += chain_pieces(line, n, settings, history_name, notes)
             else:
                 units.append({"start": n, "end": n, "text": line, "kind": "keep", "reason": "header line"})
-    candidates = [u for u in units if u["kind"] == "candidate"]
+    candidates = [u for u in units if u["kind"] in ("candidate", "ask")]  # the newest ones by count, marked or not
     newest = sorted(candidates, key=lambda u: u["date"], reverse=True)
     keep_recent = settings["keep_recent"]
     cut = newest[keep_recent - 1]["date"] if len(newest) > keep_recent else None
     for unit in candidates:
         if cut is None or unit["date"] >= cut:
             unit.update(kind="keep", reason=f"recent (newest {keep_recent} dated)")
+        elif unit["kind"] == "ask":
+            unit.update(kind="keep", ask=True)
         else:
             unit.update(kind="move", reason=f"older than the newest {keep_recent} dated",
                         index=index_line(unit, history_name), what=f"lines {unit['start']}-{unit['end']}")
+    unmarked = [u for u in units if u.get("ask")]
+    if unmarked:
+        notes.append(f"RESUME_ASK {len(unmarked)} old part(s) are not marked as done and stay: read them (the ASK lines); move the "
+                     "finished ones with --done <first>-<last>")
     undated = sum(u.get("reason") == "no full date (order unclear, stays)" for u in units)
     if undated:
         notes.append(f"shadow: RESUME_ORDER {undated} part(s) have no full date: their place in the order cannot be "
@@ -359,7 +388,8 @@ def report(result, settings, size):
         if u["kind"] == "move":
             print(f"MOVE {u['what']}: {size_bytes} bytes{date}")
         else:
-            print(f"KEEP lines {u['start']}-{u['end']}: {size_bytes} bytes{date} - {u['reason']}")
+            first = "" if not u.get("ask") else ": " + next((x.strip() for x in u["text"].splitlines() if x.strip()), "")[:60]
+            print(f"{'ASK ' if u.get('ask') else 'KEEP'} lines {u['start']}-{u['end']}: {size_bytes} bytes{date} - {u['reason']}{first}")
     for note in result["notes"]:
         print(f"  ~ {note}")
     after = size.measure(result["new_text"].encode("utf-8"))
@@ -382,6 +412,8 @@ def main(argv=None):
     ap.add_argument("--execute", action="store_true", help="really move (default: dry-run, writes nothing)")
     ap.add_argument("--config", help="director_work.json (default: the one beside the file, if any)")
     ap.add_argument("--keep-recent", type=int, help="newest sections / chain entries never moved (default 10)")
+    ap.add_argument("--done", action="append", default=[], metavar="FIRST-LAST", help="lines of the file as it is now that you "
+                    "read and that are finished; more than once for more")
     ap.add_argument("--today", help="YYYY-MM-DD: the history file's date (tests; default today)")
     a = ap.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
@@ -402,9 +434,13 @@ def main(argv=None):
         today = datetime.date.fromisoformat(a.today) if a.today else datetime.date.today()
     except ValueError:
         ap.error("--today takes YYYY-MM-DD")
+    done = [re.fullmatch(r"(\d+)(?:-(\d+))?", x.strip()) for x in a.done]
+    if not all(done):
+        ap.error("--done takes line numbers, such as 14-16")
+    settings["archive_done"] = project_marks(path.resolve().parent)
     raw = path.read_bytes()
     try:
-        result = plan(raw, settings, today, notes)
+        result = plan(raw, settings, today, notes, [(int(m[1]), int(m[2] or m[1])) for m in done])
     except UnicodeDecodeError:
         print(f"NOT_UTF8 {path}: not read, nothing moved")
         return 2

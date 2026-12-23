@@ -313,6 +313,22 @@ def changelog_section(text, version=None):
     return version, None
 
 
+def other_text(repo, since, most=8):
+    """6.0.0 (KI-404): changed lines of the rule files without one of the words of NORMATIVE: a rule can be written without them (「請先給總監
+    看過再送」), so they are listed for the Director to read; never a problem."""
+    out = []
+    for letter, path in changed_files(repo, since):
+        if not (path.lower().endswith(".md") and is_dw_rule_file(path)) or letter == "D":
+            continue
+        old = {" ".join(x.split()) for x in (_show(repo, _rev(repo, since), path) or "").splitlines()} if letter != "A" else set()
+        fresh = [n for n, x in enumerate((_show(repo, None, path) or "").splitlines(), 1)
+                 if re.search(r"\w", x) and " ".join(x.split()) not in old and not NORMATIVE.search(x) and not HEADING.match(x)]
+        if fresh:
+            out.append(f"RULE_TEXT_UNREAD {path}: 改了 {len(fresh)} 行沒有「必須、不得」這類字的句子（第 {'、'.join(map(str, fresh[:6]))} 行{'…' if len(fresh) > 6 else ''}）；"
+                       "程式認不出是不是規則，總監讀一遍，是規則就寫進 CHANGELOG")
+    return out[:most] + ([f"RULE_TEXT_UNREAD 還有 {len(out) - most} 個檔"] if len(out) > most else [])
+
+
 def _named(body, path, anchor):
     path = str(path)
     name = pathlib.PurePath(path).name
@@ -485,8 +501,9 @@ def main(argv=None):
                 print(f"{tag} {item['status']} {where}" + ("" if item["kind"] == "setting" else f": {item['sentence'][:120]}"))
             return 0
         if a.cmd == "changelog":
-            problems = changelog_problems(a.repo, a.since, a.version)
-            for line in problems:
+            problems, said = _load("_runtime").director_read("rule_text", pathlib.Path(a.repo).resolve(), changelog_problems(a.repo, a.since, a.version),
+                                                             r"^CHANGELOG_MISSING [^#]*#")  # KI-404: the sentence holds such a word and is no rule
+            for line in problems + [f"~ {x}" for x in said + other_text(a.repo, a.since)]:
                 print(line)
             return 1 if problems else 0
         if a.cmd == "overrides":

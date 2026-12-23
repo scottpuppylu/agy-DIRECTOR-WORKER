@@ -1,6 +1,6 @@
 # Antigravity 轉接層（`adapters/antigravity/`）
 
-本目錄是 `DIRECTOR-WORK 6.0.0`（commit `a6f34ce`）的 Antigravity（App 2.0 / IDE / CLI）變體轉接層（版本 `6.0.0+agy.13`），與上游純規則／治理基底分工：**基底 `tools/` 原樣保留，平台適配、Hook 與外掛全部集中於 `adapters/antigravity/`**。
+本目錄是 `DIRECTOR-WORK 6.0.0`（commit `61e3b68`）的 Antigravity（App 2.0 / IDE / CLI）變體轉接層（版本 `6.0.0+agy.13`），與上游純規則／治理基底分工：**基底 `tools/` 原樣保留，平台適配、Hook 與外掛全部集中於 `adapters/antigravity/`**。
 
 ## 無頭 CLI（`agy -p`）實跑注意（5.0.0 實跑發現）
 

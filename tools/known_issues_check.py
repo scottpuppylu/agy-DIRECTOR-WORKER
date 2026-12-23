@@ -28,7 +28,8 @@ is a note: `open（waiting for a decision）` is open.
                 and is compared like any commit; a number that is no commit there (a date, a count) is skipped, and
                 with no repo it is skipped unless the word "commit" is in front of it.
               a file (a name ending in .md .txt .log .json .jsonl .py .sh .yml .yaml .csv .toml .ps1): it must exist,
-                relative to the ledger's folder or a --root. A brace list is expanded first, the way a shell does
+                relative to the ledger's folder, a --root, a --repo or the current folder, or in tools/selftests of one of
+                them (6.0.0: new tests live there). A brace list is expanded first, the way a shell does
                 (5.0.0, KI-224): `run_{red,green}.log` names run_red.log and run_green.log, and each must exist.
               a run ID (8 or more digits in a cell that says "run"): counted, `~ WARN KI_RUN_ID_UNVERIFIED`.
             A named item that cannot be found: FAIL KI_EVIDENCE_NOT_FOUND. Nothing found at all: FAIL
@@ -343,7 +344,7 @@ def test_names(registry, repos):
         data = json.loads(pathlib.Path(registry).read_text(encoding="utf-8-sig"))  # 5.0.0 KI-105: BOM ok
         names |= {t.get("name", "") for t in data.get("tests", []) if isinstance(t, dict)}
     for repo in repos:
-        files = [pathlib.Path(repo) / "tools" / "selftest.py"] + sorted(pathlib.Path(repo).glob("adapters/*/selftest*.py"))
+        files = [pathlib.Path(repo) / "tools" / "selftest.py"] + sorted(pathlib.Path(repo).glob("tools/selftests/test_*.py")) + sorted(pathlib.Path(repo).glob("adapters/*/selftest*.py"))
         for path in files:
             if path.is_file():
                 given = True
@@ -404,7 +405,8 @@ def check_ledger(path, repos=None, roots=(), plan=None, registry=None, owner_pat
     owner_re, decision_re = re.compile(owner_pattern), re.compile(decision_pattern)
     files_of = plan_files(pathlib.Path(plan).read_text(encoding="utf-8")) if plan else {}
     known_tests, tests_given = test_names(registry, list(repos.values()))
-    bases = [path.parent] + [pathlib.Path(r) for r in roots]
+    bases = [path.parent, *map(pathlib.Path, roots), *map(pathlib.Path, repos.values()), pathlib.Path.cwd()]
+    bases += [b / "tools" / "selftests" for b in bases]
     counts = {"rows": len(rows), "open": 0, "done": 0, "reset": 0, "closed": 0}
     since, notes = (None, []) if adopted == "" else adoption(text, adopted)
     legacy, failing = [], 0  # 5.1.0 (KI-333)
@@ -507,6 +509,8 @@ def row_problems(rows, path, repos, bases, files_of, known_tests, tests_given, o
                                 f"files ({', '.join(sorted(set(related))[:6])}); it changed {', '.join(changed[:6])}")
         tests = TEST_TOKEN.findall(ev)
         for name in tests:
+            if name not in known_tests and re.search(rf"\b{name}\.py\b", ev):
+                continue  # 6.0.0: the name of a test file; it is looked for as a file below
             if not tests_given:
                 found += 1
                 warnings.append(f"WARN KI_TEST_UNVERIFIED {ident}: test {name} not checked (no --registry, no self-test in a --repo)")
@@ -520,7 +524,7 @@ def row_problems(rows, path, repos, bases, files_of, known_tests, tests_given, o
                 found += 1
             else:
                 problems.append(f"KI_EVIDENCE_NOT_FOUND {ident}: file {name} does not exist (relative to the ledger's "
-                                f"folder {path.parent.as_posix()} or a --root)")
+                                f"folder {path.parent.as_posix()}, a --root, a --repo, this folder, or tools/selftests of one of them)")
         if re.search(r"(?<![A-Za-z])run(?![A-Za-z])", ev, re.I):
             runs = re.findall(r"(?<!\d)(\d{8,})(?!\d)", ev)
             if runs:

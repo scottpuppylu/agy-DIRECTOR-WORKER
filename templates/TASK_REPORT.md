@@ -11,13 +11,19 @@ ORDER: <WO-檔名.md> REVISION <n>（REVISION 要和工單現在的相同）
 ORDER_SHA256: <開工時跑 gate_check.py --hash 工單 的 64 位輸出>
 CANDIDATE_ID: <給 PO 看的成品 id，和 PO_ACCEPTANCE 紀錄的 candidate_id 相同；同一個 commit 有兩份以上成品時必填，只有一份可省>
   成品的 commit、入口檔與其 SHA-256、manifest 的 SHA-256 以 PO_ACCEPTANCE 紀錄為準，報告不重抄；trace_report 靠這個 id 找到那筆紀錄（2.2.0）
-PO_ACCEPTANCE: （寫了 ART_PASS／已驗收才要）<ACCEPTED 或 REJECTED，總監讀原話填> <日期> <PO 原話出處：檔名#行、訊息編號或原話>，或 PO_ACCEPTANCE.json 的路徑；PO 還沒回覆就不寫 ART_PASS，寫「建議 PO 驗收」（5.0.0）
+PO_ACCEPTANCE: （寫了 ART_PASS／已驗收才要）<日期> <PO 原話出處：檔名#行、訊息編號或原話>，或 PO_ACCEPTANCE.json 的路徑；PO 還沒回覆就不寫 ART_PASS，寫「建議 PO 驗收」（5.0.0）
 RESULT: PASS | PARTIAL | BLOCKED | FAIL
   ENGINEERING: ...
   PRODUCT（成品）: ...
   PERFORMANCE: ...
   STABILITY: ...
-DONE: 完成項目，每項附證據路徑
+DONE: 完成項目，每項寫結論，並附證據路徑或下面索引的編號；一項都不能漏
+證據索引：會影響總監判斷的結論寫在 DONE，細節用這張表指過去（`templates/work_order/data_index.md`）；檔案和段落要打得開
+| 編號 | 檔案 | 看哪一段 | 證明了什麼 | 哪一種（必讀／參考；已採用／只供參考／反例） |
+|---|---|---|---|---|
+| 1 | | | | |
+SIBLINGS_CHECKED: （修錯、改既有的東西時）同類查了哪些、各自有沒有一樣的問題、一起修了還是留給誰；沒有同類寫 NONE（6.0.0，KI-392）
+DECIDED_FOR_PO: 工單沒寫、你自己選的（使用者看得到的），和怎麼改回去；沒有寫 NONE（6.0.0，KI-399）
 TESTS: 實際執行的測試與結果；沒跑的寫 NOT_RUN
 SCOPE_CHECK: PASS | VIOLATION | NOT_RUN，貼 scope_check.py 的最後一行
 PROTECTED_CHANGED: （有保護的測試檔時）照抄 scope_check.py 印的那一行：改到的保護測試檔，或 NONE（3.0.0 B4）
@@ -29,7 +35,7 @@ RAN: （選用）一行一個實際跑過的指令：- `指令` exit=N at=HH:MM
   工單要求跑測試就要有 RAN 行；沒有的話 report_vs_audit.py 印 WARN no_ran（5.1.0 KI-317）
   總監用 report_vs_audit.py 拿 RAN 和 TESTS / EVIDENCE / DONE 裡的 selftest、Unity、Blender、雜湊指令對動作紀錄
   自寫腳本和暫存輸出放 WORK_DIR，不放 scratchpad 或系統暫存資料夾（算工作區外，總監重跑不到；docs/02）
-ACCEPTANCE: 工單 E 節每條一列，不增不減。狀態：AUTO 填 PASS / FAIL / BLOCKED / UNVERIFIED；
+ACCEPTANCE: 工單第 2 欄每條一列，不增不減。狀態：AUTO 填 PASS / FAIL / BLOCKED / UNVERIFIED；
   REVIEW 最多填 READY_FOR_REVIEW；PO 只填 PENDING_PO。AUTO 填 PASS 時證據欄寫 evidence_record 的 .json 檔名。
   交件前跑 gate_check.py --match 本報告 工單 --evidence-dir 證據資料夾
 | ID | 實際 | 證據 | 狀態 |
@@ -39,7 +45,7 @@ COMMON_SENSE_GATE: 表格路徑（成品類必附）
 UNVERIFIED:
 KNOWN_ISSUES:
 FAILED_ATTEMPTS: 試過但失敗的方法（避免下一個人重試）
-RESEARCH: C0 檔路徑（或「工單 C0 節」），ROUTINE 寫 N/A
+RESEARCH: C0 檔路徑（或「工單第 7 欄」），ROUTINE 寫 N/A
 REFERENCES_TRIED: 試過的外部做法和結果；回報做不到、GAP 時必填
 BORROWED: 抄誰表（RESEARCH 不是 N/A 時要寫；5.0.0 KI-155）：下面一列一個部分，或同一行寫 NONE <理由>
 | 部分 | 抄／借了誰（連結） | 授權 | 自己寫的話：看過哪些、為何不用 |
@@ -52,7 +58,7 @@ PACK_CHECK: 照抄 pack_check.py check 的最後一行（要 PASS）
 BLIND_AUDIT: 照抄 transcript_audit.py blind 的最後一行（要 PASS；不是 PASS 這次審查就是 REVIEW_INVALID）
 PO_FOUND_MISSES: PO 先發現、審查漏掉的缺點；沒有寫 NONE
 REVIEW_SYSTEM_FAILURES: 審查系統本身的失敗（審查跑不完、稽核 FAIL、包超過 50 MB）照實寫；沒有寫 NONE
-DECISIONS_NEEDED: 送總監（技術）或標明「PO 保留」；要 PO 看的圖片路徑
+DECISIONS_NEEDED: 送總監（技術）或標明「PO 保留」；要 PO 看的圖片路徑；有更好的做法也寫這裡
 NEXT: 下一步與資源需求（重資源分鐘數）
 DOWNSTREAM_SYNC: （有 DOWNSTREAMS 清單、又修了 P0／P1 時必填）<repo> pending | done | n/a
 RESEARCH_COST: （有外部研究時）用了哪些 AI／工具、幾輪、花多少時間

@@ -7,7 +7,7 @@
 - `python -I -X utf8 tools/doctor.py --version-lag --repo <專案> --upstream <owner>/<repo>`（或在 `director_work.json` 寫 `"version_lag": {"repo": "<owner>/<repo>"}`）比對專案記的規則包版本（`VERSION` 或 `INSTALL_MANIFEST.json`）和最新發布版。它用 `gh api` 只讀最新 Release；沒有 `gh`、沒網路時印 `VERSION_LAG: UNKNOWN`，不算失敗。
 - 只比 `<MAJOR>.<MINOR>`：變體版 `4.0.0+cld.2`（舊寫法 `3.0.0-cld.2`）和基板同一版號算同一版。
 - `WARN`（同一個 MAJOR 落後 2～3 個 MINOR，或落後 1 個 MAJOR）：下一個里程碑升級。
-- `FAIL`（落後 4 個 MINOR 以上、新的 MAJOR 已到 .4 以後、或落後 2 個 MAJOR 以上）：下一張工單先升級，再做別的。
+- `FAIL`（落後 4 個 MINOR 以上、新的 MAJOR 已到 .4 以後、或落後 2 個 MAJOR 以上）：下一張工單先升級；使用者正在等的急件可以先做完，寫明什麼時候升。
 - 每週複查時跑一次（`docs/04`「週期性複查」）。
 
 ### 怎麼升級
@@ -24,8 +24,37 @@
 - `DIRECTOR/REQUESTS.md` 由安裝建立空表，已經有的不會改。升級後把還沒做完的使用者要求補記進去。
 - 總監（不是使用者）看一次專案的功能開關寫在哪裡。在程式碼或啟動檔裡的，填進 `director_work.json`（KI-374），例如 `"requests": {"switch_patterns": [{"match": "OptIn\\(\"([^\"]+)\"\\)", "files": ["src/**/*.cs"]}]}`；真的沒有就填 `[]`。沒填，`install.py` 和檢查會一直提醒沒有查。
 - 第一次跑 `request_ledger.py check` 可能列出很多舊的未提交檔和開關：一次在成果表或 `switches_ok` 寫完處置，之後只會列新的。
-- 使用者以前在對話裡的同意不會自動帶過來。要執行推送、刪除時，總監用 `consent.py grant` 記一次原來那則訊息就好，不用再問使用者。
-- 收尾檢查不再擋「說完成」和「使用者說過」這兩種字面判斷，改成提醒；交件的檢查（`gate_check.py --final`、`--report`、`delivery.py`）照樣擋。設定裡的 `po_source_strict` 不再有作用，可以拿掉。
+- 使用者以前在對話裡的同意不會自動帶過來。要執行推送、刪除時，同一個對話、12 小時內的，總監用 `consent.py grant` 記一次原來那則訊息；他說過以後不用問的，找到那句原話登記成長期；其他的要再確認一次。
+- 收尾檢查照 5.1.0：說做完了卻沒附輸出，停一次；轉述使用者的話沒寫出處，平常提醒，`po_source_strict` 照舊有效。
+- 換上檔案後，`install.py` 會印 `NEXT`：照印出來的那一行重跑設定，掛鉤和設定才是新版的。專案自己加的掛鉤不會被換掉或刪掉；以前照說明手動加的 `poll_hint.py` 掛鉤，看的工具會改成新的範圍，專案自己訂過範圍的不動（KI-426）。
+- 專案有自己的檢查（`tools/local_checks/`）時，裝完會自動試跑一次。跑不起來只列出來，不影響安裝。
+- 沒有已知問題總表、防重犯索引的，安裝時建空的（`KNOWN_ISSUES.md`、`ANTI_REPEAT_INDEX.md`），不然 `gate_check.py --final` 會停。已經有的、在 `project_rules` 寫明放在別處或不用的，都不動。
+
+### 升級時問一次（6.0.0，KI-360、KI-422）
+
+只有使用者能決定的事，`install.py` 裝完印成一份 `ASK_USER`，總監用一則訊息問完：
+
+- 壓縮門檻還是 DW 以前寫的 25 萬：要不要改成 40 萬。使用者自己訂的別的數字不問也不動。
+- 專案關掉的檢查（`danger.off`、`hints.off`、`project_rules` 寫 `off` 的等）：要不要繼續關著。推送和刪除在 6.0.0 關掉也會先問使用者，清單上會寫。
+- 「停下前先檢查」（`stop_gate.py`）還沒接的專案：要不要接上。只在升級時問這一次，不接照常能用，之後不再問。說要接，就照印出來的 `NEXT` 跑一行，只加這一個掛鉤，其他設定不動。
+
+他回答後，`migrate_check.py --project <專案> --answer <項目>=keep|change --words "他的原話"` 記進 `DIRECTOR/UPGRADES.md`；`change` 會先備份再改 `director_work.json`。沒回答不用等，照他原本的設定，紀錄寫「還沒回答」。同一件事答過就不再列。
+
+### 升級到一半斷掉，或要退回 5.1.0（6.0.0，KI-422）
+
+- 斷掉（關機、程式被結束）：再跑一次同一個 `install … --execute` 就好。它認得出上一次是誰、那個程式已經不在，先把舊檔放回去再重裝，印 `~ RECOVERED`。還在跑的安裝不會被搶，印 `BUSY`。
+- 換資料夾的那一瞬間（兩次改名之間）斷掉，專案裡暫時沒有工具，每個掛鉤都會擋。這時從規則包的資料夾、在專案外面的終端機跑同一個指令。
+- 退回：在 6.0.0 規則包的資料夾跑下面這一行。先不加 `--execute` 會列出要改什麼。
+  ```text
+  python -I -X utf8 tools/install.py rollback --to <專案>/DIRECTOR/tools --version 5.1.0 --execute
+  ```
+  - 工具換回升級時留的備份，由 5.1.0 自己的設定程式重寫掛鉤。備份不在了，加 `--rules <5.1.0 規則包的資料夾>`。專案的 git 資料夾不在 `DIRECTOR` 旁邊時加 `--repo <那個資料夾>`。
+  - 專案的檔案、自己的掛鉤和檢查、壓縮門檻都不動。6.0.0 才有的紀錄（`REQUESTS.md`、`UPGRADES.md`、新格式的工單、使用者同意的紀錄）全部留著，5.1.0 不讀，會列出來。
+  - 登記過「以後都不用問」的同意會停用，因為 5.1.0 沒有這個功能。再升上來時會列出，總監讀過那句原話，重新登記才算。
+  - 有好幾份備份時，用最後做的那一份：備份裡的 `BACKUP_ORDER.json` 記著第幾份，不看時間和資料夾名稱。5.1.0 以前做的備份沒有這個檔，照樣能用，排在後面。
+  - 只會改 Claude Code 的設定檔。Codex、Antigravity 等平台的掛鉤指到舊版沒有的程式時會列成 `~ HOOK_LEFT`，用那個平台版本自己的安裝步驟重寫。
+  - 規則檔裡寫 6.0.0 的行會列成 `~ OLD_VERSION`，規則包（文件）的資料夾也要換回 v5.1.0。
+  - 退回途中斷掉，再跑一次同一行。
 
 ### 升級後檢查
 
@@ -48,6 +77,7 @@
   - `VERSION_MARK`：變體的 `VERSION` 還用舊標記 `-<平台>.N`。
   - 以上都是 WARN（exit 0）；加 `--strict` 變成 exit 1，可以接在發版前。表讀不到、版號讀不懂、沒給 `--latest` 是 INVALID（exit 2），不會當成通過。
 - `--sync` 和原本的 `--base` 逐檔比對可以一起跑，結果取比較差的那個。
+- 基板的問題在基板修，再同步到各平台版，不只在平台版補；只有平台自己的問題才在平台版修。各補各的，會變成好幾份不一樣的修法。
 - 為什麼：L-400-05，變體抄了別的變體或基板的舊做法，原處更新後沒跟上；沒有固定的檢查，交叉盤點才發現基板和變體互相落後。
 
 ### 變體版號標記改用 `+`（4.0.0，B8a）
@@ -57,38 +87,15 @@
 - 遷移一行：下一次發版把 `VERSION` 和 CHANGELOG 最上面的版號改成 `+`，序號照舊加 1；已經發出去的舊 tag 不用改。
 - 讀版號的工具：`release.py`（排序、序號、repo 說明）、`base_sync_check.py`（`VERSION` 檢查和 `--sync`）、`readme_check.py`（系列表）、`doctor.py --version-lag`（落後幾版）都收兩種。
 
-### copier 評估（5.0.0；4.0.0 決定先不用、下一版再評估）
+### copier 評估
 
-- 結論：**基板和變體之間不採用 copier；使用者專案可以選用**（`docs/06b` 推薦工具表那一列）。
-- copier（MIT，https://copier.readthedocs.io/ ）做的事：從一個範本 repo 產生專案，`.copier-answers.yml` 記下用的範本版本和回答；`copier update` 依範本的 git tag（PEP 440 排序）重算舊版和新版的差，套到專案上，衝突留成衝突標記或 `.rej` 檔。
-- 不用在基板→變體的理由：
-  - 變體是完整的 repo，不是從範本產生的：基板沒有 `copier.yml` 和 Jinja 範本檔，要用就得把基板改寫成範本，所有工具和文件的路徑都會變。
-  - 變體跟上基板靠 `VARIANT_SYNC.md`＋`base_sync_check.py --sync`（落後幾版、覆寫表）和逐檔比對；copier 的 update 不知道「這個檔是變體刻意改過的」，覆寫表要另外維護，等於兩套。
-  - DW 的工具只用 Python 標準庫；copier 要另外安裝（pipx／uv），不能當必要條件。
-- 可以用的地方：使用者自己的專案如果是從某個範本產生、之後要跟著範本升級，用 copier 比手動合併好；DW 的版號從 4.0.0 起合 PEP 440（`+cld.N`），copier 排得出順序。
+結論：基板和變體之間不採用 copier；使用者專案可以選用（`tools/README.md`〈推薦工具清單〉）。理由在 `CHANGELOG.md`〈copier 評估〉。
+
 - 追蹤：copier 再評估的時機 = 基板要改成「從範本產生變體」的那一版，或 `base_sync_check.py --sync` 的覆寫表超過 30 列時；到時重寫這一節，這一行不能刪（KI-074，AR-012）。
 
 ### 4.0.0 遷移（行為改變：N10、N13、DW6）
 
-這三項是 BREAKING：照舊的做法，新版的檢查會不過或被擋。
-
-1. **共通規則搬到 `AGENTS.md`（N10）。**
-   - 專案 `CLAUDE.md`（或 `CLAUDE.local.md`）裡的「總監制（Director mode）」段落，整段搬到專案根目錄的 `AGENTS.md`，照新的 `templates/AGENTS.md` 對一次；`AGENTS.md` 已經有內容就貼在最上方，原內容一字不刪。
-   - 只有 Claude Code 才有的那一行（新 worktree 先跑 `setup_project_settings.py`）留在 `CLAUDE.md`。原段落的位置換成新的 `templates/CLAUDE_PROJECT_SECTION.md`：標題、一行 `@AGENTS.md`、平台專屬的那一行。`@AGENTS.md` 不要放進 ``` 區塊或行內 code，放在那裡不算匯入。
-   - 檢查：`tools/memory_size_check.py --chain <必讀鏈> --rules-file CLAUDE.md` 要印出 `CHAIN AGENTS.md [imported by CLAUDE.md]`，最後一行有 `imports=1`，總量在上限內。`tools/doctor.py` 不再印 `LANG_MISMATCH CLAUDE.md`（語言行寫在匯入的 `AGENTS.md` 裡也算）。
-   - 原生讀 `AGENTS.md` 的平台不用再複製一份。要從一份來源產生各平台的規則檔，見 `docs/06b`〈推薦工具清單〉的 ruler、rulesync。
-2. **說完成要附實際輸出（N13）。** `gate_check.py --report`：RESULT 寫 PASS，報告卻沒寫到真的存在的檔案（log、證據紀錄、截圖），也沒貼 ``` 指令輸出，就不過（`RESULT PASS with no real output`）。`stop_gate.py --hook stop`：回覆說做完了卻沒附輸出，擋一次，之後只提醒（6.0.0 起一律只提醒）。舊報告重跑 gate 會不過：補上證據路徑或輸出段。stop hook 這一項可以用 `runtime.stop_gate.done_needs_output: false` 關掉，要寫進 `DECISION_REGISTER.md` 並說明原因。
-   - B9a 起 stop hook 這樣判斷：問句、「完成一半」、「completed; next ...」這類還沒做完的句子不算說完成（5.1.0 起計畫、條件、引號裡的字、表格標題列也不算）。``` 輸出段要對得上這一輪真的跑過的輸出（平台有給對話紀錄時，段裡至少一行要出現在紀錄的工具輸出裡）；寫到的檔名要是這一輪寫的（修改時間在這一輪開始之後；沒有對話紀錄時用 `runtime.stop_gate.output_fresh_s`，預設 3600 秒），或是一份證據紀錄（含 command、exit_code、artifacts 的 JSON）。只寫一個本來就在的檔名（例如 README.md）不算。
-3. **總監只派工和審查（DW6）。** 這一條是給**採用 DW 的專案**設的，不是給建 DW 規則包的人。
-   - 用平台的權限設定拿掉總監 session 的改檔權限（怎麼設由各平台變體寫；基板不寫死平台）。
-   - 再加一道 DW 的擋下規則：在 `director_work.json` 的 `runtime.roles` 標出總監：`director_sessions` 列總監 session 的 `session_id`，或在總監 session 的環境變數 `DW_SESSION_ROLE` 設 `director`（變數名和值可用 `identity_env`、`director_value` 改）。總監自己的狀態檔、工單、決策登記要能寫，放進 `director_may_write`（例如 `"**/DIRECTOR/**"`）。
-   - 把 `tools/hook_guard.py --hook pre-tool --config <director_work.json>` 接到平台「呼叫工具前」的事件。總監寫其他檔或跑會改 repo 的 git 指令：`DIRECTOR_WRITE_BLOCKED [DW6] ...`（exit 2）；worker 照常。
-   - B9a 起 DW6 的細節：
-     - 只算會改東西的 git：config、update-ref、notes、gc、fetch、replace 等也算寫入；只讀的寫法照常通過（branch／tag 不帶參數或只帶列出選項、stash list／show、worktree list、config --get／--list、notes list／show、show-ref 等）。
-     - mkdir、patch 也算寫入；`write_tools` 可以寫萬用字元（預設含常見的 MCP 寫檔工具，例如 `mcp__*__write*`），專案用到別的 MCP 寫檔工具要自己加。
-     - subagent 不算總監：平台在 subagent 裡觸發 hook 時會帶 `agent_id`，有這個欄位就不當總監。來源是 Claude Code 官方 hooks 文件（https://code.claude.com/docs/en/hooks），`agent_type` 在主 session 用 `--agent` 時也會出現，所以只看 `agent_id`。
-     - 擋不到：用直譯器寫檔（`python -c`、`node -e`）、執行腳本檔、`curl -o`／`curl --output`／`wget -O`／`Invoke-WebRequest -OutFile`、`tar`／`unzip`／`Expand-Archive`、git alias。這些要靠平台的權限設定擋（5.0.0 KI-106：完整清單在 `tools/README.md`「hook 擋不到的寫檔」）。
-   - B4 的輪數上限（跨工單第 4 輪要先有根因研究）是 ERROR：專案的 guard_check 要跑 `round_check.py --across 舊 新…`（RESUME_STATE 檔或資料夾，舊的在前），只看單一工單查不到跨工單的累計。
+從 3.x 升上來才要看：`CHANGELOG.md`〈遷移細節：3.x 升到 4.0.0〉。總監只派工和審查的設定（`director_may_write` 建議放 `"**/DIRECTOR/**"`）也在那裡。
 
 ## 為什麼
 

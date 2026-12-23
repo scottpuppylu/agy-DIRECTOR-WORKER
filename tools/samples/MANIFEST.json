@@ -55,7 +55,7 @@
     {"id": "B7-done-output-stop", "batch": "B7", "item": "N13", "tool": "stop_gate.py", "stdin": true,
      "args": ["--hook", "stop", "--config", "{dir}/stop_done.json", "--now", "2026-12-04T12:00:00Z"],
      "files": ["stop_done.json", "RS_done.md", "usage_ok.json"], "good": "done_with_output.json",
-     "bad": "done_no_output.json", "good_says": "STOP_GATE: PASS", "bad_exit": 0, "bad_says": "N13"},
+     "bad": "done_no_output.json", "good_says": "STOP_GATE: PASS", "bad_exit": 2, "bad_says": "N13"},
     {"id": "B7-danger", "batch": "B7", "item": "N7", "tool": "hook_guard.py", "stdin": true,
      "args": ["--hook", "pre-tool"], "good": "tool_safe.json", "bad": "tool_danger.json", "bad_exit": 2,
      "bad_says": "DANGER_BLOCKED [D01]"},

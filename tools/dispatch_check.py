@@ -23,15 +23,16 @@ DIRECTOR/tools/): the table above.
 
   dispatch_check.py --log DIRECTOR_LOG.md [--table FILE] [--strict] [--config director_work.json]
   dispatch_check.py --order WO-012.md ...                (4.0.0: the LANG line of order files)
-                                                         (6.0.0, KI-384: NOT the fields and the acceptance: gate_check.py
-                                                         --order reads those; the last lines say what was looked at)
+                                                         (6.0.0, KI-384: everything that is looked at before an order goes
+                                                         out, the fields and the acceptance (gate_check.py --order) too; an
+                                                         order for DW 6 with a blank part fails, exit 1)
   dispatch_check.py --review-request MSG.md ...          (5.0.0: conclusion words in a dispatch / review request)
 
 Review request (5.0.0, KI-172): a dispatch or review-request message that tells the reviewer the score, the verdict or
 "this version is fixed / better" steers the review. --review-request scans the files with the blind-text table of
 pack_check.py (scores, PASS / FAIL in capitals, fixed / improved / 已修 / 更好 / 新版 ...) and prints
 `~ WARN REVIEW_REQUEST FILE line n holds <kind>` (the words are not printed), then
-`REVIEW_REQUEST: OK|WARN files=n warnings=n`. Hint only: it never fails the run.
+`REVIEW_REQUEST: OK|WARN files=n warnings=n`. Hint only: it never fails the run (exit 1 only with --strict).
 
 Last line `DISPATCH_CHECK: OK|WARN records=n warnings=n`.
 
@@ -64,7 +65,7 @@ ACK deadline (4.0.0 N2, lesson: a dispatch nobody acknowledged went unnoticed). 
   dispatch_check.py --log DIRECTOR_LOG.md --overdue [--now ISO]
 
 prints `OVERDUE <WO-ID> ack_by=<time>` per record past its ACK_BY with no ACK / DONE line, and a last line
-`ACK_CHECK: OK|OVERDUE n records_with_ack_by=n`; exit 1 when any is overdue. The effort and spec gate checks do not
+`ACK_CHECK: OK|OVERDUE n records_with_ack_by=n` (6.0.0: hours of a project pause or a usage stop do not count); exit 1 when any is overdue. The effort and spec gate checks do not
 run in this mode. stop_gate.py lists the same records when the turn ends (runtime.stop_gate.dispatch_log).
 
 PO source (4.0.0 B8c, lesson: a PO instruction relayed in an order or a report was taken as an authorisation). An
@@ -82,8 +83,8 @@ they were not used) or `BORROWED: NONE <reason>` on the line. Without one it pri
 <file>` and a last line `BORROW_TABLE: OK|WARN reports=n warnings=n`. A warning, never a block (--strict makes it
 exit 1 like every other warning); a report with no RESEARCH line or RESEARCH: N/A is not asked.
 
-Exit 0 (warnings included) unless --strict, then 1 on a warning; the warnings read from words (PO_UNSOURCED, REVIEW_REQUEST,
-HAVE_IT_MISSING, STOPPED_WORK) and ORDER_BLANK never count for it (6.0.0, KI-383); 1 on a spec gate failure; 2 on an input error
+Exit 0 (warnings included) unless --strict, then 1 on a warning; the reminders new in 6.0.0 (HAVE_IT_MISSING,
+STOPPED_WORK, ORDER_BLANK) never count for it; 1 on a spec gate failure; 2 on an input error
 (missing, empty or non-UTF-8 --log, bad table, no --log, --dup or --order, a --repo that git cannot read).
 """
 import argparse
@@ -248,6 +249,14 @@ def po_unsourced(text, bases=()):
             continue
         out.append((n, line.strip()[:80]))
     return out
+
+
+def said_anything(path):
+    """Is there any text in the file?"""
+    try:
+        return bool(pathlib.Path(path).read_text(encoding="utf-8-sig", errors="replace").strip())
+    except OSError:
+        return False
 
 
 def po_warnings(path, where=None, bases=()):
@@ -431,13 +440,46 @@ def blank_order(path):
 
 def about_order(path):
     """6.0.0: lines about one order file before it goes out: what the project has already (looked up and attached for new
-    work), the user's stopped work, an order number another file has. Never raises."""
-    try:
-        have = neighbour("have_it")
-        line = have.attach(path)
-        return blank_order(path) + ([line] if line else []) + have.order_notes(path) + same_number(path)
-    except Exception as error:  # noqa: BLE001 - a reminder that cannot be made never stops a dispatch
-        return [f"~ NOTE order lookups not made ({type(error).__name__})"]
+    work), the user's stopped work, an order number another file has. Never raises; a lookup that cannot be made is named."""
+    def attached():
+        line = neighbour("have_it").attach(path)
+        return [line] if line else []
+    out = []
+    for what, look in (("內容是不是空的", lambda: blank_order(path)), ("有沒有做過", attached),
+                       ("停做的項目", lambda: neighbour("have_it").order_notes(path)), ("同號的工單", lambda: same_number(path)),
+                       ("最像的同類", lambda: neighbour("have_it").siblings(path)), ("以前的結論", lambda: neighbour("have_it").order_lessons(path)),
+                       ("引用的決定", lambda: neighbour("have_it").order_decisions(path)), ("這次做哪一步", lambda: order_steps(path))):
+        try:
+            out += look()
+        except Exception as error:  # noqa: BLE001 - a reminder that cannot be made never stops a dispatch
+            no_git = isinstance(error, FileNotFoundError) and shutil.which("git") is None
+            out.append(f"~ NOTE NOT_CHECKED {what}：" + ("這台電腦沒有 git，這項沒查" if no_git else f"查的時候出錯（{type(error).__name__}）"))
+    return out
+
+
+def order_fields(path):
+    """6.0.0 (KI-384): (lines, does it stop the dispatch) of gate_check.py --order on this file. An order in a project's own form, or for older
+    rules, is told what is missing and goes: the Director reads it."""
+    gate, whole = neighbour("gate_check"), pathlib.Path(path).read_text(encoding="utf-8-sig", errors="replace")
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(pathlib.Path(__file__).with_name("gate_check.py")), "--order", str(path)],
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)
+    code, lines = done.returncode, [line for line in (done.stdout + done.stderr).splitlines() if line.strip()]
+    new = (gate.rules_version(whole) or (0,)) >= gate.NEW_FORM
+    if code and not new:
+        left = [line.strip().removeprefix("~").strip() for line in lines if not line.startswith(("GATE_CHECK:", "FAIL"))]
+        lines = [f"  ~ {line}" for line in left[:8]] + ([f"  ~ 還有 {len(left) - 8} 行：gate_check.py --order"] if len(left) > 8 else []) + ["~ NOTE ORDER_FIELDS 這份是舊版或專案自己的格式：上面只列出來，不擋，總監自己看"]
+    return [f"ORDER_FIELDS {pathlib.Path(path).name}:", *lines], bool(code) and new
+
+
+def order_steps(path):
+    """[WARN ...] once per order (KI-425): which step this one is for and where the handover goes are not written."""
+    text = pathlib.Path(path).read_text(encoding="utf-8-sig", errors="replace")
+    gate = neighbour("gate_check")
+    if (gate.rules_version(text) or (0,)) < gate.NEW_FORM:
+        return []
+    left = [name for name, words in (("這次只做哪一步", "這次只做"), ("交接寫在哪", "交接寫在"))
+            if not (m := re.search(rf"{words}[^:：\n]*[:：][ \t]*(.*)", text)) or gate.no_words(m.group(1))]
+    return [f"WARN ORDER_STEP {pathlib.Path(path).name}: 沒寫{'、'.join(left)}；一個子代理只做一步，做完寫交接就結束，下一步開新的（只提醒）"] if left else []
 
 
 DISPATCH_WORD = re.compile(r"^(?:[^|`]*\|[ \t]*)*DISPATCH[ \t]+[^\s<]")
@@ -510,11 +552,56 @@ ACK_BY = re.compile(r"\bACK_BY\s*=\s*([^\s|]+)")
 ACKED = re.compile(r"^(?:[^|`]*\|[ \t]*)?(?:ACK|DONE)[ \t]+([^\s|`]+?)(?:\.md)?(?=[\s|]|$)")
 
 
-def overdue(text, now):
+PAUSED = re.compile(r"^PAUSE (on|off) by=.*?\bat=(\S+)(?: since=(\S+))?")
+STOPS = "usage_stops.json"  # beside the other states: [[from, until], ...], written by usage_line.note_stop
+
+
+def _moment(value):
+    """An aware datetime of an ISO text, None when it is none; one without a zone is this computer's time."""
+    import datetime  # noqa: PLC0415
+    value = str(value or "").strip()
+    try:
+        return datetime.datetime.fromisoformat(value[:-1] + "+00:00" if value.endswith("Z") else value).astimezone()
+    except ValueError:
+        return None
+
+
+def nothing_ran(text, now, state=None):
+    """6.0.0 (KI-386): [(from, until)] in which nobody was to work: the project's pauses in its log, and the stops of the usage line
+    kept in the state folder."""
+    out, since = [], None
+    for word, at, began in (m.groups() for m in map(PAUSED.match, text.splitlines()) if m):
+        if word == "on":
+            since = since or _moment(at)
+        elif (since := since or _moment(began)) and _moment(at):
+            out.append((since, _moment(at)))
+        since = since if word == "on" else None
+    out += [(since, now)] if since else []
+    try:
+        kept = json.loads((pathlib.Path(state) / STOPS).read_text(encoding="utf-8")) if state else []
+        out += [(a, b) for a, b in ((_moment(x[0]), _moment(x[1])) for x in kept) if a and b]
+    except (OSError, ValueError, TypeError, IndexError, KeyError):
+        pass
+    return sorted(out)
+
+
+def later_by(stamp, sent, away, now):
+    """The time STAMP moves to when the hours nothing ran after SENT do not count."""
+    reached = sent
+    for begun, ended in away:
+        begun, ended = max(begun, reached), min(ended, now)
+        if begun < stamp and ended > begun:
+            stamp, reached = stamp + (ended - begun), ended
+    return stamp
+
+
+def overdue(text, now, state=None):
     """4.0.0 N2: [(order id, ACK_BY time)] of DISPATCH records whose `ACK_BY=<ISO>` is past `now` (aware datetime)
     with no later `ACK <WO>` or `DONE <WO>` line. A record without ACK_BY, or with a time that is not ISO, is skipped
-    here (dispatch records written before 4.0.0 have none)."""
+    here (dispatch records written before 4.0.0 have none). 6.0.0 (KI-386): hours the project was paused or stopped at its usage line
+    (state: its state folder) do not count; without a time in front of the record, those of the day before ACK_BY."""
     import datetime  # noqa: PLC0415
+    away = nothing_ran(text, now, state)
     due, lines = [], text.splitlines()
     for n, line in enumerate(lines, 1):
         m = DISPATCH.match(line.rstrip())
@@ -528,10 +615,52 @@ def overdue(text, now):
         except ValueError:
             continue
         stamp = stamp if stamp.tzinfo else stamp.replace(tzinfo=datetime.timezone.utc)
+        stamp = later_by(stamp, _moment(line.split("|", 1)[0]) or stamp - datetime.timedelta(days=1), away, now) if away else stamp
         acked = any((hit := ACKED.match(later.strip())) and hit.group(1) == m.group(1) for later in lines[n:])
         if not acked and stamp < now:
             due.append((m.group(1), stamp))
     return due
+
+
+def note_checked(order):
+    """KI-405: keep that this order was looked at before it went out (.dw_state/orders_checked.json); rule_hints.py compares it with what was
+    handed out. No project, or a record that cannot be written: nothing."""
+    try:
+        import datetime, importlib.util, json  # noqa: PLC0415,E401
+        def load(name):
+            spec = importlib.util.spec_from_file_location(f"dw_{name}_nc", pathlib.Path(__file__).with_name(name + ".py"))
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module
+        state = load("notices").home(pathlib.Path(order).resolve().parent)
+        text = pathlib.Path(order).read_text(encoding="utf-8", errors="replace")
+        ids = re.findall(r"(?m)^[\s>*#-]*(?:WORK_ORDER_ID|WO)\W{0,4}\s*(WO-[\w.-]*\w)", text)[:1] or re.findall(r"^(WO-[A-Za-z0-9]+(?:-\d+)?)", pathlib.Path(order).stem)
+        if state is None or not ids:
+            return
+        book = state / "orders_checked.json"
+        try:
+            known = json.loads(book.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            known = {}
+        known = known if isinstance(known, dict) else {}
+        known.pop(ids[0], None)
+        known[ids[0]] = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+        load("_runtime").ready_state_dir(state)
+        load("_common").write_json_atomic(book, dict(list(known.items())[-500:]))
+    except Exception:  # noqa: BLE001 - a record that cannot be kept never stops the check
+        pass
+
+
+def sibling_state(log):
+    """The state folder of the project whose dispatch log this is; None when it cannot be told."""
+    import importlib.util  # noqa: PLC0415
+    try:
+        spec = importlib.util.spec_from_file_location("dw_tool_use_dc", pathlib.Path(__file__).with_name("tool_use.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.state_folder(pathlib.Path(log).resolve().parent).parent
+    except Exception:  # noqa: BLE001 - then the hours of a usage stop count, as before
+        return None
 
 
 def overdue_main(a):
@@ -548,11 +677,12 @@ def overdue_main(a):
     except (OSError, ValueError, TypeError) as error:
         print(f"FAIL input: {type(error).__name__}: {error}")
         return 2
-    due = overdue(text, now)
+    due = overdue(text, now, sibling_state(a.log))
     for wo, stamp in due:
         print(f"OVERDUE {wo} ack_by={stamp.isoformat(timespec='minutes')} (no ACK / DONE line)")
-    print(f"ACK_CHECK: {'OVERDUE ' + str(len(due)) if due else 'OK'} records_with_ack_by="
-          f"{sum(1 for line in text.splitlines() if DISPATCH.match(line.rstrip()) and ACK_BY.search(line))}")
+    asked = sum(1 for line in text.splitlines() if DISPATCH.match(line.rstrip()) and ACK_BY.search(line))
+    print(f"ACK_CHECK: {'OVERDUE ' + str(len(due)) if due else 'OK' if asked else 'NOT_CHECKED'} records_with_ack_by={asked}"
+          + ("" if asked else ": 沒有一筆派工寫 ACK_BY，不知道有沒有人回應（gate_check.py --hash 印的派工行會帶）"))  # 6.0.0 (KI-411)
     return 1 if due else 0
 
 
@@ -637,8 +767,17 @@ def review_request_warnings(paths):
 
 
 def counts(line):
-    """6.0.0 (KI-383): whether --strict fails on this warning: not when it is read from the words of a sentence."""
-    return re.search(r"\bWARN (?:PO_UNSOURCED|REVIEW_REQUEST|HAVE_IT_MISSING|STOPPED_WORK|ORDER_BLANK)\b", line) is None
+    """6.0.0: whether --strict fails on this warning: not for the three that are new in 6.0.0 and only ask the Director to look."""
+    return re.search(r"\bWARN (?:HAVE_IT_MISSING|STOPPED_WORK|ORDER_BLANK)\b", line) is None
+
+
+def read_by_director(name, folder, lines, bind=""):
+    """6.0.0 (KI-404): (lines that still count, notes): the Director read them and kept one line why (_runtime.py director_read)."""
+    left, said = neighbour("_runtime").director_read(name, folder, lines, None, bind)
+    return left, [f"~ {line}" for line in said]
+
+
+SAME_WORK = re.compile(r"\bWARN (?:DUP|ORDER_NUMBER_TAKEN|ORDER_OVERWRITTEN|BORROW_TABLE_MISSING)\b")
 
 
 def main(argv=None):
@@ -653,7 +792,7 @@ def main(argv=None):
     ap.add_argument("--repo", action="append", default=[], metavar="DIR", help="repository whose recent commits count")
     ap.add_argument("--since", default="14 days ago", help="commit window for --repo (git log --since; default 14 days ago)")
     ap.add_argument("--threshold", type=float, default=0.5, help="Jaccard score that warns (default 0.5)")
-    ap.add_argument("--strict", action="store_true", help="exit 1 when there is a warning (not one read from words)")
+    ap.add_argument("--strict", action="store_true", help="exit 1 when there is a warning")
     ap.add_argument("--config", metavar="director_work.json", help="4.0.0: the project's `language` block for the "
                     "LANG_MISSING check (default: the director_work.json found from --log)")
     ap.add_argument("--order", nargs="+", default=[], metavar="FILE", help="4.0.0: order files that must have a "
@@ -727,9 +866,17 @@ def main(argv=None):
             print(f"FAIL ORDER_MISSING {path}: 沒有這個工單檔，先不要派出；把檔案寫好、確認打得開，再跑一次")
             fb_failed = True
         for path in a.order:  # 6.0.0 (KI-340, KI-341, KI-363)
-            for line in [] if path in absent else about_order(path):
+            about = [] if path in absent else about_order(path)
+            same = [line for line in about if SAME_WORK.search(line)]
+            left, said = read_by_director("same_work", pathlib.Path(path).resolve().parent, same) if same else ([], [])
+            for line in [line for line in about if line not in same or line in left] + said:
                 print(line)
-                warned = warned or ("WARN " in line and counts(line))
+                warned = warned or ("WARN " in line and counts(line) and line not in said)
+            if path not in absent:  # KI-384: one command looks at all of it
+                said, stops = order_fields(path)
+                print("\n".join(said))
+                fb_failed = fb_failed or stops
+                note_checked(path)
     if a.order:  # 4.0.0 (P-LANG): order files given by hand
         said = [w for w in (order_lang_warning(path) for path in a.order) if w]
         for w in said:
@@ -738,22 +885,32 @@ def main(argv=None):
         warned = warned or bool(said)
         for path in a.order:  # 5.0.0 (KI-156): a hard line, exit 1 with or without --strict
             try:
-                why = fb_missing(pathlib.Path(path).read_text(encoding="utf-8-sig"))
+                whole = pathlib.Path(path).read_text(encoding="utf-8-sig")
+                why = fb_missing(whole)
             except (OSError, UnicodeError):
                 why = None  # order_lang_warning already names an unreadable order
             if why:
-                print(f"FAIL FB_MISSING {pathlib.Path(path).as_posix()}: {why}")
-                fb_failed = True
+                left, said = read_by_director("order_examples", pathlib.Path(path).resolve().parent, [f"FB_MISSING {pathlib.Path(path).name}: {why}"], whole)
+                print("\n".join(([f"FAIL FB_MISSING {pathlib.Path(path).as_posix()}: {why}"] if left else []) + said))
+                fb_failed = fb_failed or bool(left)
     files = list(a.order) + list(a.report)
     if files:  # 4.0.0 B8c: a PO instruction an order or a report relays needs its source
         po_said = [w for path in files for w in po_warnings(path, None, [pathlib.Path.cwd()])]
         for w in po_said:
             print(w)
-        print(f"PO_SOURCE: {'WARN' if po_said else 'OK'} files={len(files)} warnings={len(po_said)}")
+        empty = [path for path in files if not said_anything(path)]
+        if len(empty) == len(files):
+            print(f"PO_SOURCE: NOT_CHECKED files={len(files)}: nothing is written in them")
+        else:
+            print(f"PO_SOURCE: {'WARN' if po_said else 'OK'} files={len(files)} warnings={len(po_said)}")
+        warned = warned or bool(po_said)
     if a.report:  # 5.0.0 C3W (KI-155): the delivery names whose work it borrows; a warning, never a block
-        borrow = [w for w in map(borrow_warning, a.report) if w]
-        for w in borrow:
-            print(w)
+        borrow = []
+        for path in a.report:
+            line = borrow_warning(path)
+            left, said = read_by_director("same_work", pathlib.Path(path).resolve().parent, [line], pathlib.Path(path).read_text(encoding="utf-8-sig", errors="replace")) if line else ([], [])
+            borrow += left
+            print("\n".join(left + said)) if line else None
         print(f"BORROW_TABLE: {'WARN' if borrow else 'OK'} reports={len(a.report)} warnings={len(borrow)}")
         warned = warned or bool(borrow)
     if a.review_request:  # 5.0.0 (KI-172): hint only
@@ -761,6 +918,7 @@ def main(argv=None):
         for w in hints:
             print(w)
         print(f"REVIEW_REQUEST: {'WARN' if hints else 'OK'} files={len(a.review_request)} warnings={len(hints)}")
+        warned = warned or bool(hints)
     if a.dup is not None:
         try:
             pool = next_steps(a.resume) + commit_subjects(a.repo, a.since)
@@ -770,15 +928,15 @@ def main(argv=None):
         if not a.resume and not a.repo:
             print("~ WARN nothing compared: give --resume and/or --repo")
         dups = dup_warnings(a.dup, pool, a.threshold)
-        for w in dups:
-            print(w)
-        print(f"DUP_CHECK: {'WARN' if dups else 'OK'} compared={len(pool)} matches={len(dups)} threshold={a.threshold:g}")
+        if dups:
+            near = pathlib.Path(a.repo[0]) if a.repo else pathlib.Path(pool[0][0].rsplit(":", 1)[0]).resolve().parent
+            dups, said = read_by_director("same_work", near, dups, a.dup)
+            print("\n".join(dups + said))
+        print(f"DUP_CHECK: {'WARN' if dups else 'OK' if pool else 'NOT_CHECKED'} compared={len(pool)} matches={len(dups)} threshold={a.threshold:g}")
         warned = warned or bool(dups)
     if a.order:  # 6.0.0 (KI-384): the name of this check made people think the order itself had been read
-        print("ORDER_LOOKED_AT: 檔案在不在、同號或蓋掉別的工單、有沒有查過現成的、停做的項目、LANG 行、轉述的話有沒有出處、改防護時的誤擋說明")
-        files = " ".join(f'"{pathlib.Path(p).as_posix()}"' for p in a.order)
-        print("ORDER_NOT_LOOKED_AT: 欄位和驗收內容。要查請跑 python -I -X utf8 "
-              f'"{pathlib.Path(__file__).with_name("gate_check.py").as_posix()}" --order {files}（專案用自己的工單格式時，由總監自己看）')
+        print("ORDER_LOOKED_AT: 檔案在不在、同號或蓋掉別的工單、有沒有查過現成的、停做的項目、最像的同類、以前的結論、引用的決定、欄位和驗收內容、LANG 行、轉述的話有沒有出處、改防護時的誤擋說明")
+        print("ORDER_NOT_LOOKED_AT: 寫的內容好不好、對不對：總監自己讀")
     return 1 if fb_failed or (warned and a.strict) else 0
 
 

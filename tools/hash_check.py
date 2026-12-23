@@ -94,6 +94,15 @@ def compare(expected, actual, allow_extra):
     return lines, n, failed
 
 
+def nothing_checked(name, why, folder=None):
+    """6.0.0 (KI-411): the last line and exit code 3 when nothing was looked at (_runtime.py): never a pass."""
+    import importlib.util  # noqa: PLC0415
+    spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.nothing_checked(name, why, folder)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("action", choices=("compare", "stamp", "fresh", "show"))
@@ -114,6 +123,8 @@ def main(argv=None):
             lines, n, failed = compare(cases(a.expected), cases(a.actual), a.allow_extra)
             for line in lines:
                 print(line)
+            if not (n["same"] or failed or n["extra"]):
+                return nothing_checked("HASH_COMPARE", "expected=0: the expected set holds no case")
             print(f"HASH_COMPARE: {'FAIL' if failed else 'PASS'} expected={len(cases(a.expected))} same={n['same']} "
                   f"differ={n['differ']} missing={n['missing']} extra={n['extra']}")
             return 1 if failed else 0
@@ -152,6 +163,8 @@ def main(argv=None):
         stale = changed or added or removed or build_changed
         if stale:
             print("STALE: the build does not match the current source contents: rebuild before the test")
+        if not (now or old):
+            return nothing_checked("FRESH", "sources=0: the stamp names no source file")
         print(f"FRESH: {'STALE' if stale else 'PASS'} changed={len(changed)} added={len(added)} removed={len(removed)} "
               f"build_changed={len(build_changed)}")
         return 1 if stale else 0

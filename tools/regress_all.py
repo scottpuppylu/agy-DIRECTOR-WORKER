@@ -46,7 +46,7 @@ name whose number is not one of its ki entries is `~ WARN REG_KI_NAME`.
 
   regress_all.py [--repo DIR] [--registry FILE] [--layer LAYER ...] [--only NAME ...] [--check] [--ledger FILE]
                  [--layer-repo LAYER=DIR ...]
-  regress_all.py --new [--count 3] [--since VERSION] [--timeout S] ...
+  regress_all.py --new [--count 3] [--since VERSION] [--part K/N] [--timeout S] ...
 
 --check: only the static checks (exists, registered, fields); nothing runs.
 --new: the tests added after the released version (their `added` is newer than the repo's VERSION file) are run
@@ -82,6 +82,16 @@ name whose number is not one of its ki entries is `~ WARN REG_KI_NAME`.
   regress_all.py --kept OLD --old-tests [--part K/N] [--jobs N] [--only GROUP ...]
        OLD's own self-test on the tools of this version: what it caught before it still catches. A group that differs needs a
        row of kind "old test". Last lines `KEPT_BEHAVIOUR: PASS|FAIL`, then the groups.
+       KI-419: that self-test also runs on OLD's own tools, and every call it makes of a tool is written down for both: the bad
+       examples are the calls OLD stopped (a failing exit code, a hook answer deny / block / ask). `FOUNDATION: PASS|FAIL
+       stopped_by_old=n stopped_by_new=n let_through=n allowed=n not_compared=n; passed_by_old=n stopped_now=n`: one call this
+       version lets through (stopped before, asked or passed now) fails it. Only a row of kind "looser" allows one, for two reasons:
+         {"kind": "looser", "name": GROUP, "tool": "x.py", "call": "a piece of its arguments",
+          "user_words": "his own sentence", "covers": "what it covers"}
+         {... "false_stop": "KI-n", "happened": "the real case", "still_caught": "a check: the bad one of that kind is stopped"}
+       A row that lacks these fails. The work orders of tools/samples/orders (real ones, names taken out) and every broken form of
+       them (each field, row, cell and section taken out, blank or filled with words that say nothing) are checked by both too:
+       the line `ORDERS:`, group `orders`. `--record LOG SUITE ...` is how it runs a suite.
 
 The last line is `REGRESS: PASS|FAIL tests=n run=n failed=n skipped=n other_layer=n` (`mode=check` with --check).
 Exit 0 pass, 1 fail, 2 cannot run (no registry, unreadable JSON, no suite to load). Standard library only.
@@ -89,6 +99,8 @@ Exit 0 pass, 1 fail, 2 cannot run (no registry, unreadable JSON, no suite to loa
 import argparse
 import ast
 import concurrent.futures
+import difflib
+import functools
 import importlib.util
 import inspect
 import io
@@ -101,10 +113,12 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 
 HERE = pathlib.Path(__file__).resolve().parent
 SCHEMA = "dw-regressions/1"
 DEFAULT_SUITE = "tools/selftest.py"
+EXTRA_SUITES = "tools/selftests/"  # 6.0.0: test files DEFAULT_SUITE runs too
 REQUIRED = ("name", "ki", "added", "expect")
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
 KI_RE = re.compile(r"^KI-\d+$")
@@ -164,9 +178,11 @@ def suite_layer(suite):
 
 
 def defines(path, name):
-    """5.1.0 (KI-336): the file has a function of that name (read, never loaded: another checkout's code)."""
+    """5.1.0 (KI-336): the file has a function of that name (read, never loaded: another checkout's code). 6.0.0: selftest.py
+    runs the groups of selftests/ beside it, so they are its own."""
+    more = sorted(path.parent.glob("selftests/test_*.py")) if path.name == "selftest.py" else []
     try:
-        text = path.read_text(encoding="utf-8-sig", errors="replace")
+        text = "\n".join(p.read_text(encoding="utf-8-sig", errors="replace") for p in [path, *more])
     except OSError:
         return False
     return bool(re.search(rf"^[ \t]*(?:async[ \t]+)?def[ \t]+{re.escape(name)}[ \t]*\(", text, re.M))
@@ -187,7 +203,7 @@ def layer_notes(entry, held):
 
 def elsewhere(repo, suite, name):
     """5.1.0 (KI-336): where a name that its suite lacks is: another self-test of this checkout, or nowhere."""
-    files = [repo / "tools" / "selftest.py", *sorted((repo / "adapters").glob("*/selftest*.py"))]
+    files = [repo / "tools" / "selftest.py", *sorted((repo / "tools" / "selftests").glob("test_*.py")), *sorted((repo / "adapters").glob("*/selftest*.py"))]
     found = [f.relative_to(repo).as_posix() for f in files if f != suite and defines(f, name)]
     return f"it is in {', '.join(found)}: fix the row's layer / suite" if found else "in no self-test of this checkout"
 
@@ -273,6 +289,8 @@ def runs_in_main(module, name):
     main = getattr(module, "main", None)
     if not callable(main):
         return False
+    if name in getattr(module, "EXTRA_GROUPS", ()):  # 6.0.0: a group of selftests/, which main() runs all of
+        return True
     named = re.compile(r"(?<![\w])" + re.escape(name) + r"(?![\w])")
     try:
         source = inspect.getsource(main)
@@ -364,9 +382,21 @@ def run_new(a, repo, registry, entries):
     if not new:
         print(f"REGRESS: PASS new=0 runs=0 (nothing added after {released})")
         return 0
+    share = ""
+    if a.part:  # 6.0.0 (KI-391): the shares run on machines of their own; all of them together are the whole
+        k, _, n = a.part.partition("/")
+        if not (k.isdigit() and n.isdigit() and 1 <= int(k) <= int(n)):
+            print(f"FAIL --part {a.part!r}: write K/N, K from 1 to N")
+            print("REGRESS: FAIL new=0 runs=0")
+            return 2
+        new, share = new[int(k) - 1::int(n)], f" part={a.part} NOT_THE_WHOLE"
+        print(f"part {a.part}: {len(new)} of them: {', '.join(new)}")
+        if not new:
+            print(f"REGRESS: PASS new=0 runs=0{share}")
+            return 0
     command = [sys.executable, "-I", "-X", "utf8", str(pathlib.Path(__file__).resolve()), "--repo", str(repo),
                *(["--registry", str(registry)] if a.registry else []), *[f"--layer={x}" for x in a.layer], "--only", *new]
-    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(HERE / "repeat_groups.py"), "--count", str(a.count),
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(HERE / "repeat_groups.py"), "--count", str(a.count), "--jobs", str(a.jobs),
                            "--timeout", str(a.timeout), "--", *command], capture_output=True, encoding="utf-8",
                           errors="replace", stdin=subprocess.DEVNULL)
     out = done.stdout or ""
@@ -377,13 +407,14 @@ def run_new(a, repo, registry, entries):
         result = "FAIL"
     if not last:
         print(f"  - repeat_groups gave no REPEAT line (exit {done.returncode}): {(done.stderr or '')[-300:]}")
-    print(f"REGRESS: {result} new={len(new)} runs={a.count}")
+    print(f"REGRESS: {result} new={len(new)} runs={a.count}{share}")
     return 0 if result == "PASS" and done.returncode == 0 else 1
 
 
 # ---- 6.0.0 KI-407: --kept -------------------------------------------------------------------------------------------
 KEPT_FILE = "tools/KEPT.json"
 KEPT_SCHEMA = "dw-kept/1"
+SUITE_FILES = ("tools/REGRESSIONS.json", "tools/RULES_REGISTRY.json", "tools/GUARD_CLAIMS.json", "tools/SELFTEST_GROUPS.json")  # name tests
 SAYS_CODE = re.compile(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b")
 HOOK_EVENTS = {"PreToolUse", "PostToolUse", "UserPromptSubmit", "SessionStart", "SessionEnd", "Stop", "SubagentStop",
                "PreCompact", "Notification"}
@@ -628,7 +659,7 @@ def kept(a, repo):
     if counts[0] and counts[1]:
         print(f"CHECKS_RUN old {len(counts[0])} groups / {totals[0]} checks / {sum(r[2] for r in counts[0].values())} s of work; "
               f"new {len(counts[1])} / {totals[1]} / {sum(r[2] for r in counts[1].values())} s")
-    for key in sorted(k for k in said if k not in used and k[0] != "group"):
+    for key in sorted(k for k in said if k not in used and k[0] not in ("group", "old test", "looser")):  # looser: --old-tests says it
         print(f"  ~ NOTE {KEPT_FILE} explains {key[0]} {key[1]}, which is the same as before: the row can go")
     print("NOT_LOOKED_AT what a tool does with its options (the earlier self-test run on the new tools shows that: --old-tests); "
           "wording of sentences; Python functions other code imports")
@@ -638,56 +669,400 @@ def kept(a, repo):
     return 1 if bad else 0
 
 
+STOPPED = {0: "放行", 1: "問", 2: "擋／不過"}
+
+
+def strength(code, out):
+    """What an answer of a tool does to the caller: 0 let through, 1 asked, 2 stopped or not passed."""
+    if code:
+        return 2
+    said = re.findall(r'"(?:permissionDecision|decision)"\s*:\s*"(\w+)"', out or "")
+    return max([{"deny": 2, "block": 2, "ask": 1}.get(s, 0) for s in said] or [0])
+
+
+def record(log, suite, args):
+    """Run a self-test suite as its own command would, and write one JSON line for each call it makes of a tool of its version:
+    [group, tool, arguments and hook input, strength]. Calls of a changed copy (a mutation) and calls a tool makes itself are not
+    taken. The bad and the good examples of that version are these calls: nobody has to list them by hand."""
+    import importlib.machinery
+    import runpy
+    suite = pathlib.Path(suite).resolve()
+    tools, here, lock, own = suite.parent, threading.local(), threading.Lock(), {}
+    group = args[args.index("--only") + 1] if "--only" in args else ""
+    tmp = pathlib.Path(tempfile.gettempdir()).resolve()
+
+    def ours(path):
+        path = pathlib.Path(path)
+        mine = tools / path.name
+        try:
+            raw = own.setdefault(path.name, mine.read_bytes() if mine.is_file() else b"")
+            return bool(raw) and path != suite and path.read_bytes() == raw
+        except OSError:
+            return False
+
+    def write(tool, asked, level):
+        text = json.dumps(asked, ensure_ascii=False, default=str)
+        for place, name in ((tmp, "{tmp}"), (tools.parent, "{dw}")):
+            for form in {str(place), place.as_posix(), json.dumps(str(place))[1:-1], json.dumps(json.dumps(str(place))[1:-1])[1:-1]}:
+                text = text.replace(form, name)
+        text = re.sub(r"\{tmp\}(?:[\\/]+[\w.-]+)?", "{tmp}", text)  # the first folder has a name made up at each run
+        text = re.sub(re.escape(re.sub(r"[^A-Za-z0-9]", "-", str(tmp))) + r"-director-work-selftest-[\w-]{8}", "{tmp}", text)  # the same folder as a project name
+        with lock, open(log, "a", encoding="utf-8", newline="\n") as out:
+            out.write(json.dumps([group, pathlib.Path(tool).name, text[:4000], level], ensure_ascii=False) + "\n")
+    run = subprocess.run
+
+    def run_(*a, **k):
+        done = run(*a, **k)
+        try:
+            cmd = [str(x) for x in (a[0] if a else k.get("args") or [])] if not isinstance(a[0] if a else k.get("args"), str) else []
+            at = next((i for i, x in enumerate(cmd[1:], 1) if x.endswith(".py")), None)
+            if at and not getattr(here, "deep", 0) and ours(pathlib.Path(k.get("cwd") or ".") / cmd[at]):
+                text = lambda x: x.decode("utf-8", "replace") if isinstance(x, bytes) else x or ""
+                write(cmd[at], [cmd[at + 1:], text(k.get("input"))], strength(done.returncode, text(done.stdout)))
+        except (TypeError, ValueError):
+            pass
+        return done
+
+    class Tee:
+        def __init__(self, to):
+            self.to, self.parts = to, []
+
+        def write(self, text):
+            self.parts.append(text)
+            return self.to.write(text)
+
+        def __getattr__(self, name):
+            return getattr(self.to, name)
+    load = importlib.machinery.SourceFileLoader.exec_module
+
+    def load_(self, module):
+        load(self, module)
+        path, inner = getattr(module, "__file__", None), getattr(module, "main", None)
+        if not path or not callable(inner) or pathlib.Path(path).parent != tools or not ours(path):
+            return
+
+        @functools.wraps(inner)
+        def main_(*a, **k):
+            if getattr(here, "deep", 0):
+                return inner(*a, **k)
+            here.deep, before = 1, sys.stdout
+            sys.stdout = tee = Tee(before)
+            code = 1
+            try:
+                code = inner(*a, **k)
+                return code
+            except SystemExit as error:
+                code = error.code
+                raise
+            finally:
+                here.deep = 0
+                if sys.stdout is tee:
+                    sys.stdout = before
+                write(path, [a[0] if a else k.get("argv"), ""], strength(code, "".join(tee.parts)))
+        module.main = main_
+    subprocess.run, importlib.machinery.SourceFileLoader.exec_module = run_, load_
+    sys.argv = [str(suite), *args]
+    runpy.run_path(str(suite), run_name="__main__")
+
+
+def same_calls(old, new):
+    """(pairs, calls of OLD nobody can compare). The suite is the same, so its calls come in the same order; a number, a time or an
+    id in one is not what tells them apart. A call at the same place with every word of the old one and some more is the same call."""
+    key = lambda c: (c[1], re.sub(r"[0-9a-f]{7,}|\d+", "#", c[2]))
+    pairs, alone = [], []
+
+    def more_of(one, other):
+        try:
+            (args, given), (more, given_too) = json.loads(key(one)[1]), json.loads(key(other)[1])
+            left = iter(more)
+            return one[1] == other[1] and given == given_too and all(word in left for word in args)
+        except (ValueError, TypeError):
+            return False
+    match = difflib.SequenceMatcher(None, [key(c) for c in old], [key(c) for c in new], autojunk=False)
+    for what, a, b, c, d in match.get_opcodes():
+        if what == "equal":
+            pairs += zip(old[a:b], new[c:d])
+        elif what != "insert":
+            for call in old[a:b]:
+                at = next((i for i in range(c, d) if more_of(call, new[i])), None)
+                if at is None:
+                    alone.append(call)
+                else:
+                    pairs.append((call, new[at]))
+                    c = at + 1
+    return pairs, alone
+
+
+def replayed(call, sides, home, env, timeout):
+    """(call, the same call of the other version) for a hook call only the old version makes, or None. A hook gets all it needs in its
+    input, so the same input is given to both versions here; the old one must answer as it did in its own self-test."""
+    try:
+        args, given = json.loads(call[2])
+    except (ValueError, TypeError):
+        return None
+    if not given or not isinstance(args, list) or "{tmp}" in call[2]:
+        return None
+    levels = []
+    for side in sides:
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(side / "tools" / call[1]), *(str(x).replace("{dw}", side.as_posix()) for x in args)],
+                              cwd=home, env=env, timeout=timeout, input=given.replace("{dw}", side.as_posix()), capture_output=True, encoding="utf-8", errors="replace")
+        levels.append(strength(done.returncode, done.stdout))
+    return (call, [*call[:3], levels[1]]) if levels[0] == call[3] else None
+
+
+FALSE_STOP = ("false_stop", "happened", "still_caught")
+
+
+def looser_problems(rows, new_tree):
+    """What is wrong with the rows that let something through the earlier version stopped (kind "looser"). Only two reasons count: the
+    user said so (`user_words`, his own sentence, and `covers`, what it covers), or it was stopped by mistake (`false_stop`, the issue;
+    `happened`, the real case; `still_caught`, the check that shows the bad one of the same kind is stopped)."""
+    checks = None
+    for r in (r for r in rows if r.get("kind") == "looser"):
+        name = f"looser {r.get('name')} {r.get('call')}"
+        if not all(isinstance(r.get(k), str) and r[k].strip() for k in ("name", "tool", "call")):
+            yield f"{name}: name (the group), tool and call (a piece of its arguments) are needed"
+        elif all(str(r.get(k) or "").strip() for k in ("user_words", "covers")):
+            continue
+        elif not all(str(r.get(k) or "").strip() for k in FALSE_STOP):
+            yield f"{name}: neither the user's own words (user_words + covers) nor a false stop ({' + '.join(FALSE_STOP)})"
+        else:
+            checks = checks if checks is not None else {n for k, n in offered(new_tree) if k == "check"}
+            if r["still_caught"] not in checks:
+                yield f"{name}: still_caught is no check of this version's self-test: {r['still_caught']}"
+
+
+ORDERS = "tools/samples/orders/"
+VAGUE_PATHS = ("相關檔案", "其他必要的檔案", "src/** etc.", "視情況")
+VAGUE_WORDS = ("適當處理輸入", "品質要好", "handle errors properly", "正確")
+
+
+def broken_orders(text):
+    """(what was broken, the text) for every way to break a work order: each field, list, table cell and section taken out, left
+    blank, or filled with words that say nothing."""
+    yield "as it is", text
+    for m in re.finditer(r"(?m)^([A-Z][A-Z_ /]*[A-Z])[ \t]*=[ \t]*(\S.*)$", text):
+        for what, put in (("without", ""), ("blank", m[1] + " ="), ("not known yet", m[1] + " = 待確認"), ("left to fill in", m[1] + " = <填這裡>")):
+            yield f"{m[1]} {what}", text[:m.start()] + put + text[m.end():]
+    for m in re.finditer(r"(?m)^([A-Z_]+):[ \t]*\n((?:- .*\n)+)", text):
+        rows = m[2].splitlines(True)
+        yield f"{m[1]} without", text[:m.start()] + text[m.end():]
+        yield f"{m[1]} blank", text[:m.start(2)] + text[m.end(2):]
+        yield f"{m[1]} an empty row", text[:m.start(2)] + "- \n" + text[m.end(2):]
+        for words in VAGUE_PATHS:
+            yield f"{m[1]} only {words}", text[:m.start(2)] + f"- {words}\n" + text[m.end(2):]
+            yield f"{m[1]} one row {words}", text[:m.start(2)] + f"- {words}\n" + "".join(rows[1:]) + text[m.end(2):]
+    for m in re.finditer(r"(?m)^- (DELIVERABLES|STOP_RULES)([:：])[ \t]*(\S.*)\n", text):
+        yield f"{m[1]} without", text[:m.start()] + text[m.end():]
+        for words in ("", "無", "適當時停止", "同一根因最多 5 輪", "about 9 rounds on one root cause"):
+            yield f"{m[1]} {words or 'blank'}", text[:m.start(3)] + words + text[m.end(3):]
+    for m in re.finditer(r"(?m)^\|[ \t]*AC-\d+[ \t]*\|.*\n", text):
+        cells = m[0].strip().strip("|").split("|")
+        yield f"{cells[0].strip()} without", text[:m.start()] + text[m.end():]
+        yield f"{cells[0].strip()} twice", text[:m.end()] + m[0] + text[m.end():]
+        for at in range(len(cells)):
+            for words in ("", "待確認", *VAGUE_WORDS):
+                row = "|" + "|".join([*cells[:at], f" {words} ", *cells[at + 1:]]) + "|\n"
+                yield f"{cells[0].strip()} cell {at + 1} {words or 'blank'}", text[:m.start()] + row + text[m.end():]
+    parts = re.split(r"(?m)^(?=## )", text)
+    for at in range(1, len(parts)):
+        title = parts[at].splitlines()[0]
+        yield f"{title} without", "".join(parts[:at] + parts[at + 1:])
+        yield f"{title} blank", "".join([*parts[:at], title + "\n\n", *parts[at + 1:]])
+
+
+# run in a process of its own for each version: {name: strength of the answer} of `gate_check.py --order` for each file of a folder
+ORDER_RUN = """import contextlib, importlib.util, io, json, pathlib, subprocess, sys
+run, answers = subprocess.run, {}
+def once(*a, **k):  # no example is in a repository: what git says about one it says about all
+    key = repr((a, sorted(k.items()))).replace(json.dumps(str(path.parent))[1:-1], "").replace(json.dumps(str(path.parent.parent))[1:-1], "").replace(path.parent.parent.as_posix(), "")
+    if key not in answers:
+        answers[key] = run(*a, **k)
+    return answers[key]
+subprocess.run = once
+spec = importlib.util.spec_from_file_location("gate_check", sys.argv[1])
+gate = importlib.util.module_from_spec(spec)
+sys.modules["gate_check"] = gate
+spec.loader.exec_module(gate)
+class Out(io.StringIO):
+    def reconfigure(self, **_):
+        pass
+got = {}
+part, parts = int(sys.argv[3]), int(sys.argv[4])
+for path in sorted(pathlib.Path(sys.argv[2]).rglob("WO-*.md"))[part::parts]:
+    out, code = Out(), 1
+    args, sys.argv = sys.argv, ["gate_check.py", "--order", str(path)]
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(Out()):
+        try:
+            code = gate.main()
+        except SystemExit as error:
+            code = error.code
+        except Exception as error:
+            code = 99
+    sys.argv = args
+    got[path.relative_to(sys.argv[2]).as_posix()] = [code or 0, [l.strip() for l in out.getvalue().splitlines() if l.strip().startswith(("-", "FAIL", "~"))][:3]]
+sys.stderr.write(json.dumps(got))
+"""
+
+
+def order_examples(tmp, new_tree, was, note, jobs=1):
+    """(stopped by the old, by the new, passed by the old, stopped now, [let through]): the work orders of tools/samples/orders (real ones,
+    names and places taken out) and every broken form of them, checked by both versions' gate_check.py --order, plain and in a project
+    with the strict settings."""
+    names, home = {}, tmp / "orders"
+    texts = {p[len(ORDERS):-3]: new_tree[p].decode("utf-8-sig").replace("\r\n", "\n") for p in sorted(new_tree) if p.startswith(ORDERS) and p.endswith(".md")}
+    if not texts:
+        raise ValueError(f"{ORDERS}: no work order to break")
+    for kind, config in (("plain", {}), ("strict", {"strength": "strict"})):
+        for name, text in texts.items():
+            for at, (what, broken) in enumerate(broken_orders(text)):
+                if config and re.match(r"AC-\d+ cell", what) and not what.startswith("AC-1 "):
+                    continue  # the settings change nothing about which row it is
+                path = home / kind / name / f"{at:03d}" / "orders" / "WO-001-x.md"
+                path.parent.mkdir(parents=True)
+                path.write_text(broken, encoding="utf-8")
+                if config:
+                    (path.parent.parent / "director_work.json").write_text(json.dumps(config), encoding="utf-8")
+                names[path.relative_to(home).as_posix()] = f"{kind} {name}: {what}"
+
+    def answers(at):
+        side, part = at
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", ORDER_RUN, str(tmp / side / "tools" / "gate_check.py"), str(home), str(part), str(jobs)], cwd=home,
+                              stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace")
+        try:
+            return json.loads(done.stderr.strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            raise ValueError(f"{was if side == 'old' else 'this version'}: gate_check.py --order could not be run on the examples: {done.stderr[-300:]}") from None
+    with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
+        got = list(pool.map(answers, [(side, part) for side in ("old", "dw") for part in range(jobs)]))
+    old, new = ({k: v for part in half for k, v in part.items()} for half in (got[:jobs], got[jobs:]))
+    wrong = [names[n] for n in names if names[n].startswith("plain") and names[n].endswith(": as it is") and old[n][0] or 99 in (old[n][0], new[n][0])]
+    if wrong:
+        raise ValueError(f"the whole work orders must pass in {was}, and the check may not crash: {'; '.join(wrong[:5])}")
+    stops = [n for n in names if old[n][0]]
+    goes = [n for n in names if not old[n][0]]
+    for n in goes:
+        if new[n][0]:
+            note.append(f"orders {names[n]}: {' / '.join(new[n][1])[:300]}")
+    return len(stops), sum(bool(new[n][0]) for n in stops), len(goes), sum(bool(new[n][0]) for n in goes), [
+        (names[n], ' / '.join(old[n][1])[:300]) for n in stops if not new[n][0]]
+
+
 def old_tests(a, repo):
     """6.0.0 KI-407: the earlier version's own self-test, run on the tools of this version: a name that is still there can
-    still do something else. A check that no longer passes needs a row of kind "old test" in KEPT.json."""
+    still do something else. A check that no longer passes needs a row of kind "old test" in KEPT.json: `name` the group, `checks`
+    how each failed check begins, `because`. One failed check that no row names fails the group. A mutation that looks for a line
+    of the old code finds none in the new code: that says nothing about what the tool does, and is counted as old_code."""
     try:
         old_tree, new_tree = tree_of(a.kept, repo), tree_of(repo, repo)
         rows = explained_rows(old_tree, new_tree)[0]
+        wrong_rows = list(looser_problems(rows, new_tree))
     except (OSError, ValueError, tarfile.TarError) as error:
         print(f"KEPT_BEHAVIOUR: NOT_CHECKED {error}")
         return 2
-    said = {r.get("name"): r for r in rows if r.get("kind") == "old test" and r.get("because")}
-    names = a.only or re.findall(r"^    +guarded\((test_\w+)", old_tree[DEFAULT_SUITE].decode("utf-8"), re.M)
+    said = {}
+    for r in rows:
+        if r.get("kind") == "old test" and r.get("because"):
+            said.setdefault(r.get("name"), []).extend(r.get("checks") or [])
+
+    def left_of(name, fails):
+        """(the failed checks nothing explains, how many mutations look for old code)."""
+        old = {line.split(": anchor found")[0] + ":" for line in fails if line.startswith("mutation ") and ": anchor found" in line}
+        rest = [line for line in fails if not line.startswith(tuple(old))]
+        return [line for line in rest if not line.startswith(tuple(said.get(name, ())))], len(old)
+    names = [n for n in a.only if n != "orders"] if a.only else re.findall(r"^    +guarded\((test_\w+)", old_tree[DEFAULT_SUITE].decode("utf-8"), re.M) + [
+        name for file in sorted(old_tree) if file.startswith(EXTRA_SUITES) for name in re.findall(r"^def (test_\w+)\(", old_tree[file].decode("utf-8"), re.M)]
+    new_tree = {n: raw for n, raw in new_tree.items() if not n.startswith(EXTRA_SUITES)}  # 6.0.0: the old self-test has its own, or none
     k, n = (int(x) for x in (a.part or "1/1").split("/"))
     names = list(dict.fromkeys(names))[k - 1::n]
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="dw_old_tests_")).resolve()
     try:
-        for name, raw in {**new_tree, DEFAULT_SUITE: old_tree[DEFAULT_SUITE], **{n: r for n, r in old_tree.items() if "/samples/" in n}}.items():
-            (tmp / "dw" / name).parent.mkdir(parents=True, exist_ok=True)
-            (tmp / "dw" / name).write_bytes(raw)
-        for argv in (["init", "-q"], ["add", "-A"], ["-c", "user.name=selftest", "-c", "user.email=selftest@example.invalid",
-                                                     "-c", "commit.gpgsign=false", "commit", "-q", "-m", "the new tools, the old self-test"]):
-            subprocess.run(["git", *argv], cwd=tmp / "dw", check=True, capture_output=True)
+        for side, tree in (("old", old_tree), ("dw", {**new_tree, DEFAULT_SUITE: old_tree[DEFAULT_SUITE], **{n: r for n, r in old_tree.items() if "/samples/" in n or n in SUITE_FILES or n.startswith(EXTRA_SUITES)}})):
+            for name, raw in tree.items():
+                (tmp / side / name).parent.mkdir(parents=True, exist_ok=True)
+                (tmp / side / name).write_bytes(raw)
+            for argv in (["init", "-q"], ["add", "-A"], ["-c", "user.name=selftest", "-c", "user.email=selftest@example.invalid",
+                                                         "-c", "commit.gpgsign=false", "commit", "-q", "-m", "the new tools, the old self-test"]):
+                subprocess.run(["git", *argv], cwd=tmp / side, check=True, capture_output=True)
 
-        def one(name):
-            home = tmp / name
+        def one(name, side="dw"):
+            home = tmp / f"{side}_{name}"
             home.mkdir()
-            done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tmp / "dw" / DEFAULT_SUITE), "--only", name], cwd=tmp / "dw",
-                                  env=dict(os.environ, TMP=str(home), TEMP=str(home), TMPDIR=str(home)), timeout=a.timeout,
+            log = tmp / f"{side}_{name}.calls"
+            log.write_bytes(b"")
+            env = dict(os.environ, TMP=str(home), TEMP=str(home), TMPDIR=str(home), HOME=str(home), USERPROFILE=str(home))
+            for name_ in ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR"):  # 6.0.0 (KI-427): an old test does not meet the conversation it is run from
+                env.pop(name_, None)
+            done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(HERE / "regress_all.py"), "--record", str(log), str(tmp / side / DEFAULT_SUITE), "--only", name], cwd=tmp / side,
+                                  env=env, timeout=a.timeout,
                                   stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace")
             last = re.search(r"selftest: (\d+)/(\d+) passed", done.stdout or "")
-            fails = [l.strip() for l in (done.stdout or "").splitlines() if re.match(r"\s*(?:- |FAIL)", l)]
-            return name, last and (int(last[1]), int(last[2])), fails or [(done.stderr or "").strip()[-300:]]
+            fails = [re.sub(r"^\s*(?:- |FAIL )", "", l) for l in (done.stdout or "").splitlines() if re.match(r"\s*(?:- |FAIL )", l)]
+            if not last:
+                fails.append("no result: " + ((done.stderr or "").strip().splitlines() or [f"exit {done.returncode}"])[-1][:300])
+            calls = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+            if side == "old":
+                return calls
+            pairs, lost = same_calls(one(name, "old"), calls)
+            again = {c[2]: replayed(c, (tmp / "old", tmp / "dw"), home, env, a.timeout) for c in lost if c[3]}
+            pairs, lost = pairs + [again[c[2]] for c in lost if again.get(c[2])], [c for c in lost if not again.get(c[2])]
+            shutil.rmtree(home, ignore_errors=True)
+            return name, last and (int(last[1]), int(last[2])), fails, (pairs, lost)
 
-        bad, explained, whole = [], [], [0, 0]
+        def why(name, call):
+            row = next((r for r in rows if r.get("kind") == "looser" and r.get("name") == name and r.get("tool") == call[1]
+                        and str(r.get("call") or "") and r["call"] in call[2]), None)
+            needed.append(row)
+            return row
+
+        bad, explained, whole, code_only = [], [], [0, 0], 0
+        caught, passed, let, allowed, alone, newly, needed = [0, 0], [0, 0], [], [], [], [], []
         with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:
-            for at, (name, got, fails) in enumerate(pool.map(one, names), 1):
+            for at, (name, got, fails, (pairs, lost)) in enumerate(pool.map(one, names), 1):
+                stops = [(o, n) for o, n in pairs if o[3]]
+                goes = [(o, n) for o, n in pairs if not o[3]]
+                caught = [caught[0] + len(stops), caught[1] + sum(n[3] >= o[3] for o, n in stops)]
+                passed = [passed[0] + len(goes), passed[1] + sum(bool(n[3]) for o, n in goes)]
+                alone += [c for c in lost if c[3]]
+                for o, n in stops:
+                    if n[3] < o[3]:
+                        (allowed if why(name, o) else let).append(f"{name} {o[1]} {o[2][:600]}: {STOPPED[o[3]]} -> {STOPPED[n[3]]}")
+                newly += [f"{name} {o[1]} {o[2][:300]}: {STOPPED[n[3]]}" for o, n in goes if n[3]]
                 fine = got and got[0] == got[1]
                 whole = [whole[0] + (got or (0, 0))[0], whole[1] + (got or (0, 1))[1]]
-                state = "ok" if fine else "EXPLAINED" if name in said else "FAIL"
+                rest, old_code = left_of(name, fails)
+                state = "ok" if fine else "FAIL" if rest or not fails else "EXPLAINED" if len(fails) > old_code and name in said else "OLD_CODE"
                 print(f"[{at}/{len(names)}] {state} {name} {got and '/'.join(map(str, got)) or 'no result'}", flush=True)
                 if not fine:
-                    (explained if name in said else bad).append(name)
-                    for line in fails[:12]:
+                    code_only += state == "OLD_CODE"
+                    (bad if state == "FAIL" else explained if state == "EXPLAINED" else []).append(name)
+                    for line in rest if state == "FAIL" else fails[:12]:
                         print(f"    {line[:400]}", flush=True)
+        if k == 1 and (not a.only or "orders" in a.only):
+            o_stop, n_stop, o_pass, n_now, through = order_examples(tmp, new_tree, a.kept, newly, a.jobs)
+            caught, passed = [caught[0] + o_stop, caught[1] + n_stop], [passed[0] + o_pass, passed[1] + n_now]
+            for what, said_ in through:
+                call = ["orders", "gate_check.py", what]
+                (allowed if why("orders", ["orders", "gate_check.py", what]) else let).append(f"{' '.join(call)}: {said_}")
+            print(f"ORDERS: stopped_by_old={o_stop} stopped_by_new={n_stop} let_through={len(through)}; passed_by_old={o_pass} stopped_now={n_now}", flush=True)
+    except ValueError as error:
+        print(f"FOUNDATION: NOT_CHECKED {error}")
+        return 2
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print(f"KEPT_BEHAVIOUR: {'FAIL' if bad else 'PASS'} from={a.kept} groups={len(names)} checks={whole[0]}/{whole[1]} "
-          f"explained={len(explained)} not_explained={len(bad)}" + (f" part={a.part} NOT_THE_WHOLE" if a.part or a.only else ""))
+          f"explained={len(explained)} old_code={code_only} not_explained={len(bad)}" + (f" part={a.part} NOT_THE_WHOLE" if a.part or a.only else ""))
     for name in bad:
         print(f"  FAIL {name}")
-    return 1 if bad else 0
+    failed = bool(let or wrong_rows or not caught[0] and not a.only)
+    print(f"FOUNDATION: {'FAIL' if failed else 'PASS'} from={a.kept} stopped_by_old={caught[0]} stopped_by_new={caught[1]} let_through={len(let)} "
+          f"allowed={len(allowed)} not_compared={len(alone)}; passed_by_old={passed[0]} stopped_now={passed[1]}")
+    for word, lines in (("FAIL LOOSER", let), ("FAIL", wrong_rows), ("ALLOWED", allowed), ("STOPPED_NOW", newly), ("~ NOT_COMPARED (this version makes no such call)", [f"{c[0]} {c[1]} {c[2][:300]}" for c in alone])):
+        for line in lines:
+            print(f"  {word} {line}")
+    for r in (r for r in rows if r.get("kind") == "looser" and r not in needed and (r.get("name") in names or r.get("name") == "orders" and not a.only)):
+        print(f"  ~ NOTE {KEPT_FILE} explains looser {r['name']} {r['tool']} {r['call'][:60]!r}, and this version stops all the earlier one did there: the row can go")
+    return 1 if bad or failed else 0
 
 
 def main(argv=None):
@@ -714,9 +1089,12 @@ def main(argv=None):
     ap.add_argument("--old-logs", nargs="+", default=[], metavar="LOG", help="with --kept: logs of a full self-test of OLD")
     ap.add_argument("--new-logs", nargs="+", default=[], metavar="LOG", help="with --kept: the same of this version; compares the checks that ran")
     ap.add_argument("--old-tests", action="store_true", help="with --kept: run OLD's own self-test on the tools of this version")
-    ap.add_argument("--part", metavar="K/N", help="with --old-tests: only the K-th of N shares")
-    ap.add_argument("--jobs", type=int, default=2, help="with --old-tests: groups at a time (default 2)")
+    ap.add_argument("--part", metavar="K/N", help="with --old-tests or --new: only the K-th of N shares")
+    ap.add_argument("--jobs", type=int, help="with --old-tests: groups at a time (default 2); with --new: runs at a time (default 1)")
+    if argv is None and sys.argv[1:2] == ["--record"]:
+        return record(sys.argv[2], sys.argv[3], sys.argv[4:])
     a = ap.parse_args(argv)
+    a.jobs = a.jobs or (2 if a.old_tests else 1)
     if a.kept == "previous":
         a.kept = f"v{previous_release(pathlib.Path(a.repo).resolve())[0]}"
     if a.kept:

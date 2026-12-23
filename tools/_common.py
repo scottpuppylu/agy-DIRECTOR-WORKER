@@ -107,6 +107,17 @@ def write_bytes_atomic(path, data, exclusive=False):
     return target
 
 
+def free_path(path, tail=""):
+    """6.0.0 (KI-422): path when nothing has that name, else the same name with -2, -3 ... (before `tail`, which the name
+    ends with): two backups of one second never take each other's place."""
+    path, count = pathlib.Path(path), 1
+    head = path.name[:len(path.name) - len(tail)] if tail else path.name
+    while os.path.lexists(path):
+        count += 1
+        path = path.with_name(f"{head}-{count}{tail}")
+    return path
+
+
 def _link_exclusive(temp, target):
     """Give the finished temp file the target name only when that name is free; the temp file is removed after."""
     try:

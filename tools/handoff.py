@@ -6,6 +6,7 @@ one sentence: 「讀 `DIRECTOR/INDEX.md`，照它接手，不要重問已確認�
   handoff.py verify [--director DIRECTOR]
   handoff.py quiz   [--director DIRECTOR] --key KEY.json [--repo REPO ...]
   handoff.py score  --key KEY.json --answers ANSWERS.md
+  handoff.py takeover [--director DIRECTOR] [--session ID] [--hook]
 
 --director defaults to DIRECTOR/ under the current folder; --repo to the checkout that holds it (R3 layout). An old
 setup with DIRECTOR outside the repo gives --repo.
@@ -25,7 +26,14 @@ quiz    prints 15 questions for the new director (Q01 ... Q15) and writes their 
         key file. The key may not sit inside the director folder (the tested director would read it). Q01 (project),
         Q03 (brief state) and Q10 (NEXT_STEP) must be in the records (`MISSING`); others may be NONE.
 score   reads `Q01: ...` or `1. ...` lines. An answer is right when it holds at least 60% of the key's words (CJK counts
-        in character pairs); a NONE fact is answered by NONE / 無 / 沒有. 14 of 15 pass (the baton fact-retention score).
+        in character pairs); a NONE fact is answered by NONE / 無 / 沒有. 6.0.0 (KI-404): an answer with another number
+        than the record is wrong; the same meaning in other words passes once the Director compared them and said why.
+        14 of 15 pass (the baton fact-retention score).
+
+takeover 6.0.0 (KI-394): run at the start of a conversation (resume_inject.py, dw.py start). Another conversation than the last one, and a
+        manifest made since: verify runs once. Another account or platform and no new manifest: it says what INDEX.md lacks and that
+        export comes first. The same hands go on: HANDOFF_TAKEOVER: OK, one line. --hook: as a SessionStart hook (setup_project_settings.py
+        puts it beside --resume-inject, for a new conversation): at most five lines when something does not match, else nothing; always exit 0.
 
 --inventory (export, verify) also runs `check_inventory.py handoff --director DIR` (5.0.0 KI-184: secrets, visibility,
         deploy cache, frozen list each have a record line); --code-inventory PLAN (repeatable) runs
@@ -128,8 +136,9 @@ def default_repo(director):
     try:
         top = git(director.parent, "rev-parse", "--show-toplevel")
     except Invalid as error:
-        if "not a git repository" in str(error):  # the folder above is simply not a checkout: no default repo
-            return []
+        if "not a git repository" in str(error) or (shutil.which("git") is None
+                                                    and load("dw_runtime", "_runtime.py").git_folders(director.parent)[0] is None):
+            return []  # the folder above is simply not a checkout, seen without git too: no default repo
         raise
     return [pathlib.Path(top.strip())] if top.strip() else []
 
@@ -448,6 +457,54 @@ def cmd_verify(args, director):
     return 1 if problems else 0
 
 
+def whose():
+    """Which platform variant and which account's settings folder this is: no name, only a short hash."""
+    variant = sorted(p.parent.name for p in pathlib.Path(__file__).resolve().parent.parent.glob("adapters/*/VARIANT.json"))
+    place = os.environ.get("CLAUDE_CONFIG_DIR") or os.environ.get("CODEX_HOME") or str(pathlib.Path.home())
+    return hashlib.sha256("|".join([*variant, os.path.normcase(os.path.abspath(place))]).encode("utf-8")).hexdigest()[:12]
+
+
+def cmd_takeover(args, director):
+    state = load("dw_runtime", "_runtime.py").state_home(director) / "handoff_seen.json"
+    try:
+        seen = json.loads(state.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        seen = {}
+    manifest = director / MANIFEST
+    made = hashlib.sha256(manifest.read_bytes()).hexdigest() if manifest.is_file() else ""
+    now_ = {"session": args.session or os.environ.get("CLAUDE_CODE_SESSION_ID") or "", "who": whose(), "manifest": made}
+    fresh, other = made and made != seen.get("manifest"), bool(seen) and seen.get("who") != now_["who"]
+    code = 0
+    if fresh and (seen.get("session") != now_["session"] or not now_["session"]):
+        code = cmd_verify(args, director)
+    elif fresh:  # the one who made it goes on: it is still for the next one to check
+        now_["manifest"], fresh = seen.get("manifest", ""), False
+    elif other:
+        problems = index_problems(director)
+        for line in problems:
+            print(f"  - {line}")
+        print("  - HANDOFF_NO_EXPORT 換了帳號或平台，沒有新的換手清單：請原來那邊跑 handoff.py export；聯絡不到就自己跑一次，再對 INDEX.md 指的紀錄")
+        code = 1
+    if not code or not fresh:  # what does not match is said again until it does
+        load("dw_runtime", "_runtime.py").ready_state_dir(state.parent)
+        load("dw_common", "_common.py").write_json_atomic(state, now_)
+    print(f"HANDOFF_TAKEOVER: {'FAIL' if code else 'OK'} " + ("換手清單對過" if fresh else "換了人" if other else "沒有換手"))
+    return code
+
+
+def takeover_hook(director):
+    """B14 (KI-394): a new conversation hears by itself what the handover leaves open; a subagent, a broken input or a broken check stops nothing."""
+    try:
+        text = "" if sys.stdin is None or sys.stdin.isatty() else sys.stdin.read()
+        call = json.loads(text) if text.strip() else {}
+        load("dw_runtime", "_runtime.py").note_tool_use(call, "handoff")
+        if not call.get("agent_id") and pathlib.Path(director).is_dir():
+            print("\n".join(load("dw_resume", "resume_inject.py").taken_over(director, str(call.get("session_id") or ""))), end="")
+    except Exception as error:  # noqa: BLE001 - a hook never fails
+        print(f"~ NOTE HANDOFF 換手檢查沒跑成（{type(error).__name__}），還沒查：跑 handoff.py verify")
+    return 0
+
+
 def cell(row, n):
     cells = [c.strip() for c in row.strip().strip("|").split("|")]
     return cells[n] if len(cells) > n else ""
@@ -544,8 +601,14 @@ def right(answer, key):
         # so 「無。目前沒有」 and 「沒有任何」 are 「無」 while 「無法確定」 and 「不知道」 are not
         first = re.split(r"[。．.，,；;！!？?：:、\s]", said, maxsplit=1)[0]
         return said in NONE_WORDS or said in ("0", "-") or first in NONE_WORDS + NONE_PHRASES
-    want = words(key)
+    want, told, known = words(key), numbers(answer), numbers(key)
+    if told - known and known - told:  # KI-404: 版次 2 for 版次 3 is wrong however many words are the same
+        return False
     return bool(want) and len(want & words(answer)) / len(want) >= PASS_SHARE
+
+
+def numbers(text):
+    return set(re.findall(r"\d+", re.sub(r"(?<=\d),(?=\d{3})", "", text)))
 
 
 def cmd_score(args):
@@ -563,14 +626,19 @@ def cmd_score(args):
         m = re.match(r"^\s*(?:Q)?0*(\d{1,2})\s*[:：.、)）]\s*(.*)$", line, re.I)
         if m:
             given.setdefault(f"Q{int(m.group(1)):02d}", m.group(2))
-    score = 0
+    score, wrong = 0, []
     for q, answer in facts_:
         if q not in given or not given[q].strip():
             print(f"  - NO_ANSWER {q}")
         elif right(given[q], answer):
             score += 1
         else:
-            print(f"  - WRONG {q}: 答「{given[q][:60]}」，紀錄是「{answer[:60]}」")
+            wrong.append(f"WRONG {q}: 答「{given[q][:60]}」，紀錄是「{answer[:60]}」")
+    if wrong:  # KI-404: the same meaning in other words: the Director compares them
+        left, said = load("dw_runtime", "_runtime.py").director_read("handover_answers", pathlib.Path(args.answers).resolve().parent, wrong, None,
+                                                                     "\n".join(f"{q}\n{given.get(q)}\n{answer}" for q, answer in facts_))
+        score += len(wrong) - len(left)
+        print("\n".join([f"  - {line}" for line in left] + [f"  ~ {line}" for line in said]))
     need = int(key.get("pass", PASS_COUNT))
     state = "PASS" if score >= need else "FAIL"
     print(f"HANDOFF_TEST: {state} score={score}/{len(facts_)} pass>={need}")
@@ -580,7 +648,9 @@ def cmd_score(args):
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("action", choices=("export", "verify", "quiz", "score"))
+    ap.add_argument("action", choices=("export", "verify", "quiz", "score", "takeover"))
+    ap.add_argument("--session", help="takeover: this conversation's id")
+    ap.add_argument("--hook", action="store_true", help="takeover: read the hook input; say only what does not match; never fail")
     ap.add_argument("--director", default="DIRECTOR", metavar="DIR")
     ap.add_argument("--repo", action="append", default=[], metavar="DIR")
     ap.add_argument("--key", metavar="KEY.json")
@@ -589,7 +659,9 @@ def main(argv=None):
     ap.add_argument("--code-inventory", action="append", default=[], metavar="PLAN",
                     help="export / verify: also check_inventory.py code --plan PLAN")
     a = ap.parse_args(argv)
-    tag = {"export": "HANDOFF_EXPORT", "verify": "HANDOFF_VERIFY", "quiz": "HANDOFF_QUIZ", "score": "HANDOFF_TEST"}[a.action]
+    if a.hook and a.action == "takeover":
+        return takeover_hook(a.director)
+    tag = {"export": "HANDOFF_EXPORT", "verify": "HANDOFF_VERIFY", "quiz": "HANDOFF_QUIZ", "score": "HANDOFF_TEST", "takeover": "HANDOFF_TAKEOVER"}[a.action]
     try:
         if a.action == "score":
             if not a.key or not a.answers:
@@ -602,7 +674,7 @@ def main(argv=None):
             raise Invalid("quiz 要 --key（答案檔，放在總監資料夾外）")
         if (a.inventory or a.code_inventory) and a.action in ("export", "verify"):
             inventory(a, director)
-        return {"export": cmd_export, "verify": cmd_verify, "quiz": cmd_quiz}[a.action](a, director)
+        return {"export": cmd_export, "verify": cmd_verify, "quiz": cmd_quiz, "takeover": cmd_takeover}[a.action](a, director)
     except (Invalid, OSError) as error:
         print(f"  - {error}")
         print(f"{tag}: INVALID")

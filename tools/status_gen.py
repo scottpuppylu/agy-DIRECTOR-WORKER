@@ -18,6 +18,12 @@ Director sections (any of them, all optional; "Director" status in docs/06b):
            `~ PO_PAGE_MISSING` when DIRECTOR_STATE.md (beside the page, or "state") has no PO_PAGE_URL line: the PO
            page was not published and pinned (BOOTSTRAP step 6). 2.2.0 shadow: the exit code does not change
   ORDERS   order files (glob, default WO-*.md) in "dir" without a "closed" match: the open ones, newest first
+           6.0.0 (KI-424): sent is not received. With a book of sent messages ("sent", default .dw_state/sent_messages.json
+           beside "dir"; {"schema": "dw-sent-messages/1", "rows": [...]}, kept by the platform's adapter) each open order also
+           says what the book has about its PRIMARY_WORKER: the last message to that recipient (to, name, readers or agent of
+           a row; a row with "dropped" is passed over) is 已送達; else 已寄，沒送達 or 已寄，沒查 with the row's id. No such
+           recipient in the book, or a book that cannot be read, is 沒查, never arrived. A SENT line counts the recipients
+           whose last message did not arrive. No book: this platform keeps none, and nothing is said about it
   SENDS    lines of the pending-sends file that match "unsent" (default an unticked "- [ ]"); a folder: its files
   AUDIT    per action log (audit_log.py) of "globs": lines, blocked (hook_guard deny / pause) and log reads (the
            poll_hint.py rules) in the last "hours" (default 1), and how many sessions
@@ -40,7 +46,8 @@ templates/status_director.json is a Director config to copy.
 A missing path prints MISSING; a missing path, a disk below the threshold, an unreadable PO page or a process that does
 not run makes status.py exit 1.
 
-Settings come from --config FILE (JSON, below) and/or the flags; a flag replaces the config's value.
+Settings come from --config FILE (JSON, below; 6.0.0: or the project's director_work.json, whose `status` block holds the same keys) and/or
+the flags; a flag replaces the config's value.
 
   {"schema_version": 1, "name": "line-a", "logs": ["run/out.log"], "log_lines": 8, "hash_files": ["run/hashes.txt"],
    "checksum": ["build/app.zip"], "outputs": ["run/frames"], "output_count": 5, "disk": ".", "disk_min_gib": 20,
@@ -337,6 +344,50 @@ def command_lines(proc=None if os.name == "nt" else "/proc"):
     return [x for x in done.stdout.splitlines() if x.strip() and "Win32_Process" not in x and "ps -eo args" not in x]
 
 
+ARRIVED, NOT_KNOWN = "已送達", "沒查"
+
+
+def sent_rows(path):
+    # The last message to each recipient, oldest first: [row]; None without a book. ValueError: one that cannot be read.
+    if not os.path.exists(path):
+        return None
+    data = json.loads(read_text(path))
+    rows = data.get("rows") if isinstance(data, dict) and str(data.get("schema") or "").startswith("dw-sent-messages/1") else None
+    if not isinstance(rows, list) or not all(isinstance(r, dict) and isinstance(r.get("to"), str) and isinstance(r.get("state"), str) for r in rows):
+        raise ValueError("not a dw-sent-messages/1 book")
+    last = {}
+    for row in rows:
+        if not row.get("dropped"):
+            who = str(row.get("agent") or row.get("name") or row["to"])
+            last.pop(who, None)
+            last[who] = row
+    return list(last.values())
+
+
+def bare(name):
+    return re.sub(r"\s*\[[^\[\]]*\]$", "", str(name)).strip()
+
+
+def sent_state(row):
+    if row["state"] == ARRIVED:
+        return ARRIVED
+    ident = f" {row['id']}" if row.get("id") else ""
+    if row["state"] == NOT_KNOWN:
+        return f"已寄，沒查{ident}" + (f"（{row['why']}）" if row.get("why") else "")
+    return f"已寄，沒送達{ident}" + ("（說好等對方整輪做完再讀）" if row.get("waits") else "")
+
+
+def order_sent(text, rows):
+    # What the book says about the worker an order names; arrived only when a row says so.
+    m = re.search(r"(?m)^[ \t]*PRIMARY_WORKER[ \t]*=[ \t]*(.+?)[ \t]*$", text)
+    if not m:
+        return "送達沒查：工單沒寫 PRIMARY_WORKER"
+    quoted = re.search(r"「([^」]+)」|\"([^\"]+)\"", m.group(1))
+    name = bare(next(g for g in quoted.groups() if g) if quoted else m.group(1))
+    mine = [r for r in rows if name in (bare(r["to"]), bare(r.get("name") or ""), r.get("agent")) or name in (r.get("readers") or [])]
+    return sent_state(mine[-1]) if mine else f"送達沒查：帳上沒有寄給「{name}」的訊息"
+
+
 def director():
     global problems
     page = CONFIG["po_page"]
@@ -384,10 +435,23 @@ def director():
             closed = re.compile(orders["closed"])
             still = [f for f in files if not closed.search(read_text(f))]
             say(f"ORDERS {orders['dir']}: {len(still)} open of {len(files)}")
+            try:
+                rows, broken = sent_rows(orders["sent"]), ""
+            except (OSError, ValueError) as e:
+                rows, broken = [], f"送達沒查：送件帳讀不懂（{type(e).__name__}）"
+                problems += 1
             for f in still[:orders["show"]]:
-                say(f"  {os.path.basename(f)} (modified {age(f)} ago)")
+                note = "" if rows is None else "; " + (broken or order_sent(read_text(f), rows))
+                say(f"  {os.path.basename(f)} (modified {age(f)} ago){note}")
             if len(still) > orders["show"]:
                 say(f"  ... {len(still) - orders['show']} more")
+            waiting = [r for r in rows or [] if r["state"] != ARRIVED]
+            if broken:
+                say(f"SENT {orders['sent']}: {broken}")
+            elif waiting:
+                say(f"SENT {orders['sent']}: {len(waiting)} 個收件人的最後一則還沒有送達的證據，不能當成正在做")
+                for r in waiting[-5:]:
+                    say(f"  {r.get('name') or r['to']}: {sent_state(r)}")
     sends = CONFIG["pending_sends"]
     if sends:
         path = sends["path"]
@@ -517,8 +581,10 @@ def director_settings(conf, base):
                         text(c[key], f"po_page.counts.{key}", empty=True)
     orders = conf["orders"]
     if orders is not None:
-        only(orders, "orders", ("dir", "glob", "closed", "show"))
+        only(orders, "orders", ("dir", "glob", "closed", "show", "sent"))
         orders["dir"] = absolute(text(orders.get("dir"), "orders.dir"))
+        orders["sent"] = absolute(text(orders["sent"], "orders.sent")) if orders.get("sent") is not None \
+            else str(pathlib.Path(orders["dir"]).parent / ".dw_state" / "sent_messages.json")
         orders["glob"] = text(orders.get("glob", "WO-*.md"), "orders.glob")
         orders["closed"] = regex(orders.get("closed", CLOSED), "orders.closed")
         orders.setdefault("show", 8)
@@ -557,6 +623,10 @@ def load_config(path):
     data = json.loads(pathlib.Path(path).read_text(encoding="utf-8-sig"))
     if not isinstance(data, dict) or data.get("schema_version") != 1:
         raise ValueError("schema_version must be 1")
+    if pathlib.Path(path).name == "director_work.json":  # 6.0.0 (KI-371): the project's own settings file, its `status` block
+        if not isinstance(data.get("status"), dict):
+            raise ValueError("director_work.json has no `status` block: copy the keys of templates/status_director.json (without schema_version) into it")
+        data = data["status"]
     unknown = sorted(set(data) - set(KEYS) - {"schema_version"})
     if unknown:
         raise ValueError(f"unknown key(s): {', '.join(unknown)}")
@@ -611,6 +681,7 @@ def settings(a):
 
 
 def main(argv=None):
+    sys.stdout.reconfigure(encoding="utf-8")  # before parse_args: --help prints CJK too
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", required=True, help="the status.py to write")
     ap.add_argument("--force", action="store_true", help="replace an existing --out file")
@@ -628,7 +699,6 @@ def main(argv=None):
     ap.add_argument("--max-lines", type=int)
     ap.add_argument("--width", type=int)
     a = ap.parse_args(argv)
-    sys.stdout.reconfigure(encoding="utf-8")
     try:
         conf = settings(a)
     except (OSError, ValueError) as e:

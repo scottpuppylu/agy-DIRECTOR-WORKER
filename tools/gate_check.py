@@ -336,6 +336,17 @@ def _load_prior_art():
 
 
 PRIOR_ART = _load_prior_art()
+
+
+def _load_runtime():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+RUNTIME = _load_runtime()
 RESEARCH_CLASSES, PRIOR_ART_FIELDS = PRIOR_ART.RESEARCH_CLASSES, PRIOR_ART.PRIOR_ART_FIELDS
 PRIOR_ART_VERDICTS, PRIOR_ART_ADOPTED = PRIOR_ART.PRIOR_ART_VERDICTS, PRIOR_ART.PRIOR_ART_ADOPTED
 PRIOR_ART_MIN = 3  # candidates a C0 lists at least
@@ -347,6 +358,27 @@ prior_art_table, prior_art_notes, _StrictNotes = PRIOR_ART.prior_art_table, PRIO
 
 def blank(value):
     return value.strip() in ("", "...", "…")
+
+
+def vague_read(problems, notes, path):
+    """6.0.0 (KI-419): a vague word in an order fails it, as in 5.1.0. When the word is no evasion (the button is called that), the Director reads
+    that very entry and keeps one line why (consent.py judged --note): then it is a note. Another entry, or changed words, fails again.
+    KI-404: the same for a number of rounds in a sentence that names no root cause."""
+    left, stem = [], pathlib.Path(path).stem
+    for problem in problems:
+        vague = re.match(r"(?:SCOPE|FORBIDDEN|REQUIRED_CHANGES): vague entry: |AC-\d+ [a-z ]+: vague: ", problem)
+        rounds = problem.startswith("STOP_RULES: allows ") and problem.endswith(safety_module().UNNAMED_ROUNDS)
+        if not vague and not rounds:
+            left.append(problem)
+            continue
+        folder = pathlib.Path(path).resolve().parent
+        still, said = RUNTIME.director_read("order_words" if vague else "rounds", folder, [f"{stem} {problem}"])
+        if still:
+            how = said[0].partition("一句就放行：")[2] or said[0]
+            left.append(f"{problem}（{'改寫成檔名、資料夾，或看得到的結果；真的就叫這個名字' if vague else '說的是別的輪數'}，總監讀過記一句：{how}）")
+        else:
+            notes.append(said[0].removeprefix(f"{stem} "))
+    problems[:] = left
 
 
 def filled(name, value, problems):
@@ -399,8 +431,8 @@ def check_paths(key, text, problems, notes):
         for item in items:
             if not filled(key, item, problems):
                 continue
-            if VAGUE.search(item):  # 6.0.0 (KI-383): a guess from words; what the entry covers is compared with the diff
-                notes.append(f"WARN VAGUE {key}: vague entry: {item} (scope_check compares the changed files with it)")
+            if VAGUE.search(item):
+                problems.append(f"{key}: vague entry: {item}")
             if item in TOO_BROAD:
                 problems.append(f"{key}: too broad: {item}")
             elif item.startswith(("/", "..")) or re.match(r"[A-Za-z]:", item):
@@ -1223,7 +1255,7 @@ def check_order(text, notes):
         for name in ("requirement", "how verified", "expected"):
             cell = row.get(name, "")
             if filled(f"{ac} {name}", cell, problems) and VAGUE.search(cell):
-                notes.append(f"WARN VAGUE {ac} {name}: vague: {cell.strip()} (write what a reader can check)")
+                problems.append(f"{ac} {name}: vague: {cell.strip()}")
         if "type" in row and row["type"] not in AC_STATUSES:
             problems.append(f"{ac} 類型: must be one of {', '.join(AC_STATUSES)}, got: {row['type'] or 'empty'}")
     sample = next(iter(rows.values()), {})
@@ -1238,7 +1270,7 @@ def check_order(text, notes):
             problems.append(f"CHECKS: {ac} is not an acceptance criterion of this order")
         elif kind != "AUTO" and kind in AC_STATUSES:  # a type outside the vocabulary is reported above
             problems.append(f"CHECKS: {ac} is {kind}; only an AUTO criterion has a check to rerun")
-    if re.search(r"^\s*GOVERNANCE\s*=\s*Strict\b", text, re.M):
+    if RUNTIME.order_level(text)[0] == "Strict":
         unchecked = [ac for ac, row in rows.items() if (row.get("type") or "AUTO") == "AUTO" and ac not in (checks or {})]
         if unchecked:
             notes.append(f"CHECKS: Strict order without an approved check for AUTO {', '.join(unchecked)}; add "
@@ -1261,6 +1293,44 @@ def check_order(text, notes):
             problems.append(f"{key}: missing")
         else:
             filled(key, m.group(1), problems)
+    return problems + thought_problems(text)
+
+
+NEW_FORM = (6, 0, 0)  # an order written for these rules or later has the six parts and the 想過 line; an older one is not asked for them
+THOUGHT = re.compile(r"^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?(?:想過|THOUGHT)(?:\*\*)?[ \t]*[:：=][ \t]*(.*(?:\n(?![ \t]*(?:$|\||#|\*\*\d|---)).+)*)", re.M)
+NO_WORDS = re.compile(r"[\s\-—–.。?？…]*|TODO|TBD|待補|待確認|未定|無|沒有|不用|不需要|x|n/?a|none", re.I)
+SIX_PARTS = {1: "為什麼做", 3: "已經知道什麼", 5: "怎麼看成品"}  # 2, 4 and 6 are held by the acceptance table, SCOPE / FORBIDDEN and STOP_RULES
+
+
+def no_words(value):
+    """Nothing is said there: empty, only <placeholders>, or one of the words that stand for nothing."""
+    return NO_WORDS.fullmatch(PLACEHOLDER.sub("", re.sub(r"<!--.*?-->", "", value, flags=re.S)).strip(" \t\r\n，,;；。*`")) is not None
+
+
+def thought_problems(text):
+    """6.0.0 (KI-398, KI-384): what an order for DW 6 leaves blank of the parts no other check holds: 想過 (what was compared, why this way, what
+    else has the same problem), why, what is known, how the result is looked at, and why each file of the index is to be read. Whether the
+    words are good is the Director's to judge; here only that there are any."""
+    if (rules_version(text) or (0,)) < NEW_FORM:
+        return []
+    problems, thought = [], THOUGHT.search(text)
+    if thought is None or no_words(thought.group(1)):
+        problems.append("想過: " + ("missing" if thought is None else "empty") + "（寫比過哪些做法、為什麼選這個、同樣的問題還有哪些；他直接給了做法就寫「照他說的：<原話>」；只跑驗證就寫「不用，只跑驗證」；改錯字這種小東西不用開工單）")
+    for number, name in SIX_PARTS.items():
+        part = re.search(rf"^\*\*{number}\.[^\n]*\*\*[ \t]*\n(.*?)(?=^\*\*\d\.|^---|^#|\Z)", text, re.M | re.S)
+        said = [l for l in part.group(1).splitlines() if not THOUGHT.match(l) and not l.lstrip().startswith("|")] if part else []
+        rows = [l for l in part.group(1).splitlines() if l.lstrip().startswith("|")][2:] if part else []
+        if part and no_words("\n".join(said)) and all(no_words(c) for l in rows for c in split_cells(l)):
+            problems.append(f"第 {number} 欄 {name}: empty（真的沒有就寫「沒有，因為…」）")
+    for key in ("ISSUED_BY", "PRIMARY_WORKER", "MODEL / EFFORT", "FALLBACK", "BASE_REF"):
+        said = (order_value(text, key) or "").strip()
+        if said and re.fullmatch(r"(?i)TODO|TBD|待補|待確認|未定|x|[-—?？]+", said):
+            problems.append(f"{key}: {said} says nothing yet")
+    index = re.search(r"^\|[^\n]*這張要用的重點[^\n]*\n\|[-| :\t]+\n((?:\|[^\n]*\n?)*)", text, re.M)
+    for row in index.group(1).splitlines() if index else []:
+        cells = split_cells(row)
+        if len(cells) >= 3 and not no_words(cells[0]) and no_words(cells[2]):
+            problems.append(f"資料索引 {cells[0].strip()}: 沒寫這張要用它的哪個重點")
     return problems
 
 
@@ -1270,7 +1340,9 @@ def prior_art_problems(text, order_path, strict, notes):
     Held for an order with DW_RULES = 4.0.0 or later, with --strict, or once DIRECTOR_LOG.md has DW4_GRACE_END
     (then an order without DW_RULES also fails DW_RULES_MISSING); an older order in the grace only gets WARN notes."""
     over = PRIOR_ART.grace_over(order_path)
-    enforced = strict or (rules_version(text) or (0,)) >= RULES_FROM or over
+    held, unclear = PRIOR_ART.rules_held(text, order_path)
+    enforced = strict or held or over
+    notes += [unclear] if unclear and not enforced else []
     problems = PRIOR_ART.rules_header_problems(text, order_path, over)
     return PRIOR_ART.survey(text, order_path, enforced, PRIOR_ART_MIN, problems, notes, problems if strict else None)
 
@@ -1576,6 +1648,10 @@ def check_match(report, order, notes, evidence_dir=None, dispatch=None, order_pa
     EVIDENCE_EQUIVALENT lines of --dispatch-log, brief: load_brief of --brief, history: the --order-history folder
     (both only add notes on carried-over evidence)."""
     problems = []
+    empty = re.findall(r"^[ \t]*(?:[-*][ \t]+)?([A-Z][A-Z_ /]{2,40}?)[ \t]*[:：=][ \t]*(?:TODO|TBD|待補|待確認|未定|[xX]|[-—]+)[ \t]*$",
+                       report if isinstance(report, str) else report.decode("utf-8-sig", "replace"), re.M)
+    if empty:  # 6.0.0: a word that stands for nothing is an empty field; a note, the Director reads it
+        notes.append(f"WARN REPORT_SAYS_NOTHING: {', '.join(empty[:8])}: 整格只有「待確認」「x」「-」這類字，等於沒寫")
     order_text = order.decode("utf-8-sig")
     binding = {"ids": order_ids(order_text, order_path), "rev": int(order_revision(order_text)), "sha": order_hash(order),
                "path": str(order_path) if order_path is not None else None, "equivalent": equivalent or [],
@@ -1584,7 +1660,10 @@ def check_match(report, order, notes, evidence_dir=None, dispatch=None, order_pa
     wanted, got = ac_table(order_text, order_problems), ac_table(report, problems)
     checks = order_checks(order_text, order_problems) or {}
     problems.extend(f"order: {p}" for p in order_problems)
-    strict = bool(re.search(r"^\s*GOVERNANCE\s*=\s*Strict\b", order_text, re.M))
+    level, unclear = RUNTIME.order_level(order_text, order_path)  # 6.0.0 (KI-411): a level nobody can read is not a lax one
+    strict = level == "Strict"
+    if unclear:
+        notes.append(unclear)
     head_value = check_head(report, problems, notes, strict)
     check_header_once(report, problems)
     hashlike = head_value.lower() if head_value and SHA.fullmatch(head_value) else None
@@ -1630,6 +1709,8 @@ def check_match(report, order, notes, evidence_dir=None, dispatch=None, order_pa
     if strict and auto_pass and not evidence_dir:
         problems.append(f"EVIDENCE: Strict order checked without --evidence-dir; the records of AUTO PASS rows "
                         f"{', '.join(auto_pass)} were not read")
+    elif auto_pass and not evidence_dir:
+        notes.append(f"NOT_CHECKED EVIDENCE: 沒有給 --evidence-dir，{'、'.join(auto_pass)} 的證據沒有讀")
     if report_fields(report).get("RESULT", "").strip() == "PASS":
         open_rows = sorted(ac for ac, row in got.items() if row.get("status", "") in UNFINISHED)
         if open_rows:
@@ -1770,6 +1851,19 @@ def verdict_order(verdict, text, orders_dir=None):
         if (where / name).is_file():
             return where / name
     return None
+
+
+def ack_by(path):
+    """6.0.0 (KI-386): when to look whether the worker answered, so nobody has to write it: `ack_hours` of director_work.json (6) from now.
+    It is the hour of a look, no promise of a date; dispatch_check.py --overdue and the closing check read it."""
+    hours = 6
+    try:
+        found = sibling_tool("lang_check").find_config(path)
+        given = json.loads(found.read_text(encoding="utf-8-sig")).get("ack_hours") if found else None
+        hours = given if isinstance(given, (int, float)) and not isinstance(given, bool) and 0 < given <= 720 else hours
+    except (OSError, ValueError, AttributeError):
+        pass
+    return (datetime.datetime.now().astimezone() + datetime.timedelta(hours=hours)).isoformat(timespec="minutes")
 
 
 def after_verdict(verdicts, repo, orders_dir=None, strict=True):
@@ -1995,14 +2089,14 @@ def safety_module():
 def safety_problems(kind, order_text, order_path, repo, config_path, log_text, log_path, candidate, notes):
     """3.0.0 (D1): the safety gates of one Standard / Strict order for --order or --match (see safety_gate.py)."""
     safety = safety_module()
-    if safety.governance(order_text) not in safety.GOVERNED:
+    if safety.governance(order_text, order_path) not in safety.GOVERNED:
         return []
     config, problems = safety.load_config(order_path, config_path)
     gates = [key for key in safety.SWITCHES if safety.on(config, key)]
     if config["strength"] != safety.DEFAULT_STRENGTH or config["_set"]:  # the default (standard, nothing set) is quiet
         notes.append(f"SAFETY strength {config['strength']} ({'director_work.json' if config['_path'] else 'default'}): "
                      f"{', '.join(gates) or 'no gate on'}")
-    problems += safety.order_problems(order_text, repo, config, notes, candidate if kind == "match" else None)
+    problems += safety.order_problems(order_text, repo, config, notes, candidate if kind == "match" else None, order_path)
     if kind != "match":
         return problems
     ids = id_prefixes(order_ids(order_text, order_path)) or {pathlib.Path(order_path).stem.upper()}
@@ -2382,17 +2476,16 @@ BLOCK_RULES = [
          + "".join(f"| {n} | q | OK |\n" for n in range(1, 11)) + "PO_FOUND_MISSES: NONE\nREVIEW_SYSTEM_FAILURES: NONE\n",
          "不用盲審：只改說明文字。\nRESULT: PASS\n"]},
     # 5.0.0 C2A (C1A rulings 5 and 28): these two only warn; under --strict they fail.
-    # 6.0.0 (KI-383): what fails is the PO_ACCEPTANCE record; the words ART_PASS / 已驗收 in a sentence only remind.
-    {"id": "SELF_ACCEPTANCE", "purpose": "only the PO accepts: a filled `PO_ACCEPTANCE:` line leads to the PO's words (a date "
-     "and a source that is there, or a PO_ACCEPTANCE.json with an accepted record bound to a product and a reply)",
-     "why_not_remind": "a warning is the default; --strict (asked for by the run) makes it fail, because an acceptance on "
-     "record that leads to no words of the PO reads as the PO's own decision",
+    {"id": "SELF_ACCEPTANCE", "purpose": "a report or verdict that says ART_PASS / 已驗收 names the PO's acceptance: a "
+     "`PO_ACCEPTANCE:` line with the date and where the PO's own words are (or a PO_ACCEPTANCE.json record). 6.0.0 (KI-383): "
+     "and what the line names is there: the file and line, or an accepted record bound to a product and a reply",
+     "why_not_remind": "a warning is the default; --strict (asked for by the run) makes it fail, because a self-declared "
+     "acceptance shown to the PO reads as the PO's own decision",
      "negatives": [
          "RESULT: PASS\nART_PASS 不由 worker 宣告；成品尚未驗收。\n",
-         "RESULT: PASS\nPO_ACCEPTANCE: ACCEPTED 2026-12-11 DIRECTOR_LOG.md#L120 「可以，這版收」\nART_PASS（PO）\n",
+         "RESULT: PASS\nPO_ACCEPTANCE: 2026-12-11 DIRECTOR_LOG.md#L120 「可以，這版收」\nART_PASS（PO）\n",
          "RESULT: PASS\nPO_ACCEPTANCE: evidence/po_acceptance.json\n已驗收\n",
-         "RESULT: PARTIAL\n建議 PO 驗收；ART_PASS 保留給 PO。\n",
-         "RESULT: PASS\nPO_ACCEPTANCE: PENDING_PO\n這條規則管的是「已驗收」三個字。\n"]},
+         "RESULT: PARTIAL\n建議 PO 驗收；ART_PASS 保留給 PO。\n"]},
     {"id": "DOWNSTREAM_SYNC", "purpose": "a report on a P0 / P1 fix in a project with DOWNSTREAMS says whether the "
      "downstream copies got the fix", "why_not_remind": "a warning is the default; --strict makes it fail, because a P0 "
      "fixed upstream and not in the copies came back as the same crash downstream",
@@ -2411,6 +2504,15 @@ BLOCK_RULES = [
          "REVIEW_PACK: NONE\n",
          "REFERENCES_TRIED: 試過 <canvas> 截圖和 `<video>` 標籤，都不行\n",
          "BLOCKED_BY_GUARD: G50 擋了 cat <檔>；Allowed 的寫法試過，要總監決定\n"]},
+    {"id": "ORDER_SAYS_NOTHING", "purpose": "an order for DW 6 says why, what was compared, what is known and how the result is looked at "
+     "(KI-398, KI-384): whoever does it never heard the user", "why_not_remind": "after it has gone out the work is done to the letter of an "
+     "empty line, and the user finds out from the result", "allowed": "write it; `照他說的：<原話>` when he said how, `不用，只跑驗證` for a check; "
+     "a small thing needs no order; an order for older rules is not asked",
+     "negatives": [
+         "DW_RULES = 6.0.0\n想過：照他說的：「草換成短一點的」\n",
+         "DW_RULES = 6.0.0\n想過：不用，只跑驗證\n",
+         "DW_RULES = 6.0.0\n想過：無障礙和一般兩種都比過，選一般\n",
+         "DW_RULES = 5.1.0\n把右外野的燈補亮。\n"]},
 ]
 
 
@@ -2480,8 +2582,6 @@ def acceptance_gap(value, folder):
     there. No claim (empty, NONE, pending, a placeholder) is no gap; without FOLDER the files are not looked up."""
     if unset(value) or re.match(r"(?i)\s*(?:pending|待|尚未|未)", value) or re.search(r"<[^<>\n]*>", value):
         return None
-    if re.match(r"\s*(?:REJECTED|NO)\b", value):  # 6.0.0 (KI-408): the user said no
-        return "says the PO did not accept"
     if not po_acceptance_named(value):
         return "gives no date and source of the PO's words"
     named = SOURCE_FILE.search(value)
@@ -2537,16 +2637,19 @@ def review_flow_problems(kind, text, folder, notes, strict=False):
     accept = field_value(text, "PO_ACCEPTANCE")
     gap = acceptance_gap(accept, folder)
     worded = not gap and not po_acceptance_named(accept) and any(not_negated(text, m) for m in SELF_ACCEPT.finditer(text))
-    if gap or worded:  # 6.0.0 (KI-383): the record can fail; the words alone remind, --strict too
+    if gap or worded:  # 6.0.0 (KI-383): the words with no record as before, and a record that leads nowhere
         said = f"`PO_ACCEPTANCE: {accept[:60]}` {gap}" if gap else \
             "ART_PASS / 已驗收 written with no PO's words on record in `PO_ACCEPTANCE:`"
-        (out if gap else notes).append(f"{tag if gap else 'WARN '}SELF_ACCEPTANCE {said}; final acceptance is the PO's (KI-173)."
-                   " Allowed: `PO_ACCEPTANCE: <date> <where the PO's words are>` with ACCEPTED or REJECTED in front (e.g. "
-                   "`PO_ACCEPTANCE: ACCEPTED 2026-12-11 DIRECTOR_LOG.md#L120 「可以，收」`) or the PO_ACCEPTANCE.json path; "
+        out.append(f"{tag}SELF_ACCEPTANCE {said}; final acceptance is the PO's (KI-173)."
+                   " Allowed: `PO_ACCEPTANCE: <date> <where the PO's words are>` (e.g. "
+                   "`PO_ACCEPTANCE: 2026-12-11 DIRECTOR_LOG.md#L120 「可以，收」`) or the PO_ACCEPTANCE.json path; "
                    "before the PO answers write 建議 PO 驗收")
-    if not gap and po_acceptance_named(accept) and not re.search(r"\S+\.json\b", accept) and not re.match(r"\s*(?:ACCEPTED|YES)\b", accept):
-        notes.append(f"WARN PO_DECISION `PO_ACCEPTANCE: {accept[:160]}` does not say what the PO decided and this program does not read the "
-                     "words: read them yourself and write ACCEPTED or REJECTED in front (KI-408)")
+    if not gap and po_acceptance_named(accept) and not re.search(r"\S+\.json\b", accept):
+        # 6.0.0 (KI-408): a record is there; what its words mean is read by the Director, once
+        consent = safety_module().consent_tool()
+        row, asked = consent.ask_to_read(folder or pathlib.Path.cwd(), "PO_ACCEPTANCE：使用者對這份成品的回答", accept)
+        if asked or not consent.agreed(row):
+            notes.append(f"WARN PO_DECISION {asked or '總監讀過，不是驗收：' + consent.cell_line(row) + '。' + consent.ASK_AGAIN}")
     if kind == "report" and folder is not None and field_value(text, "DOWNSTREAM_SYNC") is None and \
             re.search(r"\bP[01]\b", text) and downstreams_named(folder):
         out.append(f"{tag}DOWNSTREAM_SYNC DIRECTOR_STATE.md lists DOWNSTREAMS and this report touches a P0 / P1 but "
@@ -2597,7 +2700,7 @@ def verdict_binding(text, orders, candidate, notes, reports=None):
     hits = [(t, p) for t, p in orders if named_ids & id_prefixes(order_ids(t, p))]
     if not hits and not named_ids and len(orders) == 1:
         hits = orders
-    strict = any(re.search(r"^\s*GOVERNANCE\s*=\s*Strict\b", t, re.M) for t, _ in (hits or orders))
+    strict = any(RUNTIME.order_level(t, p)[0] == "Strict" for t, p in (hits or orders))
     if orders and not named_ids:
         (problems if strict else notes).append(
             "ORDER: the verdict names no order; write `ORDER: <order file> REVISION n` at the top")
@@ -2690,7 +2793,8 @@ def check_test_request(text, notes):
 
 
 CHECKS = {"resume": check_resume, "order": check_order, "report": check_report, "verdict": check_verdict,
-          "test-request": check_test_request, "po-acceptance": check_po_acceptance}
+          "test-request": check_test_request, "po-acceptance": check_po_acceptance,
+          "po-message": lambda text, notes: sibling_tool("request_ledger").handover_problems(text)}  # 6.0.0 (KI-399, KI-400)
 
 
 def dated(kind, text):
@@ -2906,7 +3010,9 @@ def skeleton_worktree_line(root):
 # placeholder it gets (NONE or N/A answers one that does not apply), and the template fields it leaves out, each
 # written only in a case the order does not fix. selftest checks that every template field is in one or the other.
 SKELETON_FIELDS = {
-    "PO_ACCEPTANCE": "<NONE 或 ACCEPTED／REJECTED + 日期 + PO 原話出處（檔名#行、訊息編號或原話），或 PO_ACCEPTANCE.json 路徑>",
+    "DECIDED_FOR_PO": "<NONE 或你自己選的做法，和怎麼改回去>",
+    "SIBLINGS_CHECKED": "<NONE 或同類查了哪些、有沒有一樣的問題（修錯或改既有的東西時）>",
+    "PO_ACCEPTANCE": "<NONE 或 日期 + PO 原話出處（檔名#行、訊息編號或原話），或 PO_ACCEPTANCE.json 路徑>",
     "RESEARCH": "<C0 檔路徑或「工單 C0 節」；ROUTINE 寫 N/A>",
     "REFERENCES_TRIED": "<NONE 或試過的外部做法和結果（回報做不到、GAP 時必填）>",
     "BLOCKED_BY_GUARD": "<NONE 或被擋的規則 ID、那一步、Allowed 的寫法試了沒有、要總監決定什麼>",
@@ -2983,7 +3089,7 @@ def report_skeleton(order_path, repo=None, evidence_dir=None):
     code, out = base_git(checkout, "rev-parse", "--abbrev-ref", "HEAD")
     if code == 0 and out and out != "HEAD":
         branch = out
-    strict = (order_value(text, "GOVERNANCE") or "").split()[:1] == ["Strict"]
+    strict = RUNTIME.order_level(text)[0] == "Strict"
     revision = order_revision(text)
     lines = [
         "# TASK REPORT",
@@ -3003,6 +3109,8 @@ def report_skeleton(order_path, repo=None, evidence_dir=None):
         "  STABILITY: <既有功能有沒有動到>",
         "DONE:",
         "- <完成項目，附證據路徑>",
+        skeleton_line("SIBLINGS_CHECKED"),
+        skeleton_line("DECIDED_FOR_PO"),
         "TESTS:",
     ]
     for ac in acs:
@@ -3284,6 +3392,7 @@ def coordinator_review_problems(folder, notes, config=None):
         data = json.loads(read_or_none(record) or "{}") if record.is_file() else {}
     except ValueError:
         data = {}
+        notes.append("NOT_CHECKED COORDINATOR review: DELIVERY.json cannot be read")  # 6.0.0 (KI-411)
     data = data if isinstance(data, dict) else {}
     order, delivered = str(data.get("order") or ""), str(data.get("candidate") or "").lower()
     coordinators = coordinator_aliases(base, config, notes)
@@ -3294,6 +3403,8 @@ def coordinator_review_problems(folder, notes, config=None):
         rx = re.compile(re.escape(order) + r"(?!\d)", re.I)
         orders = sorted(p for p in (base / "orders").glob("*.md") if rx.search(p.name)) \
             if (base / "orders").is_dir() else []
+        if len(orders) != 1:
+            notes.append(f"NOT_CHECKED COORDINATOR review: {len(orders)} order files match {order}, wanted one")
         author = person(order_value(read_or_none(orders[0]) or "", "PRIMARY_WORKER") or "") if len(orders) == 1 else ""
         verdict = base / str(data.get("verdict") or "") if data.get("verdict") else None
         if verdict is None or not verdict.is_file():
@@ -3406,12 +3517,12 @@ def oracle_names(cell):
     return [w.upper() for w in words if w], cited
 
 
-def ac_fields_problems(text, strict, notes):
+def ac_fields_problems(text, strict, notes, order_path=None):
     """4.0.0 (R-02): WARN notes (`✗` problems under --strict, except AC_UNITLESS) for an order with DW_RULES = 4.0.0 or later whose
     acceptance table lacks 測試層級 / 測試類型 / 預期來源 / 參考樣本, leaves one empty or outside the vocabulary,
     has only SELF oracles (ORACLE_SELF_ONLY), a visual or real-data AC without a reference sample, or an expected
     number without a unit (AC_UNITLESS); also a missing CONTINUES_ROUNDS_OF line. An older order is not checked."""
-    if (rules_version(text) or (0,)) < RULES_FROM:
+    if not PRIOR_ART.rules_held(text, order_path)[0]:
         return []
     problems = []
     sink = _StrictNotes(problems) if strict else notes
@@ -3472,8 +3583,11 @@ def frozen_notes(folder, notes):
     """4.0.0 (R-03, DW5): with DIRECTOR/FROZEN_LIST.md present, --final prints frozen_check.py's findings as notes:
     `~ WARN FROZEN_UNVERIFIED` per item never verified, and a note for each format problem (run frozen_check.py for
     the exit code). Frozen is "must not change by accident", not "verified correct"."""
-    path = director_base(folder) / "FROZEN_LIST.md"
-    if not path.is_file():
+    base = director_base(folder)
+    path = RUNTIME.registered("frozen_file", base)
+    if path is None or not path.is_file():
+        if path is not None and RUNTIME.project_rule("frozen_file", str(base)):
+            notes.append(f"NOT_CHECKED {path.name}：登記的凍結清單找不到，沒有查")
         return
     import importlib.util
     spec = importlib.util.spec_from_file_location("dw_frozen_check", pathlib.Path(__file__).with_name("frozen_check.py"))
@@ -3497,11 +3611,11 @@ def sibling_tool(name):
     return module
 
 
-def future_time_problems(text, now=None, notes=None):
+def future_time_problems(text, now=None):
     """5.0.0 C3W (KI-179 + WO-60 P-20, lessons 16, 93, 120): a record time in a RESUME_STATE later than now (10 minutes
-    slack) fails `FUTURE_TIMESTAMP`: times are read from the clock. 6.0.0 (KI-383): only the time in a record field
-    (UPDATED:, ts:, RAN ...) fails, with （未來）/(future) on the line as the legal exit; whether any other line is a plan
-    or a record is a guess from its words, so it is a WARN in notes. DW_NOW (ISO, for tests) sets now."""
+    slack) fails `FUTURE_TIMESTAMP`: times are read from the clock. What counts as a record time, and the legal exit
+    (a plan word or （未來）/(future) on the line; 6.0.0: only the mark in a record field such as UPDATED:), are
+    check_future_time.py's. DW_NOW (ISO, for tests) sets now."""
     now = now or os.environ.get("DW_NOW")
     now = (datetime.datetime.fromisoformat(now) if isinstance(now, str) else now) or datetime.datetime.now()
     now = now if now.tzinfo else now.astimezone()
@@ -3509,10 +3623,143 @@ def future_time_problems(text, now=None, notes=None):
                                 f"{now.isoformat(timespec='minutes')}; read the time from the clock (`date`); a planned "
                                 "time says 預計 / （未來） on its line")
     checker = sibling_tool("check_future_time")
-    fields = [(line, stamp) for line, stamp, _ in checker.future_stamps(text, now, fields=True)]
-    if notes is not None:
-        notes += ["WARN " + said(line, stamp) for line, stamp, _ in checker.future_stamps(text, now) if (line, stamp) not in fields]
-    return [said(*row) for row in fields]
+    found = {(line, stamp) for fields in (False, True) for line, stamp, _ in checker.future_stamps(text, now, fields=fields)}
+    return [said(*row) for row in sorted(found)]
+
+
+# 6.0.0 (KI-420): the papers --final reads, the project rule that names another file (or says it has none), and what is in it
+PAPERS = {"known_issues_file": ("KNOWN_ISSUES.md", "已知問題總表"), "anti_repeat_file": ("ANTI_REPEAT_INDEX.md", "防重犯索引"),
+          "plan_file": ("PLAN.md", "計畫"), "requests_file": ("REQUESTS.md", "要求清單"), "frozen_file": ("FROZEN_LIST.md", "凍結清單")}
+PAPERS_FROM = (6, 0, 0)
+
+
+def paper(base, rule, problems, notes):
+    """The file, or None. Not there is NOT_CHECKED, never silence: a problem in a project with an order of DW_RULES 6.0.0 or later,
+    a note in an older one; a plan is only missed when the project names one. A project that has none says so with its project rule."""
+    name, what = PAPERS[rule]
+    own = RUNTIME.project_rule(rule, str(base)) or {}
+    if own.get("use", "").lower() == "off":
+        notes.append(f"沒有{what}：專案寫明不用（{own['source']}）")
+        return None
+    tried = [base / own["use"], base.parent / own["use"]] if own else [base / name]
+    found = next((p for p in tried if p.is_file()), None)
+    if found is None:
+        if rule == "plan_file" and not own:
+            notes.append(f"沒有 {name}：這個專案沒有寫計畫，沒有東西要查")
+            return None
+        needed = bool(own) or unread_blocks(base)
+        (problems if needed else notes).append(
+            f"NOT_CHECKED {name}：找不到{what}（{'、'.join(p.as_posix() for p in tried)}），沒有查，不算通過。放在別處就在 director_work.json 的 "
+            f"project_rules 寫 {rule} 和檔案路徑；還沒有，就從 templates/{name} 建一份空表" + ("" if needed else "（只提醒）"))
+    return found
+
+
+def papers_read(base):
+    """6.0.0 (KI-420): ([what was registered or is there and gives nothing], [what was read]) of PAPERS, each file read right now with the
+    reader the checks use: a file in another format is there and still says nothing. `--papers DIRECTOR` prints it."""
+    bad, read = [], []
+    for rule, (_, what) in PAPERS.items():
+        path = RUNTIME.registered(rule, base)
+        own = RUNTIME.project_rule(rule, str(base))
+        if path is None or not (own or path.is_file()):
+            continue
+        name = f"{what} {path.name}"
+        try:
+            text = path.read_text(encoding="utf-8-sig")
+            if rule == "known_issues_file":
+                rows, other = len(sibling_tool("known_issues_check").read_rows(text)), bool(re.search(r"(?m)^[ \t]*\|.*\n[ \t]*\|[-:| \t]+$", text))
+            elif rule == "requests_file":
+                rows, other = len(sibling_tool("request_ledger").request_rows(text)), bool(text.strip()) and path.name != PAPERS[rule][0]
+            elif rule == "frozen_file":
+                rows, other = sibling_tool("frozen_check").check_list(path)[2]["rows"], 0
+            elif rule == "anti_repeat_file":
+                rows, other = sibling_tool("plan_check").index_count(text)
+            else:
+                rows, other = sibling_tool("plan_check").check_plan(path, None, None, roots=[base.parent])[2]["items"], 0
+        except (OSError, UnicodeDecodeError, ValueError, ImportError) as error:
+            bad.append(f"PAPER_NOT_READ {name}：讀不出來（{error if type(error) is ValueError else type(error).__name__}）；登記了也等於沒查")
+            continue
+        if rows:
+            read.append(f"PAPER_READ {name}：讀到 {rows} 筆")
+        elif other:
+            bad.append(f"PAPER_NOT_READ {name}：檔案在，表格也在，一筆都讀不到；欄位照 templates/{PAPERS[rule][0]}，登記了也等於沒查")
+        else:
+            read.append(f"PAPER_READ {name}：還是空的")
+    return bad, read
+
+
+def trap_notes(order, repo, candidate):
+    """6.0.0 (KI-405): the project's list of known traps against the files this order changed, at every hand-in: nobody has to remember to run it."""
+    base = pathlib.Path(order).resolve().parent.parent
+    lists = [p for p in (base / "KNOWN_TRAPS.md", base.parent / "KNOWN_TRAPS.md", pathlib.Path(repo) / "KNOWN_TRAPS.md") if p.is_file()]
+    if not lists:
+        return []
+    tool = sibling_tool("trap_export")
+    try:
+        files = tool.of_order(order, repo, candidate)
+        hits = tool.scan(tool.load(lists[0])[0], files)
+    except (OSError, UnicodeDecodeError, ValueError, RuntimeError) as error:
+        return [f"NOT_CHECKED {lists[0].name}：陷阱清單沒掃成（{type(error).__name__}：{error}），不算通過"]
+    return [f"WARN TRAP {ident} {f.as_posix()}" + (f":{n}" if n else "") + f"：踩過的陷阱又出現（{lists[0].name}）" for ident, f, n in hits[:20]] \
+        or [f"{lists[0].name}：掃了 {len(files)} 個改過的檔，沒有踩過的陷阱"]
+
+
+def no_result_problems(folder, config, notes):
+    """6.0.0 (KI-342): a request, a result or a put-off item with no end does not go to the user as finished. In a project whose orders are
+    older than DW 6 it is a note; the lines that name each one are printed by the request ledger itself."""
+    base = director_base(folder)
+    try:
+        ledger = sibling_tool("request_ledger")
+        if ledger.home_of(base) is None or "request_ledger" in sibling_tool("tool_use").decided(config or base / "director_work.json"):
+            return []
+        stops = ledger.look(base, config)["stops"]
+    except Exception as error:  # noqa: BLE001 - what was not looked at is said, never a pass
+        stops = [f"NOT_CHECKED {type(error).__name__}"]
+    if not stops:
+        return []
+    line = f"NO_RESULT {'、'.join(stops)}：還有沒結果的要求、成果或之後再做的事，不能當成做完交給使用者；逐項看下面的行（tools/request_ledger.py check）"
+    if unread_blocks(base):
+        return [line]
+    notes.append(line + "（舊專案，只提醒）")
+    return []
+
+
+def unread_blocks(base):
+    return (project_rules(base) or (0,)) >= PAPERS_FROM
+
+
+def handover_check(folder, notes):
+    """6.0.0 (KI-399, KI-400): the newest message to the user (<!-- dw: po-message -->) has the three parts, every decision taken for him
+    with the words that undo it, and no date without a source. In a project whose orders are older than DW 6 it is a note."""
+    base, ledger = director_base(folder), sibling_tool("request_ledger")
+    found = ledger.messages_to_po(base)
+    if found:
+        since = datetime.date.fromtimestamp(found[-2].stat().st_mtime) if len(found) > 1 else None
+        lacks = [f"{found[-1].name}: {p}" for p in ledger.handover_problems(ledger.read(found[-1]), base, since)]
+    else:
+        lacks = ["PO_HANDOVER 找不到給使用者的交件訊息（第一行 <!-- dw: po-message -->）：`request_ledger.py handover` 印草稿，存進 DIRECTOR/ 再改"]
+    if unread_blocks(base):
+        return lacks
+    notes += [f"{p}（舊專案，只提醒）" for p in lacks]
+    return []
+
+
+def anti_repeat_problems(folder, notes):
+    """6.0.0 (KI-420): the anti-repeat index is there and can be read; how many entries it has is said."""
+    base, problems = director_base(folder), []
+    path = paper(base, "anti_repeat_file", problems, notes)
+    if path is None:
+        return problems
+    try:
+        count, unread = sibling_tool("plan_check").index_count(path.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeDecodeError, ImportError) as error:
+        return [f"NOT_CHECKED {path.name}：讀不出來（{type(error).__name__}），沒有查，不算通過"]
+    if unread and not count:
+        (problems if unread_blocks(base) else notes).append(
+            f"NOT_CHECKED {path.name}：表格有 {unread} 列，沒有一列以 AR-<數字> 開頭，一條都沒讀到，不算通過。照 templates/ANTI_REPEAT_INDEX.md 的欄位寫")
+    else:
+        notes.append(f"{path.name}：共 {count} 條舊結論")
+    return problems
 
 
 def known_issues_problems(folder, repo, notes):
@@ -3521,9 +3768,10 @@ def known_issues_problems(folder, repo, notes):
     no owner, done without evidence, a won't-do without a decision, an evidence commit off target. Its WARN lines
     are notes."""
     base = director_base(folder)
-    path = base / "KNOWN_ISSUES.md"
-    if not path.is_file():
-        return []
+    absent = []
+    path = paper(base, "known_issues_file", absent, notes)
+    if path is None:
+        return absent
     plan = base / "PLAN.md"
     try:
         tool = sibling_tool("known_issues_check")
@@ -3540,18 +3788,21 @@ def plan_problems(folder, notes):
     """5.0.0 (KI-002): with DIRECTOR/PLAN.md present, --final runs plan_check.py on it (the ledger and
     DIRECTOR/ANTI_REPEAT_INDEX.md when present; research files relative to the project): an item without an AR
     stance, a supersede without a reason, an open known issue dropped, research coverage missing or naming files
-    that are not there FAIL the final check. A plan with no item table (an older plan) is a note."""
-    base = director_base(folder)
-    path = base / "PLAN.md"
-    if not path.is_file():
-        return []
-    ledger, index = base / "KNOWN_ISSUES.md", base / "ANTI_REPEAT_INDEX.md"
+    that are not there FAIL the final check. A plan with no item table is a note in a project of before DW 6 (an older plan)."""
+    base, absent = director_base(folder), []
+    path = paper(base, "plan_file", absent, notes)
+    if path is None:
+        return absent
+    ledger, index = (paper(base, rule, [], []) or base / PAPERS[rule][0] for rule in ("known_issues_file", "anti_repeat_file"))
     try:
         tool = sibling_tool("plan_check")
         problems, warnings, _ = tool.check_plan(path, ledger if ledger.is_file() else None,
                                                 index if index.is_file() else None, roots=[base.parent])
     except ValueError as error:
-        notes.append(f"WARN PLAN {path.name} not checked: {error}")
+        said = f"NOT_CHECKED PLAN {path.name} not checked: {error}"
+        if unread_blocks(base):
+            return [said]
+        notes.append(said)
         return []
     except (OSError, UnicodeDecodeError, ImportError) as error:
         return [f"PLAN: {path.name} cannot be checked ({type(error).__name__}); run plan_check.py"]
@@ -3565,6 +3816,8 @@ def main():
     for kind in CHECKS:
         ap.add_argument(f"--{kind}", nargs="+", default=[], metavar="FILE")
     ap.add_argument("--match", nargs=2, action="append", default=[], metavar=("REPORT", "ORDER"))
+    ap.add_argument("--papers", metavar="DIRECTOR", help="6.0.0 (KI-420): read the registered known-issue list, anti-repeat index and plan now, and say how "
+                    "many entries each gives; exit 1 when one gives nothing")
     ap.add_argument("--evidence-dir", metavar="DIR", help="with --match: AUTO PASS rows need a passing evidence record here")
     ap.add_argument("--dispatch-log", metavar="LOG", help="with --match: the order's hash must equal its DISPATCH line here")
     ap.add_argument("--candidate", metavar="SHA", help="with --match: the commit under review, 40 hex digits (git rev-parse <branch>)")
@@ -3615,6 +3868,11 @@ def main():
     ap.add_argument("--since", metavar="YYYY-MM-DD", help="skip files dated before this day")
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
+    if a.papers:  # 6.0.0 (KI-420)
+        bad, read = papers_read(pathlib.Path(a.papers))
+        print("\n".join([f"✗ {x}" for x in bad] + [f"~ {x}" for x in read]
+                        + [f"PAPERS: {'FAIL' if bad else 'OK' if read else 'NOT_CHECKED none of them is there'} read={len(read)} unread={len(bad)}"]))
+        return 1 if bad else 0 if read else 3
     if a.skip_old_e2e and not a.final:  # 3.0.0 B12
         ap.error("--skip-old-e2e works with --final")
     jobs = [(kind, path) for kind in CHECKS for path in getattr(a, kind.replace("-", "_"))] + [("match", pair) for pair in a.match]
@@ -3679,7 +3937,7 @@ def main():
         if is_order(text, path) and spec_gate_failed(path, a.brief):  # 3.0.0 (R6): no DISPATCH line before the spec passes
             missing.append(path)
         else:
-            print(f"  DISPATCH {order_key(ids) or pathlib.Path(path).stem} rev={order_revision(text)} sha={digest}")
+            print(f"  DISPATCH {order_key(ids) or pathlib.Path(path).stem} rev={order_revision(text)} sha={digest} | ACK_BY={ack_by(path)}")
         if identity:
             print(f"  - {identity}")
         if a.snapshot:
@@ -3719,17 +3977,18 @@ def main():
         sequence_log = pathlib.Path(a.dispatch_log).read_text(encoding="utf-8-sig")
         for path in a.sequence:
             notes, text = [], read_or_none(pathlib.Path(path)) if pathlib.Path(path).is_file() else None
-            mode = re.search(r"^\s*GOVERNANCE\s*=\s*(\w+)", text or "", re.M)
+            mode, unclear = RUNTIME.order_level(text or "", path)
+            notes += [unclear] if unclear else []
             if text is None:
                 problems = ["file not found (or not UTF-8 text)"]
-            elif not mode or mode.group(1) not in ("Standard", "Strict"):
-                print(f"SKIP sequence {path} (GOVERNANCE {mode.group(1) if mode else 'not set'}: only Standard / Strict)")
+            elif mode not in ("Standard", "Strict"):
+                print(f"SKIP sequence {path} (GOVERNANCE {mode or 'not readable'}: only Standard / Strict)" + (f"\n  ~ {unclear}" if unclear else ""))
                 continue
             else:
                 problems = sequence_problems(text, path, sequence_log, a.dispatch_log, a.repo, notes)
             late_failed += bool(problems) and not a.warn
             print(f"{('WARN' if a.warn else 'FAIL') if problems else 'OK  '} sequence {path}"
-                  + (f" (GOVERNANCE {mode.group(1)})" if mode else ""))
+                  + (f" (GOVERNANCE {mode})" if mode else ""))
             for line in [f"  - {p}" for p in problems] + [f"  ~ {n}" for n in notes]:
                 print(line)
     if a.final:  # 2.2.5 (B5)
@@ -3743,8 +4002,11 @@ def main():
         problems += coordinator_review_problems(a.final, notes, a.config)  # 4.0.0 B8b (L-400-04)
         problems += known_issues_problems(a.final, a.repo, notes)  # 5.0.0 (KI-001)
         problems += plan_problems(a.final, notes)  # 5.0.0 (KI-002)
+        problems += anti_repeat_problems(a.final, notes)  # 6.0.0 (KI-420)
         frozen_notes(a.final, notes)  # 4.0.0 (R-03, DW5): notes only
         unlisted_notes_400(a.final, a.repo, a.config, notes)  # 4.0.0 G-19: half-done work is a TODO too
+        problems += no_result_problems(a.final, a.config, notes)  # 6.0.0 (KI-342)
+        problems += handover_check(a.final, notes)  # 6.0.0 (KI-399)
         said = project_notes("request_ledger", "note", director_base(a.final), "final", a.config, False)  # 6.0.0 (KI-347)
         said += project_notes("consent", "used", director_base(a.final))  # 6.0.0 (KI-372): whose words let what through
         notes += [line[2:] if line.startswith("~ ") else line for line in said]
@@ -3754,7 +4016,7 @@ def main():
         print(f"{'FAIL' if problems else 'OK  '} final {a.final}")
         if problems and a.warn:
             notes.append("--warn does not soften --final (3.0.0 hard line: no finished end-to-end run, no final PASS)")
-        for line in [f"  - {p}" for p in problems] + [f"  ~ {n}" for n in notes]:
+        for line in [f"  - {p}" for p in problems] + [f"  {'?' if n.startswith(NOT_LOOKED_AT) else '~'} {n}" for n in notes]:
             print(line)
     for path in a.feasibility:  # 2.3.0 (N2)
         notes = []
@@ -3818,11 +4080,11 @@ def main():
             print(f"FAIL preflight {report_path} against {order_path}\n  - file not found")
             continue
         order = files[1].read_bytes()
-        mode = re.search(r"^\s*GOVERNANCE\s*=\s*(\w+)", order.decode("utf-8-sig"), re.M)
+        mode = RUNTIME.order_level(order.decode("utf-8-sig"), order_path)[0]
         lacks, unchecked = preflight(files[0].read_text(encoding="utf-8-sig"), order, files[1], a.evidence_dir, dispatch,
                                      a.dispatch_log, a.repo)
         failed += bool(lacks)
-        print(f"PREFLIGHT {report_path} against {order_path} (GOVERNANCE {mode.group(1) if mode else 'not set'}): "
+        print(f"PREFLIGHT {report_path} against {order_path} (GOVERNANCE {mode or 'not readable'}): "
               + (f"{len(lacks)} item(s) to migrate" if lacks else "nothing lacking") + "; only read")
         for line in [f"  LACKS {item}" for item in lacks] + [f"  NOT_CHECKED {item}" for item in unchecked]:
             print(line)
@@ -3865,26 +4127,36 @@ def main():
                 problems += verdict_binding(text, matched, candidate, notes, pairs)
             if kind in ("report", "verdict"):  # 5.0.0 (KI-172..174)
                 problems += review_flow_problems(kind, text, files[0].resolve().parent, notes, a.strict)
+            if kind == "report":  # KI-404
+                problems, said = RUNTIME.director_read("report_words", files[0].resolve().parent, problems,
+                                                       r"^RESULT PASS (?:with NOT_RUN in TESTS|on paged content)", text)
+                notes += said
             if kind == "resume":  # 2.2.2: size, shadow unless --strict
                 size = resume_size(files[0].read_bytes(), *resume_limits_for(files[0], a.config, notes))
                 if size and a.strict:
                     problems.append(size)
                 elif size:
                     notes.append(f"shadow: {size}")
-                problems += future_time_problems(text, notes=notes)  # 5.0.0 C3W (KI-179 + WO-60 P-20)
+                problems += future_time_problems(text)  # 5.0.0 C3W (KI-179 + WO-60 P-20)
             if kind == "order":  # 2.2.2: BASE_REF freshness, WARN unless --strict-base
                 base = base_config(files[0], a.config, notes)
                 base["strict"] = base["strict"] or a.strict_base
                 problems += base_ref_problems(text, pathlib.Path(a.repo) if a.repo else files[0].resolve().parent, base,
                                               notes, fetched)
                 problems += prior_art_problems(text, files[0], a.strict, notes)  # 4.0.0 (P-RESEARCH)
-                problems += ac_fields_problems(text, a.strict, notes)  # 4.0.0 (R-02)
+                problems, said = PRIOR_ART.read_by_director(problems, files[0], text)  # KI-404
+                notes += said
+                problems += ac_fields_problems(text, a.strict, notes, files[0])  # 4.0.0 (R-02)
                 principle_notes_400(files[0], "order", notes)  # 4.0.0 G-21: checked against the PO's principles
                 notes += project_notes("have_it", "order_notes", files[0], text)  # 6.0.0 (KI-340, KI-341)
         if text is not None and kind in ("order", "match"):  # 3.0.0 (D1): the safety gates (safety_gate.py)
             problems += safety_problems(kind, text if kind == "order" else files[1].read_text(encoding="utf-8-sig"),
                                         files[-1], pathlib.Path(a.repo or "."), a.config, log_text, a.dispatch_log,
                                         candidate, notes)
+            if kind == "order":
+                vague_read(problems, notes, files[0])
+        if text is not None and kind == "match" and (a.candidate or a.repo):
+            notes += trap_notes(files[1], a.repo or ".", a.candidate)
         if text is not None and kind == "match":  # 3.0.0 B4: PROTECTED_CHANGED against git
             problems += protected_report_problems(text, files[1].read_text(encoding="utf-8-sig"), files[-1],
                                                   pathlib.Path(a.repo or "."), a.config, candidate, notes)
@@ -3893,13 +4165,19 @@ def main():
         if text is not None and kind in LANG_KINDS:  # 4.0.0 (P-LANG): a note, never a failure
             lang_notes(text, files[0], a.config, notes)
         failed += bool(problems)
-        print(f"{('WARN' if a.warn else 'FAIL') if problems else 'OK  '} {kind} {name}")
-        for line in [f"  - {p}" for p in problems] + [f"  ~ {n}" for n in notes]:
+        unread = any(n.startswith("NOT_CHECKED GOVERNANCE") for n in notes)
+        print(f"{('WARN' if a.warn else 'FAIL') if problems else 'NOT_CHECKED' if unread else 'OK  '} {kind} {name}")
+        for line in [f"  - {p}" for p in problems] + [f"  {'?' if n.startswith(NOT_LOOKED_AT) else '~'} {n}" for n in notes]:
             print(line)
     if a.warn or a.since:
         print(f"checked {len(jobs) - skipped - undated}, {'warned' if a.warn else 'failed'} {failed}, skipped {skipped}"
               + (f", UNDATED {undated} (not checked)" if undated else ""))
     return 1 if (failed and not a.warn) or late_failed else 0
+
+
+# 6.0.0 (KI-411): what was not looked at has its own mark `?`: `~` is something seen that needs a look
+NOT_LOOKED_AT = ("NOT_CHECKED GOVERNANCE", "NOT_CHECKED EVIDENCE", "NOT_CHECKED DW_RULES", "NOT_CHECKED PLAN",
+                 "NOT_CHECKED KNOWN_ISSUES", "NOT_CHECKED ANTI_REPEAT")
 
 
 def not_utf8(error, argv=None):
@@ -4114,8 +4392,8 @@ def project_notes(tool, name, *values):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         said = getattr(module, name)(*values)
-    except Exception:  # noqa: BLE001 - a note never fails the gate
-        return []
+    except Exception as error:  # noqa: BLE001 - a note never fails the gate; what broke is said (KI-411)
+        return [f"NOT_CHECKED {tool}.{name}: {type(error).__name__}"]
     return said.splitlines() if isinstance(said, str) else list(said or [])
 
 
@@ -4129,6 +4407,7 @@ def unlisted_notes_400(folder, repo, config, notes):
     register = base / "DECISION_REGISTER.md"
     text = read_or_none(register) if register.is_file() else None
     if text is None:
+        notes.append("NOT_CHECKED unlisted branches and worktrees: no DECISION_REGISTER.md to compare with")  # 6.0.0 (KI-411)
         return
     spec = importlib.util.spec_from_file_location("dw_worktree", pathlib.Path(__file__).with_name("worktree.py"))
     module = importlib.util.module_from_spec(spec)

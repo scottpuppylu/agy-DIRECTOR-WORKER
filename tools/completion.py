@@ -28,7 +28,7 @@ optionally item / 項目, evidence / 證據, critical / 關鍵, weight / 權重;
 --previous reads a snapshot written by --save (an earlier run, e.g. last week's) and adds a `prev` and `delta` column
 and the total's delta. --save writes this run's snapshot (schema completion-v1: date, counted score per ID, total).
 Prints a Markdown table, the total, the critical path and one WARN / FAIL line per problem. Exit 0; 1 when an item has
-a score that is not 0/25/50/75/100, a duplicate ID or no ID, or (with --strict) any WARN but the one read from the phase words (KI-383); 2 when the input cannot be
+a score that is not 0/25/50/75/100, a duplicate ID or no ID, or (with --strict) any WARN; 2 when the input cannot be
 read. Only reads, except --save. Not a per-turn read: run it when someone asks how far the work is, or weekly.
 """
 import argparse
@@ -58,10 +58,16 @@ HEADERS = {"id": ("id", "編號", "#"), "item": ("item", "項目", "內容", "na
            "depends_on": ("depends_on", "depends on", "depends", "dependencies", "依賴", "前置")}
 VISIBILITY = {"high": "high", "medium": "medium", "low": "low", "高": "high", "中": "medium", "低": "low", "": ""}
 DEFERRED = re.compile(r"after\s*-?\s*alpha|post\s*-?\s*alpha|alpha\s*(?:後|之後)|延後|deferred|later", re.I)
-WORDING = "without a recorded owner decision"  # 6.0.0 (KI-383): DEFERRED reads words, so --strict does not fail on it
 SEVERITY = re.compile(r"^(?:P[0-4]|S[0-4]|critical|major|minor|blocker|嚴重|重大|輕微)\b", re.I)  # 5.1.0 (KI-333)
 YES = {"yes", "y", "true", "x", "✓", "✔", "是", "1", "critical"}
 SCHEMA = "completion-v1"
+
+
+def runtime():
+    spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def gate_module():
@@ -195,8 +201,8 @@ def score_items(items, root, base="the table's folder (--root DIR changes it)"):
                                "column, write `yes` in critical / 關鍵 for the item that blocks the rest" if SEVERITY.match(wrong) else ""))
             continue
         if seen_by == "high" and DEFERRED.search(str(item.get("phase") or "")) and blank(item.get("decision")):
-            warnings.append(f"{ident}: high player visibility marked {str(item.get('phase')).strip()!r} "
-                            f"{WORDING} (write the decision ID or file in decision / 決定)")
+            warnings.append(f"{ident}: high player visibility marked {str(item.get('phase')).strip()!r} without a "
+                            "recorded owner decision (write the decision ID or file in decision / 決定)")
         rows.append({"id": ident, "visibility": seen_by, "item": str(item.get("item") or "").strip(), "written": written, "score": counted,
                      "weight": weight, "critical": flag(item.get("critical")), "evidence": paths, "note": note,
                      "depends_on": dep_ids(item.get("depends_on"))})
@@ -319,8 +325,11 @@ def main(argv=None):
                                else "none" if blocked else "all items at 100"))
         for r, waiting in blocked:
             print(f"BLOCKED {r['id']} ({r['score']}): waits for {', '.join(waiting)}")
+    warnings, said = runtime().director_read("score_table", pathlib.Path(a.table).resolve().parent, warnings, r": high player visibility marked ")  # KI-404
     for w in warnings:
         print(f"WARN {w}")
+    for line in said:
+        print(f"~ {line}")
     for p in problems:
         print(f"FAIL {p}")
     if a.save:
@@ -328,7 +337,7 @@ def main(argv=None):
                     "items": {r["id"]: r["score"] for r in rows}, "total": total}
         dw_common().write_text_atomic(a.save, json.dumps(snapshot, ensure_ascii=False, indent=1) + "\n", newline=None)
         print(f"SAVED {a.save}")
-    return 1 if problems or (a.strict and any(WORDING not in w for w in warnings)) else 0
+    return 1 if problems or (a.strict and warnings) else 0
 
 
 if __name__ == "__main__":

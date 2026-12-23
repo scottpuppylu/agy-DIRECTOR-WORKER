@@ -11,7 +11,9 @@ AR (the anti-repeat stance), KI (the known issues it carries), files (可能動�
             since, 理由), or point at another item that does: `同 WO-10 取代 AR-031` / `same as WO-10` reuses the
             reason WO-10 gave for the same AR entries (WO-10 matches WO-410-10 when only one item ends in -10).
             Otherwise FAIL PLAN_SUPERSEDE_NO_REASON. With --index, an AR entry that is not in the index: FAIL
-            PLAN_AR_UNKNOWN. The violation field `違反：否|是` / `violates: no|yes`: missing `~ WARN
+            PLAN_AR_UNKNOWN; superseding an entry whose 範圍 says 地基 needs the user's own words (使用者：「…」), else FAIL
+            PLAN_FOUNDATION_NO_WORDS (6.0.0 KI-420). Without --index or --ledger what was not looked at is a NOT_CHECKED
+            line. The violation field `違反：否|是` / `violates: no|yes`: missing `~ WARN
             PLAN_NO_VIOLATION_FIELD`; `是` needs the new ruling after it (→ text, a DD-<n> or a file; `同上` / `same as
             above` takes the last ruling given above it), else FAIL PLAN_VIOLATION_NO_RULING; a ruling without a decision ID is
             `~ WARN PLAN_VIOLATION_RULING_PENDING`.
@@ -174,6 +176,28 @@ def index_ars(text):
     return found
 
 
+def index_count(text):
+    """6.0.0 (KI-420): (entries, table rows that are no entry, in tables no other section of the index has)."""
+    count = other = 0
+    for head, rows in KI.tables(text):
+        if head and re.search(r"違反|使用者原話|violat", " ".join(plain(c) for c in head), re.I):
+            continue
+        for _, got in rows:
+            if got and any(plain(c) for c in got):
+                hit = bool(re.fullmatch(r"AR-\d+", plain(got[0])))
+                count, other = count + hit, other + (not hit)
+    return count, other
+
+
+def foundation_ars(text):
+    """6.0.0 (KI-420): the entries whose 範圍 cell says 地基 (or foundation): only the user's own words take their place."""
+    found = set()
+    for head, rows in KI.tables(text):
+        at = next((n for n, c in enumerate(head) if plain(c).lower() in ("範圍", "層級", "scope")), None)
+        found |= {plain(got[0]) for _, got in rows if at is not None and len(got) > at and re.search("地基|foundation", got[at], re.I)}
+    return found
+
+
 def violation(cell):
     """(None | 'no' | 'yes', the text after the yes)."""
     m = re.search(r"(違反|violat\w*)\s*[:：]\s*(否|是|no|yes)", cell, re.I)
@@ -182,7 +206,7 @@ def violation(cell):
     return ("yes" if m.group(2).lower() in ("是", "yes") else "no"), cell[m.end():]
 
 
-def check_ar(plan_items, index, decision, problems, warnings):
+def check_ar(plan_items, index, decision, problems, warnings, foundation=()):
     ids = [i["id"] for i in plan_items]
     by_id = {i["id"]: i for i in plan_items}
     cited = set()
@@ -210,6 +234,11 @@ def check_ar(plan_items, index, decision, problems, warnings):
             why = (f"it points at {pointer.group(1)}, which gives no reason for {', '.join(sorted(wanted)) or 'it'}"
                    if pointer else "no reason (因為 / because) in the same clause")
             problems.append(f"PLAN_SUPERSEDE_NO_REASON {where}: `{clause[:70]}`: {why}")
+        for clause in clauses(cell) if foundation else []:
+            hit = foundation & set(AR_ID.findall(clause)) if has(clause, SUPERSEDE) else set()
+            if hit and not re.search(r"使用者[^「『\"“]*[「『\"“][^」』\"”]+[」』\"”]|\buser\b[^\"“]*[\"“][^\"”]+[\"”]", cell, re.I):
+                problems.append(f"PLAN_FOUNDATION_NO_WORDS {where}: {', '.join(sorted(hit))} 是地基，不能只寫理由；寫上使用者怎麼說的（使用者：「原話」），"
+                                "沒說過就先問他")
         if index is not None:
             for ref in sorted(set(refs) - index, key=lambda r: int(r[3:])):
                 problems.append(f"PLAN_AR_UNKNOWN {where}: {ref} is not in the anti-repeat index")
@@ -390,7 +419,9 @@ def check_plan(path, ledger=None, index=None, old_plan=None, roots=(), pattern=I
         seen.add(item["id"])
     index_text = pathlib.Path(index).read_text(encoding="utf-8") if index else None
     cited = check_ar(plan_items, index_ars(index_text) if index_text is not None else None, decision,
-                     problems, warnings)
+                     problems, warnings, foundation_ars(index_text) if index_text is not None else set())
+    if index is None and cited:  # 6.0.0 (KI-420): said, not silent
+        warnings.append(f"NOT_CHECKED AR: 沒有給防重犯索引，引用的 {len(cited)} 條 AR 有沒有這一條，沒有查。加 --index ANTI_REPEAT_INDEX.md")
     counts = {"items": len(plan_items), "ar": len(cited), "open_ki": 0, "carried": 0, "disposed": 0, "research": 0}
     if ledger:
         rows = KI.read_rows(pathlib.Path(ledger).read_text(encoding="utf-8"))
@@ -399,6 +430,7 @@ def check_plan(path, ledger=None, index=None, old_plan=None, roots=(), pattern=I
         counts["open_ki"], counts["carried"], counts["disposed"] = check_ki(plan_items, rows, text, decision, max_ki,
                                                                             problems, warnings)
     else:
+        warnings.append("NOT_CHECKED KI: 沒有給已知問題總表，有沒有漏掉還沒結的問題，沒有查。加 --ledger KNOWN_ISSUES.md")  # KI-420
         for item in plan_items:
             n = len(ki_ids(item["ki"] if item["has_ki"] else item["row"]))
             if n > max_ki:
@@ -407,7 +439,30 @@ def check_plan(path, ledger=None, index=None, old_plan=None, roots=(), pattern=I
     counts["research"], _ = check_research(path, text, index_text, roots, problems, warnings)
     if old_plan:
         check_old(pathlib.Path(old_plan).read_text(encoding="utf-8"), plan_items, text, pattern, decision, problems)
-    return problems, warnings, counts
+    left, said = read_by_director(path, text, problems)
+    warnings += said
+    return left, warnings, counts
+
+
+WORDS_ONLY = r"^PLAN_(?:SUPERSEDE_NO_REASON|AR_NO_STANCE|RESEARCH_NO_HANDLING)\b"
+
+
+def read_by_director(path, text, problems):
+    """6.0.0 (KI-404): (what still stops, notes): a reason or a handling is there in other words than these lists have. Bound to the lines
+    themselves. A foundation entry still needs the user's words (PLAN_FOUNDATION_NO_WORDS is not in it)."""
+    lines, picked = text.splitlines(), [p for p in problems if re.match(WORDS_ONLY, p)]
+    at = [int(n) for p in picked for n in re.findall(r"\bline (\d+)", p)]
+    plain_of = {re.sub(r"\s*\(?\bline \d+\)?", "", p): p for p in picked}
+    left, said = runtime().director_read("plan_words", path.resolve().parent, list(plain_of), None,
+                                            "\n".join(lines[n - 1] for n in at if n <= len(lines)))
+    return [p for p in problems if p not in picked or left], said
+
+
+def runtime():
+    spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def main(argv=None):
@@ -438,6 +493,10 @@ def main(argv=None):
         print(f"  - {p}")
     for w in warnings:
         print(f"  ~ {w}")
+    loose = ([f"{counts['ar']} 條引用的結論沒有對過（給 --index）"] if counts["ar"] and not a.index else []) + (
+        ["已知問題沒有對過（給 --ledger）"] if not a.ledger else [])
+    if loose:  # 6.0.0 (KI-411): a number in the last line is not a check
+        print("NOT_CHECKED PLAN: " + "；".join(loose))
     print(f"PLAN: {'FAIL' if problems else 'PASS'} items={counts['items']} ar={counts['ar']} "
           f"open_ki={counts['open_ki']} carried={counts['carried']} disposed={counts['disposed']} "
           f"research={counts['research']}")

@@ -57,6 +57,15 @@ def ref_ok(repo, commit, ref):
     return len(text.splitlines()) >= int(m.group("line"))
 
 
+def nothing_checked(name, why, folder=None):
+    """6.0.0 (KI-411): the last line and exit code 3 when nothing was looked at (_runtime.py): never a pass."""
+    import importlib.util  # noqa: PLC0415
+    spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.nothing_checked(name, why, folder)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--plan", required=True)
@@ -102,6 +111,9 @@ def main(argv=None):
             print(f"LAUNCH {run}: {m.group('args').strip()[:200]}")
     for p in problems:
         print(f"STOP {p}")
+    if not problems and not (plan["runs"] and a.repo or set(logs) & set(plan["runs"])):
+        return nothing_checked("RUN_PLAN", f"runs={len(plan['runs'])}: " + ("the plan has no run" if not plan["runs"] else "no --repo / "
+                               "--commit and no --log, so nothing was compared"), pathlib.Path(a.plan).resolve().parent)
     print(f"RUN_PLAN: {'STOP' if problems else 'OK'} runs={len(plan['runs'])} problems={len(problems)}")
     return 1 if problems else 0
 

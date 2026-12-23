@@ -1,7 +1,7 @@
 {
  "schema_version": 1,
  "mode": "general",
- "window": 250000,
+ "window": 400000,
  "runtime": {
   "stop_gate": {
    "max_blocks": 1,

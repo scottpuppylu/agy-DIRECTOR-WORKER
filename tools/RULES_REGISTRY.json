@@ -2075,7 +2075,7 @@
    "id": "K187-B127",
    "layer": "base",
    "source": "docs/11_claude_desktop.md#開 worker 的限制",
-   "sentence": "第一位 worker 開前先寫壓縮門檻（250000）",
+   "sentence": "第一位 worker 開前先寫壓縮門檻（400000）",
    "form": "judgment",
    "enforced_by": [],
    "judgment_reason": "規則管的是做事的時機或順序，工具看不到 AI 何時做；用 hook 強制會加使用者操作或誤擋。現況：setup_project_settings／resume_inject／doctor 會檢查設定；「只在開第一位 worker 前設」的順序無檢查",

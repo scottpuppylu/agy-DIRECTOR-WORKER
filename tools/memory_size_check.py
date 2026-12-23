@@ -544,7 +544,7 @@ def main(argv=None):
         movable = ""
         if archive is not None:
             try:
-                movable = f", movable {archive.plan(raw, settings)['moved_bytes']} bytes"
+                movable = f", movable {archive.plan(raw, dict(settings, archive_done=archive.project_marks(path.resolve().parent)))['moved_bytes']} bytes"
             except UnicodeDecodeError:
                 movable = ", movable ? (not UTF-8)"
         print(f"{'OVER' if bad else 'OK  '} {path}: {facts['bytes']} bytes (limit {max_bytes}), ~{facts['tokens']} tokens, "

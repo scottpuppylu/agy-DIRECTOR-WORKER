@@ -1,15 +1,15 @@
 {
   "schema": "dw-base-sync/1",
   "adapter": "adapters/antigravity/",
-  "base_commit": "a6f34ceb0c63bbb0186a98c7d2f1a6ceb40adcb5",
+  "base_commit": "61e3b68fa22e2420b15649c3d185846ce0f528ad",
   "overrides": {
     "README.md": {
       "why": "Antigravity variant landing page (4.0.1+agy.9, reviewed against base v410-b3w a9fb599: the base README's must-read line dropped the strict reading order (C3L7 KI-194/255), ported to step 1 here; earlier (6d4730d) the base only slimmed its own must-read wording (KI-066); B8a/B8d must-read slimming + 24,576 B CRLF chain budget with adapters/antigravity/rules/director-work.md; 5.0.0 KI-066: at least 2,048 B free in CRLF, details moved to adapters/antigravity/README.md section 6); 5.0.0 release: the base README only moved the series table to 5.0.0 / cld.5 / ds.11 / cdx.17 / agy.10, which this README's series table has too; 5.0.1: the base README only moved the series table to 5.0.1 / cld.6 / ds.12 / cdx.18 / agy.11; this README's series table has the serials that were released, cld.5 / ds.11 (KI-282: 5.0.0+cld.5 and 5.0.0+ds.11 never went out); 5.1.0: the base README only moved the series table to 5.1.0 / cld.6 / ds.12 / cdx.19 / agy.12, which this README's series table has too; 6.0.0: the base README moved the series table to 6.0.0 and reworded two sentences (AI tools, the pending page) that this README does not have",
-      "base_sha256": "5f39905a4b1efaccb2d2c65aaa3bd7aff84af4ea8522a31714dd4de24a5d7b1f"
+      "base_sha256": "8fc28a71e4069745c2f760e0afecc852365a6a601de173162a08d1cd36ee75f2"
     },
     "CHANGELOG.md": {
       "why": "Variant release history (4.0.1+agy.9; the 5.0.0 section is written by the Director at merge time), upstream handling tables, SPEC_VARIANTS_400 mapping, NOT_PORTED/NOT_VERIFIED, and preserved 3.0.0-agy.7 & 2.6.0-agy.* history; base CHANGELOG.md (v410-b3w a9fb599) kept byte-for-byte in CHANGELOG-upstream.md",
-      "base_sha256": "f0ce4644891a03df3748763c1a9b40786cf881e5148e61c2036259bb4143ae3c"
+      "base_sha256": "8ab70e7a31c786b83f64e4a269958c0e901072053d6577628969526e1fdba158"
     },
     "VERSION": {
       "why": "Antigravity variant version identifier in PEP 440 +agy.N continuing monotonic serial from 3.0.0-agy.7 (6.0.0+agy.13)",
