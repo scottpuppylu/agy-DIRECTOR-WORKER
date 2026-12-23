@@ -35,7 +35,20 @@ def test_fix7_a_dot_is_no_name(tmp):
     """Consent to a whole folder comes from its name or full path in his words, never from a full stop, a slash, a tilde or a single letter; and a name
     counts however its path is written."""
     k, go = fix7_repo(tmp, "fix7dot", ("old_data", "b", "sub"))
-    home, own = pathlib.Path.home(), {"HOMENAME": pathlib.Path.home().name, "FULL": str(k.repo), "DISK": "C" + ":/"}
+    home = tmp / "fix7dot" / "somebody"  # a home of its own: a real one holds so many files that listing them (120 s at most) decided the answer
+    home.mkdir()
+    (home / "one.txt").write_text("x", encoding="utf-8")
+    was = {name: os.environ.get(name) for name in ("HOME", "USERPROFILE")}
+    os.environ.update({name: str(home) for name in was})
+    try:
+        fix7_names(k, go, home)
+    finally:
+        for name, value in was.items():
+            os.environ.pop(name, None) if value is None else os.environ.update({name: value})
+
+
+def fix7_names(k, go, home):
+    own = {"HOMENAME": home.name, "FULL": str(k.repo), "DISK": "C" + ":/"}
 
     def wrong(consent):
         consent._load, consent.git_folder = k.consent._load, k.consent.git_folder
@@ -51,7 +64,7 @@ def test_fix7_a_dot_is_no_name(tmp):
                 elif good and not go(said, command, consent)[0]:
                     out.append(f"{name}: {go(said, command, consent)[1]}")
         return out
-    check("fix7 a dot is no name", home.is_dir() and not (left := wrong(k.consent)), left)
+    check("fix7 a dot is no name", pathlib.Path.home() == home and not (left := wrong(k.consent)), left)
     before = os.environ.get("PWD")
     try:  # $PWD is the folder the line runs in, not the one this hook was started in
         os.environ["PWD"] = str(k.repo / "old_data").replace("\\", "/")
