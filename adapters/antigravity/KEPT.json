@@ -44,6 +44,7 @@
     {"kind": "report", "name": "adapters/antigravity/agy_guard.py PO_PENDING", "now": "adapters/antigravity/agy_guard_main.py PO_PENDING", "because": "KI-432：agy_guard.py 改成小啟動程式，主體搬到 agy_guard_main.py；掛鉤指令和選項不變，照樣傳過去"},
     {"kind": "report", "name": "adapters/antigravity/agy_guard.py USAGE_EXEMPT_SPENT", "now": "adapters/antigravity/agy_guard_main.py USAGE_EXEMPT_SPENT", "because": "KI-432：agy_guard.py 改成小啟動程式，主體搬到 agy_guard_main.py；掛鉤指令和選項不變，照樣傳過去"},
     {"kind": "report", "name": "adapters/antigravity/agy_guard.py USAGE_STOP", "now": "adapters/antigravity/agy_guard_main.py USAGE_STOP", "because": "KI-432：agy_guard.py 改成小啟動程式，主體搬到 agy_guard_main.py；掛鉤指令和選項不變，照樣傳過去"},
-    {"kind": "report", "name": "adapters/antigravity/agy_guard.py USAGE_UNKNOWN", "now": "adapters/antigravity/agy_guard_main.py USAGE_UNKNOWN", "because": "KI-432：agy_guard.py 改成小啟動程式，主體搬到 agy_guard_main.py；掛鉤指令和選項不變，照樣傳過去"}
+    {"kind": "report", "name": "adapters/antigravity/agy_guard.py USAGE_UNKNOWN", "now": "adapters/antigravity/agy_guard_main.py USAGE_UNKNOWN", "because": "KI-432：agy_guard.py 改成小啟動程式，主體搬到 agy_guard_main.py；掛鉤指令和選項不變，照樣傳過去"},
+    {"kind": "check", "name": "ki159/160/189 agy: the base template the skill points at has the three fields", "now": "ki159/160/189 agy: the base template and the page the skill points at are there", "because": "KI-416：基板把工單細項搬到 templates/work_order 的說明頁"}
   ]
 }

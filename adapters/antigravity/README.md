@@ -1,6 +1,6 @@
 # Antigravity 轉接層（`adapters/antigravity/`）
 
-本目錄是 `DIRECTOR-WORK 6.0.0`（commit `d76a679`）的 Antigravity（App 2.0 / IDE / CLI）變體轉接層（版本 `6.0.0+agy.13`），與上游純規則／治理基底分工：**基底 `tools/` 原樣保留，平台適配、Hook 與外掛全部集中於 `adapters/antigravity/`**。
+本目錄是 `DIRECTOR-WORK 6.0.0`（commit `b0717aa`）的 Antigravity（App 2.0 / IDE / CLI）變體轉接層（版本 `6.0.0+agy.13`），與上游純規則／治理基底分工：**基底 `tools/` 原樣保留，平台適配、Hook 與外掛全部集中於 `adapters/antigravity/`**。
 
 ## 無頭 CLI（`agy -p`）實跑注意（5.0.0 實跑發現）
 
@@ -77,7 +77,7 @@ python -I -X utf8 "<新版規則包>/adapters/antigravity/agy_setup.py" rollback
   - `python -I -X utf8 DIRECTOR/tools/consent.py messages --session <對話 ID>`：列出使用者說過的話和編號（`agy-…`）；
   - `python -I -X utf8 DIRECTOR/tools/consent.py grant --session <對話 ID> --message <編號> -- git push origin main`；
   - 使用者後來又說了話，會先列出來，讀完用 `consent.py read --session <對話 ID> --upto <編號> --verdict 同意|不同意|不確定` 記一次。
-  `--session` 要寫，因為 Antigravity 不把對話 ID 放進環境變數；擋下的訊息裡已經附上。已登記成工作者的對話和子代理不能記，改成把訊息轉給總監。只有宿主的紀錄算數；強制推送、`git clean`、刪主分支照樣不能放行。
+  `--session` 要寫，因為 Antigravity 不把對話 ID 放進環境變數；擋下的訊息裡已經附上。已登記成工作者的對話和子代理不能記，改成把訊息轉給總監。只有宿主的紀錄算數；強制推送、`git reset --hard`、`git clean`、刪主分支照樣不能放行。
 - **提醒怎麼送到總監（6.0.0 KI-359）**：待送的提醒只由 `PreInvocation` 交出去，印出來之後才記成已送達。工具被放行時附的說明（`PreToolUse` 的 `reason`）模型讀不讀得到，官方文件沒寫、也沒實測（未確認），所以不靠它送，同一句話一定另外排進 `PreInvocation`。沒有查成的檢查也走這裡，寫成 `NOT_CHECKED`，同一個原因一個對話說一次；開工時發現提醒送不到，說一次 `REMINDERS_NOT_DELIVERED`。只有 `runtime.roles.director_sessions` 登記過的對話（安裝時的 `--register-director <CID>`）或 `DW_SESSION_ROLE=director` 會收到；工作者在自己的 worktree、有自己的登記，所以不會收到。
 - **每種模式都先問使用者的事（6.0.0 KI-418）**：推送、公開或送出、刪除、花錢、放寬安全設定，沒有使用者的同意紀錄就先停，小白模式和 remind 模式也一樣。很多人開著 turbo（平台不跳詢問），靠平台的詢問框擋不住。
 - **檢查自己壞掉時（6.0.0）**：Antigravity 的 hook 當掉、沒印決定、退出碼不是 0 或超過時限時，平台會照做（[官方文件](https://antigravity.google/docs/hooks)）。所以 `agy_guard.py` 只是一支不靠別的檔案的小啟動程式，規則都在 `agy_guard_main.py`：後者或 `agy_common.py`、基板工具壞掉、選項寫錯、沒查完，都由啟動程式回答。照基板 `safe_hook_guard.py` 的判斷，讀檔、存進度、修復的指令照常，其他一律擋下，總監的對話也一樣；訊息附修復的指令。

@@ -6279,6 +6279,9 @@ def comes_back(path):
         return False
 
 
+WIPE = "git reset --hard 和 git clean 一次丟掉所有沒提交的東西：先提交一個存檔點，或只還原、只刪點名的檔案"
+
+
 def git_loses(rest, folder):
     """What a git command takes away for good (or a branch, a worktree), or ""; what would lose nothing now is not one."""
     sub, args = git_split(rest)
@@ -6317,7 +6320,9 @@ def run_action(text, shell, folder, data, profile="worker"):
                 "called": {full: [word, full.rstrip("/").rsplit("/", 1)[-1]] for word, full in named}}, ""
     if hit and not (hit[0] == "send" and nobody_sees(name, rest)):
         return {"kind": "run", "gone": False, "folder": folder, "names": [line], "head": first_words(hit[1], name, rest)}, ""
-    if name == "git" and git_loses(rest, folder) and git_split(rest)[0] in ("reset", "clean", "stash"):
+    if name == "git" and git_loses(rest, folder) and git_split(rest)[0] in ("reset", "clean"):
+        return None, WIPE  # as 5.1.0: no yes lets it through, for nobody can name what is lost
+    if name == "git" and git_loses(rest, folder) and git_split(rest)[0] == "stash":
         return {"kind": "run", "gone": False, "folder": folder, "names": [line]}, ""
     return None, None
 
@@ -6583,7 +6588,7 @@ def asks_first(call, data=None, profile="worker", hits=None, notes=(), config=No
             for name, rest in simple_commands(piece[1], shell):
                 lost = git_loses(rest, piece[5]) if name == "git" else git_loses([name[4:], *rest], piece[5]) if name.startswith("git-") else ""
                 if lost:
-                    return "builtin", lost, ask_text("rewrite" if lost == SIX["rewrite"] else "delete", (git_reason(rest) or lost) + (f" (not released: {'; '.join(dict.fromkeys(notes))})" if notes else ""),
+                    return "builtin", lost, ask_text("rewrite" if lost == SIX["rewrite"] else "wipe" if WIPE in notes or run_action(piece[1][:piece[4]], shell, piece[5], data, profile)[1] == WIPE else "delete", (git_reason(rest) or lost) + (f" (not released: {'; '.join(dict.fromkeys(notes))})" if notes else ""),
                                                              needs_yes(command, shell, cwd, data, profile))
     whole = shell_view(call.get("sent") or call).get("tool_input") or {}
     return python_asks(call, whole.get("command") if isinstance(whole.get("command"), str) else command, shell, data, profile, config, now)
@@ -6618,12 +6623,12 @@ def ask_text(category, why, pieces):
     """The reason, and how his yes lets it through. PIECES: needs_yes(); empty: a yes cannot be recorded for a line written this way, so the text says
     which way can (5.1.0 asked him on the spot; a way that leads nowhere would be stricter than that for no gain)."""
     tool = load_consent().run_line()
-    never = category in ("force_push", "disk", "session", "rewrite")
+    never = category in ("force_push", "disk", "session", "rewrite", "wipe")
     words, rows = load_common(), []
     for piece, folder in pieces:
         there = folder and (words.shell_word(folder) or "這個資料夾")
         rows.append(f"{tool} grant --message 編號{f' --cwd {there}' if there else ''} {words.shell_words(piece, '--')}")
-    return (f"這一步還沒執行：{SIX[category]}要先有使用者的同意，現在查不到紀錄。{why}。"
+    return (f"這一步還沒執行：{SIX.get(category, SIX['delete'])}要先有使用者的同意，現在查不到紀錄。{why}。"
             + ("這種動作同意了也不由 AI 做，要做請使用者自己執行。" if never else
                f"這一行的寫法記不了同意。他同意過：{WRITTEN.get(category, '一行只寫這一個指令')}，再做一次；那時擋下的說明會印出總監要登記的那一行。"
                "還沒問：先問他一次（工作線和子代理回報總監），沒同意就不要做。" if not rows else

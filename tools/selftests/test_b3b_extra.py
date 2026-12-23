@@ -52,6 +52,8 @@ def test_b3b_stop_check_is_offered_once(tmp):
     repo = repo_502(tmp / "ask")
     f502_write(repo, {".gitignore": ".claude/settings.local.json\n"})
     out = b3b_offer(repo, own)
+    if load_tool_240("variant_info").hook_files() is not None:  # a platform edition: its own setup connects the check, so Claude Code's settings are not asked about
+        return check("b3b stop check: a platform with its own hook files is not asked", "[stop_gate]" not in out, out)
     check("b3b stop check: offered at the upgrade", "停下前先檢查" in out and "[stop_gate]" in out, out)
     check("b3b stop check: not asked a second time", "[stop_gate]" not in b3b_offer(repo, own) and "[stop_gate]" not in run("migrate_check.py", "--project", repo)[1])
     code, out = run("migrate_check.py", "--project", repo, "--answer", "stop_gate=change", "--words", "接上")

@@ -178,7 +178,7 @@ def test_b3b_back_to_510(tmp):
     check("b3b back: a second time changes nothing", code == 0 and b3b_version(tools) == "5.1.0" and "were back already" in out, out[-500:])
     code, out = b3b_run({}, "install", "--rules", new, "--to", tools, "--execute")
     check("b3b up again: it says which yes was stopped", "~ CONSENT_STOPPED 1" in out and "git push origin main" in out, out[-900:])
-    empty = tmp / "none" / "tools"
+    empty = tmp / "no_backup" / "tools"
     f502_write(empty, {"INSTALL_MANIFEST.json": '{"schema": "dw-install/1", "version": "6.0.0", "files": []}'})
     code, out = b3b_run({}, "rollback", "--to", empty, "--execute")
     check("b3b back: without a backup it says what to give", code == 2 and "--rules" in out and "ROLLBACK: FAIL" in out, out)

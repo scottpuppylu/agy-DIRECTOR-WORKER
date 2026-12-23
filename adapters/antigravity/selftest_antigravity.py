@@ -412,6 +412,8 @@ def test_ki_299_agy_release(tmp):
         ("an MCP terminal", True, ok, (0, push), push, {"name": "call_mcp_tool", "args": mcp}, []),
         ("an MCP terminal without a record", False, ok, None, push, {"name": "call_mcp_tool", "args": mcp}, []),
         ("KI-328 a named branch deletion", True, [user("刪掉分支 ki328_old")], (0, "git branch -d ki328_old"), "git branch -d ki328_old", {}, []),
+        ("a yes to reset --hard", False, [user("把改動全部丟掉，git reset --hard")], (0, "git reset --hard HEAD~1"), "git reset --hard HEAD~1", {}, []),
+        ("a yes to git clean", False, [user("git clean -fdx 跑下去")], (0, "git clean -fdx"), "git clean -fdx", {}, []),
         ("KI-328 the default branch", False, [user("刪掉分支 main")], (0, "git branch -D main"), "git branch -D main", {}, []),
         ("KI-328 a named tag push", True, [user("推標籤 v0.0.1 到 origin")], (0, "git push origin v0.0.1"), "git push origin v0.0.1", {}, []),
     ]

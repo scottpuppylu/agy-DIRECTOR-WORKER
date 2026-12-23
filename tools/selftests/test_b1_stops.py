@@ -73,6 +73,16 @@ def test_b1_rulings(tmp):
     check("b1 ruling 2: what may be asked once and for all", not any(got[c] for c in can), {c: got[c] for c in can})
     check("b1 ruling 2: what is asked every time or never recorded", all(got[c] for c in never), {c: got[c] for c in never})
 
+    (pathlib.Path(k.repo) / "unsaved.txt").write_text("x\n", encoding="utf-8")
+    kept = next(p for p in pathlib.Path(k.repo).iterdir() if p.is_file() and p.name != "unsaved.txt")
+    kept.write_bytes(kept.read_bytes() + b"changed\n")
+    yes = [k.user("可以，git clean -fdx 和 git reset --hard HEAD~1 都做")]
+    once = {command: k.grant(yes, command) for command in ("git clean -fdx", "git reset --hard HEAD~1")}
+    check("b1: git clean and reset --hard are not released by a yes for one time either, as 5.1.0", all(once.values()), once)
+    for command in once:
+        stopped, out = b1_hook(tmp, "Bash", {"command": command}, profile="director", cwd=str(k.repo))
+        check(f"b1: {command} stops and says what to do instead", stopped and "存檔點" in out and "同意了也不由 AI 做" in out, out[-600:])
+
     def order(name, text):
         return _write_text(tmp / f"b1_{name}.md", text)
     expect("b1 ruling 4: three candidates", "gate_check.py", 0, "--order", order("three", pa400_order()), says="OK")
