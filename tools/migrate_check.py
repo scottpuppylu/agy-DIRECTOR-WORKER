@@ -27,6 +27,8 @@ orders/. One line per item, `~ <KIND> [auto|manual] <file>:<line> <what>` and ` 
                  lines (a note or an item?), a second `- [ ]` in one line
   TO_FILL        a mark of an earlier --write nobody filled in yet (manual)
   CONFIG         what setup_check.py says about director_work.json (manual)
+  SPEC_GATE      6.0.0 (KI-461): tools_not_used says this project does without the spec gate. The gate hook of a platform does not read
+                 that and goes on stopping (manual; not said where there is no platform part, or one without hooks)
   ASK_USER       6.0.0 (KI-360, KI-422): what only the user decides, all in one question: the 250000 an older DW wrote as
                  the compaction threshold, every check his director_work.json has switched off, and whether the check
                  before a stop is to be wired (stop_gate; asked once). Nothing of it is
@@ -310,6 +312,21 @@ def todo_items(files, config, gate):
     files.change(path, lines)
 
 
+def spec_gate_item(files, config, text):
+    """KI-461: a project that decided against the spec gate is stopped by it again after an upgrade, down to writing an order."""
+    info = tool("variant_info")
+    try:
+        said = json.loads(text or "").get("tools_not_used")
+    except (ValueError, AttributeError):
+        return
+    if not isinstance(said, dict) or "spec_gate" not in said or not info.adapter_folders(HERE.parent) or info.no_hook_file(HERE):
+        return
+    why = " ".join(str(said["spec_gate"] or "").split())
+    files.item("SPEC_GATE", False, config, None,
+               f"tools_not_used 寫了不用規格閘門（{f'理由：{why[:160]}' if why else '沒有寫理由，所以不算數'}），但平台的規格閘門 Hook 不看這個設定，規格沒核准時照樣會擋（連寫工單也擋）",
+               "使用者以前說過不用的，照這個平台 README 的「使用者不要這道閘門時」用他的原話記一次關閉（KI-286）；找不到他那句話就先問他。已經記過的不用再做；決定改成要用，就把這一行拿掉")
+
+
 def config_items(files, config, director, install):
     if config:
         top = meant_top(director, install)
@@ -320,6 +337,7 @@ def config_items(files, config, director, install):
             entries = json.loads(text or "").get("protected_tests")
         except (ValueError, AttributeError):
             entries = None
+        spec_gate_item(files, config, text)
         for entry in entries if isinstance(entries, list) else []:
             if isinstance(entry, str) and "/" not in entry and top is not False:
                 files.item("SCOPE_BARE", False, config, None, f"protected_tests {entry} now matches in any folder",

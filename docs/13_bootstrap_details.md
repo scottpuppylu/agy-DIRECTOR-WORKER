@@ -182,7 +182,7 @@ DIRECTOR/
 
 ## 11. 機制清單（給續航用）
 
-把建好的每個機制（壓縮設定、背景計時器、排程任務、監看程序）寫成一張表：擁有者、中斷會怎樣、怎麼檢查、重建指令。放在 `DIRECTOR/GUARDS.md`（`templates/DIRECTOR_FILES.md`）。檢查用 DW 的 `tools/guard_check.py`（通用版，第 3 步 `install.py` 一起裝進 `DIRECTOR/tools`，不用自己寫）：`python -I -X utf8 <WS>/DIRECTOR/tools/guard_check.py all --director <WS>/DIRECTOR --repo <REPO>`。它查規則登記表、只寫成文字的規則、回頭的教訓（有已知問題總表時加 `--ledger`），加上 `setup_project_settings.py` 報告模式全部 `OK`、`git -C <REPO> check-ignore -q .claude/settings.local.json` exit 0、`setup_check.py <WS>/DIRECTOR` exit 0（待決頁網址與置頂，第 6 步）和每個 worktree 的 `round_check.py`。專案自己的機制在 GUARDS.md 的「怎麼檢查」欄寫 `` `run: 指令` ``，`all` 逐列跑；沒寫的印 NOTE，由人看。沒有寫進表的機制，不算建好。壓縮設定一設完就寫進表：檢查是 `setup_project_settings.py --repo <worker> --only-this` 報告模式 `OK` 加 `check-ignore`，重建是同一個指令加 `--apply`。
+把建好的每個機制（壓縮設定、背景計時器、排程任務、監看程序）寫成一張表：擁有者、中斷會怎樣、怎麼檢查、重建指令。放在 `DIRECTOR/GUARDS.md`（`templates/DIRECTOR_FILES.md`）。檢查用 DW 的 `tools/guard_check.py`（通用版，第 3 步 `install.py` 一起裝進 `DIRECTOR/tools`，不用自己寫）：`python -I -X utf8 <WS>/DIRECTOR/tools/guard_check.py all --director <WS>/DIRECTOR --repo <REPO>`。它查規則登記表、只寫成文字的規則、回頭的教訓（有已知問題總表時加 `--ledger`），加上 `setup_project_settings.py` 報告模式全部 `OK`、`git -C <REPO> check-ignore -q .claude/settings.local.json` exit 0、`setup_check.py <WS>/DIRECTOR` exit 0（待決頁網址與置頂，第 6 步）和每個 worktree 的 `round_check.py`。專案自己的機制在 GUARDS.md 的「怎麼檢查」欄寫 `` `run: 指令` ``，`all` 逐列跑；沒寫的印 NOTE，由人看。沒有寫進表的機制，不算建好。壓縮設定一設完就寫進表（指令見第 7 步「時點」）。
 
 ## 12. 工作線編制草案（問 PO）
 

@@ -1,0 +1,132 @@
+DIRECTOR-WORK 用到的別人的作品
+================================
+
+DIRECTOR-WORK 本身的授權見 LICENSE。下面的文字和程式是改寫（多半改寫成中文或 Python），沒有整段照抄；授權和版權行照研究時查到的填，查不到的寫明。
+tools/samples/guard/ 的測試樣本另有自己的說明：tools/samples/guard/NOTICE.md。更早版本借用的概念見 CHANGELOG.md 2.4.0 的 Credits。
+
+一、改寫自
+----------
+
+- https://github.com/gastownhall/beads/blob/d021f43ba033056bf87a02768f85747f418f96b8/cmd/bd/prime.go
+  MIT｜Copyright (c) 2025 Beads Contributors
+  用在：tools/resume_inject.py（少放了什麼的那一句、整行截斷）
+- https://github.com/openai/codex/blob/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/prompts/templates/compact/prompt.md
+  Apache-2.0｜Copyright 2025 OpenAI
+  用在：tools/resume_inject.py（壓縮前的說明，改寫成中文）
+- https://github.com/google-gemini/gemini-cli/blob/65067659da4db7a7f354379b7aa118b3cf2b749a/packages/core/src/prompts/snippets.ts
+  Apache-2.0｜上游授權檔沒有填版權人
+  用在：tools/resume_inject.py（同上）
+- https://github.com/OpenHands/software-agent-sdk/blob/72acd635ccd02dbec55b1f03aedc106754f13646/openhands-sdk/openhands/sdk/context/condenser/prompts/summarizing_system.j2
+  MIT｜Copyright (c) 2026 OpenHands contributors
+  用在：tools/resume_inject.py（同上）
+- https://github.com/EveryInc/compound-engineering-plugin/tree/b48030f6d0ca89090377649ef20b0195d43a14a5
+  MIT｜Copyright (c) 2025 Every
+  用在：tools/resume_inject.py、templates/HANDOFF.md、docs/02（交接、記誰說的、先證明再縮短）
+- https://github.com/openai/codex/tree/f8cc658d4616a071489aa0d2d67a04b57cb20412
+  Apache-2.0｜Copyright 2025 OpenAI
+  用在：docs/02（只為這次選的寫明只到這次）
+- https://github.com/obra/superpowers/tree/522986dabe61efd8bee711a6ffe30df679cf6195
+  MIT｜Copyright (c) 2025 Jesse Vincent
+  用在：docs/05、docs/07、templates/work_order/work_rules.md、rounds.md（接回原來的子代理、交件兩行、規則寫法）
+- https://github.com/Kilo-Org/kilocode/blob/d2870f279cc44498c6aa3b6b8811a8af20decf37/packages/kilo-memory/src/prompts/typed-consolidation.txt
+  MIT｜Copyright (c) 2026 Kilo Code
+  用在：templates/ANTI_REPEAT_INDEX.md（什麼不記）
+- https://github.com/openai/symphony/blob/be10a1b79df723d6d7612b5651c8522704dafb2e/elixir/WORKFLOW.md
+  Apache-2.0｜Copyright 2025 OpenAI
+  用在：docs/06b（接續時重讀什麼）
+- https://github.com/garrytan/gstack/tree/5e799b65190b66681baa41d6810e049fb21b4ea0
+  MIT｜Copyright (c) 2026 Garry Tan
+  用在：tools/scope_check.py（放寬檢查的種類和配對）、tools/evidence_record.py（跑 0 個測試）、docs/02
+- https://github.com/garrytan/gstack-evals/tree/f593b559e9ebdc22d131d5a132d1b5369c18fb5d
+  MIT｜Copyright (c) 2026 Garry Tan
+  用在：docs/02（檢查要證明的情形、環境壞了）
+- https://github.com/open-gsd/gsd-core/tree/a6e9f258976271979422c18c1f156a4772a87dc0
+  MIT｜Copyright (c) 2026 Open GSD
+  用在：docs 和 templates（多餘防護、假設和錯了的代價）
+- https://github.com/mattpocock/skills/tree/688f28b1fffc493a91d0d92f4a41ec1a8a853194
+  MIT｜Copyright (c) 2026 Matt Pocock
+  用在：docs/05（大改分批）、docs/12（小樣）
+- https://github.com/Fission-AI/OpenSpec/tree/4f1cfc7be541eb04ecb11f4356d2642bdf6c9d17
+  MIT｜Copyright (c) 2025 FISSION AI INC
+  用在：templates/BRIEF.md（不受影響）
+- https://github.com/open-kitty/spec-kitty/tree/5b203a2eece1803edf4a657dd0458393d7a746c6
+  MIT｜Copyright GitHub, Inc.; Copyright (c) 2026 Open Kitty Community
+  用在：docs/02（先確認遠端）
+- https://github.com/OrchestratorInc/agent-orchestrator/blob/a627e776b6a9205f2fb2ca3493057373bd155bcf/backend/internal/lifecycle/nudge_revalidate.go
+  Apache-2.0｜Copyright 2026 Untrivial
+  用在：tools/notices.py（still_open，改寫成 Python）
+- https://github.com/gastownhall/gascity/blob/6f13e552eae36cf2c6271b5cbe23c96b1834daac/cmd/gc/claim_stall_guard.go
+  MIT｜Copyright (c) 2026 Gas City Contributors
+  用在：tools/dispatch_check.py（改寫成 Python，只提醒）
+
+二、只參考做法或資料
+--------------------
+
+- https://github.com/Fission-AI/OpenSpec/blob/4f1cfc7be541eb04ecb11f4356d2642bdf6c9d17/src/core/specs-apply.ts
+  MIT｜Copyright (c) 2025 FISSION AI INC
+  用在：tools/browser_check.py、tools/gate_check.py
+- https://github.com/garris/BackstopJS/blob/a11d3657788bbffebd7a2b2eb5212006696afbff/README.md
+  MIT｜Copyright (c) 2014 Garris Shipon
+  用在：tools/browser_check.py
+- https://playwright.dev/docs/aria-snapshots
+  Apache-2.0｜官方文件，版權行沒有查
+  用在：tools/browser_check.py
+- https://github.com/open-kitty/spec-kitty/tree/5b203a2eece1803edf4a657dd0458393d7a746c6
+  MIT｜Copyright GitHub, Inc.; Copyright (c) 2026 Open Kitty Community
+  用在：tools/evidence_record.py、tools/request_ledger.py
+- https://github.com/jazzmind/specguard/blob/809e949637197ebd07f41bec84a88407f93c94bf/src/core/weakening.ts
+  MIT｜Copyright (c) 2024 SpecGuard
+  用在：tools/regress_all.py、tools/gate_check.py、tools/request_ledger.py（根目錄沒有授權檔，MIT 寫在 package.json；只用想法）
+- https://github.com/open-gsd/gsd-core/tree/a6e9f258976271979422c18c1f156a4772a87dc0
+  MIT｜Copyright (c) 2026 Open GSD
+  用在：tools/regress_all.py、tools/request_ledger.py
+- https://github.com/govctl-org/govctl
+  MIT｜Copyright (c) 2026 govctl-org
+  用在：tools/request_ledger.py
+- https://github.com/garrytan/gstack/tree/5e799b65190b66681baa41d6810e049fb21b4ea0
+  MIT｜Copyright (c) 2026 Garry Tan
+  用在：tools/request_ledger.py、tools/hook_guard.py 的守門補強、docs 和 templates 的談需求做法
+- https://github.com/openai/symphony/tree/be10a1b79df723d6d7612b5651c8522704dafb2e
+  Apache-2.0｜Copyright 2025 OpenAI
+  用在：tools/request_ledger.py
+- https://github.com/openai/codex/blob/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/core/src/guardian/prompt.rs
+  Apache-2.0｜Copyright 2025 OpenAI
+  用在：守門補強
+- https://github.com/dyoshikawa/rulesync
+  MIT｜版權行沒有查
+  用在：tools/doctor.py 的守門對照表
+- https://github.com/steveyegge/beads
+  MIT｜版權行沒有查
+  用在：tools/completion.py
+- https://github.com/EveryInc/compound-engineering-plugin
+  MIT｜Copyright (c) 2025 Every
+  用在：tools/base_sync_check.py
+- https://github.com/BYVoid/OpenCC
+  Apache-2.0｜版權行沒有查
+  用在：tools/vocabulary.json 的簡繁字詞表（由 tools/lang_vocab_gen.py 從它的字典檔產生；這一項是資料，不只是想法）
+
+授權全文
+--------
+
+Apache License 2.0：全文見 tools/samples/guard/LICENSE-APACHE-2.0.txt（本檔各項 Apache-2.0 共用）。
+openai/codex 的 NOTICE：OpenAI Codex, Copyright 2025 OpenAI.
+
+MIT License（本檔各項 MIT 共用，版權行見各項）：
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

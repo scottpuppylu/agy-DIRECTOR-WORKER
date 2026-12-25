@@ -7,6 +7,7 @@
           {
             "type": "command",
             "command": "\"<PYTHON>\" -I -X utf8 \"<DW>/tools/safe_hook_guard.py\" --rules \"<DW>/tools/guard_rules.json\" --profile worker --pause-flag \"<PAUSE_FLAG>\" --audit \"<AUDIT_LOG>\"",
+            "timeout": 90,
             "onFailure": "block"
           }
         ]
@@ -18,7 +19,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"<PYTHON>\" -I -X utf8 \"<DW>/tools/audit_log.py\" append --log \"<AUDIT_LOG>\""
+            "command": "\"<PYTHON>\" -I -X utf8 \"<DW>/tools/audit_log.py\" append --log \"<AUDIT_LOG>\"",
+            "timeout": 60
           }
         ]
       },
@@ -27,7 +29,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"<PYTHON>\" -I -X utf8 \"<DW>/tools/inject_scan.py\" hook --audit \"<AUDIT_LOG>\""
+            "command": "\"<PYTHON>\" -I -X utf8 \"<DW>/tools/inject_scan.py\" hook --audit \"<AUDIT_LOG>\"",
+            "timeout": 60
           }
         ]
       }
@@ -38,7 +41,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"<PYTHON>\" -I -X utf8 \"<DW>/tools/audit_log.py\" append --log \"<AUDIT_LOG>\""
+            "command": "\"<PYTHON>\" -I -X utf8 \"<DW>/tools/audit_log.py\" append --log \"<AUDIT_LOG>\"",
+            "timeout": 60
           }
         ]
       }

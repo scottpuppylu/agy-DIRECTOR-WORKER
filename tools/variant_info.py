@@ -127,16 +127,16 @@ def consent_command(tools_dir=None):
     return own_command("consent_command", tools_dir)
 
 
-def hook_settings(repo, tools_dir=None, user=True):
+def hook_settings(repo, tools_dir=None, user=True, home=None):
     """[(path, its hooks as Claude Code's settings hold them)] of the platform's hook files that can be read, the tools its programs start added;
-    None when no variant names such files. user: those in the home folder too. For looking only: never write this back."""
+    None when no variant names such files. user: those in the home folder (home) too. For looking only: never write this back."""
     named = hook_files(tools_dir)
     if named is None:
         return None
     out = []
     for name in named[0]:
         at_home = name.startswith("~/")
-        path = pathlib.Path.home() / name[2:] if at_home else pathlib.Path(repo) / name
+        path = pathlib.Path(home or pathlib.Path.home()) / name[2:] if at_home else pathlib.Path(repo) / name
         try:
             data = json.loads(path.read_text(encoding="utf-8-sig")) if user or not at_home else None
         except (OSError, ValueError):

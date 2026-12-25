@@ -156,5 +156,16 @@
   {"id": "GC-54", "file": "docs/10_lessons_learned.md", "text": "**文件宣稱的防護要和程式實際做的是同一句話（L-079）。**",
    "tests": [{"test": "test_ki_186_guard_claims_mapped", "check": "ki186 the real docs and tests: every guard claim is mapped"},
              {"test": "test_ki_186_guard_claims_mapped", "check": "ki186 init_firewall https opens 443 only by IPv4 address"}]}
+ ],
+ "accepted_about": "6.0.0 KI-475：知道守門會漏、決定不補的寫法。每一類只判一次；在真的工作裡發生過才補，想出來的繞法不加規則。",
+ "accepted": [
+  {"id": "GA-01", "name": "wsl", "what": "包在另一個系統裡跑的指令：wsl -- bash -lc '…'、ssh 主機 '…'", "why": "裡面的路徑和檔案在別的系統，守門看不到有沒有、救不救得回；整類先問會擋到每天的正常工作", "look_again": "真的有一次這樣丟了資料"},
+  {"id": "GA-02", "name": "container", "what": "容器裡面的刪除：docker exec 容器 rm -rf …", "why": "刪的是容器裡的檔案，多半重建就有；資料放的 volume 另外由 G59 先問", "look_again": "容器裡放了沒有備份的資料"},
+  {"id": "GA-03", "name": "device-write", "what": "用轉向直接寫進磁碟：> /dev/sdb", "why": "dd、mkfs、wipefs、shred、sgdisk 已經擋；轉向寫裝置在 Windows 和一般專案沒有正當用途，也沒有發生過", "look_again": "專案開始處理磁碟映像"},
+  {"id": "GA-04", "name": "empty-file", "what": "清空單一檔案：truncate -s 0 檔案、Clear-Content 檔案、> 檔案", "why": "一次一個點名的檔案，和用 Write 覆寫一樣；大多數在 git 裡", "look_again": "真的有一次這樣丟了沒有提交的檔案"},
+  {"id": "GA-05", "name": "sql-file", "what": "SQL 寫在檔案裡再執行：psql -f 檔案、mysql < 檔案、npm run db:reset", "why": "守門只看指令，不打開每一個檔案；資料庫的正常更新都走這條路，全部先問會擋到每天的工作", "look_again": "真的有一次這樣刪了資料庫"},
+  {"id": "GA-06", "name": "program", "what": "用程式刪：python -c 裡的 client.drop_database()、自己寫的腳本", "why": "看不懂任意程式碼；寫腳本的那一刻有工單和複查把關", "look_again": "真的有一次這樣丟了資料"},
+  {"id": "GA-07", "name": "xargs-git", "what": "檔名從管線來的還原：git diff --name-only | xargs git checkout --", "why": "執行前不知道有哪些檔；常用的寫法（git checkout .、-- 資料夾、$(…)）都會先問", "look_again": "真的有一次這樣丟了沒提交的修改"},
+  {"id": "GA-08", "name": "saved-script", "what": "下載存成檔案再執行：curl -o i.sh 網址; bash i.sh", "why": "這正是守門建議的做法：檔案留著，執行前看得到內容", "look_again": "平台開始提供簽章檢查"}
  ]
 }
