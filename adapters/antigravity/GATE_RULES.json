@@ -192,6 +192,15 @@
     "agy_usage.py": [],
     "agy_audit.py": ["verify", "loops", "inject", "blind"],
     "agy_version.py": [],
-    "base_sync_check.py": []
+    "base_sync_check.py": [],
+    "stop_gate.py": ["check", "wake", "leftovers", "timers", "timer-add", "timer-done"],
+    "wake_os.py": ["wakes", "list"],
+    "pause_ctl.py": ["status", "procs", "stop"],
+    "have_it.py": ["find", "stopped", "siblings", "lessons", "decisions"],
+    "notices.py": ["report", "answer"],
+    "loop_guard.py": ["scan"],
+    "poll_hint.py": ["report"],
+    "worktree.py": ["status", "cwd", "same", "merged"],
+    "_runtime.py": []
   }
 }

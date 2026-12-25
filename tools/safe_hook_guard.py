@@ -8,7 +8,10 @@ commit, the resume file, the task report) and the repair command below run; ever
 too. It does not guess: what it cannot place is stopped. hook_guard.py asks the same small_check when only one of its checks fails.
 
 Usage (the hook command setup_project_settings.py writes; hook_guard.py by itself still works):
-  python -I -X utf8 safe_hook_guard.py [the options of hook_guard.py]
+  python -I -X utf8 safe_hook_guard.py [the options of hook_guard.py] [--answer-by SECONDS]
+                                                     6.0.0 (KI-475): when the guard has no answer yet after SECONDS (60), small_check answers
+                                                     ([HOOK_BUSY]). Set it below the time the platform gives a hook: a platform that waited
+                                                     long enough runs the call unchecked.
   python -I -X utf8 safe_hook_guard.py --restore     put this folder back to the last version that works: a damaged file from the project's git
                                                      history or a backup when its content is the installed one; else the newest backup of
                                                      install.py that answers right. The broken folder is kept beside it (.broken-<time>).
@@ -26,9 +29,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 HERE = pathlib.Path(__file__).resolve().parent
+ANSWER_BY = 60  # seconds; Claude Code stops waiting after the timeout of its settings, Codex after 40 to 60, Copilot after 30, agy after 90
+LONGEST = 100_000  # characters of a command small_check reads: a longer one takes it seconds, and none of those only looks or saves
 READING = {"Read", "Glob", "Grep", "LS", "NotebookRead", "TodoRead", "TodoWrite", "read_file", "list_dir", "grep_search", "file_search", "view",
            "TaskOutput", "BashOutput"}
 SAVED = re.compile(r"(?:RESUME_STATE|RESUME_HISTORY_|TASK_REPORT)[^/\\]*\.md", re.I)
@@ -106,6 +112,8 @@ def small_check(call):
     if tool in ("Write", "Edit", "MultiEdit"):
         return bool(SAVED.fullmatch(str(given.get("file_path") or "").replace("\\", "/").rsplit("/", 1)[-1]))
     if tool in ("Bash", "PowerShell") and isinstance(given.get("command"), str) and not given.get("run_in_background"):
+        if len(given["command"]) > LONGEST:
+            return False
         parts = parts_of(FIXED_TEXT["bash" if tool == "Bash" else "powershell"].sub("'text'", given["command"]))
         if call.get("agent_id") and "--restore" in given["command"]:
             return False  # the Director repairs
@@ -118,8 +126,8 @@ def way_out():
             "（換回上一個好的版本），由總監執行，使用者不用動手，修好再照原樣做一次。修不好就告訴使用者守門壞了，不要換別的寫法做同一件事。")
 
 
-def stand_in(raw, argv, why):
-    """The answer in place of a guard that is broken."""
+def instead(raw, argv, why, late=None):
+    """(exit, stdout, stderr) in place of a guard that is broken, or that has no answer after LATE seconds."""
     try:
         call = json.loads(raw)  # bytes: json knows a byte order mark and UTF-16
     except (UnicodeDecodeError, ValueError):
@@ -127,17 +135,25 @@ def stand_in(raw, argv, why):
     form = (argv[argv.index("--hook-format") + 1] if "--hook-format" in argv[:-1] else "exit2") if "--hook" in argv else ""
     if small_check(call):
         text = f"hook_guard reminder [HOOK_ERROR]: 守門的檢查壞了（{why}），這次沒有查到；只是讀取、存進度或修復，所以照做。{way_out()}"
-        print(text if form in ("exit2", "json") else json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": text}}))
-        return 0
+        if late is not None:
+            text = f"hook_guard reminder [HOOK_BUSY]: 守門 {late:g} 秒內沒有查完，這次沒有查到；只是讀取、存進度或修復，所以照做。"
+        return 0, (text if form in ("exit2", "json") else json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": text}})) + "\n", ""
     text = f"BLOCKED by hook_guard [HOOK_ERROR]: 守門的檢查壞了（{why}），這個動作沒有檢查過，所以先停。{way_out()}"
+    if late is not None:
+        text = (f"BLOCKED by hook_guard [HOOK_BUSY]: 守門 {late:g} 秒內沒有查完，這個動作還沒執行。這不是不准：電腦忙的時候照原樣再做一次就好；"
+                "要刪很大的資料夾，先點名裡面的一個子資料夾；很長的指令先存成腳本檔再跑。連續三次都這樣就回報總監。")
     if form == "pretool-json":
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": text}}))
-        return 0
+        return 0, json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": text}}) + "\n", ""
     if form == "json":
-        print(json.dumps({"decision": "block", "reason": text}))
-        return 0
-    sys.stderr.write(text + "\n")
-    return 2
+        return 0, json.dumps({"decision": "block", "reason": text}) + "\n", ""
+    return 2, "", text + "\n"
+
+
+def stand_in(raw, argv, why):
+    code, out, err = instead(raw, argv, why)
+    sys.stdout.write(out)
+    sys.stderr.write(err)
+    return code
 
 
 def start(argv, raw, folder=HERE):
@@ -260,13 +276,36 @@ def main():
         code, lines = restore()
         print("\n".join(lines))
         return code
+    answer_by = ANSWER_BY
+    if "--answer-by" in argv[:-1]:
+        at = argv.index("--answer-by")
+        try:
+            answer_by = max(0.05, float(argv[at + 1]))
+        except ValueError:
+            pass  # a number nobody can read: the usual time
+        del argv[at:at + 2]
     raw = sys.stdin.buffer.read()
+    once, streams = threading.Lock(), (sys.stdout, sys.stderr)
+
+    def answer(code, out, err):
+        for stream, text in zip(streams, (out, err)):
+            stream.write(text)
+            stream.flush()
+        return code
+
+    def late():
+        """The guard still works on it: answer now, and end without waiting for it. What it prints later goes nowhere (start gave it streams of its own)."""
+        said = instead(raw, argv, "", late=answer_by)
+        if once.acquire(blocking=False):  # else the guard has its answer
+            os._exit(answer(*said))
+    timer = threading.Timer(answer_by, late)
+    timer.daemon = True
+    timer.start()
     code, out, err = start(argv, raw)
-    if code is None:
-        return stand_in(raw, argv, out)
-    sys.stdout.write(out)
-    sys.stderr.write(err)
-    return code
+    if not once.acquire(blocking=False):
+        threading.Event().wait()  # late() is writing its answer and ends this process
+    timer.cancel()
+    return answer(*(instead(raw, argv, out) if code is None else (code, out, err)))
 
 
 if __name__ == "__main__":

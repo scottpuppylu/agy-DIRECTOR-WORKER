@@ -155,12 +155,14 @@ WAITING = re.compile(r"WAITING_ON\s*[:：]\s*(?P<who>\S.*?)[\s,，;；]+CHECK_BY
                      r"(?P<at>\d{4}-\d\d-\d\d[T ]\d\d:\d\d[0-9:.]*(?:Z|[+-]\d\d:?\d\d)?)", re.I)
 WAITING_USER = re.compile(r"^(?:the\s+)?(?:user|po|owner|product owner|使用者|用戶|你|產品負責人)$", re.I)
 CHECKBOX = re.compile(r"^\s*[-*]\s+\[(?P<mark>[ xX~-])\]\s+(?P<text>.+?)\s*$")
+TEMPLATE_ITEM = "<待辦> owner=<工單 ID> due=<YYYY-MM-DD>"  # 6.0.0 (KI-443): the line of templates/RESUME_STATE.md; as it came it is no item
 # 5.1.0 (KI-291, KI-292): when a blocked or waiting item is to be looked at again
 TIME_MARK = re.compile(r"\b(?:UNBLOCK_AT|CHECK_BY)\s*[:：=]\s*(?P<at>\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d[0-9:.]*"
                        r"(?:Z|[+-]\d\d:?\d\d)?)?)", re.I)
 CANCEL_REASON = re.compile(r"理由|原因|因為?|改(?:由|成|用|為)|併入|取代|不需要|不必|不用|不再|重複|撤回|撤銷|作廢|"
                            r"\b(?:reason|because|since|superseded|replaced|duplicate|no longer|not needed|merged into)\b",
                            re.I)
+REASON_BEHIND = re.compile(r"[（(](?=[^（）()]*[^\W\d_]{2})(?!\s*(?:[A-Z]+-[\w.-]+[\s,、]*)+[)）])[^（）()]{2,}[)）]\s*$")  # words in brackets at the end, in any language; an ID alone is none
 INLINE_BOX = re.compile(r"\S\s*[-*]\s+\[ \]\s+(?P<text>\S.*)$")
 QUOTA_ITEM = re.compile(r"額度|重置|用量|\bquota\b|\bresets?\b|\busage (?:limit|window)", re.I)
 RESET_OR_WAKE = re.compile(r"^\s*(?:[-*]\s+)?(?P<kind>RESET_AT|WAKE_AT):\s*(?P<at>\S+)\s+window=(?P<window>\S+)")
@@ -805,21 +807,30 @@ def in_record(path, texts, names, most=ALL_BYTES):
 
 
 def shown_from_nowhere(message, settings, base, transcript):
-    """6.0.0 (N13): {} or {"id", "why"} of a message that says done and shows as proof what this conversation never saw: an output that came back from
-    no tool (nor from the user), or a file that was there before and that nothing here read or wrote. {"cut": True}: not found, and a part of the
-    record is gone, so nobody can tell. One proof that is real is enough. Source code and commands in a ``` block are no output."""
-    if done_claim(message, settings["stop_gate"].get("done_claim")) is None or any(
-            m and not NO_REASON.fullmatch(m["why"]) for m in (NOT_TESTED.search(message), FROM_WHERE.search(message))):
+    """6.0.0 (N13): {} or {"id", "why"} of a message that shows as proof what this conversation never saw. {"cut": True}: not found, and a part of the
+    record is gone, so nobody can tell. One proof that is real is enough. Source code and commands in a ``` block are no output.
+    KI-485, the same in every language: a ``` block with a line in the form a test program prints its result in (evidence_record.result_line) that
+    came back from no tool (nor from the user) is stopped for once. Any other block is only asked about ("remind": True): a summary by hand, a
+    form or an example is nothing wrong. The words for "done" (Chinese, English) still stop as before: the floor under the facts."""
+    if any(m and not NO_REASON.fullmatch(m["why"]) for m in (NOT_TESTED.search(message), FROM_WHERE.search(message))):
         return {}
+    claim = done_claim(message, settings["stop_gate"].get("done_claim")) is not None
     blocks = []
     for block in FENCED.finditer(message):
         lines = [x.strip() for x in block[3].splitlines() if len(x.strip()) >= 4]
         if lines and block[2].lower() not in SOURCE_TAGS and not re.search(r"^[ \t]*RESULT[ \t]*:", block[3], re.M) and not all(x[0] == "#" or x.split()[0] in TO_RUN for x in lines):
             blocks.append(lines)
-    named = sorted(set(sibling("gate_check").FILE_WORD.findall(FENCED.sub("", message))))
+    result = sibling("evidence_record").result_line
+    forms = [part for lines in blocks for part in map(result, lines) if part]
+    form = next((f for f in forms if "exit" not in f.lower()), forms[0] if forms else None)
+    named = sorted(set(sibling("gate_check").FILE_WORD.findall(FENCED.sub("", message)))) if claim or blocks else []
     if not blocks and not named:
         return {}
     calls, start, _ = calls_of(transcript)
+    if form and "exit" in form.lower() and any(c.name in ("Bash", "PowerShell") and (start is None or c.at >= start) for c in calls):
+        form = None  # the platform does not print the exit code of a run that went well: one written by hand behind a run is no made-up result
+    if not (claim or form or any(start is None or c.at >= start for c in calls)):
+        return {}  # nothing was run or changed in this turn: talk
     now, files, size = rt.now_utc().timestamp(), {}, os.path.getsize(transcript)
     turn = (start or (calls[0].at if calls else rt.now_utc())).timestamp() - 2
     for word in named:
@@ -829,6 +840,10 @@ def shown_from_nowhere(message, settings, base, transcript):
                 if not path.is_file():
                     continue
                 wrote = path.stat().st_mtime
+                if form and not claim:  # the result itself stands in the file the message names, or the file proves nothing about it
+                    if path.stat().st_size <= MOST_BYTES and form in path.read_text(encoding="utf-8", errors="replace"):
+                        return {}
+                    continue
                 if wrote >= turn or evidence_record(path) or any(c.at.timestamp() - 2 <= wrote <= (now if c.later or c.end is None else c.end.timestamp()) + 2 for c in calls):
                     return {}
                 files[name.name] = word
@@ -838,12 +853,17 @@ def shown_from_nowhere(message, settings, base, transcript):
                 pass
     if not blocks and not files:
         return {}
-    texts = {x for lines in blocks for line in lines for x in (line, *(p.strip() for p in re.split(r"…|\.{3,}|⋯", line) if len(p.strip()) >= 8 and p.strip() != line))}
-    seen, used, cut = in_record(transcript, texts, files)
+    texts = {x for lines in blocks for line in lines for x in (line, *(p.strip() for p in re.split(r"…|\.{3,}|⋯", line) if len(p.strip()) >= 8 and p.strip() != line))} | ({form} if form and len(form) >= 4 else set())
+    seen, used, cut = in_record(transcript, texts, files, ALL_BYTES if claim or form else MOST_BYTES)
     if seen or used:
         return {}
     if cut:
         return {"cut": True}
+    if blocks and (form or not claim):
+        words = form or " ⏎ ".join(blocks[0][:4])
+        text = sibling("hints").ask("回覆裡貼的這段不是這個對話裡任何工具跑出來的：", words, "這段是哪個指令跑出來的？", "沒跑就去跑一次再貼；是手寫的、別處抄的，就在旁邊寫明",
+                                    "用「出處：…」寫一行也可以，只問這一次" if form else "給使用者照著做的指令或範例不用改")
+        return {"id": hashlib.sha256(words.encode("utf-8")).hexdigest()[:16], "why": "N13: " + text, "text": text, "remind": not form}
     what = f"貼的輸出「{blocks[0][0][:60]}」不是這個對話裡任何工具跑出來的" if blocks else f"拿來當證明的 {'、'.join(list(files.values())[:3])} 是舊檔，這個對話沒有讀過也沒有寫過"
     return {"id": hashlib.sha256(what.encode("utf-8")).hexdigest()[:16], "why": f"N13: 回覆說做完了，{what}。寫一行「出處：從哪裡來的」或「沒測：原因」就放行，或真的跑一次再貼；只停這一次"}
 
@@ -909,11 +929,10 @@ def item_reminders(items, gate, now, todo_text):
     remind, notes = [], []
     passed = [t for t, s in items if s == "open" and (item_time(t) or now) < now]
     if passed:
-        remind.append(f"TIME: {len(passed)} item(s) whose UNBLOCK_AT / CHECK_BY has passed can be worked on again (do "
-                      f"them, or write the new time): {short_list(passed)}")
-    bare = [] if gate.get("todo_json") else [t for t, s in items if s == "cancelled" and not CANCEL_REASON.search(t)]
+        remind.append(f"TIME: {len(passed)} 個項目等的時間到了，去看一次：能做就做，還要等就改寫新的時間：{short_list(passed)}")
+    bare = [] if gate.get("todo_json") else [t for t, s in items if s == "cancelled" and not CANCEL_REASON.search(t) and not REASON_BEHIND.search(t)]
     if bare:
-        remind.append(f"TODO: {len(bare)} cancelled item(s) give no reason (write it on the line): {short_list(bare)}")
+        remind.append(f"TODO: {len(bare)} 個取消的項目看不出原因：{short_list(bare)}。為什麼不做？寫在同一行最後的括號裡（什麼語言都可以）")
     inline = inline_boxes(todo_text, gate.get("todo_heading") or "TODO")
     if inline:
         remind.append(f"TODO_INLINE: `- [ ]` in the middle of a line is not read as an item; give each its own line: "
@@ -966,7 +985,7 @@ def todo_items(settings, base, now=None):
             seen = seen or inside
             continue
         hit = CHECKBOX.match(line) if inside else None
-        if hit:
+        if hit and (hit["mark"], hit["text"]) != (" ", TEMPLATE_ITEM):  # one word filled in, or ticked, makes it an item
             body = hit["text"]
             state = {"-": "cancelled"}.get(hit["mark"]) or "done" if hit["mark"] in "xX-" else \
                 item_state(body, "blocked" if is_blocked(body, base) else "open", now)
@@ -1152,8 +1171,8 @@ def po_unsourced(message, settings, base):
     if not found:
         return None
     line, snippet = found[0]
-    return (f"PO: the last message relays a PO instruction with no source (line {line}: {snippet}); name the PO "
-            "原話檔 or the record line (出處: ..., DD- / PO- / OD-n); a relayed PO instruction is not an authorisation")
+    return "PO: " + sibling("hints").ask(f"回覆第 {line} 行轉述使用者的指示，沒有寫出處：", snippet, "是使用者自己在哪裡說的？", "同一行加「出處：…」（原話檔或 DD-／PO-／OD- 編號）；轉述來的不算他同意",
+                                          "他沒說過就拿掉")
 
 
 # 5.0.0 (KI-156): the stops of this file, each with its purpose, why a reminder is not enough and closings it must let
@@ -1208,7 +1227,7 @@ def evaluate(message, settings, base, now, strict=False, transcript=None, config
     5.0.0 C3W hook #5 (KI-152): with config, the plan table(s) it names in `plan_table` are read too; their problems
     turn PASS into REMIND and ride along on any other state, never a BLOCK of their own.
     5.1.0 (KI-303): then the project's own checks, tools/local_checks/: their BLOCK blocks, their WARN reminds."""
-    result = with_local(verdict(message, settings, base, now, strict, transcript, stopped, shown), message, base, config)
+    result = only_reminds(with_local(verdict(message, settings, base, now, strict, transcript, stopped, shown), message, base, config), base, transcript)
     plan = plan_lines(config)
     if not plan:
         return result
@@ -1216,6 +1235,24 @@ def evaluate(message, settings, base, now, strict=False, transcript=None, config
     why = "PLAN (KI-152, reminder): " + "; ".join(line.lstrip("✗ ") for line in plan[:3]) + more
     return {**result, "state": "REMIND" if result["state"] == "PASS" else result["state"],
             "why": result["why"] + " | " + why}
+
+
+def only_reminds(result, base, transcript):
+    """6.0.0 (KI-481): a BLOCK is a REMIND while the user's own yes to that stands (consent.py grant --always ... -- stop-gate-remind). Asked at each
+    BLOCK, so it blocks again from the moment the yes is over. No yes, or nothing that can be looked up: it blocks, as ever."""
+    if result["state"] != "BLOCK" or not transcript:
+        return result
+    try:
+        consent = sibling("consent")
+        grant, session = consent.lasting(consent.STOP_REMINDS, base, transcript)
+    except Exception:  # noqa: BLE001
+        return result
+    if grant is None:
+        return result
+    words = " ".join(str(grant["cell"]["words"]).split())
+    why = (f"收工檢查照使用者說的只提醒（{str(grant['at'])[:10]}「{words[:80]}{'…' if len(words) > 80 else ''}」；他改變主意就跑 "
+           f"{consent.called()} done {grant['id']} --session {session}，馬上恢復照擋）")
+    return {**{k: v for k, v in result.items() if k not in ("changed", "shown")}, "state": "REMIND", "why": f"{why} | {result['why'].replace(' | ', ' ／ ')}"}  # one piece: nothing of it is held back
 
 
 def plan_lines(config):
@@ -1245,7 +1282,7 @@ def verdict(message, settings, base, now, strict=False, transcript=None, stopped
     """evaluate() without the plan tables: N16 / N17 / N2, the PO source check and N13. stopped: the change this conversation was already
     stopped for; it is not stopped for the same one again. "changed": the change N13 stops for now. shown,
     "shown": the same for a proof this conversation never saw."""
-    result = closing(message, settings, base, now)
+    result = closing(message, settings, base, now, transcript)
     po = po_unsourced(message, settings, base)
     if po is not None:
         if strict or settings["stop_gate"].get("po_source_strict") is True:
@@ -1269,6 +1306,8 @@ def verdict(message, settings, base, now, strict=False, transcript=None, stopped
                 return {**result, "notes": [*result["notes"], "~ NOTE N13 NOT_CHECKED 這個對話的紀錄不完整，回覆裡貼的輸出或檔案沒有核對" + (f"（{proof['cut']}）" if proof["cut"] is not True else "")]}
             if not proof or proof["id"] == shown:
                 return result
+            if proof.get("remind"):  # said once for the same words: `asked` (hook)
+                return {**result, "asked": proof}
             return {**result, "state": "BLOCK", "shown": proof["id"], "why": proof["why"] + " | " + result["why"] if result["state"] != "BLOCK" else result["why"] + " | " + proof["why"]}
         names = "、".join(fact["files"][:3]) + (f" 等 {len(fact['files'])} 個檔案" if len(fact["files"]) > 3 else "")
         why = (f"N13: 改了 {names} 之後（{fact['at'].astimezone():%H:%M}），還沒有跑過、開起來看過，或跑過但失敗。補一次驗證，或在回覆裡寫一行「沒測：原因」，兩種都會放行；同一次修改只停這一次")
@@ -1284,16 +1323,30 @@ def verdict(message, settings, base, now, strict=False, transcript=None, stopped
     return {**result, "state": "BLOCK", "why": why + " | " + result["why"]}
 
 
-def closing(message, settings, base, now):
+def handed_out(transcript):
+    """The order a message of this turn hands to another conversation: a call that sends one, or opens one, and names an order. From the call, whatever
+    language the closing words are in (KI-485). A subagent reports by itself when it ends, so it is not one."""
+    try:
+        found = calls_of(transcript)
+        for did in (c for c in (found[0] if found else ()) if not found[1] or c.at >= found[1]):
+            if re.search(r"(?:^|_)(?:SendMessage|send_message|start_session)$", did.name) and not did.failed and did.given.get("to") != "main":
+                order = re.search(r"\bWO-[A-Za-z0-9][\w.-]*", json.dumps(did.given, ensure_ascii=False))
+                if order:
+                    return order[0]
+    except Exception:  # noqa: BLE001 - nothing to read: the words still count
+        pass
+    return None
+
+
+def closing(message, settings, base, now, transcript=None):
     """The N16 / N17 / N2 part of evaluate()."""
     gate, notes = settings["stop_gate"], []
     items, why = todo_items(settings, base, now)
-    sent = bool(SENT.search(message or "")) and not SCHEDULED.search(message or "")
+    sent = handed_out(transcript) or bool(SENT.search(message or "")) and not SCHEDULED.search(message or "")
     wakes = wake_windows(settings, base, now)
     remind = []
     if sent and not wakes:
-        remind.append("N2: a request or dispatch went out and no next check is scheduled; record WAKE_AT (or a "
-                      "timer) to check its ACK")
+        remind.append(f"N2: {sent if isinstance(sent, str) else '工作或請求'} 交出去了，還沒排什麼時候回頭看：要等回覆就記 WAKE_AT 或計時器；對方做完會自己叫你就不用")
     overdue = overdue_lines(settings, base, now)
     if overdue:
         remind.append("N2: dispatch records past ACK_BY with no ACK: " + "; ".join(overdue))
@@ -1326,15 +1379,14 @@ def closing(message, settings, base, now):
     notes += listed
     if not open_items and not blocked:
         return {"state": "REMIND" if remind else "PASS", "why": " | ".join(
-            ["legal stop: all done" + (f" ({dropped} cancelled)" if dropped else "")] + remind),
+            ["legal stop: all done" + (f" ({dropped} cancelled)" if dropped else "") if items or TEMPLATE_ITEM not in todo_text else
+             "legal stop: nothing is on the todo list yet (it holds only the line of the template; work that is not finished goes there)"] + remind),
                 "notes": notes}
     legal = legal_stop(message, settings, base, now, marker, todo_text)
     problems = []
     if open_items and legal is None:
-        problems.append(f"N16: open work left and no legal stop; next doable item: {open_items[0]} (the only legal "
-                        f"stops: {marker}, usage stop line, all done; waiting for background work, or for the user "
-                        "to open a session or act, is not one). If that item is already with a worker or a running "
-                        "job, add `WAITING_ON: <order or job> CHECK_BY: <ISO time>` to its todo line")
+        problems.append(f"N16: 還有事沒做完，接著做：{open_items[0]}。等背景工作、等使用者操作都不算停的理由；已交給別人的，在那一行加 `WAITING_ON: <工單或工作> CHECK_BY: <ISO 時間>`；"
+                        f"只有使用者能決定的，回覆寫 {marker} 和要他決定什麼")
     need, note = needed_windows(settings, base)
     if note:
         notes.append(note)
@@ -1374,18 +1426,46 @@ def state_path(settings, base, session):
     return rt.at(base, settings["stop_gate"]["state_dir"]) / f"stop_gate-{safe}.json"
 
 
-def keep_for_agent(call, base, lines, now):
+def keep_for_agent(call, base, lines, now, said=()):
     """6.0.0 (KI-359): what this Stop reminds of also waits in notices.py: where a Stop reminder is shown to the user only,
     the agent gets it at its next tool call. A stop with nothing to say takes the old reminder of the session away."""
     try:
-        notices, session = sibling("notices"), str(call.get("session_id") or "-")
-        state = rt.state_home(base)
-        text = "\n".join(line for line in lines if line)
-        notices.post(state, f"stop:{session}", f"上一次停下時的提醒（使用者看得到，你當時收不到）：{text}" if text else "", now, session)
-        notices.project_check(state, now=now)
+        session, state = str(call.get("session_id") or "-"), rt.state_home(base)
+        rt.keep_for_model(state, f"stop:{session}", lines, session, now, "上一次停下時的提醒（使用者看得到，你當時收不到）：", said)
+        sibling("notices").project_check(state, now=now)
         sibling("heard").hear(state.parent, call)  # KI-375: for the start of the next round
     except Exception:  # noqa: BLE001 - a reminder never changes what the gate decided
         pass
+
+
+def asked_once(call, base, result, message, settings, now):
+    """KI-485: [line] about what no fact can settle, once for the same words, in any language: a block no tool printed (verdict's "asked"); and
+    where the conversation cannot be read, files of the project that changed within the hour while the message shows no output and no 沒測 line."""
+    try:
+        hints, session, proof = sibling("hints"), call.get("session_id") or "-", result.get("asked")
+        if proof:
+            key, text = proof["id"], proof["text"]
+        elif result["state"] == "BLOCK" or not message.strip() or calls_of(call.get("transcript_path")) is not None or \
+                settings["stop_gate"].get("done_needs_output") is False or real_output(message, settings, base, now, None):
+            return []
+        else:
+            said, work = NOT_TESTED.search(message), Work(settings, base)
+            if said and not NO_REASON.fullmatch(said["why"]):
+                return []
+            at = now.timestamp()
+            hour = Did("-", {}, now - datetime.timedelta(hours=1), None)
+            hour.end = now
+            changed = work.changed_since(hour, [work.home])
+            changed = sorted((p for p in changed if p.stat().st_mtime <= at), key=lambda p: -p.stat().st_mtime)
+            if not changed:
+                return []
+            key = hashlib.sha256("|".join(f"{p}:{p.stat().st_mtime}" for p in changed).encode("utf-8")).hexdigest()[:12]
+            text = hints.ask("這裡讀不到對話紀錄，只看得到一小時內改過的檔：", "、".join(p.name for p in changed[:4]), "改完有沒有跑過或打開看過？", "沒有就現在驗證",
+                             "有就貼出結果，不能驗證就寫一行「沒測：原因」")
+        line = hints.hint("N13", text, round_key=f"{session}:N13:{key}", state_dir=rt.state_home(base))
+        return [line] if line else []
+    except Exception:  # noqa: BLE001 - a reminder never changes what the gate decided
+        return []
 
 
 def still_open(call, base):
@@ -1419,20 +1499,31 @@ def hook(call, settings, base, now, fmt, config=None):
     except (OSError, ValueError):
         state = {}
     result = evaluate(message, settings, base, now, transcript=call.get("transcript_path"), config=config, stopped=state.get("changed"), shown=state.get("shown"))
-    hints = rule_hint_lines(call, settings, base, now) + still_open(call, base)  # 5.0.0 C3W hook #1: after the verdict, never part of it
+    hints = asked_once(call, base, result, message, settings, now) + rule_hint_lines(call, settings, base, now) + still_open(call, base)  # 5.0.0 C3W hook #1: after the verdict, never part of it
     tail = "".join("\n" + line for line in hints)
     try:
         note = sibling("tool_use").ledger_note(base, "stop", config)  # 5.1.0 (KI-319): said once per change, never a block
     except Exception:  # noqa: BLE001 - a reminder that cannot be made never stops the gate
         note = None
-    keep_for_agent(call, base, [result["why"] if result["state"] == "REMIND" else "", *hints], now)
+    digest = hashlib.sha256(message.encode("utf-8", "replace")).hexdigest()[:16]
+    again = state.get("hash") == digest and state.get("blocks", 0) >= settings["stop_gate"]["max_blocks"] and not result.get("changed") and not result.get("shown")  # another one: asked about again
+    again = result["state"] == "BLOCK" and (call.get("stop_hook_active") is True or again or state.get("consecutive", 0) >= CONSECUTIVE)
+    # KI-486: what a block says reaches the model by itself; why the turn may end is for the user only; a time that came is said once
+    fresh, before, keys = rt.times_once(result["why"], rt.at(base, settings["stop_gate"].get("todo_file")), state.get("times") or [])
+    if keys != (state.get("times") or []):
+        state["times"] = keys
+        sibling("_common").write_json_atomic(path, state)
+    told = hashlib.sha256(result["why"].encode("utf-8")).hexdigest()[:16]
+    lines = fresh[1:] if result["state"] == "REMIND" else fresh if again and state.get("told") != told else []
+    if before and (again or result["state"] == "REMIND"):
+        result = {**result, "why": " | ".join(fresh), "state": "PASS" if result["state"] == "REMIND" and len(fresh) < 2 else result["state"]}
+    keep_for_agent(call, base, [] if result["state"] == "BLOCK" and not again else [*lines, *hints], now, before)
     if note and result["state"] == "PASS":
         result = {**result, "state": "REMIND", "why": f"{result['why']} | {note}"}
     elif note:
         tail += "\n" + note
     for line in result["notes"]:
         print(line)
-    digest = hashlib.sha256(message.encode("utf-8", "replace")).hexdigest()[:16]
     if result["state"] != "BLOCK":
         if state.get("consecutive"):
             state["consecutive"] = 0
@@ -1441,12 +1532,10 @@ def hook(call, settings, base, now, fmt, config=None):
             return rt.hook_remind(f"STOP_GATE: REMIND {result['why']}{tail}")
         print(f"STOP_GATE: PASS {result['why']}{tail}")
         return 0
-    max_blocks = settings["stop_gate"]["max_blocks"]
-    again = state.get("hash") == digest and state.get("blocks", 0) >= max_blocks and not result.get("changed") and not result.get("shown")  # another one: asked about again
-    if call.get("stop_hook_active") is True or again or state.get("consecutive", 0) >= CONSECUTIVE:
+    if again:
         return rt.hook_remind(f"STOP_GATE: REMIND (already blocked once) {result['why']}{tail}")
     state = {"hash": digest, "blocks": (state.get("blocks", 0) + 1) if state.get("hash") == digest else 1,
-             "consecutive": state.get("consecutive", 0) + 1, "at": rt.iso(now), "changed": result.get("changed") or state.get("changed"), "shown": result.get("shown") or state.get("shown")}
+             "consecutive": state.get("consecutive", 0) + 1, "at": rt.iso(now), "times": keys, "told": told, "changed": result.get("changed") or state.get("changed"), "shown": result.get("shown") or state.get("shown")}
     sibling("_common").write_json_atomic(path, state)
     return rt.hook_block(f"STOP_GATE: BLOCK {result['why']}{tail}", fmt)
 

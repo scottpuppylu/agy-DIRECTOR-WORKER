@@ -1398,7 +1398,18 @@
     "hook #8: a verified approve keeps the approval with the user's words (H-185):"
    ],
    "because": "KI-018：對話紀錄沒寫這句話是誰送的，核准改記 UNVERIFIED 加警告，不擋；別的對話送來的也長一樣。舊測試的使用者訊息沒寫；加上使用者的標記後同一個檢查全過"
-  }
- ],
+  },
+    {"kind": "old test", "name": "test_runtime_guards_400", "checks": ["n16: open doable work and no legal stop blocks, naming the next item; n17 asks for the wake time:", "n2 stop: a dispatch with no next check reminds (never blocks) and lists overdue ACKs:", "n16: a platform task list (JSON) is read too:"], "because": "收工檢查的訊息由英文改成中文；擋或提醒和結束碼不變。舊測試只把英文字句換成新的中文後，同一個檢查全過"},
+    {"kind": "old test", "name": "test_runtime_known_400", "checks": ["b8c PO source: the closing check reminds:"], "because": "收工檢查的訊息由英文改成中文；擋或提醒和結束碼不變。舊測試只把英文字句換成新的中文後，同一個檢查全過"},
+    {"kind": "old test", "name": "test_ki_045_wait_for_user_not_valid_stop", "checks": ["ki 045 wait: 'Waiting for the user to open the session before going on.' with doable work blocks", "ki 045 wait: '等使用者開 session 再繼續。' with doable work blocks", "ki 045 wait: '等使用者操作完再說。' with doable work blocks"], "because": "收工檢查的訊息由英文改成中文；擋或提醒和結束碼不變。舊測試只把英文字句換成新的中文後，同一個檢查全過"},
+    {"kind": "old test", "name": "test_ki_288_dispatched_items_are_waiting", "checks": ["ki 288 counter:"], "because": "收工檢查的訊息由英文改成中文；擋或提醒和結束碼不變。舊測試只把英文字句換成新的中文後，同一個檢查全過"},
+    {"kind": "old test", "name": "test_ki_292_blocked_expires_cancelled_inline", "checks": ["ki 292: once UNBLOCK_AT has passed the item is doable again", "ki 292: a legal stop still stands, the passed items are a reminder:"], "because": "收工檢查的訊息由英文改成中文；擋或提醒和結束碼不變。舊測試只把英文字句換成新的中文後，同一個檢查全過"},
+    {"kind": "old test", "name": "test_ki_293_po_status_is_not_an_instruction", "checks": ["ki 293 counter: --strict still blocks a new instruction:"], "because": "收工檢查的訊息由英文改成中文；擋或提醒和結束碼不變。舊測試只把英文字句換成新的中文後，同一個檢查全過"},
+    {"kind": "old test", "name": "test_ki_045_template_has_todo", "checks": ["ki 045 template: stop_gate reads the template"], "because": "KI-443（有意的行為改變，總監確認）：範本那一行沒人動過，不算待辦，收工不再因它而擋"},
+    {"kind": "check", "name": "ki 045 template: stop_gate reads the template's TODO section (the placeholder is one open item)", "now": "ki 045 template: stop_gate reads the template's TODO section (KI-443: the placeholder as it came is no item)", "because": "KI-443：範本那一行沒人動過，不算沒做完的事；改過或加了一行照舊擋"},
+    {"kind": "check", "name": "ki183 a PO-only case: quiet", "now": "ki183 a PO-only case: asked about with its own words, and told to stay", "because": "KI-485：不看字猜是哪一種事，附原句問一次，並寫明該由使用者決定的留給他"},
+    {"kind": "option", "name": "tools/resume_inject.py --max-bytes", "changed": "沒寫時由 2048 改成 3072；寫了的（指令或設定檔）照用", "because": "KI-476：四行表頭、TODO 和不要重做的事也放得進去"},
+    {"kind": "rule", "name": "tools/guard_rules.json G12", "changed": "只加不減：多擋 wipefs、sgdisk、blkdiscard、shred 直接清整顆磁碟；只看不動的寫法不擋", "because": "DEEP_E 卡 1：同樣一個指令清掉整顆磁碟，以前沒擋"}
+  ],
  "calls": []
 }

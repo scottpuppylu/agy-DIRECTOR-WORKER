@@ -30,6 +30,17 @@ RULE_NO_PURPOSE naming what the table lacks. An enforced_by `file:function` must
 of the checkout that defines that function, and a test name a function of a self-test suite (tools/selftest.py,
 adapters/*/selftest*.py), else RULE_FIELD.
 
+6.0.0 (KI-485): what a stop goes by. A row that stops (form block / ask, or check with severity FAIL), and every id of a purpose table once the
+file has a `stops` map, says `basis`: fact (a file, a field that is filled or not, a hash, an exit code, a number, git, the syntax of a
+command), verbatim (the exact words are in a record), read (the Director read the text and kept one line why), or words (the program guesses
+what a text means). words is only allowed with a way out in `read_exit`: the name of a check in consent.py READ_AND_GO (the text goes to the
+Director, his one line lets it go), or `mark:<text>`, the mark with a reason that whoever read it writes on the line itself. `basis_on`: what it looks at; `other_languages`: "same", or what is different when the project writes in
+another language (nobody can say "same" for words). The row holds them, or `stops`: {"<id>": {...}} beside `rules`; a stop that is in no
+purpose table is written there as "<tool>:<code>" with `code`: ["tools/x.py:function"]. RULE_NO_BASIS: missing or not one of these;
+RULE_WORDS_NO_EXIT: words with no such way out; RULE_BASIS_WORDS: it says fact or verbatim, and the function named in `code` / enforced_by
+matches words of a language; name them in `field_words` when they are only DW's own field names, marks or headings (a format, the same in every
+language). Asked of a row added or changed in 6.0.0 or later, and of any row that carries a basis; an older registry is left as it is.
+
 --changed-since REV also asks rule_change.py (S6) which normative sentences were added or changed since REV: each
 must be registered (a row whose source is that file and whose sentence or id it holds, or a row whose anchor is the
 sentence's anchor), else RULE_UNREGISTERED. The legal exit for a sentence that is not a rule is to end it with
@@ -45,8 +56,8 @@ RULE_ID_PREFIX: a variant's own BLOCK_RULES id does not start with its prefix, o
 declares an id of its own; two prefixes overlap. The legal exit is the rename the message names (a variant using a
 base G-number for the same base rule is fine).
 
-Problems: RULE_SCHEMA, RULE_FIELD, RULE_DUPLICATE, RULE_NO_PURPOSE, RULE_UNREGISTERED, RULE_ID_SCHEMA,
-RULE_ID_COLLISION, RULE_ID_PREFIX, one line each. Exit 0 pass, 1 a problem, 2 cannot run (no registry at all, an
+Problems: RULE_SCHEMA, RULE_FIELD, RULE_DUPLICATE, RULE_NO_PURPOSE, RULE_NO_BASIS, RULE_WORDS_NO_EXIT, RULE_BASIS_WORDS, RULE_UNREGISTERED,
+RULE_ID_SCHEMA, RULE_ID_COLLISION, RULE_ID_PREFIX, one line each. Exit 0 pass, 1 a problem, 2 cannot run (no registry at all, an
 unreadable repo, an unknown REV).
 """
 import argparse
@@ -63,6 +74,9 @@ FORMS = ("block", "ask", "remind", "hint", "check", "test", "standard", "text", 
 REQUIRED = ("id", "layer", "source", "sentence", "form", "enforced_by", "added")
 EXTRA = {"hint": ("purpose", "trigger"), "remind": ("purpose", "trigger"), "check": ("purpose", "severity"),
          "standard": ("standard",), "judgment": ("judgment_reason", "verify"), "text": ("judgment_reason",)}
+BASES = ("fact", "verbatim", "read", "words")  # 6.0.0 (KI-485): what a stop goes by
+BASIS_FROM = (6, 0, 0)
+A_LANGUAGE = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]")  # DW writes its word lists in Chinese first; a list with none of it is not seen
 NO_TOOL = ("standard", "text", "judgment")  # forms that may have an empty enforced_by
 VERSION = re.compile(r"^\d+\.\d+\.\d+([-+][0-9A-Za-z.+-]+)?$")
 FUNC_REF = re.compile(r"^(?P<file>[^:\s]+\.(py|ps1|sh|js|ts)):(?P<func>[A-Za-z_][A-Za-z0-9_.]*)$")
@@ -269,6 +283,112 @@ def row_problems(row, repo, purposes, tests):
     return out
 
 
+def read_exits(repo):
+    """The names of the checks whose words the Director may let go (consent.py READ_AND_GO, a variant's read_and_go)."""
+    path = pathlib.Path(repo) / "tools" / "consent.py"
+    try:
+        consent = _load("consent", path.parent if path.is_file() else TOOLS)
+        return set(consent.words_checks())
+    except Exception:  # noqa: BLE001 - a table nobody can read offers no way out
+        return set()
+
+
+def _source(repo, rel):
+    try:
+        return (pathlib.Path(repo) / rel).read_text(encoding="utf-8-sig", errors="replace")
+    except OSError:
+        return ""
+
+
+def language_words(repo, ref):
+    """The word lists of a language that the function REF (`file:function`) matches a text with: the patterns it names or writes itself."""
+    rel, _, func = ref.partition(":")
+    try:
+        tree = ast.parse(_source(repo, rel))
+    except (SyntaxError, ValueError):
+        return []
+    text = lambda node: "".join(c.value for c in ast.walk(node) if isinstance(c, ast.Constant) and isinstance(c.value, str))  # noqa: E731
+    named = {t.id: text(n.value) for n in tree.body if isinstance(n, ast.Assign) for t in n.targets
+             if isinstance(t, ast.Name) and isinstance(n.value, ast.Call) and getattr(n.value.func, "attr", "") == "compile"}
+    found = []
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) or node.name != func.split(".")[-1]:
+            continue
+        for part in ast.walk(node):
+            if isinstance(part, ast.Name) and part.id in named:
+                found.append((part.id, named[part.id]))
+            elif isinstance(part, ast.Call) and getattr(getattr(part.func, "value", None), "id", "") == "re" and part.args:
+                found.append((text(part.args[0])[:40], text(part.args[0])))
+    return list(dict.fromkeys(name for name, words in found if A_LANGUAGE.search(words)))
+
+
+def basis_problems(where, row, repo, exits, refs=()):
+    """6.0.0 (KI-485): what is missing or wrong in what ROW says it stops by."""
+    basis, out = row.get("basis"), []
+    if basis not in BASES:
+        return [f"RULE_NO_BASIS {where}: basis {basis!r} is not one of {', '.join(BASES)}; a stop says what it goes by. Look for a fact first (a file, a "
+                "field, a hash, an exit code); a text goes to the Director to read; else only remind"]
+    out += [f"RULE_NO_BASIS {where}: {key} is empty" for key in ("basis_on", "other_languages") if not _text(row.get(key))]
+    way = str(row.get("read_exit") or "")
+    marked = way.startswith("mark:") and len(way) > 5 and any(way[5:].strip() in _source(repo, ref.partition(":")[0]) for ref in refs)
+    if basis == "words" and way not in exits and not marked:
+        out.append(f"RULE_WORDS_NO_EXIT {where}: it stops at what words seem to mean, and read_exit {row.get('read_exit')!r} is no check of consent.py "
+                   "READ_AND_GO (nor `mark:<the line with a reason>` that its own code reads); go by a fact, let the Director read it and say one line (read_exit), or only remind")
+    if basis == "words" and str(row.get("other_languages")).strip().lower() == "same":
+        out.append(f"RULE_NO_BASIS {where}: words are not the same in another language; other_languages says what is missed there")
+    if basis in ("fact", "verbatim") and not _text(row.get("field_words")):
+        for ref in refs:
+            words = language_words(repo, ref)
+            if words:
+                out.append(f"RULE_BASIS_WORDS {where}: basis {basis}, but {ref} matches words of a language ({', '.join(words[:3])}); it is `words`, or "
+                           "field_words says which of DW's own field names or marks they are")
+    return out
+
+
+def _version(row):
+    found = [tuple(map(int, re.findall(r"\d+", str(row.get(k)))[:3])) for k in ("added", "changed") if VERSION.match(str(row.get(k)))]
+    return max(found, default=(0, 0, 0))
+
+
+def all_basis_problems(repo, rows, purposes):
+    """RULE_NO_BASIS, RULE_WORDS_NO_EXIT and RULE_BASIS_WORDS of the rows that stop and of each registry's `stops`."""
+    out, exits, stops = [], None, {}
+    for path in registry_files(repo):
+        try:
+            table = json.loads(path.read_text(encoding="utf-8-sig")).get("stops")
+        except (OSError, ValueError, AttributeError):
+            continue
+        label = _label(path, repo)
+        if table is not None and not (isinstance(table, dict) and all(isinstance(v, dict) for v in table.values())):
+            out.append(f"RULE_SCHEMA {label}: stops is not a map of id to what it stops by")
+            continue
+        stops[label] = table
+    exits = read_exits(repo) if any(stops.values()) or any("basis" in r or _version(r) >= BASIS_FROM for r in rows) else set()
+    for row in rows:
+        halts = row.get("form") in ("block", "ask") or row.get("form") == "check" and row.get("severity") == "FAIL"
+        said = {**((stops.get(row.get("_file")) or {}).get(row.get("id")) or {}), **row}
+        if halts and ("basis" in said or _version(row) >= BASIS_FROM):
+            refs = [r for r in row.get("enforced_by") or [] if isinstance(r, str) and FUNC_REF.match(r)]
+            out += basis_problems(f"{row['_file']} {row.get('id')}", said, repo, exits, refs)
+    known = {row.get("id") for row in rows}
+    for label, table in stops.items():
+        for rid, said in (table or {}).items():
+            code = said.get("code") if isinstance(said.get("code"), list) else []
+            for ref in code:
+                hit = FUNC_REF.match(str(ref))
+                if not hit or not _defined(repo, hit["file"], hit["func"]):
+                    out.append(f"RULE_FIELD {label} stops {rid}: code {ref} not found in the checkout")
+            if rid not in purposes and rid not in known and not code:
+                out.append(f"RULE_FIELD {label} stops {rid}: no purpose table and no row has this id; a stop of its own names its `code`")
+            if rid not in known:
+                out += basis_problems(f"{label} stops {rid}", said, repo, exits, code)
+    base = "/".join(BASE_FILE)
+    if stops.get(base):  # every rule of the base that can stop a call or a file
+        own = {rid for rid in purposes if ":" not in rid} & (base_rule_ids(repo) | known)
+        out += [f"RULE_NO_BASIS {base} {rid}: a rule that stops and is not in `stops`; say what it goes by" for rid in sorted(own - set(stops[base]) - known)]
+    return out
+
+
 def registered(change, rows):
     """True when a row covers this changed sentence (same file and its id or sentence in it, or the same anchor)."""
     file, anchor, sentence = change.get("file", ""), change.get("anchor", ""), change.get("sentence", "")
@@ -410,6 +530,7 @@ def check(repo, changed_since=None, ids_path=None):
                 problems.append(f"RULE_DUPLICATE {rid}: in {seen[rid]} and {row.get('_file')}")
             else:
                 seen[rid] = row.get("_file")
+    problems += all_basis_problems(repo, rows, purposes)  # 6.0.0 (KI-485)
     if changed_since:
         change = _load("rule_change", pathlib.Path(repo) / "tools" if (pathlib.Path(repo) / "tools" / "rule_change.py").is_file() else TOOLS)
         try:
