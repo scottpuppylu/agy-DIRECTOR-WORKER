@@ -193,7 +193,8 @@ BLOCK_RULES = [
     {"id": "AG_PROTECT",
      "purpose": "a worker does not change the Director's governance files in a protected DIRECTOR folder (--protect): "
                 "DIRECTOR_LOG.md, DIRECTOR_STATE.md, PO_PENDING.md, director_work.json, .sessions.json, the setup "
-                "state, orders/, tools/, adapters/ and brief-history/, by a file tool or a shell write",
+                "state, orders/, tools/, adapters/ and brief-history/, by a file tool or a shell write; in a project without "
+                "a registered Director the user's own conversation writes PO_PENDING.md (6.0.0 KI-450)",
      "why_not_remind": "these files are the orders, the record and the checks every other line runs on; a worker that "
                        "rewrites its own order or the tools that check it has already changed what the others see, "
                        "and a reminder after the write cannot undo that",
@@ -314,7 +315,8 @@ DIRECTOR_PROTECTED_REL = (
     "brief-history/**",
 )
 PS_PATH_ARG_RE = re.compile(r"^-(?:path|literalpath|filepath):(.+)$", re.I)
-FAST_READ = re.compile(r"mcp__(?:agy-fast|dw)__(?:quick_outline|batch_search|read_slices)")  # server and tool: another server may use the name
+# server and tool: another server may use the name. KI-451: call_mcp_tool names a plugin's server with the plugin (agy-fast_fast)
+FAST_READ = re.compile(r"mcp__(?:agy-fast(?:_fast)?|dw)__(?:quick_outline|batch_search|read_slices)")
 # 4.0.0+agy.8 review fix P2-7: irreversible git stays blocked in beginner (--hard-only) mode.
 HARD_ONLY_GUARD_IDS = ("G01",)
 HARD_ONLY_DANGER_IDS = ("D01", "D02", "D03")
@@ -334,6 +336,24 @@ def agy_pause_verdict(call, hg, rules_data, profile):
 
 
 UNCHECKED = []  # 6.0.0 KI-404: (what, error) of this call: checks that could not look; main() queues them for PreInvocation
+
+
+def _writes_own_page(call, raw_payload, sessions, protect_dirs, hg):
+    """6.0.0 KI-450: does this call write DIRECTOR/PO_PENDING.md, the list of what waits for the user, and nothing else, by a file tool, in
+    the user's own conversation of a project where no Director is registered? Then the one writing is the Director. A subagent, a
+    registered worker, and any conversation beside a registered Director are held as before, and so is every other file of the folder."""
+    if call.get("tool_name") not in hg.WRITE_TOOLS or call.get("extra_shell_cmds"):
+        return False
+    known = ((sessions or {}).get("sessions") or {}).values()
+    if any((e.get("profile") if isinstance(e, dict) else e) == "director" for e in known) or not _user_here(call, raw_payload, sessions, hg):
+        return False
+    pages = [pathlib.Path(p) / "PO_PENDING.md" for p in protect_dirs]
+    if any(p.is_symlink() or p.is_file() and p.stat().st_nlink > 1 for p in pages):  # another name of some other file
+        return False
+    pages = {hg.canonical(p) for p in pages}
+    asked = [(call.get("tool_input") or {}).get(f) for f in hg.PATH_FIELDS] + list(call.get("extra_write_paths") or [])
+    asked = [p for p in asked if isinstance(p, str) and p]
+    return bool(asked) and all(hg.canonical(p, call.get("cwd")) in pages for p in asked)
 
 
 def _user_here(call, raw_payload, sessions, hg):
@@ -1474,6 +1494,8 @@ def _run_400_b7_checks(a, call, b7_calls, is_director_session, log_decision, hg,
     run_b7_guard = bool(a.b7_pre_tool or a.director_no_edit)
     if run_b7_guard:
         for sub in b7_calls[1 if call.get("extra_shell_cmds") else 0:]:  # a terminal of an MCP server is judged by its lines
+            if FAST_READ.fullmatch(str(sub.get("tool_name"))):
+                continue  # KI-451: as in _main and in 5.1.0: the base would ask what this tool does
             box = _notices_waiting(sub)
             blk, r_lines = _base_pre_tool(hg, a.config, _scratch_named_for_base(sub) if own is not None and own(sub) else sub, is_director_session)
             r_lines = _notices_back(box, r_lines)
@@ -1739,6 +1761,9 @@ def _main(argv, seen):
         hits.extend(_extra_hits(alt, rules_data, a.rules, profile, protect_dirs, hg))
         if why_builtin is None and not why_prot:
             why_builtin = hg.reason(alt["tool_input"]["command"], alt_flavor)
+
+    if any(h[1] == "AG_PROTECT" for h in hits) and _writes_own_page(original, raw_payload, sessions, protect_dirs, hg):
+        hits = [h for h in hits if h[1] != "AG_PROTECT"]  # KI-450
 
     # 5.0.0: AG53 is the narrower credential rule; like the base `overrides` field, its message replaces G50's
     # (both deny: `cat ~/.gemini/*.json` is stopped either way, the agent sees the Gemini-specific reason)

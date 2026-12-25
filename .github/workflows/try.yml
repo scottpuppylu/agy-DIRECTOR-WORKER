@@ -1,0 +1,54 @@
+# Only on try/ branches: the adapter's own tests, and the newest groups of the shared ones. Never part of a release.
+name: try
+
+on:
+  push:
+    branches: ["try/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: try-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  adapter-windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python -B -I -X utf8 adapters/antigravity/selftest_antigravity.py
+
+  adapter-windows-old:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.9"
+      - run: python -B -I -X utf8 adapters/antigravity/selftest_antigravity.py
+
+  newest:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: >-
+          python -I -X utf8 -c "import re,glob,subprocess,sys; g=[m for f in sorted(glob.glob('tools/selftests/test_b20_*.py')) for m in re.findall(r'^def (test_\w+)', open(f, encoding='utf-8').read(), re.M)]; print(len(g)); sys.exit(subprocess.call([sys.executable, '-I', '-X', 'utf8', 'tools/selftest.py', '--only', ','.join(g), '--jobs', '4']) if g else 0)"
