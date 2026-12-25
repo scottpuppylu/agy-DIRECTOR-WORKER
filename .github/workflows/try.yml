@@ -1,0 +1,34 @@
+# Only on try/ branches: single commands of one worker, side by side. Never part of a release.
+name: try
+
+on:
+  push:
+    branches: ["try/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: try-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  run:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{"n": 1, "cmd": "python -B -I -X utf8 adapters/antigravity/selftest_antigravity.py 2>&1 | grep -a 'FAIL\\|SELFTEST\\|failures' | grep -av 'failures=0' | tail -40"}, {"n": 2, "cmd": "python -I -B -X utf8 tools/selftest.py --jobs 4 --only test_ki_449_a_suggested_command_is_not_stopped 2>&1 | tail -40"}, {"n": 3, "cmd": "git show HEAD^1:adapters/antigravity/agy_guard_main.py > adapters/antigravity/agy_guard_main.py; python -B -I -X utf8 adapters/antigravity/selftest_antigravity.py --only test_ki_474_agy_a_fast_reading_tool_reads_no_credentials 2>&1 | grep -a 'FAIL\\|failures' | cut -c1-140 | tail -39"}]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.9"
+      - shell: bash
+        env:
+          CMD: ${{ matrix.cmd }}
+        run: bash -c "$CMD"
