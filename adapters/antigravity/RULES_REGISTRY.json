@@ -45,11 +45,12 @@
    "id": "AG_PROTECT",
    "layer": "antigravity",
    "source": "adapters/antigravity/README.md#三、R6 與已知邊界（不誇大能力）",
-   "sentence": "開了 --protect 時，工作者不改 DIRECTOR 的治理檔（DIRECTOR_LOG、DIRECTOR_STATE、PO_PENDING、director_work.json、orders/、tools/、adapters/、brief-history/ 等），檔案工具和 shell 寫入都算。",
+   "sentence": "開了 --protect 時，工作者不改 DIRECTOR 的治理檔（DIRECTOR_LOG、DIRECTOR_STATE、PO_PENDING、director_work.json、orders/、tools/、adapters/、brief-history/ 等），檔案工具和 shell 寫入都算；專案沒有登記總監時，使用者自己的對話可以用寫檔工具寫 PO_PENDING.md。",
    "form": "block",
    "enforced_by": [
     "adapters/antigravity/agy_guard_main.py:_custom_director_protect",
     "test_c4s_ag_protect_registered",
+    "test_ki_450_agy_the_own_pending_page",
     "test_agy_guard"
    ],
    "added": "5.0.0"

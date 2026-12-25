@@ -23,7 +23,8 @@ DONE: 完成項目，每項寫結論，並附證據路徑或下面索引的編�
 |---|---|---|---|---|
 | 1 | | | | |
 SIBLINGS_CHECKED: （修錯、改既有的東西時）同類查了哪些、各自有沒有一樣的問題、一起修了還是留給誰；沒有同類寫 NONE（6.0.0，KI-392）
-DECIDED_FOR_PO: 工單沒寫、你自己選的（使用者看得到的），和怎麼改回去；沒有寫 NONE（6.0.0，KI-399）
+KEPT: （改外觀、換版面、搬動既有的東西時）原本有的逐項寫保留／改／拿掉＋誰說的，附新舊並排；不用就寫 N/A 原因
+DECIDED_FOR_PO: 工單沒寫、你自己選的（使用者看得到的）、選錯會怎樣、怎麼改回去；沒有寫 NONE（6.0.0，KI-399）
 TESTS: 實際執行的測試與結果；沒跑的寫 NOT_RUN
 SCOPE_CHECK: PASS | VIOLATION | NOT_RUN，貼 scope_check.py 的最後一行
 PROTECTED_CHANGED: （有保護的測試檔時）照抄 scope_check.py 印的那一行：改到的保護測試檔，或 NONE（3.0.0 B4）
@@ -34,8 +35,8 @@ RAN: （選用）一行一個實際跑過的指令：- `指令` exit=N at=HH:MM
   2.2.5 起用 ran_line.py 產生，不手打：ran_line.py --to 報告 -- 指令（代跑）或 --exit N --cmd "指令"（剛跑完補記）
   工單要求跑測試就要有 RAN 行；沒有的話 report_vs_audit.py 印 WARN no_ran（5.1.0 KI-317）
   總監用 report_vs_audit.py 拿 RAN 和 TESTS / EVIDENCE / DONE 裡的 selftest、Unity、Blender、雜湊指令對動作紀錄
-  自寫腳本和暫存輸出放 WORK_DIR，不放 scratchpad 或系統暫存資料夾（算工作區外，總監重跑不到；docs/02）
-ACCEPTANCE: 工單第 2 欄每條一列，不增不減。狀態：AUTO 填 PASS / FAIL / BLOCKED / UNVERIFIED；
+  自寫腳本和暫存輸出放 WORK_DIR（docs/02）
+ACCEPTANCE: 工單第 2 欄每條一列，不增不減。狀態：AUTO 填 PASS / FAIL / BLOCKED / UNVERIFIED，BLOCKED 寫被什麼擋住、怎麼解；
   REVIEW 最多填 READY_FOR_REVIEW；PO 只填 PENDING_PO。AUTO 填 PASS 時證據欄寫 evidence_record 的 .json 檔名。
   交件前跑 gate_check.py --match 本報告 工單 --evidence-dir 證據資料夾
 | ID | 實際 | 證據 | 狀態 |
@@ -58,7 +59,8 @@ PACK_CHECK: 照抄 pack_check.py check 的最後一行（要 PASS）
 BLIND_AUDIT: 照抄 transcript_audit.py blind 的最後一行（要 PASS；不是 PASS 這次審查就是 REVIEW_INVALID）
 PO_FOUND_MISSES: PO 先發現、審查漏掉的缺點；沒有寫 NONE
 REVIEW_SYSTEM_FAILURES: 審查系統本身的失敗（審查跑不完、稽核 FAIL、包超過 50 MB）照實寫；沒有寫 NONE
-DECISIONS_NEEDED: 送總監（技術）或標明「PO 保留」；要 PO 看的圖片路徑；有更好的做法也寫這裡
+DECISIONS_NEEDED: 送總監（技術）或標明「PO 保留」；要 PO 看的圖片路徑
+BETTER_WAY: 做的時候想到、這張沒做的更好做法，一個一行「- BW-1 做法｜好在哪｜代價」；沒有寫 NONE
 NEXT: 下一步與資源需求（重資源分鐘數）
 DOWNSTREAM_SYNC: （有 DOWNSTREAMS 清單、又修了 P0／P1 時必填）<repo> pending | done | n/a
 RESEARCH_COST: （有外部研究時）用了哪些 AI／工具、幾輪、花多少時間
@@ -66,6 +68,6 @@ CONCLUSION_CLASS: （有研究結論時）每條結論標 立即修／先建模�
 ```
 
 不寫分數或 PASS 進盲審層；中途進度寫 RESUME_STATE，不另外發訊息。
-摘要段＝首行到 RESULT 那幾行（2.2.5）：lead 預設只讀這段和 HANDOFF.md（`templates/HANDOFF.md`），要查細節才往下讀，所以結論和缺口都要寫在這段。
+摘要段＝首行到 RESULT 那幾行：lead 預設只讀這段和 `HANDOFF.md`，結論和缺口都要寫在這段。
 
-數值帶單位（4.0.0，L-400-22）：ACCEPTANCE 的「實際」和報告裡其他給機器讀的數值寫單位（`200 ms`、`5 %`），不寫裸數字；結束碼和版本號除外。工程、功能之外，「領域正確」另寫一項狀態（`docs/02`）。
+數值帶單位；「領域正確」另寫一項狀態（`docs/02`）。

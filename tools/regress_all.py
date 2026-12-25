@@ -93,14 +93,35 @@ name whose number is not one of its ki entries is `~ WARN REG_KI_NAME`.
        them (each field, row, cell and section taken out, blank or filled with words that say nothing) are checked by both too:
        the line `ORDERS:`, group `orders`. `--record LOG SUITE ...` is how it runs a suite.
 
+6.0.0 (KI-472), making the tests of any project fast without losing one; none of these needs a registry:
+  regress_all.py --tests-from OLD [--to REV] [--repo DIR] [--tests GLOB ...] [--old-logs FILE ...] [--new-logs FILE ...]
+                 [--moved MAP.json] [--write-list TABLE.md]
+       where every single check of the test files of OLD (a commit) is now: same file, moved, rewritten (the nearest one is shown), gone, or
+       fewer copies (the same line stood there 3 times and now once: what a shared preparation loses first). --old-logs / --new-logs, JUnit
+       XML or TAP of both: also what ran before and does not run now. MAP.json {"old line": "where it is now and why it is the same"}: what
+       somebody has looked at. Last line `CHECK_MAP: OK|WARN|NOT_CHECKED`, exit 0 / 1 / 3. It cannot see a loop with fewer rounds.
+  regress_all.py --each TESTS.json [--tests GLOB ...] [--part K/N] [--jobs N] [--changed REV] [--learn] [-- COMMAND ... {file}]
+       runs every test file by itself, the longest first, and says how long each took. TESTS.json is written by --learn:
+         {"schema": "dw-tests/1", "command": ["python", "-m", "pytest", "-q", "{file}"], "all_when": ["package.json"],
+          "tests": {"tests/test_a.py": {"seconds": 12, "print": "...", "only": ["src/a.py", "tests/helpers/"], "holds": "..."}}}
+       --part K/N   the K-th of N shares of about the same seconds, for N machines at the same time
+       --changed R  after a change since R only the files it can reach, all when that cannot be told. `only` is what a person writes: what the
+                    file looks at (`src/` a folder). --learn runs the file with nothing else there, and only when exit code and output are the
+                    same is the list used (`holds`). A file without a proven list always runs. What did not run is named, never called passed.
+       TIMES_OLD    a quarter or more of the files are new or other than when they were timed
+       Last line `EACH: PASS|FAIL|NOT_RUN`, exit 0 / 1 / 2. Before a release: without --changed.
+
 The last line is `REGRESS: PASS|FAIL tests=n run=n failed=n skipped=n other_layer=n` (`mode=check` with --check).
 Exit 0 pass, 1 fail, 2 cannot run (no registry, unreadable JSON, no suite to load). Standard library only.
 """
 import argparse
 import ast
+import collections
 import concurrent.futures
 import difflib
+import fnmatch
 import functools
+import hashlib
 import importlib.util
 import inspect
 import io
@@ -114,6 +135,8 @@ import sys
 import tarfile
 import tempfile
 import threading
+import time
+import xml.etree.ElementTree
 
 HERE = pathlib.Path(__file__).resolve().parent
 SCHEMA = "dw-regressions/1"
@@ -1073,6 +1096,259 @@ def old_tests(a, repo):
     return 1 if bad or failed else 0
 
 
+# ---- 6.0.0 (KI-472): merging and splitting the tests of any project ----
+# The table old check -> new place: from the user's own project (assert_map.py there). "Skipped from now on": the idea of SpecGuard
+# src/core/weakening.ts @809e9496 (MIT, Copyright (c) 2024 SpecGuard). When to run everything after all, and TIMES_OLD: GSD Core
+# scripts/affected-tests-lib.cjs @a6e9f258 (MIT, Copyright (c) 2026 Open GSD). A list of files is proved in a folder with nothing else in it: how
+# Bazel's sandbox does it (documentation). The code is our own.
+
+CHECK_LINE = re.compile(r"(?<![\w])(?:assert(?:\.\w+)*\s*\(|assert\s+(?![(=:]|from\b)|self\.assert\w+\s*\(|(?:t|test|chai)\.(?:is|not|true|false|deepEqual|equal|ok|throws)\s*\(|expect\s*\(|(?:check|expect_\w+|ok|eq)\s*\(|pytest\.raises\s*\()")
+SKIP_LINE = re.compile(r"(?<![\w])(?:(?:it|test|describe)\.(?:skip|todo|only)\b|x(?:it|describe)\s*\(|@(?:pytest\.mark\.(?:skip|xfail)\w*|unittest\.skip\w*|Disabled|Ignore)|pytest\.skip\s*\(|\bt\.Skip\w*\()")
+TEST_FILES = ["tests/*", "test/*", "*/tests/*", "*/__tests__/*", "*.test.*", "*.spec.*", "test_*.py", "*/test_*.py", "*_test.go"]
+CHECK_SAYS = {"gone": "gone", "fewer": "fewer copies", "changed": "rewritten: is it as strict", "skip": "skipped from now on", "unrun": "ran before, not now"}
+
+
+def git_text(repo, *args):
+    done = subprocess.run(["git", "--no-optional-locks", "-c", "core.quotePath=false", "-C", str(repo), *args], capture_output=True, stdin=subprocess.DEVNULL, timeout=120)
+    if done.returncode:
+        raise OSError(done.stderr.decode("utf-8", "replace").strip()[:200])
+    return done.stdout.decode("utf-8", "replace")
+
+
+def hits(path, patterns):
+    """`src/` is a whole folder; `*` goes across folders."""
+    return any(fnmatch.fnmatchcase(path, p + "*" if p.endswith("/") else p) for p in patterns)
+
+
+def repo_files(repo, patterns, rev=None):
+    names = git_text(repo, "ls-tree", "-r", "--name-only", "-z", rev) if rev else git_text(repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    return sorted(n for n in set(names.split("\0")) if n and hits(n, patterns) and (rev or (repo / n).is_file()))
+
+
+def lines_with(text, shape):
+    return [re.sub(r"\s+", " ", line).strip().rstrip(";,") for line in text.splitlines()
+            if shape.search(line) and not line.lstrip().startswith(("//", "#", "*", "def ", "function "))]
+
+
+def tests_that_ran(files):
+    """{"ran": Counter(name), "skipped": Counter(name)} of JUnit XML or TAP; without the file: a merge changes that."""
+    out = {"ran": collections.Counter(), "skipped": collections.Counter()}
+    for file in files:
+        text = pathlib.Path(file).read_text(encoding="utf-8-sig", errors="replace")
+        if text.lstrip().startswith("<"):
+            if "<!DOCTYPE" in text or "<!ENTITY" in text:
+                raise ValueError(f"{file}: XML with a DOCTYPE is not read")
+            for case in xml.etree.ElementTree.fromstring(text).iter("testcase"):
+                out["skipped" if case.find("skipped") is not None else "ran"][case.get("name", "?")] += 1
+        else:
+            for name, mark in re.findall(r"(?m)^\s*(?:not )?ok \d+(?: -)? ?(.*?)(?:\s+#\s*(SKIP|TODO)\b.*)?$", text, re.I):
+                out["skipped" if mark else "ran"][name.strip()] += 1
+    return out
+
+
+def where_now(old, new, moved=()):
+    """old / new: {file: [line of a check]}. ({kind: [(file, line, where it is now)]}, counts)"""
+    out, here, was = {"changed": [], "gone": [], "fewer": []}, collections.defaultdict(collections.Counter), collections.defaultdict(collections.Counter)
+    for side, table in ((new, here), (old, was)):
+        for name, lines in side.items():
+            for line in lines:
+                table[line][name] += 1
+    fresh = [line for line in here if line not in was]
+    count = {"old": sum(map(len, old.values())), "new": sum(map(len, new.values())), "same": 0, "moved": 0, "told": 0}
+    for line, places in was.items():
+        total, now = sum(places.values()), sum(here[line].values()) if line in here else 0
+        same = sum(min(n, here[line][f]) for f, n in places.items()) if now else 0
+        count["same"] += same
+        count["moved"] += min(total, now) - same
+        if line in moved:
+            count["told"] += max(0, total - now)
+        elif not now:
+            near = difflib.get_close_matches(line, fresh, 1, 0.6)
+            out["changed" if near else "gone"].append((next(iter(places)), line, f"{next(iter(here[near[0]]))}: {near[0]}" if near else ""))
+        elif now < total:
+            out["fewer"].append((next(iter(places)), line, f"{total} -> {now} ({', '.join(here[line])})"))
+    return out, count
+
+
+def tests_from(a, repo):
+    """--tests-from"""
+    globs = a.tests or TEST_FILES
+    try:
+        olds = {n: git_text(repo, "show", f"{a.tests_from}:{n}") for n in repo_files(repo, globs, a.tests_from)}
+        news = {n: git_text(repo, "show", f"{a.to}:{n}") if a.to else (repo / n).read_text(encoding="utf-8-sig", errors="replace") for n in repo_files(repo, globs, a.to)}
+        moved = json.loads(pathlib.Path(a.moved).read_text(encoding="utf-8-sig")) if a.moved else {}
+        before, after = tests_that_ran(a.old_logs), tests_that_ran(a.new_logs)
+    except (OSError, ValueError, xml.etree.ElementTree.ParseError) as error:
+        print(f"CHECK_MAP: NOT_CHECKED {error}")
+        return 3
+    out, count = where_now({n: lines_with(t, CHECK_LINE) for n, t in olds.items()}, {n: lines_with(t, CHECK_LINE) for n, t in news.items()}, moved)
+    if not count["old"]:
+        print(f"CHECK_MAP: NOT_CHECKED no check found in the test files of {a.tests_from} (are the patterns of --tests right?)")
+        return 3
+    skips = where_now({n: lines_with(t, SKIP_LINE) for n, t in news.items()}, {n: lines_with(t, SKIP_LINE) for n, t in olds.items()})[0]
+    out["skip"] = [row for kind in ("gone", "changed", "fewer") for row in skips[kind]]
+    both = bool(a.old_logs and a.new_logs)
+    if both:
+        out["skip"] += [("the logs", n, "it ran before") for n in after["skipped"] if n in before["ran"]]
+        out["unrun"] = [("the logs", n, "") for n, k in before["ran"].items() if after["ran"][n] + after["skipped"][n] < k and n not in moved]
+    rows = [f"| {CHECK_SAYS[kind]} | {file} | {line.replace('|', '/')[:200]} | {now.replace('|', '/')[:200]} |" for kind in CHECK_SAYS for file, line, now in out.get(kind, [])]
+    if a.write_list:
+        pathlib.Path(a.write_list).write_bytes(("| what | where it was | the check | now |\n|---|---|---|---|\n" + "\n".join(rows) + "\n").encode("utf-8"))
+    print("\n".join(rows[:30] + ([f"({len(rows) - 30} more; --write-list FILE for all)"] if len(rows) > 30 else [])))
+    print(f"CHECKED {count['old']} checks before, {count['new']} now; same file {count['same']}, moved {count['moved']}, explained {count['told']}"
+          + (f"; ran {sum(before['ran'].values())} -> {sum(after['ran'].values())}" if both else ""))
+    print("NOT_CHECKED a loop with fewer rounds, the same line with other values" + ("" if both else "; whether a check that is written there runs (--old-logs and --new-logs)"))
+    bad = sum(map(len, out.values()))
+    print(f"CHECK_MAP: {'WARN' if bad else 'OK'} to_look_at={bad}" + "".join(f" {k}={len(v)}" for k, v in out.items() if v))
+    return 1 if bad else 0
+
+
+def print_of(repo, names):
+    return hashlib.sha256(json.dumps([[n, hashlib.sha256((repo / n).read_bytes()).hexdigest()] for n in names]).encode()).hexdigest()[:16]
+
+
+def without_times(data, folder):
+    """The output without what differs from run to run: the folder, times and addresses."""
+    text = data.decode("utf-8", "replace")
+    for shape in {str(folder), str(folder).replace("\\", "/"), str(folder).replace("\\", "\\\\")}:
+        text = re.sub(re.escape(shape), "<here>", text, flags=re.I)
+    return re.sub(r"\b\d+(?:\.\d+)?\s*(?:ms|s|sec|seconds|秒)\b|\b0x[0-9a-fA-F]+\b|\d\d:\d\d:\d\d(?:\.\d+)?", "<t>", text).split()
+
+
+def list_holds(command, repo, file, only, timeout):
+    """(True / False, why): is `only` (and the file itself) all that this test file looks at? It runs in a folder with nothing else in it. The
+    output counts too: "this word is nowhere" always passes where there are fewer files. A file read by its absolute path is not seen."""
+    names = sorted({file, *repo_files(repo, only)})
+    if not any(hits(n, only) for n in names):
+        return False, "the list hits no file"
+    folder = tempfile.mkdtemp(prefix="dw_only_")  # TemporaryDirectory(ignore_cleanup_errors=) needs Python 3.10
+    try:
+        for name in names:
+            (pathlib.Path(folder) / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(repo / name, pathlib.Path(folder) / name)
+        try:
+            there, here = (subprocess.run(command, cwd=where, capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL) for where in (folder, repo))
+        except (OSError, subprocess.TimeoutExpired) as error:
+            return False, type(error).__name__
+        if there.returncode or here.returncode:
+            last = (there.stderr or there.stdout).decode("utf-8", "replace").strip().splitlines()[-1:]
+            return False, f"does not pass with these files alone: {(last or ['no message'])[0][:160]}"
+        if without_times(there.stdout + there.stderr, folder) != without_times(here.stdout + here.stderr, repo):
+            return False, "says something else with these files alone"
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    return True, f"{len(names)} files are enough"
+
+
+def to_run(tests, changed, all_when=(), again=()):
+    """tests: {file: proven list or None}; changed: files, None when nobody can tell. (the files to run, why)"""
+    every = sorted(tests)
+    if changed is None:
+        return every, "all: what changed cannot be told"
+    for name in changed:
+        if hits(name, all_when):
+            return every, f"all: {name} changed (all_when)"
+    if all(tests.values()):
+        for name in changed:
+            if name not in tests and not any(hits(name, tests[n]) for n in every):
+                return every, f"all: no test file says it looks at {name}"
+    chosen = [n for n in every if not tests[n] or n in again or n in changed or any(hits(name, tests[n]) for name in changed)]
+    return chosen, f"{len(chosen)} of {len(every)}: what looks at a changed file, what has no proven list, what did not pass last time"
+
+
+def each_file(a, repo):
+    """--each"""
+    place = pathlib.Path(a.each)
+    try:
+        table = json.loads(place.read_text(encoding="utf-8-sig")) if place.is_file() else {"schema": "dw-tests/1", "tests": {}}
+        if table.get("schema") != "dw-tests/1" or not isinstance(table.get("tests"), dict):
+            raise ValueError(f"{place.name} is not dw-tests/1")
+        command = a.command or table.get("command")
+        if not command or not any("{file}" in part for part in command):
+            raise ValueError("no command: write it after --, with {file} where the test file goes")
+        names = repo_files(repo, a.tests or table.get("files") or TEST_FILES)
+        if not names:
+            raise ValueError("no test file found (--tests GLOB)")
+        rows, notes = {n: dict(table["tests"].get(n) or {}) for n in names}, []
+        prints = {n: print_of(repo, [n]) for n in names}
+        proven = {n: [*rows[n]["only"], n] if rows[n].get("only") and rows[n].get("holds") == hashlib.sha256(json.dumps([command, sorted(rows[n]["only"])]).encode()).hexdigest()[:16] else None for n in names}
+        run, why = names, "all"
+        if a.changed:
+            try:
+                changed = [x for x in git_text(repo, "diff", "--name-only", "--no-renames", "-z", a.changed, "--").split("\0") + git_text(repo, "ls-files", "-z", "--others", "--exclude-standard").split("\0") if x]
+            except OSError:
+                changed = None
+            run, why = to_run(proven, changed, table.get("all_when") or [], [n for n in names if rows[n].get("red")])
+        measured = sorted(r["seconds"] for r in rows.values() if r.get("seconds") is not None)
+        usual = measured[len(measured) // 2] if measured else 1
+        cost = {n: rows[n].get("seconds", usual) + 0.2 for n in names}
+        run = sorted(run, key=lambda n: (-cost[n], n))
+        if a.part:
+            k, n = map(int, a.part.split("/"))
+            if not 1 <= k <= n:
+                raise ValueError("--part K/N needs 1 <= K <= N")
+            shares = [[0, i, []] for i in range(n)]
+            for name in run:
+                share = min(shares)
+                share[0] += cost[name]
+                share[2].append(name)
+            run = shares[k - 1][2]
+    except (OSError, ValueError) as error:
+        print(f"EACH: NOT_RUN {error}")
+        return 2
+    old = [n for n in names if rows[n].get("print") != prints[n]]
+    if measured and len(old) * 4 >= len(names) and not a.learn:
+        notes.append(f"~ WARN TIMES_OLD {len(old)} of {len(names)} files are new or other than when they were timed: --learn times them again")
+    print(f"WHICH {why}{f'; part {a.part}: {len(run)}' if a.part else ''}")
+
+    def one(name):
+        started = time.monotonic()
+        call = [part.replace("{file}", name) for part in command]
+        try:
+            done = subprocess.run(call, cwd=repo, capture_output=True, stdin=subprocess.DEVNULL, timeout=a.timeout)
+            code, said = done.returncode, (done.stdout + done.stderr).decode("utf-8", "replace")
+        except (OSError, subprocess.TimeoutExpired) as error:
+            code, said = 1, f"{type(error).__name__}: {error}"
+        took, only = time.monotonic() - started, rows[name].get("only")
+        return name, code, said, took, list_holds(call, repo, name, only, a.timeout) if a.learn and only and not code else None
+    failed, took_all = [], {}
+    with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:
+        for job in concurrent.futures.as_completed([pool.submit(one, name) for name in run]):
+            name, code, said, took, holds = job.result()
+            took_all[name] = took
+            print(f"{'FAIL' if code else 'OK  '} {took:6.1f}s {name}", flush=True)
+            if code:
+                failed.append(name)
+                print("\n".join(f"  {line[:300]}" for line in said.strip().splitlines()[-25:]))
+            rows[name].update(seconds=round(took, 1), print=prints[name])
+            rows[name].pop("red", None)
+            if code:
+                rows[name]["red"] = True
+            if holds:
+                rows[name].pop("holds", None)
+                if holds[0]:
+                    rows[name]["holds"] = hashlib.sha256(json.dumps([command, sorted(rows[name]["only"])]).encode()).hexdigest()[:16]
+                else:
+                    notes.append(f"~ WARN ONLY_NOT_PROVEN {name}: {holds[1]}; it runs every time")
+    if a.learn:
+        table.update(command=command, tests={n: rows[n] for n in names})
+        if a.tests:
+            table["files"] = a.tests
+        place.write_bytes((json.dumps(table, ensure_ascii=False, indent=1) + "\n").encode("utf-8"))
+    left = [n for n in names if n not in run]
+    if left:
+        print(f"NOT_RUN_HERE {len(left)}: {', '.join(left[:40])}{' ...' if len(left) > 40 else ''}")
+    slow = sorted(took_all, key=took_all.get, reverse=True)[:3]
+    if slow and len(run) > 3:
+        print("SLOWEST " + ", ".join(f"{n} {took_all[n]:.0f}s" for n in slow) + f"; all {sum(took_all.values()):.0f}s. No split makes a run shorter than its longest file")
+    print("\n".join(notes)) if notes else None
+    if not run:
+        print("EACH: NOT_RUN no test file chosen: nothing was tested")
+        return 2
+    print(f"EACH: {'FAIL' if failed else 'PASS'} files={len(run)} of {len(names)} failed={len(failed)}")
+    return 1 if failed else 0
+
+
 def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):  # before parse_args: --help prints during parsing (tests swap stdout)
         sys.stdout.reconfigure(encoding="utf-8")
@@ -1101,8 +1377,24 @@ def main(argv=None):
     ap.add_argument("--jobs", type=int, help="with --old-tests: groups at a time (default 2); with --new: runs at a time (default 1)")
     if argv is None and sys.argv[1:2] == ["--record"]:
         return record(sys.argv[2], sys.argv[3], sys.argv[4:])
-    a = ap.parse_args(argv)
+    ap.add_argument("--tests-from", metavar="OLD", help="6.0.0 (KI-472): where is every check of the test files of this commit now?")
+    ap.add_argument("--to", metavar="REV", help="with --tests-from: compare with this commit, not with the files as they are")
+    ap.add_argument("--moved", metavar="JSON", help="with --tests-from: {old line: where it is now and why it is the same}")
+    ap.add_argument("--tests", action="append", metavar="GLOB", help="with --tests-from or --each: which files are tests")
+    ap.add_argument("--each", metavar="TESTS.json", help="6.0.0 (KI-472): run every test file by itself, with its time; the command after --")
+    ap.add_argument("--changed", metavar="REV", help="with --each: only what a change since REV can reach")
+    ap.add_argument("--learn", action="store_true", help="with --each: write the times, and prove the `only` lists")
+    argv = list(sys.argv[1:] if argv is None else argv)
+    at = argv.index("--") if "--" in argv else len(argv)
+    a = ap.parse_args(argv[:at])
+    a.command = argv[at + 1:]
     a.jobs = a.jobs or (2 if a.old_tests else 1)
+    if a.command and not a.each:
+        ap.error("a command after -- goes with --each")
+    if a.tests_from:
+        return tests_from(a, pathlib.Path(a.repo).resolve())
+    if a.each:
+        return each_file(a, pathlib.Path(a.repo).resolve())
     if a.kept == "previous":
         a.kept = f"v{previous_release(pathlib.Path(a.repo).resolve())[0]}"
     if a.kept:

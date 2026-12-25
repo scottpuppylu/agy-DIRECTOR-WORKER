@@ -440,6 +440,7 @@ PROJECT_DEFAULTS = {
     "delete_names": ("刪分支、標籤或工作資料夾：每個名字都列給使用者看過（consent.py）", True),
     "own_scratch": ("這個對話自己建立、沒有報告提到的暫存夾可以刪（KI-369）", True),
     "order_first": ("改到專案的檔案卻對不到工單：每個對話停一次，先說明（KI-344、KI-354）", False),
+    "order_form": ("工單沒寫 DW_RULES、又是升級後才寫的，照 6.0.0 的新工單查（升級前多數就沒寫的專案只提醒）；use 寫自己的格式放在哪，就只列出少什麼、不擋（dispatch_check.py --order，KI-457）", False),
     "nothing_checked": ("什麼都沒查到就印 NOT_CHECKED，結束碼 3，不算通過（KI-411）", False),
     "known_issues_file": ("已知問題總表放在 DIRECTOR/KNOWN_ISSUES.md；use 寫檔案路徑，沒有這種東西寫 off（gate_check.py --final，KI-420）", True),
     "anti_repeat_file": ("防重犯索引放在 DIRECTOR/ANTI_REPEAT_INDEX.md；use 寫檔案路徑，沒有寫 off（KI-420）", True),
@@ -533,6 +534,14 @@ def nothing_checked(name, why, folder=None):
     own = project_rule("nothing_checked", folder)
     print(f"{name}: NOT_CHECKED {why}" + (f" (exit 0: the project's rule, {own['source']})" if own else "; this is not a pass"))
     return 0 if own and own["use"].lower() == "off" else NOT_CHECKED
+
+
+def sibling_ask(*args, **more):
+    """hints.ask(): the one form of a reminder about words somebody has to read (KI-486)."""
+    spec = importlib.util.spec_from_file_location("dw_hints", pathlib.Path(__file__).with_name("hints.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.ask(*args, **more)
 
 
 def director_read(name, folder, problems, which=None, bind="", offer=True):

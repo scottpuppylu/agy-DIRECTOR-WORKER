@@ -100,7 +100,9 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
              whose commit is not in it, a switch that is off and nobody decided, a result nobody decided, an item of a list of
              put-off work with no end. `~` lines. What has no result (request_ledger.NO_RESULT: no owner, past its date, nobody
              decided, never read) stops a version for the user; a test version (1.2.0-beta.1, -alpha, -rc, -dev, -test) is only
-             told, `STEP requests: WARN`. No DIRECTOR folder with work handed out: SKIP
+             told, `STEP requests: WARN`. For a version for the user the checks of the table (檢查 `...`) run too, when HEAD is that
+             commit and nothing is uncommitted: one that fails stops; one that cannot run, or that passes without its change
+             too (tried in a temporary folder), is told (KI-465). No DIRECTOR folder with work handed out: SKIP
   delivery   3.0.0 B3 (C2 hard line, from cdx_release): when <director>/evidence/DELIVERY.json exists (default
              DIRECTOR/ of the repo, --director or "director" in the config), `delivery.py check --delivered <the
              checked commit>` must exit 0 with `DELIVERY_CHECK: PASS`: the commit about to be pushed is the delivered,
@@ -1047,7 +1049,8 @@ class Release:
                 self.step("requests", "SKIP", f"no {self.director.name}/REQUESTS.md and no work handed out there")
                 return
             config = config_path or self.director / "director_work.json"
-            found = module.look(self.director, config if pathlib.Path(config).is_file() else None, self.repo, self.target)
+            found = module.look(self.director, config if pathlib.Path(config).is_file() else None, self.repo, self.target,
+                                run=final, prove=final)  # KI-465: the checks run on the commit that goes out, for the version the user gets
         except Exception as error:  # noqa: BLE001 - said; what was not looked at is no pass
             if final:
                 raise Stop(f"what the user asked for was not checked ({type(error).__name__}: {error})",

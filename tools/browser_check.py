@@ -5,16 +5,38 @@ Usage: python -I -X utf8 tools/browser_check.py [--chrome PATH] [--page PATH]
 Browser lookup: --chrome, env DW_CHROME, google-chrome / chromium / chrome on PATH, Windows Chrome and Edge install paths.
 No browser found: prints "SKIP browser_check: NOT_CHECKED <reason>" and exits 3 (6.0.0, KI-411: not a pass); with env DW_REQUIRE_BROWSER=1 it exits 1 instead (CI).
 Prints one line per check "name=True/False" and the browser version at the end; exit 1 if any check fails.
-Uses a fake Artifact SDK, no network, no real data. Standard library only (Python 3.9+)."""
+Uses a fake Artifact SDK, no network, no real data. Standard library only (Python 3.9+).
+
+6.0.0 (KI-477): what the user can see on a page, listed by the program, and what a new version of it lost:
+
+  browser_check.py --list URL_OR_FILE --out old.json [--width 1280 --width 390] [--open CSS ...]
+  browser_check.py --list URL_OR_FILE --out new.json --against old.json        (or --list new.json --against old.json)
+
+--list opens the page (no sign-in, nothing is sent) and lists headings, pictures, buttons, links, fields and windows at each width; --open first
+presses that thing and lists again, for what is inside a window. Each view is listed twice: what differs between the two (a clock, a rotating
+picture) is marked and never compared. --against prints `~ WARN PAGE_LOST k1a2b3c4d [390] ...` for what is gone, there but not seen (hidden,
+covered, off the page, a picture that did not load) or another picture; more is only a NOTE. A number that changed in a text is no loss. Once the
+Director writes `看過 k1a2b3c4d <reason>` in DIRECTOR_LOG.md, REQUESTS.md or DECISION_REGISTER.md it is not listed again (--director DIR when it is
+not found from here). A reminder: exit 0 also when something is gone; 3 when a page or a view was not seen (never "nothing is gone").
+Not seen: another picture under the same name and size, what a canvas shows, a page behind a sign-in: look at these yourself.
+
+Ideas: OpenSpec src/core/specs-apply.ts @ 4f1cfc7b (MIT, Copyright (c) 2025 FISSION AI INC), what the new version no longer holds is named first;
+Playwright aria snapshots (documentation, Apache-2.0), compare what is there and not the pixels; BackstopJS `expect` @ a11d3657 (MIT), the number
+counts too. The program is our own."""
 import argparse
+import base64
+import collections
 import json
 import os
 import pathlib
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -137,6 +159,319 @@ def find_chrome(explicit):
     return None
 
 
+LIST = r"""(() => {
+  const text = e => (e.innerText || e.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  const name = e => (e.getAttribute('aria-label') || text(e) || e.getAttribute('alt') || e.getAttribute('title') || e.getAttribute('placeholder') || e.value || e.name || e.id || '').toString().replace(/\s+/g, ' ').trim().slice(0, 80);
+  const seen = e => {
+    if (e.checkVisibility && !e.checkVisibility({opacityProperty: true, visibilityProperty: true})) return 'hidden';
+    const b = e.getBoundingClientRect();
+    if (b.width < 2 || b.height < 2) return 'no size';
+    if (b.right <= 0 || b.left >= document.documentElement.clientWidth || b.bottom + scrollY <= 0) return 'off the page';
+    e.scrollIntoView({block: 'center', inline: 'nearest', behavior: 'instant'});
+    const r = e.getBoundingClientRect(), pts = [[.5, .5], [.15, .5], [.85, .5]];
+    const hit = pts.some(([x, y]) => {const t = document.elementFromPoint(r.left + r.width * x, r.top + r.height * y);
+      return !t || t === e || e.contains(t) || t.contains(e)});
+    return hit ? '' : 'covered';
+  };
+  const out = [], add = (kind, e, label, more) => out.push({kind, name: label, why: seen(e), ...(more || {})});
+  document.querySelectorAll('h1,h2,h3,h4,h5,h6,[role=heading]').forEach(e => add('標題', e, name(e)));
+  document.querySelectorAll('img,video,canvas').forEach(e => {
+    const src = (e.currentSrc || e.src || '').replace(/^data:([^,]{0,30}),.*/, 'data:$1').split(/[?#]/)[0].split('/').slice(-1)[0];
+    const row = {src, size: e.naturalWidth ? e.naturalWidth + 'x' + e.naturalHeight : ''};
+    add('圖片', e, e.getAttribute('alt') || src || e.id || e.tagName.toLowerCase(), row);
+    if (e.tagName === 'IMG' && e.complete && !e.naturalWidth) out[out.length - 1].why = 'not loaded';
+  });
+  document.querySelectorAll('*').forEach(e => {const m = /url\("?([^")]+)"?\)/.exec(getComputedStyle(e).backgroundImage || '');
+    if (m && !m[1].startsWith('data:')) add('背景圖', e, m[1].split(/[?#]/)[0].split('/').slice(-1)[0], {})});
+  document.querySelectorAll('button,[role=button],input[type=submit],input[type=button],summary').forEach(e => add('按鈕', e, name(e)));
+  document.querySelectorAll('a[href]').forEach(e => add('連結', e, name(e)));
+  document.querySelectorAll('input:not([type=submit]):not([type=button]):not([type=hidden]),select,textarea').forEach(e => add('輸入欄', e, (e.labels && e.labels[0] && text(e.labels[0])) || name(e)));
+  document.querySelectorAll('dialog,[role=dialog],[role=alertdialog],[popover],[aria-modal=true]').forEach(e => add('彈出視窗', e, e.getAttribute('aria-label') || e.id || text(e)));
+  scrollTo(0, 0);
+  return JSON.stringify(out);
+})()"""
+
+
+class Page:
+    """One tab of a headless browser over its own debugging port (127.0.0.1 only)."""
+
+    def __init__(self, chrome, folder):
+        flags = ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-extensions",
+                 "--remote-debugging-port=0", f"--user-data-dir={folder}", "about:blank"]
+        if hasattr(os, "geteuid") and os.geteuid() == 0:
+            flags.insert(0, "--no-sandbox")
+        self.run = subprocess.Popen([chrome, *flags], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+        port, end = pathlib.Path(folder, "DevToolsActivePort"), time.monotonic() + 30
+        while not (port.is_file() and port.read_text().strip()):
+            if time.monotonic() > end or self.run.poll() is not None:
+                self.close()
+                raise OSError("瀏覽器沒有起來")
+            time.sleep(0.1)
+        number = int(port.read_text().split()[0])
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        tabs = json.load(opener.open(f"http://127.0.0.1:{number}/json/list", timeout=10))
+        where = next(t for t in tabs if t["type"] == "page")["webSocketDebuggerUrl"]
+        self.sock, self.count, self.left = socket.create_connection(("127.0.0.1", number), timeout=60), 0, b""
+        key = base64.b64encode(os.urandom(16)).decode()
+        self.sock.sendall((f"GET {where.split(str(number), 1)[1]} HTTP/1.1\r\nHost: 127.0.0.1:{number}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                           f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
+        while b"\r\n\r\n" not in self.left:
+            self.left += self.more()
+        head, self.left = self.left.split(b"\r\n\r\n", 1)
+        if b" 101 " not in head.split(b"\r\n")[0]:
+            raise OSError("瀏覽器不接受連線")
+
+    def more(self):
+        data = self.sock.recv(65536)
+        if not data:
+            raise OSError("瀏覽器斷線")
+        return data
+
+    def take(self, size):
+        while len(self.left) < size:
+            self.left += self.more()
+        data, self.left = self.left[:size], self.left[size:]
+        return data
+
+    def message(self):
+        whole = b""
+        while True:
+            first, second = self.take(2)
+            size = second & 127
+            size = int.from_bytes(self.take(2 if size == 126 else 8), "big") if size > 125 else size
+            data = self.take(size)
+            if first & 15 in (0, 1):
+                whole += data
+                if first & 128:
+                    return json.loads(whole)
+            elif first & 15 == 8:
+                raise OSError("瀏覽器斷線")
+
+    def ask(self, method, **params):
+        self.count += 1
+        data, mask = json.dumps({"id": self.count, "method": method, "params": params}).encode(), os.urandom(4)
+        size = len(data)
+        head = bytes([129, 128 | (size if size < 126 else 126 if size < 65536 else 127)]) + (b"" if size < 126 else size.to_bytes(2 if size < 65536 else 8, "big"))
+        self.sock.sendall(head + mask + bytes(b ^ mask[i & 3] for i, b in enumerate(data)))
+        while True:
+            got = self.message()
+            if got.get("id") == self.count:
+                if "error" in got:
+                    raise OSError(got["error"].get("message", "?"))
+                return got["result"]
+
+    def js(self, code):
+        got = self.ask("Runtime.evaluate", expression=code, returnByValue=True, awaitPromise=True)
+        if "exceptionDetails" in got:
+            raise OSError("頁面裡的程式出錯：" + str(got["exceptionDetails"].get("exception", {}).get("description", "?"))[:200])
+        return got["result"].get("value")
+
+    def close(self):
+        self.run.terminate()
+        try:
+            self.run.wait(10)
+        except subprocess.TimeoutExpired:
+            self.run.kill()
+            self.run.wait(10)
+
+
+def settle(page, seconds):
+    """Wait until the page has loaded and its text and size stay the same for half a second."""
+    end, last, same = time.monotonic() + seconds, None, 0
+    while time.monotonic() < end:
+        now = page.js("[document.readyState, document.querySelectorAll('*').length, (document.body||{}).innerText?.length, [...document.images].filter(i => !i.complete && i.loading !== 'lazy').length].join()")
+        same = same + 1 if now == last and now.startswith("complete") and now.endswith(",0") else 0
+        if same >= 4:
+            return True
+        last = now
+        time.sleep(0.12)
+    return False
+
+
+def list_once(chrome, url, widths, opens, seconds=30):
+    """{"url", "views": {"1280": [items], "1280 開 #menu": [items]}, "notes"}"""
+    out, notes = {}, []
+    folder = tempfile.mkdtemp(prefix="dw_page_")
+    try:
+        page = Page(chrome, folder)
+        try:
+            page.ask("Page.enable")
+            for width in widths:
+                page.ask("Emulation.setDeviceMetricsOverride", width=width, height=900, deviceScaleFactor=1, mobile=width < 600)
+                for one in [None, *opens]:
+                    got = page.ask("Page.navigate", url=url)
+                    if got.get("errorText"):
+                        raise OSError(f"打不開 {url}：{got['errorText']}")
+                    if not settle(page, seconds):
+                        notes.append(f"{width}：{seconds} 秒後還在變，列到的可能不完整")
+                    page.js("(async () => {const s = document.scrollingElement; for (let y = 0; y < Math.min(s.scrollHeight, 40000); y += 800) {scrollTo(0, y); await new Promise(r => setTimeout(r, 40))} scrollTo(0, 0)})()")
+                    if one:
+                        hit = page.js(f"(() => {{const e = document.querySelector({json.dumps(one)}); if (!e) return false; e.click(); return true}})()")
+                        if not hit:
+                            notes.append(f"{width}：找不到要打開的 {one}")
+                            out[f"{width} 開 {one}"] = None
+                            continue
+                    settle(page, seconds)
+                    got = json.loads(page.js(LIST))
+                    out[f"{width} 開 {one}" if one else str(width)] = got
+        finally:
+            page.close()
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)  # the browser may hold a file a moment longer
+    return {"schema": "dw-page-items/1", "url": url, "views": out, "notes": notes}
+
+
+def label_of(item):
+    return f"{item['kind']}「{item['name'] or '沒有名字'}」"
+
+
+def list_page(chrome, url, widths, opens, seconds=30):
+    """list_once() twice: what the two do not have in common is marked "moves", the same version shows it differently each time. A picture that is
+    there both times under one name and only its address or size differs (blob: gets a new one at each visit) stays: only these two are left out."""
+    first, second = (list_once(chrome, url, widths, opens, seconds) for _ in range(2))
+    whole = lambda i: json.dumps([i["kind"], i["name"], bool(i["why"]), i.get("src"), i.get("size")])  # noqa: E731
+    name = lambda i: json.dumps([i["kind"], i["name"], bool(i["why"])])  # noqa: E731
+    for view, items in first["views"].items():
+        other = second["views"].get(view)
+        if items is None or other is None:
+            first["views"][view] = None
+            continue
+        left, rest = list(other), list(items)
+        for facts in (whole, name):
+            mine, count = [], collections.Counter(map(facts, left))
+            for item in rest:
+                if count[facts(item)] > 0:
+                    count[facts(item)] -= 1
+                    left.remove(next(i for i in left if facts(i) == facts(item)))
+                    if facts is name:
+                        item.update(src=None, size=None)
+                else:
+                    mine.append(item)
+            rest = mine
+        for item in rest:
+            item["moves"] = True
+        items += [{**item, "moves": True} for item in left]
+    first["notes"] += [n for n in second["notes"] if n not in first["notes"]]
+    return first
+
+
+SAID = {"hidden": "被藏起來", "no size": "縮成看不到", "off the page": "跑到畫面外", "covered": "被別的東西蓋住", "not loaded": "圖沒載到"}
+
+
+def compare(old, new):
+    """[(view, what, thing)]: 不見了、看不到了、換掉了、多出來、沒看到. The number counts: three pictures of one name of which two are left is one lost.
+    What moves by itself in either version is left out; a text in which only a number differs is the same thing."""
+    out = []
+    digits = lambda name: re.sub(r"\d+", "#", name)  # noqa: E731
+    for view, before in old["views"].items():
+        after = new["views"].get(view)
+        if before is None or after is None:
+            out.append((view, "沒看到", "這個畫面有一邊沒有列到，不能當成沒事"))
+            continue
+        moving = {(i["kind"], digits(i["name"])) for i in [*before, *after] if i.get("moves")}
+        left = [i for i in after if (i["kind"], digits(i["name"])) not in moving]
+        rest, facts, open_ = [], lambda i: (i["kind"], i["name"], bool(i["why"]), i.get("src"), i.get("size")), []
+        for item in (i for i in before if (i["kind"], digits(i["name"])) not in moving):  # what is there as it was comes off first
+            got = next((i for i in left if facts(i) == facts(item)), None)
+            left.remove(got) if got else open_.append(item)
+        left.sort(key=lambda i: json.dumps(i, sort_keys=True))  # which of two of a name is named does not depend on their order on the page
+        for item in sorted(open_, key=lambda i: (bool(i["why"]), json.dumps(i, sort_keys=True))):
+            same = [i for i in left if (i["kind"], i["name"]) == (item["kind"], item["name"])]
+            if not same:
+                rest.append(item)
+                continue
+            got = next((s for s in same if s.get("src") == item.get("src") and bool(s["why"]) == bool(item["why"])), same[0])
+            left.remove(got)
+            if got["why"] and not item["why"]:
+                out.append((view, "看不到了", f"{label_of(item)}：{SAID.get(got['why'], got['why'])}"))
+            elif item.get("src") and got.get("src") and (got["src"], got.get("size")) != (item["src"], item.get("size")):
+                out.append((view, "換掉了", f"{label_of(item)}：{item.get('src')} {item.get('size')} → {got.get('src')} {got.get('size')}"))
+        for item in rest:
+            got = next((i for i in left if i["kind"] == item["kind"] and digits(i["name"]) == digits(item["name"]) and (item["why"] or not i["why"])), None)
+            if got:
+                left.remove(got)
+            elif not item["why"]:  # what nobody could see before is no loss
+                out.append((view, "不見了", label_of(item)))
+        more = collections.Counter(label_of(i) for i in left if not i["why"])
+        out += [(view, "多出來", name + (f" ×{n}" if n > 1 else "")) for name, n in more.items()]
+    return out
+
+
+def sibling(name):
+    import importlib.util  # noqa: PLC0415
+    spec = importlib.util.spec_from_file_location(f"dw_{name}", pathlib.Path(__file__).with_name(f"{name}.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def explained(director):
+    """The k-numbers the Director wrote a reason behind."""
+    ledger, text = sibling("request_ledger"), ""
+    if director is None:
+        try:
+            runtime = sibling("_runtime")
+            director = runtime.tool_home(pathlib.Path.cwd(), runtime.config_for(pathlib.Path.cwd(), None))
+        except (OSError, ValueError):
+            director = None
+    for name in ("DIRECTOR_LOG.md", "REQUESTS.md", "DECISION_REGISTER.md") if director else ():
+        try:
+            text += pathlib.Path(director, name).read_text(encoding="utf-8-sig", errors="replace") + "\n"
+        except OSError:
+            continue
+    return ledger.looked_keys(text), ledger.mark_of
+
+
+def page_items(a):
+    """--list / --against; see the text at the top."""
+    try:
+        old = json.loads(pathlib.Path(a.against).read_text(encoding="utf-8-sig")) if a.against else None
+        listed = a.list.lower().endswith(".json") and pathlib.Path(a.list).is_file()
+        if listed:
+            new = json.loads(pathlib.Path(a.list).read_text(encoding="utf-8-sig"))
+        else:
+            chrome = find_chrome(a.chrome)
+            if not chrome:
+                return nothing_checked("PAGE_ITEMS", "這台電腦找不到 Chrome 或 Edge（--chrome 或 DW_CHROME 指定）")
+            url = a.list if re.match(r"(?i)(?:https?|file):", a.list) else pathlib.Path(a.list).resolve().as_uri()
+            views = list(old["views"]) if old else []  # the views of the old list, so that the two can be compared
+            widths = a.width or list(dict.fromkeys(int(v.split()[0]) for v in views)) or [1280, 390]
+            opens = a.open or list(dict.fromkeys(v.split(" 開 ", 1)[1] for v in views if " 開 " in v))
+            new = list_page(chrome, url, widths, opens)
+        for data in (d for d in (old, new) if d is not None):
+            if data.get("schema") != "dw-page-items/1" or not isinstance(data.get("views"), dict):
+                raise ValueError("不是 --list 寫出來的檔")
+        if a.out and not listed:
+            pathlib.Path(a.out).write_text(json.dumps(new, ensure_ascii=False, indent=1), encoding="utf-8")
+        for note in new.get("notes") or []:
+            print(f"~ NOTE {note}")
+        if not listed:
+            print("PAGE_ITEMS: LISTED " + "、".join(f"{view} {len(items or [])} 項（看得到 {sum(not i['why'] for i in items or [])}、自己會變 {sum(bool(i.get('moves')) for i in items or [])}）"
+                                                    for view, items in new["views"].items()))
+        if old is None:
+            return 0 if all(new["views"].values()) else nothing_checked("PAGE_ITEMS", "有一個畫面沒有列到東西")
+        rows = compare(old, new)
+    except (OSError, StopIteration, ValueError, KeyError, TypeError, AttributeError) as error:
+        return nothing_checked("PAGE_ITEMS", str(error)[:200] or type(error).__name__)
+    told, mark_of = explained(a.director)
+    lost = [(mark_of(old["url"].split("?")[0].rsplit("/", 1)[-1], view, what, thing), view, what, thing) for view, what, thing in rows if what not in ("多出來", "沒看到")]
+    open_, more = [r for r in lost if r[0] not in told], [r for r in rows if r[1] == "多出來"]
+    unseen = [r for r in rows if r[1] == "沒看到"]
+    groups = {}
+    for key, view, what, thing in open_:  # the same thing at every width is one line
+        groups.setdefault((what, thing), []).append((key, view))
+    for (what, thing), keys in groups.items():
+        print(f"~ WARN PAGE_LOST {'、'.join('k' + k for k, _ in keys)} [{'、'.join(v for _, v in keys)}] {what}：{thing}")
+    for view, _, thing in more[:10]:
+        print(f"~ NOTE [{view}] 多出來：{thing}")
+    if open_:
+        print("    本來就要拿掉或改掉的，總監在 DIRECTOR_LOG.md 寫「看過 k… 一句原因＋誰說的」就不再列；其他的補回去（只提醒，不擋）")
+    if unseen:
+        return nothing_checked("PAGE_ITEMS", f"{'、'.join(v for v, _, _ in unseen)} 有一邊沒有列到，不能當成沒少（其他畫面少了或變了 {len(open_)}）")
+    print(f"PAGE_ITEMS: {'WARN' if open_ else 'OK'} 少了或變了 {len(open_)}、說明過 {len(lost) - len(open_)}、多出來 {len(more)}")
+    return 0
+
+
 def nothing_checked(name, why, folder=None):
     """6.0.0 (KI-411): the last line and exit code 3 when nothing was looked at (_runtime.py): never a pass."""
     import importlib.util  # noqa: PLC0415
@@ -179,11 +514,24 @@ def use_work_temp():
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # before parse_args: --help has non-ASCII text (test_help_any_console_230)
     use_work_temp()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--chrome")
     ap.add_argument("--page", default=str(ROOT / "templates" / "choice_page.html"))
+    ap.add_argument("--list", metavar="PAGE", help="6.0.0: list what the user can see on this page (URL, file, or a list made before)")
+    ap.add_argument("--out", help="with --list: write the list here")
+    ap.add_argument("--against", metavar="OLD.json", help="with --list: say what is gone since that list")
+    ap.add_argument("--width", type=int, action="append", help="with --list: a width in pixels (default 1280 and 390); repeatable")
+    ap.add_argument("--open", action="append", default=[], metavar="CSS", help="with --list: press this first and list again; repeatable")
+    ap.add_argument("--director", help="with --against: the DIRECTOR folder with the explanations (default: found from here)")
     a = ap.parse_args()
+    if a.list:
+        if not (a.out or a.against):
+            ap.error("--list needs --out (keep the list) or --against (compare it)")
+        return page_items(a)
+    if a.against or a.out:
+        ap.error("--out and --against go with --list")
     chrome = find_chrome(a.chrome)
     if not chrome:
         return skip("no Chrome/Chromium/Edge found (use --chrome or DW_CHROME)")

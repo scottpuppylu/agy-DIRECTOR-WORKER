@@ -2,6 +2,8 @@
 
   hint(rule_id, text, *, round_key=None, state_dir=None, audit=None) -> str | None
 
+ask(why, words, question, then, skip) makes such a text when somebody has to judge what WORDS mean (6.0.0, KI-486); see there.
+
 returns `HINT <rule_id>: <text>`: the first line of TEXT only, the whole line at most 200 characters (a longer one is
 cut and ends in "…"). hint() prints nothing; the caller sends the line (`_runtime.hook_remind`, or print).
 
@@ -24,10 +26,13 @@ import importlib.util
 import json
 import os
 import pathlib
+import re
 import sys
 
 TOOLS = pathlib.Path(__file__).resolve().parent
 LINE_LIMIT = 200
+ASK_LIMIT = 420  # a line made by ask(): the words it is about are of no use when they are cut off
+QUOTE = 160
 KEEP_ROUNDS = 50
 STATE_NAME = "hints_seen.json"
 
@@ -56,11 +61,34 @@ def _ready_state_dir(folder):
     folder.mkdir(parents=True, exist_ok=True)
 
 
+class Ask(str):
+    """A reminder made by ask(); it may be longer than another one."""
+
+
+def quote(text, most=QUOTE):
+    """The words themselves on one line, never translated. Too long: the beginning and the end, and how much is left out."""
+    text = re.sub(r"\s+", " ", str(text or "")).strip()
+    if len(text) <= most:
+        return text
+    head, tail = text[:most * 2 // 3].rstrip(), text[-(most // 3):].lstrip()
+    return f"{head} …（中間略 {len(text) - len(head) - len(tail)} 字）… {tail}"
+
+
+def ask(why, words, question, then, skip="", user=False):
+    """KI-486, the one form of a reminder that needs a judgement: WHY it comes up now (a fact: what just happened), the WORDS it is about with what
+    stands around them, one QUESTION, what to do THEN, and how to pass it over in a word when it does not fit (SKIP). No code or list of words
+    decides anything here; the reader does, and speaks to the user in the user's own language (USER: the answer is something the user will read)."""
+    then += "（用使用者的語言寫）" if user else ""
+    said = f"「{quote(words)}」" if str(words or "").strip() else ""
+    return Ask(" ".join(f"{why}{said}{'。' if said else '：'}{question}{then}{f'；{skip}' if skip else ''}".split()))
+
+
 def line_of(rule_id, text):
-    """`HINT <rule_id>: <first line of text>`, at most LINE_LIMIT characters."""
+    """`HINT <rule_id>: <first line of text>`, at most LINE_LIMIT characters (ASK_LIMIT for one made by ask())."""
     first = str(text or "").strip().splitlines()[0].strip() if str(text or "").strip() else ""
     line = f"HINT {rule_id}: {first}"
-    return line if len(line) <= LINE_LIMIT else line[:LINE_LIMIT - 1] + "…"
+    most = ASK_LIMIT if isinstance(text, Ask) else LINE_LIMIT
+    return line if len(line) <= most else line[:most - 1] + "…"
 
 
 def default_state_dir():

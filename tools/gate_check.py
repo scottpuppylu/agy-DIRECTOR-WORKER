@@ -864,6 +864,124 @@ def write_snapshot(data, folder, name):
     return common.write_bytes_atomic(target, data), True  # 3.0.0 G1: the shared atomic write
 
 
+# ---- 6.0.0 (KI-477): what a new revision of an order asks less of ----
+# Ideas: OpenSpec src/core/specs-apply.ts @ 4f1cfc7b (MIT, Copyright (c) 2025 FISSION AI INC), a rewrite names the cases it drops; SpecGuard, a
+# requirement that is proven in a weaker way is a finding of its own. The program is our own.
+BOUND = re.compile(r"(?P<le><=|≤|<|不超過|不大於|不多於|最多|小於|低於|at most|no more than|under)[ \t]*(?P<a>\d[\d,]*(?:\.\d+)?)|"
+                   r"(?P<ge>>=|≥|(?<![-=])>|不少於|不低於|不小於|至少|大於|高於|at least|no less than|over)[ \t]*(?P<b>\d[\d,]*(?:\.\d+)?)|"
+                   r"(?P<c>\d[\d,]*(?:\.\d+)?)[ \t]*[^\s\d|，。；、,;]{0,6}?(?P<word>以下|以內|以上)", re.I)
+
+
+def looser_bounds(old, new):
+    """[(old words, new words)] of the limits in a cell that let more through now. Only when both have the same limits in the same order; else
+    nothing says which belongs to which, and the cell is only called rewritten."""
+    def read(text):
+        rows = []
+        for m in BOUND.finditer(text or ""):
+            up = bool(m["le"]) or m["word"] in ("以下", "以內")
+            rows.append((up, float((m["a"] or m["b"] or m["c"]).replace(",", "")), m[0].strip()))
+        return rows
+    before, after = read(old), read(new)
+    if [row[0] for row in before] != [row[0] for row in after]:
+        return []
+    return [(b[2], a[2]) for b, a in zip(before, after) if (a[1] > b[1] if b[0] else a[1] < b[1])]
+
+
+def ac_loosened(old, new):
+    """([(AC, what it asks less)], [AC that is only worded differently]) of two revisions of an order. It reads columns, kinds and limits, never
+    what a sentence means. An AC that only got another number is there."""
+    before, after = ac_table(old), ac_table(new)
+    checks, now = order_checks(old) or {}, order_checks(new) or {}
+    core = lambda row: tuple(" ".join((row.get(k) or "").split()) for k in ("requirement", "how verified", "expected"))  # noqa: E731
+    there, less, words = {core(row) for row in after.values()}, [], []
+    for name, row in before.items():
+        got = after.get(name)
+        if got is None or core(got) != core(row) and core(row) in there:
+            if core(row) not in there:
+                less.append((name, "整條不見了：" + (row.get("requirement") or "")[:60]))
+            continue
+        kinds, found = [(r.get("type") or "").strip().upper() for r in (row, got)], len(less)
+        if kinds[0] == "AUTO" and kinds[1] not in ("AUTO", ""):
+            less.append((name, f"原本程式檢查，改成 {kinds[1][:20]}"))
+        elif name in checks and name not in now and order_checks(new) is not None:
+            less.append((name, "CHECKS 裡的檢查指令拿掉了"))
+        for key, word in (("requirement", "要求"), ("how verified", "驗證方法"), ("expected", "預期")):
+            a, b = (row.get(key) or "").strip(" -—"), (got.get(key) or "").strip(" -—")
+            if a and not b:
+                less.append((name, f"{word}空掉了（原本：{a[:40]}）"))
+            less += [(name, f"{word}放寬：{x} → {y}") for x, y in looser_bounds(a, b)]
+        if len(less) == found and (core(got) != core(row) or checks.get(name) != now.get(name) and name in now):
+            words.append(name)
+    return less, words
+
+
+def sent_before(text, path, data, folders):
+    """(revision, text or None) of the version of this order that went out last and was another one than this, from the dispatch log beside it;
+    None when none did. The text comes from the copies kept when it was looked at, else from git."""
+    import subprocess  # noqa: PLC0415
+    path = pathlib.Path(path).resolve()
+    director = RUNTIME.tool_home(path.parent) or (path.parent.parent if path.parent.name == "orders" else path.parent)
+    try:
+        log = (pathlib.Path(director) / "DIRECTOR_LOG.md").read_text(encoding="utf-8-sig", errors="replace")
+    except OSError:
+        return None
+    names, here, last = {n.upper() for n in order_ids(text, path)}, order_hash(data), None
+    for m in re.finditer(r"^(?:[^|`\n]*\|[ \t]*)?DISPATCH[ \t]+([^\s|`]+?)(?:\.md)?[ \t]+rev=(\d+)[ \t]+sha=([0-9a-fA-F]{64})", log, re.M):
+        if m[1].upper() in names and m[3].lower() != here:
+            last = m[2], m[3].lower()
+    if not last:
+        return None
+    for folder in folders:
+        for file in pathlib.Path(folder).glob(f"*-{last[1]}.md") if folder and pathlib.Path(folder).is_dir() else ():
+            return last[0], file.read_bytes().decode("utf-8-sig", errors="replace")
+
+    def git(*args):
+        done = subprocess.run(["git", "-C", str(path.parent), *args], capture_output=True, timeout=20, stdin=subprocess.DEVNULL)
+        return done.stdout if done.returncode == 0 else b""
+    try:
+        for commit in git("log", "-40", "--format=%H", "--", path.name).decode().split():
+            was = git("show", f"{commit}:./{path.name}")
+            if was and order_hash(was) == last[1]:
+                return last[0], was.decode("utf-8-sig", errors="replace")
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return last[0], None
+
+
+def asks_less(text, path, data, snapshot=None):
+    """The lines that say what this order asks less than the version that went out before; a reminder. A copy of what is looked at stays in the
+    project's .dw_state/orders_sent (nobody has to keep one), so that the next revision has something to be compared with."""
+    try:
+        path = pathlib.Path(path).resolve()
+        name, state = order_key(order_ids(text, path)) or path.stem, RUNTIME.project_state(path.parent)
+        kept = state / "orders_sent" if state else None
+        found = sent_before(text, path, data, [kept, snapshot, path.parent.parent / "order-history", path.parent / "order-history"])
+        if kept:
+            RUNTIME.ready_state_dir(state)
+            write_snapshot(data, kept, f"{name}-rev{order_revision(text)}-{order_hash(data)}.md")
+            mine = sorted(kept.glob(f"{name}-rev*.md"), key=lambda p: p.stat().st_mtime)
+            for old in mine[:-20]:
+                old.unlink()
+        if not found:
+            return []
+        if found[1] is None:
+            return [f"~ NOTE NOT_CHECKED 和上一次派出的 rev={found[0]} 比驗收條件：找不到那一版的原文（6.0.0 起會自動留一份）"]
+        less, words = ac_loosened(found[1], text)
+        ledger, said = sibling_tool("request_ledger"), ""
+        base = pathlib.Path(RUNTIME.tool_home(path.parent) or path.parent.parent)
+        for paper in ("DIRECTOR_LOG.md", "REQUESTS.md", "DECISION_REGISTER.md"):
+            said += (base / paper).read_text(encoding="utf-8-sig", errors="replace") + "\n" if (base / paper).is_file() else ""
+        told, out = ledger.looked_keys(said), []
+        for ac, what in less:
+            key = ledger.mark_of(name, ac, what)
+            out += [f"~ WARN AC_LOOSER k{key} {name} {ac}（和派出的 rev={found[0]} 比）{what}"] if key not in told else []
+        if out:
+            out.append("    使用者要的或有理由的，在 DIRECTOR_LOG.md 寫「看過 k… 一句原因」就不再列；不是的補回去（只提醒，不擋）")
+        return out + ([f"~ NOTE {name} 改寫過、程式看不出有沒有變鬆，自己對一次：{'、'.join(words[:12])}{f' 等 {len(words)} 條' if len(words) > 12 else ''}"] if words else [])
+    except Exception as error:  # noqa: BLE001 - a reminder that cannot be made never stops a dispatch
+        return [f"~ NOTE NOT_CHECKED 和上一次派出的版本比驗收條件：查的時候出錯（{type(error).__name__}）"]
+
+
 def is_order(text, path=None):
     """A work order: it has the fixed block's `GOVERNANCE =` line (a report or a verdict has none), or (review P2-8:
     a hand-written order without that line) it sits in an orders/ folder, or its file name starts with `WO-<n>` and
@@ -2688,6 +2806,8 @@ def check_verdict(text, notes, self_check=SELF_CHECK_DEFAULT):
             problems.append(SELF_CHECK_MESSAGE)
         else:
             notes.append("WARN SELF_CHECK " + SELF_CHECK_MESSAGE + " (verdict_self_check: warn; set \"fail\" to enforce)")
+    if re.search(r"^- 少了什麼[:：][ \t]*(?:<[^\n]*>)?[ \t\r]*$", text, re.M):  # KI-478: only a form that asks; an older verdict has no such line
+        notes.append("WARN MISSING_NOT_SAID 「少了什麼」還空著：寫該有卻沒有的，也想使用者還沒說到的；沒有寫 NONE")
     return problems
 
 
@@ -3010,6 +3130,7 @@ def skeleton_worktree_line(root):
 # placeholder it gets (NONE or N/A answers one that does not apply), and the template fields it leaves out, each
 # written only in a case the order does not fix. selftest checks that every template field is in one or the other.
 SKELETON_FIELDS = {
+    "BETTER_WAY": "<NONE 或一個一行：- BW-1 做法｜好在哪｜代價>",
     "DECIDED_FOR_PO": "<NONE 或你自己選的做法，和怎麼改回去>",
     "SIBLINGS_CHECKED": "<NONE 或同類查了哪些、有沒有一樣的問題（修錯或改既有的東西時）>",
     "PO_ACCEPTANCE": "<NONE 或 日期 + PO 原話出處（檔名#行、訊息編號或原話），或 PO_ACCEPTANCE.json 路徑>",
@@ -3021,6 +3142,7 @@ SKELETON_FIELDS = {
 }
 SKELETON_LEAVES_OUT = {
     "KNOWN_DEFECTS": "成品類交件（寫 REVIEW_PACK 時）",
+    "KEPT": "改外觀、換版面或搬動既有的東西（只提醒，templates/work_order/goals.md）",
     "CANDIDATE_ID": "同一個 commit 有兩份以上成品",
     "PROTECTED_CHANGED": "有保護的測試檔（scope_check.py 印這一行）",
     "AUDIT_RANGE": "有裝動作紀錄（選用）",
@@ -3140,6 +3262,7 @@ def report_skeleton(order_path, repo=None, evidence_dir=None):
         "PACKS: NONE",
         skeleton_line("REVIEW_PACK"),
         "DECISIONS_NEEDED: <NONE 或要總監決定的事>",
+        skeleton_line("BETTER_WAY"),
         "NEXT: <下一步>",
         "```",
         "",
@@ -3690,6 +3813,90 @@ def papers_read(base):
     return bad, read
 
 
+KEPT_LINE = re.compile(r"^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?(?:KEPT|原本有的)(?:（[^）\n]*）)?(?:\*\*)?[ \t]*[:：=][ \t]*([^\n]*(?:\n(?![ \t]*$|[ \t]*[A-Z][A-Z_ /]{2,40}?[:：=]|\*\*\d|---|```|#).+)*)", re.M)
+NOT_NEEDED = re.compile(r"(?i)(?:N/?A|不用|不適用)(?![A-Za-z])")
+STYLES = (".css", ".scss", ".sass", ".less", ".uss")
+PAGES = (".html", ".htm", ".vue", ".svelte", ".jsx", ".tsx", ".astro", ".xaml", ".uxml")
+PICTURES = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif", ".svg", ".ico")
+
+
+def said_kept(text):
+    """What a report's KEPT line, or an order's 原本有的 line, says; None when it is not there or says nothing."""
+    found = KEPT_LINE.search(re.sub(r"<!--.*?-->", "", text, flags=re.S))
+    said = found.group(1).strip() if found else ""
+    return None if no_words(said) and not NOT_NEEDED.match(said) or said.startswith("（改外觀") else said  # the last: the line of templates/TASK_REPORT.md as it came
+
+
+def looks_changed(path, before, after):
+    """Can this change of one file take something away from what the user sees? before / after: its bytes (after None: it is gone). Not when nothing
+    changed, only words between the tags did, or lines without any style only came in; a style sheet or a picture counts with any change."""
+    if after is None or path.lower().endswith(PICTURES):
+        return before != after
+    old, new = (data.decode("utf-8", "replace").replace("\r\n", "\n") for data in (before, after))
+    if path.lower().endswith(PAGES):
+        old, new = (re.sub(r"(?<!=)>([^<>{}]*)<", lambda m: ">" + "T" * bool(m[1].strip()) + "\n" * m[1].count("\n") + "<", text) for text in (old, new))
+    if old == new:
+        return False
+    rest = iter(new.splitlines())
+    came_in = "\n".join(set(new.splitlines()) - set(old.splitlines()))  # a line that comes in can hide what is there
+    return path.lower().endswith(STYLES) or not all(line in rest for line in old.splitlines()) or bool(re.search(r"<style|style=|\bhidden\b|\.css\b", came_in))
+
+
+def kept_warning(report, order, order_path, repo, candidate=None):
+    """KI-459: the line that reminds of what was there before, or None. The order changes something the user already sees: it says so itself
+    (`原本有的：`), or the files it changed were there at its BASE_REF and are pages, styles or pictures (any file, when one of its acceptance rows is of
+    the type 視覺). The report then needs a KEPT line. Files and the order's own fields are read, no wording. Never a failure."""
+    if said_kept(report) is not None:
+        return None
+    listed = said_kept(order)
+    if listed is not None and NOT_NEEDED.match(listed):
+        return None
+    ask = ("報告沒有 KEPT：這張單改了使用者已經看得到的東西{}。把原本有的逐項對過（保留、改、拿掉＋誰說的），新舊並排，每一種彈出視窗都打開看，"
+           "確認使用者真的看得到；全新的、整個換掉的或只改文字，寫 KEPT: N/A 原因（只提醒，templates/work_order/goals.md）")
+    name = pathlib.Path(order_path).name
+    if listed is not None:
+        return f"~ WARN KEPT_MISSING {name}: " + ask.format("（工單列了「原本有的」）")
+    rows = ac_table(order) or {}
+    visual = any(AC_TYPE_WORDS.get((v := ac_field_value(row, "test type") or "").casefold(), v) == "視覺" for row in rows.values())
+    changed, wrong = [], None
+    for at in dict.fromkeys((candidate, None)):  # what was handed in; the files as they stand when that shows nothing
+        try:
+            changed = seen_changes(repo, order, order_path, at, visual)
+            wrong = None
+        except (OSError, RuntimeError, ValueError) as error:
+            wrong = wrong or error
+        if changed:
+            break
+    if wrong is not None and not changed:
+        return f"~ NOT_CHECKED KEPT {name}: 查不出這張單改了哪些原本就有的檔（{str(wrong)[:120]}），所以不知道要不要寫 KEPT" if visual else None
+    if not changed:
+        return None
+    return f"~ WARN KEPT_MISSING {name}: " + ask.format("：" + "、".join(changed[:3]) + (f" 等 {len(changed)} 個檔" if len(changed) > 3 else ""))
+
+
+def seen_changes(repo, order, order_path, candidate, visual):
+    """The files of the order's SCOPE that were there at its BASE_REF, that the user sees, and that changed in a way that can take something away."""
+    tool = sibling_tool("scope_check")
+    root, since, commit, paths = tool.order_files(repo, order, order_path, candidate)
+    scope = [tool.glob_regex(g) for g in tool.parse_list(order, "SCOPE") or [] if g != "NONE"]
+    there, out = set(tool.git(root, "ls-tree", "-r", "--name-only", "-z", since).split("\0")), []
+    for path in sorted(p for p in paths if p in there and (visual or p.lower().endswith(PAGES + STYLES + PICTURES))
+                       and (not scope or any(rx.fullmatch(p) for rx in scope))):
+        code, before = base_git_bytes(root, since, path)
+        now = pathlib.Path(root) / path
+        gone, after = base_git_bytes(root, commit, path) if commit else (0, now.read_bytes()) if now.is_file() else (1, b"")
+        if code == 0 and looks_changed(path, before, None if gone else after):
+            out.append(path)
+    return out
+
+
+def base_git_bytes(root, commit, path):
+    """(exit code, the bytes of one file in a commit)."""
+    import subprocess
+    done = subprocess.run(["git", "-C", str(root), "show", f"{commit}:{path}"], capture_output=True, stdin=subprocess.DEVNULL, timeout=60)
+    return done.returncode, done.stdout
+
+
 def trap_notes(order, repo, candidate):
     """6.0.0 (KI-405): the project's list of known traps against the files this order changed, at every hand-in: nobody has to remember to run it."""
     base = pathlib.Path(order).resolve().parent.parent
@@ -3886,7 +4093,7 @@ def main():
         brief_text = pathlib.Path(a.brief).read_text(encoding="utf-8-sig")
         if not brief_is_locked(brief_text) or brief_revision(brief_text) is None:
             ap.error("--brief with --snapshot: the brief must say 狀態：LOCKED and 版次：<number>; a draft is not snapshotted")
-        unmet = load_spec_gate().content_problems(brief_text)  # 3.0.0 (R6): only a complete, confirmed spec is locked
+        unmet = load_spec_gate().still_open(brief_text, a.snapshot)[0]  # 3.0.0 (R6): only a complete, confirmed spec is locked
         if unmet:
             ap.error("--brief with --snapshot: the spec gate does not pass: " + "; ".join(code for code, _ in unmet)
                      + " (tools/spec_gate.py check)")
@@ -3942,6 +4149,8 @@ def main():
             print(f"  DISPATCH {order_key(ids) or pathlib.Path(path).stem} rev={order_revision(text)} sha={digest} | ACK_BY={ack_by(path)}")
         if identity:
             print(f"  - {identity}")
+        if is_order(text, path):  # 6.0.0 (KI-477)
+            print("".join(f"{line}\n" for line in asks_less(text, path, data, a.snapshot)), end="")
         if a.snapshot:
             name = f"{order_key(ids) or pathlib.Path(path).stem}-rev{order_revision(text)}-{digest}.md"
             target, written = write_snapshot(data, a.snapshot, name)
@@ -4171,6 +4380,9 @@ def main():
         print(f"{('WARN' if a.warn else 'FAIL') if problems else 'NOT_CHECKED' if unread else 'OK  '} {kind} {name}")
         for line in [f"  - {p}" for p in problems] + [f"  {'?' if n.startswith(NOT_LOOKED_AT) else '~'} {n}" for n in notes]:
             print(line)
+        if text is not None and kind == "match":  # KI-459: a line of its own, so that dw.py done shows it also when all is well
+            line = kept_warning(text, files[1].read_text(encoding="utf-8-sig"), files[1], a.repo or ".", candidate or report_head(text))
+            print(line) if line else None
     if a.warn or a.since:
         print(f"checked {len(jobs) - skipped - undated}, {'warned' if a.warn else 'failed'} {failed}, skipped {skipped}"
               + (f", UNDATED {undated} (not checked)" if undated else ""))
