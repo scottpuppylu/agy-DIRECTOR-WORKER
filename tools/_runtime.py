@@ -28,6 +28,7 @@ import argparse
 import contextlib
 import copy
 import datetime
+import hashlib
 import importlib.util
 import inspect
 import io
@@ -440,6 +441,7 @@ PROJECT_DEFAULTS = {
     "delete_names": ("刪分支、標籤或工作資料夾：每個名字都列給使用者看過（consent.py）", True),
     "own_scratch": ("這個對話自己建立、沒有報告提到的暫存夾可以刪（KI-369）", True),
     "order_first": ("改到專案的檔案卻對不到工單：每個對話停一次，先說明（KI-344、KI-354）", False),
+    "order_form": ("工單沒寫 DW_RULES、又是升級後才寫的，照 6.0.0 的新工單查（升級前多數就沒寫的專案只提醒）；use 寫自己的格式放在哪，就只列出少什麼、不擋（dispatch_check.py --order，KI-457）", False),
     "nothing_checked": ("什麼都沒查到就印 NOT_CHECKED，結束碼 3，不算通過（KI-411）", False),
     "known_issues_file": ("已知問題總表放在 DIRECTOR/KNOWN_ISSUES.md；use 寫檔案路徑，沒有這種東西寫 off（gate_check.py --final，KI-420）", True),
     "anti_repeat_file": ("防重犯索引放在 DIRECTOR/ANTI_REPEAT_INDEX.md；use 寫檔案路徑，沒有寫 off（KI-420）", True),
@@ -533,6 +535,55 @@ def nothing_checked(name, why, folder=None):
     own = project_rule("nothing_checked", folder)
     print(f"{name}: NOT_CHECKED {why}" + (f" (exit 0: the project's rule, {own['source']})" if own else "; this is not a pass"))
     return 0 if own and own["use"].lower() == "off" else NOT_CHECKED
+
+
+def sibling_ask(*args, **more):
+    """hints.ask(): the one form of a reminder about words somebody has to read (KI-486)."""
+    return _beside("hints").ask(*args, **more)
+
+
+def _beside(name):
+    spec = importlib.util.spec_from_file_location(f"dw_rt_{name}", pathlib.Path(__file__).with_name(name + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def keep_for_model(state, source, lines, session, now=None, head="", said=()):
+    """6.0.0 (KI-486): what a hook could only show to the user, and what is for the model to do or to judge, waits in notices.py for the next hook whose
+    text reaches the model; given once, then gone. SAID: lines that are not repeated, put back only while SESSION has not been given what waits.
+    No lines: the old one goes. Never raises."""
+    try:
+        notices = _beside("notices")
+        old = notices.read_box(state).get(source) or {}
+        waits = old.get("text") and session not in (old.get("given") or [])
+        text = "\n".join(line for line in [*(said if waits else ()), *lines] if line)
+        notices.post(state, source, head + text if text else "", now, session)
+    except Exception:  # noqa: BLE001 - a reminder never costs the hook its job
+        pass
+
+
+def times_once(why, todo, told):
+    """6.0.0 (KI-486): (the parts to say, the TIME parts that were said before, all their keys). A time that came is named once in a conversation, and
+    again when a line it names (in the file TODO) was changed. WHY: the parts of a verdict with " | " between them; TOLD: the keys of before."""
+    try:
+        items = pathlib.Path(todo).read_text(encoding="utf-8-sig").splitlines()
+    except (OSError, TypeError, ValueError):
+        items = []
+    parts, fresh, before, keys = [], [], [], []
+    for part in why.split(" | "):
+        if parts and parts[-1].startswith("TIME: ") and not re.match(r"[A-Z][A-Z0-9_]+\b", part):
+            parts[-1] += " | " + part  # a bar in the text of an item
+        else:
+            parts.append(part)
+    for part in parts:
+        if not part.startswith("TIME: "):
+            fresh.append(part)
+            continue
+        named = [line.strip() for line in items if any(piece in line for piece in (p.strip().rstrip("…") for p in part.split("：")[-1].split("; ")) if len(piece) > 3)]
+        keys.append(hashlib.sha256("\n".join([part, *named]).encode("utf-8")).hexdigest()[:16])
+        (before if keys[-1] in told else fresh).append(part)
+    return fresh, before, keys
 
 
 def director_read(name, folder, problems, which=None, bind="", offer=True):

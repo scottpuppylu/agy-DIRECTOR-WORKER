@@ -3248,7 +3248,7 @@
     },
     {
       "name": "test_ki_372_facts_not_words",
-      "ki": "KI-372",
+      "ki": ["KI-372", "KI-351"],
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
@@ -3352,7 +3352,7 @@
     },
     {
       "name": "test_ki_345_series_check",
-      "ki": "KI-345",
+      "ki": ["KI-345", "KI-350", "KI-368"],
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
@@ -3960,7 +3960,7 @@
     },
     {
       "name": "test_b2a_what_is_like_it_and_what_was_found_before",
-      "ki": "KI-420",
+      "ki": ["KI-420", "KI-392"],
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
@@ -4738,7 +4738,7 @@
     },
     {
       "name": "test_fix10_a_mark_before_the_call",
-      "ki": "KI-018",
+      "ki": ["KI-018", "KI-433"],
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
@@ -4746,7 +4746,7 @@
     },
     {
       "name": "test_fix10_every_hook_reads_the_same_way",
-      "ki": "KI-018",
+      "ki": ["KI-018", "KI-433"],
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
@@ -4951,6 +4951,930 @@
       "layer": "cld",
       "suite": "adapters/claude/selftest_claude.py",
       "expect": "before the brief passes DIRECTOR/REQUESTS.md may be written; DIRECTOR/tools and the consent records wait."
+    },
+    {
+      "name": "test_b20_a_yes_with_a_closed_git_folder",
+      "ki": "KI-440",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "consent is recorded and withdrawn when .git cannot be written; the stricter of both places wins; no hand-written record counts."
+    },
+    {
+      "name": "test_b20_a_no_counts_from_both_places",
+      "ki": "KI-440",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "consent is recorded and withdrawn when .git cannot be written; the stricter of both places wins; no hand-written record counts."
+    },
+    {
+      "name": "test_b20_nobody_writes_a_yes_by_hand",
+      "ki": "KI-440",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "consent is recorded and withdrawn when .git cannot be written; the stricter of both places wins; no hand-written record counts."
+    },
+    {
+      "name": "test_b20_an_end_nobody_can_take_out",
+      "ki": "KI-440",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "consent is recorded and withdrawn when .git cannot be written; the stricter of both places wins; no hand-written record counts."
+    },
+    {
+      "name": "test_b20_an_end_and_other_conversations",
+      "ki": "KI-440",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "consent is recorded and withdrawn when .git cannot be written; the stricter of both places wins; no hand-written record counts."
+    },
+    {
+      "name": "test_b20_records_made_together_and_no_room_at_all",
+      "ki": "KI-440",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "consent is recorded and withdrawn when .git cannot be written; the stricter of both places wins; no hand-written record counts."
+    },
+    {
+      "name": "test_b20_judgements_with_a_closed_git_folder",
+      "ki": "KI-440",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "consent is recorded and withdrawn when .git cannot be written; the stricter of both places wins; no hand-written record counts."
+    },
+    {
+      "name": "test_b20_the_line_of_the_template_is_no_item",
+      "ki": "KI-443",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the unfilled todo line of the template is no open item; a missing or half-filled list still counts."
+    },
+    {
+      "name": "test_b20_the_other_readers_of_the_todo_list",
+      "ki": "KI-443",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the unfilled todo line of the template is no open item; a missing or half-filled list still counts."
+    },
+    {
+      "name": "test_b20_delivered_by_content",
+      "ki": [
+        "KI-445",
+        "KI-446",
+        "KI-447"
+      ],
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "delivery is judged by content: reverted or removed changes fail, moved commits pass, a tuned line is looked at once."
+    },
+    {
+      "name": "test_b20_the_director_looked",
+      "ki": [
+        "KI-445",
+        "KI-446",
+        "KI-447"
+      ],
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "delivery is judged by content: reverted or removed changes fail, moved commits pass, a tuned line is looked at once."
+    },
+    {
+      "name": "test_b20_in_time",
+      "ki": [
+        "KI-445",
+        "KI-446",
+        "KI-447"
+      ],
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "delivery is judged by content: reverted or removed changes fail, moved commits pass, a tuned line is looked at once."
+    },
+    {
+      "name": "test_b20_usage_unknown_once",
+      "ki": "KI-442",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an unreadable usage file is said once per conversation and cause."
+    },
+    {
+      "name": "test_b20_doctor_reads_the_platform",
+      "ki": "KI-444",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "doctor reads the hook file of the platform itself."
+    },
+    {
+      "name": "test_ki_449_a_suggested_command_is_not_stopped",
+      "ki": "KI-449",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "every command a DW message suggests passes the checks of each variant."
+    },
+    {
+      "name": "test_b20_director_hint_no_order",
+      "ki": "KI-455",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the Director's own change of a project file that no checked order holds is said once, never a stop."
+    },
+    {
+      "name": "test_b20_director_hint_order_not_checked",
+      "ki": "KI-455",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the Director's own change of a project file that no checked order holds is said once, never a stop."
+    },
+    {
+      "name": "test_b20_director_hint_quiet",
+      "ki": "KI-455",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the Director's own change of a project file that no checked order holds is said once, never a stop."
+    },
+    {
+      "name": "test_b20_director_hint_whose",
+      "ki": "KI-455",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the Director's own change of a project file that no checked order holds is said once, never a stop."
+    },
+    {
+      "name": "test_b20_director_hint_end_of_round",
+      "ki": "KI-455",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the Director's own change of a project file that no checked order holds is said once, never a stop."
+    },
+    {
+      "name": "test_b20_dispatch_line_by_a_program",
+      "ki": "KI-405",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a DISPATCH line a program wrote into the log counts as an order handed out."
+    },
+    {
+      "name": "test_b20_456_a_name_is_no_id",
+      "ki": "KI-456",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a name in director_sessions is warned about."
+    },
+    {
+      "name": "test_b20_488_only_into_a_record",
+      "ki": "KI-488",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "--rules-load-record writes only into records of DW."
+    },
+    {
+      "name": "test_b20_461_no_spec_gate",
+      "ki": "KI-461",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an upgrade names the platform hook that still stops when spec_gate is not used."
+    },
+    {
+      "name": "test_b20_479_a_settled_reminder_stays_home",
+      "ki": "KI-479",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a settled reminder is not sent; the guard table is made from the code."
+    },
+    {
+      "name": "test_b20_479_guard_table",
+      "ki": "KI-479",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a settled reminder is not sent; the guard table is made from the code."
+    },
+    {
+      "name": "test_b20_an_order_after_the_upgrade_is_a_new_one",
+      "ki": "KI-457",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an order written after the upgrade is checked as new; an own form is only reminded."
+    },
+    {
+      "name": "test_b20_an_old_order_stays_an_old_one",
+      "ki": "KI-457",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an order written after the upgrade is checked as new; an own form is only reminded."
+    },
+    {
+      "name": "test_b20_the_form_a_project_had_before",
+      "ki": "KI-457",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an order written after the upgrade is checked as new; an own form is only reminded."
+    },
+    {
+      "name": "test_b20_the_new_pages_are_in_use",
+      "ki": "KI-457",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an order written after the upgrade is checked as new; an own form is only reminded."
+    },
+    {
+      "name": "test_b20_req_rows_do_not_get_lost",
+      "ki": "KI-458",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "asked or decided things that are lost are listed."
+    },
+    {
+      "name": "test_b20_req_records_outside_git",
+      "ki": "KI-458",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "asked or decided things that are lost are listed."
+    },
+    {
+      "name": "test_b20_req_decisions_of_a_closed_order",
+      "ki": "KI-458",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "asked or decided things that are lost are listed."
+    },
+    {
+      "name": "test_b20_a_redesign_says_what_it_kept",
+      "ki": "KI-459",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a redesign lists what was there; only a reminder."
+    },
+    {
+      "name": "test_b20_what_needs_no_list_of_what_was_there",
+      "ki": "KI-459",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a redesign lists what was there; only a reminder."
+    },
+    {
+      "name": "test_b20_the_pages_ask_for_what_was_there",
+      "ki": "KI-459",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a redesign lists what was there; only a reminder."
+    },
+    {
+      "name": "test_b20_zero_width",
+      "ki": "KI-460",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "loose zero-width characters of a normal page are not reported; hidden text still is."
+    },
+    {
+      "name": "test_b20_req_checks_on_the_delivered_version",
+      "ki": "KI-465",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the checks of the request list run on the commit to be released."
+    },
+    {
+      "name": "test_b20_req_a_check_sees_its_change",
+      "ki": "KI-465",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the checks of the request list run on the commit to be released."
+    },
+    {
+      "name": "test_b20_req_release_runs_the_checks",
+      "ki": "KI-465",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the checks of the request list run on the commit to be released."
+    },
+    {
+      "name": "test_b20_req_not_done_is_really_gone",
+      "ki": "KI-466",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a row that is not done can prove the thing is really gone."
+    },
+    {
+      "name": "test_b20_req_a_tuned_line_is_there",
+      "ki": "KI-446",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a line that was only tuned afterwards is there."
+    },
+    {
+      "name": "test_b20_req_a_better_way_gets_an_answer",
+      "ki": "KI-469",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a better way a worker offered gets an answer."
+    },
+    {
+      "name": "test_b20_the_blank_forms_are_no_answer",
+      "ki": "KI-469",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a better way a worker offered gets an answer."
+    },
+    {
+      "name": "test_b20_aim_in_the_users_words",
+      "ki": "KI-468",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "PURPOSE.md holds the user's words as he said them."
+    },
+    {
+      "name": "test_b20_missing_line_of_a_verdict",
+      "ki": "KI-478",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a verdict with an empty missing line is reminded."
+    },
+    {
+      "name": "test_b20_guard_data_is_asked_first",
+      "ki": "KI-475",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "data deletion, lost changes, mirror copies and fetched scripts are asked first; the guard answers in time; public samples replay."
+    },
+    {
+      "name": "test_b20_guard_lost_changes",
+      "ki": "KI-475",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "data deletion, lost changes, mirror copies and fetched scripts are asked first; the guard answers in time; public samples replay."
+    },
+    {
+      "name": "test_b20_guard_mirror_copy",
+      "ki": "KI-475",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "data deletion, lost changes, mirror copies and fetched scripts are asked first; the guard answers in time; public samples replay."
+    },
+    {
+      "name": "test_b20_guard_a_yes_lets_it_go",
+      "ki": "KI-475",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "data deletion, lost changes, mirror copies and fetched scripts are asked first; the guard answers in time; public samples replay."
+    },
+    {
+      "name": "test_b20_guard_script_from_the_net",
+      "ki": "KI-475",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "data deletion, lost changes, mirror copies and fetched scripts are asked first; the guard answers in time; public samples replay."
+    },
+    {
+      "name": "test_b20_guard_a_call_nobody_can_read",
+      "ki": "KI-475",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "data deletion, lost changes, mirror copies and fetched scripts are asked first; the guard answers in time; public samples replay."
+    },
+    {
+      "name": "test_b20_guard_answers_in_time",
+      "ki": "KI-475",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "data deletion, lost changes, mirror copies and fetched scripts are asked first; the guard answers in time; public samples replay."
+    },
+    {
+      "name": "test_b20_guard_the_note_on_repos_ends_in_time",
+      "ki": "KI-475",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "data deletion, lost changes, mirror copies and fetched scripts are asked first; the guard answers in time; public samples replay."
+    },
+    {
+      "name": "test_b20_guard_accepted_gaps",
+      "ki": "KI-475",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "data deletion, lost changes, mirror copies and fetched scripts are asked first; the guard answers in time; public samples replay."
+    },
+    {
+      "name": "test_b20_guard_samples_have_owners",
+      "ki": "KI-475",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "data deletion, lost changes, mirror copies and fetched scripts are asked first; the guard answers in time; public samples replay."
+    },
+    {
+      "name": "test_b20_guard_samples_replay",
+      "ki": "KI-475",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "data deletion, lost changes, mirror copies and fetched scripts are asked first; the guard answers in time; public samples replay."
+    },
+    {
+      "name": "test_b20_guard_samples_changed_tree",
+      "ki": "KI-475",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "data deletion, lost changes, mirror copies and fetched scripts are asked first; the guard answers in time; public samples replay."
+    },
+    {
+      "name": "test_b20_guard_clean_that_only_lists",
+      "ki": "KI-483",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "looking at git clean deletes nothing."
+    },
+    {
+      "name": "test_b20_guard_out_of_the_temp_folder",
+      "ki": "KI-484",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a delete that leaves the temp folder by .. is stopped."
+    },
+    {
+      "name": "test_b20_resume_keeps_the_next_step",
+      "ki": "KI-476",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the resume text keeps the next step; small subagents are written and taken back; hooks have time limits."
+    },
+    {
+      "name": "test_b20_resume_old_files_as_before",
+      "ki": "KI-476",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the resume text keeps the next step; small subagents are written and taken back; hooks have time limits."
+    },
+    {
+      "name": "test_b20_resume_before_a_compaction",
+      "ki": "KI-476",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the resume text keeps the next step; small subagents are written and taken back; hooks have time limits."
+    },
+    {
+      "name": "test_b20_resume_hooks_come_and_go_together",
+      "ki": "KI-476",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the resume text keeps the next step; small subagents are written and taken back; hooks have time limits."
+    },
+    {
+      "name": "test_b20_agents_written_and_taken_back",
+      "ki": "KI-476",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the resume text keeps the next step; small subagents are written and taken back; hooks have time limits."
+    },
+    {
+      "name": "test_b20_agents_of_the_project_stay",
+      "ki": "KI-476",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the resume text keeps the next step; small subagents are written and taken back; hooks have time limits."
+    },
+    {
+      "name": "test_b20_agents_hooks_say_how_long",
+      "ki": "KI-476",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the resume text keeps the next step; small subagents are written and taken back; hooks have time limits."
+    },
+    {
+      "name": "test_b20_agents_that_took_too_much_along",
+      "ki": "KI-476",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the resume text keeps the next step; small subagents are written and taken back; hooks have time limits."
+    },
+    {
+      "name": "test_b20_tests_a_check_made_easier_is_listed",
+      "ki": "KI-477",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "loosened checks, lost page items, loosened orders, unanswered dispatches are listed; zero tests are no pass."
+    },
+    {
+      "name": "test_b20_tests_honest_changes_are_not_listed",
+      "ki": "KI-477",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "loosened checks, lost page items, loosened orders, unanswered dispatches are listed; zero tests are no pass."
+    },
+    {
+      "name": "test_b20_tests_explained_once",
+      "ki": "KI-477",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "loosened checks, lost page items, loosened orders, unanswered dispatches are listed; zero tests are no pass."
+    },
+    {
+      "name": "test_b20_tests_none_ran_is_no_pass",
+      "ki": "KI-477",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "loosened checks, lost page items, loosened orders, unanswered dispatches are listed; zero tests are no pass."
+    },
+    {
+      "name": "test_b20_tests_none_ran_and_that_is_fine",
+      "ki": "KI-477",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "loosened checks, lost page items, loosened orders, unanswered dispatches are listed; zero tests are no pass."
+    },
+    {
+      "name": "test_b20_tests_break_one_on_purpose",
+      "ki": "KI-477",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "loosened checks, lost page items, loosened orders, unanswered dispatches are listed; zero tests are no pass."
+    },
+    {
+      "name": "test_b20_tests_break_only_when_asked",
+      "ki": "KI-477",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "loosened checks, lost page items, loosened orders, unanswered dispatches are listed; zero tests are no pass."
+    },
+    {
+      "name": "test_b20_page_what_is_gone_is_named",
+      "ki": "KI-477",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "loosened checks, lost page items, loosened orders, unanswered dispatches are listed; zero tests are no pass."
+    },
+    {
+      "name": "test_b20_page_what_changes_by_itself",
+      "ki": "KI-477",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "loosened checks, lost page items, loosened orders, unanswered dispatches are listed; zero tests are no pass."
+    },
+    {
+      "name": "test_b20_page_in_the_browser",
+      "ki": "KI-477",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "loosened checks, lost page items, loosened orders, unanswered dispatches are listed; zero tests are no pass."
+    },
+    {
+      "name": "test_b20_tests_an_order_that_asks_less",
+      "ki": "KI-477",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "loosened checks, lost page items, loosened orders, unanswered dispatches are listed; zero tests are no pass."
+    },
+    {
+      "name": "test_b20_tests_an_order_that_asks_the_same",
+      "ki": "KI-477",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "loosened checks, lost page items, loosened orders, unanswered dispatches are listed; zero tests are no pass."
+    },
+    {
+      "name": "test_b20_tests_sent_three_times",
+      "ki": "KI-477",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "loosened checks, lost page items, loosened orders, unanswered dispatches are listed; zero tests are no pass."
+    },
+    {
+      "name": "test_b20_tests_what_ran_in_front_is_over",
+      "ki": "KI-482",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "reading output of a run that is over is no polling."
+    },
+    {
+      "name": "test_b20_tests_running_work_is_still_seen",
+      "ki": "KI-482",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "reading output of a run that is over is no polling."
+    },
+    {
+      "name": "test_b20_words_every_stop_says_what_it_goes_by",
+      "ki": "KI-485",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a stop says what it goes by; a check works in other languages."
+    },
+    {
+      "name": "test_b20_words_the_user_is_shown_whole",
+      "ki": "KI-485",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a stop says what it goes by; a check works in other languages."
+    },
+    {
+      "name": "test_b20_words_an_output_nobody_ran",
+      "ki": "KI-485",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a stop says what it goes by; a check works in other languages."
+    },
+    {
+      "name": "test_b20_words_the_form_of_a_result",
+      "ki": "KI-485",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a stop says what it goes by; a check works in other languages."
+    },
+    {
+      "name": "test_b20_words_no_conversation_to_read",
+      "ki": "KI-485",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a stop says what it goes by; a check works in other languages."
+    },
+    {
+      "name": "test_b20_words_handed_out",
+      "ki": "KI-485",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a stop says what it goes by; a check works in other languages."
+    },
+    {
+      "name": "test_b20_words_why_it_was_dropped",
+      "ki": "KI-485",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a stop says what it goes by; a check works in other languages."
+    },
+    {
+      "name": "test_b20_words_what_the_user_is_to_decide",
+      "ki": "KI-485",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a stop says what it goes by; a check works in other languages."
+    },
+    {
+      "name": "test_b20_words_nobody_does_it",
+      "ki": "KI-485",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a stop says what it goes by; a check works in other languages."
+    },
+    {
+      "name": "test_b20_words_nothing_is_open",
+      "ki": "KI-485",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a stop says what it goes by; a check works in other languages."
+    },
+    {
+      "name": "test_b20_words_the_blind_reviewer_reads",
+      "ki": "KI-485",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a stop says what it goes by; a check works in other languages."
+    },
+    {
+      "name": "test_b20_words_from_outside",
+      "ki": "KI-485",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a stop says what it goes by; a check works in other languages."
+    },
+    {
+      "name": "test_b20_words_the_handover_says_nothing",
+      "ki": "KI-485",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a stop says what it goes by; a check works in other languages."
+    },
+    {
+      "name": "test_b20_words_the_form_of_a_reminder",
+      "ki": "KI-486",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a reminder carries the words it is about and asks one thing."
+    },
+    {
+      "name": "test_ruler_check_260",
+      "ki": "KI-470",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "docs/07: the rule that was shortened still has its check; the wrong case is red, the right one green."
+    },
+    {
+      "name": "test_run_plan_check_260",
+      "ki": "KI-470",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "docs/07: the rule that was shortened still has its check; the wrong case is red, the right one green."
+    },
+    {
+      "name": "test_pack_unique_260",
+      "ki": "KI-470",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "docs/07: the rule that was shortened still has its check; the wrong case is red, the right one green."
+    },
+    {
+      "name": "test_b20_439_a_card_with_gaps",
+      "ki": "KI-439",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a written brief card lists the required fields it lacks, once; only a reminder (REPORT_b20_doctor)."
+    },
+    {
+      "name": "test_b20_481_the_stop_check_only_reminds",
+      "ki": "KI-481",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "without the recorded yes the stop check blocks; with it, reminds; withdrawn, blocks again (REPORT_b20_doctor)."
+    },
+    {
+      "name": "test_b20_speed_what_a_push_runs",
+      "ki": "KI-471",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "WO-600-40: a push leaves out only what a run has shown to be green on the same files."
+    },
+    {
+      "name": "test_b20_speed_a_variant_runs_what_differs",
+      "ki": "KI-471",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "WO-600-40: the base is green with the same files: a variant runs who looks at a file of the platform. The base is red: nothing. What the base never saw runs. One broken file brings back who looks at it."
+    },
+    {
+      "name": "test_b20_speed_a_release_of_a_variant",
+      "ki": "KI-471",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "WO-600-40: the release round leaves the other Pythons to the base only when the base finished green with the same files."
+    },
+    {
+      "name": "test_b20_speed_what_a_group_looked_at",
+      "ki": "KI-472",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "WO-600-40: the files a group looked at, from what the system wrote down (strace)."
+    },
+    {
+      "name": "test_b20_speed_the_two_workflows",
+      "ki": "KI-471",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "WO-600-40: a release leaves nothing out and an ordinary push says what it leaves out; every push runs exactly one of them."
+    },
+    {
+      "name": "test_b20_speed_where_a_merged_check_went",
+      "ki": "KI-472",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "WO-600-40: every check of the old test files is found again, or named."
+    },
+    {
+      "name": "test_b20_speed_every_test_file_by_itself",
+      "ki": "KI-472",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "WO-600-40: times, shares, and only the files a change can reach - when the list of what they look at is proven."
+    },
+    {
+      "name": "test_b20_speed_a_long_file_in_pieces",
+      "ki": "KI-472",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "WO-600-40: this file read in pieces is the same as in one, line numbers too; a cut inside a text is noticed; a worker starts from it."
+    },
+    {
+      "name": "test_b20_heavy_who_may_start",
+      "ki": "KI-480",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "WO-600-40: the measured load decides; whoever fits goes; nobody waits for ever; a measurement is alone."
+    },
+    {
+      "name": "test_b20_heavy_runs_and_frees",
+      "ki": "KI-480",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "WO-600-40: the exit code is the command's own, two at once see each other, a killed one frees its place."
+    },
+    {
+      "name": "test_b20_heavy_the_cloud",
+      "ki": "KI-480",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "WO-600-40: tests go to the cloud when the project has one; what is sent is the folder as it is, scanned first, and nothing is pushed."
+    },
+    {
+      "name": "test_b20_page_port_file_is_waited_for",
+      "ki": "KI-477",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a port file that is not there, then not readable, then there is read; a browser that is gone or too slow gives nothing (seen in the release round, Windows 3.12)"
     }
   ]
 }

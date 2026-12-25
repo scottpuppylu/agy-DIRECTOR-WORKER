@@ -64,6 +64,8 @@ def test_b1_the_talk_is_kept(tmp):
 def test_b1_rulings(tmp):
     """The Director's rulings of 12-22 that no other group holds: which lasting yes can be recorded (2), three candidates and no way round them with a reason
     (4), a level for every order (12). The others: the cell ki408, scratch files ki369, no words no yes ki352, orders b1_orders, a level nobody can read ki411, broken checks b1_broken_guard."""
+    tmp = tmp / "own_rul"  # its own folder: it leaves a state folder behind
+    tmp.mkdir(exist_ok=True)
     k, _ = p520_consent(tmp, "b1_rulings")
     yes = [k.user("以後都不用問我：推 main、發版、刪 feature-x、改設定、強制推送、清掉 build 資料夾")]
     (pathlib.Path(k.repo) / "build").mkdir(exist_ok=True)

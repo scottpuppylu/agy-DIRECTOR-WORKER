@@ -26,7 +26,7 @@ import pathlib
 HERE = pathlib.Path(__file__).resolve().parent
 STATE, LEDGER = "requests_heard.json", "REQUESTS.md"
 FIRST_LOOK = 64 * 1024 * 1024
-SHOWN, LETTERS, KEEP, KEEP_SESSIONS = 8, 40, 500, 10
+SHOWN, LETTERS, KEEP, KEEP_SESSIONS = 6, 160, 500, 10
 UTC = datetime.timezone.utc
 
 
@@ -149,8 +149,8 @@ def text_of(messages, floor, most=SHOWN):
     """The reminder: when, the first letters, and the one command that ends it."""
     rows = "\n".join(f"  [{when(m['at'])}] {m['text']}" for m in messages[-most:])
     more = f"（更早還有 {len(messages) - most} 則：request_ledger.py check）\n" if len(messages) > most else ""
-    return (f"USER_SAID_MORE {LEDGER} 上次更新（{floor.astimezone():%m-%d %H:%M}）之後，使用者又說了 {len(messages)} 則話：看有沒有新要求，有就記一列；講的是以前糾正過的事，就把 ANTI_REPEAT_INDEX.md 那一列的次數加 1\n"
-            f"{more}{rows}\n  都看過、沒有要記的：python -I -X utf8 \"{(HERE / 'request_ledger.py').as_posix()}\" seen --upto {messages[-1]['id']} --note 無新要求")
+    return (f"USER_SAID_MORE {LEDGER} 上次更新（{floor.astimezone():%m-%d %H:%M}）之後，使用者又說了 {len(messages)} 則話（原文在下面）：有新要求嗎？有就記一列；是以前糾正過的事，就把 ANTI_REPEAT_INDEX.md 那一列的次數加 1；用他的語言回答他\n"
+            f"{more}{rows}\n  都不用記：python -I -X utf8 \"{(HERE / 'request_ledger.py').as_posix()}\" seen --upto {messages[-1]['id']} --note 無新要求")
 
 
 def hear(director, call, skip=None):
@@ -171,7 +171,7 @@ def hear(director, call, skip=None):
             entry["said"] = (entry.get("said") or [])[-KEEP:] + (entry.get("posted") or [])
             entry["posted"] = []
         left = later(entry, floor)
-        if skip and left and (skip is True or left[-1]["text"] == " ".join(str(skip).split())[:LETTERS]):
+        if skip and left and (skip is True or " ".join(str(skip).split()).startswith(left[-1]["text"])):
             left = left[:-1]
         said = set(entry.get("said") or [])
         new = [m for m in left if m["id"] not in said]

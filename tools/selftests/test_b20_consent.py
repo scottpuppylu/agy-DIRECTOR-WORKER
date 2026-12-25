@@ -1,0 +1,435 @@
+"""6.0.0 KI-440: a .git nobody can write in (the sandbox of Codex). The folder is really closed here, by its rights, not by a made-up error."""
+
+
+class ClosedGit:
+    """Put before Ki299 (b20_room, when a test runs: this file is also loaded without the class): Ki299 with a .git that can be closed, and the director's commands run as the agent runs them: their output joins the conversation."""
+
+    def __init__(self, folder):
+        super().__init__(folder)
+        self.said, self.closed, self.session = [], [], "chat"
+
+    def rights(self, path, close):
+        if os.name == "nt":
+            who = "*S-1-1-0"  # everyone, whatever the language of Windows
+            args = ["icacls", str(path), *(("/deny", f"{who}:(OI)(CI)(WD,AD,WEA,WA,DE,DC)") if close else ("/remove:d", who)), "/Q"]
+            done = subprocess.run(args, capture_output=True)
+            if done.returncode:
+                raise RuntimeError(done.stdout + done.stderr)
+            return
+        for one in sorted([path, *(p for p in path.rglob("*") if p.is_dir())], key=str, reverse=not close):
+            os.chmod(one, 0o555 if close else 0o755)
+
+    def close(self, *paths):
+        for path in paths or (self.repo / ".git",):
+            self.rights(path, True)
+            self.closed.append(path)
+
+    def open(self):
+        while self.closed:
+            self.rights(self.closed.pop(), False)
+
+    def say(self, *lines):
+        self.said += lines
+        self.call(self.said, "")
+        return lines[-1].get("uuid")
+
+    def command(self, *args, keep=True, cwd=None, failed=False):
+        """consent.py ARGS as the agent runs it; KEEP: the call and its output are in the conversation afterwards."""
+        rest = args[args.index("--"):] if "--" in args else ()
+        args = args[:args.index("--")] if rest else args
+        code, out = run("consent.py", args[0], *args[1:], "--session", self.session, "--transcript", self.transcript, "--cwd", cwd or self.repo, *rest)
+        if keep:
+            self.ran(f'python -I -X utf8 "{self.repo.as_posix()}/tools/consent.py" {" ".join(map(str, (*args, *rest)))}', out)
+        return code, out
+
+    def call(self, *args, **more):
+        return dict(super().call(*args, **more), session_id=self.session)
+
+    def ran(self, command, out, hours=0, failed=False):
+        ident = f"toolu_{uuid.uuid4().hex}"
+        call = self.agent(command=command)
+        call["message"]["content"][0]["id"] = ident
+        self.say(call, {"type": "user", "uuid": str(uuid.uuid4()), "timestamp": self.at(hours), "toolUseResult": {"stdout": out},
+                        "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": ident, "content": out, "is_error": failed}]}})
+
+    def push(self, command="git push origin main", lines=None):
+        """Does the hook let it run? (yes, what it said)"""
+        code, out = self.hook(self.said if lines is None else lines, command)
+        self.call(self.said, "")
+        return code == 0 and not out.strip(), out
+
+    def beside(self, top=None):
+        return (top or self.repo) / ".dw_state" / "dw-consents"
+
+    def start_again(self, *said):
+        self.open()
+        self.forget()
+        shutil.rmtree(self.repo / ".dw_state", ignore_errors=True)
+        shutil.rmtree(self.home / "wt-old" / ".dw_state", ignore_errors=True)
+        self.said = []
+        return self.say(*said) if said else None
+
+
+def b20_room(tmp, name):
+    folder = tmp / name
+    folder.mkdir()
+    room = type("B20", (ClosedGit, Ki299), {})(folder)
+    room.close()
+    try:
+        (room.repo / ".git" / "try").write_text("x", encoding="utf-8")
+        shut = False
+    except OSError:
+        shut = True
+    return room, shut
+
+
+PUSH_B20 = ("--", "git", "push", "origin", "main")
+FULL_B20, OVER_B20 = "這裡寫不進去，記不下同意", "已經結束"
+
+
+def test_b20_a_yes_with_a_closed_git_folder(tmp):
+    """KI-440: `grant` ended with a PermissionError; he had said yes and the push stayed blocked."""
+    k, shut = b20_room(tmp, "b20yes")
+    try:
+        check("b20 440: .git is really closed here", shut, "this account writes everywhere (root?)")
+        for where in ("the hook can write .git", "the hook cannot either"):
+            ident = k.start_again(k.user("推 main"))
+            k.close()
+            code, out = k.command("grant", "--message", ident, *PUSH_B20)
+            check(f"b20 440 {where}: recorded beside .git, and it says so", code == 0 and "GRANTED G-1" in out and "紀錄印" in out and "Traceback" not in out, out)
+            inside, near = k.repo / ".git" / "dw-consents", k.beside()
+            check(f"b20 440 {where}: no record in the closed .git", not inside.exists() or not list(inside.iterdir()), str([p.name for p in inside.glob("*")]))  # an empty folder is no record: an administrator can make one there
+            check(f"b20 440 {where}: the record is beside it", (near / "chat.json").is_file(), str([str(p) for p in near.parent.rglob("*")]))
+            check(f"b20 440 {where}: git does not see the record", subprocess.run(["git", "status", "--porcelain"], cwd=k.repo, capture_output=True, text=True).stdout.strip() == "")
+            code, out = k.command("status")
+            check(f"b20 440 {where}: status finds it", code == 0 and "G-1 open git push origin main" in out, out)
+            if where.startswith("the hook can "):
+                k.open()
+            went, out = k.push()
+            check(f"b20 440 {where}: the push he agreed to runs", went, out)
+            went, out = k.push("git push origin dev")
+            check(f"b20 440 {where}: another branch does not", not went, out)
+            ident = k.say(k.user("等一下", .2))
+            went, out = k.push()
+            check(f"b20 440 {where}: he said something since: read first", not went and "等一下" in out, out)
+            k.closed or k.close()
+            code, out = k.command("read", "--upto", ident, "--verdict", "同意", "--words", "等一下", "--note", "只是要我等")
+            if where.startswith("the hook can "):
+                k.open()
+            went, said = k.push()
+            check(f"b20 440 {where}: read, recorded beside .git, and it goes on", code == 0 and "紀錄印" in out and went, out + said)
+    finally:
+        k.open()
+
+
+def test_b20_a_no_counts_from_both_places(tmp):
+    """KI-440: a yes in one place and its end in the other: it is ended, whichever place holds which."""
+    k, shut = b20_room(tmp, "b20no")
+    try:
+        ident = k.start_again(k.user("推 main"))
+        code, out = k.command("grant", "--message", ident, *PUSH_B20)
+        check("b20 440: with an open .git nothing changed: the record is there and nowhere else", code == 0 and (k.repo / ".git" / "dw-consents" / "chat.json").is_file()
+              and not (k.repo / ".dw_state").exists() and "紀錄印" not in out, out)
+        ident = k.say(k.user("先不要推", .2))
+        k.close()
+        code, out = k.command("read", "--upto", ident, "--verdict", "不同意", keep=False)  # an end needs no proof
+        kept = json.loads((k.repo / ".git" / "dw-consents" / "chat.json").read_text(encoding="utf-8"))["grants"][0]["state"]
+        check("b20 440: the no is beside .git, where the yes still stands open", code == 0 and kept == "open" and (k.beside() / "chat.json").is_file(), out)
+        for open_ in (False, True):
+            k.open() if open_ else None
+            went, out = k.push()
+            check(f"b20 440: the no counts ({'open' if open_ else 'closed'} .git)", not went and "總監讀過使用者後來的話，記的是不同意" in out, out)
+        shutil.rmtree(k.repo / ".dw_state")
+        went, out = k.push()
+        check("b20 440: the hook wrote the no into .git, so it counts when the copy is deleted", not went and "記的是不同意" in out, out)
+        # the other way round: the yes beside .git, the end in .git
+        ident = k.start_again(k.user("推 main"))
+        k.close()
+        k.command("grant", "--message", ident, *PUSH_B20)
+        k.open()
+        went, out = k.push()
+        code, said = k.command("done", "G-1")
+        check("b20 440: ended in .git, still open in the copy beside it", went and code == 0
+              and json.loads((k.beside() / "chat.json").read_text(encoding="utf-8"))["grants"][0]["state"] == "open", out + said)
+        check("b20 440: ended", not k.push()[0])
+        # written from a linked worktree whose main checkout is closed too: seen from the main checkout
+        ident = k.start_again(k.user("推 main"))
+        k.command("grant", "--message", ident, *PUSH_B20)
+        ident = k.say(k.user("不要推了", .2))
+        (k.repo / ".dw_state").mkdir()
+        k.close(k.repo / ".git", k.repo / ".dw_state")
+        code, out = k.command("read", "--upto", ident, "--verdict", "不同意", cwd=k.home / "wt-old")
+        there = (k.beside(k.home / "wt-old") / "chat.json").is_file()
+        k.open()
+        went, said = k.push()
+        check("b20 440: a no recorded in a worktree is seen from the main checkout", code == 0 and there and not went and "總監讀過使用者後來的話，記的是不同意" in said, out + said)
+    finally:
+        k.open()
+
+
+def test_b20_nobody_writes_a_yes_by_hand(tmp):
+    """KI-440: every worker can write in .dw_state, so what lets something through there needs the run in the user's conversation. Closed .git
+    kept such a file out before (Codex); it still counts for nothing."""
+    k, shut = b20_room(tmp, "b20hand")
+    path = k.beside() / "chat.json"
+    try:
+        ident = k.start_again(k.user("推 main"))
+        k.close()
+        code, out = k.command("grant", "--message", ident, *PUSH_B20, keep=False)
+        real_, line = path.read_text(encoding="utf-8"), re.search("紀錄印 \\w+", out).group(0)
+        went, out = k.push()
+        check("b20 440 by hand: a record the conversation shows no run of", not went and "找不到記它的那一次執行" in out, out)
+        for name, lines in (("he pasted it", [k.user(line, 2), *k.said]), ("the assistant wrote it", [*k.said, k.agent(line)])):
+            check(f"b20 440 by hand: {name}", not k.push(lines=lines)[0])
+        for name, command in (("a report that says it", "cat report.md"), ("a search that finds it", "grep 紀錄印 consent.py notes.md")):
+            before = list(k.said)
+            k.ran(command, line)
+            check(f"b20 440 by hand: {name}", not k.push()[0])
+            k.said = before
+        k.ran("python tools/consent.py grant --message x -- git push origin main", line)
+        check("b20 440 by hand: with the run it counts (so the cases above say something)", k.push()[0])
+
+        def forged(name, change, command="git push origin main", said=()):
+            shutil.rmtree(k.repo / ".git" / "dw-consents", ignore_errors=True)
+            data = json.loads(real_)
+            change(data)
+            path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            before = list(k.said)
+            k.say(*said) if said else None
+            went, out = k.push(command)
+            check(f"b20 440 by hand: {name}", not went and "Traceback" not in out, out)
+            k.said = before
+        forged("another branch in the recorded grant", lambda d: d["grants"][0]["action"].update(names=["dev"]), "git push origin dev")
+        forged("a grant for one time made lasting", lambda d: (d["grants"][0].update(always=True), d["grants"][0]["message"].update(at=k.at(90)), d["grants"][0].update(first=k.at(80))))
+        no = k.user("先不要推", .2)
+        forged("the place read up to moved past his no", lambda d: d.update(looked=10 ** 6), said=[no])
+        forged("his no marked as read", lambda d: (d["read"].update({no["uuid"]: {"judgement": "同意"}}), d["log"].append(
+            {"at": k.at(0), "size": 0, "read": [no["uuid"]], "cell": {"judgement": "同意", "words": "x", "message": "", "covers": "x", "note": "", "at": ""}})), said=[no])
+        for junk in ("[]", "{}", '{"grants": [1], "log": 3, "session": "chat"}', '{"grants": [{}], "log": [], "session": ["x"]}', '{"grants": [], "log": [], "session": "chat", "places": []}'):
+            path.write_text(junk, encoding="utf-8")
+            went, out = k.push()
+            check(f"b20 440 by hand: junk {junk[:30]}", not went and "Traceback" not in out, out)
+        # a worker's own conversation: the user never spoke there
+        k.open()
+        k.start_again(k.user("推 main"))
+        command = f"python tools/consent.py grant --message {k.said[0]['uuid']} -- git push origin main"
+        call = dict(k.call(k.said, command), agent_id="w1")
+        check("b20 440: a worker is still turned away from recording", load_tool_240("hook_guard").consent_writer(call, command, None, "director") is not None)
+    finally:
+        k.open()
+
+
+def test_b20_an_end_nobody_can_take_out(tmp):
+    """KI-440 (ruling of 12-26): the end of a yes stands in .dw_state, where anybody can delete it or change it back. It is looked for in the
+    conversation, like the yes: found there, the yes is over whatever the record says."""
+    k, shut = b20_room(tmp, "b20end")
+    path = k.beside() / "chat.json"
+
+    def back(*numbers):
+        """The record as if these grants had never ended."""
+        data = json.loads(path.read_text(encoding="utf-8"))
+        for g in data["grants"]:
+            if g["id"] in numbers:
+                g.update(state="open")
+                g.pop("last", None)
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    try:
+        # the yes in .git, its end beside .git: deleted
+        ident = k.start_again(k.user("推 main"))
+        k.command("grant", "--message", ident, *PUSH_B20)
+        k.close()
+        before = list(k.said)
+        code, line = k.command("done", "G-1")
+        check("b20 440 end: the run that ends it prints what is looked for", code == 0 and "G-1 結束，紀錄印" in line, line)
+        shutil.rmtree(k.repo / ".dw_state")
+        went, out = k.push()
+        check("b20 440 end: deleted: still ended", not went and OVER_B20 in out, out)
+        code, out = k.command("status", keep=False)
+        check("b20 440 end: deleted: status says so too", code == 0 and "G-1 done" in out and "open=0" in out, out)
+        shutil.rmtree(k.repo / ".dw_state", ignore_errors=True)
+        check("b20 440 end: without the run in the conversation it counts (so the case above says something)", k.push(lines=before)[0])
+        for name, command in (("a report that says it", "cat report.md"), ("a search that finds it", "grep 結束 notes.md")):
+            shutil.rmtree(k.repo / ".dw_state", ignore_errors=True)
+            k.said = list(before)
+            k.ran(command, line)
+            check(f"b20 440 end: {name} ends nothing", k.push()[0])
+        # both beside .git: changed back to open, his no still marked as read
+        for hook_writes in (False, True):
+            name = f"b20 440 end, the hook {'can' if hook_writes else 'cannot'} write .git"
+            ident = k.start_again(k.user("推 main"))
+            k.close()
+            k.command("grant", "--message", ident, *PUSH_B20)
+            code, out = k.command("read", "--upto", k.say(k.user("先不要推", .3)), "--verdict", "不同意")
+            back("G-1")
+            k.open() if hook_writes else None
+            went, said = k.push()
+            check(f"{name}: changed back to open: still ended", code == 0 and "結束，紀錄印" in out and not went and OVER_B20 in said, out + said)
+            k.closed or k.close()
+            code, out = k.command("grant", "--message", k.say(k.user("好了，現在推 main", .1)), *PUSH_B20)
+            k.open() if hook_writes else None
+            went, said = k.push()
+            check(f"{name}: he agreed again after that: it counts", code == 0 and "GRANTED G-2" in out and went, out + said)
+            k.closed or k.close()
+            k.command("done", "G-2")
+            back("G-1", "G-2")
+            k.open() if hook_writes else None
+            check(f"{name}: and ends again", not k.push()[0])
+        # used, and the record of the use taken out
+        for name, answer, failed, goes in (("a run that went through is its use", "main -> main", False, False), ("a run the hook stopped is none", "BLOCKED by hook_guard [G02]: x", True, True)):
+            ident = k.start_again(k.user("推 main"))
+            k.close()
+            k.command("grant", "--message", ident, *PUSH_B20)
+            k.ran("git push origin main", answer, .5, failed)
+            went, out = k.push()
+            check(f"b20 440 used: {name}", went is goes and (goes or "用過了" in out), out)
+    finally:
+        k.open()
+
+
+def test_b20_an_end_and_other_conversations(tmp):
+    """KI-440 (ruling of 12-26): the end of the yes of another conversation ends nothing here; the end of a lasting yes that was recorded in another
+    conversation is found there."""
+    k, shut = b20_room(tmp, "b20talks")
+    old, top = os.environ.get("CLAUDE_CONFIG_DIR"), k.home / "claude"
+    os.environ["CLAUDE_CONFIG_DIR"] = str(top)
+    files = {name: top / "projects" / "p" / f"{name}.jsonl" for name in ("chat", "chat2")}
+    files["chat"].parent.mkdir(parents=True)
+    kept = {}
+
+    def talk(name, *said):
+        """Go on in the conversation NAME."""
+        kept[k.session] = k.said
+        k.session, k.transcript, k.said = name, files[name], kept.get(name, [])
+        return k.say(*said) if said else None
+
+    def anew():
+        k.open()
+        k.forget()
+        shutil.rmtree(k.repo / ".dw_state", ignore_errors=True)
+        kept.clear()
+        k.said = []
+    try:
+        anew()
+        k.close()
+        for name in ("chat2", "chat"):
+            k.command("grant", "--message", talk(name, k.user("推 main")), *PUSH_B20)
+        talk("chat2")
+        code, out = k.command("done", "G-1")
+        talk("chat")
+        k.ran("python tools/consent.py done G-1 --session chat2", out)  # also when it was run from here
+        went, said = k.push()
+        check("b20 440 talks: the end of the yes of another conversation ends nothing here", code == 0 and "結束，紀錄印" in out and went, out + said)
+        # a lasting yes: he takes it back in another conversation
+        for hook_writes in (True, False):
+            name = f"b20 440 talks, the hook {'can' if hook_writes else 'cannot'} write .git"
+            anew()
+            talk("chat")
+            k.said = []
+            code, out = k.command("grant", "--always", "--message", k.say(k.user("main 以後直接推，不用問")), *PUSH_B20)
+            talk("chat2")
+            k.said = []
+            no = k.say(k.user("main 先不要直接推了", .2))
+            k.close() if not hook_writes else None
+            went, said = k.push()
+            check(f"{name}: what he said in the other conversation is read first", code == 0 and not went and "main 先不要直接推了" in said, out + said)
+            k.closed or k.close()
+            code, out = run("consent.py", "read", "--session", "chat", "--upto", no, "--verdict", "不同意", "--cwd", k.repo)
+            k.ran("python tools/consent.py read --session chat --upto x --verdict 不同意", out)
+            check(f"{name}: recorded beside .git", code == 0 and "G-1 結束，紀錄印" in out, out)
+            shutil.rmtree(k.repo / ".dw_state")
+            k.open() if hook_writes else None
+            talk("chat") if hook_writes else None  # the hook wrote into .git where it was asked, so the end is found from the first conversation too
+            went, said = k.push()
+            check(f"{name}: the record deleted: still over", not went and OVER_B20 in said, said)
+        # the conversation of the yes is gone: nobody can look up whether it ended
+        anew()
+        talk("chat")
+        k.said = []
+        k.command("grant", "--always", "--message", k.say(k.user("main 以後直接推，不用問")), *PUSH_B20)
+        talk("chat2")
+        k.said = []
+        files["chat"].unlink()
+        went, said = k.push()
+        check("b20 440 talks: the conversation of the yes cannot be read: no yes", not went and "讀不到" in said, said)
+    finally:
+        k.open()
+        os.environ.pop("CLAUDE_CONFIG_DIR", None) if old is None else os.environ.update(CLAUDE_CONFIG_DIR=old)
+
+
+def test_b20_records_made_together_and_no_room_at_all(tmp):
+    """KI-440: two records in one command (the first is not in the conversation yet when the second is written), and no folder to write in."""
+    k, shut = b20_room(tmp, "b20two")
+    try:
+        ident = k.start_again(k.user("main 和 dev 都推"))
+        k.close()
+        one = k.command("grant", "--message", ident, *PUSH_B20, keep=False)[1]
+        two = k.command("grant", "--message", ident, "--", "git", "push", "origin", "dev", keep=False)[1]
+        k.ran("python tools/consent.py grant --message x -- git push origin main; python tools/consent.py grant --message x -- git push origin dev", one + two)
+        check("b20 440: both records are kept, each with its number", "GRANTED G-1" in one and "GRANTED G-2" in two and k.push()[0], one + two)
+        code, out = k.command("status")
+        check("b20 440: both are there", "G-1 open git push origin main" in out and "G-2 open git push origin dev" in out, out)
+        k.open()
+        f502_write(k.repo, {"DIRECTOR/DIRECTOR_LOG.md": "# log\n"})
+        consent, state = load_tool_240("consent"), os.path.realpath(k.repo / "DIRECTOR" / ".dw_state" / "dw-consents")
+        found = [str(p) for p in consent.stand_ins(consent.home(str(k.repo)), True)]
+        shutil.rmtree(k.repo / "DIRECTOR")
+        check("b20 440: a project with a DIRECTOR folder: its one state folder", found == [state], str(found))
+        k.start_again(k.user("推 main"))
+        (k.repo / ".git" / "dw-consents").mkdir()  # it was there before the folder was closed: tempfile then tried names without an end
+        (k.repo / ".dw_state").mkdir()
+        k.close(k.repo / ".git", k.repo / ".dw_state")
+        code, out = k.command("grant", "--message", k.said[0]["uuid"], *PUSH_B20)
+        check("b20 440: no room anywhere: it says so", code == 1 and f"REFUSED {FULL_B20}" in out and "什麼都沒記下" in out and "Traceback" not in out, out)
+        went, out = k.push()
+        check("b20 440: no room anywhere: the hook stops and gives that reason", not went and FULL_B20 in out and "HOOK_ERROR" not in out, out)
+        for name, no, reason in (("a yes from before whose use cannot be written down", False, FULL_B20), ("he said no before: that stays the reason", True, "記的是不同意")):
+            ident = k.start_again(k.user("推 main"))
+            k.command("grant", "--message", ident, *PUSH_B20)
+            k.command("read", "--upto", k.say(k.user("先不要推", .2)), "--verdict", "不同意") if no else None
+            (k.repo / ".dw_state").mkdir(exist_ok=True)
+            k.close(k.repo / ".git", k.repo / ".dw_state")
+            went, out = k.push()
+            check(f"b20 440 no room: {name}", not went and reason in out and "HOOK_ERROR" not in out, out)
+    finally:
+        k.open()
+
+
+def test_b20_judgements_with_a_closed_git_folder(tmp):
+    """KI-440: what a tool does, a text he read and a small fix are kept in the same folder as the yes."""
+    k, shut = b20_room(tmp, "b20judged")
+    old = os.environ.get("CLAUDE_CONFIG_DIR")
+    os.environ["CLAUDE_CONFIG_DIR"] = str(k.home / "claude")
+    k.transcript = k.home / "claude" / "projects" / "p" / "chat.jsonl"
+    k.transcript.parent.mkdir(parents=True)
+    tool, consent = "mcp__shop__list", load_tool_240("consent")
+    try:
+        k.start_again(k.user("看一下清單"))
+        k.close()
+        code, out = k.command("tool", tool, "查詢", keep=False)
+        check("b20 440 tool: kept beside .git", code == 0 and "紀錄印" in out and (k.beside() / "judgements.json").is_file(), out)
+        check("b20 440 tool: no run in the conversation: not believed", consent.tool_kind(str(k.repo), tool) is None)
+        k.ran(f"python tools/consent.py tool {tool} 查詢", out)
+        check("b20 440 tool: with the run it is", consent.tool_kind(str(k.repo), tool) == "查詢")
+        data = json.loads((k.beside() / "judgements.json").read_text(encoding="utf-8"))
+        data["rows"]["mcp__shop__pay"] = dict(data["rows"][tool])
+        data["rows"]["mcp__shop__drop"] = {"judgement": "刪除"}
+        data["small"] = [{"files": ["x"], "why": "by hand", "session": "chat", "at": k.at(0)}]
+        (k.beside() / "judgements.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        check("b20 440 tool by hand: its row copied to another tool", consent.tool_kind(str(k.repo), "mcp__shop__pay") is None)
+        check("b20 440 tool by hand: the strict kind counts as it stands", consent.tool_kind(str(k.repo), "mcp__shop__drop") == "刪除")
+        check("b20 440 small by hand: no file may be changed because of it", consent.small_files(str(k.repo), "chat") == set())
+        code, out = k.command("small", "--why", "改一個錯字", "a")
+        check("b20 440 small: recorded beside .git and believed", code == 0 and len(consent.small_files(str(k.repo), "chat")) == 1, out)
+        k.open()
+        consent.tool_known(str(k.repo), tool, "花錢")
+        k.close()
+        k.command("tool", tool, "查詢")
+        check("b20 440 tool: the two places differ: the stricter counts", consent.tool_kind(str(k.repo), tool) == "花錢")
+        code, out = run("consent.py", "tool", "mcp__shop__see", "查詢", "--cwd", k.repo)
+        check("b20 440 tool: nobody can tell which conversation: it says what to add", code == 1 and "--session" in out, out)
+        key, _ = consent.stopped_at(str(k.repo), "order_words", "看情況處理")
+        code, out = k.command("judged", key, "同意", "--note", "這裡只是標題，不是工作內容")
+        check("b20 440 judged: a check that stopped at words", code == 0 and "rule-changes.jsonl" in out and consent.stopped_at(str(k.repo), "order_words", "看情況處理")[1], out)
+    finally:
+        k.open()
+        os.environ.pop("CLAUDE_CONFIG_DIR", None) if old is None else os.environ.update(CLAUDE_CONFIG_DIR=old)

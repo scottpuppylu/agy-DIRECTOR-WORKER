@@ -590,9 +590,29 @@ def prompt_lines(data):
             return []
         said = load("request_ledger").said_before(state.parent, data.get("prompt"))
         load("heard").hear(state.parent, data, skip=data.get("prompt"))  # KI-375
-        return ([said] if said else []) + notices.take(state, str(data.get("session_id") or "-"))
+        session = str(data.get("session_id") or "-")
+        rows = notices.waiting(state, session)
+        whole = [text for source, text in rows if source.startswith("heard:")]  # what the user said is not cut
+        shown, left = notices.few(state, session, [text for source, text in rows if not source.startswith("heard:")])  # KI-486
+        notices.keep_rest(state, session, left)
+        notices.given(state, session, [source for source, _ in rows])
+        return ([said] if said else []) + whole + shown
     except Exception:  # noqa: BLE001 - a reminder never fails the hook
         return []
+
+
+def for_model(data, line):
+    """6.0.0 (KI-486): what this hook tells the user when a turn ends waits for the model too (LINE ""): nothing is wrong now, or it is said right here."""
+    try:
+        spec = importlib.util.spec_from_file_location("dw_lang_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        state = module.project_state(data["cwd"]) if isinstance(data.get("cwd"), str) and not data.get("agent_id") else None
+        if state is not None:
+            session = str(data.get("session_id") or "-")
+            module.keep_for_model(state, f"lang:{session}", [line], session)
+    except Exception:  # noqa: BLE001 - a reminder never fails the hook
+        pass
 
 
 def state_path(given, session):
@@ -671,6 +691,7 @@ def hook(kind, settings, state, raw):
     note_use(data, "lang_check")
     if not isinstance(data, dict):
         return 0
+    for_model(data, "")  # this hook looks at the last reply again
     for line in prompt_lines(data) if kind == "prompt" else []:
         print(line)
     if settings["check"] == "off":
@@ -686,6 +707,7 @@ def hook(kind, settings, state, raw):
         source = data.get("transcript_path")
         line = middle_line(round_texts(source), settings) if isinstance(source, str) and source else None
         if line:  # 6.0.0 (KI-355): never a block
+            for_model(data, line if kind == "stop" else "")
             print(line if kind == "prompt" else json.dumps({"systemMessage": line}, ensure_ascii=False))
         return 0
     label = settings["label"]
@@ -708,6 +730,7 @@ def hook(kind, settings, state, raw):
                           "reason": f"這一則回覆{what_off(result, label)}（{why}）。改用 {label} 重寫這一則回覆；"
                                     f"程式碼、指令、檔名、識別字維持原文。" + said}, ensure_ascii=False))
         return 0
+    for_model(data, remind)
     print(json.dumps({"systemMessage": remind}, ensure_ascii=False))
     return 0
 

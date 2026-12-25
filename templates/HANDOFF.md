@@ -12,6 +12,7 @@ REMAINING: <還沒做的項目，照工單 AC 編號>
 NEXT:      <接手的人第一步做什麼（一句）>
 FILES:     見下面的資料索引
 RISKS:     <做到一半、容易做錯或已經試過不行的地方；沒有寫「無」>
+DECIDED:   <決定了什麼｜誰說的：使用者原話／總監／自己推的；沒有寫「無」>
 ```
 
 資料索引（寫法見 `templates/work_order/data_index.md`）：

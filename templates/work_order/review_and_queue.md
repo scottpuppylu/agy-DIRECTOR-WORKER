@@ -30,3 +30,5 @@
 ## 測試排隊
 
 `HEAVY_RESOURCE` 寫類型和預估分鐘，先送 `templates/TEST_REQUEST.md`，拿到鎖再跑。量測要獨佔。跑超過預估一半，說一次原因。
+
+有 GitHub 的專案，測試預設送雲端（`heavy_run.py where -- 指令`）；本機只留要讀私人資料的和一分鐘內的除錯。沒有雲端照舊本機跑：`heavy_run.py here -- 指令`，不用約時間。要獨占量速度用 `--alone`，順序由總管排。

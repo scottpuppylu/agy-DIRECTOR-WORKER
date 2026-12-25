@@ -31,6 +31,8 @@ Lines (runtime.usage.warn_pct / stop_pct, default 80 / 85; the one place they ar
             when every window is left out the state is UNKNOWN (never blocks, never a legal stop for stop_gate)
   pre-tool  at or over stop_pct a call whose command matches runtime.usage.heavy_patterns (regex list) is blocked;
             at or over warn_pct every call gets a wrap-up reminder; unknown usage prints the WARN and passes.
+            6.0.0 (KI-442): the same why is said once in a conversation (and to each subagent); again when the why is another one or the
+            usage could be read in between. A call that names no session is told every time.
 Exemption cap (4.0.0 B8c, runtime.usage.exempt_pct, default none): wrap-up work past the stop line may use at most
 exempt_pct more points. check prints `USAGE_EXEMPT: ...` (how much is left); at stop_pct + exempt_pct the state is
 OVER_EXEMPT and pre-tool blocks every call except reading tools, writes to the wrap-up state file and the commands in
@@ -56,6 +58,7 @@ import sys
 import tempfile
 
 READ_TOOLS = ("Read", "Glob", "Grep", "LS", "NotebookRead")
+UNKNOWN_SAID = "usage_unknown.json"
 WRAP_STATES = ("WRAP_UP", "STOP", "OVER_EXEMPT")
 
 
@@ -258,11 +261,42 @@ def final_allowed(call, settings, base):
     return command is not None and any(re.search(p, command, re.I) for p in settings["usage"]["final_allow"])
 
 
+def unknown_once(call, why, folder):
+    """6.0.0 (KI-442): the reminder that the usage cannot be read (WHY), or nothing when this conversation was told just that already; why None: it
+    can be read, so the next time counts as new. What cannot be kept is said again rather than not at all."""
+    text = f"~ WARN USAGE_UNKNOWN {why}; nothing is blocked"
+    session = call.get("session_id")
+    if not isinstance(session, str) or not session:
+        return rt.hook_remind(text) if why else 0
+    who, left = f"{session}/{call.get('agent_id') or ''}", why
+    try:
+        path = (folder or rt.state_home(call.get("cwd"))) / UNKNOWN_SAID
+        try:
+            said = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            said = {}
+        said = said if isinstance(said, dict) else {}
+        if said.get(who) == why:
+            return 0
+        if said.pop(who, None) is None and not why:
+            return 0
+        if why:
+            left, said[who] = None, why
+            rt.hook_remind(text)
+        rt.ready_state_dir(path.parent)
+        sibling("_common").write_json_atomic(path, dict(list(said.items())[-200:]))
+    except Exception:  # noqa: BLE001 - a hook never fails a tool call over its own notes
+        return rt.hook_remind(text) if left else 0
+    return 0
+
+
 def pre_tool(call, settings, base, usage_file, fmt, now=None):
     data, why = load_source(settings, base, usage_file)
     result = evaluate(data, settings, now) if data is not None else {"state": "UNKNOWN", "why": why}
+    folder = rt.at(base, settings["stop_gate"]["state_dir"])
     if result["state"] == "UNKNOWN":
-        return rt.hook_remind(f"~ WARN USAGE_UNKNOWN {result['why']}; nothing is blocked")
+        return unknown_once(call, result["why"], folder)
+    unknown_once(call, None, folder)
     note_stop(data, result, settings, base, now)
     usage = settings["usage"]
     note = exempt_cap(usage)[1]
@@ -491,7 +525,7 @@ def main(argv=None):
         settings, base = rt.load_runtime(a.config)
     except ValueError as error:
         if a.hook:  # a hook never fails a tool call over its own config
-            return rt.hook_remind(f"~ WARN USAGE_UNKNOWN {error}; nothing is blocked")
+            return unknown_once(rt.read_hook_input(), str(error), None)
         print(f"USAGE_LINE: INVALID {error}")
         return 2
     if a.hook:

@@ -169,6 +169,7 @@ def plan(what, args, repo, director, config, days, fresh=False):
         traps = first(director / "KNOWN_TRAPS.md", repo / "KNOWN_TRAPS.md")
         return [("報告對工單", "gate_check", ["--match", report, order, *(["--dispatch-log", str(log)] if log.is_file() else []),
                                                  *(["--evidence-dir", str(proof)] if isinstance(proof, pathlib.Path) else []), *conf]),
+                ("指派給這張單的要求和決定", "request_ledger", ["left", "--order", order, "--report", report, "--director", str(director)]),  # KI-458
                 ("只動了該動的", "scope_check", ["--order", order, "--repo", str(repo), *conf]),
                 ("報告對實際動作", "report_vs_audit", ["--report", report, "--order", order, "--log", str(audit), "--repo", str(repo)]
                  if audit else Skip("沒有動作紀錄（沒接稽核 hook）")),
@@ -351,6 +352,10 @@ def main(argv=None):
                 failed += 1
             print(f"== {what}（{name}）")
             print("\n".join(shown(text, a.all, a.what == "start" and tool == "resume_inject" or a.what == "dispatch" and tool in ("have_it", "gate_check"))) or "（沒有要說的）")
+            if a.what == "dispatch" and tool == "dispatch_check":  # KI-457: how many parts an order lacks is always said, also when it is not held
+                lacks = [line for line in text.splitlines() if re.search(r"ORDER_FIELDS .*少 \d+ 項", line)]
+                print("".join(f"{line}\n" for line in lacks if a.all is False and line not in shown(text)), end="")
+                skipped += [f"工單是不是升級前的（{line.split('ORDER_FIELDS ')[1].split('：')[0]}）" for line in lacks if "NOT_CHECKED ORDER_FIELDS" in line]
             if code or any(BAD.search(line) for line in text.splitlines()):
                 todo.append(what)
     for line in _load("check_scope").lines(f"dw {a.what}", [(len(ran), "項：" + "、".join(ran) if ran else "項")], skipped):
