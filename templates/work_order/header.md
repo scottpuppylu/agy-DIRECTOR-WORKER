@@ -24,7 +24,7 @@
 | `NEW_BRANCH`、`WORKTREE`、`WORK_DIR` | 開好再填。報告、`RESUME_STATE.md`、輸出和暫存都放 `WORK_DIR`（`docs/02`「暫存檔」） | 照填 |
 | `BUDGET` | 預設 US$0；要花錢先問使用者 | 照填 |
 | `HEAVY_RESOURCE` | 沒有寫「無」；有就先排隊（`review_and_queue.md`） | 照填 |
-| `WORKER_LIMIT` | 預設 80 輪或 context 60%，先到先停，換新的 worker 接 | 用預設 |
+| `WORKER_LIMIT` | 預設 80 輪或 context 60%，先到先寫交接檔；沒進展就停，換新的 worker 接 | 用預設 |
 | `BRIEF_REVISION`、`BRIEF_FINGERPRINTS_V1` | 選用。從 `gate_check.py --brief BRIEF.md` 印的抄；初衷卡那一條後來改了，會印 `BRIEF_STALE` | 只提示 |
 
 表頭改了，等於改工單：雜湊會變，要重新派一次。
