@@ -203,7 +203,8 @@ def extract_last_assistant_message(payload):
         msg = obj.get("message") if isinstance(obj.get("message"), dict) else obj
         role = str(msg.get("role") or "").lower()
         txt = _extract_msg_text(obj)
-        is_assistant = (src == "MODEL" or typ in ("PLANNER_RESPONSE", "ASSISTANT_RESPONSE") or role == "assistant")
+        # KI-452: a tool's answer is source MODEL too (type GENERIC, RUN_COMMAND, ...): a file or a log read, not a word of the reply
+        is_assistant = typ in ("PLANNER_RESPONSE", "ASSISTANT_RESPONSE") or not typ and src == "MODEL" or role == "assistant"
         is_user = (src in ("USER_EXPLICIT", "USER") or typ == "USER_INPUT" or role == "user")
         if is_assistant and txt.strip():
             parts.append(txt)
