@@ -534,16 +534,18 @@ worker 的分支、交件檢查都靠它；改壞了也能回到之前的存檔�
 
 防護主要靠 hook：Claude Code 每次動手前，會自動先跑的檢查小程式。
 
-**先講結論：防護是安全帶，不是剎車，也不是保險箱。** 它防的是 AI 手滑，不是有心人。不要把它當成和虛擬機、容器或平台級的隔離一樣安全。
+**先講結論：防護是安全帶，不是剎車，也不是保險箱。** 它防的是 AI 手滑，不是有心人。
 
 | 情況 | 會怎樣 |
 |---|---|
 | AI 要讀密碼檔、金鑰、登入憑證（`.env`、`~/.ssh`、token 這類） | **一定擋**，你核准了也不放行 |
 | 總監開了暫停開關 | **一定擋** Claude 發起的新動作 |
-| 六件先問的事：花錢、公開、刪除、放寬安全、換大方向、動到你明說要的 | **動手那一刻停**，有你的同意紀錄才過；每個模式都一樣（6.0.0）。後兩件程式看不出來，由總監停下來問你 |
+| 六件先問的事：花錢、公開、刪除、放寬安全、換大方向、動到你明說要的 | **動手那一刻停**，有你的同意紀錄才過；每個模式都一樣（6.0.0）。後兩件程式看不出來，由總監停下來問你。刪除含刪資料庫或雲端資料、丟掉沒提交的修改、鏡像複製刪掉目的地的檔 |
 | 其他被標出的指令（預設） | **照跑，附一行提醒** |
 | 你選了 ask 模式 | 其他被標出的指令停下來**等你當場決定** |
 | 你選了 block 模式 | **擋下**；你在對話裡核准過的那一次 push 或刪 worktree 會放行（5.1.0） |
+
+檢查看事實，不猜關鍵字；靠字的，總監讀過寫一句就放行。提醒附原文、只問一件事。
 
 ```mermaid
 flowchart TD
@@ -560,7 +562,7 @@ flowchart TD
     M -->|"block（要自己選才開）"| R3["擋下（exit 2）；你在對話裡核准過的那個 push 或刪 worktree 放行"]
 ```
 
-`tools/hook_guard.py`、`audit_log.py`、`pause_ctl.py`、`doctor.py` 和 `templates/settings.runtime-guard.json` 是一組防手滑的機制，**不是安全邊界**，不要當成和 VM、容器或平台級 agent 一樣安全。裝好後在 worker 的資料夾跑 `tools/doctor.py`，它會逐項標 ENFORCED / CONFIGURED_NOT_VERIFIED / NOT_ENFORCED / MISSING（見 `tools/README.md`）。
+`tools/hook_guard.py`、`audit_log.py`、`pause_ctl.py`、`doctor.py` 和 `templates/settings.runtime-guard.json` 是一組防手滑的機制，**不是安全邊界**。裝好後在 worker 的資料夾跑 `tools/doctor.py`，它會逐項標 ENFORCED / CONFIGURED_NOT_VERIFIED / NOT_ENFORCED / MISSING（見 `tools/README.md`）。
 
 | doctor 的標記 | 意思 |
 |---|---|

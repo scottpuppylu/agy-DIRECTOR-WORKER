@@ -23,7 +23,8 @@ Last line: DOCTOR: enforced=n not_verified=m not_enforced=k missing=j warn=w; ex
 
 4.0.0 B7 (N11) were the rules really loaded:
   python -I -X utf8 doctor.py --rules-load [--config director_work.json]
-  python -I -X utf8 doctor.py --rules-load-record LOG      a hook: append the hook's stdin JSON to LOG (always exit 0)
+  python -I -X utf8 doctor.py --rules-load-record LOG      a hook: append the hook's stdin JSON to LOG (always exit 0). 6.0.0 (KI-488):
+      only to a record of DW: a .jsonl in a .dw_state folder, a file runtime.rules_load or an installed hook names, or one in the temp folder
 reads `runtime.rules_load` (_runtime.py): `log` holds the platform's rule-load records, `sessions_log` the sessions and
 subagents that ran (a session-start record, or audit_log.py's log); `fields` names the session, subagent and file
 fields (no platform is written into the code; Claude Code's InstructionsLoaded fields are NOT_VERIFIED). Each session /
@@ -31,6 +32,12 @@ subagent with no record (or without a file of `expect`) is `✗ FAIL RULES_NOT_L
 line `RULES_LOAD: OK sessions=n|MISSING k of n|UNKNOWN`, exit 1 on MISSING. No source set, or a log not there:
 `~ WARN RULES_LOAD_UNKNOWN ...` and UNKNOWN, exit 0. The plain doctor run adds the same lines (as WARN) when it finds
 a director_work.json.
+
+6.0.0 (KI-456): runtime.roles.director_sessions that holds no conversation id (a name was written there) is a WARN.
+6.0.0 (KI-479): what the guard of each platform does when it is late or does not start, made from VARIANT.json (guard_host) and the numbers
+in the code, so nobody writes that table by hand:
+  python -I -X utf8 doctor.py --guard-table [NAME=FOLDER ...] [--guard-doc FILE]     FILE: a document that holds the table; exit 1 when a line
+      of it is not there any more, or when the code does not do what guard_host says
 
 4.0.0 (cld ruling 4): a PreToolUse entry running hook_guard.py --hook pre-tool (B7) is its own item, `hook_guard
 pre-tool`, tested with one call it must allow and one it must block; the hook_guard item (matcher, onFailure,
@@ -227,6 +234,190 @@ def load(name):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+SESSION_ID = re.compile(r"(?a:(?=.*\d)[\w-]+)")  # what rule_hints.py takes for a conversation id: no space, no other script, a digit
+
+
+def director_ids(item, config, home, claude=True):
+    """6.0.0 (KI-456): director_sessions with a name in it instead of a conversation id. No conversation is the Director's then: what the user
+    added later is not handed to it, its edits are taken for a worker's, and it cannot record his yes. Nothing listed: nothing is said."""
+    try:
+        roles = (json.loads(pathlib.Path(config).read_text(encoding="utf-8-sig")).get("runtime") or {}).get("roles") or {} if config else {}
+    except (OSError, ValueError, AttributeError):
+        return  # said where the config is read
+    listed = roles.get("director_sessions") if isinstance(roles, dict) else None
+    if not listed:
+        return
+    rows = [str(x) for x in listed] if isinstance(listed, list) else [str(listed)]
+    good = [x for x in rows if SESSION_ID.fullmatch(x)] if isinstance(listed, list) else []
+    wrong = [x for x in rows if x not in good]
+    names = "、".join(f"「{x[:60]}」" for x in wrong[:5])
+    if wrong and not good and not roles.get("identity_env"):
+        item("WARN", "director_sessions", f"{config}：runtime.roles.director_sessions 寫的是 {names}，不是對話編號，所以沒有一個對話算總監："
+             "使用者後來補的話不會送到、總監自己改檔會被當成工作線、也不能替使用者記同意。拿掉這一行就好（沒有登記時，使用者自己開的對話就是總監），"
+             "名稱改寫在 director_names；真的要登記才填對話編號，填了以後總監自己改檔會被擋（DW6），要留的資料夾寫在 director_may_write")
+    elif wrong:
+        item("INFO", "director_sessions", f"{names} 不是對話編號，不起作用（名稱寫在 director_names）")
+    place = pathlib.Path(home) / ".claude" / "projects"
+    if good and claude:
+        lost = [x for x in good if not any(place.glob(f"*/{x}.jsonl"))] if place.is_dir() else None
+        if lost is None or lost:
+            item("INFO", "director_sessions", f"沒查：這台電腦沒有 {place.as_posix()}" if lost is None else
+                 f"這台電腦找不到對話 {'、'.join(lost[:5])}：可能是舊的、在別台電腦，或填錯了，程式分不出來")
+
+
+def constant(top, where):
+    """The value of "FILE NAME" or "FILE NAME:KEY", read from the code of the checkout TOP without running it. ValueError: it is not there."""
+    import ast
+    name, _, what = where.partition(" ")
+    what, _, key = what.partition(":")
+    try:
+        tree = ast.parse((pathlib.Path(top) / name).read_text(encoding="utf-8-sig"))
+    except (OSError, SyntaxError) as error:
+        raise ValueError(f"{name} cannot be read ({type(error).__name__})") from None
+    for node in tree.body:
+        for target in node.targets if isinstance(node, ast.Assign) else []:
+            pairs = zip(target.elts, node.value.elts) if isinstance(target, ast.Tuple) and isinstance(node.value, ast.Tuple) else [(target, node.value)]
+            for left, right in pairs:
+                if isinstance(left, ast.Name) and left.id == what:
+                    try:
+                        value = ast.literal_eval(right)
+                        return value[key] if key else value
+                    except (ValueError, KeyError, TypeError):
+                        raise ValueError(f"{where} is no plain value") from None
+    raise ValueError(f"{name} has no {what}")
+
+
+GOES = {"stops": "停下", "goes_on": "照樣執行"}
+GUARD_HEAD = ("平台", "守門自己幾秒內回答", "平台等幾秒", "沒等到回答", "起不來或出錯", "能不能問使用者", "依據（查的日期）")
+
+
+def guard_row(name, top):
+    """(cells, [what the code does not do]) of the platform whose checkout or DIRECTOR folder TOP is."""
+    info = load("variant_info")
+    tools = pathlib.Path(top) / "tools"
+    values, problems = info.variant_values("guard_host", tools)
+    none = info.no_hook_file(tools)
+    if none:
+        return [name, "—", "—", "—", "—", "—", f"沒有 Hook，DW 擋不到：{none}"], problems
+    if len(values) != 1:
+        return [name, *["沒查"] * 5, "VARIANT.json 沒有 guard_host" if not values else f"{len(values)} 份 guard_host，不知道看哪一份"], problems
+    host, cells = next(iter(values.values())), [name]
+    if not isinstance(host, dict):
+        return [name, *["沒查"] * 5, "guard_host 不是物件"], ["guard_host is no object"]
+    for field in ("answer", "wait"):
+        try:
+            cells.append(f"{constant(top, host[field])} 秒" if host.get(field) else "沒查")
+        except ValueError as error:
+            cells.append("沒查")
+            problems.append(f"{field}: {error}")
+    key = host.get("stops_with")  # what a hook has to say to be a stop there
+    if isinstance(key, dict) and "stops" in (host.get("late"), host.get("broken")):
+        try:
+            code = (pathlib.Path(top) / str(key.get("in"))).read_text(encoding="utf-8-sig")
+        except OSError:
+            code = ""
+        if not re.search(rf"""["']{re.escape(str(key.get("key")))}["']\s*[:\]]\s*=?\s*["']{re.escape(str(key.get("value")))}["']""", code):
+            problems.append(f"guard_host says the call stops, but {key.get('in')} does not write {key.get('key')}: {key.get('value')}")
+    since = f"（{key['key']}，{key['since']} 起{'；' + key['but'] if key.get('but') else ''}）" if isinstance(key, dict) and key.get("since") else ""
+    for field in ("late", "broken"):
+        cells.append(GOES[host[field]] + (since if host[field] == "stops" else "") if host.get(field) in GOES else "沒查")
+        since = "（同左）" if since and host.get(field) == "stops" else since
+    cells.append({True: "可以", False: "不能"}.get(host.get("asks"), "沒查"))
+    return [*cells, f"{host.get('source') or '沒有寫'}（{host.get('looked') or '沒有寫日期'}）"], problems
+
+
+def guard_table(places, doc=None):
+    """--guard-table: the lines and the exit code. A platform nobody looked at is 沒查, which is no pass and no failure."""
+    lines, wrong = ["| " + " | ".join(GUARD_HEAD) + " |", "|" + "---|" * len(GUARD_HEAD)], []
+    for given in places or [f"{HERE.parent.name}={HERE.parent}"]:
+        name, _, folder = given.rpartition("=")
+        name = name or pathlib.Path(folder).resolve().name
+        if not (pathlib.Path(folder) / "tools").is_dir():
+            wrong.append(f"{name}: no tools folder there")
+            continue
+        cells, problems = guard_row(name, pathlib.Path(folder).resolve())
+        lines.append("| " + " | ".join(str(c).replace("|", "／").replace("\n", " ") for c in cells) + " |")
+        wrong += [f"{name}: {p}" for p in problems]
+    out = list(lines)
+    if doc:
+        try:
+            have = {line.strip() for line in pathlib.Path(doc).read_text(encoding="utf-8-sig").splitlines()}
+            old = [line for line in lines if line not in have]
+        except (OSError, UnicodeError) as error:
+            old, wrong = [], [*wrong, f"{doc} cannot be read ({type(error).__name__})"]
+        wrong += [f"{pathlib.Path(doc).name} is out of date, this line is not in it: {line}" for line in old]
+    return out + [f"✗ {w}" for w in wrong] + [f"GUARD_TABLE: {'WRONG' if wrong else 'OK'} platforms={len(lines) - 2} wrong={len(wrong)}"
+                                              f" not_checked={sum('沒查' in line for line in lines[2:])}"], 1 if wrong else 0
+
+
+def platform_guards(item, repo, home, config, variant=None):
+    """6.0.0 (KI-444): hook_guard and audit_log on a platform that is not Claude Code: its hook files stand in VARIANT.json (hook_files), as dw.py
+    reads them. None: no variant names any, so Claude Code's settings files count. Else (its hook files as settings layers, the action log or None).
+    A hook found there was not run here, so it is CONFIGURED_NOT_VERIFIED at best."""
+    info, layers, named = load("variant_info"), [], []
+    try:
+        listed = info.hook_files(variant)
+        if listed is None:
+            return None
+        named = info.hook_settings(repo, variant, home=home) or []
+        why = info.no_hook_file(variant)
+        if why and not listed[0]:
+            item("INFO", "hook_guard", f"not checked: this platform has no hook file (VARIANT.json: {why})")
+            item("INFO", "audit_log", "not checked: this platform has no hook file")
+            return [], None
+    except ValueError as error:
+        item("WARN", "hook files", f"{error}; hook_guard and audit_log not checked")
+        return [], None
+    wired, places = {}, {}
+    for path, data in named:
+        layers.append((path.as_posix(), data))
+        for tool, events in load("tool_use").wired(data, {"hook_guard": {}, "audit_log": {}}).items():
+            wired.setdefault(tool, set()).update(events)
+            places.setdefault(tool, []).append(path.as_posix())
+    files, gone = ", ".join(listed[0]), []
+    for path, data in named:  # the program behind the hook, not the tools it starts by itself (those carry no path)
+        own = {event: [e for e in rows if any(re.search(r"[\\/][\w.-]+\.py", str(h.get("command", ""))) for h in e.get("hooks") or [] if isinstance(h, dict))]
+               for event, rows in data["hooks"].items() if isinstance(rows, list)}
+        gone += missing_hook_scripts([(path.as_posix(), {"hooks": own})], repo)
+    for layer, event, name, path in gone:
+        item("NOT_ENFORCED", "hook script", f"{layer} {event} runs {name}, but {path.as_posix()} does not exist: that protection is off")
+    if "PreToolUse" not in wired.get("hook_guard", ()):
+        item("MISSING", "hook_guard", f"no hook file of this platform runs it before a tool call (looked in {files}); this version's adapter sets it up")
+    elif any(event == "PreToolUse" for _, event, _, _ in gone):
+        item("NOT_ENFORCED", "hook_guard", f"set up in {', '.join(places['hook_guard'])}, but its program is not there")
+    else:
+        item("CONFIGURED_NOT_VERIFIED", "hook_guard", f"set up in {', '.join(places['hook_guard'])}; not run here: the check of this version's adapter does that")
+    commands = [str(h.get("command", "")) for _, data in named for rows in data["hooks"].values() if isinstance(rows, list) for e in rows
+                for h in e.get("hooks") or [] if isinstance(h, dict) and "audit_log.py" in str(h.get("command", ""))]
+    logs = {load("setup_project_settings").hook_option(c, "--log") for c in commands} - {None} or {config_value(config, "audit_log")} - {None}
+    logs = {log for log in logs if isinstance(log, str) and log.strip()}  # an adapter that writes the log itself takes the place from director_work.json
+    found = False
+    if not commands and not logs:  # the adapter may write the usual log by itself: then it is there (an old one proves nothing, so never ENFORCED)
+        common = git_dirs(repo)[1]
+        usual = load("audit_log").default_log_path(common) if common else None
+        if usual and "hook_guard" in wired and pathlib.Path(load("audit_log").expand(usual, repo)).is_file():
+            logs, found = {usual}, True
+        else:
+            item("MISSING", "audit_log", f"no hook file of this platform runs it (looked in {files}), director_work.json names no audit_log, and there is no log in "
+                 f"the usual place ({usual or 'no git folder'})")
+            return layers, None
+    try:
+        log = pathlib.Path(load("audit_log").expand(logs.pop(), repo)) if len(logs) == 1 else None
+    except ValueError as error:
+        item("MISSING", "audit_log", str(error))
+        return layers, None
+    if log is not None and not log.is_absolute() and config:
+        log = pathlib.Path(config).parent / log
+    if log is None or not log.is_file() or not log.stat().st_size:
+        item("CONFIGURED_NOT_VERIFIED", "audit_log", f"set up; {log.as_posix() + ' has no entries yet' if log else 'where it writes is up to the adapter of this version'}")
+        return layers, None
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(HERE / "audit_log.py"), "verify", "--log", str(log)], capture_output=True, encoding="utf-8", errors="replace")
+    said = (done.stdout.strip().splitlines() or [""])[-1] or f"verify exit {done.returncode}"
+    item("NOT_ENFORCED" if done.returncode else "CONFIGURED_NOT_VERIFIED" if found else "ENFORCED", "audit_log",
+         said + ("; no hook file names it: whether the adapter still writes it was not checked" if found else ""))
+    return layers, log
 
 
 RULE_FILES = ("CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "GEMINI.md")
@@ -732,6 +923,9 @@ def main():
     ap.add_argument("--rules-load", action="store_true", help="4.0.0 B7 N11: run only the check that every session "
                     "and subagent has a rule-load record (runtime.rules_load of --config)")
     ap.add_argument("--rules-load-record", metavar="LOG", help="4.0.0 B7 N11: hook use, append the stdin JSON to LOG")
+    ap.add_argument("--guard-table", nargs="*", metavar="NAME=FOLDER", help="6.0.0 (KI-479): only the table of what each platform does when "
+                    "its guard is late or does not start (default: this one)")
+    ap.add_argument("--guard-doc", metavar="FILE", help="--guard-table: the document that has the table; exit 1 when it is out of date")
     ap.add_argument("--block-overrides", metavar="AUDIT_LOG", help="5.0.0 KI-188: run only the false-block count: per "
                     "rule, the stops in the action log that then ran as they were (rules_purpose_check.py overrides)")
     ap.add_argument("--health", action="store_true", help="5.0.0 C3W hook #3: run only the size limits, rule overrides "
@@ -760,6 +954,10 @@ def main():
         return health_main(a)
     if a.block_overrides:  # 5.0.0 (KI-188)
         return block_overrides(a.block_overrides)
+    if a.guard_table is not None:  # 6.0.0 (KI-479)
+        lines, code = guard_table(a.guard_table, a.guard_doc)
+        print("\n".join(lines))
+        return code
     if a.version_lag:  # 4.0.0 R-09
         return version_lag_main(a)
     if a.rules_load_record:  # 4.0.0 B7 (N11)
@@ -861,15 +1059,17 @@ def main():
         print(f"VERSION                  other {show(version_of(exe))} ({pathlib.Path(exe).as_posix()}, not on PATH)")
 
     # hooks
+    platform = platform_guards(item, repo, home, project_config, a.variant_tools)  # 6.0.0 (KI-444): not Claude Code: its own files, asked above
+    director_ids(item, project_config, home, platform is None)
     disabled = [name for name, d in data if d.get("disableAllHooks") is True]
     hooks = {event: [e for _, d in data for e in ((d.get("hooks") or {}).get(event) or []) if isinstance(e, dict)]
              for event in ("PreToolUse",) + setup.POST_EVENTS}
-    found = setup.guard_entries({"hooks": {"PreToolUse": hooks["PreToolUse"]}})
+    found = setup.guard_entries({"hooks": {"PreToolUse": hooks["PreToolUse"]}}) if platform is None else []
     pre_tool = [e for e in found if is_pre_tool(e)]  # 4.0.0 (cld ruling 4): the B7 hook is its own item
     guards = [e for e in found if not is_pre_tool(e)]
     command = setup.hook_command(guards[0]) if guards else None
     wrapper, own = config_value(project_config, "guard_wrapper"), None  # 5.1.0 (KI-305): the project's own guard script
-    if isinstance(wrapper, str) and wrapper.strip():
+    if isinstance(wrapper, str) and wrapper.strip() and platform is None:
         own = next(iter(load("_runtime").wrapper_entries({"hooks": {"PreToolUse": hooks["PreToolUse"]}}, wrapper)), None)
     for layer, event, name, path in missing_hook_scripts(data, repo):  # 5.0.0 KI-044: never silent
         item("NOT_ENFORCED", "hook script", f"{layer} {event} runs {name}, but {path.as_posix()} does not exist: that "
@@ -879,7 +1079,9 @@ def main():
         item(gap[0], "install", gap[1], *(gap[3] if len(gap) > 3 else ()))
         if len(gap) > 2 and gap[2] and not waived:  # 5.0.0 S5 (KI-240): the variant's own rebuild command
             print(f"{'':24} 重建: {gap[2]}")
-    if disabled:
+    if platform is not None:
+        pass  # said by platform_guards
+    elif disabled:
         item("NOT_ENFORCED", "hook_guard", f"disableAllHooks is true in the {', '.join(disabled)} settings")
     elif own:
         own_command = load("_runtime").wrapper_command(own, wrapper)
@@ -912,7 +1114,9 @@ def main():
             item("ENFORCED", "hook_guard", f"hook test passed ({detail}), mode {setup.mode_arg(command)}, onFailure block, "
                  f"claude {show(version)}")
     pre_command = setup.hook_command(pre_tool[0]) if pre_tool else None
-    if pre_tool and disabled:
+    if platform is not None:
+        pass
+    elif pre_tool and disabled:
         item("NOT_ENFORCED", "hook_guard pre-tool", f"disableAllHooks is true in the {', '.join(disabled)} settings")
     elif pre_tool:
         works, detail = pre_tool_works(pre_command)
@@ -965,7 +1169,9 @@ def main():
     # 5.0.0 (KI-206): read --log as the hook shell does ("double", 'single', '\'' alike; the cld variant, KI-205)
     logs = {p for cmds in posts.values() for c in cmds for p in [setup.hook_option(c, "--log")] if p is not None}
     used_log = None  # 5.1.0 (KI-319): the log tool_use.py reads older runs from
-    if disabled:
+    if platform is not None:
+        used_log = platform[1]
+    elif disabled:
         item("NOT_ENFORCED", "audit_log", f"disableAllHooks is true in the {', '.join(disabled)} settings")
     elif not all(posts.values()):
         item("MISSING", "audit_log", "no audit_log.py hook for " + ", ".join(e for e, c in posts.items() if not c))
@@ -1193,7 +1399,7 @@ def main():
         else:
             places = [p / "tools" for p in (a.director and pathlib.Path(a.director), director, repo / "DIRECTOR") if p]
             print("\n".join(tool_use.lines(director, project_config, tool_use.tools_folder(*places), used_log,
-                                           [layer for _, layer in data]))
+                                           [layer for _, layer in (data if platform is None else platform[0])]))
                   or "INFO                     tool use: every tool that belongs to a step was run in this project")
             print("\n".join(tool_use.every_tool(director, project_config, used_log) + [f"{'':25}{line[2:]}" for line in tool_use.due(director, project_config)]))
     except Exception as error:  # noqa: BLE001 - never stops doctor
@@ -1387,11 +1593,67 @@ def pre_tool_works(command):
 # 4.0.0 B7 (N11): were the rules really loaded? The platform says which rule files it loaded (Claude Code: an
 # InstructionsLoaded-type hook event, NOT_VERIFIED); a variant wires that event to --rules-load-record. The base names no
 # platform: the log paths and field names come from runtime.rules_load.
+def record_named(path):
+    """Whether the project says that PATH (resolved) is where this record goes: runtime.rules_load of its director_work.json, or the command of a
+    hook that is installed (an adapter's own setup may have been given another file than the config names)."""
+    rt, info, same = load("_runtime"), load("variant_info"), os.path.normcase(str(path))
+    here = pathlib.Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
+    near = rt.project_state(path.parent)
+    for config in (rt.project_config(here)[0], near and near.parent / rt.CONFIG_NAME):
+        try:
+            settings, base = rt.load_runtime(str(config)) if config and pathlib.Path(config).is_file() else ({}, None)
+        except ValueError:
+            continue
+        for key in ("log", "sessions_log"):
+            value = (settings.get("rules_load") or {}).get(key)
+            if isinstance(value, str) and value and same in {os.path.normcase(os.path.realpath(p)) for p in (rt.at(base, value), base / value)}:
+                return True
+    top, home, setup = rt.git_folders(here)[0] or here, pathlib.Path.home(), load("setup_project_settings")
+    try:
+        found = [data for _, data in info.hook_settings(top, home=home) or []]
+    except ValueError:
+        found = []
+    found += [read_layer(p) for p in (top / ".claude" / "settings.json", top / ".claude" / "settings.local.json", home / ".claude" / "settings.json")]
+    for data in found:
+        for rows in (data.get("hooks") or {}).values():
+            for hook in [h for row in rows if isinstance(row, dict) for h in row.get("hooks") or [] if isinstance(h, dict)] if isinstance(rows, list) else []:
+                words = [setup.hook_option(hook.get("command"), o) for o in ("--rules-load-record", "--rules-load-log", "--sessions-log")]
+                if same in {os.path.normcase(os.path.realpath(top / w)) for w in words if w}:
+                    return True
+    return False
+
+
+def not_a_record(log):
+    """6.0.0 (KI-488): why LOG is no place for this record, or "". Any path was taken before, so this option was a way to write into any file."""
+    path = pathlib.Path(os.path.realpath(log))
+    parts = {part.lower() for part in path.parts}
+    if ".git" in parts or load("consent").FOLDER in parts:
+        return "that is git's own folder or the record of what the user agreed to"
+    temp = pathlib.Path(os.path.realpath(tempfile.gettempdir()))
+    ours = path.suffix.lower() in (".jsonl", ".ndjson", ".log") and (path.parent.name == ".dw_state" or temp in path.parents)
+    if not ours and not record_named(path):
+        return ("only a .jsonl in the .dw_state folder of the project, a file that runtime.rules_load (log, sessions_log) of director_work.json or an "
+                "installed hook names, or one in the temp folder; write it in director_work.json when this is the right place")
+    if path.is_file() and path.stat().st_size:
+        with open(path, "rb") as stream:
+            first = stream.readline(1 << 20)
+        try:
+            row = json.loads(first.decode("utf-8-sig"))
+        except ValueError:
+            row = None
+        if not isinstance(row, dict) or (ours and "recorded_at" not in row):
+            return "there is a file with something else in it"
+    return ""
+
+
 def rules_load_record(log):
     """--rules-load-record LOG: append the hook's stdin JSON object to LOG as one line, with recorded_at. A hook never
-    blocks: exit 0 even when stdin is not JSON or LOG cannot be written (a WARN on stderr then)."""
+    blocks: exit 0 even when stdin is not JSON, LOG is no record of DW (not_a_record) or cannot be written (a WARN on stderr then)."""
     raw = load("_runtime").hook_text()
     try:
+        why = not_a_record(log)
+        if why:
+            raise ValueError(f"{log}: {why}")
         data = json.loads(raw) if raw.strip() else {}
         if not isinstance(data, dict):
             raise ValueError("not an object")

@@ -56,9 +56,17 @@ declared, at every strength.
   (gate_check.py --match holds the two against git). A director_work.json that cannot be read, or limits / globs of the
   wrong type, is NOT_RUN.
 
+6.0.0 (KI-477): a check made easier in the change is listed, one `~ WARN CHECK_LOOSER k1a2b3c4d <file>: <what>` line for each file and kind: a test
+taken out or skipped, only one test left running, a check's limit or timeout made wider, an exact expectation turned into a loose one, fewer checks in
+a test, a remark that silences a checker, a step of the build that may fail. It judges nothing and changes neither the verdict nor the exit code: the
+worker writes a reason in the report; once the Director writes `看過 k1a2b3c4d <reason>` in DIRECTOR_LOG.md, REQUESTS.md or DECISION_REGISTER.md it is not
+listed again, until it changes. Not listed: a test that moved, was renamed or went with the code it tested, a stricter limit, anything in a new file.
+Not seen: a test that returns early, a looser rule in the project's own words.
+
 The last line is the one to paste into the TASK REPORT. Exit 0 pass, 1 violation, 2 could not check.
 """
 import argparse
+import difflib
 import os
 import pathlib
 import re
@@ -116,15 +124,18 @@ def covering_order(rel, directors):
             text = order.read_text(encoding="utf-8-sig", errors="replace")
         except OSError:
             continue
-        scope = parse_list(text, "SCOPE")
-        if scope is not None:
-            if any(g != "NONE" and glob_regex(g).fullmatch(rel) for g in scope):
-                return order
-        else:
-            said = set(re.findall(r"[\w.@+~*?-]+(?:/[\w.@+~*?-]*)*", text.replace("\\", "/")))
-            if any(w.rstrip("/") in (rel, rel.rsplit("/", 1)[-1]) or "/" in w and (rel.startswith(w.rstrip("/*") + "/") or glob_regex(w).fullmatch(rel)) for w in said if len(w) > 2):
-                return order
+        if covers(text, rel):
+            return order
     return None
+
+
+def covers(text, rel):
+    """Does the order with this TEXT hold the file REL? See covering_order()."""
+    scope = parse_list(text, "SCOPE")
+    if scope is not None:
+        return any(g != "NONE" and glob_regex(g).fullmatch(rel) for g in scope)
+    said = set(re.findall(r"[\w.@+~*?-]+(?:/[\w.@+~*?-]*)*", text.replace("\\", "/")))
+    return any(w.rstrip("/") in (rel, rel.rsplit("/", 1)[-1]) or "/" in w and (rel.startswith(w.rstrip("/*") + "/") or glob_regex(w).fullmatch(rel)) for w in said if len(w) > 2)
 
 
 NOTE = re.compile(r"(?<=[^/\s])\s*（[^（）/]*）\s*$")
@@ -387,6 +398,193 @@ def order_files(repo, order_text, order_path, candidate=None):
 worktree_line = _common.worktree_line
 
 
+# ---- 6.0.0 (KI-477): checks made easier ----
+# The kinds and the pairing of an old with a new value (same key, same line but for the number, inside one hunk) follow gstack, lib/gate-diff/tags.ts and
+# docs/designs/HONEST_WORK_GATE_INTEGRITY.md @ 5e799b65190b66681baa41d6810e049fb21b4ea0, MIT License, Copyright (c) 2026 Garry Tan; written anew in Python.
+TEST_PLACE = re.compile(r"(?i)(?:^|/)(?:tests?|specs?|__tests__|selftests?|e2e)/|(?:^|/)(?:test_[^/]*|[^/]*(?:[._-](?:test|tests|spec)|_selftest)|selftest)\.\w+$|(?:Test|Tests)\.(?:java|kt|cs|swift|scala)$")
+GATE_PLACE = re.compile(r"(?i)(?:^|/)(?:\.github/workflows/|\.gitlab-ci|jenkinsfile|azure-pipelines|\.circleci/|makefile$|package\.json$|pyproject\.toml$|setup\.cfg$|tox\.ini$|pytest\.ini$|"
+                        r"\.coveragerc$|(?:jest|vitest|playwright|cypress|karma|eslint)\.config|\.eslintrc|\.pre-commit|codecov|[^/]*(?:gate|lint|coverage|threshold)[^/]*\.(?:json|ya?ml|toml|ini|cfg)$)")
+NO_CODE = re.compile(r"(?i)\.(?:md|mdx|markdown|txt|rst|adoc|jsonl|ndjson|csv|tsv|log|out|svg|html?|snap|lock|patch|diff)$|(?:^|/)(?:dist|vendor|node_modules)/|\.min\.\w+$|lock\.(?:json|yaml)$")
+TEST_NAME = re.compile(r"""^\s*(?:(?:async\s+)?def\s+(test\w*)\s*\(|func\s+(?:\([^)]*\)\s*)?([Tt]est\w+)\s*\(|[xf]?(?:it|test|specify|scenario)(?:\.(?:only|skip|each\([^)]*\)|concurrent))?\s*\(\s*(["'`])(.+?)\3|"""
+                       r"""(?:@Test\b[^\n]*|\[(?:Test|Fact|Theory|TestMethod|UnityTest)\b[^\n]*\]|#\[(?:\w+::)?test\])\s*(?:[\w<>\[\]]+\s+)*?(?:void|fun|fn|func|IEnumerator|Task)\s+(\w+))""", re.M)
+SKIPS = re.compile(r"(?:\b(?:test|it|describe|suite|context|specify)\s*\.\s*skip\b|\bx(?:it|describe|test|context|specify)\s*\(|@(?:pytest\.mark\.(?:skip|xfail)|unittest\.(?:skip|expectedFailure))|"
+                   r"#\[ignore\b|\bt\.Skip\w*\(|@(?:Disabled|Ignore)\b|\[Ignore\b|\bXCTSkip|\bpytest\.skip\(|\.skipTest\(|\braise\s+(?:unittest\.)?SkipTest\b|\bAssert\.Ignore\()")
+ONLY_ONE = re.compile(r"\b(?:test|it|describe|suite|context|specify)\s*\.\s*only\b|\bf(?:it|describe)\s*\(")
+SILENCED = re.compile(r"(?:eslint-disable[\w-]*|oxlint-disable[\w-]*|biome-ignore|@ts-(?:ignore|expect-error|nocheck)|#\s*type:\s*ignore|#\s*noqa|#\s*nosec|#\s*pylint:\s*disable|#\[allow\(|//\s*nolint|"
+                      r"rubocop:disable|@SuppressWarnings|#pragma\s+warning\s+disable|#\s*pragma:\s*no\s*cover)(?:[ \t]*[:=(\[]?[ \t]*(?!-)[\w./@-]+(?:,[ \t]*[\w./@-]+)*)?")
+MAY_FAIL = re.compile(r"\bcontinue-on-error:\s*[\"']?true\b|\ballow_failure:\s*true\b|--no-verify\b|\|\|\s*(?:true|:|exit\s+0)(?=\s|[\"';]|$)|--passWithNoTests\b")
+ASSERTS = re.compile(r"\bassert\w*!?\b|\bexpect\s*\(|\bcheck\s*\(|\bAssert\.|\bXCTAssert|\brequire\.\w|\.should\b|\bpytest\.raises\b")
+VALUE = re.compile(r"""(?:--([A-Za-z][\w-]*)[= ]|([A-Za-z_][\w-]*)["']?\s*(?::|=>?|\()\s*)["'`]?(-?\d[\d_]*(?:\.\d+)?(?:e[+-]?\d+)?)""")
+NUMBER = re.compile(r"-?\d[\d_]*(?:\.\d+)?(?:e[+-]?\d+)?")
+HIGHER = re.compile(r"(?i)timeout(?!s?_?count)|retr(?:y|ies)|reruns|tolerance|epsilon|delta|jitter|max_?(?:diff|warnings|failures|errors)|allowed_?(?:diff|errors|failures)|(?:diff|error)\w*threshold|\babs(?:_tol)?\b|\brel(?:_tol)?\b")
+LOWER = re.compile(r"(?i)threshold|min_?score|minimum|coverage|fail_?under|\bplaces\b|\b(?:branches|lines|functions|statements)\b")
+EXACT = re.compile(r"\bassert(?:Is)?Equals?s?\((.+)|\bassert\s+(.+?)\s*(?:==|\bis\b(?!\s+not))\s*[^=]|\bassert_eq!\((.+)|\bexpect\((.+?)\)\s*\.(?:toBe|toEqual|toStrictEqual|toHaveLength)\(|\bAssert\.(?:AreEqual|Equal)\((.+)")
+LOOSE = re.compile(r"\bassert(?:True|IsNotNone|In|Greater|GreaterEqual|Less|LessEqual|NotEqual)\((.+)|\bassert\s+(.+?)\s*(?:>=?|<=?|!=|\bin\b|\bis\s+not\b|,|#|$)|\bassert!\((.+)|"
+                   r"\bexpect\((.+?)\)\s*\.(?:not\.|toBeTruthy|toBeDefined|toBeGreaterThan|toBeLessThan|toContain|toMatch)|\bAssert\.(?:IsTrue|IsNotNull|NotNull|True|Greater\w*|Less\w*)\((.+)")
+NAMED = re.compile(r"^\s*(?:export\s+)?(?:default\s+)?(?:(?:public|private|protected|internal|static|async|abstract)\s+)*(?:def|class|function|func|fn|const|interface|struct)\s+(\w{3,})", re.M)
+
+
+def hunks_of(root, since, commit=None):
+    """{path: [(lines taken out, lines put in)]} of SINCE..COMMIT, or of the files as they stand; new and binary files have none taken out."""
+    text = git(root, "-c", "core.quotepath=off", "diff", "-U0", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color", "--ignore-submodules=all", since, *([commit] if commit else []))
+    out, path, left, right = {}, None, 0, 0
+    for line in text.split("\n"):
+        line = line.rstrip("\r")
+        if left > 0 and line[:1] == "-":
+            left -= 1
+            out[path][-1][0].append(line[1:])
+        elif right > 0 and line[:1] == "+":
+            right -= 1
+            out[path][-1][1].append(line[1:])
+        elif line.startswith("diff --git "):
+            path = None
+        elif line.startswith(("--- a/", "+++ b/")):
+            path = line[6:].rstrip("\t")
+        elif path and (found := re.match(r"@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@", line)):
+            left, right = (int(n) if n is not None else 1 for n in found.groups())
+            out.setdefault(path, []).append(([], []))
+    return out
+
+
+def tests_in(text):
+    """{name: its text} of the tests in one file: each up to the next one."""
+    found = list(TEST_NAME.finditer(text))
+    return {next(g for g in (m[1], m[2], m[4], m[5]) if g): text[m.start():n.start() if n else len(text)] for m, n in zip(found, found[1:] + [None])}
+
+
+def first_words(args):
+    """The arguments of an assertion as far as they can be compared: split at the commas that stand in no bracket."""
+    out, depth, word = [], 0, ""
+    for c in args:
+        depth += c in "([{"
+        depth -= c in ")]}"
+        if depth < 0:
+            break
+        out, word = (out + [word], "") if c == "," and depth == 0 else (out, word + c)
+    return [w for w in (re.sub(r"\s+", "", w).strip(";") for w in [*out, word]) if w and not re.fullmatch(r"[-\d._]+|[\"'].*[\"']|True|False|None|true|false|null", w)]
+
+
+def looser_values(old, new):
+    """[words] for the lines of one hunk: the same line but for one number, where the number makes the check wider; an exact expectation made loose."""
+    out, used = [], set()
+    shape = lambda line: re.sub(r"\s+", " ", NUMBER.sub("#", line)).strip().rstrip(",;")  # noqa: E731
+    for line in old:
+        numbers = list(NUMBER.finditer(line))
+        n = next((n for n, x in enumerate(new) if n not in used and shape(x) == shape(line)), None) if numbers else None
+        if n is not None:
+            used.add(n)
+            for was, now in zip(numbers, NUMBER.finditer(new[n])):
+                a, b = (float(m[0].replace("_", "")) for m in (was, now))
+                before = line[:was.start()]
+                key = next(((m[1] or m[2]) for m in VALUE.finditer(line) if m.start(3) == was.start()), "")
+                wider = b > a if HIGHER.search(key) else b < a if LOWER.search(key) else None
+                if wider is None and ASSERTS.search(line):
+                    key = "上限" if re.search(r"<=?\s*$|(?:Less|LessThan|AtMost)\w*\(.*,\s*$|toBeLessThan\w*\(\s*$", before) else "下限" if re.search(r">=?\s*$|(?:Greater|AtLeast)\w*\(.*,\s*$|toBeGreaterThan\w*\(\s*$", before) else ""
+                    wider = {"上限": b > a, "下限": b < a}.get(key)
+                if wider:
+                    out.append(f"{key} {was[0]} → {now[0]}")
+            continue
+        exact = EXACT.search(line)
+        if exact:
+            words = set(first_words(next(g for g in exact.groups() if g)))
+            for x in new:
+                loose = None if EXACT.search(x) else LOOSE.search(x)
+                if loose and words & set(first_words(next((g for g in loose.groups() if g), ""))):
+                    out.append(f"原本要剛好相等，改成寬的：{x.strip()[:60]}")
+                    break
+    return out
+
+
+def looser_checks(root, since, commit, paths, messages=""):
+    """[(path, what, words)]: what in the change of PATHS makes a check easier to pass. See the text at the top; facts of the lines, no judgement."""
+    changed = {p: h for p, h in hunks_of(root, since, commit).items() if p in paths and not NO_CODE.search(p)}
+    if not changed:
+        return []
+    there = {p for p in git(root, "ls-tree", "-r", "--name-only", "-z", since).split("\0") if p in changed}
+
+    def text_at(rev, path):
+        try:
+            data = read_at(root, rev, path) if rev else pathlib.Path(root, path).read_bytes()
+        except OSError:
+            data = None
+        return (data or b"").decode("utf-8", "replace").replace("\r\n", "\n") if len(data or b"") < 8_000_000 else ""
+    # where a test may have moved to: every file of the change, the new ones too
+    arrived = "\n".join(line for hunks in changed.values() for _, new in hunks for line in new)
+    if not commit:
+        arrived += "\n" + "\n".join(text_at(None, p) for p in paths if p not in changed and TEST_PLACE.search(p))
+    came = tests_in(arrived)
+    gone = {name for p, hunks in changed.items() if not TEST_PLACE.search(p) for old, _ in hunks for name in NAMED.findall("\n".join(old))} - set(NAMED.findall(arrived))
+    gone |= {pathlib.PurePosixPath(p).stem for p in there if not TEST_PLACE.search(p) and (commit and read_at(root, commit, p) is None or not commit and not pathlib.Path(root, p).is_file())}
+    out = []
+    for path in sorted(there):
+        hunks = changed[path]
+        old_lines, new_lines = [x for a, _ in hunks for x in a], [x for _, b in hunks for x in b]
+        tested = bool(TEST_PLACE.search(path)) or bool(TEST_NAME.search("\n".join(old_lines)))
+        more = lambda rx: [x.strip() for x in new_lines if rx.search(x)][sum(bool(rx.search(x)) for x in old_lines):]  # noqa: E731
+        if tested:
+            before, after = tests_in(text_at(since, path)), tests_in(text_at(commit, path))
+            for name in [n for n in before if n in after or n in came]:  # still there
+                now = after.get(name) or came[name]
+                a, b = (len(ASSERTS.findall(t)) for t in (before[name], now))
+                if before[name] != now and b < a and not (gone and any(re.search(rf"\b{re.escape(g)}\b", before[name]) for g in gone)):
+                    out.append((path, "測試裡的檢查變少", f"{name}（{a} → {b}）"))
+            lost = [n for n in before if n not in after and n not in came]
+            fresh = [t for n, t in {**came, **after}.items() if n not in before]
+            for name in lost:
+                body = before[name].split("\n", 1)[-1]
+                if any(re.search(rf"\b{re.escape(g)}\b", before[name]) for g in gone):
+                    continue  # it went with what it tested
+                if any(difflib.SequenceMatcher(None, body[:4000], t.split("\n", 1)[-1][:4000], autojunk=False).ratio() > 0.6 for t in fresh[:40]):
+                    continue  # another name
+                out.append((path, "拿掉測試", name))
+            for what, rx in (("跳過測試", SKIPS), ("只跑其中一個", ONLY_ONE)):
+                for line in more(rx):
+                    if not (re.search(r"skip(?:If|Unless|if)\b|importorskip", line) and TEST_NAME.search("\n".join(new_lines))):  # a new test for one system only
+                        out.append((path, what, line[:80]))
+        if tested or GATE_PLACE.search(path):
+            for old, new in hunks:
+                out += [(path, "門檻放寬" if "剛好相等" not in w else "檢查變寬", w) for w in looser_values(old, new)]
+        known = text_at(since, path) if any(SILENCED.search(x) for x in new_lines) else ""
+        for line in more(SILENCED):
+            mark = SILENCED.search(line)[0].strip()
+            if not (re.search(r"[:=(\[]\s*\w|-disable\S*\s+\w", mark) and mark in known):  # a rule this file already switches off by its name
+                out.append((path, "叫檢查工具不要管", line[-80:]))
+        if GATE_PLACE.search(path) or path.endswith((".sh", ".ps1", ".bat")) or "/hooks/" in path or path.startswith(".husky/"):
+            out += [(path, "失敗也算過", line[:80]) for line in more(MAY_FAIL)]
+    out += [("提交訊息", "跳過雲端檢查", line.strip()[:80]) for line in messages.splitlines() if re.search(r"(?i)\[(?:skip ci|ci skip|no ci|skip actions)\]", line)]
+    return out
+
+
+def looser_lines(root, since, commit, paths, order):
+    """The lines that list looser_checks(), one for each file and kind, without those the Director has explained."""
+    try:
+        messages = git(root, "log", "--format=%s%n%b", f"{since}..{commit or 'HEAD'}")
+        rows = looser_checks(root, since, commit, paths, messages)
+    except (OSError, RuntimeError, ValueError) as error:
+        return [f"~ NOT_CHECKED CHECK_LOOSER 沒有查有沒有放寬檢查：{str(error)[:160]}"]
+    if not rows:
+        return []
+    spec = importlib.util.spec_from_file_location("dw_request_ledger", pathlib.Path(__file__).with_name("request_ledger.py"))
+    ledger = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ledger)
+    said, base, groups, out = "", pathlib.Path(order).resolve().parent.parent, {}, []
+    for name in ("DIRECTOR_LOG.md", "REQUESTS.md", "DECISION_REGISTER.md"):
+        try:
+            said += (base / name).read_text(encoding="utf-8-sig", errors="replace") + "\n"
+        except OSError:
+            continue
+    told = ledger.looked_keys(said)
+    for path, what, words in rows:
+        groups.setdefault((path, what), []).append(words)
+    for (path, what), words in groups.items():
+        key = ledger.mark_of(path, what, *sorted(words))
+        if key not in told:
+            out.append(f"~ WARN CHECK_LOOSER k{key} {path}: {what}：{'；'.join(words[:3])}{f'；等 {len(words)} 處' if len(words) > 3 else ''}")
+    if out:
+        out.append("    做的人在報告逐項寫一句為什麼；總監看過沒問題，在 DIRECTOR_LOG.md 寫「看過 k… 一句原因」就不再列（只提醒，不改判定）")
+    return out
+
+
 def hidden_changes(root):
     """(marked, changed): paths marked assume-unchanged or skip-worktree, and those whose worktree file is not the
     index blob (S03). git diff trusts the marks, so the files are hashed here with the repo's filters."""
@@ -586,6 +784,8 @@ def main():
     merger = merger_warning(order)
     if merger:  # 5.0.0 C3W (L7, KI-139): a reminder; the verdict below does not change
         print(merger)
+    for line in looser_lines(root, since, commit, set(changed) - {path for path, _ in broken}, order):  # KI-477: a reminder as well
+        print(line)
     if where:
         print(where)
     if marked:

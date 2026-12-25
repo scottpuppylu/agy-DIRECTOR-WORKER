@@ -185,11 +185,11 @@ def fix8_shown_cases(root):
     bad = {"an output nobody saw": ([look], done + fence.format("", "48 passed in 9.99s")), "what a command was given": ([("Bash", {"command": "echo fixture-argument-0473 > /dev/null"}, "", False)], done + fence.format("", "fixture-argument-0473")),
            "an old file": ([look], "全部做完了，結果在 old_report.md。"), "an old file that was only listed": ([listed], "全部做完了，結果在 old_report.md。"), "no call at all": ([], done + fence.format("text", "BUILD SUCCESSFUL in 4s")),
            "an output in a shell block": ([ran], done + fence.format("bash", "$ pytest -q\n48 passed in 9.99s")), "English": ([look], "All done. Output:\n" + fence.format("console", "48 passed in 9.99s")),
-           "an empty reason": ([look], done + fence.format("", "48 passed in 9.99s") + "\n出處：無"), "an old file beside a command": ([look], "全部做完了，結果在 old_report.md。\n" + fence.format("bash", "npm start"))}
+           "not finished": ([look], "還沒做完，現在停在這裡：\n" + fence.format("", "48 passed in 9.99s")), "an empty reason": ([look], done + fence.format("", "48 passed in 9.99s") + "\n出處：無"), "an old file beside a command": ([look], "全部做完了，結果在 old_report.md。\n" + fence.format("bash", "npm start"))}
     good = {"an earlier output": ([ran, look], done + fence.format("", "12 passed in 3.41s")), "a shortened one": ([ran], done + fence.format("", "...\ncollected 12 items ...")), "cut in the middle of a line": ([ran], done + fence.format("", "collected 12 it… ok")),
             "a line of a longer one": ([ran], done + fence.format("", "$ pytest\n12 passed in 3.41s")), "from a file that was read": ([look], done + fence.format("", "說明第一段")), "an old file that was read": ([look], "全部做完了，說明在 docs/guide.md。"),
             "an answer that explains": ([look], "先開終端機，輸出會像這樣：\n" + fence.format("", "Server started on port 3000")), "no output at all": ([look], "全部做完了。"), "a command to run": ([look], "全部做完了，要看就跑：\n" + fence.format("bash", "# 開起來\nnpm start")),
-            "source code": ([look], "全部做完了，用法：\n" + fence.format("python", "print(total(3))")), "not finished": ([look], "還沒做完，現在停在這裡：\n" + fence.format("", "48 passed in 9.99s")), "where it is from": ([look], done + fence.format("", "48 passed in 9.99s") + "\n出處：你昨天傳的截圖"),
+            "source code": ([look], "全部做完了，用法：\n" + fence.format("python", "print(total(3))")), "where it is from": ([look], done + fence.format("", "48 passed in 9.99s") + "\n出處：你昨天傳的截圖"),
             "not tested, and why": ([look], done + fence.format("", "48 passed in 9.99s") + "\n沒測：這台沒有瀏覽器"), "one real, one of its own": ([ran], done + fence.format("", "12 passed in 3.41s") + "\n" + fence.format("", "A -> B -> C")),
             "a file that a call wrote": ([("Bash", {"command": "python make.py", "writes": ["DIRECTOR/made.log"]}, "", False), look], "全部做完了，結果在 made.log。")}
     return {**{k: (*v, True) for k, v in bad.items()}, **{k: (*v, False) for k, v in good.items()}}
@@ -208,7 +208,7 @@ def test_fix8_a_proof_nobody_saw(tmp):
         return [name for name, (calls, said, bad) in cases.items() if b2a_done_stops(module, root, calls, said)[0] != bad]
     check("fix8 proof: every case", not (left := wrong(sg)), left)
     said = b2a_done_stops(sg, root, *cases["an output nobody saw"][:2])[1]["why"]
-    check("fix8 proof: the stop says what, and both ways on in one sentence", "48 passed in 9.99s" in said and "「出處：從哪裡來的」或「沒測：原因」就放行" in said, said)
+    check("fix8 proof: the stop says what, and both ways on in one sentence", "48 passed in 9.99s" in said and "這段是哪個指令跑出來的？" in said and "「出處：…」" in said, said)
     settings, base = sg.rt.load_runtime(str(root / "DIRECTOR/director_work.json"))
     now, text = datetime.datetime.now(datetime.timezone.utc), cases["an output nobody saw"][1]
 
