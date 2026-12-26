@@ -732,10 +732,18 @@ STOPPED = {0: "放行", 1: "問", 2: "擋／不過"}
 
 
 def strength(code, out):
-    """What an answer of a tool does to the caller: 0 let through, 1 asked, 2 stopped or not passed."""
+    """What an answer of a tool does to the caller: 0 let through, 1 asked, 2 stopped or not passed. An answer is JSON that begins a line; an
+    example of one in a help text is none (KI-518). What begins like JSON and is none is searched as text: nothing is missed."""
     if code:
         return 2
-    said = re.findall(r'"(?:permissionDecision|decision)"\s*:\s*"(\w+)"', out or "")
+    said, out, at = [], out or "", 0
+    while start := re.compile(r"^[ \t]*(?=\{)", re.M).search(out, at):
+        try:
+            answer, at = json.JSONDecoder().raw_decode(out, start.end())
+            part = json.dumps(answer)
+        except ValueError:
+            part, at = out[start.end():], len(out)
+        said += re.findall(r'"(?:permissionDecision|decision)"\s*:\s*"(\w+)"', part)
     return max([{"deny": 2, "block": 2, "ask": 1}.get(s, 0) for s in said] or [0])
 
 

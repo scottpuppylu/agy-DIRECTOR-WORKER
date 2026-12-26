@@ -45751,6 +45751,9 @@ def test_ki_419_what_was_stopped_is_stopped(tmp):
         out = []
         answers = [(0, ""), (0, '{"permissionDecision": "ask"}'), (0, '{"decision": "block"}'), (1, "")]
         out += ["how strong an answer is"] * ([module.strength(*a) for a in answers] != [0, 1, 2, 2])
+        block = '{"hookSpecificOutput": {"decision":\n "block"}}'
+        answers = [(0, 'a drifted reply:\n   stdout {"decision": "block", "reason": "..."}'), (0, f"a note\n  {block}"), (0, f'{{"a": 1}}\n{block}'), (0, "{cut " + block)]
+        out += ["an example in a help text is no answer (KI-518)"] * ([module.strength(*a) for a in answers] != [0, 2, 2, 2])
         call = lambda text, level: ["g", "t.py", text, level]
         pairs, alone = module.same_calls([call("a 1", 2), call("b", 2), call("c", 0)], [call("a 77", 0), call("c", 0)])
         out += ["the same call in both"] * ([(o[2], n[2]) for o, n in pairs] != [("a 1", "a 77"), ("c", "c")] or [c[2] for c in alone] != ["b"])
@@ -45782,7 +45785,7 @@ def test_ki_419_what_was_stopped_is_stopped(tmp):
     count = iter(range(10 ** 6))
     fresh = lambda name, *swaps: mutant(TOOLS / "regress_all.py", list(swaps), "ki419_" + name)
     check("ki419 the comparison", not (left := wrong(fresh("own"))), left)
-    for name, swap in (("strength", ('"ask": 1}', '"ask": 0}')), ("words", ("(\"user_words\", \"covers\")", "(\"user_words\",)")), ("case", ("not all(str(r.get(k) or \"\").strip() for k in FALSE_STOP)", "False")),
+    for name, swap in (("strength", ('"ask": 1}', '"ask": 0}')), ("help text", ('r"^[ \\t]*(?=\\{)", re.M', 'r"(?=\\{)"')), ("cut answer", ("part, at = out[start.end():], len(out)", "part, at = '', len(out)")), ("words", ("(\"user_words\", \"covers\")", "(\"user_words\",)")), ("case", ("not all(str(r.get(k) or \"\").strip() for k in FALSE_STOP)", "False")),
                        ("check", ('if r["still_caught"] not in checks:', "if False:")), ("ways", ('for words in VAGUE_PATHS:', "for words in ():")),
                        ("through", ("for n in stops if not new[n][0]]", "for n in stops[:0]]")),
                        ("more words", ("all(word in left for word in args)", "True")), ("replay", ("if levels[0] == call[3] else None", "if True else None"))):
