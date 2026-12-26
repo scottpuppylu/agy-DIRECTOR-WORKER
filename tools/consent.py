@@ -10,6 +10,7 @@ director; this program only shows the words, keeps what the director judged, and
   python -I -X utf8 tools/consent.py messages --find WORD                       his messages with that word, in every conversation here
   python -I -X utf8 tools/consent.py show [ID]                                 the part of his words nobody was shown yet, piece by piece
   python -I -X utf8 tools/consent.py read --upto ID --verdict 同意|不同意|不確定 [--words "HIS SENTENCE"] [--grant GRANT-ID ...]
+  python -I -X utf8 tools/consent.py read --session A --from B --grant GRANT-ID --verdict 不同意      he took it back in conversation B (KI-496)
   python -I -X utf8 tools/consent.py done GRANT-ID                              the job is finished: the grant ends
   python -I -X utf8 tools/consent.py status                                     what is open, what is not read yet
   python -I -X utf8 tools/consent.py judged J-xxxxxxxx 同意|不同意|不確定 [--words "HIS SENTENCE"]    a text another tool showed you
@@ -1232,19 +1233,24 @@ def look_up_alone(action, call, now=None):
         return None, f"同意的紀錄現在讀不到（{type(error).__name__}）：再試一次"
 
 
+def talk_in(book, source):
+    """What he said in SOURCE, a conversation that is not the one of BOOK: kept in BOOK and read on from where the last look ended."""
+    talk = book.setdefault("others", {}).setdefault(pathlib.Path(source).stem, {"looked": 0, "said": []})
+    if talk["looked"] > os.path.getsize(source) or talk["looked"] and mark(source, talk["looked"]) != talk.get("mark"):
+        talk.update(looked=0, said=[])
+    new, talk["looked"] = said_since(source, talk["looked"]) if talk["looked"] else said_back(source, HEARD)
+    talk["mark"], talk["said"] = mark(source, talk["looked"]), once(talk["said"] + new)[-HEARD:]
+    return talk
+
+
 def elsewhere(book, grant, call):
     """6.0.0 (KI-418): why this grant, given in the conversation of BOOK, does not count in the one CALL comes from, or "". Only what
     the user himself wrote there is looked at, never what it means: the dispatch of a worker is not his, and is no yes (as in 5.1.0)."""
     source = call["transcript_path"]
     if real(source) == real(book["transcript"]):
         return ""
-    name = pathlib.Path(source).stem
-    talk = book.setdefault("others", {}).setdefault(name, {"looked": 0, "said": []})
-    if talk["looked"] > os.path.getsize(source) or talk["looked"] and mark(source, talk["looked"]) != talk.get("mark"):
-        talk.update(looked=0, said=[])
+    name, talk = pathlib.Path(source).stem, talk_in(book, source)
     since = _load("_runtime").parse_iso(grant["message"].get("at") or "")
-    new, talk["looked"] = said_since(source, talk["looked"]) if talk["looked"] else said_back(source, HEARD)
-    talk["mark"], talk["said"] = mark(source, talk["looked"]), once(talk["said"] + new)[-HEARD:]
     copied = {m["id"] for m in talk["said"]} & {grant["message"]["id"]}  # the same conversation, continued in another file
     if copied:
         first = next(m["offset"] for m in talk["said"] if m["id"] in copied)
@@ -1346,6 +1352,8 @@ def look_up(action, call, now=None):
         ended = next((g for g in reversed(book["grants"]) if fits(g, action)), None)
         if ended and ended["state"] in ANSWERS[1:] and ended.get("last"):
             why = f"總監讀過使用者後來的話，記的是{cell_line(ended['last'])}。不照做：{ASK_AGAIN}（新的 grant）"
+            if ended["last"].get("from"):
+                why = f"使用者在別的對話{'收回了' if ended['state'] == ANSWERS[1] else '又提到'}這個同意（{ended['id']}，對話 {ended['last']['from']}）。{why}"
             if "unproven" in book:  # the copy beside .git may be deleted by anybody: his no is written into .git as soon as it can be
                 keep_end(book)
         elif ended and ended["state"] in ANSWERS[1:]:
@@ -1762,22 +1770,69 @@ def remote_moved(path, offset, action, record):
         return False
 
 
-def others_lasting(path, folders):
-    """6.0.0 (KI-489): the lasting yeses recorded in other conversations about which he wrote something in this one (PATH) that nobody read, each with
-    the command that ends or keeps it. Without this, a no that is read here alone leaves them open there."""
-    out = []
+def usable(grant, now=None):
+    """Can this yes still let something through, or will it when the work is done (--after)?"""
+    return grant["state"] == "open" and bool(grant.get("after") and not grant.get("ready") or not too_late(grant, now))
+
+
+def yes_key(book, grant):
+    return f"{book['session']}/{grant['id']}/{grant.get('at')}"
+
+
+def open_keys(folders, session):
+    """yes_key() of each yes the records of other conversations than SESSION show as usable. The files are only read as they stand (no conversation
+    is opened): the cheap look before others_open(). The yes to the check before a stop has a line of its own (notices.mode_check)."""
+    out = set()
+    for spot in dict.fromkeys(spot for folder in folders for spot in (folder, *stand_ins(folder))):
+        for path in spot.glob("*.json") if spot.is_dir() else ():
+            try:
+                data = read_file(path) if path.stem != session and b'"open"' in path.read_bytes() else None
+                out |= {yes_key(data, g) for g in data["grants"] if usable(g) and g["action"]["kind"] != STOP_REMINDS} if data else set()
+            except (OSError, LookupError, TypeError, ValueError, AttributeError):
+                pass  # not written by this program
+    return out
+
+
+def end_there(book, grant, session, cwd):
+    """One yes of another conversation for a text in SESSION: what it is, his words, and the line that takes it back."""
+    left = "以後都算" if grant.get("always") else "做完就發，還沒做完" if grant.get("after") and not grant.get("ready") else \
+        f"還能用 {grant['times'] - (grant.get('used') or 0)} 次" if grant.get("times") else f"用過一次，{RETRY} 分鐘內還能再跑" if grant.get("first") else "一次，還沒用"
+    return (f"  {grant['id']} {shown(grant['action'].get('text') or '', 120)}（{left}）他說：「{shown((grant.get('cell') or {}).get('words') or grant['message']['text'], 120)}」\n"
+            f"    收回：{run_line()} read --session {book['session']} --from {session} --grant {grant['id']} --verdict 不同意 --cwd {_load('_common').shell_folder(cwd)}")
+
+
+def others_open(path, folders, session, cwd):
+    """6.0.0 (KI-489, KI-496): the yeses recorded in other conversations that still let something through there, each with the command that ends it, for
+    `status` and `read` in this one (PATH). Without this, a no that is read here alone leaves them open there. A lasting one is named when he wrote
+    something here that nobody read about it (elsewhere); none is where he wrote nothing (a worker)."""
+    out, once_only, wrote = [], [], None
     for book in books(folders):
+        if book["session"] == session or real(book["transcript"]) == real(path):
+            continue
         told = [why for g in book["grants"] if g["state"] == "open" and g.get("always") for why in [elsewhere(book, g, {"transcript_path": str(path)})] if why]
         if told:
             save(book)
             out += told
-    return "".join(f"\n別的對話登記的長期同意還有效：{why}" for why in out)
+        for g in (g for g in book["grants"] if not g.get("always") and usable(g)):
+            wrote = bool(said_back(path, 1)[0]) if wrote is None else wrote
+            once_only += [end_there(book, g, session, cwd)] if wrote else []
+    return "".join(f"\n別的對話登記的長期同意還有效：{why}" for why in out) + (
+        "\n他在別的對話同意過、現在還用得出去的（他在這裡說的話是要收回，就跑那一行；依據的不是他最後那句，加 --words \"那一句\"）：\n" + "\n".join(once_only) if once_only else "")
 
 
-def mark_read(book, upto, verdict, only=(), now=None, sentence=None, note=""):
+def mark_read(book, upto, verdict, only=(), now=None, sentence=None, note="", there=None):
     """Read every message up to UPTO. verdict: one of ANSWERS, about the grants there are: 同意 = they still stand; the other two end
-    them (or only those named). A grant that goes on needs every sentence of these messages shown first. -> (read, ended)."""
+    them (or only those named). A grant that goes on needs every sentence of these messages shown first. -> (read, ended).
+    THERE (KI-496): another conversation, he said it in that one; without UPTO it is the last thing he said there (that holds SENTENCE, if given)."""
     catch_up(book)
+    if there and there != book["session"]:
+        talk = talk_in(book, str(transcript_of(there)))
+        last = next((m for m in reversed(talk["said"]) if (m["id"] == upto if upto else squeezed(sentence or "") in squeezed(m["text"]))), None)
+        if last is None:
+            raise NoConsent(f"使用者在 {there} 沒有說過這一則：{called()} messages --session {there}")
+        return read_there(book, talk, last["id"], verdict, only, now, sentence, note)
+    if not upto:
+        raise NoConsent(f"--upto 是他說的哪一則：{called()} status 列出編號")
     for name, talk in book.get("others", {}).items():
         if not talk["looked"] and not talk["said"]:  # only its name was kept (fold)
             try:
@@ -1855,12 +1910,15 @@ def ready(book, ident, text, transcript, cwd, now=None):
 
 
 def read_there(book, talk, upto, verdict, only=(), now=None, sentence=None, note=""):
-    """mark_read() for what he said in another conversation, about the lasting grants of this one (KI-421)."""
+    """mark_read() for what he said in another conversation, about the lasting grants of this one (KI-421) or those named (KI-496)."""
     last = next(m for m in talk["said"] if m["id"] == upto)
     done = [m for m in talk["said"] if m["offset"] <= last["offset"] and m["id"] not in book["read"]]
-    about = [g for g in book["grants"] if g["state"] == "open" and g.get("always") and (not only or g["id"] in only)]
+    about = [g for g in book["grants"] if g["state"] == "open" and (g["id"] in only if only else g.get("always"))]
+    if only and not about:
+        raise NoConsent(f"{'、'.join(only)} 不在進行中（{'、'.join(g['state'] for g in book['grants'] if g['id'] in only) or '沒有這一筆'}），不用再收回")
     kept = cell(verdict, sentence or last["text"], upto, "、".join(f"{g['id']} {g['action'].get('text') or ''}".strip() for g in about) or "沒有進行中的核准",
                 note, [m["text"] for m in talk["said"]], now)
+    kept["from"] = next(name for name, one in book["others"].items() if one is talk)
     left = unseen(book["seen"], {m["id"]: m["text"] for m in done})
     if left and agreed(kept):
         raise NoConsent(not_seen_text(left))
@@ -2325,7 +2383,8 @@ def main(argv=None):
     p = sub.add_parser("show", parents=[common])
     p.add_argument("id", nargs="?")
     p = sub.add_parser("read", parents=[common])
-    p.add_argument("--upto", required=True)
+    p.add_argument("--upto")
+    p.add_argument("--from", dest="there", metavar="SESSION", help="he said it in this other conversation (without --upto: the last thing he said there)")
     p.add_argument("--verdict", required=True, help="同意、不同意 or 不確定")
     p.add_argument("--words", help="the one of his sentences it rests on")
     p.add_argument("--note", default="")
@@ -2359,7 +2418,8 @@ def main(argv=None):
             return 0
         if a.cmd == "tool":
             path = tool_known(a.cwd, a.tool, a.kind, a.note, session=a.session, transcript=a.transcript)
-            print(f"CONSENT: TOOL {a.tool}：{a.kind}（{'每次呼叫都要對得到使用者的同意' if KINDS[a.kind] else '這個專案以後不再問'}）\n  寫入：{path}" + own_mark(a.cwd, a.tool))
+            print(f"CONSENT: TOOL {a.tool}：{a.kind}（{'每次呼叫都要對得到使用者的同意' if KINDS[a.kind] else '這個專案以後不再問'}）\n  寫入：{path}" + own_mark(a.cwd, a.tool)
+                  + (f"\n  再確認一次：這個工具會不會付錢或下單？會就改記：{run_line()} tool {a.tool} {PAYS}" if a.kind == "送出" else ""))
             return 0
         if a.cmd == "judged":
             row = judged(a.cwd, a.key, a.judgement, a.words, a.note, session=a.session, transcript=a.transcript)
@@ -2442,13 +2502,13 @@ def main(argv=None):
         for one in [g for g in book["grants"] if g["state"] == "open"] if book else []:
             ended_there(book, one, str(path))
         if book is None or book["looked"] is None:
-            print("CONSENT: NONE 這個對話沒有記錄過核准" + others_lasting(path, places(a.cwd)))
+            print("CONSENT: NONE 這個對話沒有記錄過核准" + others_open(path, places(a.cwd), a.session or path.stem, a.cwd))
             return 0 if a.cmd == "status" else 1
         if a.cmd == "read":
-            done, ended = mark_read(book, a.upto, a.verdict, a.grant, sentence=a.words, note=a.note)
+            done, ended = mark_read(book, a.upto, a.verdict, a.grant, sentence=a.words, note=a.note, there=a.there)
             print(f"CONSENT: READ {len(done)} 則，{cell_line(book['log'][-1]['cell'])}" + (f"\n  結束的核准：{'、'.join(ended)}。{ASK_AGAIN}" if ended else "")
                   + "".join(end_line(book, g) for g in book["grants"] if g["id"] in ended)
-                  + seal_line(seal(book["session"], "read", book["log"][-1]["read"], book["log"][-1]["cell"])) + others_lasting(path, places(a.cwd)))
+                  + seal_line(seal(book["session"], "read", book["log"][-1]["read"], book["log"][-1]["cell"])) + ("" if a.there else others_open(path, places(a.cwd), a.session or path.stem, a.cwd)))
             return 0
         if a.cmd == "ready":
             got = ready(book, a.grant, a.ran, path, a.cwd)
@@ -2473,7 +2533,7 @@ def main(argv=None):
         if waiting:
             print(unread_text(book, waiting))
             save(book)
-        print(f"CONSENT: STATUS grants={len(book['grants'])} open={sum(g['state'] == 'open' for g in book['grants'])} unread={len(waiting)}" + others_lasting(path, places(a.cwd)))
+        print(f"CONSENT: STATUS grants={len(book['grants'])} open={sum(g['state'] == 'open' for g in book['grants'])} unread={len(waiting)}" + others_open(path, places(a.cwd), a.session or path.stem, a.cwd))
         return 0
     except NoConsent as error:
         print(f"CONSENT: REFUSED {error}")

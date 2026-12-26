@@ -5001,6 +5001,14 @@
       "expect": "a no in another conversation: consent.py there names the lasting yes and the command that ends it."
     },
     {
+      "name": "test_b20_496_a_yes_for_one_time_taken_back_elsewhere",
+      "ki": "KI-496",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a yes for one time that still counts is named, once, when he speaks in another conversation of the project; the printed line ends it; whatever he says it is told the same, and nothing is stopped by itself."
+    },
+    {
       "name": "test_b20_490_a_platform_version_counts_its_own_modules",
       "ki": "KI-490",
       "added": "6.0.0",

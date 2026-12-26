@@ -1,4 +1,5 @@
 """6.0.0 KI-440: a .git nobody can write in (the sandbox of Codex). The folder is really closed here, by its rights, not by a made-up error."""
+import contextlib
 
 
 class ClosedGit:
@@ -435,23 +436,32 @@ def test_b20_judgements_with_a_closed_git_folder(tmp):
         os.environ.pop("CLAUDE_CONFIG_DIR", None) if old is None else os.environ.update(CLAUDE_CONFIG_DIR=old)
 
 
-def test_b20_489_a_no_in_another_conversation(tmp):
-    """KI-489: he takes a lasting yes back in another conversation. Asked there, consent.py said that nothing was recorded, so the yes went on."""
-    folder = tmp / "b20_489_two_talks"
+@contextlib.contextmanager
+def talks_b20(tmp, name):
+    """(room, talk): several conversations of one project. talk(NAME, line...) goes on in that one and gives the id of its last line."""
+    folder = tmp / name
     folder.mkdir()
     k = type("B20", (ClosedGit, Ki299), {})(folder)
-    old, top = os.environ.get("CLAUDE_CONFIG_DIR"), k.home / "claude"
+    old, top, kept = os.environ.get("CLAUDE_CONFIG_DIR"), k.home / "claude", {}
     os.environ["CLAUDE_CONFIG_DIR"] = str(top)
-    files = {name: top / "projects" / "p" / f"{name}.jsonl" for name in ("chat", "chat2", "work")}
-    files["chat"].parent.mkdir(parents=True)
+    (top / "projects" / "p").mkdir(parents=True)
 
     def talk(name, *said):
-        k.session, k.transcript, k.said = name, files[name], []
-        return k.say(*said)
+        kept[k.session] = k.said
+        k.session, k.transcript, k.said = name, top / "projects" / "p" / f"{name}.jsonl", kept.get(name, [])
+        return k.say(*said) if said else None
     try:
+        yield k, talk
+    finally:
+        k.open()
+        os.environ.pop("CLAUDE_CONFIG_DIR", None) if old is None else os.environ.update(CLAUDE_CONFIG_DIR=old)
+
+
+def test_b20_489_a_no_in_another_conversation(tmp):
+    """KI-489: he takes a lasting yes back in another conversation. Asked there, consent.py said that nothing was recorded, so the yes went on."""
+    with talks_b20(tmp, "b20_489_two_talks") as (k, talk):
         talk("work", k.agent("做完了"))
         k.command("grant", "--always", "--message", talk("chat", k.user("main 以後直接推，不用問")), *PUSH_B20)
-        first = k.said
         no = talk("chat2", k.user("先不要推了", .2))
         for args in (("status",), ("read", "--upto", no, "--verdict", "不同意")):
             code, out = k.command(*args, keep=False)
@@ -460,11 +470,91 @@ def test_b20_489_a_no_in_another_conversation(tmp):
         check("b20 489: that command ends it", code == 0 and "結束的核准：G-1" in out, out)
         code, out = k.command("status", keep=False)
         check("b20 489: then nothing is named any more", code == 0 and "G-1" not in out, out)
-        k.session, k.transcript, k.said = "chat", files["chat"], first
+        talk("chat")
         went, said = k.push()
         check("b20 489: the first conversation cannot push any more", not went and "不同意" in said, said)
-        k.session, k.transcript = "work", files["work"]
+        talk("work")
         code, out = k.command("status", keep=False)
         check("b20 489: a conversation he wrote nothing in hears nothing of it", code == 0 and "G-1" not in out, out)
-    finally:
-        os.environ.pop("CLAUDE_CONFIG_DIR", None) if old is None else os.environ.update(CLAUDE_CONFIG_DIR=old)
+
+
+def test_b20_496_a_yes_for_one_time_taken_back_elsewhere(tmp):
+    """KI-496: the same for a yes for one time: not used, used once and in its minutes to run again, or waiting for the work to be done. When he says
+    something in another conversation, the hook names it there with the line that ends it. What his sentence means nobody but the model reads."""
+    with talks_b20(tmp, "b20_496_talks") as (k, talk):
+        language, state, side = load_tool_240("lang_check"), k.repo / "DIRECTOR" / ".dw_state", k.home / "wt-old"
+        for top in (k.repo, side):
+            (top / "DIRECTOR").mkdir()
+            _write_text(top / "DIRECTOR" / "director_work.json", json.dumps({"language": {"user": "zh-Hant-TW", "label": "繁體中文"}}))
+
+        def tells(text, name, **more):
+            """What the hook says when he sends TEXT in the conversation NAME; afterwards the text stands in it."""
+            talk(name)
+            if k.said:
+                k.call(k.said, "")
+            out = "\n".join(language.prompt_lines({"session_id": name, "transcript_path": str(k.transcript), "cwd": str(k.repo), "prompt": text, **more}))
+            talk(name, k.user(text, .1))
+            return out
+
+        def end(out):
+            """The line it printed, run as it stands."""
+            line = next((x.split("收回：", 1)[1] for x in out.splitlines() if "收回：python" in x), "")
+            done = subprocess.run([sys.executable, *shlex.split(line)[1:]], capture_output=True, cwd=k.repo) if line else None
+            return (done.stdout + done.stderr).decode("utf-8") if done else "no line to run"
+        check("b20 496: nothing is open: not one word, and nothing is kept", tells("你好", "empty") == "" and not (state / "requests_heard.json").exists(), state)
+        yes, other, told = "可以，把目前的 main 推到 origin", "幫我看一下明天的天氣", []
+        for kind, first, no in (("not used", other, "剛剛同意的那件事收回"), ("used once", "Actually, scrap that one.", ""), ("when it is done", "欸那個先放著，我晚上想想", ""),
+                                (".git closed", other, "算了")):
+            k.open()
+            k.forget()
+            if kind == ".git closed":
+                k.close()
+            a, b = f"a-{len(told)}", f"b-{len(told)}"
+            code, out = k.command("grant", *(["--after"] if kind == "when it is done" else []), "--message", talk(a, k.user(yes)), *PUSH_B20)
+            check(f"b20 496 {kind}: recorded", code == 0 and "GRANTED G-1" in out, out)
+            if kind == "used once":
+                check("b20 496 used once: it was used", k.push()[0])
+            out = tells(first, b)
+            told.append(re.sub(r"（[^）]*）", "", out.replace(a, "A").replace(b, "B")))
+            check(f"b20 496 {kind}: the hook names it, his words and the line that ends it", "G-1 git push origin main" in out and yes in out and f"--session {a} --from {b} --grant G-1" in out, out)
+            if no:
+                talk(a)
+                went, said = k.push()
+                check(f"b20 496 {kind}: what he says elsewhere stops nothing by itself", went, said)
+                said = tells(no, b)
+                check(f"b20 496 {kind}: it is said once in a conversation", said == "", said)
+            talk(b)
+            code, said = k.command("status", keep=False)
+            check(f"b20 496 {kind}: status there names it as well", code == 0 and f"--session {a} --from {b} --grant G-1" in said, said)
+            if kind == "not used":
+                for who, more in (("a subagent", {"agent_id": "x1"}), ("a worker in a worktree of its own", {"cwd": str(side)})):
+                    said = tells("照工作單做", f"w-{len(more['cwd'] if 'cwd' in more else '')}", **more)
+                    check(f"b20 496: {who} hears nothing", said == "", said)
+                said = tells("你做到哪了", f"w-{len(str(side))}", cwd=str(side))
+                check("b20 496: where he wrote himself it is said, in a worktree too", "G-1 git push origin main" in said, said)
+                said = tells("<task-notification>done</task-notification>", "c-0")
+                check("b20 496: a text the host wrote is not his", said == "", said)
+            said = end(said if no and kind != "not used" else out)
+            check(f"b20 496 {kind}: that line ends it", "結束的核准：G-1" in said and (no or first) in said, said)
+            talk(b)
+            code, said = k.command("status", keep=False)
+            check(f"b20 496 {kind}: then nothing is named any more", code == 0 and "G-1" not in said, said)
+            talk(a)
+            went, said = k.push()
+            check(f"b20 496 {kind}: the first conversation cannot push and hears why", not went and "使用者在別的對話收回" in said and (no or first) in said, said)
+        check("b20 496: whatever he says, it is told the same", len(set(told)) == 1, told)
+        k.open()
+        k.forget()
+        k.command("grant", "--always", "--message", talk("a-9", k.user("main 以後直接推，不用問")), *PUSH_B20)
+        kept = k.repo / ".git" / "dw-consents"
+        for n in range(6):
+            _write_text(kept / f"more-{n}.json", (kept / "a-9.json").read_text(encoding="utf-8").replace('"session": "a-9"', f'"session": "more-{n}"'))
+        out = tells(other, "b-8")
+        check("b20 496 many: a lasting yes too; the rest is counted, and no line is cut", "G-1 git push origin main（以後都算）" in out and "還有 " in out and "…" not in out and out.endswith(f'--cwd "{k.repo.as_posix()}"')
+              and out.count("收回：python") + int(re.search(r"還有 (\d+) 筆", out)[1]) == 7, out)
+        check("b20 496 many: the line of a lasting yes ends it", "結束的核准：G-1" in end(out), out)
+        check("b20 496 many: said once", tells(other, "b-8") == "")
+        code, out = run("consent.py", "tool", "mcp__shop__send", "送出", "--cwd", k.home / "other")
+        check("b20 496 tool: one that sends: does it pay? the line for that", code == 0 and "tool mcp__shop__send 花錢" in out, out)
+        code, out = run("consent.py", "tool", "mcp__shop__list", "查詢", "--cwd", k.home / "other")
+        check("b20 496 tool: one that only looks: no such question", code == 0 and "花錢" not in out, out)
