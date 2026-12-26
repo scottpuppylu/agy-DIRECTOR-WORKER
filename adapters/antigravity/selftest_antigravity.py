@@ -1253,7 +1253,7 @@ def test_400_adapter_wiring(tmp):
         bridge_py, ["stop-check", "--resume", str(b7_rs), "--repo", str(b7_repo), "--state-dir", str(b7_bs), "--config", str(b7_cfg), "--lang-hook"],
         {"conversationId": "conv-b7", "terminationReason": "NO_TOOL_CALL", "continuationActive": False, "last_assistant_message": en_reply},
     )
-    check("P-LANG stop-check blocks first drifted reply", st_lang_blk.get("decision") == "continue" and "繁體中文" in (st_lang_blk.get("reason") or ""), st_out1)
+    check("P-LANG stop-check does not stop a drifted reply (6.0.1 KI-514: reminded, never blocked)", st_lang_blk.get("decision") == "allow", st_out1)
     _, st_lang_allow, st_out2, _ = hook_call(
         bridge_py, ["stop-check", "--resume", str(b7_rs), "--repo", str(b7_repo), "--state-dir", str(b7_bs), "--config", str(b7_cfg), "--lang-hook"],
         {"conversationId": "conv-b7", "terminationReason": "NO_TOOL_CALL", "continuationActive": True, "last_assistant_message": en_reply},

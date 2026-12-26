@@ -796,7 +796,7 @@ def cmd_pre_invocation(args):
                             label = settings["label"]
                             why = "；".join(
                                 line[len("~ WARN "):] for line in res.get("lines", [])
-                                if line.startswith("~ WARN ") and "LANG_TERMS" not in line
+                                if line.startswith("~ WARN ")
                             )
                             messages.append(f"上一則回覆{lc.what_off(res, label)}，接下來改回 {label}（{why}）。")
                     elif problems:
