@@ -687,6 +687,11 @@ def kept(a, repo):
     fewer = [f"{g}: {row[1]} checks, now {counts[1].get(g, [0, 0])[1]}" for g, row in sorted(counts[0].items()) if counts[1]
              and counts[1].get(g, [0, 0])[1] < row[1] and ("group", g) not in said]
     bad += fewer
+    if old_tree.get(DEFAULT_SUITE):
+        listed = old_groups(old_tree)
+        wrong, asked = groups_asked(old_tree, listed)
+        bad += wrong
+        notes.append(f"OLD_GROUPS {len(listed)} in {a.kept}: " + (f"its self-test was asked about {asked} names" if asked else "NOT_CHECKED, its self-test has no --only that answers"))
     ran = 0
     for call in calls:
         with tempfile.TemporaryDirectory(prefix="dw_kept_") as tmp:
@@ -986,9 +991,9 @@ def order_examples(tmp, new_tree, was, note, jobs=1):
         try:
             return json.loads(done.stderr.strip().splitlines()[-1])
         except (ValueError, IndexError):
-            raise ValueError(f"{was if side == 'old' else 'this version'}: gate_check.py --order could not be run on the examples: {done.stderr[-300:]}") from None
+            raise ValueError(f"{was if side == 'a' else 'this version'}: gate_check.py --order could not be run on the examples: {done.stderr[-300:]}") from None
     with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
-        got = list(pool.map(answers, [(side, part) for side in ("old", "dw") for part in range(jobs)]))
+        got = list(pool.map(answers, [(side, part) for side in ("a", "b") for part in range(jobs)]))
     old, new = ({k: v for part in half for k, v in part.items()} for half in (got[:jobs], got[jobs:]))
     wrong = [names[n] for n in names if names[n].startswith("plain") and names[n].endswith(": as it is") and old[n][0] or 99 in (old[n][0], new[n][0])]
     if wrong:
@@ -1002,11 +1007,42 @@ def order_examples(tmp, new_tree, was, note, jobs=1):
         (names[n], ' / '.join(old[n][1])[:300]) for n in stops if not new[n][0]]
 
 
+def suite_code(tree):
+    """[the self-test of that version, and the files of selftests/ it runs too]."""
+    return [tree.get(DEFAULT_SUITE, b"")] + [tree[file] for file in sorted(tree) if re.fullmatch(re.escape(EXTRA_SUITES) + r"test_\w+\.py", file)]
+
+
 def old_groups(old_tree):
-    """The groups of that version's own self-test, as its main() runs them."""
-    names = re.findall(r"^    +guarded\((test_\w+)", old_tree[DEFAULT_SUITE].decode("utf-8"), re.M) + [
-        name for file in sorted(old_tree) if file.startswith(EXTRA_SUITES) for name in re.findall(r"^def (test_\w+)\(", old_tree[file].decode("utf-8"), re.M)]
+    """The groups the full run of that version has: what its main() hands to guarded(), and the tests of the files of selftests/. Read as
+    code: a name in a text, such as a small suite made up for a test, is not one (KI-505)."""
+    first, *rest = [ast.parse(code) for code in suite_code(old_tree)]
+    calls = [n for main in first.body if getattr(main, "name", "") == "main" for n in ast.walk(main)
+             if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "guarded" and n.args]
+    names = [n.args[0].id for n in sorted(calls, key=lambda n: n.lineno) if getattr(n.args[0], "id", "").startswith("test_")]
+    names += [n.name for tree in rest for n in tree.body if isinstance(n, ast.FunctionDef) and n.name.startswith("test_")]
     return list(dict.fromkeys(names))
+
+
+def groups_asked(old_tree, names):
+    """KI-505: (what is wrong with that list, how many names were asked about; 0: could not ask). The self-test of that version says itself which names
+    it does not run: `--only` with a name nobody has runs nothing and lists them. Asked before a push, so a wrong list does not first show in the cloud."""
+    text = "\n".join(code.decode("utf-8", "replace").replace("\r\n", "\n") for code in suite_code(old_tree))
+    every, nobody = sorted({*names, *re.findall(r"(?:^def |\bguarded\()(test_\w+)", text, re.M)}), "test_nobody_has_this_name"
+    refused = set()
+    with tempfile.TemporaryDirectory(prefix="dw_groups_") as tmp:
+        for name, raw in old_tree.items():
+            (pathlib.Path(tmp) / name).parent.mkdir(parents=True, exist_ok=True)
+            (pathlib.Path(tmp) / name).write_bytes(raw)
+        for at in range(0, len(every), 600):  # a command line of Windows ends at 32,767 characters
+            done = subprocess.run([sys.executable, "-I", "-X", "utf8", DEFAULT_SUITE, "--only", ",".join([nobody, *every[at:at + 600]])], cwd=tmp,
+                                  timeout=600, stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace")
+            said = re.search(r"no such test group: (.*)", done.stderr or "")
+            if done.returncode != 2 or not said or nobody not in said[1]:
+                return [], 0
+            refused |= set(re.findall(r"test_\w+", said[1]))
+    runs = set(every) - refused
+    return [f"old group {n}: that version does not run it" for n in names if n not in runs] + [
+        f"old group {n}: that version runs it, and the list of its tests leaves it out" for n in sorted(runs - set(names))], len(every)
 
 
 def old_tests(a, repo):
@@ -1042,10 +1078,15 @@ def old_tests(a, repo):
     names = [n for n in a.only if n != "orders"] if a.only else old_groups(old_tree)
     new_tree = {n: raw for n, raw in new_tree.items() if not n.startswith(EXTRA_SUITES)}  # 6.0.0: the old self-test has its own, or none
     k, n = (int(x) for x in (a.part or "1/1").split("/"))
-    names = list(dict.fromkeys(names))[k - 1::n]
-    tmp = pathlib.Path(tempfile.mkdtemp(prefix="dw_old_tests_")).resolve()
+    names = list(dict.fromkeys(names))
+    if n > 1:  # parts that take about as long as each other
+        suite = load_suite(HERE / "selftest.py")
+        names = suite.split_groups(names, n, suite.group_facts())[k - 1]
+    # KI-505: an old test reads what a tool says, and a tool names folders: no words in this path, and no longer than the self-test's own
+    tmp = pathlib.Path(tempfile.gettempdir(), f"dw_{time.time_ns()}").resolve()
+    tmp.mkdir(0o700)
     try:
-        for side, tree in (("old", old_tree), ("dw", {**new_tree, DEFAULT_SUITE: old_tree[DEFAULT_SUITE], **{n: r for n, r in old_tree.items() if "/samples/" in n or n in SUITE_FILES or n.startswith(EXTRA_SUITES)}})):
+        for side, tree in (("a", old_tree), ("b", {**new_tree, DEFAULT_SUITE: old_tree[DEFAULT_SUITE], **{n: r for n, r in old_tree.items() if "/samples/" in n or n in SUITE_FILES or n.startswith(EXTRA_SUITES)}})):
             for name, raw in tree.items():
                 (tmp / side / name).parent.mkdir(parents=True, exist_ok=True)
                 (tmp / side / name).write_bytes(raw)
@@ -1053,15 +1094,15 @@ def old_tests(a, repo):
                                                          "-c", "commit.gpgsign=false", "commit", "-q", "-m", "the new tools, the old self-test"]):
                 subprocess.run(["git", *argv], cwd=tmp / side, check=True, capture_output=True)
 
-        def one(name, side="dw"):
-            home = tmp / f"{side}_{name}"
+        def one(name, side="b"):
+            home = tmp / f"{side}{names.index(name)}"
             home.mkdir()
-            log = tmp / f"{side}_{name}.calls"
+            log = home.with_suffix(".calls")
             log.write_bytes(b"")
             env = dict(os.environ, TMP=str(home), TEMP=str(home), TMPDIR=str(home), HOME=str(home), USERPROFILE=str(home))
             for name_ in ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR"):  # 6.0.0 (KI-427): an old test does not meet the conversation it is run from
                 env.pop(name_, None)
-            trace = tmp / f"{side}_{name}.trace"
+            trace = home.with_suffix(".trace")
             done = subprocess.run([*([program, "-f", "-qq", "--seccomp-bpf", "-y", "-s", "4096", "-e", "trace=%file,clone,clone3,fork,vfork", "-o", str(trace)] if program else []),
                                    sys.executable, "-I", "-X", "utf8", str(HERE / "regress_all.py"), "--record", str(log), str(tmp / side / DEFAULT_SUITE), "--only", name], cwd=tmp / side,
                                   env=env, timeout=a.timeout,
@@ -1072,12 +1113,12 @@ def old_tests(a, repo):
                 fails.append("no result: " + ((done.stderr or "").strip().splitlines() or [f"exit {done.returncode}"])[-1][:300])
             calls = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
             seen = looked(trace, side, name) if program else None
-            if side == "old":
+            if side == "a":
                 return calls, seen
-            was, seen_old = one(name, "old")
+            was, seen_old = one(name, "a")
             seen = sorted(seen | seen_old) if seen and seen_old else None
             pairs, lost = same_calls(was, calls)
-            again = {c[2]: replayed(c, (tmp / "old", tmp / "dw"), home, env, a.timeout) for c in lost if c[3]}
+            again = {c[2]: replayed(c, (tmp / "a", tmp / "b"), home, env, a.timeout) for c in lost if c[3]}
             pairs, lost = pairs + [again[c[2]] for c in lost if again.get(c[2])], [c for c in lost if not again.get(c[2])]
             shutil.rmtree(home, ignore_errors=True)
             return name, last and (int(last[1]), int(last[2])), fails, (pairs, lost), seen

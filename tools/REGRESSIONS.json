@@ -5892,6 +5892,14 @@
       "expect": "A check of the previous release that passes by luck counts as explained only while our own certain test of the same thing passes; when that one fails, it stays red."
     },
     {
+      "name": "test_b20_505_the_old_tests_are_those_that_version_runs",
+      "ki": "KI-505",
+      "added": "6.0.1",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "The list of the previous release's tests is what its own self-test accepts: a name that only stands in a text is not run, one left out is red before a push."
+    },
+    {
       "name": "test_b20_speed_the_parts_of_a_release",
       "ki": "KI-499",
       "added": "6.0.1",

@@ -562,6 +562,43 @@ exec "$@"
     check("b20 499 what an old test looked at stands beside its result", code == 0 and [(r["name"], r["state"], r["from"], r["looks"]) for r in rows] == [("test_zz_alpha", "EXPLAINED", "v1.0.0", ["tools/alpha.py"])], (rows, said[-900:]))
 
 
+def test_b20_505_the_old_tests_are_those_that_version_runs(tmp):
+    """KI-505: which tests of the previous release run here: those its own full run has, none that only stands in a text, and none left out. They run in a
+    folder whose name says nothing, since an old test reads what a tool prints."""
+    regress = load_tool_240("regress_all")
+    code = {f"tools/{p.relative_to(TOOLS).as_posix()}": p.read_bytes() for p in suite_files(TOOLS)}
+    here = [name for name, (_, text) in group_texts(suite_source(TOOLS)).items() if text]
+    check("b20 505 this very copy: the list is that of the full run", sorted(regress.old_groups(code)) == sorted(here), sorted(set(regress.old_groups(code)) ^ set(here))[:9])
+    repo = f502_tier_repo(pathlib.Path(tmp) / "b20_505")
+    suite = repo / "tools" / "selftest.py"
+    text = suite.read_text(encoding="utf-8").replace('    check("zz alpha"', """    where = "/".join(pathlib.Path(tempfile.gettempdir()).parts[-2:])
+    check("zz alpha the folder: " + where, re.fullmatch(r"dw_[0-9]+/[ab][0-9]+", where))
+    check("zz alpha\"""", 1)
+    ghost = '\nMADE_UP = """\ndef main():\n        guarded(test_zz_ghost, tmp)\n"""\n\n\ndef main('
+    f502_write(repo, {"VERSION": "1.0.0\n", "tools/gate_check.py": P419_GATE, "tools/samples/orders/a.md": P419_ORDER, "tools/selftest.py": text.replace("\ndef main(", ghost, 1)})
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True, capture_output=True)
+    b20_git(repo, "commit", "-qm", "old")
+    b20_git(repo, "tag", "v1.0.0")
+    code, said = b20_regress("--kept", "v1.0.0", "--repo", repo)
+    check("b20 505 before a push the earlier self-test is asked", code == 0 and "OLD_GROUPS 3 in v1.0.0: its self-test was asked about 4 names" in said, said[-900:])
+    ran = []
+    for part in ("1/2", "2/2"):
+        code, said = b20_regress("--kept", "v1.0.0", "--repo", repo, "--old-tests", "--part", part)
+        ran += re.findall(r"^\[\d+/\d+\] ok (test_\w+)", said, re.M)
+        check(f"b20 505 part {part} is green", "KEPT_BEHAVIOUR: PASS" in said, said[-900:])
+    check("b20 505 each old test once, the made-up one never", sorted(ran) == ["test_zz_alpha", "test_zz_beta", "test_zz_other"], ran)
+    tree = regress.tree_of("v1.0.0", repo)
+    names = regress.old_groups(tree)
+    for what, wrong, word in (("a name in a text", [*names, "test_zz_ghost"], "old group test_zz_ghost: that version does not run it"),
+                              ("one left out", names[1:], f"old group {names[0]}: that version runs it, and the list of its tests leaves it out")):
+        module = mutant(TOOLS / "regress_all.py", [("    return list(dict.fromkeys(names))\n\n\ndef groups_asked", f"    return {wrong!r}\n\n\ndef groups_asked")], "b20_505")
+        if module is not None:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = module.main(["--kept", "v1.0.0", "--repo", str(repo)])
+            killed(f"b20 505 the list: {what}", code == 1 and word in out.getvalue())
+
+
 def b20_regress(*args):
     return run("regress_all.py", *args)
 
