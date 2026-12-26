@@ -31,7 +31,7 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `waiver.py`（2.3.0） | 豁免和延後：`--until` 寫解除的事件、`--watch` 盯的檔內容變了（或 snooze 時間到）才叫醒；存在 JSON 檔，重開讀得回來；整合卡住超過 N 小時建議改成預設關閉的開關先合 | 只寫 `--file` 那份 JSON（原子寫入） | 不花 |
 | `line_brief.py`（2.3.0） | 一條工作線的摘要一次印完：看板行、git 狀態和最後 commit、最新結果檔開頭、log 尾段 | 不寫 | 不花 |
 | `pre_tr.py`（2.3.0） | 送 TR 前依改到的檔判斷缺陷類別，跑每個類別的 CPU 檢查；有一個失敗或類別沒有檢查就擋 | 不寫（跑的檢查自己寫的除外） | 不花 |
-| `pack_check.py`（2.3.0） | 審查包送出前：抽格（漏掉短階段、和週期同步）、主體在畫面內、近景真的拍到部位、檔名洩漏版本或結論、渲染設定會做出假缺陷、README 和實際檔案一致；5.0.0 起盲審包文字不准有分數、PASS、結論字樣，單檔 50 MB 以內（`--max-file-mb`）；`readme` 從實際檔案產生 README | 只有 `readme` 寫 README.md | 不花 |
+| `pack_check.py`（2.3.0） | 審查包送出前：抽格（漏掉短階段、和週期同步）、主體在畫面內、近景真的拍到部位、檔名洩漏版本或結論、渲染設定會做出假缺陷、README 和實際檔案一致；5.0.0 起盲審包文字不准有分數、PASS、結論字樣，單檔 50 MB 以內（`--max-file-mb`）；`readme` 從實際檔案產生 README；`pairs` 打匿名對照包 | `readme`、`pairs` 才寫檔 | 不花 |
 | `rule_copies.py`（5.0.0） | PO 放寬規則時：列出規則 ID／字句在程式、文件、記憶裡的所有副本（`COPY 檔:行`）；`--register` 的舊列沒標 `SUPERSEDED_BY <新 ID>` 就 exit 1；副本說法不一致（去掉格式後比雜湊）時加印 `WARN COPIES_DIFFER` 和每份的 `VERSION`，只提醒、不改 exit code（C1A 裁定 29） | 不寫 | 不花 |
 | `ruler_check.py`（2.6.0） | 量尺自己看得到嗎：對到 0 筆、少於預期、對不上實際輸出的一行、trace 被截斷都是 INVALID，不是 FAIL；列出找過的副檔名 | 不寫 | 不花 |
 | `run_plan_check.py`（2.6.0） | 測試計畫的開關和輸出項都有程式位置、在要跑的 commit 裡；跑完比對 log 的啟動參數 | 不寫 | 不花 |
@@ -46,7 +46,7 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `inject_scan.py`（2.4.0） | PostToolUse hook：工具帶回的文字裡有像在下指令的內容（忽略先前指示、改寫角色、隱藏字元、可讀的 base64、要你把金鑰送出去）時，在結果旁附警告，不擋、不改輸出；`scan` 掃檔案；預設安裝（`--no-inject-scan` 不裝）；5.1.0 起警告寫欄位名和命中處前後各約 20 字（見下面說明）；6.0.0（KI-460）：零星散著的零寬字元不報，連在一起、數量多、混用或拆開命令句的照報 | 不寫 | 不花 |
 | `lang_check.py`（4.0.0） | 語言檢查（P-LANG）：文字是不是用 `director_work.json` 的 `language` 寫的；後半換了語言印 `~ WARN LANG_DRIFT`（含行號），繁中夾簡體字印 `LANG_SCRIPT`，大陸用語印 `LANG_TERMS`；`--po` 時前兩種是 ERROR、exit 1。也當 Stop／UserPromptSubmit hook（`setup_project_settings.py --lang-hook`）。字表在 `vocabulary.json`，由 `lang_vocab_gen.py` 從 OpenCC 字表產生。4.0.0 `--plain`（P-PLAIN）提醒給 PO 的文字裡沒附白話的代號和名詞、英文太多或太長的句子，只提醒。5.1.0 `language.terms_ok`：專案詞彙表裡的詞不再算大陸用語 | 不寫（hook 模式寫一個小紀錄檔到暫存資料夾） | 不花 |
 | `trace_report.py` | 從工單、報告、裁決產生追溯表：需求 → 工單 → AC → 證據 → 裁決 | 不寫 | 不花 |
-| `metrics_report.py` | 從總監的檔案數出 `PURPOSE.md` 的成效數字：返工、中斷後重做、PO 介入、導入卡住，以及規格審查的花費；`--run` 另數接手演練的決策、重問、PO 操作和第一個可用預覽的時間 | 不寫 | 不花 |
+| `metrics_report.py` | 從總監的檔案數出 `PURPOSE.md` 的成效數字：返工、中斷後重做、PO 介入、導入卡住，以及規格審查的花費；`--run` 另數接手演練的決策、重問、PO 操作和第一個可用預覽的時間；`--arms` 印對照結論 | 不寫 | 不花 |
 | `vocabulary.json` | 判定、下一步、RESULT、治理模式、證據等級等固定用詞的唯一來源；`gate_check.py` 讀它 | — | — |
 | `scope_check.py` | 比對實際改動和工單的 SCOPE / FORBIDDEN；6.0.0（KI-477）：改動讓檢查變鬆（刪或跳過測試、放寬門檻、斷言變寬、叫檢查工具不要管）印 `~ WARN CHECK_LOOSER k…`，不改結果；總監寫 `看過 k… 原因` 後不再列 | 不寫 | 不花 |
 | `spec_gate.py`（3.0.0） | 規格閘門：初衷卡要 LOCKED、有使用者確認時間和原話、未決事項清掉、現成方案調查有寫；`approve` 寫快照並印 `BRIEF_LOCKED` 行，`check` 核對卡沒在確認後改過。5.0.0（KI-031）：`approve --from-chat [--transcript <宿主對話紀錄>]` 由代理在使用者說對之後執行：紀錄裡使用者訊息要有卡上的確認原話（工具輸出、`<system-reminder>`、子代理提示、代理自己的話都不算：`NO_USER_WORDS`／`SELF_APPROVAL`，什麼都不寫）；使用者最後一次提到原話是否定或問句（「不要核准」「要核准嗎？」）報 `NEGATED_WORDS`，原話只在代理最後一次寫規格（一句話、B 表、限制）之前、或在上一版核准之前說過報 `STALE_WORDS`，都不寫（KI-209／KI-210）；卡第一次寫入就是 LOCKED（卡貼在對話裡、使用者說對才寫）時只免「規格之後」這條，原話要在使用者寫卡前最近一則訊息裡（工具輸出、`<task-notification>` 這類宿主插入的不算），更早的也報 `STALE_WORDS`（KI-223）；通過就在快照旁寫 `<版次>-<sha256>.approval.json`（原話雜湊、確認時間、來源、紀錄雜湊）。沒給紀錄記成 `UNVERIFIED`（`source=brief verified=false`；approve、check 印 `~ UNVERIFIED` 警告，gate_check 印 WARN，不擋；C1A 裁定 11）；給了紀錄卻讀不到也一樣記成 `UNVERIFIED`，多印 `~ NO_TRANSCRIPT`、紀錄寫 `why=NO_TRANSCRIPT`（和 agy hook 同一個鍵），不擋（KI-223）；`check` 發現紀錄被改過報 `APPROVAL_MISMATCH`。5.0.0（KI-219）：`approve` 和 `gate_check --snapshot` 把寫進 brief-history 的檔的雜湊記在 `HASHES/<檔>.sha256`（一檔一個，合併不衝突；舊 HASHES.json 照讀），`check` 比對，被動過（改、刪、多出沒記的檔）報 `APPROVAL_BROKEN`。5.0.0（KI-214）：說「怎麼核准、怎麼補驗」的訊息（NOT_APPROVED、CHANGED、REAPPROVE_WITHOUT_CONFIRM、APPROVAL_BROKEN、APPROVAL_MISMATCH、UNVERIFIED）都寫這個安裝自己的核准方法，不寫死某個平台的指令：基板的方法是代理跑 `approve --from-chat`；代理不能自己核准的變體（agy 由 PreInvocation hook 核准）在 `adapters/<名稱>/VARIANT.json` 寫 `approval_how`（怎麼核准）和 `approval_verify`（怎麼補驗，沒寫就用 approval_how），或由載入 spec_gate 的變體程式設定 `APPROVAL_HOW`（優先）。值不是非空字串、檔讀不了、兩個檔不一致、重裝備份資料夾：用基板的方法。`gate_check --hash`、`dispatch_check --log` 用路徑載入它。5.1.0（KI-313）：使用者在對話裡關閉規格閘門時，平台 hook 把紀錄寫在 `DIRECTOR/adapters/<名稱>/SPEC_GATE_SWITCH.json`（`kind` 以 `-spec-gate-switch` 結尾、`want` 是 off、`verified` 是 true、有原話才算；最新一份為準）；這兩支工具對「還沒談定、還沒核准」的卡改印 `SPEC_GATE: OFF 使用者已關閉規格閘門（原話：…，日期）`，不算 FAIL。紀錄壞掉、未驗證，或核准紀錄被動過：照舊 FAIL。6.0.0：`approve --from-chat` 自己找這個對話的紀錄，不用給 `--transcript`；原話在這個專案更早的對話裡說的，會找出來，並先列他之後在這裡說的話，讀過加 `--read` 才算；有紀錄卻找不到，印 `NO_USER_WORDS`、不算同意（KI-352）；關閉紀錄可寫 `only_session`，只對那個對話有效（KI-354）；`tools_not_used` 寫明不用規格閘門、並附使用者原話時（只寫原因不算）印 `SPEC_GATE: NOT_USED`（KI-365）；`approve --director --quote "他說的那句"`（KI-406）：他要加或改，總監更新卡（版次加 1、改版紀錄抄原話）後自己存檔，不用他再回一句，印 `TELL_THE_USER` 列出要告訴他的；第一版、拿掉「一定要有／絕對不要」（`MUST_HAVE_GONE`）、對話裡找不到那句話（`NO_USER_WORDS`）都不行，要他確認 | `approve` 寫一份快照（和 `HASHES/`）。同一資料夾一次只有一個核准在寫（HISTORY_BUSY）；第一次記雜湊先核對舊核准紀錄；在 git 裡另記稽核紀錄，雜湊不見時警告 AUDIT_GAP、不擋（KI-232–235） | 不花 |
@@ -1802,9 +1802,9 @@ python -I -X utf8 <RULES>/tools/usage_mix.py --since 2026-11-10 --reads
 - 判斷型規則（5.0.0 KI-187，R-7）：
   - 登記 judgment 要寫 `judgment_reason`（為什麼不用工具）和 `verify`（驗證情境：會用到這條規則的情境，和要看什麼）；少一項 `rules_registry.py check` 失敗。
   - 判斷型不做成關鍵字檢查，規則有沒有用看 AI 的行為。
-  - 驗證方法：同一個情境分兩組跑，一組照常給規則，一組完全不給這條規則（對照組）；規則的每種寫法都要跑，每組每種寫法至少 5 次。
-  - 每次記下有沒有做到 `verify` 寫的事。比兩組做到的比例，也看同一組每次結果差多少（變異）：變異大表示寫法不穩，先改寫法；兩組差不多表示規則可能沒用，照 R-6 考慮刪掉。
-  - 5.0.0 只寫方法、不實跑；要跑時由總監排，用自己帳號的額度。
+  - 驗證方法：`verify` 那類題，有這條和對照組（沒這條）各跑一遍。照 `tools/selftests/ARMS.md`，次數開跑前寫死。
+  - `metrics_report.py --arms` 印結論；「沒有結論」不是一樣好，也不能拿來刪。
+  - 結果記在登記列的 `proof`。
 - 規則編號：基板和變體共用一份登記 `tools/RULE_IDS.json`（5.0.0 KI-192）。
   - G 加數字的編號歸基板。變體沿用基板的 G 編號，只能是同一條規則；變體自己的規則用自己的前綴（agy `AG`、cdx `CDX_`、dsh `DSH_`、cld `CLD_`）。
   - 撞號時 `rules_registry.py check` 失敗（RULE_ID_COLLISION／RULE_ID_PREFIX），訊息寫出改名建議。

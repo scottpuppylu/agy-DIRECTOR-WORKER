@@ -2418,7 +2418,7 @@ def main(argv=None):
             for name, held in (record.get("holds") or {}).items():
                 print(f"  ~ NOTE {name} 現在有 {held['files']} 個檔，" + ("名單已記下；之後多出來的，刪之前會停" if held["whole"] else "太多，沒看完：之後多出來的檔比不出來，刪之前自己再看一次"))
             if record["action"].get("gone"):  # KI-376: a folder with a .git folder in it
-                notes = [_load("check_scope").repo_note(name) for name in record["action"]["names"] if os.path.isdir(name)]
+                notes = [_load("check_scope").repo_note(name, seconds=20) for name in record["action"]["names"] if os.path.isdir(name)]
                 print("".join(f"  ~ NOTE {note}\n" for note in notes if note), end="")
             if waiting:
                 print(unread_text(book, waiting))

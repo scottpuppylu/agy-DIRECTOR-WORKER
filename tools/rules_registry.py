@@ -56,12 +56,19 @@ RULE_ID_PREFIX: a variant's own BLOCK_RULES id does not start with its prefix, o
 declares an id of its own; two prefixes overlap. The legal exit is the rename the message names (a variant using a
 base G-number for the same base rule is fine).
 
-Problems: RULE_SCHEMA, RULE_FIELD, RULE_DUPLICATE, RULE_NO_PURPOSE, RULE_NO_BASIS, RULE_WORDS_NO_EXIT, RULE_BASIS_WORDS, RULE_UNREGISTERED,
+proof (6.0.0 KI-467, optional): what a comparison with and without the rule showed (selftests/ARMS.md):
+  "proof": {"result": "helps|no_difference|hurts|safety|no_conclusion", "date": "YYYY-MM-DD", "model": "...", "run": "<folder>", "next": "..."}
+A row without it is untested: a fact, never a problem. `no_difference` and `hurts` need `next` (改寫、縮短，或留著的原因); "never used" is no
+result. RULE_PROOF problems otherwise. With at least one proof, check prints a line that counts the judgment rows by result.
+States adapted from garrytan/gstack docs/cut-skills.md; `model` and `date` from nicobailon/skill-diet (both MIT, see NOTICE).
+
+Problems: RULE_PROOF, RULE_SCHEMA, RULE_FIELD, RULE_DUPLICATE, RULE_NO_PURPOSE, RULE_NO_BASIS, RULE_WORDS_NO_EXIT, RULE_BASIS_WORDS, RULE_UNREGISTERED,
 RULE_ID_SCHEMA, RULE_ID_COLLISION, RULE_ID_PREFIX, one line each. Exit 0 pass, 1 a problem, 2 cannot run (no registry at all, an
 unreadable repo, an unknown REV).
 """
 import argparse
 import ast
+import collections
 import importlib.util
 import json
 import pathlib
@@ -220,6 +227,29 @@ def suite_tests(repo):
     return names
 
 
+PROOF_RESULTS = ("helps", "no_difference", "hurts", "safety", "no_conclusion")
+
+
+def proof_problems(row):
+    proof, where = row.get("proof"), row.get("id")
+    if proof is None:
+        return []
+    if not isinstance(proof, dict) or proof.get("result") not in PROOF_RESULTS:
+        return [f"RULE_PROOF {where}: result is not one of {', '.join(PROOF_RESULTS)} (a rule nobody tried has no proof field)"]
+    out = [f"RULE_PROOF {where}: no {key}" for key in ("date", "model", "run") if not (isinstance(proof.get(key), str) and proof[key].strip())]
+    if isinstance(proof.get("date"), str) and not re.fullmatch(r"\d{4}-\d\d-\d\d", proof["date"]):
+        out.append(f"RULE_PROOF {where}: date {proof['date']!r} is not YYYY-MM-DD")
+    if proof["result"] in ("no_difference", "hurts") and not (isinstance(proof.get("next"), str) and proof["next"].strip()):
+        out.append(f"RULE_PROOF {where}: {proof['result']} without `next` (改寫、縮短，或留著的原因)")
+    return out
+
+
+def proof_line(rows):
+    """6.0.0 (KI-467): how many judgment rules anybody has tried."""
+    count = collections.Counter(r["proof"].get("result") if isinstance(r.get("proof"), dict) else "untested" for r in rows if r.get("form") == "judgment")
+    return (f"RULE_PROOF judgment={sum(count.values())} " + " ".join(f"{k}={count[k]}" for k in (*PROOF_RESULTS, "untested") if count[k]))
+
+
 def row_problems(row, repo, purposes, tests):
     rid = row.get("id")
     where = f"{row.get('_file')} {rid if _text(rid) else '(no id)'}"
@@ -280,6 +310,7 @@ def row_problems(row, repo, purposes, tests):
         table, *lacks = purposes[rid]
         out.append(f"RULE_NO_PURPOSE {where}: {table} lacks {', '.join(lacks)}; a {form} rule needs its purpose, "
                    "why not only remind, 3 counter-examples and the exit")
+    out += proof_problems(row)
     return out
 
 
@@ -520,6 +551,7 @@ def check(repo, changed_since=None, ids_path=None):
     rows, problems = load(repo)
     problems += id_problems(repo, ids_path)
     COUNTS.update(rows=len(rows), sentences=0)  # 5.0.0 C3W R-1: the verdict line says how much was read
+    COUNTS["proof"] = proof_line(rows) if any("proof" in row for row in rows) else ""  # nobody tried any: nothing to say
     purposes, tests = purpose_ids(repo), suite_tests(repo)
     seen = {}
     for row in rows:
@@ -563,7 +595,7 @@ def main(argv=None):
         print(f"NOT_RUN {error}")
         return 2
     problems, said = _load("_runtime").director_read("rule_row", pathlib.Path(a.repo).resolve(), problems, r"^RULE_UNREGISTERED ")  # KI-404
-    for line in problems + [f"~ {x}" for x in said]:
+    for line in problems + [f"~ {x}" for x in said] + ([COUNTS["proof"]] if COUNTS.get("proof") else []):
         print(line)
     since = f" sentences={COUNTS['sentences']}" if a.changed_since else ""
     if not COUNTS["rows"] and not problems:  # 5.0.0 C3W R-1: a registry of no row is not a pass

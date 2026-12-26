@@ -41470,7 +41470,7 @@ def test_ki_187_judgment_rows_verified(tmp):
     doc = (root / "tools" / "README.md").read_text(encoding="utf-8")  # 6.0.0: moved there
     sec = doc.split("- 判斷型規則（5.0.0 KI-187，R-7）：", 1)[-1].split("\n- ", 1)[0]
     check("ki187 tools/README writes the R-7 method",
-          all(w in sec for w in ("`verify`", "對照組", "至少 5 次", "變異", "不實跑")), sec[:200])
+          all(w in sec for w in ("`verify`", "對照組", "ARMS.md", "`metrics_report.py --arms`", "`proof`")), sec[:200])
 
 
 def test_ki_186_claims_say_what_code_does(tmp):

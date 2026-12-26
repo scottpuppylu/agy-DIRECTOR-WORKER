@@ -8,6 +8,7 @@ the reviewer called a defect; a pack README written from memory that listed file
 
   pack_check.py check  PACK [--leak-regex REGEX] [--min-part-fraction 0.02] [--margin 0]
   pack_check.py readme PACK [--out README.md]
+  pack_check.py pairs  PAIRS.json --out PACK --key KEY.json [--rules ARM=FOLDER]... [--seed TEXT] [--ratio 1.25]
 
 PACK is a folder with manifest.json (schema review-pack-v1), written by the script that renders the pack:
   {"schema": "review-pack-v1", "fps": 30, "sampled_frames": [40, 42, 44], "events": {"contact": 44},
@@ -52,8 +53,18 @@ size (5.0.0, KI-172): a file over --max-file-mb (default 50) MB is a finding: re
 readme: writes PACK/README.md from the objects really in the pack: each file with size and, for PNG, width x height,
   and per manifest image its camera and frame. It holds no verdicts or scores (the blind layer stays blind).
 
+pairs (6.0.0 KI-467): the packs two blind judges read when two rule sets are compared, and what still gives the arm away.
+              Adapted from garrytan/gstack lib/ablation-audit-blind.ts (MIT, see NOTICE); rewritten in Python.
+              PAIRS.json: [{"task": "I-01", "prompt": "file with what the user said",
+                            "a": {"arm": "old", "talk": "talk.md", "work": "folder or null"}, "b": {"arm": "new", ...}}]
+              PACK/<task>/X and PACK/<task>/Y each hold talk.md and work/. Which side is X: sha256(seed:task). The key lies
+              outside PACK, PACK is new or empty, else exit 2. In the talk, version and commit numbers, times, rule numbers,
+              the names of the rule folders' own files and the arms' folders become 〔略〕. The work is never changed: a trace in
+              it is named. LEAK (exit 1) a trace that stays; `~ PHRASE` words that stand in one arm's rules only and turn up in
+              its pack; `~ LENGTH` one side is `ratio` times as long. The last line is `PAIRS: CLEAN|LEAK ...`.
+
 Prints one line per finding and a last line `PACK_CHECK: PASS|FAIL images=n findings=n`. Exit 0 PASS, 1 FAIL, 2 the
-pack cannot be read. Only reads, except `readme`.
+pack cannot be read. Only reads, except `readme` and `pairs`.
 """
 import argparse
 import contextlib
@@ -61,6 +72,7 @@ import hashlib
 import json
 import pathlib
 import re
+import shutil
 import struct
 import sys
 
@@ -327,17 +339,142 @@ def unique_findings(pack, data):
     return len(first), out
 
 
+GONE = "〔略〕"
+TRACES = (("時間", r"\b20\d\d-\d\d-\d\d(?:[T ]\d\d:\d\d(?::\d\d)?(?:\.\d+)?(?:Z|[+-]\d\d:?\d\d)?)?\b"),
+          ("版本", r"(?<![\w.])v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.]+)?(?![\w.])"),
+          ("規則編號", r"(?<![A-Za-z0-9])(?:KI|DD|PO|AR|US|WO|DW|G|H|R)-\d+[a-z]?(?![A-Za-z0-9])"),
+          ("提交編號", r"(?<![0-9A-Za-z])(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}(?![0-9A-Za-z])"))
+CODE = TEXT | {".py", ".js", ".ts", ".css", ".ps1", ".sh", ".toml", ".ini"}
+SPAN = 12
+
+
+def own_names(folders):
+    """The file names only a rule folder has (dw.py, WORK_ORDER.md ...). README.md and the like are in every project."""
+    common = {"readme.md", "license", "changelog.md", "claude.md", "agents.md", "main.py", "index.html", "package.json", "__init__.py"}
+    return sorted({p.name for f in folders for p in pathlib.Path(f).rglob("*") if p.is_file() and "." in p.name and len(p.name) > 5}
+                  - {n for f in folders for n in (q.name for q in pathlib.Path(f).rglob("*")) if n.lower() in common}, key=len, reverse=True)
+
+
+def patterns(rules, arms, places):
+    names = own_names(rules.values())
+    words = [re.escape(str(p)).replace(r"\\", r"[\\/]").replace("/", r"[\\/]") for p in places]
+    out = list(TRACES)
+    if names:
+        out.insert(0, ("規則檔名", r"(?<![\w.-])(?:%s)(?![\w-])" % "|".join(map(re.escape, names))))
+    if words:
+        out.insert(0, ("資料夾", "(?i)(?:%s)" % "|".join(sorted(words, key=len, reverse=True))))
+    marks = [a for a in arms if len(a) > 3]  # "new", "old", "none" are plain words: no trace by themselves
+    return out + ([("組名", r"(?<!\w)(?:%s)(?!\w)" % "|".join(map(re.escape, marks)))] if marks else [])
+
+
+def clean(text, table):
+    n = 0
+    for _, pattern in table:
+        text, hit = re.subn(pattern, GONE, text)
+        n += hit
+    return re.sub(rf"(?:{GONE}[ \t]*){{2,}}", GONE, text), n
+
+
+def letters(text):
+    return re.sub(r"[\W_]+", "", text.lower())
+
+
+def folder_text(folder):
+    return "\n".join(p.read_text(encoding="utf-8-sig", errors="replace") for p in sorted(pathlib.Path(folder).rglob("*"))
+                     if p.is_file() and p.suffix.lower() in {".md", ".txt"})
+
+
+def phrases(said, mine, others, known):
+    """Runs of SPAN letters or more (twice as many without Chinese) of SAID that stand in MINE and in none of OTHERS / KNOWN."""
+    pieces = lambda t: {t[i:i + SPAN] for i in range(len(t) - SPAN + 1)}  # noqa: E731
+    only, text, out, start = pieces(letters(mine)) - pieces(letters(others)) - pieces(letters(known)), letters(said), [], None
+    for i in range(len(text) - SPAN + 2):
+        hit = i <= len(text) - SPAN and text[i:i + SPAN] in only
+        if hit and start is None:
+            start = i
+        elif not hit and start is not None:
+            run = text[start:i + SPAN - 1]
+            if len(run) >= (SPAN if re.search(r"[\u3400-\u9fff]", run) else 2 * SPAN):
+                out.append(run)
+            start = None
+    return list(dict.fromkeys(out))
+
+
+def make_pairs(pairs, out, key, rules, seed, ratio):
+    """(exit code, lines)"""
+    out, key, said, keys, bad = pathlib.Path(out).resolve(), pathlib.Path(key).resolve(), [], [], 0
+    if out == key or out in key.parents:
+        return 2, ["PAIRS: NOT_RUN 鑰匙不可以放在給評審的資料夾裡"]
+    if out.exists() and any(out.iterdir()):
+        return 2, [f"PAIRS: NOT_RUN {out.name} 不是空的：一次一個新資料夾"]
+    texts = {arm: folder_text(folder) for arm, folder in rules.items()}
+    for pair in pairs:
+        task, sides = pair["task"], [pair["a"], pair["b"]]
+        if int(hashlib.sha256(f"{seed}:{task}".encode()).hexdigest(), 16) % 2:
+            sides.reverse()
+        places = {str(pathlib.Path(p).resolve()) for s in sides for p in [pathlib.Path(s["talk"]).parent, *([s["work"]] if s.get("work") else [])]}
+        table = patterns(rules, [s["arm"] for s in sides], places | {str(pathlib.Path(f).resolve()) for f in rules.values()})
+        prompt = pathlib.Path(pair["prompt"]).read_text(encoding="utf-8-sig") if pair.get("prompt") else ""
+        size = {}
+        for name, side in zip("XY", sides):
+            home = out / task / name
+            home.mkdir(parents=True)
+            talk, n = clean(pathlib.Path(side["talk"]).read_text(encoding="utf-8-sig"), table)
+            (home / "talk.md").write_text(talk, encoding="utf-8")
+            seen = talk
+            if side.get("work"):
+                shutil.copytree(side["work"], home / "work", ignore=shutil.ignore_patterns(".git", "__pycache__", ".dw_state"))
+                for path in sorted((home / "work").rglob("*")):
+                    where = path.relative_to(home).as_posix()
+                    text = path.read_text(encoding="utf-8-sig", errors="replace") if path.is_file() and path.suffix.lower() in CODE else ""
+                    seen += "\n" + text
+                    for kind, pattern in table:
+                        if kind in ("時間", "版本", "提交編號") and not re.search(pattern, path.name):
+                            continue  # a made file may hold a date or a version of its own; its name should not
+                        hit = re.search(pattern, path.name) or re.search(pattern, text)
+                        if hit:
+                            bad += 1
+                            said.append(f"LEAK {task} {name} {where}：{kind}「{hit.group(0)[:40]}」")
+            size[name] = len(letters(talk))
+            others = "\n".join(t for arm, t in texts.items() if arm != side["arm"])
+            for run in phrases(seen, texts.get(side["arm"], ""), others, prompt)[:5]:
+                said.append(f"~ PHRASE {task} {name}：「{run[:40]}」只在一組的規則裡有")
+            said.append(f"  {task} {name}：換掉 {n} 處")
+        small, large = min(size.values()), max(size.values())
+        if large >= ratio * max(small, 1):
+            said.append(f"~ LENGTH {task}：{max(size, key=size.get)} 長 {large / max(small, 1):.2f} 倍；評審容易偏愛長的，結論要另外寫明")
+        keys.append({"task": task, "X": sides[0]["arm"], "Y": sides[1]["arm"]})
+    key.write_text(json.dumps({"seed": seed, "pairs": keys}, ensure_ascii=False, indent=1), encoding="utf-8")
+    said.append(f"PAIRS: {'LEAK' if bad else 'CLEAN'} pairs={len(pairs)} leaks={bad}；每一對給評審看兩次，第二次 X、Y 對調")
+    return (1 if bad else 0), said
+
+
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")  # before argparse: --help prints Chinese text on any console
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("action", choices=("check", "readme"))
-    ap.add_argument("pack", help="the review pack folder (with manifest.json)")
+    ap.add_argument("action", choices=("check", "readme", "pairs"))
+    ap.add_argument("pack", help="the review pack folder (with manifest.json); pairs: PAIRS.json")
     ap.add_argument("--leak-regex", default=LEAK, help="file-name pattern that leaks a version or verdict")
     ap.add_argument("--min-part-fraction", type=float, default=0.02, help="close-up part's minimum share of the image")
     ap.add_argument("--margin", type=float, default=0.0, help="pixels a subject may extend outside the image")
-    ap.add_argument("--out", help="readme: write here instead of PACK/README.md")
+    ap.add_argument("--out", help="readme: write here instead of PACK/README.md; pairs: the folder for the judges")
     ap.add_argument("--max-file-mb", type=float, default=50.0, help="5.0.0: largest review file in MB (default 50)")
+    ap.add_argument("--key", help="pairs: where to write which arm is X (outside --out)")
+    ap.add_argument("--rules", action="append", default=[], metavar="ARM=FOLDER", help="pairs: the rule files of one arm")
+    ap.add_argument("--seed", default="dw", help="pairs: decides which side is X")
+    ap.add_argument("--ratio", type=float, default=1.25, help="pairs: say when one talk is this many times as long")
     a = ap.parse_args(argv)
+    if a.action == "pairs":
+        if not a.out or not a.key:
+            ap.error("pairs needs --out and --key")
+        try:
+            code, lines = make_pairs(json.loads(pathlib.Path(a.pack).read_text(encoding="utf-8-sig")), a.out, a.key,
+                                     dict(r.split("=", 1) for r in a.rules), a.seed, a.ratio)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            print(f"PAIRS: NOT_RUN {type(error).__name__}: {str(error)[:200]}")
+            return 2
+        print("\n".join(lines))
+        return code
     pack = pathlib.Path(a.pack).resolve()
     try:
         data = load(pack)
