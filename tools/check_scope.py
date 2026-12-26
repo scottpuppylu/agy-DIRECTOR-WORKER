@@ -27,6 +27,7 @@ import os
 import pathlib
 import re
 import subprocess
+import time
 
 THIRD_PARTY = {"node_modules", "vendor", "vendors", "third_party", "thirdparty", "third-party", "external", "site-packages",
                ".venv", "venv", "env", ".git", "__pycache__", "packages", "library", "temp", "obj", "bin", "build", "dist",
@@ -109,24 +110,38 @@ def repos_in(folder, levels=3):
     return found
 
 
-def repo_note(folder):
+NOTE_SECONDS = 5  # 6.0.0 (KI-475): how long repo_note may ask git in all: the call waits for it, and a hook has a time limit
+
+
+def repo_note(folder, seconds=NOTE_SECONDS):
     """6.0.0 (KI-376): what is lost with the .git folders in FOLDER, before it is deleted: the worktrees elsewhere that stop working, the
-    commits no remote has, stashes and changes nobody committed. None: no repo in it, or nothing of the kind."""
-    out = []
-    for repo in repos_in(folder):
-        code, trees = git(repo, "worktree", "list", "--porcelain", timeout=30)
+    commits no remote has, stashes and changes nobody committed. None: no repo in it, or nothing of the kind. After SECONDS it says how many repos
+    it looked at, and of how many: what was not looked at is not safe."""
+    out, repos, until = [], list(repos_in(folder)), time.monotonic() + seconds
+
+    def ask(repo, *args):
+        left = until - time.monotonic()
+        return git(repo, *args, timeout=max(left, 0.1)) if left > 0 else (-1, "")
+    for n, repo in enumerate(repos):
+        if time.monotonic() > until:
+            out.append(f"裡面共有 {len(repos)} 個 git 專案，{seconds:g} 秒內只查了前 {n} 個；其餘 {len(repos) - n} 個沒有查，不代表沒有東西會丟"
+                       f"（例如 {repo.as_posix()}）。要刪之前一次點名一個子資料夾，就查得完")
+            break
+        code, trees = ask(repo, "worktree", "list", "--porcelain")
         if code != 0:
             out.append(f"{repo.as_posix()} 是 git 專案，但讀不出它的工作樹和提交：先自己跑 git worktree list 和 git log --branches --not --remotes")
             continue
         root = os.path.normcase(os.path.realpath(folder))
         away = [t[9:] for t in trees.splitlines() if t.startswith("worktree ")]
         away = [t for t in away if not (os.path.normcase(os.path.realpath(t)) + os.sep).startswith(root + os.sep)]
-        lost = git(repo, "log", "--branches", "--tags", "--not", "--remotes", "--format=%h %s", timeout=30)[1].splitlines()
-        stashed = git(repo, "stash", "list", timeout=30)[1].splitlines()
-        changed = git(repo, "--no-optional-locks", "status", "--porcelain", timeout=30)[1].splitlines()
+        answers = [ask(repo, *q) for q in (("log", "--branches", "--tags", "--not", "--remotes", "--format=%h %s"), ("stash", "list"),
+                                           ("--no-optional-locks", "status", "--porcelain"))]
+        lost, stashed, changed = (text.splitlines() for _, text in answers)
+        silent = [name for name, (ended, _) in zip(("沒推的提交", "暫存（stash）", "沒提交的修改"), answers) if ended != 0]
         said = ([f"別處有 {len(away)} 個工作夾靠這裡的 .git，刪掉就都不能用：{'、'.join(away[:5])}"] if away else []) \
             + ([f"{len(lost)} 個提交沒推上任何遠端：{'、'.join(lost[:3])}"] if lost else []) \
-            + ([f"{len(stashed)} 份暫存（stash）"] if stashed else []) + ([f"{len(changed)} 個檔有沒提交的修改"] if changed else [])
+            + ([f"{len(stashed)} 份暫存（stash）"] if stashed else []) + ([f"{len(changed)} 個檔有沒提交的修改"] if changed else []) \
+            + ([f"{'、'.join(silent)}沒有查完，先自己看一次"] if silent else [])
         if said:
             out.append(f"{repo.as_posix()} 刪掉救不回來的：" + "；".join(said))
     return "\n".join(out) or None

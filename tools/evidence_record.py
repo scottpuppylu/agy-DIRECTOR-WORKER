@@ -12,6 +12,10 @@ what it produced. The full output stays out of the record and out of the convers
           reused. Never reused: a check without --reuse, outside git, one that failed once on this content, a missing or changed artifact, a
           record of another order. Every tenth time it runs all the same, and --fresh makes it run. A check that measures speed or looks for a
           fault that comes and goes must not have --reuse; a release runs everything.
+          6.0.0 (KI-477): a test program that passed without running one test (a wrong name or filter, all of them skipped) is no pass: exit 5, and
+          the record is refused as evidence. `tests=n` in the last line is what its own summary says (pytest, unittest, selftest.py, jest, vitest,
+          node, mocha, rspec, go, cargo, dotnet, bun); any other program has no such line and is judged by its exit code as before. A project
+          without a single test file passes, and the record says so; --zero-ok WHY when no test is what you expect.
   verify  check the record's fields, hash the artifacts again and compare. The last line reports three things apart:
           integrity (artifacts unchanged), test (passed only when the approved check reruns with exit 0; not-rerun
           otherwise) and artifacts (a missing one is never OK)
@@ -44,6 +48,9 @@ verify --rerun --order ORDER --dispatch-log LOG --repo REPO --candidate SHA
           The last line adds `check=AC-n source=order candidate=<12 digits>`.
           The folder holds the committed files only: no .git, no untracked or ignored files. This proves the approved
           check ran on the candidate's tree; it still runs the candidate's own test code, so it is not a sandbox.
+          6.0.0 (KI-477) --break (a Strict order, its most important AC; optional): after the check passed, one changed line is broken on purpose in
+          a new copy of the candidate and the check runs again; it must fail. Up to three places, or the one you name (--break src/a.py:12).
+          `BREAK: seen ...` when it failed, `~ WARN CHECK_PROVES_NOTHING ...` when it passed every time: a reminder, the result stays the same.
 verify --rerun-recorded
           runs the command written in the record, in its cwd: the old --rerun. Anyone who can edit the record chooses
           what runs, so it reports test=recorded-command-passed source=record, never test=passed.
@@ -52,7 +59,7 @@ A record proves what ran and which files came out, not that the result is right.
 Do not put secrets in the command: it is stored as written, and so is the end of its output.
 
 Exit codes of run: the command's own; 124 timed out; 127 command not found; 3 the command passed but an artifact is missing;
-4 the command passed but the --log could not be written in full (2.2: the record has `log_error`); 2 NOT_RUN: a --log
+4 the command passed but the --log could not be written in full (2.2: the record has `log_error`); 5 it passed without running a test; 2 NOT_RUN: a --log
 that cannot be opened (2.2: nothing runs, no record is written) or an --order that cannot be read.
 Exit codes of verify: 0 OK; 1 something differs, failed or is missing; 2 could not read the record, it is not one, or
 the rerun was refused before anything ran (NOT_RUN).
@@ -80,10 +87,12 @@ SHA = re.compile(r"[0-9a-fA-F]{7,40}")
 # field: type a record written by `run` has; a record missing one, or with another type, is not evidence
 SCHEMAS = (1,)  # record versions this tool writes and reads
 RECORD_FIELDS = {"schema": int, "label": str, "command": (list, str), "cwd": str, "started": str, "finished": str,
-                 "exit_code": int, "timed_out": bool, "git": dict, "artifacts": list, "order": dict, "log_error": str}
+                 "exit_code": int, "timed_out": bool, "git": dict, "artifacts": list, "order": dict, "log_error": str,
+                 "tests_ran": int, "zero_ok": str}
 # order: `run --order` only; null or absent means the record is not bound to an order (G03b).
 # log_error (2.2, F15): the --log could not be written in full while the command ran; the record is then incomplete.
-OPTIONAL_FIELDS = ("order", "log_error")
+# tests_ran (KI-477): what the test program's own summary says, null when it has none; zero_ok: why no test is all right.
+OPTIONAL_FIELDS = ("order", "log_error", "tests_ran", "zero_ok")
 CORE_FIELDS = ("command", "exit_code", "artifacts")  # a record without `schema` (legacy) must still have these
 
 
@@ -108,6 +117,8 @@ def record_problems(record):
     git = record.get("git")
     if isinstance(git, dict) and git.get("head") is not None and not (isinstance(git["head"], str) and SHA.fullmatch(git["head"])):
         out.append(f"git.head is not a commit hash: {git['head']}")
+    if record.get("tests_ran") == 0 and record.get("exit_code") == 0 and not str(record.get("zero_ok") or "").strip():
+        out.append("一個測試都沒跑，不算通過：看檔名、篩選條件、資料夾對不對，或是不是全部被跳過，改好再跑一次（本來就不該有測試：run --zero-ok 原因）")
     order = record.get("order")
     if isinstance(order, dict) and not (isinstance(order.get("id"), str) and order["id"].strip()
                                         and isinstance(order.get("rev"), int) and not isinstance(order["rev"], bool)
@@ -164,11 +175,113 @@ def python_fallback(name):
     return sys.executable if name.lower() in PYTHON_NAMES and sys.executable else name
 
 
-def execute(command, cwd, tail_lines, timeout, log_path, program=None, log_errors=None, env=None):
+# KI-477: how many tests ran, from the summary line of the test program, never from other words of its output. The idea of the three answers (n, none,
+# not known) is of gstack, docs/designs/HONEST_WORK_GATE_INTEGRITY.md W3 @ 5e799b65190b66681baa41d6810e049fb21b4ea0 (MIT, Copyright (c) 2026 Garry Tan).
+COLOUR = re.compile(r"\x1b\[[0-9;]*m")
+RAN_WORDS = re.compile(r"(\d+) (?:passed|failed|errors?|xfailed|xpassed)\b")
+SUMMARIES = (  # (the whole line, how many ran)
+    (re.compile(r"(?:=+ )?(?:no tests ran|\d+ (?:passed|failed|errors?|skipped|deselected|xfailed|xpassed|warnings?|rerun)\b.*) in [\d.]+s?(?: \([\d:]+\))?(?: =+)?"), lambda m: sum(map(int, RAN_WORDS.findall(m[0])))),
+    (re.compile(r"Ran (\d+) tests? in [\d.]+s"), lambda m: int(m[1])),
+    (re.compile(r"selftest: (?!INSTALL_ONLY).*?(\d+)/(\d+) (?:checks )?passed.*"), lambda m: int(m[2])),
+    (re.compile(r"Tests:?\s+(?:\d+ \w+(?:, | \| ))*\d+ \w+(?: \(\d+\))?(?:, \d+ total)?"), lambda m: sum(map(int, RAN_WORDS.findall(m[0])))),
+    (re.compile(r"No tests? (?:files )?found, exiting with code 0"), lambda m: 0),
+    (re.compile(r"(?:#|\u2139) tests (\d+)"), lambda m: int(m[1])),
+    (re.compile(r"(\d+) (?:passing|failing)(?: \([\d.]+\w+\))?"), lambda m: int(m[1])),
+    (re.compile(r"(\d+) examples?, \d+ failures?.*"), lambda m: int(m[1])),
+    (re.compile(r"test result: \w+\. (\d+) passed; (\d+) failed;.*"), lambda m: int(m[1]) + int(m[2])),
+    (re.compile(r"\?\s+\S+\s+\[no test files\]|ok\s+\S+\s+\S+\s+\[no tests to run\]"), lambda m: 0),
+    (re.compile(r"(?:ok|FAIL)\s+\S+\s+(?:[\d.]+s|\(cached\))(?:\s+coverage:.*)?"), lambda m: 1),  # go says no number, only that some ran
+    (re.compile(r"(?:Passed|Failed)!\s+-\s+Failed:\s+(\d+), Passed:\s+(\d+),.*"), lambda m: int(m[1]) + int(m[2])),
+    (re.compile(r"No test (?:is available in|matches the given testcase filter) .*"), lambda m: 0),
+    (re.compile(r"(\d+) (?:pass|fail)"), lambda m: int(m[1])),
+)
+SKIPPED = re.compile(r"(?:OK|FAILED) \((?:.*, )?skipped=(\d+).*\)")
+NO_RUNNER = re.compile(r"(?i)^(?:cat|type|head|tail|less|more|grep|rg|findstr|echo|printf|git|ls|dir|diff)(?:\.exe)?$")  # these show what another program said
+
+
+# KI-485: other lines only a program writes at the end of a check: an exit code, the verdict line of a DW tool, one test and its time
+VERDICTS = (
+    re.compile(r"[(（\[]?exit(?:[ _]?code|ed with(?: code)?| status)?\s*[=:]?\s*-?\d+[)）\]]?[.。]?", re.I),
+    re.compile(r"(?:[A-Z][A-Z0-9_]{2,}: )?(?:PASS|OK|FAIL|WARN)(?: [\w./\\:-]+)?(?: [\w-]+=\S+)+"),
+    re.compile(r"(?:[A-Za-z]+ )?[a-z_]+=\d+(?: [a-z_]+=\d+){2,}"),  # ran=12 discovered=12 failed=0
+    re.compile(r"No issues found! \(ran in [\d.]+s\)|\d\d:\d\d \+\d+(?: ~\d+)?(?: -\d+)?: (?:All tests passed!|Some tests failed\.)"),  # flutter
+    re.compile(r"(?:PASS|FAIL)\s+\S+\.\w+(?: \([\d.]+ ?m?s\))?"),
+    re.compile(r"[✓✔✗✘×√] .+\([\d.]+ ?m?s\)"),
+    re.compile(r"\S+\.py(?:::\S+)+ (?:PASSED|FAILED|SKIPPED|ERROR|XFAIL|XPASS)(?:\s+\[\s*\d+%\])?"),
+    re.compile(r"\S+\.py [.FEsxX]+(?:\s+\[\s*\d+%\])?"),
+    re.compile(r"(?:OK|FAILED)(?: \((?:\w+=\d+(?:, )?)+\))|FAILED \S+::\S+.*"),
+    re.compile(r"(?:Found \d+ errors?|\d+ (?:Error|Warning)\(s\)|BUILD (?:SUCCESSFUL|FAILED)|Build succeeded\.?)(?: .*)?"),
+)
+
+
+def result_line(text):
+    """The part of a line that has the form a test program or a check prints its result in, or None. Only the form is looked at, so it is the same
+    whatever language the words around it are in: a label of a word or two before it and a note in brackets behind it are left off."""
+    text = COLOUR.sub("", text).strip()
+    if not 0 < len(text) <= 300:
+        return None
+    words = [m.start() for m in re.finditer(r"\S+", text)][:3]
+    for part in dict.fromkeys(x for w in words for x in (text[w:], re.sub(r"\s*[（(][^（）()]*[)）]\s*$", "", text[w:]))):
+        if part != text and len(part) < 8 and not VERDICTS[0].fullmatch(part):
+            continue  # "3 fail" behind other words is a sentence
+        if any(rx.fullmatch(part) for rx in (*(rx for rx, _ in SUMMARIES), *VERDICTS)):
+            return part
+    return None
+
+
+class TestCount:
+    """Reads the output line by line; .ran is the number of tests, 0 when every summary says none, None when there is no summary."""
+
+    def __init__(self, command):
+        self.ran, self.last = None, ""
+        self.off = bool(NO_RUNNER.match(pathlib.PurePath(str(command[0]).replace("\\", "/")).name))
+
+    def line(self, raw):
+        text = COLOUR.sub("", raw).strip()
+        if self.off or not text or len(text) > 300:
+            return
+        found = next(((m, count) for rx, count in SUMMARIES for m in [rx.fullmatch(text)] if m), None)
+        if found:
+            self.ran, self.last = (self.ran or 0) + found[1](found[0]), text
+        elif self.ran and self.last.startswith("Ran ") and (skipped := SKIPPED.fullmatch(text)):
+            self.ran, self.last = max(0, self.ran - int(skipped[1])), f"{self.last}, {text}"
+
+
+def has_tests(folder):
+    """False when the project holds no test file at all, by the names of its files (what git ignores is not looked at); True when that cannot be told."""
+    spec = importlib.util.spec_from_file_location("dw_scope_check", pathlib.Path(__file__).with_name("scope_check.py"))
+    scope = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(scope)
+    def unreadable(error):  # a folder nobody can list: it cannot be told
+        raise error
+
+    try:
+        try:
+            top = subprocess.run(["git", "-C", str(folder), "rev-parse", "--show-toplevel"], capture_output=True)
+            names = subprocess.run(["git", "-C", decode(top.stdout).strip(), "ls-files", "-z", "--cached", "--others", "--exclude-standard"], capture_output=True) if top.returncode == 0 else None
+        except FileNotFoundError:  # no git on PATH: look at the files themselves, from the folder that holds .git when there is one
+            names, here = None, pathlib.Path(folder).resolve()
+            folder = next((p for p in (here, *here.parents) if (p / ".git").exists()), here)
+        if names is not None and names.returncode == 0:
+            files = decode(names.stdout).split("\0")
+        else:
+            files = []
+            for where, inside, found in os.walk(folder, onerror=unreadable):
+                inside[:] = [d for d in inside if d != ".git"]
+                files += [pathlib.Path(where, name).relative_to(folder).as_posix() for name in found]
+                if len(files) > 20_000:
+                    return True
+    except OSError:
+        return True
+    return any(scope.TEST_PLACE.search(f) and not scope.NO_CODE.search(f) for f in files)
+
+
+def execute(command, cwd, tail_lines, timeout, log_path, program=None, log_errors=None, env=None, tests=None):
     """Run a command; returns (exit code, timed out, total lines, last lines). Keeps only the tail in memory.
     program: the file to start instead of looking command[0] up in PATH. log_path: an already opened binary file
     (2.2: cmd_run opens it before the command starts) or a path. log_errors: a list that gets the first write error;
-    the output is still read to the end so the command's own exit code is kept. env: the environment (default: this one)."""
+    the output is still read to the end so the command's own exit code is kept. env: the environment (default: this one).
+    tests: a TestCount that sees every line."""
     tail, count = collections.deque(maxlen=tail_lines), [0]
     program = program or shutil.which(command[0], path=None) or python_fallback(command[0])
     log = open(log_path, "wb") if isinstance(log_path, (str, os.PathLike)) else log_path
@@ -189,7 +302,10 @@ def execute(command, cwd, tail_lines, timeout, log_path, program=None, log_error
         try:
             for raw in proc.stdout:
                 count[0] += 1
-                tail.append(decode(raw).rstrip()[:MAX_LINE])
+                said = decode(raw).rstrip()
+                tail.append(said[:MAX_LINE])
+                if tests:
+                    tests.line(said)
                 if log:
                     try:
                         log.write(raw)
@@ -341,7 +457,8 @@ def cmd_run(a):
             print(f"EVIDENCE: NOT_RUN cannot open --log {a.log}: {error}; nothing ran and no record was written")
             return 2
     started, clock = now(), time.monotonic()
-    code, timed_out, lines, tail = execute(command, cwd, a.tail, a.timeout, log_file, log_errors=log_errors)
+    tests = TestCount(command)
+    code, timed_out, lines, tail = execute(command, cwd, a.tail, a.timeout, log_file, log_errors=log_errors, tests=tests)
     artifacts = [hash_artifact(pathlib.Path(cwd, path)) for path in a.artifact]
     missing = sum(1 for item in artifacts if item["sha256"] is None)
     record = {"schema": 1, "label": a.label, "command": command, "cwd": cwd, "started": started, "finished": now(),
@@ -350,7 +467,19 @@ def cmd_run(a):
               "order": binding}
     if log_errors:
         record["log_error"] = log_errors[0]
-    if print_ and fingerprint(command, cwd, a.uses, a.uses_env) == print_:
+    if tests.ran is not None:
+        record["tests_ran"] = tests.ran
+    zero = code == 0 and tests.ran == 0
+    if zero:
+        why = (a.zero_ok or "").strip() or ("" if has_tests(cwd) else "這個專案還沒有任何測試檔")
+        if why:
+            record["zero_ok"] = why
+            print(f"~ NOTE ZERO_TESTS {a.label}: 沒有跑任何測試（{why}）：這一條不是靠測試證明的")
+            zero = False
+        else:
+            print(f"~ WARN ZERO_TESTS {a.label}: 指令說成功，但一個測試都沒跑（{tests.last[:100]}），不算通過。看檔名、篩選條件、資料夾對不對，"
+                  "或是不是全部被跳過，改好再跑一次；本來就不該有測試，加 --zero-ok 原因")
+    if print_ and not zero and fingerprint(command, cwd, a.uses, a.uses_env) == print_:
         record["fingerprint"] = print_
 
     out_dir = pathlib.Path(a.out_dir)
@@ -367,9 +496,10 @@ def cmd_run(a):
     if a.verbose:
         print("\n".join(tail))
     bound = f" order={binding['id']}@rev{binding['rev']}" if binding else ""
+    bound += f" tests={tests.ran}{' ZERO_TESTS' if zero else ''}" if tests.ran is not None else ""
     broken = f" log=incomplete({log_errors[0][:80]})" if log_errors else ""
     print(f"EVIDENCE: exit={code} lines={lines} artifacts={len(artifacts)} missing={missing}{bound}{broken} file={path}")
-    return 3 if code == 0 and missing else 4 if code == 0 and log_errors else code
+    return 3 if code == 0 and missing else 4 if code == 0 and log_errors else 5 if zero else code
 
 
 def gate_module():
@@ -689,12 +819,22 @@ def finish_rerun(a, record, ac, approved, candidate, tree, root, count, program,
             return 2
         print(f"rerun {ac} as a read-only git check in {top} at {candidate[:12]} (it needs the history; the repo is "
               f"read again afterwards): {approved}")
+        tests = TestCount(approved)
         code = execute(git_argv(approved), top, 1, a.timeout, None, program,
                        env={**GIT_ENV, "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0"})[0]
     else:
         print(f"rerun {ac} in a new folder holding the {count} committed files of {candidate[:12]} (not {a.repo}): "
               f"{approved}")
-        code = execute(approved, str(root), 1, a.timeout, None, program)[0]
+        tests, clock = TestCount(approved), time.monotonic()
+        code = execute(approved, str(root), 1, a.timeout, None, program, tests=tests)[0]
+        took = time.monotonic() - clock
+    empty = code == 0 and tests.ran == 0 and not str(record.get("zero_ok") or "").strip() and has_tests(root)
+    if empty:
+        lines.append(f"一個測試都沒跑（{tests.last[:100]}），不算通過：核准的檢查要改成真的跑得到測試")
+    if a.break_at is not None and code == expected == 0 and not empty:
+        break_one(a, ac, approved, candidate, binding, took)
+    elif a.break_at is None and binding["strict"] and not is_git(approved) and code == expected == 0 and tests.ran:
+        print(f"  ~ NOTE BREAK 選用：{ac} 要是這張單最重要的一條，加 --break 再跑一次，在複本故意弄壞一處，看它會不會紅")
     if code != expected:
         lines.append(f"exit code {expected} -> {code}")
     try:
@@ -704,7 +844,7 @@ def finish_rerun(a, record, ac, approved, candidate, tree, root, count, program,
     except Refused as why:
         after = [str(why)]
     lines += [f"the repo changed while the check ran: {why}" for why in after]
-    test = "passed" if code == 0 else f"failed(rerun exit {code})"
+    test = "failed(ran 0 tests)" if empty else "passed" if code == 0 else f"failed(rerun exit {code})"
     result = report(a, record["artifacts"], lines, test, f" check={ac} source=order candidate={candidate[:12]}",
                     root, pathlib.Path(record.get("cwd") or "."))
     if result == 0:  # 2.2 (F08): the whole line the Director logs, so trace_report can show 總監重跑過
@@ -712,6 +852,89 @@ def finish_rerun(a, record, ac, approved, candidate, tree, root, count, program,
         print(f"LOG_LINE: EVIDENCE_RERUN {key} {ac} candidate={candidate} result=ok record={pathlib.Path(a.record).name}"
               + (f" brief={state}" if state else ""))
     return result
+
+
+# KI-477: one thing broken on purpose. The idea (on this machine only, for the case that matters most) is of Spec Kitty,
+# docs/adr/3.x/2026-04-20-1-mutation-testing-as-local-only-quality-gate.md (MIT, Copyright GitHub, Inc.; Copyright (c) 2026 Open Kitty Community).
+BREAKS = [(re.compile(a), b) for a, b in ((r" == ", " != "), (r" != ", " == "), (r" === ", " !== "), (r" !== ", " === "), (r" <= ", " > "), (r" >= ", " < "), (r" < ", " >= "), (r" > ", " <= "),
+          (r"\bTrue\b", "False"), (r"\bFalse\b", "True"), (r"\btrue\b", "false"), (r"\bfalse\b", "true"), (r" and ", " or "), (r" or ", " and "), (r" && ", " || "), (r" \|\| ", " && "),
+          (r" \+ ", " - "), (r" - ", " + "), (r" \* ", " + "), (r"(?<![\w.])(\d+)(?![\w.])", lambda m: str(int(m[1]) + 1)), (r"\breturn (?!None\b)[\w.\[\]]+$", "return None"))]
+CODE_FILES = (".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".cs", ".java", ".kt", ".go", ".rs", ".rb", ".php", ".swift", ".c", ".cc", ".cpp", ".h", ".lua", ".gd")
+
+
+def broken_line(line, path):
+    """The line with one thing in it turned round, or None: a comment, an import, a text only, or nothing to turn."""
+    if re.match(r"\s*(?:#|//|/?\*|import\b|from\b|using\b|[\"']{3})|\s*$", line):
+        return None
+    texts = [m.span() for m in re.finditer(r"\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|(?:#|//).*$", line)]
+    for rx, new in BREAKS:
+        if rx.pattern.startswith(r"\breturn") and not path.endswith(".py"):
+            continue
+        for m in rx.finditer(line):
+            if not any(a <= m.start() < b for a, b in texts):
+                return line[:m.start()] + (new(m) if callable(new) else new) + line[m.end():]
+    return None
+
+
+def places_to_break(a, candidate, text, path, most=3):
+    """[(file, line number, the line, the broken line)]: lines this order changed, from different files first; or the one line that was named."""
+    spec = importlib.util.spec_from_file_location("dw_scope_check", pathlib.Path(__file__).with_name("scope_check.py"))
+    scope = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(scope)
+    root, since, commit, paths = scope.order_files(a.repo, text, path, candidate)
+    read = lambda p: (scope.read_at(root, commit, p) or b"").decode("utf-8", "replace").replace("\r\n", "\n").split("\n")  # noqa: E731
+    named = re.fullmatch(r"(.+):(\d+)", a.break_at or "")
+    if a.break_at:
+        lines = read(named[1].replace("\\", "/")) if named else []
+        if not named or not 0 < int(named[2]) <= len(lines):
+            raise RuntimeError(f"--break {a.break_at}：要寫成 檔案:行號，而且那一版裡要有")
+        number = int(named[2])
+        new = broken_line(lines[number - 1], named[1])
+        return [(named[1].replace("\\", "/"), number, lines[number - 1], new)] if new else []
+    rows = []
+    for p in sorted(paths):
+        if not p.lower().endswith(CODE_FILES) or scope.TEST_PLACE.search(p) or scope.NO_CODE.search(p):
+            continue
+        came, lines, here = {x for _, new in scope.hunks_of(root, since, commit).get(p, []) for x in new}, read(p), []
+        for n, line in enumerate(lines, 1):
+            new = broken_line(line, p) if line in came else None
+            if new and p.endswith(".py"):
+                try:
+                    compile("\n".join([*lines[:n - 1], new, *lines[n:]]), p, "exec", dont_inherit=True)
+                except (SyntaxError, ValueError):
+                    new = None
+            if new:
+                here.append((p, n, line, new))
+        rows.append(here[:1] + here[len(here) // 2:len(here) // 2 + 1] + here[-1:])
+    return list(dict.fromkeys(row[n] for n in range(3) for row in rows if n < len(row)))[:most]
+
+
+def break_one(a, ac, approved, candidate, binding, took):
+    """Say whether the approved check notices a line broken on purpose. Each try in a new copy of the candidate; REPO is only read."""
+    if not binding["strict"] or is_git(approved):
+        return print(f"  ~ NOTE BREAK 沒做：{'這張單不是 Strict' if not binding['strict'] else '這個檢查只讀 git'}")
+    passed = []
+    try:
+        for path, number, line, new in places_to_break(a, candidate, pathlib.Path(a.order).read_text(encoding="utf-8-sig"), a.order):
+            copy = pathlib.Path(tempfile.mkdtemp(prefix="dw-break-")).resolve()
+            try:
+                materialize(a.repo, candidate, copy)
+                rows = (copy / path).read_bytes().split(b"\n")
+                rows[number - 1] = new.encode("utf-8") + (b"\r" if rows[number - 1].endswith(b"\r") else b"")
+                (copy / path).write_bytes(b"\n".join(rows))
+                code = execute(approved, str(copy), 1, max(60, took * 5), None, program_in(approved, copy))[0]
+            finally:
+                shutil.rmtree(copy, ignore_errors=True)
+            what = f"{path}:{number} `{line.strip()[:50]}` → `{new.strip()[:50]}`"
+            if code:
+                return print(f"  BREAK: seen {ac} 弄壞 {what}，檢查紅了（結束碼 {code}）" + (f"；前面 {len(passed)} 處沒紅：{'；'.join(passed)}" if passed else ""))
+            passed.append(what)
+    except (OSError, RuntimeError, Refused) as error:
+        return print(f"  ~ NOT_CHECKED BREAK {ac}: {str(error)[:200]}")
+    if not passed:
+        return print(f"  ~ NOT_CHECKED BREAK {ac}: 這張單改的程式裡沒找到可以弄壞的地方；要指定就寫 --break 檔案:行號")
+    print(f"  ~ WARN CHECK_PROVES_NOTHING {ac}: 故意弄壞 {len(passed)} 處，檢查還是過：{'；'.join(passed)}。它可能沒有看這次改的功能：改檢查，"
+          "或用 --break 檔案:行號 指定真正重要的那一行再試（只提醒）")
 
 
 def brief_state(gate, ac, binding, notes):
@@ -801,6 +1024,7 @@ def main():
     run.add_argument("--uses", action="append", default=[], metavar="FILE", help="with --reuse: a file or folder it depends on that git does not see; repeatable")
     run.add_argument("--uses-env", action="append", default=[], metavar="NAME", help="with --reuse: an environment variable it depends on; repeatable")
     run.add_argument("--fresh", action="store_true", help="with --reuse: run it all the same")
+    run.add_argument("--zero-ok", metavar="WHY", help="6.0.0: no test is what you expect here, and why")
     run.add_argument("--verbose", action="store_true", help="also print the kept lines")
     run.add_argument("cmd", nargs=argparse.REMAINDER, help="-- command and arguments")
     verify = sub.add_parser("verify", help="compare artifacts with a record")
@@ -816,10 +1040,14 @@ def main():
                         "are compared as gate_check --match does, and LOG_LINE ends brief=ok|stale|unconfirmed")
     verify.add_argument("--order-history", help="with --rerun: old orders, found by hash, for a record carried over by "
                         "EVIDENCE_EQUIVALENT")
+    verify.add_argument("--break", dest="break_at", nargs="?", const="", metavar="FILE:LINE", help="6.0.0, with --rerun and a Strict order: break one changed line "
+                        "in a copy; the check must then fail")
     verify.add_argument("--timeout", type=float, help="seconds before the rerun is killed")
     a = ap.parse_args()
     if a.action == "verify" and not a.rerun and any((a.order, a.dispatch_log, a.repo, a.candidate)):
         ap.error("--order, --dispatch-log, --repo and --candidate work with --rerun")
+    if a.action == "verify" and a.break_at is not None and not a.rerun:
+        ap.error("--break works with --rerun")
     if a.action == "verify" and a.candidate and not re.fullmatch(r"[0-9a-fA-F]{40}", a.candidate):
         ap.error(f"--candidate takes the full commit, 40 hex digits (git rev-parse <branch>), got: {a.candidate}")
     sys.stdout.reconfigure(encoding="utf-8")

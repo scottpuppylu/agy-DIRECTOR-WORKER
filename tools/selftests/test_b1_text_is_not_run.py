@@ -25,6 +25,8 @@ RUNS_417 = [("Bash", line) for line in (
 def test_b1_a_name_in_text_is_not_run(tmp):
     """Only a line that is proved to be text goes on; what is run, or cannot be told, is stopped and the text says which piece. In the hook of
     a beginner's install (--hook pre-tool) too, which never asked who records the yes."""
+    tmp = tmp / "own_text"  # its own folder: it leaves a state folder behind
+    tmp.mkdir(exist_ok=True)
     import base64
     guard = load_tool_240("hook_guard")
     worker = lambda tool, line: {"agent_id": "a1", "tool_name": tool, "tool_input": {"command": line}}  # noqa: E731

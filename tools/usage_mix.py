@@ -46,6 +46,8 @@ unhandled); `loop_guard.py scan --transcript FILE` shows which. --no-loops leave
 cat / head / tail / sed -n / Get-Content) and the quota its reads cost (each call's cost split over its tool calls).
 It prints file paths, so keep its output local; the rest of the report prints no path.
 2.5.0: it counts only the calls made in [--since, --until) by their own timestamps, like the main tally.
+6.0.0 (KI-476): WIDE_AGENT, one line when at least 3 general-purpose subagents used nothing but files and a shell from start to end: how many,
+how many calls, and what their first call carried. Such work fits dw-worker / dw-reader (setup_project_settings.py writes them).
 3.0.0 (D7): a usage value that is not a non-negative number (a bool, text, a negative number) counts as 0; the result
 says `partial: true` with the field names and a `PARTIAL usage:` line before RESULT (only for the calls counted).
 """
@@ -73,6 +75,8 @@ for _group, _names in (
         ("等待", "wait wait_board")):
     for _name in _names.split():
         GROUP_OF[_name] = _group
+PLAIN_TOOLS = {"Read", "Write", "Edit", "NotebookEdit", "Bash", "PowerShell", "Grep", "Glob", "TaskStop", "TaskOutput", "ToolSearch"}
+WIDE_MIN, WIDE_CALLS = 3, 5  # fewer subagents, or a subagent of fewer calls, say nothing about how work is handed out
 TARGETS = {"讀和查": ("<=", 0.30), "實際動手": (">=", 0.30)}
 PATTERN_KEYS = ("wait_board", "render", "engine_run", "log_check", "git", "disk", "review_tools", "list_files",
                 "review_read", "engine_mcp", "python", "build", "shell_search", "file_ops", "sys_query")
@@ -308,11 +312,13 @@ def read_calls(path, pats, since=None, until=None, seen=None, invalid=None, comp
                     if isinstance(b, dict) and b.get("type") == "tool_use"]
             reads = [t for t in (read_target(b.get("name", ""), b.get("input")) for b in content
                                  if isinstance(b, dict) and b.get("type") == "tool_use") if t]
+            tools = {str(b.get("name")) for b in content if isinstance(b, dict) and b.get("type") == "tool_use"}
             raw = m.get("usage")
             if mid in by_id:  # a later fragment of the same message
                 call = by_id[mid]
                 call["cats"].extend(cats)
                 call["reads"].extend(reads)
+                call["tools"] |= tools
                 usage = dict(zip(WEIGHTS, common.usage_numbers(raw, list(WEIGHTS), "usage.", invalid)))
                 for k in WEIGHTS:
                     call["usage"][k] = max(call["usage"].get(k, 0), usage[k])
@@ -327,7 +333,7 @@ def read_calls(path, pats, since=None, until=None, seen=None, invalid=None, comp
                 continue
             seen.add(mid)
             usage = dict(zip(WEIGHTS, common.usage_numbers(raw, list(WEIGHTS), "usage.", invalid)))
-            call = {"id": mid, "time": ts, "cats": cats, "reads": reads, "usage": usage}
+            call = {"id": mid, "time": ts, "cats": cats, "reads": reads, "tools": tools, "usage": usage}
             by_id[mid] = call
             calls.append(call)
     for call in calls:
@@ -494,13 +500,30 @@ def collect(root, project_dirs, pats, since=None, until=None, session=None):
         if title:
             titles[sid] = title
         sessions.append({"sid": sid, "sub": sub, "calls": calls, "title": title, "dropped": dropped, "invalid": invalid,
-                         "compacts": compacts})
+                         "kind": agent_type(path) if sub else None, "compacts": compacts})
     for s in sessions:
         s["title"] = s["title"] or titles.get(s["sid"])
     if session:
         want = session.lower()
         sessions = [s for s in sessions if s["sid"].lower().startswith(want) or want in (s["title"] or "").lower()]
     return sessions, files
+
+
+def agent_type(path):
+    """What kind of subagent a transcript is of (the .meta.json beside it); None when that is not written down."""
+    try:
+        return json.loads(pathlib.Path(path).with_suffix(".meta.json").read_text(encoding="utf-8")).get("agentType")
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def wide_agents(sessions):
+    """6.0.0 (KI-476): the general-purpose subagents that took every tool along and used only files and a shell: {"agents", "calls",
+    "first_call_ctx_median"}, or None when there are fewer than WIDE_MIN."""
+    wide = [s for s in sessions if s.get("kind") == "general-purpose" and len(s["calls"]) >= WIDE_CALLS
+            and (used := set().union(*(c["tools"] for c in s["calls"]))) and used <= PLAIN_TOOLS]
+    return {"agents": len(wide), "calls": sum(len(s["calls"]) for s in wide),
+            "first_call_ctx_median": median([s["calls"][0]["ctx"] for s in wide if not s["dropped"]])} if len(wide) >= WIDE_MIN else None
 
 
 def pct(x):
@@ -559,6 +582,10 @@ def render(res):
         lines.append(f"RESTART break-even after {be['calls_to_break_even']} more calls: rebuilding costs "
                      f"{kfmt(be['rebuild_eq'])}, each call saves {kfmt(be['saving_per_call'])} "
                      f"({kfmt(be['eq_per_call_>=170K'])} at >=170K vs {kfmt(be['eq_per_call_fresh'])} at {be['fresh_bucket']})")
+    if res.get("wide_agents"):
+        w = res["wide_agents"]
+        lines.append(f"~ NOTE WIDE_AGENT {w['agents']} 個 general-purpose 幫手從頭到尾只用檔案和指令，卻帶著全部的工具和 skill 清單（共 {w['calls']} 次呼叫，"
+                     f"第一次呼叫中位 {kfmt(w['first_call_ctx_median'])} token）：這類工作改派 dw-worker，只查找的用 dw-reader")
     if res.get("partial_line"):
         lines.append(res["partial_line"])
     missed = [f"{g} {pct(t['share']).strip()} (target {t['target']})" for g, t in res["targets"].items() if not t["ok"]]
@@ -623,6 +650,7 @@ def main(argv=None):
     res.update({"files": files, "sessions_read": len(sessions), "session": a.session,
                 "range": f"{a.since or 'start'}..{a.until or 'now'} UTC", "restart": restart_numbers(sessions, groups, a.min_cases),
                 "weights": WEIGHTS})
+    res["wide_agents"] = wide_agents(sessions)
     invalid = [item for s in sessions for item in s.pop("invalid", [])]
     common = load_common()
     res.update(common.usage_partial(invalid))

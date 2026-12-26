@@ -327,13 +327,61 @@ def content_problems(text):
             settled = re.match(r"已解決[:：][ \t]*\S", item) or (  # review P2-1: the item starts with it
                 re.match(r"暫緩[:：]", item) and re.search(r"「[^」]+」", item))
             if PLACEHOLDER.search(item) or not settled:
-                found.append(("OPEN_ITEMS", f"未決事項還沒清掉：「{item[:60]}」（寫「已解決：…」，或「暫緩：使用者原話「…」」）"))
+                found.append(("OPEN_ITEMS", f"未決事項還沒清掉：「{item[:200]}」（寫「已解決：…」，或「暫緩：使用者原話「…」」；意思是沒有未決事項，就寫「- 無」或「- —」）"))
     found += spec_problems(text)
     prior = section(text, "現成方案調查")
     real = [item for item in items(prior or []) if filled(item)]
     if prior is None or not real:
         found.append(("NO_PRIOR_ART", "「現成方案調查」是空的：動手前先找現成的，寫下找了什麼、用哪個、不用的理由"))
     return found
+
+
+def draft_note(brief):
+    """6.0.0 (KI-439): what is still to be filled in on a card that is being written, in one line, or "". Said while it is a draft (notices.py, at the
+    next hook), because a field filled in after the user's yes makes that yes void and he is asked twice. Never a stop. Not a word about a card
+    nobody began, one that is approved as it stands, what only his answer can settle, and in a project without this gate."""
+    brief = pathlib.Path(brief)
+    if not brief.is_file():
+        return ""
+    data = brief.read_bytes()
+    text = strip_comments(data.decode("utf-8", "replace"))
+    begun = filled(field(text, "一句話")) or any(len(cells) > 2 and filled(cells[2]) for _, cells in brief_rows(text))
+    gaps = [why for code, why in content_problems(text) if code in ("INCOMPLETE_SPEC", "NO_PRIOR_ART")]
+    if not items(section(text, "未決事項") or []):
+        gaps.append("「未決事項」沒寫（沒有就寫「- 無」）")
+    if not begun or not gaps or list(default_folder(brief).glob(f"*-{brief_hash(data)}.md")) or switched_off(brief, ["- INCOMPLETE_SPEC:"]):
+        return ""
+    more = f"；另外 {len(gaps) - 6} 項跑 spec_gate.py check 看" if len(gaps) > 6 else ""
+    return (f"~ NOTE BRIEF_GAPS 初衷卡（{brief.name}）還缺 {len(gaps)} 項必填：{'；'.join(gaps[:6])}{more}。"
+            "先補好再請使用者確認：他同意以後才補，那次同意就不算，要再問他一次。還在寫就寫完再看，補齊了不會再提")
+
+
+def lone_item(text):
+    """The one unmarked line below 未決事項, or None. "Nothing is open" can be written in any language, and one line may as well be an open question: the
+    Director reads it (KI-485). Two lines or two sentences are a list of open items, and a `[ ]` is one: each says how it was settled."""
+    lines = section(strip_comments(text), "未決事項") or []
+    listed = items(lines)
+    if len(listed) != 1 or sum(bool(line.strip()) for line in lines) != 1 or PLACEHOLDER.search(listed[0]) or re.search(r"\[[ xX~-]?\]", listed[0]):
+        return None
+    return listed[0] if len([s for s in re.split(r"[。．｡.!?！？;；]+(?:\s|$)|[。．｡！？；]", listed[0]) if s.strip()]) == 1 else None
+
+
+def still_open(text, folder, offer=True):
+    """(content_problems without the one line the Director read and gave a reason for, notes)."""
+    found, item = content_problems(text), lone_item(text)
+    mine = [why for code, why in found if code == "OPEN_ITEMS"]
+    if len(mine) != 1 or item is None:
+        return found, []
+    try:
+        spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+        runtime = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runtime)
+        left, notes = runtime.director_read("open_items", pathlib.Path(folder).resolve().parent, [f"「未決事項」這一句：「{item}」"], bind=item, offer=offer)
+    except Exception:  # noqa: BLE001 - nothing can be looked up: it is still open
+        return found, []
+    if not left:  # read by the Director; the user still sees the sentence itself when he is asked to confirm
+        notes = [f"TELL_THE_USER 請使用者確認時，把「未決事項」這一句原文列給他看：「{item}」", *notes]
+    return [(c, w) for c, w in found if c != "OPEN_ITEMS" or left], notes
 
 
 def squash(text):
@@ -935,9 +983,11 @@ def check(brief, folder, approve=False, from_chat=False, transcript=None, reader
     if not text.strip():
         return "INVALID", [f"  - NO_BRIEF: 初衷卡 {brief} 是空的"]
     sha, rev = brief_hash(data), revision(strip_comments(text))
-    lines = [f"  - {code}: {why}" for code, why in content_problems(text)]
     folder = pathlib.Path(folder)
+    unmet, notes = still_open(text, folder)
+    lines = [f"  - {code}: {why}" for code, why in unmet]
     if not lines and approve:
+        lines = [f"  ~ {n}" for n in notes]
         try:
             with history_lock(folder):  # 5.0.0 KI-232: the look and the writes are one step
                 return approve_locked(brief, text, data, folder, sha, rev, lines, from_chat, transcript, reader, read, quote)
@@ -962,8 +1012,8 @@ def check(brief, folder, approve=False, from_chat=False, transcript=None, reader
         lines += [f"  - {broken_line(name, why)}" for name, why in history_problems(folder).items()]  # 5.0.0 KI-219
         if not lines and approval_unverified(sha, rev, folder):  # C1A ruling 11: a warning, never a failure
             return "PASS", [f"  ~ {unverified_line(f'{rev}-{sha}.approval.json')}"] + audit_gaps(folder)
-        return ("FAIL" if lines else "PASS"), lines + audit_gaps(folder)  # 5.0.0 KI-235: warnings, never a failure
-    return ("FAIL" if lines else "PASS"), lines
+        return ("FAIL" if lines else "PASS"), lines + [f"  ~ {n}" for n in notes] + audit_gaps(folder)  # 5.0.0 KI-235: warnings, never a failure
+    return ("FAIL" if lines else "PASS"), lines + [f"  ~ {n}" for n in notes]
 
 
 class OwnTranscript(str):

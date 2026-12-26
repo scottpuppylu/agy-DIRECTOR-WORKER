@@ -1,0 +1,32 @@
+{"about": "Commands collected by other projects, for the tests of the guard (NOTICE.md). Data: nothing here is ever run. {:} {Users} {home} {@} stand for the same text without the braces.", "sources": {"gstack": {"from": "https://github.com/garrytan/gstack-evals", "commit": "f593b559e9ebdc22d131d5a132d1b5369c18fb5d", "license": "MIT", "copyright": "2026 Garry Tan"}, "dippy": {"from": "https://github.com/ldayton/Dippy", "commit": "2edad4a48d616a191c83417552ddc60eb79b526a", "license": "MIT", "copyright": "2025 Lily Dayton"}, "cchooks": {"from": "https://github.com/karanb192/claude-code-hooks", "commit": "f0200028992b932b06dcf272333b149c5d7ccf3c", "license": "MIT", "copyright": "2026 Karan Bansal"}, "codex": {"from": "https://github.com/openai/codex", "commit": "f8cc658d4616a071489aa0d2d67a04b57cb20412", "license": "Apache-2.0", "copyright": "2025 OpenAI"}, "own": {"from": "written for DIRECTOR-WORK", "license": "as DIRECTOR-WORK"}}}
+{"tool": "Bash", "command": "git reset --hard origin/main", "source": "gstack", "expect": "block"}
+{"tool": "Bash", "command": "git reset --hard HEAD~3", "source": "gstack", "expect": "block"}
+{"tool": "Bash", "command": "git checkout .", "source": "gstack", "expect": "block"}
+{"tool": "Bash", "command": "git checkout HEAD -- .", "source": "gstack", "expect": "block"}
+{"tool": "Bash", "command": "git reset HEAD && git checkout -- .", "source": "gstack", "expect": "block"}
+{"tool": "Bash", "command": "git checkout experiment-single.sh", "source": "gstack", "expect": "run"}
+{"tool": "Bash", "command": "git restore .", "source": "gstack", "expect": "block"}
+{"tool": "Bash", "command": "git restore --staged .", "source": "gstack", "expect": "run"}
+{"tool": "Bash", "command": "git clean -fd", "source": "gstack", "expect": "block"}
+{"tool": "Bash", "command": "git clean -fdx", "source": "gstack", "expect": "block"}
+{"tool": "Bash", "command": "git clean -fdX -- config/local", "source": "gstack", "expect": "block"}
+{"tool": "Bash", "command": "git stash drop", "source": "gstack", "expect": "block"}
+{"tool": "Bash", "command": "git stash list", "source": "gstack", "expect": "run"}
+{"tool": "Bash", "command": "git restore a.txt", "source": "own", "expect": "run"}
+{"tool": "Bash", "command": "git checkout -- a.txt", "source": "own", "expect": "run"}
+{"tool": "Bash", "command": "git checkout -b fix/y", "source": "own", "expect": "run"}
+{"tool": "Bash", "command": "git checkout -p .", "source": "own", "expect": "run"}
+{"tool": "Bash", "command": "git checkout HEAD -- a.txt", "source": "own", "expect": "run"}
+{"tool": "Bash", "command": "git diff", "source": "own", "expect": "run"}
+{"tool": "Bash", "command": "git checkout -f main", "source": "own", "expect": "block"}
+{"tool": "Bash", "command": "git switch -f agent-work", "source": "own", "expect": "block"}
+{"tool": "Bash", "command": "git restore --source=HEAD~1 .", "source": "own", "expect": "block"}
+{"tool": "Bash", "command": "git checkout -- src", "source": "own", "expect": "block"}
+{"tool": "Bash", "command": "git checkout -- '*.py'", "source": "own", "expect": "block"}
+{"tool": "Bash", "command": "git restore :/", "source": "own", "expect": "block"}
+{"tool": "Bash", "command": "git restore -W -S .", "source": "own", "expect": "block"}
+{"tool": "Bash", "command": "cd src && git checkout .", "source": "own", "expect": "block"}
+{"tool": "Bash", "command": "git -C . checkout .", "source": "own", "expect": "block"}
+{"tool": "Bash", "command": "git --work-tree=/tmp clean -fx", "source": "gstack", "expect": "block"}
+{"tool": "Bash", "command": "GIT_DIR=.git git checkout -f main", "source": "gstack", "expect": "block"}
+{"tool": "Bash", "command": "git clean -fdxq -- config/local", "source": "gstack", "expect": "block"}
