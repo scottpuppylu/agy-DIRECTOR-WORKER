@@ -3600,7 +3600,10 @@
     },
     {
       "name": "test_ki_411_nothing_checked_is_no_pass",
-      "ki": "KI-411",
+      "ki": [
+        "KI-411",
+        "KI-503"
+      ],
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
@@ -3704,11 +3707,14 @@
     },
     {
       "name": "test_ki_427_a_huge_conversation",
-      "ki": "KI-427",
+      "ki": [
+        "KI-427",
+        "KI-501"
+      ],
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "a conversation can be over 2 GB, and a check that held it whole nearly stopped the user's PC. With 200 MB the check before an action and the approval of a card take under 100 MB, the first in two seconds, and what the user said right after his yes or at the very end is still seen."
+      "expect": "a conversation can be over 2 GB, and a check that held it whole nearly stopped the user's PC. With 200 MB the check before an action and the approval of a card take under 100 MB, the first at most six times the work of a plain reading of the file on the same machine (KI-501), and what the user said right after his yes or at the very end is still seen."
     },
     {
       "name": "test_ki_427_the_readers_keep_little",
@@ -5846,11 +5852,52 @@
     },
     {
       "name": "test_b20_speed_a_release_of_a_variant",
-      "ki": "KI-471",
+      "ki": [
+        "KI-471",
+        "KI-499"
+      ],
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "WO-600-40: the release round leaves the other Pythons to the base only when the base finished green with the same files."
+      "expect": "The user: tests of the platform versions must slim down. A release round leaves out what a green round showed on the same files and nothing else; whatever cannot be told runs."
+    },
+    {
+      "name": "test_b20_speed_a_change_of_text_files",
+      "ki": [
+        "KI-495",
+        "KI-499"
+      ],
+      "added": "6.0.1",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "After a change of text files alone only the groups that look at one of them run; any other change of the base runs everything."
+    },
+    {
+      "name": "test_b20_502_what_can_stop_a_release_stops_it_before_the_push",
+      "ki": [
+        "KI-500",
+        "KI-502"
+      ],
+      "added": "6.0.1",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "Everything that can stop a release is asked before the first step that changes something outside; hours of tests on the user's computer need a flag."
+    },
+    {
+      "name": "test_b20_498_an_old_test_that_fails_by_chance",
+      "ki": "KI-498",
+      "added": "6.0.1",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "A check of the previous release that passes by luck counts as explained only while our own certain test of the same thing passes; when that one fails, it stays red."
+    },
+    {
+      "name": "test_b20_speed_the_parts_of_a_release",
+      "ki": "KI-499",
+      "added": "6.0.1",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "Every group the plan chose reaches a machine and has ended there; the last job is red otherwise."
     },
     {
       "name": "test_b20_speed_what_a_group_looked_at",
@@ -5866,7 +5913,7 @@
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "WO-600-40: a release leaves nothing out and an ordinary push says what it leaves out; every push runs exactly one of them."
+      "expect": "WO-600-40: every push runs exactly one of them; a release round runs everything or what its plan chose, and what it chose is counted."
     },
     {
       "name": "test_b20_speed_where_a_merged_check_went",

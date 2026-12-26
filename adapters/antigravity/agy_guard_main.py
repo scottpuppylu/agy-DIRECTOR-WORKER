@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Antigravity PreToolUse seat-belt guard (6.0.0+agy.13). Fail-closed. The hook command starts it through agy_guard.py, which answers
+"""Antigravity PreToolUse seat-belt guard (6.0.1+agy.14). Fail-closed. The hook command starts it through agy_guard.py, which answers
 when this file cannot.
 
 Maps Antigravity native tool calls (`run_command`, `read_file`, `view_file`,

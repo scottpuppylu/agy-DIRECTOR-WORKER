@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Starts the Antigravity PreToolUse guard, agy_guard_main.py, and answers in its place when it cannot (6.0.0+agy.13).
+"""Starts the Antigravity PreToolUse guard, agy_guard_main.py, and answers in its place when it cannot (6.0.1+agy.14).
 
 Antigravity lets a tool call through when a hook crashes, prints no decision, ends with another exit code than 0 or runs out of
 time (https://antigravity.google/docs/hooks, "Timeouts and failure behavior"). So this small file, which needs no other file to

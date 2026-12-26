@@ -137,7 +137,14 @@ def the_list(folder):
             yield data
             new = folder / f"list.{os.getpid()}.tmp"
             new.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-            os.replace(new, folder / "list.json")
+            for left in range(200, -1, -1):  # Windows refuses while somebody reads the list: a moment later it goes through
+                try:
+                    os.replace(new, folder / "list.json")
+                    break
+                except PermissionError:
+                    if not left:
+                        raise
+                    time.sleep(0.05)
         finally:
             if os.name == "nt":
                 lock.seek(0)

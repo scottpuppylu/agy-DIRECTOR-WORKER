@@ -1,8 +1,12 @@
 # Runs tools/selftest.py, the same check run locally before every commit (tools/README.md).
 # Third-party actions are pinned to a commit SHA; the comment names the release.
-# 6.0.0 (KI-471): the evidence of a release, so it leaves nothing out: main, candidate/ branches, pull requests, or by hand on any branch. Every
-# other push runs try.yml, which says what it leaves out. The parts are small, so that a run ends in about ten minutes when the 20
-# machines of a free account are free; the versions of a series that are pushed together share those 20.
+# 6.0.0 (KI-471): the evidence of a release: main, candidate/ branches, pull requests, or by hand on any branch. Every other push runs try.yml.
+# 6.0.0 (KI-499): what an earlier green round showed on the same files is not run again; the job `plan` says what and which round, with a link:
+#   everything   the base after a change of its tools, and whatever cannot be told: the jobs selftest ... browser
+#   chosen       a variant whose base is green with the same files, or a change of text files alone: the jobs chosen-*; `counted` proves that
+#                all that was chosen has ended
+#   shown        these very files were green on another branch (the push to main after a release): no job, a green check and the link
+# The versions of a series that are pushed together share the 20 machines of a free account: a variant waits for its base.
 name: selftest
 
 on:
@@ -19,19 +23,19 @@ concurrency:  # a newer push ends the run of the older one; on main every commit
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  # 6.0.0 (KI-471): what a variant may leave to the base. In the base it leaves nothing out. A variant leaves the other Pythons to the base only
-  # when a selftest.yml run of the base with the same files is green; otherwise, and when this job fails, every answer is empty: everything runs.
+  # When this job fails every answer is empty, and an empty answer leaves nothing out. It may wait 40 minutes for the round of the base.
   plan:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 60
     permissions:
       contents: read
-      actions: read
+      actions: read  # the logs of earlier rounds
     outputs:
-      windows_python: ${{ steps.plan.outputs.windows_python }}
-      linux_python: ${{ steps.plan.outputs.linux_python }}
-      pick_other: ${{ steps.plan.outputs.pick_other }}
-      proven: ${{ steps.plan.outputs.proven }}
+      mode: ${{ steps.plan.outputs.mode }}
+      windows: ${{ steps.plan.outputs.windows }}
+      linux: ${{ steps.plan.outputs.linux }}
+      plan_windows: ${{ steps.plan.outputs.plan_windows }}
+      plan_linux: ${{ steps.plan.outputs.plan_linux }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -44,10 +48,90 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python -I -X utf8 tools/selftest.py --release-plan
+      # release.py looks for a green step with this name in the round of its commit (KI-492)
+      - name: new tests, shown by round ${{ steps.plan.outputs.shown }}
+        if: ${{ steps.plan.outputs.shown != '' }}
+        env:
+          ROUND: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ steps.plan.outputs.shown }}
+        run: echo "These very files were green in $ROUND" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  chosen-windows:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.mode == 'chosen' && needs.plan.outputs.windows != '[]' }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.windows || '[]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: |  # the last one is the one that runs
+            3.9
+            3.12
+      - name: what the plan chose, the new tests 2 more runs
+        env:
+          PLAN: ${{ needs.plan.outputs.plan_windows }}
+        run: python -I -X utf8 tools/selftest.py --release-part windows ${{ matrix.part }}
+
+  chosen-linux:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.mode == 'chosen' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.linux || '[]') }}
+    env:
+      LANG: C.UTF-8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          path: "dw 專案 路徑"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: |
+            3.11
+            3.12
+            3.9
+      - name: what the plan chose, the new tests 2 more runs
+        working-directory: "dw 專案 路徑"
+        env:
+          PLAN: ${{ needs.plan.outputs.plan_linux }}
+        run: |
+          command -v strace > /dev/null || sudo apt-get install -y -q strace
+          python -I -X utf8 tools/selftest.py --release-part linux ${{ matrix.part }}
+
+  counted:
+    needs: [plan, chosen-windows, chosen-linux]
+    if: ${{ !cancelled() && needs.plan.outputs.mode == 'chosen' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PLAN_WINDOWS: ${{ needs.plan.outputs.plan_windows }}
+          PLAN_LINUX: ${{ needs.plan.outputs.plan_linux }}
+        run: python3 -I -X utf8 tools/selftest.py --cloud-count
 
   selftest:
     needs: plan
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.plan.outputs.mode == '' }}
     runs-on: windows-latest
     # 5.0.0 (KI-065): a hung step used to hold the runner for GitHub's 6-hour default. The number is each project's own
     # (director_work.json ci.timeout_minutes, written by tools/ci_timeout.py; DW's default is 90). DW's own: 4.0.1
@@ -59,7 +143,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ${{ fromJSON(needs.plan.outputs.windows_python || '["3.9", "3.12"]') }}
+        python: ["3.9", "3.12"]
         part: [1, 2, 3, 4, 5]
     # Python 3.9 runs the groups in a fixed order (the longest first), the others in an order of chance: groups that only pass
     # in one order are found that way. The number is printed; the same number gives the same order again.
@@ -76,19 +160,19 @@ jobs:
           python -VV
           git --version
           $PSVersionTable.PSVersion.ToString()
-      - run: python -I -X utf8 tools/selftest.py --jobs 4 --part ${{ matrix.part }}/5 ${{ matrix.python != '3.9' && format('--shuffle {0}', github.run_id) || '' }} "--pick=${{ matrix.python != '3.12' && needs.plan.outputs.pick_other || 'all' }}"
+      - run: python -I -X utf8 tools/selftest.py --jobs 4 --part ${{ matrix.part }}/5 ${{ matrix.python != '3.9' && format('--shuffle {0}', github.run_id) || '' }}
 
   # 6.0.0 (KI-391): what used to wait behind the full run, beside it.
   selftest-new:
     needs: plan
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.plan.outputs.mode == '' }}
     runs-on: windows-latest
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        python: ${{ fromJSON(needs.plan.outputs.windows_python || '["3.9", "3.12"]') }}
-        part: ["1/4", "2/4", "3/4", "4/4"]  # 6.0.0 (KI-391): four machines, each its share of the new tests
+        python: ["3.9", "3.12"]
+        part: ["1/2", "2/2"]  # 6.0.0 (KI-391): two machines, each its share of the new tests
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -102,7 +186,7 @@ jobs:
       - name: regression registry
         run: python -I -X utf8 tools/regress_all.py --check
       - name: new tests, 2 more runs
-        run: python -I -X utf8 tools/regress_all.py --new --count 2 --since previous --jobs 3 --part ${{ matrix.part }} ${{ needs.plan.outputs.proven }}
+        run: python -I -X utf8 tools/regress_all.py --new --count 2 --since previous --jobs 4 --part ${{ matrix.part }}
       # 5.0.0 C3L4 (KI-257, from the dsh adapter workflow; KI-040 / KI-038): no sentence of the pack hands the user a
       # manual step (README, docs, templates, tools/README.md, guard_rules.json).
       - name: manual_step_scan
@@ -112,6 +196,8 @@ jobs:
   # take the same way as in the full run. Which those are is what earlier runs saw (tools/SELFTEST_GROUPS.json); a group nobody
   # has seen runs, and the full run fails when a group that is left out here did look for git.
   selftest-without-git:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.mode == '' }}
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -135,7 +221,7 @@ jobs:
   # with the environment and the skipped groups printed so a green run says what it did not run.
   selftest-linux:
     needs: plan
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.plan.outputs.mode == '' }}
     # pinned, not ubuntu-latest: on 2026-11-07 latest became 26.04, which has no Python 3.9 build for setup-python; a moving image would
     # silently drop a version of the matrix, so this job moves to a new image only when someone edits this line.
     runs-on: ubuntu-24.04
@@ -144,7 +230,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ${{ fromJSON(needs.plan.outputs.linux_python || '["3.9", "3.11", "3.12"]') }}
+        python: ["3.9", "3.11", "3.12"]
         part: [1, 2]
     env:
       LANG: C.UTF-8
@@ -169,20 +255,21 @@ jobs:
         shell: bash
         working-directory: "dw 專案 路徑"
         run: |
-          python -I -X utf8 tools/selftest.py --jobs 4 --part ${{ matrix.part }}/2 ${{ matrix.python != '3.9' && format('--shuffle {0}{1}', github.run_number, matrix.python == '3.11' && '1' || '2') || '' }} "--pick=${{ matrix.python != '3.9' && needs.plan.outputs.pick_other || 'all' }}" 2>&1 | tee "$RUNNER_TEMP/selftest.log"
+          command -v strace > /dev/null || sudo apt-get install -y -q strace
+          # Python 3.9 also writes down which files each group looked at: what a later plan goes by (KI-499)
+          python -I -X utf8 tools/selftest.py --jobs 4 --part ${{ matrix.part }}/2 ${{ matrix.python != '3.9' && format('--shuffle {0}{1}', github.run_number, matrix.python == '3.11' && '1' || '2') || '--looks-at' }} 2>&1 | tee "$RUNNER_TEMP/selftest.log"
           { echo "### selftest Linux, Python ${{ matrix.python }}, part ${{ matrix.part }}/2"; echo '```'; grep -E '^(SKIP|selftest|[0-9]+/[0-9]+)' "$RUNNER_TEMP/selftest.log" || true; tail -n 3 "$RUNNER_TEMP/selftest.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
   # 6.0.0 (KI-471): beside the full run, not behind it.
   selftest-linux-new:
     needs: plan
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.plan.outputs.mode == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        python: ${{ fromJSON(needs.plan.outputs.linux_python || '["3.9", "3.11", "3.12"]') }}
-        part: ["1/2", "2/2"]
+        python: ["3.9", "3.11", "3.12"]
     env:
       LANG: C.UTF-8
     steps:
@@ -199,12 +286,14 @@ jobs:
         working-directory: "dw 專案 路徑"
         run: |
           python -I -X utf8 tools/regress_all.py --check
-          python -I -X utf8 tools/regress_all.py --new --count 2 --since previous --jobs 3 --part ${{ matrix.part }} ${{ needs.plan.outputs.proven }}
+          python -I -X utf8 tools/regress_all.py --new --count 2 --since previous --jobs 4
 
   # 6.0.0 (KI-407): nothing the previous release offered gets lost. First the list (tools, options, reports, rules, settings,
   # document sections, tests, each check), then that release's own self-test on the tools of this version. What is different
   # on purpose is written in tools/KEPT.json with where it went and why.
   kept:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.mode == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -226,10 +315,14 @@ jobs:
         run: python -I -X utf8 tools/regress_all.py --kept previous
       - name: the previous release's own self-test on these tools
         if: ${{ !cancelled() }}
-        run: python -I -X utf8 tools/regress_all.py --kept previous --old-tests --jobs 4 --part ${{ matrix.part }}/5
+        run: |
+          command -v strace > /dev/null || sudo apt-get install -y -q strace
+          python -I -X utf8 tools/regress_all.py --kept previous --old-tests --jobs 4 --looks-at --part ${{ matrix.part }}/5
 
   # 6.0.0 (KI-391): beside the full run; see selftest-without-git.
   selftest-linux-without-git:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.mode == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -247,6 +340,7 @@ jobs:
         shell: bash
         working-directory: "dw 專案 路徑"
         run: |
+          command -v strace > /dev/null || sudo apt-get install -y -q strace
           # Taking every PATH folder that holds git off PATH also drops ps, bash, sed ... on Linux (they share /usr/bin), and
           # status.py's process probe needs ps. So: link everything from those folders except git into a private folder.
           shim="$RUNNER_TEMP/nogit-bin"
@@ -267,11 +361,13 @@ jobs:
           PATH="$shim${clean:+:$clean}"
           if command -v git >/dev/null 2>&1; then echo "git is still on PATH"; exit 1; fi
           command -v ps >/dev/null 2>&1 || { echo "ps is gone from PATH"; exit 1; }
-          python -I -X utf8 tools/selftest.py --jobs 4 --without-git
+          python -I -X utf8 tools/selftest.py --jobs 4 --looks-at --without-git
 
   # 2.2.0 (F21): the choice page is checked in a real browser (the Chrome the runner already has; no paid service).
   # DW_REQUIRE_BROWSER=1: a missing browser or test file fails the job instead of skipping it.
   browser:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.mode == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

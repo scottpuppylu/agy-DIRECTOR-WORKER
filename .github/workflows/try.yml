@@ -1,5 +1,5 @@
-# 6.0.0 (KI-471): what an ordinary push runs. Not a release: main, candidate/ branches and pull requests run selftest.yml, which leaves
-# nothing out. The job `plan` says which groups run here and in how many parts, and why the others do not (tools/selftest.py --cloud-plan):
+# 6.0.0 (KI-471): what an ordinary push runs. Not a release: main, candidate/ branches and pull requests run selftest.yml.
+# The job `plan` says which groups run here and in how many parts, and why the others do not (tools/selftest.py --cloud-plan):
 #   the base     every group on Windows and Linux; after a change of test files alone, those that did not pass and those it touches
 #   a variant    the base is green with the same files: the groups that look at a file of the platform. The base is red: nothing, the plan
 #                stops and says so. Its own adapter tests are in its own workflow

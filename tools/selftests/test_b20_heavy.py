@@ -33,7 +33,7 @@ def test_b20_heavy_runs_and_frees(tmp):
     env = dict(os.environ, DW_HEAVY_DIR=str(folder), DW_HEAVY_POLL="0.2")
     start = lambda *args: subprocess.Popen([sys.executable, "-I", "-X", "utf8", str(TOOLS / "heavy_run.py"), *map(str, args)], env=env, cwd=tmp, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8")  # noqa: E731
 
-    def until(what, seconds=60):
+    def until(what, seconds=300):  # the event ends the wait; the seconds are only for one that never comes
         end = time.monotonic() + seconds
         while not what() and time.monotonic() < end:
             time.sleep(0.1)
@@ -45,9 +45,32 @@ def test_b20_heavy_runs_and_frees(tmp):
     done.communicate(timeout=90)
     said = start("minutes", "--", sys.executable, "-c", "pass").communicate(timeout=60)[0]
     check("b20 480 it knows how long that took", "MINUTES 0.0" in said, said)
+    # somebody reads the list at the very moment it is written: on Windows the tool ended there, and its place was gone
+    class Reading:
+        """os, but the first two times the file cannot be replaced: it is being read."""
+        refused = 0
+
+        def __getattr__(self, name):
+            return getattr(os, name)
+
+        def replace(self, *args):
+            Reading.refused += 1
+            if Reading.refused <= 2:
+                raise PermissionError(13, "being read")
+            os.replace(*args)
+    for module, good in ((load_tool_240("heavy_run"), True), (mutant(TOOLS / "heavy_run.py", [("range(200, -1, -1)", "range(0, -1, -1)")], "heavy_no_wait"), False)):
+        module.os, Reading.refused, went = Reading(), 0, True
+        try:
+            with module.the_list(tmp / f"read_{good}") as data:
+                data["took"]["x"] = [1]
+        except PermissionError:
+            went = False
+        went = went and module.read(tmp / f"read_{good}")["took"] == {"x": [1]}
+        check("b20 480 read while it is written: it waits and writes", went) if good else killed("b20 480 it does not wait for the reader", not went)
     flag = tmp / "go"
     hold = start("here", "--name", "holder", "--mem", "0", "--alone", "--", sys.executable, "-c", f"import pathlib, time\nwhile not pathlib.Path({str(flag)!r}).exists(): time.sleep(0.1)")
-    check("b20 480 the measurement runs", until(lambda: any(job["name"] == "holder" and len(job["who"]) == 2 for job in tool.read(folder)["run"])), tool.read(folder))
+    check("b20 480 the measurement runs", until(lambda: any(job["name"] == "holder" and len(job["who"]) == 2 for job in tool.read(folder)["run"]) or hold.poll() is not None) and hold.poll() is None,
+          (tool.read(folder), hold.poll(), hold.stdout.read() if hold.poll() is not None else ""))
     late = start("here", "--name", "late", "--mem", "0", "--max-wait", "1", "--", sys.executable, "-c", "print('never')")
     said = late.communicate(timeout=60)[0]
     check("b20 480 one that gives up did not run", late.returncode == 5 and "holder measures alone" in said and "never" not in said and not tool.read(folder)["wait"], (late.returncode, said))
