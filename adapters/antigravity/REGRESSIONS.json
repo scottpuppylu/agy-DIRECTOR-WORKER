@@ -523,6 +523,14 @@
       "expect": "the plugin's fast reading tools read no credentials",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_506_agy_shown_files_are_not_shown_again",
+      "ki": "KI-506",
+      "added": "6.0.1",
+      "expect": "the workflow's own program, run with made-up rounds, takes only a green round of all machines with the same files and else runs everything; what is not in the files is still checked; the link stays",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
     }
   ]
 }

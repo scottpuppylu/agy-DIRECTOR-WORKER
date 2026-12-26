@@ -13,7 +13,52 @@ concurrency:  # 6.0.0 (KI-471): a newer push ends the run of the older one; on m
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  # 6.0.1 (KI-506): what a whole round of this workflow showed on these very files (the candidate/ round before a push to main) is not shown again.
+  # The rule is the one of selftest.yml (tools/selftest.py --release-plan), asked about this workflow. A push to another branch runs a part of the
+  # matrix, so its round shows nothing here. When this job fails or nothing can be told, the answer is empty and everything runs.
+  plan:
+    if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/candidate/')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read  # the earlier rounds
+    outputs:
+      shown: ${{ steps.plan.outputs.shown }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -I -X utf8 - <<'EOF'
+          import json, os, sys
+          sys.path.insert(0, "tools")
+          import selftest
+
+          def rounds(path, mine=f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/workflows/"):
+              if not path.startswith(mine + "selftest.yml/"):
+                  raise LookupError("no whole round of this workflow was green on these very files")
+              said = json.loads(selftest.cloud_api(path.replace("/selftest.yml/", "/antigravity-adapter.yml/")) or b"{}")
+              whole = [run for run in said.get("workflow_runs", []) if str(run.get("head_branch")) == "main" or str(run.get("head_branch")).startswith("candidate/")]
+              return json.dumps({"workflow_runs": whole}).encode()
+
+          selftest.release_plan(api=rounds)
+          EOF
+      - name: selftest_antigravity, shown by round ${{ steps.plan.outputs.shown }}
+        if: ${{ steps.plan.outputs.shown != '' }}
+        env:
+          ROUND: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ steps.plan.outputs.shown }}
+        run: echo "These very files were green in $ROUND" | tee -a "$GITHUB_STEP_SUMMARY"
+
   adapter-matrix:
+    needs: plan
+    if: ${{ !cancelled() }}
     name: ${{ matrix.os }} / py${{ matrix.python }} / ${{ matrix.part }}
     runs-on: ${{ matrix.os }}
     # 5.0.0 (KI-065, C1C ruling 4): the DW default of 90 minutes; not a measured number (a project sets its own
@@ -24,7 +69,8 @@ jobs:
       matrix:
         # 6.0.0 (KI-471): a release (main, candidate/, a pull request, by hand) runs all five (Windows 3.9, 3.12; Linux 3.9, 3.11, 3.12); any other push Windows 3.12 and Linux 3.9.
         # The base self-test is in try.yml and selftest.yml, not here a second time.
-        include: ${{ fromJSON((github.event_name != 'push' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/candidate/'))
+        # Shown by an earlier round: one machine for what is not in the files (the tags of this repo and of the base), without the self-test.
+        include: ${{ fromJSON(needs.plan.outputs.shown != '' && '[{"os":"ubuntu-24.04","python":"3.12","part":"1/3"}]' || (github.event_name != 'push' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/candidate/'))
           && '[{"os":"windows-latest","python":"3.9","part":"1/3"},{"os":"windows-latest","python":"3.9","part":"2/3"},{"os":"windows-latest","python":"3.9","part":"3/3"},{"os":"windows-latest","python":"3.12","part":"1/3"},{"os":"windows-latest","python":"3.12","part":"2/3"},{"os":"windows-latest","python":"3.12","part":"3/3"},{"os":"ubuntu-24.04","python":"3.9","part":"1/1"},{"os":"ubuntu-24.04","python":"3.12","part":"1/1"},{"os":"ubuntu-24.04","python":"3.11","part":"1/1"}]'
           || '[{"os":"windows-latest","python":"3.12","part":"1/3"},{"os":"windows-latest","python":"3.12","part":"2/3"},{"os":"windows-latest","python":"3.12","part":"3/3"},{"os":"ubuntu-24.04","python":"3.9","part":"1/1"}]') }}
     steps:
@@ -36,6 +82,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - name: Run Antigravity adapter self-test
+        if: ${{ needs.plan.outputs.shown == '' }}
         run: python -B -I -X utf8 adapters/antigravity/selftest_antigravity.py --part ${{ matrix.part }} --jobs 4
       - name: manual_step_scan (no manual step for the user, no advice to turn the guard off; 5.0.0 KI-040 / KI-043; 6.0.0 KI-383, a hit is shown and does not fail)
         if: ${{ startsWith(matrix.part, '1/') }}
@@ -70,6 +117,8 @@ jobs:
         run: python -B -I -X utf8 adapters/antigravity/agy_doctor.py --probe-hooks
 
   python3-only-linux:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.shown == '' }}
     name: ubuntu-24.04 python3-only fallback
     runs-on: ubuntu-24.04
     # 5.0.0 (KI-065): the DW default of 90 minutes, not a measured number

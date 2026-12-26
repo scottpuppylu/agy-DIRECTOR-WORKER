@@ -6401,6 +6401,80 @@ def test_ki_452_agy_a_tool_answer_is_not_the_reply(tmp):
     check("ki452: a step without a type is still read", bridge.extract_last_assistant_message({"transcriptPath": str(_agy_transcript(tmp / "ki452", "d", [{"source": "MODEL", "content": good}]))}) == good)
 
 
+SHOWN_ASK = r'''
+import contextlib, datetime, io, json, os, pathlib, sys, tempfile
+tools, flow, code = sys.argv[1], sys.argv[2], sys.stdin.read()
+sys.path.insert(0, tools)
+import selftest
+now = datetime.datetime.now(datetime.timezone.utc)
+at = lambda days: (now - datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+good = {"id": 7, "conclusion": "success", "status": "completed", "event": "push", "created_at": at(1), "head_branch": "candidate/9.9.9", "head_sha": "a" * 40, "html_url": "u7", "head_commit": {"tree_id": "t1"}}
+rounds = {"candidate": good, "main": dict(good, head_branch="main"), "a part of the matrix on another branch": dict(good, head_branch="wip/x"), "a tag": dict(good, head_branch="v9.9.9"),
+          "red": dict(good, conclusion="failure"), "not ended": dict(good, conclusion=None, status="in_progress"), "other files": dict(good, head_commit={"tree_id": "t2"}),
+          "old": dict(good, created_at=at(20)), "a pull request": dict(good, event="pull_request"), "none": None, "no answer": "no answer", "by hand": good, "this round itself": dict(good, id=9)}
+selftest.git_said, out = (lambda root, *args: "t1"), {}
+for what, run in rounds.items():
+    def api(path):
+        if run == "no answer":
+            return None
+        return json.dumps({"workflow_runs": [good] if f"/{flow}/" not in path else [run] if run else []}).encode()  # the other workflows and the base are green
+    selftest.cloud_api = api
+    with tempfile.TemporaryDirectory() as folder:
+        said = pathlib.Path(folder, "out")
+        said.write_text("", encoding="utf-8")
+        os.environ.update(GITHUB_REPOSITORY="o/x", GITHUB_RUN_ID="9", GITHUB_EVENT_NAME="workflow_dispatch" if what == "by hand" else "push", GITHUB_OUTPUT=str(said))
+        with contextlib.redirect_stdout(io.StringIO()):
+            exec(compile(code, "plan", "exec"), {"__name__": "__main__"})
+        out[what] = dict(line.split("=", 1) for line in said.read_text(encoding="utf-8").splitlines())["shown"]
+print(json.dumps(out))
+'''
+
+
+def shown_wrong(flow, name, suite):
+    """What is wrong with how the adapter's workflow leaves out what a round showed on the same files (the program in its job `plan` is run)."""
+    jobs = dict(re.findall(r"^  ([\w-]+):[ \t]*\n((?:(?:    .*|[ \t]*|  #.*)\n)+)", flow.split("\njobs:\n", 1)[1] + "\n", re.M))
+    plan, wrong = jobs.pop("plan", ""), []
+    code = re.search(r"<<'EOF'\n(.*?)\n +EOF\n", plan, re.S)
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", SHOWN_ASK, str(HERE.parent.parent / "tools"), name], input=re.sub(r"^ {10}", "", code.group(1), flags=re.M) if code else "",
+                          capture_output=True, encoding="utf-8", errors="replace", timeout=120)
+    try:
+        said = json.loads(done.stdout)
+    except ValueError:
+        return [f"the program of the job plan does not run: {done.stderr[-300:]}"]
+    wrong += [f"{what}: shown={shown!r}" for what, shown in said.items() if shown != ("7" if what in ("candidate", "main") else "")]
+    wrong += [] if re.search(r"^on:\n  push:\n    branches-ignore: \[gh-pages\]", flow, re.M) else ["a push of a tag starts it"]
+    wrong += [] if "shown: ${{ steps.plan.outputs.shown }}" in plan and re.search(r"if: \$\{\{ steps\.plan\.outputs\.shown != '' \}\}\n(?: .*\n)*? +run: echo .*\$ROUND.*GITHUB_STEP_SUMMARY", plan) else ["no link to the round"]
+    wrong += [] if jobs else ["no job"]
+    for job, text in jobs.items():
+        wrong += [] if re.search(r"^    needs: plan\n    if: \$\{\{ !cancelled\(\) ", text, re.M) else [f"{job}: nothing runs when the plan gave no answer"]
+        head, steps = text.split("\n    steps:\n", 1)
+        if "needs.plan.outputs.shown == ''" in head:  # the whole job is left out: only one that has nothing but the self-test
+            wrong += [f"{job}: a check of what is not in the files is left out"] * ("matrix:" in head or f"{suite}.py" not in steps)
+            continue
+        for step in re.split(r"^      - ", steps, flags=re.M)[1:]:
+            gated = "needs.plan.outputs.shown == ''" in step
+            if (f"{suite}.py" in step) != gated:
+                wrong.append(f"{job}: {step.splitlines()[0]}: {'a check of what is not in the files is left out' if gated else 'the self-test runs again'}")
+    wrong += [] if re.search(r"fromJSON\(needs\.plan\.outputs\.shown != '' && '\[\{\"os\":\"ubuntu-24\.04\",\"python\":\"3\.12\",\"part\":\"1/\d\"\}\]' \|\| \(", flow) else ["every machine starts again"]
+    return wrong
+
+
+SHOWN_MUTANTS = (("a round that ran a part of the matrix counts", ' if str(run.get("head_branch")) == "main" or str(run.get("head_branch")).startswith("candidate/")]', "]"),
+                 ("the round of another workflow counts", 'path.replace("/selftest.yml/", "/FLOW/")', "path"), ("tags start it", "    branches-ignore: [gh-pages]", "    branches-ignore_: [gh-pages]"),
+                 ("no answer means nothing runs", "if: ${{ !cancelled() ", "if: ${{ success() "), ("the self-test runs again", "        if: ${{ needs.plan.outputs.shown == '' }}\n", ""),
+                 ("the tags are not looked at", "if: ${{ !cancelled() }}", "if: ${{ !cancelled() && needs.plan.outputs.shown == '' }}"), ("no link", ' | tee -a "$GITHUB_STEP_SUMMARY"', ""), ("every machine again", "needs.plan.outputs.shown != '' && '[", "needs.plan.outputs.none != '' && '["))
+
+
+def test_ki_506_agy_shown_files_are_not_shown_again(tmp):
+    """6.0.1 KI-506, agy: a push to main ran the adapter's self-test again on the very files the candidate round had shown, and a tag once more. The program in the
+    workflow is run with made-up rounds: only a green round of all machines with the same files counts; whatever cannot be told runs everything."""
+    text = (ROOT / ".github" / "workflows" / "antigravity-adapter.yml").read_text(encoding="utf-8")
+    check("KI-506 the workflow leaves out only what was shown", not shown_wrong(text, "antigravity-adapter.yml", "selftest_antigravity"), str(shown_wrong(text, "antigravity-adapter.yml", "selftest_antigravity")))
+    for what, old, new in SHOWN_MUTANTS:
+        changed = text.replace(old.replace("FLOW", "antigravity-adapter.yml"), new, 1)
+        check(f"KI-506 mutation caught: {what}", changed != text and bool(shown_wrong(changed, "antigravity-adapter.yml", "selftest_antigravity")))
+
+
 def main(argv=None):
     global ONLY
     if hasattr(sys.stdout, "reconfigure"):
@@ -6454,6 +6528,7 @@ def main(argv=None):
         _group(test_ki_450_agy_the_own_pending_page, tmp)
         _group(test_ki_451_agy_a_reading_tool_is_not_asked_about, tmp)
         _group(test_ki_474_agy_a_fast_reading_tool_reads_no_credentials, tmp)
+        _group(test_ki_506_agy_shown_files_are_not_shown_again, tmp)
         _group(test_ki_452_agy_a_tool_answer_is_not_the_reply, tmp)
         _group(test_ki_017_no_paste_instruction_in_docs, tmp)
         _group(test_ki_017_block_rules_purpose, tmp)
