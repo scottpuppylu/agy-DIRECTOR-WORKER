@@ -971,7 +971,7 @@ sys.stderr.write(json.dumps(got))
 """
 
 
-def order_examples(tmp, new_tree, was, note, jobs=1):
+def order_examples(tmp, new_tree, was, note, jobs=1, sides=("old", "dw")):
     """(stopped by the old, by the new, passed by the old, stopped now, [let through]): the work orders of tools/samples/orders (real ones,
     names and places taken out) and every broken form of them, checked by both versions' gate_check.py --order, plain and in a project
     with the strict settings."""
@@ -998,9 +998,9 @@ def order_examples(tmp, new_tree, was, note, jobs=1):
         try:
             return json.loads(done.stderr.strip().splitlines()[-1])
         except (ValueError, IndexError):
-            raise ValueError(f"{was if side == 'a' else 'this version'}: gate_check.py --order could not be run on the examples: {done.stderr[-300:]}") from None
+            raise ValueError(f"{was if side == sides[0] else 'this version'}: gate_check.py --order could not be run on the examples: {done.stderr[-300:]}") from None
     with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
-        got = list(pool.map(answers, [(side, part) for side in ("a", "b") for part in range(jobs)]))
+        got = list(pool.map(answers, [(side, part) for side in sides for part in range(jobs)]))
     old, new = ({k: v for part in half for k, v in part.items()} for half in (got[:jobs], got[jobs:]))
     wrong = [names[n] for n in names if names[n].startswith("plain") and names[n].endswith(": as it is") and old[n][0] or 99 in (old[n][0], new[n][0])]
     if wrong:
@@ -1181,7 +1181,7 @@ def old_tests(a, repo):
                     for line in rest if state == "FAIL" else fails[:12]:
                         print(f"    {line[:400]}", flush=True)
         if k == 1 and (not a.only or "orders" in a.only):
-            o_stop, n_stop, o_pass, n_now, through = order_examples(tmp, new_tree, a.kept, newly, a.jobs)
+            o_stop, n_stop, o_pass, n_now, through = order_examples(tmp, new_tree, a.kept, newly, a.jobs, ("a", "b"))
             caught, passed = [caught[0] + o_stop, caught[1] + n_stop], [passed[0] + o_pass, passed[1] + n_now]
             for what, said_ in through:
                 call = ["orders", "gate_check.py", what]
