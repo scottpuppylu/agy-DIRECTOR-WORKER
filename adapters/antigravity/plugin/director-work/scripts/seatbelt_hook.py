@@ -134,6 +134,16 @@ def find_full_guard():
     return guard_py, rules_json
 
 
+def command_line(given):
+    """6.0.0 KI-487: a command that came as a list of words, as one line (as base hook_guard.one_line; this file runs where the DW tools are not)."""
+    if not isinstance(given, list):
+        return str(given)
+    words = [str(w) for w in given]
+    if len(words) == 1 or words and re.search(r"\s", words[0].strip()) and not os.path.isabs(words[0]):
+        return " ".join(words)
+    return " ".join(w if re.fullmatch(r"[\w./\\:=@%+,~$-]+|&&|\|\|?|;|\d?>>?|<|\d?>&\d", w) else "'" + w.replace("'", "'\\''") + "'" for w in words)
+
+
 def _unwrap(val):
     if isinstance(val, str):
         s = val.strip()
@@ -279,7 +289,7 @@ def _fallback_decide(raw_stdin, mode="remind", hard_only=False):
             return {"decision": "allow", "reason": f"seatbelt [AG40]: {what}; the user changes it"}
 
     if low in SHELL_TOOL_NAMES:
-        cmd = str(args.get("CommandLine") or args.get("command") or "")
+        cmd = command_line(args.get("CommandLine") or args.get("command") or "")
         cmd_norm = cmd.replace("\\", "/")
         if CRED_PATH_RE.search(cmd_norm):
             has_reader = re.search(

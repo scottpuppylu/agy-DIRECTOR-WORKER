@@ -32,6 +32,8 @@
   "_why_scratch_folders": "6.0.0 (base KI-369): the conversation's own scratch folder is <brain>/<conversation>/scratch/; with the name here the base named_in_papers finds a report, resume file or work order that names a thing in it",
   "compact_window": {"none": "Antigravity 自己決定什麼時候壓縮對話，沒有可以改的門檻設定"},
   "_why_compact_window": "6.0.0 (base KI-360): an upgrade then does not ask the user about a number this platform does not have",
+  "guard_host": {"platform": "Antigravity", "answer": "adapters/antigravity/agy_guard.py ANSWER_BY", "wait": "adapters/antigravity/agy_setup.py GUARD_SECONDS", "late": "goes_on", "broken": "goes_on", "asks": true, "source": "https://antigravity.google/docs/hooks", "looked": "2026-12-26"},
+  "_why_guard_host": "6.0.0 (base KI-479): what Antigravity does with a PreToolUse hook of the user or the project that is late or breaks (the page: logged and ignored, the call goes on), read by doctor.py --guard-table; agy_guard.py therefore answers by itself first",
   "rollback_command": "adapters/antigravity/agy_setup.py rollback",
   "_why_rollback_command": "6.0.0 (base KI-422): the line an upgrade prints takes hooks.json, the adapter and the tools back together: the older version's own setup writes them",
   "rule_files": ["AGENTS.md", "GEMINI.md", ".agent/rules/*.md", ".agents/rules/*.md"],

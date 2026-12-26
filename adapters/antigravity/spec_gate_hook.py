@@ -117,6 +117,10 @@ READONLY_SCRIPT_CHANGE_WORDS = {"approve", "hook-append", "build"}
 # Subcommands of allow-listed checks that write a file even without an output option:
 # (script, subcommand) -> (option that names the file, index of the positional folder, file name used without it).
 READONLY_SCRIPT_SUB_OUTPUT = {("pack_check.py", "readme"): ("--out", 1, "README.md")}
+# 6.0.0 KI-449: tools the messages themselves tell the agent to run, which act by the project's config: script -> options that name another
+# file to write or another program to end. Only the project's own config counts: another one names what to write and what to open later.
+READONLY_SCRIPT_OWN_CONFIG = {"stop_gate.py": (), "_runtime.py": (), "wake_os.py": ("--record", "--audit"),
+                              "pause_ctl.py": ("--match", "--log", "--pid-file", "--worktree")}
 MUTATING_MCP_VERBS = {
     "write", "edit", "create", "update", "delete", "trash", "destroy", "purge",
     "wipe", "erase", "remove", "apply", "run", "exec", "execute", "send", "post",
@@ -351,15 +355,16 @@ def _extract_shell_commands(tool, args, rules):
             if k in args:
                 val = args[k]
                 flavor = "powershell" if (tool == "PowerShell" or (tool == "run_command" and os.name == "nt")) else "bash"
-                return True, _shell_flavors(val if isinstance(val, str) else "", flavor)
+                return True, _shell_flavors(_COMMON.command_text(val, flavor == "powershell")[0], flavor)  # KI-487
         return True, [("", "bash")]
     if tool == "call_mcp_tool" or tool.startswith("mcp"):
         _, act, inner = _extract_mcp_info(tool, args)
         if act == "run_checks" or act.endswith("_run_checks"):
             cmds = []
             for item in inner.get("commands") or []:
-                if isinstance(item, dict) and isinstance(item.get("command"), str):
-                    cmds.extend(_shell_flavors(item["command"], "powershell" if os.name == "nt" else "bash"))
+                line = _COMMON.command_text(item.get("command"), os.name == "nt")[0] if isinstance(item, dict) else ""
+                if line:
+                    cmds.extend(_shell_flavors(line, "powershell" if os.name == "nt" else "bash"))
             return True, cmds or [("", "bash")]
     return False, []
 
@@ -943,8 +948,11 @@ def _readonly_script_problem(script_p, script_args, req_subs, cwd, director_p, r
     options can make a changing subcommand (`approve`, `append`, `build` ...) pass as an allowed one."""
     opts, subs = _script_cli(script_p)
     name_s = script_p.name
-    watched = READONLY_SCRIPT_DENY_OPTIONS + READONLY_SCRIPT_OUTPUT_OPTIONS
+    own = READONLY_SCRIPT_OWN_CONFIG.get(name_s)
+    denied = READONLY_SCRIPT_DENY_OPTIONS + (own or ())
+    watched = denied + READONLY_SCRIPT_OUTPUT_OPTIONS
     raw_pos, words, outs, j = [], [], {}, 0
+    config = bool(cwd) and _same_path(director_p.parent, pathlib.Path(cwd))  # the host may give the folder by its short name (RUNNER~1)
     while j < len(script_args):
         tok = script_args[j]
         if tok == "--":
@@ -971,7 +979,7 @@ def _readonly_script_problem(script_p, script_args, req_subs, cwd, director_p, r
             words.append(tok.lower())
             j += 1
             continue
-        if full in READONLY_SCRIPT_DENY_OPTIONS:
+        if full in denied:
             return f"`{name_s} {full}` changes files (it is not a read-only check) and waits until BRIEF.md is LOCKED"
         taken = []
         if not eq:
@@ -984,6 +992,12 @@ def _readonly_script_problem(script_p, script_args, req_subs, cwd, director_p, r
                         break
         if n == "*":
             words += [w.lower() for w in taken]  # the parsers disagree on this option: its words may be an action
+        if own is not None and full == "--config":
+            config = [_resolve_target_path(v, cwd, hg)[1] for v in ([value] if eq else taken)] == [(director_p / "director_work.json").resolve()]
+        if full == "--reader" and any(re.search(r"[\\/:.]", v) and _resolve_target_path(v, cwd, hg)[1].parent not in
+                                      (script_p.parent.resolve(), pathlib.Path(__file__).resolve().parent, (director_p / "adapters" / "antigravity").resolve())
+                                      for v in ([value] if eq else taken)):
+            return f"`{name_s} --reader` runs that file: before BRIEF.md is LOCKED only a reader of DIRECTOR/adapters/antigravity or DIRECTOR/tools"
         if full in READONLY_SCRIPT_OUTPUT_OPTIONS:
             for target in ([value] if eq else taken):
                 outs.setdefault(full, []).append(target)
@@ -992,6 +1006,11 @@ def _readonly_script_problem(script_p, script_args, req_subs, cwd, director_p, r
                     return prob
         j += 1 + len(taken)
     pos = [w.lower() for w in raw_pos]
+    if len(script_args) == 1 and script_args[0] in ("-h", "--help"):
+        return None  # argparse prints the help and stops
+    if own is not None and not config:
+        return (f"`{name_s}` acts by the project's config: run it in `{director_p.parent.as_posix()}` or with "
+                f"--config {(director_p / 'director_work.json').as_posix()}")
     implied = READONLY_SCRIPT_SUB_OUTPUT.get((name_s, pos[0])) if pos else None
     if implied and not outs.get(implied[0]) and len(pos) > implied[1]:
         target = str(pathlib.PurePath(raw_pos[implied[1]]) / implied[2])
@@ -1300,10 +1319,7 @@ def _small_fix(parsed, targets, shell_cmds, director_p, hg, sg):
         call, problem = guard._normalize_call(raw)
         if problem or call["tool_name"] not in ("Edit", "MultiEdit", "Bash", "PowerShell"):
             return False, []
-        settings, books = director_p / "director_work.json", director_p / ".sessions.json"
-        if settings.is_file():
-            books = pathlib.Path((json.loads(settings.read_text(encoding="utf-8-sig")).get("agydw") or {}).get("sessions") or books)
-        if raw.get("agent_id") or not guard._user_here(call, raw, hg.load_sessions(books) if books.is_file() else None, hg):
+        if raw.get("agent_id") or not guard._user_here(call, raw, _sessions_of(director_p, hg), hg):
             return False, ["不算小修：看不出這是使用者自己的對話"]
         call["cwd"] = os.path.join(parsed["cwd"] or os.getcwd(), call["cwd"])
         if shell_cmds:  # a backtick: right in both shells, or it waits
@@ -1328,8 +1344,41 @@ def _small_fix(parsed, targets, shell_cmds, director_p, hg, sg):
         return False, [f"不算小修：查不出來（{type(error).__name__}）"]
 
 
+def _agreed(parsed, shell_cmds, rules, director_p, tools_p, hg):
+    """6.0.0 KI-448: is all that waits on this line an action the user agreed to? His recorded yes (consent.py) is for exactly that push,
+    removal, delete or publishing, and agy_guard takes it out of the line before it judges; the same code is asked here, so the two never
+    differ. What is left of the line is judged as ever. It only looks (`look`): the yes is used by agy_guard, for the same call. Only in
+    the user's own conversation, only for a shell line; nothing that can be read is no yes."""
+    try:
+        raw, guard = parsed.get("raw") or {}, _COMMON.load_sibling(HERE, "agy_guard_main", prefix="_agy_sg_")
+        call, problem = guard._normalize_call(raw)
+        if problem or call["tool_name"] not in ("Bash", "PowerShell") or not shell_cmds:
+            return False
+        if raw.get("agent_id") or not guard._user_here(call, raw, _sessions_of(director_p, hg), hg):
+            return False
+        call = dict(guard._with_talk(call, raw, hg), look=True)
+        data, some = hg.load_rules(tools_p / "guard_rules.json"), False
+        for line, shell in shell_cmds:  # a backtick: right in both shells, or it waits
+            asked = dict(call, tool_name="PowerShell" if shell == "powershell" else "Bash", tool_input={"command": line})
+            left, done, _ = guard._released(asked, hg, data, "worker")
+            some = some or bool(done)
+            if not done or _prebrief_shell_problem(left["tool_input"]["command"], shell, rules, director_p, tools_p, parsed["cwd"], hg):
+                return False
+        return some
+    except Exception:  # noqa: BLE001 - not known is not agreed: the gate stops it as before
+        return False
+
+
+def _sessions_of(director_p, hg):
+    """Who is who (.sessions.json, or the file the project's config names), or None."""
+    settings, books = director_p / "director_work.json", director_p / ".sessions.json"
+    if settings.is_file():
+        books = pathlib.Path((json.loads(settings.read_text(encoding="utf-8-sig")).get("agydw") or {}).get("sessions") or books)
+    return hg.load_sessions(books) if books.is_file() else None
+
+
 def evaluate_call(parsed, brief_p, director_p, tools_p, rules, hg, sg, rules_path=None):
-    """Return `(allow, reason, decision)`; decision is ALLOW, ALLOW_STATE, ALLOW_UNLISTED, ALLOW_SMALL (reason: what to say) or DENY."""
+    """Return `(allow, reason, decision)`; decision is ALLOW, ALLOW_STATE, ALLOW_UNLISTED, ALLOW_SMALL (reason: what to say), ALLOW_AGREED or DENY."""
     tool = parsed["tool"]
     args = parsed["args"]
     cwd = parsed["cwd"]
@@ -1409,6 +1458,8 @@ def evaluate_call(parsed, brief_p, director_p, tools_p, rules, hg, sg, rules_pat
         for cmd_str, flavor in shell_cmds:
             prob = _prebrief_shell_problem(cmd_str, flavor, rules, director_p, tools_p, cwd, hg)
             if prob:
+                if _agreed(parsed, shell_cmds, rules, director_p, tools_p, hg):
+                    return True, "", "ALLOW_AGREED"
                 small, said = _small_fix(parsed, [], shell_cmds, director_p, hg, sg)
                 return (True, "\n".join(said), "ALLOW_SMALL") if small else (False, "; ".join([prefix + prob, *said]) + suffix, "DENY")
         return True, "", "ALLOW"

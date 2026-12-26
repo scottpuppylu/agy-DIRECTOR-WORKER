@@ -1,0 +1,128 @@
+# 6.0.0 (KI-471): what an ordinary push runs. Not a release: main, candidate/ branches and pull requests run selftest.yml, which leaves
+# nothing out. The job `plan` says which groups run here and in how many parts, and why the others do not (tools/selftest.py --cloud-plan):
+#   the base     every group on Windows and Linux; after a change of test files alone, those that did not pass and those it touches
+#   a variant    the base is green with the same files: the groups that look at a file of the platform. The base is red: nothing, the plan
+#                stops and says so. Its own adapter tests are in its own workflow
+# The last job `counted` is red when a group the plan chose did not end.
+# A newer push to the same branch ends the older run. The same file in the base and in every variant.
+# Third-party actions are pinned to a commit SHA; the comment names the release.
+name: try
+
+on:
+  push:
+    branches-ignore: [main, "candidate/**", gh-pages]
+
+permissions:
+  contents: read
+  actions: read  # the logs of earlier runs: what passed there, and what it looked at
+
+concurrency:
+  group: try-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      windows: ${{ steps.plan.outputs.windows }}
+      linux: ${{ steps.plan.outputs.linux }}
+      pick_windows: ${{ steps.plan.outputs.pick_windows }}
+      pick_linux: ${{ steps.plan.outputs.pick_linux }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -I -X utf8 tools/selftest.py --cloud-plan
+
+  windows:
+    needs: plan
+    if: ${{ needs.plan.outputs.windows != '[]' }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.windows) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - shell: bash
+        env:
+          PICK: ${{ needs.plan.outputs.pick_windows }}
+        run: python -I -X utf8 tools/selftest.py --jobs 4 --part ${{ matrix.part }} "--pick=$PICK"
+
+  # --looks-at: the same groups, and the system writes down which files each of them looked at; the next plan goes by that.
+  linux:
+    needs: plan
+    if: ${{ needs.plan.outputs.linux != '[]' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.linux) }}
+    env:
+      LANG: C.UTF-8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          path: "dw 專案 路徑"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.9"
+      - working-directory: "dw 專案 路徑"
+        env:
+          PICK: ${{ needs.plan.outputs.pick_linux }}
+        run: |
+          command -v strace > /dev/null || sudo apt-get install -y -q strace
+          python -I -X utf8 tools/selftest.py --jobs 4 --looks-at --part ${{ matrix.part }} "--pick=$PICK"
+
+  counted:
+    needs: [plan, windows, linux]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PICK_WINDOWS: ${{ needs.plan.outputs.pick_windows }}
+          PICK_LINUX: ${{ needs.plan.outputs.pick_linux }}
+        run: python3 -I -X utf8 tools/selftest.py --cloud-count
+
+  # What takes a minute and would stop a release: the list of regression tests, no manual step for the user, the choice page in Chrome.
+  small:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python -I -X utf8 tools/regress_all.py --check
+      - if: ${{ !cancelled() }}
+        run: python -I -X utf8 tools/manual_step_scan.py --summary
+      - if: ${{ !cancelled() }}
+        env:
+          DW_REQUIRE_BROWSER: "1"
+        run: python -I -X utf8 tools/browser_check.py --chrome "$(command -v google-chrome)"

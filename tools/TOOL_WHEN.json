@@ -33,6 +33,7 @@
     "hash_check": {"when": "on_demand"},
     "have_it": {"when": "dispatch", "via": ["dispatch_check", "gate_check"]},
     "heard": {"when": "library"},
+    "heavy_run": {"when": "on_demand"},
     "hints": {"when": "library"},
     "hook_guard": {"when": "hook"},
     "inject_scan": {"when": "hook"},

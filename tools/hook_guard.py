@@ -3,7 +3,11 @@
 Claude Code runs it before every Bash / PowerShell tool call and passes the call as JSON on stdin. A call nothing
 flags exits 0 silently, so it costs no context. What a flagged call gets depends on --mode:
 6.0.0 (KI-418): pushing, publishing or sending, deleting, paying and loosening the safety settings stop in EVERY mode (exit 2) while the
-user's yes is not on record (consent.py): asks_first. What follows is about everything else.
+user's yes is not on record (consent.py): asks_first. 6.0.0 (KI-475) asks the same way before a database, a volume or a cloud store is deleted (G59),
+before changes of several files nobody committed are thrown away (git checkout ., overwrites) and before a mirror copy deletes in its target
+(rsync --delete, robocopy /MIR, mirror_loses); git is asked and the folders are compared, so what loses nothing is free. A call no check can read stops
+once in a conversation that is known, else it is a reminder (unread). What the guard is known to miss, and why that is left: "accepted" in GUARD_CLAIMS.json.
+What follows is about everything else.
   remind (default)  exit 0, the call runs; one JSON line on stdout: "systemMessage" (shown to the user) and
                     hookSpecificOutput.additionalContext (shown to the model), both "hook_guard reminder [ID]: reason",
                     the second with a note that this is only a reminder. A call the user approved in the conversation
@@ -17,7 +21,7 @@ so does a deny of a "secret" rule (G50-G52: reading .env, ~/.ssh, a token; with 
 conversation does not cover reading a secret, as in 1.3.0. Auto-pause and --review act in block mode only.
 
 Flagged: git push (any form, also `git -C <dir> push` and <drive>:\\...\\git.exe push), git reset --hard,
-git clean (except -n / --dry-run), bare git stash / stash pop / drop / clear (`git stash push -m <mark>`, list, show,
+git clean (except -n / --dry-run, read as git reads them), bare git stash / stash pop / drop / clear (`git stash push -m <mark>`, list, show,
 apply stay allowed), deleting a worktree, branch or tag, and ending processes by name (taskkill /IM or /FI, pkill,
 killall, Stop-Process without -Id, which also covers `Get-Process x | Stop-Process`).
 The line is split only outside quotes, and a quoted string is checked as a command only when a wrapper runs it
@@ -182,6 +186,7 @@ import datetime
 import fnmatch
 import functools
 import glob
+import hashlib
 import importlib.util
 import json
 import os
@@ -239,6 +244,11 @@ BLOCK_RULES = [
                    ["Bash", "for f in a b; do echo \"$f\" > /dev/null; done"],
                    ["Bash", "echo ${HOME:-/tmp} `date` $'a\\tb'"], ["PowerShell", "$f = 'a.md'; Get-Content $f | Select-Object -First 3"],
                    ["Bash", "sort -ro out.txt in.txt"]]},
+    {"id": "HOOK_UNREAD", "purpose": "6.0.0 KI-475: a call that holds something and that no check can read (a command that is neither a text nor a list of words) "
+     "stops once in a conversation, with what to do; the next ones, and one whose conversation is not known, only get a reminder",
+     "why_not_remind": "no rule looked at it, so it may be any call; once is enough to look, and a platform that changed its form must not stop all work",
+     "allowed": "it neither deletes, overwrites, pushes nor sends anything: the same call again runs; else write it as one plain command, or in a script file",
+     "negatives": [["Bash", "git status"], ["Bash", "echo '{\"command\": [1'"], ["PowerShell", "Get-Date"], ["Read", "README.md"]]},
     {"id": "ASK_FIRST", "purpose": "6.0.0 KI-418: pushing, publishing or sending, deleting, paying and loosening the safety settings wait "
      "for the user's yes on record, in every mode",
      "why_not_remind": "none of them can be taken back, and a host told not to ask runs what an ask or a reminder lets through",
@@ -975,6 +985,30 @@ def ours(text):
     return re.sub(r"(?:tools/)?\bconsent\.py\b", lambda _: " ".join([pathlib.Path(own[0]).name, *own[1:]]), text) if own else text
 
 
+def only_lists(args):
+    """6.0.0 (KI-475): does git clean with these words only list what it would delete? Read as git reads them (-nd, -ndX, --dry): the last of
+    --dry-run and --no-dry-run counts, what stands after -e is a pattern (-e -n deletes) and after -- a path."""
+    dry, i = False, 0
+    while i < len(args) and args[i] != "--":
+        word = str(args[i])
+        if word.startswith("--"):
+            if len(word) > 2 and "--dry-run".startswith(word):
+                dry = True
+            elif NO_DRY(word):
+                dry = False
+            elif len(word) > 2 and "--exclude".startswith(word):
+                i += 1
+        elif word.startswith("-"):
+            letters, pattern, value = word[1:].partition("e")
+            dry = dry or "n" in letters
+            i += bool(pattern and not value)
+        i += 1
+    return dry
+
+
+NO_DRY = lambda word: len(word) > 5 and "--no-dry-run".startswith(word)  # noqa: E731
+
+
 def git_reason(args):
     i = 0
     while i < len(args) and args[i].startswith("-"):
@@ -987,7 +1021,7 @@ def git_reason(args):
                 "yes record it (tools/consent.py grant) and run `git push REMOTE BRANCH`: the hook checks the record")
     if sub == "reset" and "--hard" in rest:
         return "git reset --hard is forbidden (docs/08); use a WIP commit or git restore on named files"
-    if sub == "clean" and not {"-n", "--dry-run"} & set(rest):
+    if sub == "clean" and not only_lists(rest):
         return "git clean is forbidden (docs/08); list the files with git clean -n and delete the ones you made by name"
     if sub == "stash":
         action = rest[0] if rest else ""
@@ -1335,6 +1369,120 @@ ENCODED_WAY = ("write the command in plain text (pwsh -Command \"...\") or in a 
                "every rule reads it")
 
 
+FETCHES = re.compile(r"(?i)(?<![\w-])(?:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)(?![\w-])")
+# the code a program is given is what a command in $(...) prints: bash -c "$(curl ...)", python3 -c `curl ...`, bash <<< "$(curl ...)"
+FETCHED_CODE = re.compile(r"""(?:\s(?:-[a-z]*c|-e|-E|-r|-p|-pe|--eval|--print)\s+|(?<![1-9])<<<\s*)["']?(?:\$\(|`)([^;|&)`]*)""")
+# programs that run what they read: {name: (options that give the code or only print something, options whose value is the next word)}
+READS_CODE = {**dict.fromkeys(("bash", "sh", "zsh", "dash", "ksh", "ash", "fish", "csh", "tcsh"), (r"-[a-z]*c[a-z]*|--version|--help", ("-o", "-O", "--rcfile", "--init-file"))),
+              **dict.fromkeys(("python", "py", "pypy"), (r"-[a-zA-Z]*[cmVh].*|--version|--help.*", ("-W", "-X"))),
+              "node": (r"-e|-p|-pe|--eval(?:=.*)?|--print(?:=.*)?|-v|-h|--version|--help|--v8-options|--check|-c", ("-r", "--require", "--import")),
+              "perl": (r"-(?:[a-zA-Z]*[eEnpv].*|c)|--version|--help", ("-I",)), "ruby": (r"-[a-zA-Z]*[envp].*|--version|--help", ("-I", "-r")),
+              "php": (r"-[rfRFBlvhi].*|--version|--help", ("-d", "-c"))}
+
+
+def fetches(text):
+    """Does the command of this text fetch something and print it? Not one that saves it in a file."""
+    words = [w for w in parse(text, "bash") if not getattr(w, "depth", 0)]
+    args = strip_wrappers(words[0], "bash")[0] if words else []
+    name = command_name(args[0]) if args else ""
+    if not FETCHES.fullmatch(name):
+        return False
+    shown = re.compile(r"-|/dev/(?:stdout|fd/1)|/proc/self/fd/1|.*\$.*")
+    rest, saved = [str(w) for w in args[1:]], name == "wget"
+    for k, word in enumerate(rest):
+        then = (rest + [""])[k + 1]
+        if re.fullmatch(r"\d?>>?", word) and word[:1] != "2" or re.fullmatch(r"1?>>?[^&].*", word):
+            return bool(shown.fullmatch(then if word.endswith(">") else word.lstrip("1>")))
+        long = re.fullmatch(r"--output(?:-document)?(?:=(.*))?", word)
+        short = re.fullmatch(r"-(?!-)[a-zA-Z]*O(.*)" if name == "wget" else r"-(?!-)[a-zA-Z#]*o(.*)", word)
+        if long or short:
+            saved = not shown.fullmatch((long or short).group(1) or then)
+        elif name == "curl" and re.fullmatch(r"-(?!-)[a-zA-Z#]*O|--remote-name(?:-all)?", word):
+            saved = True
+    return not saved
+
+
+def reader(name, rest):
+    """(its name in READS_CODE, its words) of a program that runs what it reads, or (None, [])."""
+    if name == "busybox" and rest[:1]:
+        name, rest = str(rest[0]), rest[1:]
+    name = re.sub(r"^(python|pypy)[\d.]+$", r"\1", name)
+    return (name, no_redirects(rest)) if name in READS_CODE else (None, [])
+
+
+def no_redirects(rest):
+    """The words of a command without its > file and 2>&1."""
+    out, skip = [], False
+    for word in rest:
+        if skip:
+            skip = False
+            continue
+        sent = None if getattr(word, "quoted", False) else re.fullmatch(r"[\d&*]*(?:<<<|<>|<|&?>>?[&|]?)(.*)", str(word), re.S)
+        if sent and not str(word).startswith("<<<"):
+            skip = not sent.group(1)
+        else:
+            out.append(word)
+    return out
+
+
+def runs_input(name, rest):
+    """Does this program run the text it gets on its input? Not with code (python -c, node -e, python -m json.tool) or a file of its own: then the
+    input is data for it."""
+    name, words = reader(name, rest)
+    if not name or any(re.match(r"\d*<(?![<&(])", str(w)) for w in rest):  # < file: it reads that
+        return False
+    code, valued = READS_CODE[name]
+    i = 0
+    while i < len(words):
+        word = str(words[i])
+        if word in ("-", "/dev/stdin", "/dev/fd/0") or word.startswith("-s") and code.startswith("-[a-z]*c"):
+            return True
+        if re.fullmatch(code, word) or not word.startswith("-"):
+            return False
+        i += 2 if word in valued else 1
+    return True
+
+
+def runs_fetched(command, depth=0):
+    """6.0.0 (KI-475): a script that comes straight from the net into something that runs it, seen by nobody: `curl ... | python3`,
+    `curl ... | (bash)`, `bash <(curl ...)`, `bash -c "$(curl ...)"`. None: none. A program of its own that reads the data, and a file that is
+    saved first, are something else."""
+    if not FETCHES.search(command):
+        return None
+    pieces, piped, fetched, blank = top_segments(command, "bash"), False, False, False
+    for k, (before, text) in enumerate(pieces):
+        if before == "|":
+            piped = fetched
+        elif not (blank and before in ("(", "{", "&")):  # | (bash), | { bash; } and |& bash read the pipe too
+            piped = False
+        blank = not text.strip()
+        words = [w for w in parse(text, "bash") if not getattr(w, "depth", 0)]
+        args = strip_wrappers(words[0], "bash")[0] if words else []
+        if not args:
+            continue
+        name, rest = command_name(args[0]), args[1:]
+        if piped and runs_input(name, rest):
+            return f"| {name}"
+        runs, read = reader(name, rest)
+        opens = re.search(r"<\s*$", text) and not re.search(r"[1-9]<\s*<\s*$", text) and (runs or name in ("source", "."))
+        if opens and pieces[k + 1:k + 2] and pieces[k + 1][0] == "(" and fetches(pieces[k + 1][1]):
+            names = [w for w in read if not re.match(r"\d?<", str(w))]
+            script = [w for n, w in enumerate(names) if not str(w).startswith("-") and not (n and str(names[n - 1]) in READS_CODE[runs][1])] if runs else []
+            fed = re.search(r"<\s*<\s*$", text)  # bash < <(...): its input, not a file it is given
+            if not script and (fed or not any(re.fullmatch(r"-[a-z]*s", str(w)) for w in names)) and not (runs and any(re.fullmatch(READS_CODE[runs][0], str(w)) for w in names)):
+                return f"{name} <(curl ...)"
+        code = FETCHED_CODE.search(text) if runs else None
+        own = code and [w for ws in parse(text[:code.start()], "bash") for w in strip_wrappers(ws, "bash")[0]][1:]  # bash x.sh -c "$(...)": words for x.sh
+        if code and fetches(code.group(1)) and all(w.startswith("-") for w in own):
+            return f'{name} "$(curl ...)"'
+        inner = string_run(name, rest)
+        found = inner and inner[1] == "bash" and depth < 8 and runs_fetched(inner[0], depth + 1)
+        if found:
+            return found
+        fetched = piped or bool(FETCHES.fullmatch(name))
+    return None
+
+
 def hidden_script(command, shell="bash", depth=0):
     """5.0.0 C2A (C1A ruling 6): what keeps a script out of sight of every rule: text piped into a shell
     (`curl ... | bash`, `cat s.sh | sh -s`), eval of an expansion, powershell -EncodedCommand; also inside
@@ -1365,7 +1513,7 @@ def hidden_script(command, shell="bash", depth=0):
 
 def reason(command, shell="bash"):
     command = resolve_names(command, shell)[0]
-    hidden = hidden_script(command, shell)
+    hidden = hidden_script(command, shell) or shell == "bash" and runs_fetched(command)
     if hidden and hidden.endswith("-EncodedCommand"):
         return join_allowed(f"the `{hidden}` value is no readable base64 of UTF-16LE text (or is only known when the "
                             "line runs), so no rule can read what it runs (5.0.0 KI-241)", ENCODED_WAY)
@@ -1484,8 +1632,17 @@ WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 SHELL_TOOLS = ("Bash", "PowerShell", "Monitor")  # Monitor runs a shell command; checked as Bash
 PATH_FIELDS = ("file_path", "notebook_path", "path")
 PATTERN_FIELDS = {"Grep": "glob", "Glob": "pattern"}  # a file pattern under the search path, checked like a path
-OPTS_WITH_VALUE = {"git": GIT_OPTS_WITH_VALUE, "gh": {"-R", "--repo"}, "aws": {"--profile", "--region", "--output", "--endpoint-url"},
-                   "az": {"--subscription", "--output", "-o", "--query"}, "gcloud": {"--project", "--account", "--configuration"},
+OPTS_WITH_VALUE = {"git": GIT_OPTS_WITH_VALUE, "gh": {"-R", "--repo"}, "aws": {"--profile", "--region", "--output", "--endpoint-url", "--query", "--color", "--ca-bundle",
+                           "--cli-read-timeout", "--cli-connect-timeout", "--cli-binary-format"},
+                   "az": {"--subscription", "--output", "-o", "--query", "--name", "-n", "--resource-group", "-g"},
+                   "gcloud": {"--project", "--account", "--configuration", "--format", "--filter", "--region", "--zone", "--location", "--verbosity"},
+                   # 6.0.0 (KI-475): so that `docker --context prod compose down -v` and `kubectl -n dev delete ns x` are read right
+                   "docker": {"-f", "--file", "-p", "--project-name", "--project-directory", "-H", "--host", "-c", "--context", "-l", "--log-level", "--config",
+                              "--profile", "--env-file", "--ansi", "--progress"},
+                   "docker-compose": {"-f", "--file", "-p", "--project-name", "--project-directory", "--profile", "--env-file", "--ansi", "--progress"},
+                   "kubectl": {"-n", "--namespace", "--context", "--cluster", "--user", "--kubeconfig", "-l", "--selector", "-s", "--server", "--as", "-f",
+                               "--filename", "-o", "--output", "--grace-period", "--timeout", "--field-selector"},
+                   "helm": {"-n", "--namespace", "--kube-context", "--kubeconfig", "--timeout"},
                    # 5.0.0 (KI-156): the value of a context / count option is not the pattern or a file
                    "grep": {"-A", "-B", "-C", "-m", "--max-count", "-d", "-D", "--context"},
                    "rg": {"-A", "-B", "-C", "-m", "--max-count", "-g", "--glob", "-t", "--type", "-T", "--type-not", "-j", "-M"}}
@@ -1643,7 +1800,7 @@ def rule_problems(rule, seen):
         out += [f"{rid}: match {m['kind']} needs a list {key}" for key in KINDS[m["kind"]] if not string_list(m.get(key))]
         if "args" in m and not (isinstance(m["args"], list) and all(string_list(alts) for alts in m["args"])):
             out.append(f"{rid}: args must be a list of word lists")
-        for key in ("bare", "shell_write", "shown"):
+        for key in ("bare", "shell_write", "shown", "sql"):
             if key in m and not isinstance(m[key], bool):
                 out.append(f"{rid}: {key} must be true or false")
         if m["kind"] == "mcp" and not (string_list(m.get("words", m.get("tools"))) and string_list(m.get("tools", m.get("words")))):
@@ -1651,7 +1808,7 @@ def rule_problems(rule, seen):
         for key in ("path_args", "path_except"):
             if key in m and not string_list(m[key], empty=key == "path_except"):
                 out.append(f"{rid}: {key} must be a list of globs")
-        for key in ("cmd", "arg_search") if m["kind"] == "shell" else ():
+        for key in ("cmd", "arg_search", "word_search", "args_search") if m["kind"] == "shell" else ():
             if not string_list(m.get(key, []), empty=True):
                 out.append(f"{rid}: {key} must be a list of regexes")
                 continue
@@ -3420,6 +3577,9 @@ def simple_commands(command, shell="bash", depth=0, values=None, scripts=None):
                 yield from simple_commands(*inner, depth + 1, run_values(name, rest, values), scripts)
 
 
+OPTS_WITH_VALUE.update({"oc": OPTS_WITH_VALUE["kubectl"], "podman": OPTS_WITH_VALUE["docker"], "podman-compose": OPTS_WITH_VALUE["docker-compose"]})
+
+
 def positional(name, rest):
     """The words of a command that are not options (git -C dir / gh -R repo skip their value too), lower case."""
     out, i, with_value = [], 0, OPTS_WITH_VALUE.get(name, set())
@@ -3434,13 +3594,34 @@ def positional(name, rest):
 
 def searched(m, rest):
     """The texts an arg_search looks in: the words, and for a "shown" match also what a name set earlier on the line
-    stands for (5.1.0 KI-296: k=$API_KEY; echo $k shows the key)."""
+    stands for (5.1.0 KI-296: k=$API_KEY; echo $k shows the key). A "sql" match (6.0.0 KI-475) reads those too, without the text in '...'."""
+    if m.get("sql"):
+        return [no_literals(str(t)) for a in rest for t in (a, *getattr(a, "alts", ()))]
     return [t for a in rest for t in ((a, *getattr(a, "alts", ())) if m.get("shown") else (a,))]
+
+
+def no_literals(text):
+    """SQL without what stands in '...': SELECT 'drop table x' drops nothing. A text in which a quote may end in another way, or which may run
+    a quoted text, stays as it is."""
+    if text.count("'") % 2 or re.search(r"[\\\"`$#]|--|/\*|\b(?i:execute|exec|prepare|perform|eval|query\w*|dblink\w*|sp_executesql|system)\b", text):
+        return text
+    return re.sub(r"'[^']*'", "''", text)
+
+
+def fed_text(line, shell):
+    """6.0.0 (KI-475): (program, Args of the text it reads) of each program of a line whose input is written on the line too: a here-document,
+    or echo / printf before the |. LINE: with its here-documents."""
+    for text, bodies in line_segments(line, shell):
+        commands = list(simple_commands(FD_DUP.sub(" ", text), shell))
+        told = [str(b) for b in bodies] + ([" ".join(map(str, r)) for n, r in commands if n in ("echo", "printf", "write-output")] if "|" in text else [])
+        for name, _ in commands if told else ():
+            yield name, Args(["\n".join(told)])
 
 
 def shell_match(m, name, rest, cwd=None, home=""):
     """cmd: regexes for the whole command name (lower case); args: the first non-option words in turn; flags /
     not_flags: regexes, some / no word must match whole; bare: no words at all; arg_search: a regex found in some word;
+    6.0.0 (KI-475): args_search: as args, a regex for each word; word_search: a regex for some non-option word, whole;
     path_args: some non-option word, as a path from the hook cwd, matches a glob (and no path_except glob)."""
     if not any(re.fullmatch(c, name, re.I) for c in m["cmd"]):
         return False
@@ -3448,6 +3629,10 @@ def shell_match(m, name, rest, cwd=None, home=""):
     if len(words) < len(m.get("args", [])) or any(words[k] not in [w.lower() for w in alts] for k, alts in enumerate(m.get("args", []))):
         return False
     if m.get("bare") and rest:
+        return False
+    if len(words) < len(m.get("args_search", [])) or any(not re.fullmatch(r, w) for r, w in zip(m.get("args_search", []), words)):
+        return False
+    if m.get("word_search") and not any(re.fullmatch(r, w) for r in m["word_search"] for w in words):
         return False
     if m.get("arg_search") and not any(re.search(r, a) for r in m["arg_search"] for a in searched(m, rest)):
         return False
@@ -4285,7 +4470,9 @@ def delete_check(data, hits, commands, cwd, home, now=None, call=None):
     named = delete_targets(data, commands, cwd, home)
     rest = [h for h in hits if h[1] != "G10"]
     # a scratch, temp or cache folder counts only when the command itself names it, not because the hook runs there
-    scratch = bool(named) and all(any(under_glob(g, word, home) for g in conf["skip"]) for word, _ in named)
+    # 6.0.0 (KI-475): nor does one the name leaves again (Temp/../../Roaming): it is read with its .. worked out
+    settled = lambda word: posixpath.normpath(str(word).replace("\\", "/")) if ".." in str(word) else word  # noqa: E731
+    scratch = bool(named) and all(any(under_glob(g, word, home) and under_glob(g, settled(word), home) for g in conf["skip"]) for word, _ in named)
     # 5.1.0 (KI-298): a wildcard or a whole folder in a scratch folder several agents share; a cache in it is nobody's
     cache = [g for g in conf["skip"] if g not in conf["shared"] and not re.search(r"(?i)/te?mp/", g)]
     wide = [(w, full) for w, full in named if any(under_glob(g, w, home) for g in conf["shared"])
@@ -5662,6 +5849,67 @@ PS_LINE = re.compile(r"(?i)\$env:|(?:^|[\s;|({])(?:get|set|remove|new|copy|move|
                      r"foreach|test|convertfrom|convertto|clear|rename|add)-[a-z]+(?![\w-])")
 
 
+def one_line(call):
+    """6.0.0 (KI-475): the call with its command as one line: some platforms send the words as a list (["bash", "-lc", "rm -rf x"]), and every check
+    here reads a line. A word that is not plain is quoted, but for && and the like; a list whose first item is a piece of a line is joined as it is."""
+    given = call.get("tool_input")
+    words = given.get("command") if isinstance(given, dict) else None
+    if not isinstance(words, list) or not words or not all(isinstance(w, str) for w in words):
+        return call
+    if len(words) == 1 or re.search(r"\s", words[0].strip()) and not os.path.isabs(words[0]):
+        return dict(call, tool_input=dict(given, command=" ".join(words)))
+    quote = (lambda w: "'" + w.replace("'", "''") + "'") if call.get("tool_name") == "PowerShell" else (lambda w: "'" + w.replace("'", "'\\''") + "'")
+    said = [w if re.fullmatch(r"[\w./:=@%+,\\-]+|&&|\|\|?|;|\d?>>?|<|\d?>&\d", w) and not (w.count("\\") and call.get("tool_name") != "PowerShell") else quote(w) for w in words]
+    return dict(call, tool_input=dict(given, command=("& " if call.get("tool_name") == "PowerShell" and said[0][:1] == "'" else "") + " ".join(said)))
+
+
+UNREAD = "hook-input-unread"  # the name consent.ask_tool keeps "told once in this conversation" under
+
+
+def unread(text):
+    """(what cannot be read, the call as far as it can be told) of a hook's input that holds something no check can look at, or (None, call). Silent as
+    before: nothing at all, a call without a command, and what no tool runs either (a command that is a number, an input that is a plain text)."""
+    try:
+        call = json.loads(text) if text.strip() else {}
+    except ValueError:
+        return "輸入不是完整的 JSON", {}
+    if not isinstance(call, dict):
+        return ("輸入不是一個動作（不是 JSON 物件）", {}) if call else (None, {})
+    given = call.get("tool_input")
+    if isinstance(given, str) and given.strip():
+        try:
+            given = json.loads(given)
+        except ValueError:
+            pass
+        if isinstance(given, dict):
+            call = dict(call, tool_input=given)
+    call = one_line(call)
+    if given and isinstance(given, list):
+        return "工具的輸入（tool_input）是一串清單，不是一組欄位", dict(call, tool_input={})
+    line = call["tool_input"].get("command") if isinstance(call.get("tool_input"), dict) else None
+    if call.get("tool_name") in SHELL_TOOLS and line and isinstance(line, (dict, list)):
+        return "指令（command）不是文字，也不是一串字", call
+    return None, call
+
+
+def unread_once(call):
+    """Stop now? True for the first such call of a conversation. Not when the conversation is not known (it would stop every time), nor when that
+    it was told cannot be kept, nor for a sample of a check."""
+    if os.environ.get("DW_HOOK_SAMPLE") or not isinstance(call.get("session_id"), str) or not call["session_id"].strip():
+        return False
+    try:
+        return load_consent().ask_tool(call, UNREAD, UNREAD)
+    except Exception:  # noqa: BLE001 - see above
+        return False
+
+
+def unread_text(what, stop):
+    return (f"hook_guard {'BLOCKED ' if stop else 'reminder '}[HOOK_UNREAD]: 守門讀不懂這次的動作（{what}），所以沒有檢查過。"
+            + ("先停一次，不是不准。先看這個動作會不會刪除、覆蓋、推送或傳送東西：不會，就照原樣再做一次（同一個對話不會再停）；會，就改成一行普通的指令，"
+               "或把指令存成腳本檔再執行，讓守門看得到。" if stop else "這次照做。會刪除、覆蓋、推送或傳送東西的，改成一行普通的指令或腳本檔再做。")
+            + "常常出現就回報總監：可能是平台換了格式，守門要更新。")
+
+
 def shell_view(call):
     """5.1.0 (KI-312): the call of an MCP tool whose input has a command text (a terminal of an MCP server), as the Bash
     or PowerShell call it amounts to; mcp_tool keeps its name. Any other call comes back as it is. An args list is
@@ -5746,6 +5994,8 @@ def decide(data, profile, call, rules_path, full=None, held=None):
     # 5.1.0 (KI-296): another rule with a "shown" match (G57) is read the same way, on its own
     other = {r["id"]: [ps_shown(s, [r], cwd, home) for s in scripts] for r in data["rules"] if scripts and r not in secret
              and any(m.get("shown") for m in as_list(r["match"]))}
+    clients = [c for r in data["rules"] for m in as_list(r["match"]) if m.get("sql") for c in m["cmd"]] if shell_call and re.search(r"<<|\||@['\"]", source) else []
+    fed = list(fed_text(source, shell)) if clients and re.search(rf"(?i)(?<![\w-])(?:{'|'.join(clients)})(?![\w-])", source) else []  # 6.0.0 (KI-475)
     for rule in data["rules"]:
         decision = rule_decision(rule, profile)
         if decision == "none":
@@ -5772,7 +6022,7 @@ def decide(data, profile, call, rules_path, full=None, held=None):
             continue
         for m in as_list(rule["match"]):
             if (m["kind"] == "shell" and rule.get("category") != "secret"
-                    and any(shell_match(m, n, r, cwd, home) for n, r in commands
+                    and any(shell_match(m, n, r, cwd, home) for n, r in (commands + fed if m.get("sql") else commands)
                             if not (read and m.get("shown") and getattr(r, "ps", False)))
                     or m["kind"] == "path" and path_match(m, tool, targets, home)
                     or m["kind"] == "path" and m.get("shell_write") and shell_write_match(m, commands, line_targets + inline, cwd, home, command if shell_call else "")
@@ -5892,7 +6142,7 @@ def block_type(rule, data=None):
         return "loop"
     if head in ("builtin", "protected"):
         return head
-    if head == "HOOK_ERROR":
+    if head in ("HOOK_ERROR", "HOOK_UNREAD"):
         return "error"
     if head == "G00":
         return "self"
@@ -6176,7 +6426,7 @@ def consent_action(action, text):
     if action["kind"] == "run":
         folder = action["folder"] or os.getcwd()
         return {"kind": "run", "gone": action["gone"], "hard": False, "folder": folder, "repo": common_dir(folder), "remote": None, "url": None,
-                "names": action["names"], "at": {}, "called": action.get("called") or {}, "text": " ".join(text.split()), "head": action.get("head"),
+                "names": action["names"], "at": action.get("at") or {}, "called": action.get("called") or {}, "text": " ".join(text.split()), "head": action.get("head"),
                 "args": None if action["gone"] or action["names"][0].startswith("edit ") else rule_path(folder, None)}
     tree = action["kind"] == "worktree"
     remote = action.get("remote")
@@ -6212,6 +6462,7 @@ def released(call, command, shell, now=None, data=None, profile="worker"):
     """data (6.0.0, KI-418): the rules, so that a yes also covers a line that publishes or deletes files (run_action). (the line with each approved action replaced by `git version`, [(action text, the user's words, time)], notes).
     The line as it is when nothing on it is approved."""
     words = {c for r in (data or {}).get("rules", ()) if r.get("category") in RUN_KINDS for m in as_list(r["match"]) if m["kind"] == "shell" for c in m["cmd"]}
+    words |= {"git", "rsync", "robocopy"} if data else set()  # 6.0.0 (KI-475)
     asked = isinstance(command, str) and words and re.search(rf"(?i)(?<![\w-])(?:{'|'.join(sorted(words))})(?![\w-])", command)
     if not isinstance(command, str) or not asked and not re.search(
             r"\b(?:push|worktree)\b|\bbranch\b[^\n;|&]*\s(?:-d|-D|--delete)(?![\w-])", command):
@@ -6253,8 +6504,10 @@ def released(call, command, shell, now=None, data=None, profile="worker"):
 # host is told not to ask (bypassPermissions): so these stop in every mode, unless his yes is on record (consent.py). One question for
 # main, --hook pre-tool and every platform's guard: asks_first. ----
 SIX = {"force_push": "推送", "push": "推送", "send": "公開或送出", "delete": "刪除", "disk": "刪除", "tag": "刪除或移動標籤", "session": "刪除對話",
-       "rewrite": "改寫歷史", "approval": "改使用者同意的紀錄", "self": "改這個守門", "config": "放寬安全"}
-RUN_KINDS = ("send", "delete", "tag")  # a yes can be recorded for exactly this line (send, tag) or for these files (delete)
+       "rewrite": "改寫歷史", "approval": "改使用者同意的紀錄", "self": "改這個守門", "config": "放寬安全",
+       # 6.0.0 (KI-475): gone at once, with no recycle bin and nothing in git
+       "data": "刪除資料庫、儲存區或雲端上的東西", "overwrite": "丟掉還沒提交的修改", "mirror": "用鏡像複製刪掉目的地的檔案"}
+RUN_KINDS = ("send", "delete", "tag", "data")  # a yes can be recorded for exactly this line (send, tag, data) or for these files (delete)
 MCP_ASKED = ("delete", "send", "pay", "config")  # of an MCP tool the Director registers what it does (mcp_question)
 LOOSER = {"bypassPermissions", "dontAsk", "auto", "acceptEdits"}
 
@@ -6301,6 +6554,94 @@ def comes_back(path):
 WIPE = "git reset --hard 和 git clean 一次丟掉所有沒提交的東西：先提交一個存檔點，或只還原、只刪點名的檔案"
 
 
+def git_place(rest, folder):
+    """The folder a git command works in: FOLDER and its -C steps; None when that cannot be told from the words."""
+    i = 0
+    while i < len(rest) and rest[i].startswith("-"):
+        if rest[i] == "-C" and i + 1 < len(rest):
+            folder = arg_path(str(word_alts(rest[i + 1])[0]), folder) if folder else None
+            folder = None if folder and re.search(r"[$`]", folder) else folder
+        elif re.match(r"--(?:git-dir|work-tree)(?:=|$)", rest[i]):
+            folder = None
+        i += 2 if rest[i] in GIT_OPTS_WITH_VALUE else 1
+    return folder
+
+
+CHECKOUT_VALUES = {"--source", "--conflict", "--orphan", "--pathspec-from-file"}
+
+
+def overwrites(rest, folder):
+    """6.0.0 (KI-475): the files whose changes nobody committed this git checkout / restore / switch throws away, when it takes more than files named
+    one by one: git checkout ., git restore src, git checkout -f. [] : none; None: it does, and which cannot be told. A file named by itself is
+    the narrow way, and switching branches is git's own to refuse. git is asked, so a clean tree never stops."""
+    sub, args = git_split(rest)
+    args, folder = no_redirects(args), git_place(rest, folder)
+    letters, longs, named, paths, i = set(), set(), [], None, 0
+    while i < len(args):
+        word = str(args[i])
+        if word == "--":
+            paths = args[i + 1:]
+            break
+        if word.startswith("--"):
+            longs.add(word.split("=")[0])
+            i += word in CHECKOUT_VALUES
+        elif word.startswith("-") and len(word) > 1:
+            for k, letter in enumerate(word[1:], 2):
+                letters.add(letter)
+                if letter in "bBcCs":  # a branch, a tree: the rest of the word or the next one
+                    i += k == len(word)
+                    break
+        else:
+            named.append(args[i])
+        i += 1
+    if letters & set("ph") or longs & {"--patch", "--help"}:
+        return []
+    if sub in ("checkout", "switch") and ("f" in letters or longs & {"--force", "--discard-changes"}):
+        said = None if folder is None else git_text(folder, "-c", "core.quotepath=off", "status", "--porcelain", "--untracked-files=no")
+        return git_said(folder, said, 3)
+    if sub == "switch" or sub == "checkout" and (letters & set("bBdt") or longs & {"--orphan", "--track", "--detach"}):
+        return []
+    if sub == "restore":
+        staged = "S" in letters or "--staged" in longs
+        if staged and not ("W" in letters or "--worktree" in longs):
+            return []
+        targets, head = named + list(paths or ()), staged or "s" in letters or "--source" in longs
+    else:
+        targets, head = (named, False) if paths is None else (paths, bool(named))
+    wide = ["."] if "--pathspec-from-file" in longs else []
+    for word in targets:
+        for text in map(str, word_alts(word)):
+            if getattr(word, "unknown", False):  # $(git diff --name-only): any number of files
+                wide.append(".")
+            elif text.startswith(":") or re.search(r"[*?\[]", text) or text.strip("./\\") == "" or folder and os.path.isdir(arg_path(text, folder)):
+                wide.append(text)
+    if not wide:
+        return []
+    head = head or sub == "checkout" and paths is None and len(targets) > len(wide)  # git checkout HEAD .
+    said = None if folder is None else git_text(folder, "-c", "core.quotepath=off", "diff", "--name-only", *(["HEAD"] if head else []), "--", *wide)
+    return git_said(folder, said, 0)
+
+
+def git_said(folder, said, cut):
+    """The names of a git answer; None: no answer, though there is a repository."""
+    if said is None and folder is not None and git_text(folder, "rev-parse", "--show-toplevel") is None:
+        return []
+    return None if said is None else [line[cut:].strip() for line in said.splitlines() if line.strip()]
+
+
+def some_names(names):
+    return f"（{'、'.join(names[:3])}{' …' if len(names) > 3 else ''}）" if names else ""
+
+
+def overwrite_text(rest, folder):
+    try:
+        names = overwrites(rest, folder)
+    except GitSilent:
+        names = None
+    return (f"這會一次丟掉 {len(names)} 個檔案還沒提交的修改{some_names(names)}" if names else "這會一次丟掉還沒提交的修改（看不到是哪些檔案）") + (
+        "，git 救不回來，也可能是別人正在改的。先提交一個存檔點（git add、git commit），或只還原點名的檔案（git restore 檔名），就不用問")
+
+
 def git_loses(rest, folder):
     """What a git command takes away for good (or a branch, a worktree), or ""; what would lose nothing now is not one."""
     sub, args = git_split(rest)
@@ -6313,13 +6654,117 @@ def git_loses(rest, folder):
     if sub in ("filter-branch", "filter-repo") and not {"--analyze", "--dry-run", "--help", "-h"} & set(args):
         return SIX["rewrite"]  # KI-430: every commit gets another number, and what was filtered out is gone
     try:
+        places = {folder, git_place(rest, folder)} if sub in ("reset", "clean") else ()  # KI-475: git -C other reset --hard loses what is there
         if sub == "reset" and "--hard" in args:
-            return "" if folder and git_text(folder, "status", "--porcelain", "--untracked-files=no") == "" else "丟掉還沒提交的修改"
-        if sub == "clean" and not {"-n", "--dry-run"} & set(args) and not any(re.fullmatch(r"-[a-z]*n[a-z]*", a) for a in args):
-            return "" if folder and git_text(folder, "clean", "-n", *args) == "" else "刪除沒提交過的檔案"
+            return "" if all(p and git_text(p, "status", "--porcelain", "--untracked-files=no") == "" for p in places) else "丟掉還沒提交的修改"
+        if sub == "clean" and not only_lists(args):
+            asked = [a for a in args if not NO_DRY(str(a))]  # KI-475: with it our own question would delete them
+            return "" if all(p and git_text(p, "clean", "-n", *asked) == "" for p in places) else "刪除沒提交過的檔案"
+        if sub in ("checkout", "restore", "switch") and overwrites(rest, folder) != []:
+            return SIX["overwrite"]
     except GitSilent:
         return "丟掉沒提交的東西"
     return ""
+
+
+RSYNC_VALUES = {"--exclude", "--include", "--exclude-from", "--include-from", "--files-from", "--filter", "--rsh", "--rsync-path", "--temp-dir", "--bwlimit",
+                "--log-file", "--port", "--compare-dest", "--copy-dest", "--link-dest", "--backup-dir", "--suffix", "--max-size", "--min-size", "--timeout",
+                "--contimeout", "--chmod", "--chown", "--remote-option", "--block-size", "--password-file", "--partial-dir", "--skip-compress", "--usermap",
+                "--groupmap", "--out-format", "--max-delete", "--modify-window", "--protocol", "--sockopts", "--checksum-choice", "--compress-choice"}
+
+
+def mirror(name, rest):
+    """(sources, target, a deleted file may be one the source has too) of a mirror copy that deletes (rsync --delete, robocopy /MIR), or None."""
+    words, named = no_redirects(rest), []
+    if name == "rsync":
+        i, long, letters = 0, set(), set()
+        while i < len(words):
+            word = str(words[i])
+            if word.startswith("--"):
+                long.add(word.split("=")[0])
+                i += word in RSYNC_VALUES
+            elif word.startswith("-") and len(word) > 1:
+                for k, letter in enumerate(word[1:], 2):
+                    letters.add(letter)
+                    if letter in "efTMB@":
+                        i += k == len(word)
+                        break
+            else:
+                named.append(words[i])
+            i += 1
+        if not any(re.fullmatch(r"--del(?:ete(?:-\w+)*)?", w) for w in long) or "n" in letters or long & {"--dry-run", "--list-only", "--help", "--version"}:
+            return None
+        return (named[:-1], named[-1], "--delete-excluded" in long) if len(named) > 1 else None
+    if name == "robocopy":
+        flags = {re.sub(r"^[/-]+", "/", str(w).lower()) for w in words if re.match(r"[/-]", str(w))}
+        if not flags & {"/mir", "/purge"} or "/l" in flags:
+            return None
+        named = [w for w in words if not re.fullmatch(r"[/-]{1,2}[A-Za-z0-9]+(?:[:+-].*)?", str(w))]
+        named = named if len(named) > 1 else words
+        return (named[:1], named[1], False) if len(named) > 1 else None
+    return None
+
+
+def only_there(sources, target, most=20_000, seconds=2):
+    """The files and folders of TARGET no SOURCE has, or None when that cannot be told (too many, a source that is not a folder here)."""
+    if not all(os.path.isdir(s) for s in sources):
+        return None
+    out, seen, until = [], 0, time.monotonic() + seconds
+    for here, dirs, files in os.walk(target):
+        part = os.path.relpath(here, target)
+        for name in sorted(dirs) + files:
+            seen += 1
+            if seen > most or time.monotonic() > until:
+                return None
+            if not any(os.path.lexists(os.path.join(s, part, name)) for s in sources):
+                out.append(os.path.normpath(os.path.join(part, name)).replace("\\", "/"))
+        dirs[:] = [d for d in dirs if any(os.path.isdir(os.path.join(s, part, d)) for s in sources)]
+    return out
+
+
+def mirror_loses(name, rest, folder):
+    """6.0.0 (KI-475): (target, the names a mirror copy deletes there or None when that cannot be told), or None: a trial run, a target that is not
+    there yet, is empty, has nothing the source lacks, or that git or a build tool gives back loses nothing."""
+    found = mirror(name, rest)
+    if not found:
+        return None
+    sources, target, more = found
+    for text in map(str, word_alts(target)):
+        full = None if getattr(target, "unknown", False) or re.match(r"[\w.@-]{2,}:|rsync:", text) else arg_path(text, folder or os.getcwd())
+        if full is None or re.search(r"[$%`]", full) or not folder and not os.path.isabs(text):
+            return text, None
+        try:
+            if comes_back(full.rstrip("/")) or os.path.isdir(full) and not os.listdir(full):
+                continue
+        except OSError:
+            return text, None
+        groups = {}  # rsync src dst goes to dst/src, rsync src/ dst to dst itself
+        for source in sources:
+            whole = str(word_alts(source)[0])
+            place = arg_path(whole, folder or os.getcwd()).rstrip("/")
+            inside = name == "robocopy" or re.search(r"(?:^|[\\/])\.{0,2}$", whole)
+            if getattr(source, "unknown", False) or re.search(r"[$%`*?\[]", place) or re.match(r"[\w.@-]{2,}:", whole):
+                return text, None
+            groups.setdefault(full.rstrip("/") + ("" if inside else "/" + place.rsplit("/", 1)[-1]), []).append(place)
+        gone = []
+        for there, places in groups.items():
+            names = None if more else only_there(places, there) if os.path.isdir(there) else []
+            if names is None:
+                return text, None
+            gone += names
+        if gone:
+            return text, gone
+    return None
+
+
+def mirror_text(target, names):
+    return (f"這是鏡像複製：{target} 裡來源沒有的{f' {len(names)} 項{some_names(names)}' if names else '檔案'}會全部刪掉，git 和資源回收筒都救不回來。"
+            "先試跑看會刪哪些（rsync 加 --dry-run，robocopy 加 /L）；目的地寫錯最常出事，先確認是不是這個資料夾")
+
+
+def marked(line, names):
+    """What a yes for this line was given for: other names later need another yes."""
+    return {line: hashlib.sha256("\n".join(names).encode("utf-8", "replace")).hexdigest()[:16]} if names else {}
 
 
 def run_action(text, shell, folder, data, profile="worker"):
@@ -6338,11 +6783,18 @@ def run_action(text, shell, folder, data, profile="worker"):
         return {"kind": "run", "gone": True, "folder": folder, "names": [full for _, full in named],
                 "called": {full: [word, full.rstrip("/").rsplit("/", 1)[-1]] for word, full in named}}, ""
     if hit and not (hit[0] == "send" and nobody_sees(name, rest)):
-        return {"kind": "run", "gone": False, "folder": folder, "names": [line], "head": first_words(hit[1], name, rest)}, ""
+        return {"kind": "run", "gone": False, "folder": folder, "names": [line], "head": None if hit[0] == "data" else first_words(hit[1], name, rest)}, ""  # data: never for good
     if name == "git" and git_loses(rest, folder) and git_split(rest)[0] in ("reset", "clean"):
         return None, WIPE  # as 5.1.0: no yes lets it through, for nobody can name what is lost
     if name == "git" and git_loses(rest, folder) and git_split(rest)[0] == "stash":
         return {"kind": "run", "gone": False, "folder": folder, "names": [line]}, ""
+    if name == "git" and git_split(rest)[0] in ("checkout", "restore", "switch") and git_loses(rest, folder):
+        return {"kind": "run", "gone": False, "folder": folder, "names": [line], "at": marked(line, overwrites(rest, folder))}, ""
+    lost = mirror_loses(name, rest, folder)
+    if lost and re.search(r"[$%`]", lost[0]):
+        return None, "目的地寫的是變數，看不出是哪個資料夾：寫出完整名字，使用者同意的是那個名字"
+    if lost:
+        return {"kind": "run", "gone": False, "folder": folder, "names": [line], "at": marked(line, lost[1])}, ""
     return None, None
 
 
@@ -6602,9 +7054,22 @@ def asks_first(call, data=None, profile="worker", hits=None, notes=(), config=No
             why = "用指令改設定檔，看不出改完守門還在不在；用 Edit 改，程式才看得到"
         return rule, SIX[category], ask_text(category, why + (f" (not released: {'; '.join(dict.fromkeys(notes))})" if notes else ""),
                                              needs_yes(command, shell, cwd, data, profile, [x["match"] for x in data["rules"] if x.get("id") == rule], home))
+    if re.search(r"(?i)\b(?:rsync|robocopy)\b", command):
+        values = {}  # R=build; rsync --delete src/ "$R/", or "${R:?}/", which ends the line when R is empty
+        for piece in release_pieces(re.sub(r"\$\{(\w+):\?[^{}]*\}", r"${\1}", command), shell, cwd):
+            for name, rest in simple_commands(piece[1], shell, 0, values):
+                emptied = mirror_loses(name, rest, piece[5])
+                if emptied:
+                    return "builtin", SIX["mirror"], ask_text("mirror", mirror_text(*emptied) + (f" (not released: {'; '.join(dict.fromkeys(notes))})" if notes else ""),
+                                                              needs_yes(command, shell, cwd, data, profile))
     if re.search(r"\bgit(?:\.exe)?\b", command):
         for piece in release_pieces(command, shell, cwd):
             for name, rest in simple_commands(piece[1], shell):
+                if name.startswith("git-"):
+                    name, rest = "git", Args([name[4:], *rest])
+                if name == "git" and git_split(rest)[0] in ("checkout", "restore", "switch") and git_loses(rest, piece[5]):
+                    return "builtin", SIX["overwrite"], ask_text("overwrite", overwrite_text(rest, piece[5]) + (
+                        f" (not released: {'; '.join(dict.fromkeys(notes))})" if notes else ""), needs_yes(command, shell, cwd, data, profile))
                 lost = git_loses(rest, piece[5]) if name == "git" else git_loses([name[4:], *rest], piece[5]) if name.startswith("git-") else ""
                 if lost:
                     return "builtin", lost, ask_text("rewrite" if lost == SIX["rewrite"] else "wipe" if WIPE in notes or run_action(piece[1][:piece[4]], shell, piece[5], data, profile)[1] == WIPE else "delete", (git_reason(rest) or lost) + (f" (not released: {'; '.join(dict.fromkeys(notes))})" if notes else ""),
@@ -6621,6 +7086,8 @@ def agreed(call, action, line, now=None):
 
 
 WRITTEN = {"push": "一行只寫一個 git push <遠端> <分支>", "delete": "一行只刪一次，寫出每個檔案的完整名字，不用萬用字元、變數和 find -exec",
+           "data": "一行只寫這一個指令，SQL 用 -c 或 -e 直接寫在那一行", "overwrite": "一行只寫這一個 git 指令",
+           "mirror": "一行只寫這一個指令，目的地寫出完整名字，不用變數",
            "approval": "用改檔案的工具（Write、Edit）一次改一個檔案", "config": "用改檔案的工具（Write、Edit）一次改一個檔案"}
 
 
@@ -7086,7 +7553,7 @@ def git_change(sub, args):
     if sub in ("fetch", "push"):  # fetch -n is --no-tags, push -n is a dry run
         return not (flags & {"--dry-run"} or sub == "push" and "-n" in flags)
     if sub == "clean":
-        return not any(re.fullmatch(r"-[a-z]*n[a-z]*|--dry-run", a) for a in args)
+        return not only_lists(args)
     if sub == "apply":
         return not (flags & {"--check", "--stat", "--numstat", "--summary"}) or bool(flags & {"--apply", "--index", "--3way", "-3", "--cached"})
     return True
@@ -7624,8 +8091,14 @@ def pre_tool_hook(config, fmt, block_path=None, seen=None):
         settings, base = rt.load_runtime(config)
     except ValueError as error:
         (settings, base), note = rt.load_runtime(None), f"~ WARN DANGER_CONFIG_UNREADABLE {error}; the default rules apply"
-    call = rt.read_hook_input()
+    text = rt.hook_text()
+    call = rt.read_hook_input(text)  # keeps a note of what it cannot read
+    what, call = unread(text)
     seen["call"] = call
+    if what:  # 6.0.0 (KI-475)
+        stop = unread_once(call)
+        block_log(block_path, call, "deny" if stop else "remind", "HOOK_UNREAD")
+        return (rt.hook_block if stop else rt.hook_remind)(unread_text(what, stop), fmt)
     rules, problems = danger_rules(settings.get("danger") or {})
     roles = settings.get("roles") or {}
     seen["director"] = is_director(call, roles)
@@ -7844,12 +8317,20 @@ def judged(a, seen):
         return 1
     runtime = load_runtime()
     text = runtime.hook_text()
-    try:
-        call = json.loads(text)
-    except ValueError:
+    what, call = unread(text)
+    if what:  # 6.0.0 (KI-475): 5.1.0 let it run without a word
         runtime.note_unread(text, config=a.config)
-        return 0
-    if not isinstance(call, dict):
+        if a.only:
+            return 0
+        stop = unread_once(call)
+        said = unread_text(what, stop)
+        if stop:
+            print(said, file=sys.stderr)
+        else:
+            print(json.dumps({"systemMessage": said, "hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": said}}))
+        record(a, data, call, "deny" if stop else "remind", "HOOK_UNREAD", said)
+        return 2 if stop else 0
+    if not call:
         return 0
     seen["call"] = original = call
     try:
