@@ -560,7 +560,7 @@ def _prelock_option_problem(cmd_str, flavor, rules, director_p, tools_p, cwd, hg
         if name == "git":
             prob = _git_option_problem(rest, hg)
         elif name in READONLY_PYTHON_BASES:
-            prob = _readonly_python_problem(rest, cwd, director_p, tools_p, rules, hg)
+            prob = _readonly_python_problem(rest, cwd, director_p, tools_p, rules, hg, cmd_str)
             prob = None if prob == READONLY_PY_GENERIC else prob
         elif name in READONLY_SHELL_CMDS:
             prob = _readonly_cmd_flag_problem(name, rest)
@@ -1028,6 +1028,28 @@ def _readonly_script_problem(script_p, script_args, req_subs, cwd, director_p, r
     return None
 
 
+# KI-536: the text both shells take as text: a string with no $ or ` in it (Bash with its \" escapes, PowerShell without).
+QUOTED_BASH = re.compile(r"""\\.|"(?:[^"\\`$]|\\.)*"|'[^']*'""")
+QUOTED_PS = re.compile(r"""\"[^"`$]*"|'[^']*'""")
+MORE_ON_THE_LINE = re.compile("[\\r\\n;&|<>(){}$`\u2018-\u201e]")
+PLAIN_PYTHON_FLAGS = {"-I", "-B", "-E", "-s", "-S", "-u", "-X", "utf8", "-Xutf8"}
+
+
+def _alone_on_line(line, rest):
+    """KI-536: is this python call all there is on the line? Nothing that Bash or PowerShell could read as another command, a pipe, a
+    redirect, a variable or a bracket (in PowerShell `x (Remove-Item y)` runs what is in it), no `X=1` or `env` before it and no
+    option of Python's own but the plain ones. A leading PowerShell `& ` is how a quoted program is started."""
+    if not isinstance(line, str):
+        return False
+    line = re.sub(r"^\s*(?:&\s+(?=[\"']))?", "", line).rstrip()
+    if any(MORE_ON_THE_LINE.search(text.sub("_", line)) for text in (QUOTED_BASH, QUOTED_PS)):
+        return False
+    first = re.match(r"\"[^\"]*\"|'[^']*'|\S+", line)
+    program = re.split(r"[\\/]", first.group().strip("\"'"))[-1].lower() if first else ""
+    script = next((i for i, w in enumerate(rest) if w.lower().endswith(".py")), len(rest))
+    return program.removesuffix(".exe") in READONLY_PYTHON_BASES and set(rest[:script]) <= PLAIN_PYTHON_FLAGS
+
+
 def _is_readonly_python_call(rest, cwd, director_p, tools_p, rules, hg=None):
     """True when `python SCRIPT ...` only runs an allow-listed DIRECTOR/tools check (see _readonly_python_problem)."""
     return _readonly_python_problem(rest, cwd, director_p, tools_p, rules, hg) is None
@@ -1036,9 +1058,10 @@ def _is_readonly_python_call(rest, cwd, director_p, tools_p, rules, hg=None):
 READONLY_PY_GENERIC = "Python execution outside read-only DIRECTOR/tools checks blocked before BRIEF.md passes spec_gate"
 
 
-def _readonly_python_problem(rest, cwd, director_p, tools_p, rules, hg):
+def _readonly_python_problem(rest, cwd, director_p, tools_p, rules, hg, line=None):
     """Why `python ...` is more than an allow-listed DIRECTOR/tools check before LOCK, else None: READONLY_PY_GENERIC
-    when it is not such a check at all, the option / action word otherwise (_readonly_script_problem)."""
+    when it is not such a check at all, the option / action word otherwise (_readonly_script_problem). line: the whole
+    shell line as it was given, for the actions that run only alone on it (KI-536)."""
     generic = READONLY_PY_GENERIC
     i = 0
     while i < len(rest) and rest[i].startswith("-"):
@@ -1068,8 +1091,16 @@ def _readonly_python_problem(rest, cwd, director_p, tools_p, rules, hg):
         return generic
     if hg is None:
         hg = _COMMON._load_module(_COMMON.find_base_tools(HERE) / "hook_guard.py", "_agy_sg_ro_hg_")
-    return _readonly_script_problem(script_p, script_args, [s.lower() for s in allowed_map[script_p.name]], cwd,
-                                    director_p, rules, hg)
+    entry = allowed_map[script_p.name]
+    ask = lambda words: _readonly_script_problem(script_p, script_args, [s.lower() for s in words], cwd, director_p, rules, hg)  # noqa: E731
+    if not isinstance(entry, dict):
+        return ask(entry)
+    problem = ask(entry["any"]) if entry.get("any") else generic
+    if problem and entry.get("alone") and ask(entry["alone"]) is None:
+        return None if _alone_on_line(line, rest) else (
+            f"`{script_p.name} {'|'.join(entry['alone'])}` only reads and runs before BRIEF.md is LOCKED, but only alone on its line: "
+            "no other command, pipe, redirect, variable or bracket; run it by itself")
+    return problem
 
 
 PS_SCRIPTBLOCK_CMDS = {
@@ -1184,7 +1215,7 @@ def _prebrief_shell_problem(cmd_str, flavor, rules, director_p, tools_p, cwd, hg
         if only_shows(name, rest):
             continue
         if name in READONLY_PYTHON_BASES:
-            py_prob = _readonly_python_problem(rest, cwd, director_p, tools_p, rules, hg)
+            py_prob = _readonly_python_problem(rest, cwd, director_p, tools_p, rules, hg, cmd_str)
             if py_prob:
                 return py_prob
             continue

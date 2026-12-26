@@ -531,6 +531,14 @@
       "expect": "the workflow's own program, run with made-up rounds, takes only a green round of all machines with the same files and else runs everything; what is not in the files is still checked; the link stays",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_536_agy_told_runs_alone",
+      "ki": "KI-536",
+      "added": "6.1.0",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py",
+      "expect": "have_it.py told runs before the brief alone on its line and from DW's folder; a pipe, a redirect, another command, a variable, a bracket or a file of that name elsewhere is stopped; the actions let through write nothing"
     }
   ]
 }

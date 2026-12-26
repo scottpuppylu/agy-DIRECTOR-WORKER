@@ -154,6 +154,7 @@
     "adapters/**",
     "brief-history/**"
   ],
+  "readonly_dw_scripts_about": "The one list of the DW scripts that run before BRIEF.md is LOCKED: script -> the first words it may have ([] = any). {\"any\": [...], \"alone\": [...]}: a word under `alone` runs only when it is all there is on the line (KI-536): no other command, pipe, redirect, variable or bracket. A new reading action, of dw.py too, gets its entry here and nowhere else, after somebody read in its code that it writes nothing.",
   "readonly_dw_scripts": {
     "spec_gate.py": ["check"],
     "gate_check.py": [],
@@ -196,7 +197,7 @@
     "stop_gate.py": ["check", "wake", "leftovers", "timers", "timer-add", "timer-done"],
     "wake_os.py": ["wakes", "list"],
     "pause_ctl.py": ["status", "procs", "stop"],
-    "have_it.py": ["find", "stopped", "siblings", "lessons", "decisions"],
+    "have_it.py": {"any": ["find", "stopped", "siblings", "lessons", "decisions"], "alone": ["told"]},
     "notices.py": ["report", "answer"],
     "loop_guard.py": ["scan"],
     "poll_hint.py": ["report"],

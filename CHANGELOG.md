@@ -10,10 +10,11 @@
 |---|---|---|
 | 基板 6.1.0 到這個提交為止的檔案 | 沿用 | 逐位元組相同，由 `base_sync_check --strict` 核對 |
 | KI-527（README 重做、`START.md`） | 改寫 | 版面和圖用基板那一套；Antigravity 的名稱、安裝、實際攔得到什麼寫在 `README_REPO.json` |
-| `have_it.py told`（6.1.0 新增的做法） | 還沒做 | 這一版的規格關卡在需求卡確認前還不放行它，所以共用測試 `test_ki_449_a_suggested_command_is_not_stopped` 有一項不過；要不要放行，留到發版前合併時決定 |
+| KI-536（`have_it.py told`） | 改寫 | DW 自己叫總監跑，Antigravity 版的規格關卡在需求卡確認前卻擋下來，是誤擋。它只印出使用者定過的事，不寫檔。現在放行，只限 DW 自己資料夾裡的那一支、整行只有這一個指令；放行只列在一處（`GATE_RULES.json` 的 `readonly_dw_scripts`），以後有別的只讀動作也加在那裡 |
 
 - KI-527：`README.md`（中文）、`README.en.md`（英文）改成給人看的介紹頁，「它做不到的事」有一張表，寫明每一項在 Antigravity 上會不會停、試到哪裡、哪些沒測過。
 - KI-527：給 AI 讀的內容（選版本、這個平台的安裝和讀法、檔案地圖）搬到 `START.md`；維護用的段落搬到 `VARIANT_SYNC.md`。
+- KI-536：接別的指令、管線、重新導向、變數、括號、換成別處的同名檔，都照擋。新測試 `test_ki_536_agy_told_runs_alone` 逐一試過，`have_it.py` 放行的每個動作也跑過，專案裡的檔案沒有變。
 
 對齊初衷：使用者不用多做事（貼一段話就開始，AI 自己選版本）；初衷 5（成品要真的對：沒測過的寫沒測）。
 

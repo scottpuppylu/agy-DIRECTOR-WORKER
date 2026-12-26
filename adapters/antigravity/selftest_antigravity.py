@@ -3598,6 +3598,7 @@ def _ki057_cases(sgh, repo, outside):
     rules = json.loads((HERE / "GATE_RULES.json").read_text(encoding="utf-8"))
     watched = sgh.READONLY_SCRIPT_DENY_OPTIONS + sgh.READONLY_SCRIPT_OUTPUT_OPTIONS
     for name, req in (rules.get("readonly_dw_scripts") or {}).items():
+        req = req.get("any") or req["alone"] if isinstance(req, dict) else req
         script, opts = _ki057_script_opts(sgh, name)
         lead = f"{req[0]} " if req else ""
         for full, arity in opts.items():
@@ -6126,7 +6127,7 @@ SECONDS = {"test_400_adapter_wiring": 74, "test_600_agy_a_mark_before_the_call":
         "test_ki_164_agy_rule_ids_no_collision": 10, "test_ki_207_agy_settings_and_gemini_md": 33, "test_ki_217_agy_agents_md": 40,
         "test_ki_299_agy_release": 153, "test_ki_359_agy_delivery": 13, "test_ki_369_agy_own_scratch": 160, "test_ki_372_agy_approval_read_first":
         17, "test_ki_372_agy_delete_files": 61, "test_ki_404_agy_reminders_arrive": 7, "test_ki_409_agy_real_pause": 11,
-        "test_ki_448_agy_an_agreed_action_waits_for_no_card": 29, "test_ki_449_agy_the_wake_line_runs": 24, "test_ki_450_agy_the_own_pending_page":
+        "test_ki_448_agy_an_agreed_action_waits_for_no_card": 29, "test_ki_449_agy_the_wake_line_runs": 24, "test_ki_536_agy_told_runs_alone": 14, "test_ki_450_agy_the_own_pending_page":
         10, "test_ki_451_agy_a_reading_tool_is_not_asked_about": 14, "test_ki_474_agy_a_fast_reading_tool_reads_no_credentials": 84,
         "test_b20_agy_language_said_once_and_resume_cap": 4, "test_ki_487_agy_command_in_parts": 17, "test_live_hygiene": 5, "test_remerge2_web_tools": 9, "test_setup_doctor": 50, "test_spec_gate_hook": 86, "test_sync_500_agy_ki080_081_083":
         32, "test_sync_500_agy_pause_one_verdict": 45}
@@ -6313,6 +6314,45 @@ def test_ki_449_agy_the_wake_line_runs(tmp):
         check(f"ki449: runs before the brief: transcript_audit.py with {what}", got[0] == "allow", str(got)[:300])
     got = ask("spec_gate_hook.py", "python src/stop_gate.py wake --write", cid)
     check("ki449 still stopped: a script of the project with that name", got[0] == "deny", str(got)[:300])
+
+
+def test_ki_536_agy_told_runs_alone(tmp):
+    """6.1.0 KI-536: DW tells the Director to run `have_it.py told` and the gate stopped it before the brief. It only prints what the user
+    decided, so it runs, alone on its line and from DW's own folder; every way around that is stopped, and what ran before still runs."""
+    repo, director, brain, env, ask = _b20_repo(tmp, "ki536 repo")
+    sgh = _agy_tool("spec_gate_hook")
+    hg, rules = sgh._COMMON._load_module(TOOLS / "hook_guard.py", "_ki536_hg_"), sgh._load_rules(HERE / "GATE_RULES.json")
+    judge = lambda line, flavor: sgh._prebrief_shell_problem(line, flavor, rules, director, TOOLS, str(repo), hg)  # noqa: E731
+    tool = _q((TOOLS / "have_it.py").as_posix())
+    told, find = f"python {tool} told", f"python {tool} find release"
+    (repo / "src" / "have_it.py").write_text("print(1)\n", encoding="utf-8")
+    both = ("bash", "powershell")
+    for what, line in (("told", told), ("with the plain options of Python", f"python -B -I -X utf8 {tool} told"), ("with its own folder named", f"{told} --director DIRECTOR"),
+                       ("a quoted program", f'& "/opt/python 3/python.exe" {tool} told'), ("find as before", find), ("find with a reading filter as before", find + " | head -5")):
+        got = {f: judge(line, f) for f in both}
+        check(f"ki536 runs: {what}", not any(got.values()), str(got)[:400])
+    for what, line in (("written to a file", f"{told} > product.txt"), ("added to a file", f"{told} >> product.txt"), ("one stream sent into the other", f"{told} 2>&1"),
+                       ("a pipe to a program that writes", f"{told} | tee product.txt"), ("a pipe to a reading program", f"{told} | head -5"), ("a command after it", f"{told}; git status"),
+                       ("a command after it with &&", f"{told} && git status"), ("a command after it with ||", f"{told} || git status"), ("a command before it", f"git status; {told}"),
+                       ("a command on the next line", f"{told}\ngit status"), ("sent to the background", f"{told} &"), ("a variable before it", f"PYTHONPATH=src {told}"), ("a variable by env", f"env PYTHONPATH=src {told}"),
+                       ("env that empties the variables", f"env -i {told}"), ("a variable of PowerShell", f"$env:PYTHONPATH='src'; {told}"), ("the same on two lines", f"$env:PYTHONPATH='src'\n{told}"), ("an exported variable", f"export PYTHONPATH=src; {told}"),
+                       ("another folder first", f"cd src; {told}"), ("a command in a bracket", f"{told} (Remove-Item README.md)"), ("a command in $()", f"{told} $(rm README.md)"), ("a command in $() in a string", f'{told} "$(rm README.md)"'),
+                       ("a command in backticks", f"{told} `rm README.md`"), ("a string PowerShell ends early", f'{told} "a\\" (Remove-Item README.md) "b"'), ("another shell around it", f"bash -c {_q(told.replace(chr(34), chr(39)))}"), ("a loop around it", f"for i in 1 2; do {told}; done"),
+                       ("a file of that name in the project", "python src/have_it.py told"), ("the same without its folder", "python have_it.py told"), ("the same beside DW's folder", f"python {_q((TOOLS.parent / 'have_it.py').as_posix())} told"),
+                       ("Python that stays open", f"python -i {tool} told"), ("compiled files put into the project", f"python -X pycache_prefix=src {tool} told"), ("a module Python loads first", f"python -Wignore::x.Y {tool} told"), ("the action that is for an order", f"python {tool} order DIRECTOR/orders/WO-1.md"), ("an action it does not have", f"python {tool} forget")):
+        got = {f: judge(line, f) for f in both}
+        check(f"ki536 still stopped: {what}", all(got.values()), str(got)[:400])
+    cid = "ki536aaa-conv"
+    _agy_transcript(brain, cid, [_agy_user(0, "先看一下")])
+    (director / "ANTI_REPEAT_INDEX.md").write_text("# 索引\n\n| 主題 | 結論 | 來源 |\n|---|---|---|\n| 顏色 | 使用者定：用藍色 | DD-1 |\n", encoding="utf-8")
+    state = lambda: {p.relative_to(repo).as_posix(): p.read_bytes() for p in repo.rglob("*") if p.is_file()}  # noqa: E731
+    before = state()
+    check("ki536: the installed hook lets it run", ask("spec_gate_hook.py", told, cid)[0] == "allow", str(ask("spec_gate_hook.py", told, cid))[:400])
+    got = ask("spec_gate_hook.py", f"{told} | head -5", cid)
+    check("ki536: the refusal says how it runs", got[0] == "deny" and "alone on its line" in got[1], str(got)[:400])
+    for action in ("told", "find 藍色", "stopped", "siblings DIRECTOR/BRIEF.md", "lessons --about 顏色", "decisions DIRECTOR/BRIEF.md"):
+        rc, out, err = run_py(TOOLS / "have_it.py", action.split(), cwd=repo, env_extra=env)
+        check(f"ki536: have_it.py {action.split()[0]} writes nothing in the project", rc in (0, 2) and "Traceback" not in err and state() == before, out + err)
 
 
 def test_ki_450_agy_the_own_pending_page(tmp):
@@ -6530,6 +6570,7 @@ def main(argv=None):
         _group(test_600_agy_one_call_one_use, tmp)
         _group(test_ki_448_agy_an_agreed_action_waits_for_no_card, tmp)
         _group(test_ki_449_agy_the_wake_line_runs, tmp)
+        _group(test_ki_536_agy_told_runs_alone, tmp)
         _group(test_ki_450_agy_the_own_pending_page, tmp)
         _group(test_ki_451_agy_a_reading_tool_is_not_asked_about, tmp)
         _group(test_ki_474_agy_a_fast_reading_tool_reads_no_credentials, tmp)
