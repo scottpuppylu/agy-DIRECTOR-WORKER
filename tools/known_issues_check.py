@@ -477,9 +477,7 @@ def row_problems(rows, path, repos, bases, files_of, known_tests, tests_given, o
             related += files_of.get(owner, [])
         for prefix, sha in COMMIT_TOKEN.findall(RED_COMMIT.sub(" ", ev)):  # 5.0.0 (KI-158): red is before the fix
             sha = sha.lower()
-            if not re.search(r"[0-9]", sha):
-                continue
-            number = sha.isdigit() and not prefix  # 5.0.0 (KI-224): all digits is tried as a commit, else skipped
+            number = (sha.isdigit() or sha.isalpha()) and not prefix  # 5.0.0 (KI-224), KI-520: all digits or all letters is tried as a commit, else skipped
             if number and not layer_repos:
                 continue
             if not layer_repos:

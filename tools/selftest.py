@@ -25586,11 +25586,20 @@ def test_ki_158_red_commit_not_off_target(tmp):
         ("a full-width colon and capitals", [ki410_ledger(d, "wide", [ki158_row(f"RED：{red[:10]}；Green：{green}")]), *run],
          0, ["KNOWN_ISSUES: PASS rows=1"]),
     ]
+    raw = subprocess.run(["git", "cat-file", "commit", green], cwd=repo, capture_output=True, check=True).stdout
+    for kind, only in (("digits", str.isdigit), ("letters", str.isalpha)):  # KI-520: git gives such a name now and then; found by its number, not by luck
+        body = next(b for b in (raw + b"\n%d\n" % n for n in range(10 ** 6)) if only(hashlib.sha1(b"commit %d\0" % len(b) + b).hexdigest()[:8]))
+        made = subprocess.run(["git", "hash-object", "-t", "commit", "-w", "--stdin"], cwd=repo, input=body, capture_output=True, check=True).stdout.decode().strip()
+        check(f"ki 520 {kind}: the commit is made", only(made[:8]), made)
+        cases.append((f"a commit of {kind} only", [ki410_ledger(d, kind, [ki158_row(f"red:{red[:10]} green:{made[:8]}")]), *run], 0, ["KNOWN_ISSUES: PASS rows=1"]))
+    cases.append(("a word of the letters a to f", [ki410_ledger(d, "word", [ki158_row(f"the effaced row, red:{red[:10]} green:{green[:10]}")]), *run], 0, ["KNOWN_ISSUES: PASS rows=1"]))
     ki410_cases("ki 158 spellings", f, cases)
     ki410_mutants("ki 158 spellings", TOOLS / f, cases, (
         ("the red commit taken as evidence", [("COMMIT_TOKEN.findall(RED_COMMIT.sub(\" \", ev))",
                                                "COMMIT_TOKEN.findall(ev)")]),
         ("only a half-width colon", [("(red|green)\\s*[:：]", "(red|green)\\s*:")]),
+        ("letters are no commit (KI-520)", [("            number = (sha", "            if sha.isalpha():\n                continue\n            number = (sha")]),
+        ("a word taken for a commit (KI-520)", [(" or sha.isalpha())", ")")]),
     ))
 
 
