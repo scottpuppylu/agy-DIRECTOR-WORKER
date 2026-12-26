@@ -10,6 +10,7 @@
 |---|---|---|
 | 基板 6.1.0 到這個提交為止的檔案 | 沿用 | 逐位元組相同，由 `base_sync_check --strict` 核對 |
 | KI-527（README 重做、`START.md`） | 改寫 | 版面和圖用基板那一套；Antigravity 的名稱、安裝、實際攔得到什麼寫在 `README_REPO.json` |
+| `have_it.py told`（6.1.0 新增的做法） | 還沒做 | 這一版的規格關卡在需求卡確認前還不放行它，所以共用測試 `test_ki_449_a_suggested_command_is_not_stopped` 有一項不過；要不要放行，留到發版前合併時決定 |
 
 - KI-527：`README.md`（中文）、`README.en.md`（英文）改成給人看的介紹頁，「它做不到的事」有一張表，寫明每一項在 Antigravity 上會不會停、試到哪裡、哪些沒測過。
 - KI-527：給 AI 讀的內容（選版本、這個平台的安裝和讀法、檔案地圖）搬到 `START.md`；維護用的段落搬到 `VARIANT_SYNC.md`。
