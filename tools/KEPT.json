@@ -305,6 +305,15 @@
    "call": "lang_bad.md\", \"--po\"",
    "user_words": "就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完",
    "covers": "KI-514：語言檢查不再擋回覆、交件或派工，只在整段換成別種文字時提醒一行"
+  },
+  {
+   "kind": "old test",
+   "name": "test_b20_496_a_yes_for_one_time_taken_back_elsewhere",
+   "checks": [
+    "b20 496 many: said once"
+   ],
+   "because": "KI-519：一次列不完的同意，以前沒列到就不再提，還沒用過的那筆可能永遠沒人收回；現在下一則話再列剩下的，每一筆還是只說一次",
+   "by": "test_b20_496_a_yes_for_one_time_taken_back_elsewhere"
   }
  ],
  "calls": []
