@@ -337,6 +337,15 @@ def test_b3c_a_day_that_ends_during_a_group(tmp):
         tool.guarded(group, place)
         check(f"b3c 391 {name}", len(folders) == runs and len(tool.failures) == left and tool.total == 1 and tool.RAN_GROUPS == ["group"],
               (folders, tool.failures, tool.total, tool.RAN_GROUPS))
+    # 6.0.0: two groups that write the same name in the folder they share (tests of different files met in one run of the cloud)
+    def writes(folder):
+        (folder / "once").mkdir()
+        tool.check("once", True)
+    tool.calendar_day, tool.total = (lambda: 1), 0
+    tool.failures.clear()
+    for _ in range(2):
+        tool.guarded(writes, tmp)
+    check("b3c 391 two groups may use one name", not tool.failures and tool.total == 2, (tool.failures, tool.total))
 
 
 def test_b3c_the_shares_of_the_new_tests_are_the_whole(tmp):

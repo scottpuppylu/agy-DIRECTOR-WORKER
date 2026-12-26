@@ -11203,7 +11203,9 @@ def guarded(test, *args):
     try:
         if LOOKING:  # 6.0.0 KI-472
             LOOKING(test.__name__)
-        test(*args)
+        # 6.0.0: a group of selftests/ gets a folder of its own: two that wrote the same name failed only when one run held both
+        own = pathlib.Path(test.__code__.co_filename).parent.name == "selftests"
+        test(*(pathlib.Path(tempfile.mkdtemp(prefix="g_", dir=a)) if own and isinstance(a, pathlib.Path) else a for a in args))
         RAN_GROUPS.append(test.__name__)  # 5.1.0 KI-331
     except OSError as error:
         if installed_copy() and isinstance(error, FileNotFoundError) \
