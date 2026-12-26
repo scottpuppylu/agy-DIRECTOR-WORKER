@@ -6,7 +6,7 @@
      "bad_says": "NO_PRIOR_ART"},
     {"id": "B2-lang-po", "batch": "B2", "item": "P-LANG", "tool": "lang_check.py",
      "args": ["{sample}", "--po", "--lang", "zh-Hant-TW"], "good": "lang_good.md", "bad": "lang_bad.md",
-     "good_says": "LANG_CHECK: OK", "bad_says": "LANG_DRIFT"},
+     "bad_exit": 0, "good_says": "LANG_CHECK: OK", "bad_says": "LANG_DRIFT"},
     {"id": "B8b-plain-compound", "batch": "B8b", "item": "P-PLAIN", "tool": "lang_check.py",
      "args": ["{sample}", "--plain", "--glossary", "{dir}/PO_GLOSSARY.md"],
      "files": [["plain_glossary.md", "PO_GLOSSARY.md"]], "good": "plain_good.md", "bad": "plain_bad.md",

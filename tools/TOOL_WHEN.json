@@ -40,7 +40,6 @@
     "install": {"when": "setup"},
     "known_issues_check": {"when": "dispatch", "via": ["release"]},
     "lang_check": {"when": "hook"},
-    "lang_vocab_gen": {"when": "maintainer"},
     "lesson_ids_check": {"when": "maintainer"},
     "line_brief": {"when": "on_demand"},
     "loop_guard": {"when": "hook"},

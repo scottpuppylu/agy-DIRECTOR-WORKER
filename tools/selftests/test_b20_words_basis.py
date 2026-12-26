@@ -75,6 +75,67 @@ def test_b20_words_the_form_of_a_reminder(tmp):
     check("b20 send three lines at most with a new message", len(out) == 3 and "另外 4 件" in out[2], out)
 
 
+def test_b20_514_language_is_read_not_matched(tmp):
+    """6.0.1 KI-514, the user's words: no lists of characters or words in the program, that is never finished. What language a reply has to be in the model
+    reads; the program counts the script, says it in one line and stops nothing: not a reply, a report or an order, with --po and with an older setting too."""
+    import contextlib
+    root = tmp / "b20 514"
+    old = {"language": {"user": "zh-Hant-TW", "label": "繁體中文（台灣用語）", "check": "po_error", "min_ratio": 0.6, "min_units": 20}}
+    f502_write(root, {"director_work.json": json.dumps(old), "new.json": json.dumps({"language": {**old["language"], "check": "warn"}}), "off.json": json.dumps({"language": {**old["language"], "check": "off"}})})
+    texts = {"taiwan": "那群人把床搬到山峰下，灶上的粽子和菜肴都還熱著，晒乾的豆子也收好了。他說這是祕密，也是秘訣，別太痴迷。\n" * 3,
+             "simplified": "这个网页还没做完，请先看一下结果，然后告诉我们要不要继续改。\n" * 4,
+             "other words": "請把視頻的質量調高，再用默認的算法跑一次，把信息發到服務器。\n" * 4,
+             "mixed": "我把 login page 的 button 改成 blue，並且跑過 smoke test，結果 all green，可以 review 了，謝謝。\n" * 4,
+             "english": "The page is ready and every button works now, please open it and have a look at the new layout when you have time.\n" * 4}
+    for name, text in texts.items():
+        f502_write(root, {f"{name}.md": text})
+
+    def told(module, config, text):
+        """What the program says about TEXT: (the status, the exit code, what each hook prints)."""
+        settings, out = module.load_config(root / config)[0], []
+        talk = p520_transcript(root / "talk.jsonl", ("user", "好了嗎"), ("assistant", text))
+        for kind in ("stop", "prompt"):
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said):
+                code = module.hook(kind, settings, None, json.dumps({"last_assistant_message": text, "transcript_path": str(talk)}).encode())
+            out.append((code, said.getvalue()))
+        got = module.analyze(text, settings, po=True)
+        return got["status"], got["exit"], out
+
+    def wrong(module):
+        """The cases that are not as they should be: only the English one gets a line, and nothing is ever stopped."""
+        left = []
+        for config in ("director_work.json", "new.json", "off.json"):
+            for name, text in texts.items():
+                try:
+                    status, code, hooks = told(module, config, text)
+                except Exception as error:  # noqa: BLE001 - a mutant that breaks is wrong too
+                    left.append(f"{config} {name}: {type(error).__name__}")
+                    continue
+                want = "SKIP" if config == "off.json" else "WARN" if name == "english" else "OK"
+                line = want == "WARN"
+                if status != want or code or any(c for c, _ in hooks) or any("decision" in out or "block" in out for _, out in hooks) or [bool(out.strip()) for _, out in hooks] != [line, line]:
+                    left.append(f"{config} {name}: {status} {code} {hooks}")
+        return left
+    tool = load_tool_240("lang_check")
+    check("b20 514 Taiwan's own characters, simplified ones, other words, English words in between: nothing; all in English: one line; never a stop", not (left := wrong(tool)), str(left)[:900])
+    for name in texts:
+        code, out = run("lang_check.py", root / f"{name}.md", "--po", "--config", root / "director_work.json")
+        check(f"b20 514 --po lets it go: {name}", code == 0 and "ERROR" not in out, out)
+    check("b20 514 no list of characters or words is left", not [k for k in json.loads((TOOLS / "vocabulary.json").read_text(encoding="utf-8")) if "lang" in k]
+          and not (TOOLS / "lang_vocab_gen.py").exists() and not hasattr(tool, "vocabulary"))
+    check("b20 514 the language of the user is still brought along", tool.load_config(root / "director_work.json") == ({**tool.load_config(root / "new.json")[0], "check": "po_error"}, []))
+    stop = '    print(remind if kind == "prompt" else json.dumps({"systemMessage": remind}, ensure_ascii=False))'
+    for name, swap in {"a stop again": (stop, stop.replace('{"systemMessage": remind}', '{"decision": "block", "reason": remind}')),
+                       "a list again": ("    lines = notes + [f\"~ WARN {kind} {detail}\"", "    found += [(\"LANG_WORDS\", w) for w in \"群這\" if w in text]\n    lines = notes + [f\"~ WARN {kind} {detail}\""),
+                       "an exit code again": ('"drift": bool(found), "exit": 0,', '"drift": bool(found), "exit": int(po and bool(found)),'),
+                       "many English words again": ("LINE_SHARE = 0.15", "LINE_SHARE = 9"),
+                       "no line at all": ("    if ratio < min_ratio or (start", "    if False and (start")}.items():
+        module = mutant(TOOLS / "lang_check.py", [swap], "b20_514")
+        if module:
+            killed(f"b20 514 {name}", wrong(module))
+
+
 def test_b20_words_the_user_is_shown_whole(tmp):
     """What the user said is shown long enough to be understood, in his own words."""
     heard, at = load_tool_240("heard"), datetime.datetime(2026, 12, 23, tzinfo=datetime.timezone.utc)

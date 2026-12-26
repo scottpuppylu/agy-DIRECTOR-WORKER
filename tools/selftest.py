@@ -18983,12 +18983,11 @@ def test_ci_receipt_400(tmp):
 def test_lang_check_400(tmp):
     """4.0.0 (P-LANG): lang_check.py tells a text that stays in the user's language from one that drifts. A pure
     target-language text is OK; a switch in the second half is a WARN with the line it starts on; code, paths and IDs,
-    `lang: off` blocks and quote lines are not counted; a short text is SKIP; zh-Hant with simplified characters is
-    LANG_SCRIPT. Any text exits 0, bad arguments 2; --po makes a drift an ERROR with exit 1. The hooks: prompt prints
-    one reminder line, stop blocks once (last_assistant_message first, else the transcript) and then only reminds
-    (stop_hook_active, else its own state file). dispatch_check LANG_MISSING, doctor LANG_MISMATCH, resume_inject's
-    LANG line (kept over --max-bytes), the optional lingua backend falling back, the word lists' source.
-    Mutation tested: --po without its ERROR, a lower ratio threshold, no SKIP, no second-time memory."""
+    `lang: off` blocks and quote lines are not counted; a short text is SKIP. Any text exits 0, bad arguments 2; 6.0.1 (KI-514): --po too, and no
+    word or character is judged. The hooks: prompt prints one reminder line, stop reminds and never blocks
+    (last_assistant_message first, else the transcript). dispatch_check LANG_MISSING, doctor LANG_MISMATCH, resume_inject's
+    LANG line (kept over --max-bytes), the optional lingua backend falling back.
+    Mutation tested: a lower ratio threshold, no SKIP."""
     global total
     d = tmp / "lang_400" / "own"  # a folder above it that no other group writes in: a project reads the lists beside it
     d.mkdir(parents=True)
@@ -19009,14 +19008,12 @@ def test_lang_check_400(tmp):
     expect("lang 4.0.0: a text mixed all the way (ratio about one half) is a drift", t, 0, files["mixed"],
            says="~ WARN LANG_DRIFT")
     expect("lang 4.0.0: a short text is SKIP", t, 0, files["short"], says="LANG_CHECK: SKIP", lacks="WARN")
-    expect("lang 4.0.0: zh-Hant with simplified characters is LANG_SCRIPT", t, 0, files["hans"],
-           says=["~ WARN LANG_SCRIPT", "simplified="], lacks="ERROR")
+    expect("lang 6.0.1: simplified characters are not judged (KI-514)", t, 0, files["hans"], says="LANG_CHECK: OK", lacks=["WARN", "ERROR"])
     expect("lang 4.0.0: an English target reads the drift file the other way round", t, 0, files["drift"],
-           "--lang", "en", says="target=en", lacks="LANG_SCRIPT")
-    expect("lang 4.0.0: --po makes a drift an ERROR, exit 1", t, 1, files["drift"], "--po",
-           says=["✗ ERROR LANG_DRIFT", "LANG_CHECK: ERROR"])
-    expect("lang 4.0.0: --po makes simplified characters an ERROR", t, 1, files["hans"], "--po",
-           says="✗ ERROR LANG_SCRIPT")
+           "--lang", "en", says="target=en")
+    expect("lang 6.0.1: --po reminds of a drift and stops nothing (KI-514)", t, 0, files["drift"], "--po",
+           says=["~ WARN LANG_DRIFT", "LANG_CHECK: WARN"], lacks="ERROR")
+    expect("lang 6.0.1: --po does not judge simplified characters (KI-514)", t, 0, files["hans"], "--po", says="LANG_CHECK: OK")
     expect("lang 4.0.0: --po on a clean text stays exit 0", t, 0, files["zh"], "--po", says="LANG_CHECK: OK")
     (d / "garbage.bin").write_bytes(bytes(range(256)) * 8)
     (d / "empty.md").write_bytes(b"")
@@ -19064,19 +19061,15 @@ def test_lang_check_400(tmp):
              "hook_event_name": "Stop"}
     code, out = hook("stop", first, "--state", state)
     said = json.loads(out) if out.strip().startswith("{") else {}
-    hook_case("stop blocks a drifted last_assistant_message once (even with a clean transcript)",
-              said.get("decision") == "block" and "重寫" in said.get("reason", ""), code, out)
-    code, out = hook("stop", first, "--state", state)
-    said = json.loads(out) if out.strip().startswith("{") else {}
-    hook_case("stop only reminds the second time (its own state file)", "decision" not in said
-              and "systemMessage" in said, code, out)
+    hook_case("6.0.1 stop reminds of a drifted last_assistant_message and never blocks (KI-514)",
+              list(said) == ["systemMessage"] and "上一則回覆" in said["systemMessage"] and not state.exists(), code, out)
     code, out = hook("stop", dict(first, stop_hook_active=True), "--state", d / "fresh_state.json")
     said = json.loads(out) if out.strip().startswith("{") else {}
     hook_case("stop only reminds when stop_hook_active is true", "decision" not in said and "systemMessage" in said,
               code, out)
     code, out = hook("stop", {"session_id": "s3", "transcript_path": str(drifted)}, "--state", state)
     said = json.loads(out) if out.strip().startswith("{") else {}
-    hook_case("stop without last_assistant_message reads the transcript", said.get("decision") == "block", code, out)
+    hook_case("6.0.1 stop without last_assistant_message reads the transcript", list(said) == ["systemMessage"] and "上一則回覆" in said["systemMessage"], code, out)
     code, out = hook("stop", {"session_id": "s4", "transcript_path": str(drifted),
                               "last_assistant_message": texts["zh"]}, "--state", state)
     said = json.loads(out) if out.strip().startswith("{") else {}
@@ -19103,26 +19096,12 @@ def test_lang_check_400(tmp):
     expect("lang 4.0.0: --backend lingua falls back when lingua is not installed", t, 0, files["drift"], "--lang",
            "en", "--backend", "lingua", says=[] if has_lingua else ["~ NOTE", "LANG_CHECK:"])
 
-    # the word lists come from vocabulary.json, with their source
-    vocab = json.loads((TOOLS / "vocabulary.json").read_text(encoding="utf-8"))
-    source = vocab.get("_lang_source", {})
-    simplified = "".join(vocab.get("lang_simplified_only", []))
-    check("lang 4.0.0: vocabulary.json names the word lists' source (OpenCC, Apache-2.0, three SHA-256)",
-          "OpenCC" in source.get("url", "") and source.get("license") == "Apache-2.0"
-          and sorted(source.get("files", {})) == ["STCharacters.txt", "TSCharacters.txt", "TWPhrases.txt"]
-          and all(re.fullmatch(r"[0-9a-f]{64}", v) for v in source.get("files", {}).values()), str(source)[:200])
-    check("lang 4.0.0: simplified-only characters hold 这 but not the shared 后 里 面", len(simplified) > 1000
-          and "这" in simplified and not any(c in simplified for c in "后里面"), str(len(simplified)))
-    check("lang 4.0.0: mainland terms map to Taiwan terms", isinstance(vocab.get("lang_terms_cn"), dict)
-          and vocab["lang_terms_cn"].get("算法") == "演算法")
     real = mutant(TOOLS / t, [], "lang_check_400_real")
-    check("lang 4.0.0: lang_check reads its lists from vocabulary.json", real is not None
-          and real.vocabulary()[0] == set(simplified) and real.vocabulary()[1] == vocab["lang_terms_cn"])
 
     # in process, for the mutations
     settings = real.default_settings() if real is not None else None
-    cases = [("drift", True, ("ERROR", 1)), ("drift", False, ("WARN", 0)), ("mixed", False, ("WARN", 0)),
-             ("zh", True, ("OK", 0)), ("short", False, ("SKIP", 0)), ("hans", True, ("ERROR", 1))]
+    cases = [("drift", True, ("WARN", 0)), ("drift", False, ("WARN", 0)), ("mixed", False, ("WARN", 0)),
+             ("zh", True, ("OK", 0)), ("short", False, ("SKIP", 0)), ("hans", True, ("OK", 0))]
 
     def wrong_with(module):
         wrong = []
@@ -19136,33 +19115,15 @@ def test_lang_check_400(tmp):
                 wrong.append(f"{name} po={po}: {got}, want {want}")
         return wrong
 
-    def stop_twice(module):
-        """The stop hook run twice on one drifted reply with one state file: (first blocked, second blocked)."""
-        import contextlib
-        import io
-        path = d / f"mut_state_{len(list(d.glob('mut_state_*')))}.json"
-        got = []
-        for n in range(2):
-            raw = json.dumps({"session_id": "m", "last_assistant_message": texts["drift"]}).encode()
-            buffer = io.StringIO()
-            with contextlib.redirect_stdout(buffer):
-                module.hook("stop", module.default_settings(), str(path), raw)
-            got.append('"decision"' in buffer.getvalue())
-        return tuple(got)
-
     total += 1
-    if real is None or wrong_with(real) or stop_twice(real) != (True, False):
-        failures.append(f"lang 4.0.0: in process: {real and wrong_with(real)} {real and stop_twice(real)}")
+    if real is None or wrong_with(real):
+        failures.append(f"lang 4.0.0: in process: {real and wrong_with(real)}")
     for name, swaps in (
-            ("--po without its ERROR", [('error = po and check == "po_error" and hard', "error = False")]),
             ("a lower ratio threshold", [('min_ratio, min_units = settings["min_ratio"], settings["min_units"]',
                                           'min_ratio, min_units = settings["min_ratio"] / 2, settings["min_units"]')]),
             ("no SKIP for short texts", [("    if total < min_units:", "    if False:")])):
         module = mutant(TOOLS / t, swaps, "lang_check_400_mutant")
         killed(f"lang 4.0.0: {name}", module is None or wrong_with(module))
-    module = mutant(TOOLS / t, [("again = data.get(\"stop_hook_active\") is True or seen_before(path, session, digest)",
-                                 "again = data.get(\"stop_hook_active\") is True")], "lang_check_400_no_state")
-    killed("lang 4.0.0: stop without its state file", module is None or stop_twice(module) != (True, False))
 
     # dispatch_check: LANG_MISSING on a DISPATCH line and an order without LANG, only when a language is set
     plain, with_lang = d / "dispatch" / "plain", d / "dispatch" / "lang"  # not beside d's director_work.json
@@ -21310,10 +21271,10 @@ def test_safety_400(tmp):
     check("n5: the report format's RESULT words are vocabulary.json report_results",
           schema["properties"]["RESULT"]["enum"] == vocab["report_results"], str(schema["properties"]["RESULT"]))
     swapped = d / "samples_swapped"
-    copy_samples(swapped, "lang_good.md", "lang_bad.md")
+    copy_samples(swapped, "config_good.json", "config_bad.json")
     (swapped / "MANIFEST.json").write_text(json.dumps({"cases": [
-        {"id": "swapped", "tool": "lang_check.py", "args": ["{sample}", "--po", "--lang", "zh-Hant-TW"],
-         "good": "lang_bad.md", "bad": "lang_good.md"}]}), encoding="utf-8")
+        {"id": "swapped", "tool": "format_check.py", "args": ["config", "{sample}", "--engine", "stdlib"],
+         "good": "config_bad.json", "bad": "config_good.json"}]}), encoding="utf-8")
     expect("n5: a sample pair given the wrong way round fails the runner", "format_check.py", 1, "samples", "--dir",
            swapped, says="SAMPLES: FAIL 2 of 2")
     fc_bad = d / "report_result_word.md"
@@ -43455,23 +43416,22 @@ def test_ki_333_records_before_adoption(tmp):
 
 
 def test_ki_334_project_word_list(tmp):
-    """KI-334 (5.1.0): words in the project's language.terms_ok (a list, or a file with one word a line) are no longer
-    warned about; any other word is, and without the key the result is what it was."""
+    """KI-334 (5.1.0): words in the project's language.terms_ok (a list, or a file with one word a line) are not named by --plain; any other
+    is, and without the key the result is what it was. 6.0.1 (KI-514): no word is judged as another country's any more."""
     root = pathlib.Path(tmp) / "ki334"
-    f502_write(root, {"say.md": "球場模型這一輪用視頻做檢查，解釋器已經更新，請看結果。\n" * 3,
-                      "words.md": "# 專案詞彙\n\n| 詞 | 說明 |\n|---|---|\n| 視頻 | 平台名稱 |\n\n- 樣本詞\n"})
-    for name, terms in [("none", None), ("list", ["視頻"]), ("file", "words.md"), ("gone", "nowhere.md"), ("odd", 5)]:
+    f502_write(root, {"say.md": "這一輪的 OD-12 已經更新，XY-9 還沒有，請看結果。\n" * 3, "words.md": "# 專案詞彙\n\n| 詞 | 說明 |\n|---|---|\n| OD-12 | 決定的編號 |\n\n- 樣本詞\n"})
+    for name, terms in [("none", None), ("list", ["OD-12"]), ("file", "words.md"), ("gone", "nowhere.md"), ("odd", 5)]:
         language = {"user": "zh-Hant-TW", "label": "繁體中文", **({} if terms is None else {"terms_ok": terms})}
         f502_write(root, {f"{name}.json": json.dumps({"schema_version": 1, "language": language}, ensure_ascii=False)})
-    base = run("lang_check.py", root / "say.md", "--config", root / "none.json")[1]
-    if "視頻" not in base:
-        check("ki334 the sample word is warned about without a list", False, base)
-        return
+
+    def plain(name):
+        return run("lang_check.py", root / "say.md", "--plain", "--config", root / f"{name}.json")[1]
+    check("ki334 the sample word is warned about without a list", "OD-12" in plain("none") and "XY-9" in plain("none"), plain("none"))
     for name in ("list", "file"):
-        out = run("lang_check.py", root / "say.md", "--config", root / f"{name}.json")[1]
-        check(f"ki334 terms_ok as a {name}: its word is not warned about, another is", "視頻" not in out and "解釋器" in out, out)
-    out = run("lang_check.py", root / "say.md", "--config", root / "gone.json")[1]
-    check("ki334 a list that cannot be read is said, and changes nothing", "視頻" in out and "NOTE" in out and "nowhere.md" in out, out)
+        out = plain(name)
+        check(f"ki334 terms_ok as a {name}: its word is not warned about, another is", "OD-12" not in out and "XY-9" in out, out)
+    out = run("lang_check.py", root / "say.md", "--config", root / "gone.json")[1] + plain("gone")
+    check("ki334 a list that cannot be read is said, and changes nothing", "NOTE" in out and "nowhere.md" in out and "OD-12" in out, out)
 
 
 F502_ORDER = "# WO-{n} {title}\nRESEARCH_CLASS = {kind}\n**目標：{goal}**\n\nSCOPE:\n- {scope}\n\n{more}\n"

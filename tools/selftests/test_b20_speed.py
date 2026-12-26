@@ -763,6 +763,70 @@ def test_b20_502_what_can_stop_a_release_stops_it_before_the_push(tmp):
     killed("b20 502 without the rehearsal the branch is public before it stops", main(work) != before and "RELEASE: FAIL" in out)
 
 
+def test_b20_508_a_release_takes_the_whole_self_test_from_the_cloud(tmp):
+    """KI-508: the self-test step ran DW's whole self-test on the user's computer although GitHub had run it for the same commit. It takes the newest finished
+    round of this commit when that is green and whole, asks GitHub once for both steps, and else stops; a project's own command runs as before."""
+    flow, repo, sha = "      - run: python tools/regress_all.py --new --count 2 --since previous\n", tmp / "b20_508", "a" * 40
+    b20_suite_repo(repo)
+    f502_write(repo, {"tools/regress_all.py": "", "tools/selftest.py": "print('selftest: 9/9 passed; skipped=0')\n", "tools/own.py": "print('12 passed')\n"})
+    job_of = lambda *names, end="success", step="new tests, 2 more runs": [{"name": n, "conclusion": end, "steps": [{"name": step, "conclusion": end}]} for n in names]  # noqa: E731
+    whole = job_of("selftest (3.9, 1)", "selftest-linux (3.9, 1)", "selftest-without-git", "selftest-linux-without-git", "selftest-new (3.9, 1/2)")
+
+    def went(module, runs, jobs=whole, command=None, here=False, gh="gh", code=0, text=flow):
+        """(OK, STOP or HERE when it ran on this computer; what it said; how often GitHub was asked)"""
+        asked, ran, said = [], [], []
+
+        def fake(args, *rest, **more):
+            if args[0] != "gh":
+                ran.append(args)
+                return types.SimpleNamespace(returncode=0, stdout="selftest: 9/9 passed; skipped=0\n", stderr="")
+            asked.append(args[2])
+            return types.SimpleNamespace(returncode=code, stdout=json.dumps({"list": runs, "view": {"jobs": jobs}}[args[2]]), stderr="")
+        job = module.Release(repo, {**module.DEFAULTS, "remote": "gh", "branch": "main", "gh_repo": "me/x", **({"selftest": command} if command else {})}, False, False, None)
+        job.target, job.at_head, job.step, job.tests_here, module.run = sha, lambda name: text, lambda *a: said.append(" ".join(a)), here, fake
+        module.shutil = types.SimpleNamespace(which=lambda name: gh)
+        job.cloud_regress()
+        try:
+            job.selftest()
+        except module.Stop as stop:
+            return "STOP", f"{stop} {stop.next_step}", len(asked)
+        return "HERE" if ran else "OK", " ".join(said), len(asked)
+
+    def one(number=5, status="completed", conclusion="success", head=sha):
+        return {"databaseId": number, "status": status, "conclusion": conclusion, "headSha": head}
+    rows = [("a whole green round", "OK", [one()], {}), ("what the plan chose was counted", "OK", [one()], {"jobs": job_of("plan", "chosen-linux (1/2)", "counted")}),
+            ("the round names the green one of these files", "OK", [one()], {"jobs": job_of("plan", step="new tests, shown by round 4")}),
+            ("the push to main has not ended", "OK", [one(6, "in_progress", ""), one()], {}), ("green, and asked to run here", "OK", [one()], {"here": True}),
+            ("no round", "STOP", [], {}), ("a red round", "STOP", [one(conclusion="failure")], {}), ("green, then red", "STOP", [one(), one(6, conclusion="failure")], {}),
+            ("still running", "STOP", [one(status="in_progress", conclusion="")], {}), ("another commit", "STOP", [one(head="b" * 40)], {}),
+            ("a part of the machines", "STOP", [one()], {"jobs": whole[1:]}), ("chosen and not counted", "STOP", [one()], {"jobs": job_of("plan", "chosen-linux (1/2)")}),
+            ("nothing shown", "STOP", [one()], {"jobs": job_of("plan", end="skipped", step="new tests, shown by round ")}), ("no gh", "STOP", [one()], {"gh": None}),
+            ("gh fails", "STOP", [one()], {"code": 1}), ("not to be read", "STOP", [{}], {}), ("no such workflow", "STOP", [one()], {"text": None}),
+            ("nothing on GitHub, asked to run here", "HERE", [], {"here": True}), ("a project's own command", "HERE", [one()], {"command": "python tools/own.py"}),
+            ("a project's own command, nothing on GitHub", "HERE", [], {"command": "python tools/own.py"}), ("a variant's self-test", "HERE", [one()], {"command": "python adapters/x/selftest_x.py"}),
+            ("a part by the command", "STOP", [one()], {"command": "python tools/selftest.py --quick"})]
+
+    def wrong(module):
+        out = []
+        for what, want, runs, more in rows:
+            got, said, asked = went(module, runs, **more)
+            out += [] if got == want and asked <= 2 else [f"{what}: {got}, asked {asked} times: {said}"]
+            out += [] if got != "OK" or "https://github.com/me/x/actions/runs/5" in said else [f"{what}: no link: {said}"]
+            out += [] if got != "STOP" or "--quick" in str(more) or "--tests-here" in said else [f"{what}: no way out: {said}"]
+        return out
+    path = TOOLS / "release.py"
+    check("b20 508: whose word the self-test step takes", not wrong(mutant(path, [], "release_b20_508")), wrong(mutant(path, [], "release_b20_508")))
+    for k, (what, old, new) in enumerate((("a red round", 'if newest["conclusion"] != "success":', "if False:"), ("a part of the machines", 'or green >= {"selftest", ', 'or green or {"selftest", '),
+                                          ("another commit", 'r["headSha"] == self.target and ', ""), ("a round that runs", ' and r["status"] == "completed"]', "]"),
+                                          ("a project's own command is left out", 'tools/selftest\\.py(?: --jobs[ =]\\d+)?"', '.*"'), ("nothing stops it", "            if not self.tests_here:\n                raise Stop(f\"GitHub shows no green round of {(self.target or self.head())[:10]} with the whole", "            if False:\n                raise Stop(f\"GitHub shows no green round of {(self.target or self.head())[:10]} with the whole"),
+                                          ("GitHub is asked twice", 'if ("cloud", self.target) not in self.known:', "if True:"))):
+        module = mutant(path, [(old, new)], f"release_b20_508_{k}")
+        if module is not None:
+            killed(f"b20 508: {what}", wrong(module))
+    (repo / "tools" / "regress_all.py").unlink()
+    check("b20 508: a project's own tools/selftest.py runs here", went(mutant(path, [], "release_b20_508_own"), [])[0] == "HERE")
+
+
 def test_b20_494_the_tests_hold_no_line_a_release_stops_at(tmp):
     """6.0.0 KI-494: a made-up password in a test stopped the release at its last steps; every test file is read with the same rule here."""
     release = load_tool_240("release")

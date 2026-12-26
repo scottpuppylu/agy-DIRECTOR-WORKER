@@ -48,6 +48,10 @@ hook_guard.py asks check():
      user answered) or in a list file named in one of them (--list; its hash is kept); a folder holds no file that came after the grant
   4. the user has said nothing since, or every message since is read (read --upto): what he said may change the answer, so
      the director reads it first. All unread messages are shown at once, and one `read` serves every open grant.
+His words once more (KI-509): "you may push twice" is recorded a second time from the same message, so a message is not used up. What he took
+back is: once a judgement about an action was 不同意 or 不確定, neither that message nor an earlier one of that conversation is a yes to it any
+more (taken_back). And before used words count again, what he wrote since in the other conversations of the project is shown (said_elsewhere):
+a yes that was used up is in no reminder there, so nobody may have recorded that he took it back.
 A grant is for one time (KI-418): for the commit there was when it was recorded, for one use (the same command again within RETRY
 minutes is the same use), for HOURS hours after the user said it. It also ends when it is done, when `read` says 不同意 or 不確定, or
 when the thing itself changed (2). --times N: N uses, for a tool that pays, sends or deletes.
@@ -93,6 +97,7 @@ import datetime
 import functools
 import hashlib
 import importlib.util
+import itertools
 import json
 import os
 import pathlib
@@ -107,6 +112,7 @@ HOURS = 12  # how long a yes for one time counts after the user said it
 RETRY = 10  # minutes in which the same approved command may run again (it failed the first time)
 FOLDER = "dw-consents"
 LISTS = "lists"  # in FOLDER: what was in a folder when the user agreed to delete it
+TALKS, KEEP_TALKS = "talks", 60  # in FOLDER (KI-509): the conversations of the project he writes in, one small file each; its date is when he last did
 ANSWERS = ("同意", "不同意", "不確定")  # the three judgements of the consent cell; only the first lets anything through
 OLD_ANSWERS = {"仍有效": "同意", "改了": "不同意", "取消": "不同意"}  # what 5.1.0's `read --verdict` took: still understood
 # what a tool of an MCP server does, as the director registers it -> must every call match a consent of the user?
@@ -385,12 +391,12 @@ def said_since(path, start, stop=None):
     return found, end
 
 
-def said_back(path, enough):
+def said_back(path, enough, since=None):
     """once(said_since(path, 0)[0])[-ENOUGH:] read from the end back, no further than those need (6.0.0, KI-427). When he said less, or
-    nothing, that is known only at the start of the file: all of it is read, one line at a time."""
+    nothing, that is known only at the start of the file: all of it is read, one line at a time. SINCE: a time; back to a message before it is enough."""
     end = stop = os.path.getsize(path)
-    found, step = [], CHUNK
-    while stop > 0 and len(once(found)) < enough:
+    found, step, parse = [], CHUNK, _load("_runtime").parse_iso
+    while stop > 0 and len(once(found)) < enough and not (since and found and (parse(found[0].get("at") or "") or since) < since):
         start = line_at(path, max(0, stop - step))[0]
         before, last = said_since(path, start, stop)
         end = last if stop == end else end  # a last line that is still being written is left for later
@@ -590,7 +596,7 @@ ASIDE = []  # what this process had to write beside .git
 RAN_IN = []  # the conversation the hook was called from: a record of another one may have been made there
 PROOF = 8 * CHUNK  # how much of a conversation is looked through for one mark
 MARKED = "紀錄印"
-MOVES = {"id", "state", "first", "used", "spent", "held", "call", "ready", "last", "stopped", "swept"}  # what changes in a grant after it was recorded
+MOVES = {"id", "state", "first", "used", "spent", "held", "call", "ready", "last", "back", "stopped", "swept"}  # what changes in a grant after it was recorded
 
 
 ENDS = (*ANSWERS[1:], "done")  # how the director ends a yes
@@ -824,7 +830,9 @@ def stricter(mine, other, newer):
     """MINE, a grant, with what its copy OTHER knows about its use and its end. NEWER: OTHER was written later."""
     parse = _runtime().parse_iso
     if mine["state"] == "open" and other["state"] != "open":
-        mine.update({k: other[k] for k in ("state", "last", "stopped") if k in other})
+        mine.update({k: other[k] for k in ("state", "last", "back", "stopped") if k in other})
+    elif withdrawn(other) is not None and withdrawn(mine) is None:  # taken back after it was used (KI-509)
+        mine.update(last=other.get("last") or {"judgement": other["state"]}, back=other.get("back") or {})
     first = [x for x in (mine.get("first"), other.get("first")) if isinstance(x, str) and parse(x)]
     held = other.get("held") if newer and (other.get("held") or other.get("first")) else mine.get("held")
     if first:
@@ -1448,9 +1456,10 @@ def unread_text(book, messages, keep=True, at=""):
     lines = "\n".join(f"  [{m['id']}] {m.get('at') or ''} {piece(book['seen'], m['id'], m['text'], keep)}" for m in messages[-12:])
     more = f"（前面還有 {len(messages) - 12} 則沒列出）\n" if len(messages) > 12 else ""
     left = unseen(book["seen"], {m["id"]: m["text"] for m in messages})
+    running = [f"{g['id']} {shown(g['action'].get('text') or '', 80)}" for g in book.get("grants") or () if g["state"] == "open"]
     return (f"使用者在核准之後又說了 {len(messages)} 則話，先讀完再決定：\n{more}{lines}\n" + (not_seen_text(left) + "\n" if left and keep else "")
             + f"讀完記一格（全部一起記）：{called()} read {at}--upto {messages[-1]['id']} --verdict 同意（原本的同意還算）／不同意／不確定。"
-              f"不同意、不確定都不放行：{ASK_AGAIN}")
+              f"不同意、不確定都不放行：{ASK_AGAIN}" + (f"。他說的只是其中一筆，就加 --grant 編號：{'、'.join(running)}" if len(running) > 1 else ""))
 
 
 # ---- the director's side ----
@@ -1617,6 +1626,9 @@ def grant(message, words, cwd, session=None, transcript=None, context=(), list_f
     from_him(said, message, path)
     if said.get("card") and entry.get("sourceToolAssistantUUID"):  # the options of the card the user answered
         context = [*context, entry["sourceToolAssistantUUID"]]
+    stored = [book, *(b for b in books(places(cwd, action.get("folder"))) if b["session"] != book["session"])]
+    asked = {"action": action, "always": always}
+    taken_back(stored, asked, message, said["at"])
     if len(said["text"]) > SHOWN:
         left = unseen(book["seen"], {message: said["text"]})
         if left:
@@ -1693,10 +1705,148 @@ def grant(message, words, cwd, session=None, transcript=None, context=(), list_f
         before, _ = said_since(path, cite["offset"])
         book["messages"] = once([m for m in before if m["id"] not in {x["id"] for x in book["messages"]} and m["offset"] < book["looked"]] + book["messages"])
     catch_up(book)
+    said_elsewhere(stored, asked, record, path, cwd)
     book["grants"].append(record)
     book["log"].append({"at": record["at"], "granted": record["id"], "action": action.get("text"), "words": cite["text"][:300]})
     save(book)
     return book, record
+
+
+def same_step(one, two):
+    """Do two grants ask for the same step, however the line is written? The same kind of thing done to the same place, with a name in common: a yes
+    to push and one to delete are two steps, whatever message they come from."""
+    a, b = one["action"], two["action"]
+    kinds = [x["kind"].partition(":")[0] if x.get("gone") else x["kind"] for x in (a, b)]  # codex:[...] holds the words themselves
+    if kinds[0] != kinds[1] or any(a.get(key) != b.get(key) for key in ("gone", "repo", "remote")):
+        return False
+    if a.get("head") and a["head"] == b.get("head") and (one.get("always") or two.get("always")):
+        return True  # a lasting one is for every version
+    if a.get("args") and b.get("args") and a["args"] != b["args"]:
+        return False
+    if set(a["names"]) & set(b["names"]):
+        return True
+    if not a.get("head") or a["head"] != b.get("head"):
+        return False
+    first, second = ([*itertools.takewhile(lambda w: not w.startswith("-"), x["names"][0].split())] for x in (a, b))  # gh release create v1 | --title ...
+    return first[:len(second)] == second[:len(first)]
+
+
+def withdrawn(grant):
+    """The cell with which he took GRANT back ({}: only that it ended so is known), or None. A yes that was used up can be taken back too (KI-509):
+    his words are then no yes to the next time."""
+    last = grant.get("last")
+    if grant["state"] in ANSWERS[1:]:
+        return last or {}
+    return last if last and not agreed(last) else None
+
+
+def alike(stored, asked):
+    """[(book, grant)] of the grants there are for the step of ASKED, newest first in each book; also those only a copy beside .git holds."""
+    out = []
+    for book in stored:
+        for grant in reversed([*book["grants"], *(book.get("unproven") or {}).get("grants", ())]):
+            try:
+                if same_step(grant, asked):
+                    out.append((book, grant))
+            except (LookupError, TypeError, AttributeError):
+                pass  # not written by this program
+    return out
+
+
+def taken_back(stored, asked, message, at):
+    """KI-509: NoConsent when he took back what MESSAGE (said AT) agreed to. In the conversation of the grant every earlier message is meant as well;
+    in others only this message: what he says there about the same step is another yes."""
+    parse = _load("_runtime").parse_iso
+    said, own = parse(at or ""), stored[0]["session"]
+    for book, grant in alike(stored, asked):
+        same = grant["message"]["id"] == message
+        if same and grant["state"] == "open":
+            with contextlib.suppress(NoConsent):
+                ended_there(book, grant, None)
+        no = withdrawn(grant)
+        if no is None:
+            continue
+        back = grant.get("back") or {}  # when he said it, and which others ended with it unnamed
+        when = parse(back.get("said") or "")
+        if not same and not (book["session"] == own and said and when and said < when and no.get("message") != message):
+            continue
+        where = f"在對話 {no['from']} " if no.get("from") else ""
+        words = f"他{where}說「{shown(no['words'], SHOWN)}」，總監記的是{no['judgement']}" if no.get("words") else f"記的是{grant['state']}"
+        raise NoConsent(
+            f"這則話不能再拿來登記「{shown(grant['action'].get('text') or '', 120)}」：{grant['id']} 登記過，後來{words}。先問使用者；"
+            f"他說可以，用他新的那則話登記（{called()} messages 找編號，再 grant --message 新的編號 -- 這個指令）"
+            + (f"。那次沒寫是哪一筆，{'、'.join(back['together'])} 一起結束了；讀過那句話，他說的不是這一件，就先記：{run_line()} read --session {book['session']}"
+               + (f" --from {no['from']}" if no.get("from") else "") + f" --upto {no['message']} --verdict 同意 --grant {grant['id']}，再登記一次" if grant["id"] in back.get("together", ()) else ""))
+
+
+def note_talk(folders, session, path):
+    """KI-509: he writes in the conversation SESSION, whose file is PATH. Kept where the records of the project are, once there are any."""
+    for place in folders if re.fullmatch(r"[\w-]+", session) else ():
+        spots = [spot for spot in (place, *stand_ins(place)) if spot.is_dir() and any(spot.glob("*.json"))]
+        kept = next((spot / TALKS / f"{session}.json" for spot in spots if (spot / TALKS / f"{session}.json").is_file()), None)
+        if kept:
+            os.utime(kept)
+        elif spots:
+            new = put(place, f"{TALKS}/{session}.json", lambda path_, beside: _load("_common").write_text_atomic(path_, json.dumps({"transcript": str(path)})))
+            for old in sorted(new.parent.glob("*.json"), key=lambda p: p.stat().st_mtime)[:-KEEP_TALKS]:
+                old.unlink()
+
+
+def talks(folders):
+    """{session: (its file, when he last wrote there as far as a hook saw it)} of note_talk(), the newest first."""
+    out = {}
+    for spot in dict.fromkeys(spot for folder in folders for spot in (folder, *stand_ins(folder))):
+        for note in (spot / TALKS).glob("*.json") if (spot / TALKS).is_dir() else ():
+            try:
+                file, at = json.loads(note.read_text(encoding="utf-8"))["transcript"], note.stat().st_mtime
+                if at > out.get(note.stem, ("", 0))[1]:
+                    out[note.stem] = (str(file), at)
+            except (OSError, ValueError, LookupError, TypeError):
+                pass
+    return dict(sorted(out.items(), key=lambda row: -row[1][1]))
+
+
+def said_elsewhere(stored, asked, record, path, cwd):
+    """KI-509: NoConsent with what he wrote in the other conversations of the project since the message of RECORD, when that message was used for this
+    step before and nobody was shown it yet. What it means is read by the model; the same line again goes on."""
+    book, parse, message = stored[0], _load("_runtime").parse_iso, record["message"]
+    before = [(b, g) for b, g in alike(stored, asked) if g["message"]["id"] == message["id"] and (
+        g["state"] != "open" or g.get("first") and not g.get("always"))]
+    times = [parse((g.get("stopped") or {}).get("at") or message.get("at") or "") for _, g in before]  # until it was stopped each reminder named it
+    if not before or None in times:
+        return
+    since, mine, texts, where, closed = min(times), {m["id"] for m in book["messages"]} | {message["id"]}, {}, {}, []
+    for name, (file, last) in talks(places(cwd, record["action"].get("folder"))).items():
+        try:
+            if max(last, os.path.getmtime(file) if os.path.isfile(file) else 0) < since.timestamp() - 60 or name == book["session"]:
+                continue
+            with contextlib.suppress(NoConsent, OSError):
+                file = str(transcript_of(name))
+            if real(file) == real(path):
+                continue
+            if not same_host(file, str(path)):
+                closed.append(name)
+                continue
+            for m in said_back(file, sys.maxsize, since)[0]:
+                if m["id"] not in mine and m["id"] not in book["read"] and not m.get("unmarked") and (parse(m.get("at") or "") or since) >= since:
+                    texts[m["id"]], where[m["id"]] = m["text"], f"對話 {name}，{m.get('at') or ''}"
+        except OSError:
+            closed.append(name)
+    if closed:
+        record["not_checked"] = "；".join(filter(None, [record.get("not_checked"), f"他之後在 {'、'.join(closed)} 說了什麼讀不到"]))
+    if not unseen(book["seen"], texts):
+        return
+    shown_now = show_more(book["seen"], texts).rpartition("\n")[0]
+    for ident, place_ in where.items():
+        shown_now = shown_now.replace(f"[{ident}]", f"  [{ident}]（{place_}）", 1)
+    left = unseen(book["seen"], texts)
+    save(book)
+    old_book, old = before[0]
+    raise NoConsent(
+        f"他這則話已經用過一次（{old['id']}）。再用之前，先讀他之後在這個專案別的對話說的話：\n{shown_now}\n"
+        + (f"還有 {sum(left.values())} 句沒顯示：再跑同一行就接著列。" if left else "沒有收回的意思：再跑同一行就會登記，不用再問使用者。")
+        + f"是收回，或看不出來：{run_line()} read --session {old_book['session']} --from 那個對話 --grant {old['id']} --verdict 不同意（或 不確定）"
+          f" --cwd {_load('_common').shell_folder(cwd)}（依據的不是他在那裡的最後一句，加 --words \"那一句\"）")
 
 
 def rule_line(cwd, spec):
@@ -1793,9 +1943,16 @@ def open_keys(folders, session):
     return out
 
 
+def used_up(grant):
+    """Used for the last time in these HOURS, and his words may be recorded once more (KI-509)."""
+    first = _load("_runtime").parse_iso(grant.get("first") or "")
+    return bool(first) and not grant.get("always") and grant["state"] in ("open", "done") and withdrawn(grant) is None and not usable(grant) \
+        and datetime.datetime.now().astimezone() - first < datetime.timedelta(hours=HOURS) and not too_late(dict(grant, first=None))
+
+
 def end_there(book, grant, session, cwd):
     """One yes of another conversation for a text in SESSION: what it is, his words, and the line that takes it back."""
-    left = "以後都算" if grant.get("always") else "做完就發，還沒做完" if grant.get("after") and not grant.get("ready") else \
+    left = "用過了，同一則話還能再登記一次" if used_up(grant) else "以後都算" if grant.get("always") else "做完就發，還沒做完" if grant.get("after") and not grant.get("ready") else \
         f"還能用 {grant['times'] - (grant.get('used') or 0)} 次" if grant.get("times") else f"用過一次，{RETRY} 分鐘內還能再跑" if grant.get("first") else "一次，還沒用"
     return (f"  {grant['id']} {shown(grant['action'].get('text') or '', 120)}（{left}）他說：「{shown((grant.get('cell') or {}).get('words') or grant['message']['text'], 120)}」\n"
             f"    收回：{run_line()} read --session {book['session']} --from {session} --grant {grant['id']} --verdict 不同意 --cwd {_load('_common').shell_folder(cwd)}")
@@ -1813,11 +1970,11 @@ def others_open(path, folders, session, cwd):
         if told:
             save(book)
             out += told
-        for g in (g for g in book["grants"] if not g.get("always") and usable(g)):
+        for g in (g for g in book["grants"] if not g.get("always") and (usable(g) or used_up(g))):
             wrote = bool(said_back(path, 1)[0]) if wrote is None else wrote
             once_only += [end_there(book, g, session, cwd)] if wrote else []
     return "".join(f"\n別的對話登記的長期同意還有效：{why}" for why in out) + (
-        "\n他在別的對話同意過、現在還用得出去的（他在這裡說的話是要收回，就跑那一行；依據的不是他最後那句，加 --words \"那一句\"）：\n" + "\n".join(once_only) if once_only else "")
+        "\n他在別的對話同意過、現在還用得出去或能再登記的（他在這裡說的話是要收回，就跑那一行；依據的不是他最後那句，加 --words \"那一句\"）：\n" + "\n".join(once_only) if once_only else "")
 
 
 def mark_read(book, upto, verdict, only=(), now=None, sentence=None, note="", there=None):
@@ -1846,13 +2003,17 @@ def mark_read(book, upto, verdict, only=(), now=None, sentence=None, note="", th
     if last is None:
         raise NoConsent(f"沒有這則還沒讀的訊息：{upto}（用 {called()} status 看）")
     done = [m for m in book["messages"] if m["offset"] <= last["offset"] and m["id"] not in book["read"]]
+    only = family(book, only)
     running = [g for g in book["grants"] if g["state"] == "open"]
     about = [g for g in running if (not only or g["id"] in only) and g["message"]["offset"] <= last["offset"] and g["message"]["id"] != last["id"]]
     if not sentence and len(last["text"]) > SHOWN:
         raise NoConsent("最後那則很長，要寫依據的是哪一句：--words \"那一句\"")
-    kept = cell(verdict, sentence or last["text"], last["id"], "、".join(f"{g['id']} {g['action'].get('text') or ''}".strip() for g in about) or "沒有進行中的核准",
-                note, [m["text"] for m in book["messages"] if m["offset"] <= last["offset"]], now)
+    kept = cell(verdict, sentence or last["text"], last["id"], "、".join(f"{g['id']} {g['action'].get('text') or ''}".strip() for g in book["grants"] if g in about or g["id"] in only)
+                or "沒有進行中的核准", note, [m["text"] for m in book["messages"] if m["offset"] <= last["offset"]], now)
     ending = [] if agreed(kept) else about
+    swept = [g["id"] for g in book["grants"] if g in ending or g["state"] != "open" and withdrawn(g) is None and g["message"]["offset"] < last["offset"]]
+    since = (done or [last])[0].get("at")  # one of the messages read with it may be his new yes: only what he said before all of them is taken back
+    back = {**({"said": since} if since else {}), **({"together": swept} if len(swept) > 1 and not only else {})}
     left = unseen(book["seen"], {m["id"]: m["text"] for m in pending(book) if m["offset"] <= last["offset"]})
     if left and len(ending) < len(running):  # a stop needs nothing; what goes on needs all of it read
         save(book)
@@ -1862,11 +2023,32 @@ def mark_read(book, upto, verdict, only=(), now=None, sentence=None, note="", th
     for g in about:
         g["last"] = kept
     for g in ending:
-        g["state"] = kept["judgement"]
+        g["state"], g["back"] = kept["judgement"], back
+    judge_used(book, only, kept, back, last["offset"])
     ended = [g["id"] for g in ending]
     book["log"].append({"at": kept["at"], **made_in(book["transcript"]), "read": [m["id"] for m in done], "cell": kept, "ended": ended, "words": [m["text"][:300] for m in done]})
     save(book)
     return done, ended
+
+
+def family(book, only):
+    """ONLY, the grants named, and the open ones for the same step from the same message: his words were recorded once more (KI-509)."""
+    named = [g for g in book["grants"] if g["id"] in only]
+    return [*only, *(g["id"] for g in book["grants"] if g["state"] == "open" and g["id"] not in only and any(
+        g["message"]["id"] == one["message"]["id"] and same_step(g, one) for one in named))]
+
+
+def judge_used(book, only, kept, back, offset=None):
+    """KI-509: what KEPT says about the grants that are not running any more (ONLY: the named ones; OFFSET: those said before it). A no is kept with
+    them, so that the same words do not count again. 同意 for a named one that ended together with others: this one was not meant."""
+    for g in book["grants"]:
+        if g["state"] == "open" or only and g["id"] not in only or offset is not None and g["message"]["offset"] >= offset:
+            continue
+        no = withdrawn(g)
+        if no is None and not agreed(kept):
+            g["last"], g["back"] = kept, back
+        elif no and only and agreed(kept) and g["id"] in (g.get("back") or {}).get("together", ()) and no.get("message") == kept["message"]:
+            g["state"], g["last"] = "done", kept
 
 
 def ran_after(path, text, since):
@@ -1913,12 +2095,15 @@ def read_there(book, talk, upto, verdict, only=(), now=None, sentence=None, note
     """mark_read() for what he said in another conversation, about the lasting grants of this one (KI-421) or those named (KI-496)."""
     last = next(m for m in talk["said"] if m["id"] == upto)
     done = [m for m in talk["said"] if m["offset"] <= last["offset"] and m["id"] not in book["read"]]
+    only = family(book, only)
     about = [g for g in book["grants"] if g["state"] == "open" and (g["id"] in only if only else g.get("always"))]
-    if only and not about:
+    spent = [g for g in book["grants"] if g["id"] in only and g["state"] != "open" and (withdrawn(g) is None or (g.get("back") or {}).get("together"))]
+    if only and not about and not spent:
         raise NoConsent(f"{'、'.join(only)} 不在進行中（{'、'.join(g['state'] for g in book['grants'] if g['id'] in only) or '沒有這一筆'}），不用再收回")
-    kept = cell(verdict, sentence or last["text"], upto, "、".join(f"{g['id']} {g['action'].get('text') or ''}".strip() for g in about) or "沒有進行中的核准",
+    kept = cell(verdict, sentence or last["text"], upto, "、".join(f"{g['id']} {g['action'].get('text') or ''}".strip() for g in about + spent) or "沒有進行中的核准",
                 note, [m["text"] for m in talk["said"]], now)
     kept["from"] = next(name for name, one in book["others"].items() if one is talk)
+    back = {**({"said": last["at"]} if last.get("at") else {}), **({"together": [g["id"] for g in about]} if len(about) > 1 and not only else {})}
     left = unseen(book["seen"], {m["id"]: m["text"] for m in done})
     if left and agreed(kept):
         raise NoConsent(not_seen_text(left))
@@ -1926,8 +2111,10 @@ def read_there(book, talk, upto, verdict, only=(), now=None, sentence=None, note
         book["read"][m["id"]] = kept
     for g in about:
         g["last"] = kept
-        g["state"] = g["state"] if agreed(kept) else kept["judgement"]
-    ended = [] if agreed(kept) else [g["id"] for g in about]
+        g.update({} if agreed(kept) else {"state": kept["judgement"], "back": back})
+    if only:
+        judge_used(book, only, kept, back)
+    ended = [] if agreed(kept) else [g["id"] for g in about + spent]
     book["log"].append({"at": kept["at"], **made_in(book["transcript"]), "read": [m["id"] for m in done], "cell": kept, "ended": ended, "words": [m["text"][:300] for m in done]})
     save(book)
     return done, ended
@@ -2107,7 +2294,7 @@ READ_AND_GO = {
     "order_words": "工單裡的含糊字", "rounds": "工單那句話裡的輪數", "review_pack": "送審圖包的檔名和文字", "order_examples": "改防護的工單有沒有寫反例",
     "same_work": "看起來像同一件事的工作", "handover_checks": "交接前的四件事有沒有查過", "handover_answers": "交接小考的答案意思對不對",
     "report_words": "交件報告裡的字句", "survey": "找現成做法的候選和搜尋", "plan_words": "計畫表的理由和處理方式", "rule_text": "規則檔改過的句子是不是規則",
-    "rule_row": "規則檔的句子要不要登記", "reply_language": "回覆裡照抄的外文", "heavy_work": "用量到停止線時，這個指令是不是大工作",
+    "rule_row": "規則檔的句子要不要登記", "heavy_work": "用量到停止線時，這個指令是不是大工作",
     "repeat_call": "同樣的呼叫再來一次", "score_table": "完成度表寫的階段是不是延後", "outside_text": "檔案裡像在對 AI 下指令的字",
     "open_items": "初衷卡「未決事項」只有一句、沒有標記的那一句"}
 FOR_NOW = ("heavy_work", "repeat_call")  # true for now only: counts HOURS hours

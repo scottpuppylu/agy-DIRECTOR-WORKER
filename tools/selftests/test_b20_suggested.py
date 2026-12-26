@@ -23,7 +23,7 @@ HOST = "the platform runs it, the text only names it"
 WAITS_BRIEF = {
     "*": {("agy_setup.py", ""): SETUP, ("agy_rules_sync.py", ""): SETUP, ("install.py", ""): SETUP, ("setup_project_settings.py", ""): SETUP, ("bootstrap_repo.py", ""): SETUP,
           ("ci_timeout.py", ""): SETUP, ("check_inventory.py", ""): OWN, ("guard_claims.py", ""): OWN, ("rules_registry.py", ""): OWN, ("known_issues_check.py", ""): OWN, ("lang_check.py", ""): OWN,
-          ("lang_vocab_gen.py", ""): OWN, ("regress_all.py", ""): OWN, ("repeat_groups.py", ""): OWN, ("dw.py", "dispatch"): WORK, ("evidence_record.py", "run"): WORK, ("evidence_record.py", "--rerun"): "it runs the commands the order names", ("cdxdw.py", "install"): SETUP,
+          ("regress_all.py", ""): OWN, ("repeat_groups.py", ""): OWN, ("dw.py", "dispatch"): WORK, ("evidence_record.py", "run"): WORK, ("evidence_record.py", "--rerun"): "it runs the commands the order names", ("cdxdw.py", "install"): SETUP,
           ("delivery.py", ""): WORK, ("pack_check.py", "readme"): WORK,
           ("prior_art_check.py", "add-header"): WORK, ("dwlock.py", ""): WORK, ("waiver.py", ""): WORK, ("delete_guard.py", "--trash"): WORK, ("audit_log.py", "recover"): "changes the record: only after the user has looked",
           ("pause_ctl.py", "off"): "the pause is lifted by who put it there", ("hook_guard.py", ""): HOST, ("agy_hook_bridge.py", ""): HOST},

@@ -368,7 +368,7 @@ STILL_ASKED = {
     "D04": "關著也一樣，會刪掉拿不回來的東西時每次先問你，不能登記長期同意。",
     "D05": "關著也一樣，格式化磁碟你同意了也不由 AI 做，要你自己執行。",
     "D06": "關著時一般設定直接改；會放寬 AI 安全設定的，仍然先問你。"}
-SWITCHES = {"inject_scan": (True, "讀到的內容裡有沒有藏指令"), "language.check": ("po_error", "回覆是不是使用者的語言")}
+SWITCHES = {"inject_scan": (True, "讀到的內容裡有沒有藏指令"), "language.check": ("warn", "回覆整段換成別種文字時提醒一行")}
 
 
 def value_at(data, path):

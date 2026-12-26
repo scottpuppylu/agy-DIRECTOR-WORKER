@@ -3076,7 +3076,7 @@
       "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "5.1.0: a word of language.terms_ok (a list or a file) is not in LANG_TERMS, others are; without it the output is the old one; an unreadable list is said and changes nothing"
+      "expect": "5.1.0: a word of language.terms_ok (a list or a file) is not named by --plain, others are; without it the output is the old one; an unreadable list is said and changes nothing"
     },
     {
       "name": "test_ki_335_sample_local_checks",
@@ -5015,6 +5015,22 @@
       "expect": "a yes for one time that still counts is named, once, when he speaks in another conversation of the project; the printed line ends it; whatever he says it is told the same, and nothing is stopped by itself."
     },
     {
+      "name": "test_b20_509_words_taken_back_are_no_yes_again",
+      "ki": "KI-509",
+      "added": "6.0.1",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a message he took back is refused when it is recorded again, with his words and the next step; another step of the same message and a second push that was not taken back go on; a used-up yes can still be taken back in another conversation."
+    },
+    {
+      "name": "test_b20_514_language_is_read_not_matched",
+      "ki": "KI-514",
+      "added": "6.0.1",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "Taiwan's own characters, simplified ones, words of another country and English words in between get no line; a text all in English gets one line; no reply, report or order is stopped, with --po and an older po_error setting too; no list of characters or words is left."
+    },
+    {
       "name": "test_b20_490_a_platform_version_counts_its_own_modules",
       "ki": "KI-490",
       "added": "6.0.0",
@@ -5882,6 +5898,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "Everything that can stop a release is asked before the first step that changes something outside; hours of tests on the user's computer need a flag."
+    },
+    {
+      "name": "test_b20_508_a_release_takes_the_whole_self_test_from_the_cloud",
+      "ki": "KI-508",
+      "added": "6.0.1",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "The self-test step of a release takes the newest finished round of the same commit when it is green and whole; red, part, another commit or no answer stops; a project's own command runs here."
     },
     {
       "name": "test_b20_498_an_old_test_that_fails_by_chance",

@@ -249,7 +249,7 @@ Lines starting with `~` are notes for the newer format (v0.10): they never fail 
 
 4.0.0 (P-LANG): --report / --verdict / --resume / --match (the report) / --preflight (the report) also run
   lang_check.py when --config, or a director_work.json beside the file, one folder up or in their DIRECTOR/, has a
-  `language` block: `~ WARN LANG_DRIFT | LANG_SCRIPT | LANG_TERMS ...` notes only; the result and exit code never change.
+  `language` block: a `~ WARN LANG_DRIFT ...` note only (much of the text is in another script); the result and exit code never change.
   4.0.0 (P-PLAIN): the part the PO reads (a file that starts with <!-- dw: po-message -->, else the sections under a
   heading with 給 PO or PO 版) also gets `lang_check.py --plain`'s `WARN PLAIN_*` notes; again never a failure.
 
@@ -2932,7 +2932,7 @@ LANG_KINDS = ("report", "verdict", "resume", "match")  # 4.0.0 (P-LANG): texts p
 
 
 def lang_notes(text, path, config_path, notes):
-    """4.0.0 (P-LANG): `WARN LANG_DRIFT / LANG_SCRIPT / LANG_TERMS` notes when the text is not in the project's
+    """4.0.0 (P-LANG): a `WARN LANG_DRIFT` note when much of the text is in another script than the project's
     language. Only when --config, or a director_work.json beside the file, one folder up or in their DIRECTOR/, has a
     `language` block; never a problem, never a changed exit code."""
     import importlib.util

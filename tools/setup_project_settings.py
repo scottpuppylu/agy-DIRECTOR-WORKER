@@ -96,8 +96,7 @@ on a sample input and must exit 0.
 4.0.0 (P-LANG) opt-in:
 --lang-hook (config lang_hook: true; needs a director_work.json with a `language` block) adds two hooks to the
 project settings of each worktree, both running lang_check.py --config <that director_work.json>:
-  Stop              --hook stop     a reply in another language is blocked once ("rewrite it in <label>"); a second
-                                    time only a reminder (stop_hook_active, or lang_check's own state file)
+  Stop              --hook stop     one reminder line when the reply is mostly in another script; never blocks (6.0.1)
   UserPromptSubmit  --hook prompt   one reminder line in the context when the last reply drifted; never blocks
 Missing ones show MISSING (hooks.Stop lang_check.py / hooks.UserPromptSubmit lang_check.py); both are test-run on a
 sample input and must exit 0. --lang-hook-user (5.0.0 KI-035) merges the two entries into the user settings file
@@ -1238,7 +1237,7 @@ def main():
                     "what a tool read holds planted instructions (inject_scan.py; config: inject_scan); 5.0.0: on by default")
     ap.add_argument("--no-inject-scan", action="store_true", help="5.0.0 (KI-168): leave the inject_scan hook out")
     ap.add_argument("--lang-hook", action="store_true", help="4.0.0: Stop and UserPromptSubmit hooks running "
-                    "lang_check.py (a reply in another language: blocked once, then reminded); project settings only; "
+                    "lang_check.py (a reply mostly in another script: one reminder line); project settings only; "
                     "needs a director_work.json with a language block (config: lang_hook)")
     ap.add_argument("--stop-gate", action="store_true", help="6.0.0: a Stop hook running stop_gate.py (config: stop_gate_hook)")
     ap.add_argument("--stop-gate-only", action="store_true", help="6.0.0: add only that hook to --repo's settings and end; report without --apply")

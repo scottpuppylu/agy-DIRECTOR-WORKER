@@ -402,15 +402,6 @@
     "tools/stop_gate.py:shown_from_nowhere"
    ]
   },
-  "lang_check:reply_language": {
-   "basis": "read",
-   "basis_on": "回覆的文字系統和設定的語言不同",
-   "other_languages": "每種語言都查；照抄的外文由總監讀",
-   "read_exit": "reply_language",
-   "code": [
-    "tools/lang_check.py:hook"
-   ]
-  },
   "loop_guard:repeat": {
    "basis": "fact",
    "basis_on": "同一個呼叫重複的次數和時間",

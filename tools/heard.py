@@ -20,6 +20,7 @@ Only for the director's conversation (runtime.roles, DW_SESSION_ROLE; without ei
 a worker's); a subagent never. The first look of a hook reads the last FIRST_LOOK bytes of a conversation, later ones only
 what was added; `check` by hand reads back as far as the table's last change. No conversation that can be read: said under NOT_CHECKED. It reminds, it never blocks, and no error leaves it.
 """
+import contextlib
 import datetime
 import importlib.util
 import json
@@ -172,6 +173,9 @@ def other_yeses(director, call, skip):
             return
         cwd = call["cwd"] if isinstance(call.get("cwd"), str) and os.path.isdir(call["cwd"]) else str(director)
         folders, source = consent.places(cwd, str(director)), f"heard:yes:{session}"
+        with contextlib.suppress(Exception):  # KI-509: a yes that was used up is in no reminder: what he says here is shown when its words are used again
+            if of_director(director, call, lambda: True):
+                consent.note_talk(folders, session, call["transcript_path"])
         data, open_now = load_state(director), consent.open_keys(folders, session)
         before = data["yeses"].get(session) or {}
         entry = {"said": list(before.get("said") or []), "posted": list(before.get("posted") or [])}

@@ -1,47 +1,41 @@
 #!/usr/bin/env python3
-"""Is a text written in the user's language? (4.0.0, P-LANG) A character count: standard library only, no model call.
+"""The project's one language setting, and what share of a text is in another script. (4.0.0, P-LANG) A count, a reminder: it stops nothing.
 
-  lang_check.py [FILE ... | -] [--config director_work.json] [--lang TAG] [--po] [--min-ratio R] [--min-units N]
+  lang_check.py [FILE ... | -] [--config director_work.json] [--lang TAG] [--min-ratio R] [--min-units N]
                 [--backend stdlib|lingua]
-  lang_check.py --hook prompt|stop [--config director_work.json] [--state FILE]     (hook input JSON on stdin)
+  lang_check.py --hook prompt|stop [--config director_work.json]     (hook input JSON on stdin)
 
 The language comes from --lang, else the `language` block of director_work.json (--config):
 
-  "language": {"user": "zh-Hant-TW", "label": "繁體中文（台灣用語）", "check": "po_error", "min_ratio": 0.6,
+  "language": {"user": "zh-Hant-TW", "label": "繁體中文（台灣用語）", "check": "warn", "min_ratio": 0.6,
                "min_units": 20}
 
-check: "po_error" (default: a reply or file for the PO that drifts is an ERROR with --po, everything else a WARN),
-"warn" (always a WARN) or "off" (SKIP). No config and no --lang: zh-Hant-TW with the defaults above.
+check: "warn" (the reminder below) or "off" (SKIP). "po_error" of an older setting is read as "warn". No config and no --lang:
+zh-Hant-TW with the defaults above.
+
+6.0.1 (KI-514, the user's decision): which language a reply has to be in, and whether a word is the user's own way of speaking, is read
+from the context by the model. This program holds no list of characters or words of a language, none may be added, and nothing it finds stops
+a reply, a report or an order: every text exits 0, with --po too.
 
 What is not counted: fenced code, inline code, URLs, paths (a word with / or \\), words holding _ . = : or a digit,
 ALL-CAPS codes (WARN, WO-012), quote lines (>), and everything between <!-- lang: off --> and <!-- lang: on -->.
-Units: a word of a spaced script is 1 unit, two Chinese / Japanese / Korean characters are 1 unit. ratio = units in
-the target language / all units. Fewer than min_units units in all: SKIP.
+Units: a word of a spaced script is 1 unit, two Chinese / Japanese / Korean characters are 1 unit. ratio = units of
+the lines in the script of the target language / all units; a line of which 15% is in that script counts as such a line whole (6.0.1). Fewer than min_units units in all: SKIP.
 
-  ~ WARN LANG_DRIFT ratio=0.42 from line 37   the whole text is below min_ratio, or it switches language and stays
-                                               switched to the end (at least min_units and a quarter of the text);
+  ~ WARN LANG_DRIFT ratio=0.42 from line 37   the whole text is below min_ratio, or it switches to another script and stays
+                                               there to the end (at least min_units and a quarter of the text);
                                                the line is where the switch starts
-  ~ WARN LANG_SCRIPT ...                       zh-Hant target: more than 5% of the Chinese characters are ones only
-                                               simplified Chinese uses (vocabulary.json lang_simplified_only, from
-                                               OpenCC)
-  ~ WARN LANG_TERMS ...                        zh-Hant-TW / zh-TW: mainland terms (vocabulary.json lang_terms_cn,
-                                               from OpenCC TWPhrases); a reminder only, never an ERROR
-  LANG_CHECK: OK|WARN|ERROR|SKIP units=n ratio=x target=<lang>   (last line)
+  LANG_CHECK: OK|WARN|SKIP units=n ratio=x target=<lang>   (last line)
 
---po: the text is a reply or file for the PO. With check "po_error", LANG_DRIFT and LANG_SCRIPT become
-`✗ ERROR` and the exit code 1. Exit 0 in every other case, 2 for bad arguments or an unreadable config / file.
+Exit 0 for every text, 2 for bad arguments or an unreadable config / file, 3 when all of them are empty (NOT_CHECKED).
 
-Hooks (input: the hook's JSON on stdin; never a non-zero exit):
-  --hook prompt   when the user sends a message: reads the last assistant reply from transcript_path; when it
-                  drifted, prints one line for the context ("上一則回覆有 N% 不是 <label>，接下來改回"). Never blocks.
+Hooks (input: the hook's JSON on stdin; never a non-zero exit, never a block):
+  --hook prompt   when the user sends a message: reads the last assistant reply from transcript_path; when it is mostly in
+                  another script, prints one line for the context.
   --hook stop     when the assistant is about to end its reply: the reply text is last_assistant_message, else the
-                  last assistant text of transcript_path. With check "po_error" a drifted reply is blocked once:
-                  stdout {"decision": "block", "reason": "... 改用 <label> 重寫 ..."}. A second time only reminds
-                  ({"systemMessage": ...}): when the input says stop_hook_active is true, or when the state file
-                  (--state, default <temp>/dw_lang_check/<session_id>.json) already holds this session and the same
-                  text's SHA-256. check "warn": only the reminder.
-Claude Code fields read: session_id, transcript_path, last_assistant_message, stop_hook_active (tools/README.md lists
-which were checked against the official hook reference and which are NOT_VERIFIED).
+                  last assistant text of transcript_path; the same line as {"systemMessage": ...}.
+Claude Code fields read: session_id, transcript_path, last_assistant_message (tools/README.md lists which were checked against the
+official hook reference and which are NOT_VERIFIED). --po and --state of an older setting are taken and change nothing.
 
 4.0.0 (P-PLAIN), plain words for the PO; a reminder only, exit 0 (2 for bad arguments):
   lang_check.py --plain [FILE ... | -] [--config director_work.json] [--glossary PO_GLOSSARY.md] [--keep-facts BEFORE]
@@ -63,7 +57,7 @@ Vale: tools/README.md.
 
 5.1.0 (KI-334), the project's own words: "terms_ok" in the `language` block, a list of words (["Scheduler", "軟件X"]) or a
 file beside director_work.json (one word a line, or the first column of a Markdown table). They are never named by
-LANG_TERMS, LANG_SCRIPT, PLAIN_CODE and PLAIN_TERM, and one in another language counts neither for nor against the
+PLAIN_CODE and PLAIN_TERM, and one in another language counts neither for nor against the
 target language (LANG_DRIFT, PLAIN_ENGLISH). Not set: nothing changes. A file that cannot be read is one `~ NOTE` line
 and the check runs without it. (PO_GLOSSARY.md is the opposite list: words that do need plain words.)
 
@@ -71,7 +65,6 @@ and the check runs without it. (PO_GLOSSARY.md is the opposite list: words that 
 share one script apart, line by line. When it is not installed, one `~ NOTE` line and the standard count is used.
 """
 import argparse
-import hashlib
 import importlib.util
 import json
 import os
@@ -82,14 +75,14 @@ import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 PLAIN_DEFAULTS = {"long_sentence": 60, "english_ratio": 0.4, "english_min_units": 10}  # 4.0.0 (P-PLAIN)
-DEFAULTS = {"user": "zh-Hant-TW", "label": "", "check": "po_error", "min_ratio": 0.6, "min_units": 20,
+DEFAULTS = {"user": "zh-Hant-TW", "label": "", "check": "warn", "min_ratio": 0.6, "min_units": 20,
             "plain": PLAIN_DEFAULTS, "terms_ok": []}
-CHECKS = ("po_error", "warn", "off")
+LINE_SHARE = 0.15  # a line with this share of the target script counts as the target language
+CHECKS = ("po_error", "warn", "off")  # po_error: an older setting; the same as warn since 6.0.1 (KI-514)
 LABELS = {"zh-hant-tw": "繁體中文（台灣用語）", "zh-tw": "繁體中文（台灣用語）", "zh-hant": "繁體中文",
           "zh-hk": "繁體中文（香港）", "zh-hant-hk": "繁體中文（香港）", "zh-hans": "简体中文", "zh-cn": "简体中文",
           "zh-hans-cn": "简体中文", "zh": "中文", "ja": "日本語", "ko": "한국어", "en": "English", "fr": "français",
           "de": "Deutsch", "es": "español", "pt": "português", "it": "italiano", "ru": "русский", "vi": "Tiếng Việt"}
-SCRIPT_SHARE = 0.05  # LANG_SCRIPT above this share of simplified-only characters
 TAIL_SHARE = 0.25  # a switch that lasts to the end counts when it is at least this share of the text
 FENCE = re.compile(r"^\s*(```|~~~)")
 OFF = re.compile(r"<!--\s*lang\s*:\s*off\s*-->", re.I)
@@ -194,7 +187,7 @@ def without_ok(text, settings, scripts=None):
     word in the target language keeps counting for it). A one-character word is ignored: it would blank ordinary text."""
     words = settings.get("terms_ok")
     for word in sorted(words if isinstance(words, list) else [], key=len, reverse=True):
-        if len(word) > 1 and not (scripts and set(counts(word)[0]) & scripts):
+        if len(word) > 1 and not (scripts and set(counts(word)) & scripts):
             text = term_pattern(word).sub(lambda m: " " * len(m.group()), text)
     return text
 
@@ -212,11 +205,6 @@ def find_config(*starts):
                 if path.is_file():
                     return path
     return None
-
-
-def vocabulary():
-    data = json.loads((HERE / "vocabulary.json").read_text(encoding="utf-8"))
-    return set("".join(data.get("lang_simplified_only", []))), dict(data.get("lang_terms_cn", {}))
 
 
 # ------------------------------------------------------------------ counting ------------------------------------------
@@ -255,21 +243,20 @@ def word_script(word):
 
 
 def target_scripts(tag):
-    """The scripts that count as the target language, and whether zh-Hant (LANG_SCRIPT) and zh-TW (LANG_TERMS)."""
+    """The scripts that count as the target language."""
     parts = [p.lower() for p in re.split(r"[-_]", tag) if p]
     main = parts[0] if parts else "zh"
     if main in ("zh", "yue", "cmn"):
-        hant = "hant" in parts or any(p in ("tw", "hk", "mo") for p in parts)
-        return {"han"}, hant, hant and ("tw" in parts)
+        return {"han"}
     if main == "ja":
-        return {"han", "kana"}, False, False
+        return {"han", "kana"}
     if main == "ko":
-        return {"hangul"}, False, False
+        return {"hangul"}
     if main in CYRILLIC:
-        return {"cyrillic"}, False, False
+        return {"cyrillic"}
     if main in SCRIPT_OF:
-        return {SCRIPT_OF[main]}, False, False
-    return {"latin"}, False, False
+        return {SCRIPT_OF[main]}
+    return {"latin"}
 
 
 def prose(text):
@@ -297,8 +284,8 @@ def prose(text):
 
 
 def counts(line):
-    """{script: count}: characters for han / kana / hangul, words for the spaced scripts; and the Han characters."""
-    found, han, word = {}, [], []
+    """{script: count}: characters for han / kana / hangul, words for the spaced scripts."""
+    found, word = {}, []
 
     def end_word():
         if word:
@@ -316,14 +303,12 @@ def counts(line):
         if kind:
             end_word()
             found[kind] = found.get(kind, 0) + 1
-            if kind == "han":
-                han.append(ch)
         elif ch.isspace() or 0x3000 <= ord(ch) <= 0x303F or 0xFF00 <= ord(ch) <= 0xFF65:
             end_word()
         else:
             word.append(ch)
     end_word()
-    return found, han
+    return found
 
 
 def units(found, scripts):
@@ -370,37 +355,27 @@ def drift_line(rows, min_ratio, min_units):
 
 
 def analyze(text, settings, po=False, backend="stdlib"):
-    """{'status', 'units', 'ratio', 'lines', 'kinds', 'exit'}: the check of one text."""
+    """{'status', 'units', 'ratio', 'lines', 'kinds', 'exit'}: the count of one text. PO: taken from older callers, changes nothing."""
     tag, check = settings["user"], settings["check"]
     min_ratio, min_units = settings["min_ratio"], settings["min_units"]
     if check == "off":
         return {"status": "SKIP", "units": 0, "ratio": 0.0, "kinds": [], "exit": 0,
                 "lines": [f"LANG_CHECK: SKIP units=0 ratio=0.00 target={tag} (check off)"]}
-    scripts, hant, taiwan = target_scripts(tag)
+    scripts = target_scripts(tag)
     notes = [settings["terms_note"]] if settings.get("terms_note") else []
     detector = lingua_detector(notes) if backend == "lingua" and scripts == {"latin"} else None
     main = re.split(r"[-_]", tag)[0].lower()
-    simplified, terms = vocabulary() if hant or taiwan else (set(), {})
-    rows, han_all, odd, odd_first, term_hits = [], 0, [], None, {}
+    rows = []
     for n, line in prose(text):
-        found, _ = counts(without_ok(line, settings, scripts))
+        found = counts(without_ok(line, settings, scripts))
         line = without_ok(line, settings)
-        han = counts(line)[1]
         target, total = units(found, scripts)
         if detector and found.get("latin") and lingua_other(detector, line, main):
             target -= found["latin"]
+        if target >= LINE_SHARE * total:  # 6.0.1 (KI-514): a sentence of his language with many foreign words in it is his language
+            target = total
         if total:
             rows.append((n, target, total))
-        if hant:
-            han_all += len(han)
-            bad = [c for c in han if c in simplified]
-            if bad and odd_first is None:
-                odd_first = n
-            odd += bad
-        if taiwan:
-            for term, tw in terms.items():
-                if term in line:
-                    term_hits.setdefault(term, (tw, n))
     target = sum(t for _, t, _ in rows)
     total = sum(a for _, _, a in rows)
     ratio = target / total if total else 0.0
@@ -414,24 +389,11 @@ def analyze(text, settings, po=False, backend="stdlib"):
     if ratio < min_ratio or (start and start[1] >= max(min_units, TAIL_SHARE * start[2])):
         line = start[0] if start else min(rows, key=lambda r: r[1] / r[2])[0]
         found.append(("LANG_DRIFT", f"ratio={ratio:.2f} from line {line}"))
-    if hant and han_all and len(odd) / han_all > SCRIPT_SHARE:
-        sample = "".join(dict.fromkeys(odd))[:10]
-        found.append(("LANG_SCRIPT", f"simplified={len(odd)}/{han_all} ({100 * len(odd) / han_all:.1f}%) "
-                                     f"from line {odd_first}: {sample}"))
-    hard = bool(found)
-    if term_hits:
-        listed = sorted(term_hits.items(), key=lambda kv: kv[1][1])
-        sample = ", ".join(f"{k}→{tw}" for k, (tw, _) in listed[:6])
-        found.append(("LANG_TERMS", f"{len(term_hits)} mainland term(s) from line {listed[0][1][1]}: {sample}"))
-    error = po and check == "po_error" and hard
-    lines = list(notes)
-    for kind, detail in found:
-        sign = "✗ ERROR" if error and kind != "LANG_TERMS" else "~ WARN"
-        lines.append(f"{sign} {kind} {detail}")
-    status = "ERROR" if error else ("WARN" if found else "OK")
+    lines = notes + [f"~ WARN {kind} {detail}" for kind, detail in found]
+    status = "WARN" if found else "OK"
     lines.append(f"LANG_CHECK: {status} units={shown} ratio={ratio:.2f} target={tag}")
     return {"status": status, "units": shown, "ratio": ratio, "kinds": [k for k, _ in found],
-            "drift": hard, "exit": 1 if error else 0, "lines": lines}
+            "drift": bool(found), "exit": 0, "lines": lines}
 
 
 def warn_notes(text, settings, where=""):
@@ -570,7 +532,7 @@ def middle_line(texts, settings):
     at = re.search(r"from line (\d+)", " ".join(analyze(off[0], {**settings, "min_units": min(SHORT_UNITS, settings["min_units"])})["lines"]))
     first = " ".join((off[0].splitlines()[int(at.group(1)) - 1:] if at else [off[0]])[0].split())  # the line that is off, not the first
     return (f"這一輪有 {len(off)} 則工作中途的說明不是 {settings['label']}（例如「{first[:40]}{'…' if len(first) > 40 else ''}」）："
-            f"中途說明使用者也看得到，一樣用 {settings['label']}")
+            f"中途說明使用者也看得到，一樣用 {settings['label']}；照抄的不用改")
 
 
 def prompt_lines(data):
@@ -615,45 +577,9 @@ def for_model(data, line):
         pass
 
 
-def state_path(given, session):
-    if given:
-        return pathlib.Path(given)
-    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", session or "nosession")[:80]
-    return pathlib.Path(tempfile.gettempdir()) / "dw_lang_check" / f"{safe}.json"
-
-
-def seen_before(path, session, digest):
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return False
-    return isinstance(data, dict) and digest in data.get(session or "nosession", [])
-
-
-def remember(path, session, digest):
-    try:
-        data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
-    except (OSError, ValueError):
-        data = {}
-    if not isinstance(data, dict):
-        data = {}
-    key = session or "nosession"
-    data[key] = (data.get(key, []) + [digest])[-20:]
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(json.dumps(data).encode("utf-8"))
-    except OSError:
-        pass
-
-
 def what_off(result, label):
-    """「有 N% 不是 <label>」 for a drift, 「夾了簡體字」 for simplified characters, or both."""
-    parts = []
-    if "LANG_DRIFT" in result["kinds"]:
-        parts.append(f"有 {round(100 * (1 - result['ratio']))}% 不是 {label}")
-    if "LANG_SCRIPT" in result["kinds"]:
-        parts.append("夾了簡體字")
-    return "、".join(parts)
+    """What the count says about a reply: the share in another script. Whether that is wrong it does not say."""
+    return f"約 {round(100 * (1 - result['ratio']))}% 是整句別種文字，專案設定的語言是 {label}"
 
 
 def note_use(call, hook):
@@ -667,23 +593,8 @@ def note_use(call, hook):
         pass
 
 
-def quoted(call, text):
-    """6.0.0 (KI-404): None when the Director read this reply and said why it stays (a name, a quotation); else how he says so ("" when the call
-    names no folder). What is copied word for word is not translated."""
-    if not isinstance(call.get("cwd"), str) or not call["cwd"]:
-        return ""
-    try:
-        spec = importlib.util.spec_from_file_location("dw_lang_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        left, said = module.director_read("reply_language", call["cwd"], [text[:300]], None, text)
-    except Exception:  # noqa: BLE001 - the reply is stopped as before
-        return ""
-    return "照抄的名稱、引文不要改。" + said[0] if left and said else None if not left else ""
-
-
 def hook(kind, settings, state, raw):
-    """Run one hook. Prints what the hook returns; always exit 0 (a broken input is ignored, never blocks)."""
+    """Run one hook. Prints what the hook returns; always exit 0, never a block. STATE: of an older caller, not used."""
     try:
         data = json.loads(raw) if raw.strip() else {}  # bytes: json knows a byte order mark and UTF-16
     except (ValueError, UnicodeDecodeError):
@@ -710,28 +621,11 @@ def hook(kind, settings, state, raw):
             for_model(data, line if kind == "stop" else "")
             print(line if kind == "prompt" else json.dumps({"systemMessage": line}, ensure_ascii=False))
         return 0
-    label = settings["label"]
-    why = "；".join(line[len("~ WARN "):] for line in result["lines"]
-                   if line.startswith("~ WARN ") and "LANG_TERMS" not in line)
-    remind = f"上一則回覆{what_off(result, label)}，接下來改回 {label}（{why}）。"
-    if kind == "prompt":
-        print(remind)
-        return 0
-    session = data.get("session_id") if isinstance(data.get("session_id"), str) else ""
-    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
-    path = state_path(state, session)
-    again = data.get("stop_hook_active") is True or seen_before(path, session, digest)
-    if settings["check"] == "po_error" and not again:
-        said = quoted(data, text)
-        if said is None:
-            return 0
-        remember(path, session, digest)
-        print(json.dumps({"decision": "block",
-                          "reason": f"這一則回覆{what_off(result, label)}（{why}）。改用 {label} 重寫這一則回覆；"
-                                    f"程式碼、指令、檔名、識別字維持原文。" + said}, ensure_ascii=False))
-        return 0
-    for_model(data, remind)
-    print(json.dumps({"systemMessage": remind}, ensure_ascii=False))
+    why = "；".join(line[len("~ WARN "):] for line in result["lines"] if line.startswith("~ WARN "))
+    remind = f"上一則回覆{what_off(result, settings['label'])}（{why}）。照抄的、或他要的就不用理；不是，接下來改回他的語言。"
+    if kind == "stop":  # the user sees it now, the model with its next step
+        for_model(data, remind)
+    print(remind if kind == "prompt" else json.dumps({"systemMessage": remind}, ensure_ascii=False))
     return 0
 
 
@@ -875,7 +769,7 @@ def facts(text):
 def plain_findings(text, settings, glossary=None):
     """[(kind, line, detail)] of the built-in check; kinds CODE / TERM / ENGLISH / LONG."""
     limits = settings.get("plain") or PLAIN_DEFAULTS
-    scripts, _, _ = target_scripts(settings["user"])
+    scripts = target_scripts(settings["user"])
     cjk_target = bool(scripts & {"han", "kana", "hangul"})
     found, seen = [], set()
     patterns = [(term, plain, term_pattern(term)) for term, plain in glossary or []]
@@ -898,11 +792,11 @@ def plain_findings(text, settings, glossary=None):
                 found.append(("TERM", n, f"{term} has no plain words at its first use (glossary: {plain})"))
         if not cjk_target:
             continue
-        kinds, _ = counts(sentence)
+        kinds = counts(sentence)
         target, total = units(kinds, scripts)
         latin = kinds.get("latin", 0)
         if latin and settings.get("terms_ok"):  # 5.1.0 (KI-334)
-            outside, _ = counts(without_ok(sentence, settings, scripts))
+            outside = counts(without_ok(sentence, settings, scripts))
             (_, total), latin = units(outside, scripts), outside.get("latin", 0)
         if total >= limits["english_min_units"] and latin / total >= limits["english_ratio"]:
             found.append(("ENGLISH", n, f"english={latin / total:.2f} in one sentence: {sentence.strip()[:40]}"))
@@ -1059,12 +953,12 @@ def main(argv=None):
     p.add_argument("files", nargs="*", help="files to check; - or none = stdin")
     p.add_argument("--config", help="director_work.json with a `language` block")
     p.add_argument("--lang", help="the target language tag (overrides the config), e.g. zh-Hant-TW, en, ja")
-    p.add_argument("--po", action="store_true", help="the text is a reply or file for the PO (DW1: ERROR, exit 1)")
+    p.add_argument("--po", action="store_true", help="an older option; changes nothing since 6.0.1 (nothing here stops a reply)")
     p.add_argument("--min-ratio", type=float, help="override language.min_ratio")
     p.add_argument("--min-units", type=int, help="override language.min_units")
     p.add_argument("--backend", choices=("stdlib", "lingua"), default="stdlib")
     p.add_argument("--hook", choices=("prompt", "stop"), help="run as a hook: the hook's JSON input on stdin")
-    p.add_argument("--state", help="--hook stop: the file that remembers replies already blocked once")
+    p.add_argument("--state", help="an older option of --hook stop; changes nothing since 6.0.1")
     p.add_argument("--plain", action="store_true", help="4.0.0 (P-PLAIN): plain-words reminders for the PO, exit 0")
     p.add_argument("--glossary", help="--plain / --vale-styles: the PO_GLOSSARY.md (default: found from the file up "
                                       "to the repo root)")
@@ -1124,7 +1018,6 @@ def main(argv=None):
             return 2
     if a.plain:
         return plain_main(a, settings, texts)
-    code = 0
     if texts and not any(text.strip() for text in texts):
         return nothing_checked("LANG_CHECK", "units=0: the text is empty")
     for name, text in zip(a.files or ["-"], texts):
@@ -1133,8 +1026,7 @@ def main(argv=None):
             print(f"== {name}")
         for line in result["lines"]:
             print(line)
-        code = max(code, result["exit"])
-    return code
+    return 0
 
 
 def plain_main(a, settings, texts):

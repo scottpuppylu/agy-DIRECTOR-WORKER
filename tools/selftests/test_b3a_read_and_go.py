@@ -128,12 +128,12 @@ def test_b3a_words_in_packs_handovers_and_rule_files(tmp):
 
 
 def test_b3a_words_a_hook_stops_at(tmp):
-    """Items 14, 15, 16: the hooks for the language, the usage line and the same call again."""
+    """Items 15, 16: the hooks for the usage line and the same call again (14, the language of a reply, stops nothing since KI-514)."""
     top = tmp / "b3a_hooks"
     f502_write(top, {"director_work.json": json.dumps({"schema_version": 1, "runtime": {"usage": {"file": "usage.json", "stop_pct": 95, "warn_pct": 88},
                                                                                      "loop_guard": {"state_dir": "state"}}}),
                      "usage.json": json.dumps({"five_hour": {"used_percentage": 97}, "seven_day": {"used_percentage": 20}})})
-    usage, loop, lang = load_tool_240("usage_line"), load_tool_240("loop_guard"), load_tool_240("lang_check")
+    usage, loop = load_tool_240("usage_line"), load_tool_240("loop_guard")
     settings, base = usage.rt.load_runtime(str(top / "director_work.json"))
 
     def told(action):
@@ -166,19 +166,6 @@ def test_b3a_words_a_hook_stops_at(tmp):
     late = datetime.datetime.now().astimezone() + datetime.timedelta(hours=consent.HOURS + 1)
     check("b3a 16 it counts for now, not for ever", consent.stopped_at(str(top), "repeat_call", "Bash: sleep 60", "s", now=late)[1] is None
           and consent.stopped_at(str(top), "repeat_call", "Bash: sleep 60", "s")[1] is not None)
-    settings = {**lang.default_settings("zh-TW"), "check": "po_error"}
-    reply = "公司登記的全名是 " + "广东发展产业园区经营管理有限责任公司" * 3
-    data = {"last_assistant_message": reply, "cwd": str(top), "session_id": "l"}
-    state = {"n": 0}
-
-    def answer():
-        state["n"] += 1
-        out = io.StringIO()
-        import contextlib
-        with contextlib.redirect_stdout(out):
-            lang.hook("stop", settings, str(top / f"lang{state['n']}.json"), json.dumps(data).encode())
-        return 0, json.loads(out.getvalue())["reason"] if out.getvalue().strip() else ""
-    b3a_both("14 a name copied as it is registered", answer, lambda c, o: "改用" in o, lambda: data.update(last_assistant_message=reply + "这个网页还没做完"))
 
 
 def test_b3a_who_may_let_words_go(tmp):

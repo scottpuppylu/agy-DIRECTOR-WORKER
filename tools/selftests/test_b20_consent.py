@@ -558,3 +558,193 @@ def test_b20_496_a_yes_for_one_time_taken_back_elsewhere(tmp):
         check("b20 496 tool: one that sends: does it pay? the line for that", code == 0 and "tool mcp__shop__send 花錢" in out, out)
         code, out = run("consent.py", "tool", "mcp__shop__list", "查詢", "--cwd", k.home / "other")
         check("b20 496 tool: one that only looks: no such question", code == 0 and "花錢" not in out, out)
+
+
+def test_b20_509_words_taken_back_are_no_yes_again(tmp):
+    """KI-509: he took a yes back, and `grant` with the same old message gave a new open one without a word about it; the push went through. The same
+    message may still be recorded twice ("you may push twice"), and what else it agreed to is not touched."""
+    with talks_b20(tmp, "b20_509_talks") as (k, talk):
+        language, kept = load_tool_240("lang_check"), k.repo / ".git" / "dw-consents"
+        (k.repo / "DIRECTOR").mkdir()
+        _write_text(k.repo / "DIRECTOR" / "director_work.json", json.dumps({"language": {"user": "zh-Hant-TW", "label": "繁體中文"}}))
+        twice, more, turn = "可以推兩次：現在先推一次，之後再推第二次", "後面不要再推了", []
+
+        def names():
+            turn.append(1)
+            return f"a-{len(turn)}", f"b-{len(turn)}"
+
+        def hears(text, name, hours=.1):
+            """He sends TEXT in the conversation NAME: its hook runs, then the text stands in it. -> (id, what the hook said)"""
+            talk(name)
+            if k.said:
+                k.call(k.said, "")
+            out = "\n".join(language.prompt_lines({"session_id": name, "transcript_path": str(k.transcript), "cwd": str(k.repo), "prompt": text}))
+            return talk(name, k.user(text, hours)), out
+
+        def long_ago(name, minutes=30):
+            """The first use of G-1 was that long ago."""
+            book = json.loads((kept / f"{name}.json").read_text(encoding="utf-8"))
+            book["grants"][0]["first"] = (datetime.datetime.now().astimezone() - datetime.timedelta(minutes=minutes)).isoformat(timespec="seconds")
+            _write_text(kept / f"{name}.json", json.dumps(book, ensure_ascii=False))
+
+        def begin(*flags, use=True):
+            k.open()
+            k.forget()
+            a, b = names()
+            ident = talk(a, k.user(twice))
+            code, out = k.command("grant", *flags, "--message", ident, *PUSH_B20)
+            if use:
+                went, said = k.push()
+                out += said
+                code += not went
+            check(f"b20 509 {' '.join(flags) or 'once'}: recorded and used", code == 0, out)
+            return a, b, ident
+
+        # 1. taken back, in this conversation or in another one: no second record from that message
+        for where, verdict in (("another conversation", "不同意"), ("another conversation", "不確定"), ("the same one", "不同意"), ("the same one", "不確定")):
+            a, b, ident = begin()
+            case = f"b20 509 {where} {verdict}"
+            if where == "the same one":
+                code, out = k.command("read", "--upto", talk(a, k.user(more, .1)), "--verdict", verdict)
+            else:
+                talk(b, k.user(more, .1))
+                code, out = run("consent.py", "read", "--session", a, "--from", b, "--grant", "G-1", "--verdict", verdict, "--cwd", k.repo)
+            check(f"{case}: it ends", code == 0 and "結束的核准：G-1" in out, out)
+            talk(a)
+            for flags in ((), ("--always",), ("--after",)):
+                code, out = k.command("grant", *flags, "--message", ident, *PUSH_B20)
+                check(f"{case}: the same message is refused {' '.join(flags)}", code == 1 and "REFUSED" in out and more in out and "G-1" in out and "先問使用者" in out and "新的編號" in out
+                      and (b in out) == (where != "the same one"), out)
+            went, out = k.push()
+            check(f"{case}: and the push is stopped", not went, out)
+            code, out = k.command("grant", "--message", talk(a, k.user("好，現在可以推了", 0)), *PUSH_B20)
+            went, said = k.push()
+            check(f"{case}: a new yes is one", code == 0 and "GRANTED" in out and went, out + said)
+
+        # an earlier message of that conversation, which no record named, is meant too
+        a, b = names()
+        k.forget()
+        early, ident = talk(a, k.user("main 可以推", 2)), talk(a, k.user(twice))
+        k.command("grant", "--message", ident, *PUSH_B20)
+        k.command("read", "--upto", talk(a, k.user(more, .1)), "--verdict", "不同意")
+        code, out = k.command("grant", "--message", early, *PUSH_B20)
+        check("b20 509: an earlier yes to the same step is taken back with it", code == 1 and more in out, out)
+
+        k.forget()
+        a, b = names()
+        k.command("grant", "--message", talk(a, k.user("推 main")), "--", "git", "push", "origin", "main", "wt-old")
+        fresh, last = talk(a, k.user("等等，只推 main 就好", .2)), talk(a, k.user("謝謝", .1))
+        k.command("read", "--upto", last, "--verdict", "不同意", "--words", "只推 main 就好")
+        code, out = k.command("grant", "--message", fresh, *PUSH_B20)
+        check("b20 509: his new yes, read together with later words, is one", code == 0 and "GRANTED" in out, out)
+
+        # 2. what else that message agreed to
+        subprocess.run(["git", "branch", "old"], cwd=k.repo, check=True)
+        for named in (True, False):
+            k.forget()
+            a, b = names()
+            ident = talk(a, k.user("main 推上去，old 分支也刪掉"))
+            for words in (PUSH_B20, ("--", "git", "branch", "-D", "old")):
+                code, out = k.command("grant", "--message", ident, *words)
+                check("b20 509 two steps: both recorded", code == 0, out)
+            no = talk(a, k.user("main 先不要推", .1))
+            went, out = k.push()
+            check("b20 509 two steps: what is printed says how to name one", not went and "--grant 編號：G-1 git push origin main、G-2" in out, out)
+            code, out = k.command("read", "--upto", no, "--verdict", "不同意", *(("--grant", "G-1") if named else ()))
+            check("b20 509 two steps: read", code == 0 and ("G-2" in out.split("結束的核准")[1]) != named, out)
+            code, out = k.command("grant", "--message", ident, *PUSH_B20)
+            check("b20 509 two steps: the push is refused", code == 1 and "main 先不要推" in out, out)
+            code, out = k.command("grant", "--message", ident, "--", "git", "branch", "-D", "old")
+            if not named:
+                check("b20 509 two steps: all ended at once: it says so, with the line that sets one right", code == 1 and "G-1、G-2 一起結束了" in out and "--verdict 同意 --grant G-2" in out, out)
+                line = out.split("就先記：", 1)[1].split("，再登記一次")[0]
+                done = subprocess.run([sys.executable, *shlex.split(line)[1:], "--transcript", str(k.transcript), "--cwd", str(k.repo)], capture_output=True, cwd=k.repo)
+                check("b20 509 two steps: that line runs", done.returncode == 0, (done.stdout + done.stderr).decode("utf-8"))
+                code, out = k.command("grant", "--message", ident, "--", "git", "branch", "-D", "old")
+            check(f"b20 509 two steps: the other one can be recorded again ({'named' if named else 'set right'})", code == 0 and "GRANTED" in out, out)
+            code, out = k.command("grant", "--message", ident, *PUSH_B20)
+            check("b20 509 two steps: the push still cannot", code == 1 and "REFUSED" in out, out)
+
+        # 3. two pushes, nothing taken back
+        a, b, ident = begin()
+        long_ago(a)
+        went, out = k.push()
+        check("b20 509 twice: used up", not went, out)
+        code, out = k.command("grant", "--message", ident, *PUSH_B20)
+        went, said = k.push()
+        check("b20 509 twice: the second time is recorded and pushed, nothing to read", code == 0 and "GRANTED G-2" in out and went, out + said)
+
+        # 4. he takes it back elsewhere when the first use is long over: no reminder there names it any more
+        for steps in ("read there", "not read there"):
+            a, b, ident = begin()
+            long_ago(a)
+            hears("幫我看一下明天的天氣", b, .5)
+            _, out = hears(more, b)
+            check(f"b20 509 late, {steps}: nothing is said there after each finished push", "G-1" not in out, out)
+            if steps == "read there":
+                code, out = k.command("status", keep=False)
+                line = next((x.split("收回：", 1)[1] for x in out.splitlines() if "收回：python" in x), "")
+                check("b20 509 late: status there names it, and that it can be recorded again", "G-1 git push origin main" in out and "還能再登記" in out and line, out)
+                done = subprocess.run([sys.executable, *shlex.split(line)[1:]], capture_output=True, cwd=k.repo)
+                check("b20 509 late: that line ends it", "結束的核准：G-1" in done.stdout.decode("utf-8"), (done.stdout + done.stderr).decode("utf-8"))
+            else:
+                talk(a)
+                code, out = k.command("grant", "--message", ident, *PUSH_B20)
+                check("b20 509 late: before his words count again, what he said elsewhere since is shown, all of it, with where",
+                      code == 1 and more in out and "明天的天氣" in out and f"對話 {b}" in out and "再跑同一行就會登記" in out and f"read --session {a}" in out, out)
+                went, said = k.push()
+                check("b20 509 late: nothing was recorded by that", not went, said)
+                code, out = run("consent.py", "read", "--session", a, "--from", b, "--grant", "G-1", "--verdict", "不同意", "--cwd", k.repo)
+                check("b20 509 late: taken back from here", code == 0 and "結束的核准：G-1" in out, out)
+            talk(a)
+            code, out = k.command("grant", "--message", ident, *PUSH_B20)
+            check(f"b20 509 late, {steps}: refused with his words", code == 1 and more in out and "先問使用者" in out, out)
+        a, b, ident = begin()
+        long_ago(a)
+        hears("幫我看一下明天的天氣", b)
+        hears("照工作單做", "worker")
+        talk(a)
+        first, second = (k.command("grant", "--message", ident, *PUSH_B20) for _ in range(2))
+        check("b20 509 late: words about something else cost one more run and no question", first[0] == 1 and "天氣" in first[1] and second[0] == 0 and "GRANTED G-2" in second[1], first[1] + second[1])
+        check("b20 509: with G-2 recorded", k.push()[0])
+        talk(b, k.user(more, 0))
+        code, out = run("consent.py", "read", "--session", a, "--from", b, "--grant", "G-1", "--verdict", "不同意", "--cwd", k.repo)
+        talk(a)
+        went, said = k.push()
+        check("b20 509: a no to the first ends the second record of the same words", "G-2" in out and not went, out + said)
+
+        # 5. --after, --always and a tool: used up, or taken back
+        a, b, ident = begin("--after", use=False)
+        run("consent.py", "read", "--session", a, "--from", b, "--grant", "G-1", "--verdict", "不同意", "--cwd", k.repo) if talk(b, k.user(more, .1)) else None
+        talk(a)
+        code, out = k.command("grant", "--after", "--message", ident, *PUSH_B20)
+        check("b20 509 --after: refused", code == 1 and more in out, out)
+        a, b, ident = begin("--always")
+        no = talk(b, k.user(more, .1))
+        code, out = run("consent.py", "read", "--session", a, "--upto", no, "--verdict", "不同意", "--from", b, "--cwd", k.repo)
+        talk(a)
+        for flags in (("--always",), ()):
+            code, out = k.command("grant", *flags, "--message", ident, *PUSH_B20)
+            check(f"b20 509 --always taken back: refused {' '.join(flags)}", code == 1 and more in out, out)
+        tool = "mcp__shop__send"
+        k.forget()
+        a, b = names()
+        ident = talk(a, k.user("這兩封信都可以寄"))
+        k.command("tool", tool, "送出")
+        code, out = k.command("grant", "--message", ident, "--", tool)
+        book = json.loads((kept / f"{a}.json").read_text(encoding="utf-8"))
+        book["grants"][0].update(state="done", used=1, first=datetime.datetime.now().astimezone().isoformat(timespec="seconds"))
+        _write_text(kept / f"{a}.json", json.dumps(book, ensure_ascii=False))
+        code, out = k.command("read", "--upto", talk(a, k.user("第二封先不要寄", .1)), "--verdict", "不同意")
+        code, out = k.command("grant", "--message", ident, "--", tool)
+        check("b20 509 tool: used up, then taken back in the same conversation: refused", code == 1 and "第二封先不要寄" in out, out)
+
+        # a .git nobody can write in
+        k.forget()
+        a, b = names()
+        ident = talk(a, k.user(twice))
+        k.close()
+        k.command("grant", "--message", ident, *PUSH_B20)
+        code, out = k.command("read", "--upto", talk(a, k.user(more, .1)), "--verdict", "不同意")
+        code, out = k.command("grant", "--message", ident, *PUSH_B20)
+        check("b20 509 .git closed: refused too", code == 1 and more in out, out)

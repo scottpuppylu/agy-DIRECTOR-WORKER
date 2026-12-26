@@ -120,6 +120,191 @@
     "mutation b20 471 workflows: a release leaves out what nobody planned:"
    ],
    "because": "KI-499：發版輪改由雲端的計畫逐組決定（使用者 2026-12-26：「測試要減肥，不要做臃腫浪費時間的測試」），計畫的測試跟著改寫"
+  },
+  {
+   "kind": "check",
+   "name": "lang 4.0.0: --po makes a drift an ERROR, exit 1",
+   "now": "lang 6.0.1: --po reminds of a drift and stops nothing (KI-514)",
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+  },
+  {
+   "kind": "check",
+   "name": "lang 4.0.0: --po makes simplified characters an ERROR",
+   "now": "lang 6.0.1: --po does not judge simplified characters (KI-514)",
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+  },
+  {
+   "kind": "check",
+   "name": "lang 4.0.0: zh-Hant with simplified characters is LANG_SCRIPT",
+   "now": "lang 6.0.1: simplified characters are not judged (KI-514)",
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+  },
+  {
+   "kind": "check",
+   "name": "lang 4.0.0: lang_check reads its lists from vocabulary.json",
+   "now": "b20 514 no list of characters or words is left",
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+  },
+  {
+   "kind": "check",
+   "name": "lang 4.0.0: mainland terms map to Taiwan terms",
+   "now": "b20 514 no list of characters or words is left",
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+  },
+  {
+   "kind": "check",
+   "name": "lang 4.0.0: simplified-only characters hold 这 but not the shared 后 里 面",
+   "now": "b20 514 no list of characters or words is left",
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+  },
+  {
+   "kind": "check",
+   "name": "lang 4.0.0: vocabulary.json names the word lists' source (OpenCC, Apache-2.0, three SHA-256)",
+   "now": "b20 514 no list of characters or words is left",
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+  },
+  {
+   "kind": "tool",
+   "name": "tools/lang_vocab_gen.py",
+   "changed": "字表和詞表拿掉了，產生它的工具跟著拿掉",
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+  },
+  {
+   "kind": "report",
+   "name": "tools/lang_vocab_gen.py LANG_VOCAB",
+   "changed": "字表和詞表拿掉了，產生它的工具跟著拿掉",
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+  },
+  {
+   "kind": "exit code",
+   "name": "tools/lang_vocab_gen.py 0",
+   "changed": "字表和詞表拿掉了，產生它的工具跟著拿掉",
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+  },
+  {
+   "kind": "exit code",
+   "name": "tools/lang_vocab_gen.py 1",
+   "changed": "字表和詞表拿掉了，產生它的工具跟著拿掉",
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+  },
+  {
+   "kind": "exit code",
+   "name": "tools/lang_vocab_gen.py 2",
+   "changed": "字表和詞表拿掉了，產生它的工具跟著拿掉",
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+  },
+  {
+   "kind": "option",
+   "name": "tools/lang_vocab_gen.py --check",
+   "changed": "字表和詞表拿掉了，產生它的工具跟著拿掉",
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+  },
+  {
+   "kind": "option",
+   "name": "tools/lang_vocab_gen.py --opencc",
+   "changed": "字表和詞表拿掉了，產生它的工具跟著拿掉",
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+  },
+  {
+   "kind": "option",
+   "name": "tools/lang_vocab_gen.py --vocab",
+   "changed": "字表和詞表拿掉了，產生它的工具跟著拿掉",
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+  },
+  {
+   "kind": "report",
+   "name": "tools/lang_check.py LANG_SCRIPT",
+   "changed": "不再點名簡體字",
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+  },
+  {
+   "kind": "report",
+   "name": "tools/lang_check.py LANG_TERMS",
+   "changed": "不再點名大陸用語",
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+  },
+  {
+   "kind": "report",
+   "name": "tools/release.py LANG_TERMS",
+   "changed": "不再點名大陸用語",
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_lang_check_400",
+   "checks": [
+    "lang 4.0.0: zh-Hant with simplified characters is LANG_SCRIPT:",
+    "lang 4.0.0: --po makes a drift an ERROR, exit 1:",
+    "lang 4.0.0: --po makes simplified characters an ERROR:",
+    "lang 4.0.0 hook: stop blocks a drifted last_assistant_message once",
+    "lang 4.0.0 hook: stop without last_assistant_message reads the transcript:",
+    "lang 4.0.0: vocabulary.json names the word lists' source",
+    "lang 4.0.0: simplified-only characters hold",
+    "lang 4.0.0: mainland terms map to Taiwan terms:",
+    "test_lang_check_400 DIED: AttributeError: module 'lang_check_400_real' has no attribute 'vocabulary'"
+   ],
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）",
+   "by": "test_lang_check_400"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_334_project_word_list",
+   "checks": [
+    "ki334 the sample word is warned about without a list:"
+   ],
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）",
+   "by": "test_ki_334_project_word_list"
+  },
+  {
+   "kind": "old test",
+   "name": "test_b3a_words_a_hook_stops_at",
+   "checks": [
+    "b3a 14 a name copied as it is registered:"
+   ],
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）",
+   "by": "test_b20_514_language_is_read_not_matched"
+  },
+  {
+   "kind": "old test",
+   "name": "test_safety_400",
+   "checks": [
+    "n5: every good / bad sample gives its exit and text (format_check.py samples):",
+    "n5: a sample pair given the wrong way round fails the runner:"
+   ],
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）",
+   "by": "test_safety_400"
+  },
+  {
+   "kind": "looser",
+   "name": "test_lang_check_400",
+   "tool": "lang_check.py",
+   "call": "drift.md\", \"--po\"",
+   "user_words": "就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完",
+   "covers": "KI-514：語言檢查不再擋回覆、交件或派工，只在整段換成別種文字時提醒一行"
+  },
+  {
+   "kind": "looser",
+   "name": "test_lang_check_400",
+   "tool": "lang_check.py",
+   "call": "hans.md\", \"--po\"",
+   "user_words": "就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完",
+   "covers": "KI-514：語言檢查不再擋回覆、交件或派工，只在整段換成別種文字時提醒一行"
+  },
+  {
+   "kind": "looser",
+   "name": "test_lang_check_400",
+   "tool": "lang_check.py",
+   "call": "\"--hook\", \"stop\"",
+   "user_words": "就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完",
+   "covers": "KI-514：語言檢查不再擋回覆、交件或派工，只在整段換成別種文字時提醒一行"
+  },
+  {
+   "kind": "looser",
+   "name": "test_safety_400",
+   "tool": "lang_check.py",
+   "call": "lang_bad.md\", \"--po\"",
+   "user_words": "就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完",
+   "covers": "KI-514：語言檢查不再擋回覆、交件或派工，只在整段換成別種文字時提醒一行"
   }
  ],
  "calls": []

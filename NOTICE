@@ -108,9 +108,6 @@ tools/samples/guard/ 的測試樣本另有自己的說明：tools/samples/guard/
 - https://github.com/EveryInc/compound-engineering-plugin
   MIT｜Copyright (c) 2025 Every
   用在：tools/base_sync_check.py
-- https://github.com/BYVoid/OpenCC
-  Apache-2.0｜授權檔沒有填版權人；作者見上游的 AUTHORS
-  用在：tools/vocabulary.json 的簡繁字詞表（由 tools/lang_vocab_gen.py 從它的字典檔產生；這一項是資料，不只是想法）
 - https://github.com/ruvnet/ruflo（docs/benchmarks/context-delegation.md）
   研究時沒有記到授權；只用想法
   用在：tools/metrics_report.py --arms（重跑不是獨立的題目）
