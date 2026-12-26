@@ -96,5 +96,25 @@ def test_b20_page_in_the_browser(tmp):
     code, out = run("browser_check.py", "--list", tmp / "new.html", "--against", tmp / "old.json", "--director", tmp)
     check("b20 477 page in the browser: a hidden heading and a button inside the window", code == 0 and "看不到了：標題「太空棒球」：被藏起來" in out and "[390 開 #more] 不見了：按鈕「關閉」" in out, (code, out))
     check("b20 477 page in the browser: a picture with a new address at each visit is missed too", "不見了：圖片「乙」" in out and "圖片「甲」" not in out, out)
+    import http.server
+
+    class Late(http.server.BaseHTTPRequestHandler):  # KI-493: a page that stands still while its content is on the way
+        def do_GET(self):
+            late = self.path != "/"
+            time.sleep(1.5 if late else 0)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8" if late else "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(("晚到" if late else "<h1>球隊</h1><script>const put = t => {const h = document.createElement('h2'); h.textContent = t; document.body.append(h)}; fetch('/a').then(r => r.text()).then(t => put(t + '的一'));"
+                              "const x = new XMLHttpRequest(); x.onload = () => put(x.responseText + '的二'); x.open('GET', '/b'); x.send()</script>").encode())
+
+        def log_message(self, *rest):
+            pass
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Late)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    code, out = run("browser_check.py", "--list", f"http://127.0.0.1:{server.server_port}/", "--out", tmp / "late.json", "--width", "390")
+    server.shutdown()
+    got = (tmp / "late.json").read_text(encoding="utf-8") if (tmp / "late.json").exists() else ""
+    check("b20 493 page in the browser: what comes after a second and a half is listed", code == 0 and "晚到的一" in got and "晚到的二" in got, (code, out))
     code, out = run("browser_check.py", "--list", tmp / "old.html", "--out", tmp / "x.json", "--width", "390", "--open", "#nothing")
     check("b20 477 page in the browser: a window that does not open is not checked", code == 3 and "找不到要打開的 #nothing" in out and "NOT_CHECKED" in out, (code, out))

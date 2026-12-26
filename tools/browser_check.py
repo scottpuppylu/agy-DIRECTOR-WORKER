@@ -288,11 +288,24 @@ class Page:
             self.run.wait(10)
 
 
+# 6.0.0 (KI-493): what the page has asked for and not got yet (fetch, its body, XMLHttpRequest); one older than 5 seconds is a line kept open, not an answer to wait for
+ASKED = """(() => {
+  const open = new Map(); let n = 0;
+  const start = () => {open.set(++n, performance.now()); return n};
+  window.__dwAsked = () => [...open.values()].filter(t => performance.now() - t < 5000).length;
+  const wrap = (on, name) => {const real = on[name]; if (real) on[name] = function (...a) {const k = start(); return real.apply(this, a).finally(() => open.delete(k))}};
+  wrap(window, 'fetch');
+  for (const name of ['json', 'text', 'blob', 'arrayBuffer', 'formData']) wrap(Response.prototype, name);
+  const send = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.send = function (...a) {const k = start(); this.addEventListener('loadend', () => open.delete(k), {once: true}); return send.apply(this, a)};
+})()"""
+
+
 def settle(page, seconds):
-    """Wait until the page has loaded and its text and size stay the same for half a second."""
+    """Wait until the page has loaded, what it asked for is there, and its text and size stay the same for half a second."""
     end, last, same = time.monotonic() + seconds, None, 0
     while time.monotonic() < end:
-        now = page.js("[document.readyState, document.querySelectorAll('*').length, (document.body||{}).innerText?.length, [...document.images].filter(i => !i.complete && i.loading !== 'lazy').length].join()")
+        now = page.js("[document.readyState, document.querySelectorAll('*').length, (document.body||{}).innerText?.length, [...document.images].filter(i => !i.complete && i.loading !== 'lazy').length + (window.__dwAsked ? __dwAsked() : 0)].join()")
         same = same + 1 if now == last and now.startswith("complete") and now.endswith(",0") else 0
         if same >= 4:
             return True
@@ -309,6 +322,7 @@ def list_once(chrome, url, widths, opens, seconds=30):
         page = Page(chrome, folder)
         try:
             page.ask("Page.enable")
+            page.ask("Page.addScriptToEvaluateOnNewDocument", source=ASKED)
             for width in widths:
                 page.ask("Emulation.setDeviceMetricsOverride", width=width, height=900, deviceScaleFactor=1, mobile=width < 600)
                 for one in [None, *opens]:
