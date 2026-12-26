@@ -376,3 +376,33 @@ def test_b20_speed_a_long_file_in_pieces(tmp):
     f502_write(tmp, {"long.py": "'''Doc.'''\nimport sys\n\n\ndef where():\n    raise ValueError(__file__)\n\n\n" + "def pad():\n    return 1\n\n\n" * 9000 + "print(__name__, __doc__, sys.argv[1:], __file__ == sys.argv[0])\nwhere()\n"})
     done = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", code, str(tmp / "long.py"), "--worker"], capture_output=True, encoding="utf-8", stdin=subprocess.DEVNULL)
     check("b20 472 a start in pieces is a start", "__main__ Doc. ['--worker'] True" in done.stdout and 'long.py", line 6, in where' in done.stderr, (done.stdout, done.stderr))
+
+
+def test_b20_492_a_release_does_not_repeat_what_the_cloud_ran(tmp):
+    """KI-492: release.py takes the repeated runs of the new tests from GitHub only when the newest run of this very commit is green and had them."""
+    flow = "      - run: python tools/regress_all.py --new --count 2 --since previous\n"
+    repo, sha = tmp / "b20_492", "a" * 40
+    b20_suite_repo(repo)
+    whole = [{"name": "x", "steps": [{"name": "Set up", "conclusion": "success"}, {"name": "new tests, 2 more runs", "conclusion": "success"}]}]
+
+    def asked(module, runs, jobs=whole, text=flow, code=0, gh="gh"):
+        def fake(args, *rest, **more):
+            found = {"list": runs, "view": {"jobs": jobs}}[args[2]]
+            return types.SimpleNamespace(returncode=code, stdout=found if isinstance(found, str) else json.dumps(found), stderr="")
+        job = module.Release(repo, {**module.DEFAULTS, "remote": "gh", "branch": "main", "gh_repo": "me/x"}, False, False, None)
+        job.target, job.at_head, module.run = sha, lambda name: text, fake
+        module.shutil = types.SimpleNamespace(which=lambda name: gh)
+        return job.cloud_regress()
+
+    def one(number=5, status="completed", conclusion="success", head=sha):
+        return {"databaseId": number, "status": status, "conclusion": conclusion, "headSha": head}
+    red = [{"name": "x", "steps": [{"name": "new tests, 2 more runs", "conclusion": "failure"}]}]
+    no = (("no run", [], {}), ("still running", [one(status="in_progress", conclusion="")], {}), ("a red run", [one(conclusion="failure")], {}),
+          ("another commit", [one(head="b" * 40)], {}), ("green, and red after it", [one(), one(6, conclusion="failure")], {}),
+          ("the runs were left out", [one()], {"jobs": [{"name": "x", "steps": []}]}), ("one of them not green", [one()], {"jobs": whole + red}),
+          ("one more run only", [one()], {"text": flow.replace("2 --since", "1 --since")}), ("only a comment says so", [one()], {"text": "# " + flow}),
+          ("no workflow", [one()], {"text": None}), ("no gh", [one()], {"gh": None}), ("gh fails", [one()], {"code": 1}), ("not JSON", "x", {}))
+    module = mutant(TOOLS / "release.py", [], "release_b20_492")
+    check("b20 492: a green run of this commit with the repeated tests is taken", "GitHub run 5 " in (asked(module, [one()]) or ""))
+    for label, runs, more in no:
+        check(f"b20 492: {label}: the tests run here", asked(module, runs, **more) is None)

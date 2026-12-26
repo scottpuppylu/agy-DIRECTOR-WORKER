@@ -5017,6 +5017,14 @@
       "expect": "a delete of a whole home folder or drive is stopped in a few seconds; what was not looked through is said."
     },
     {
+      "name": "test_b20_492_a_release_does_not_repeat_what_the_cloud_ran",
+      "ki": "KI-492",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "only a green newest run of this commit, with the repeated runs in it, stands in for running the new tests here."
+    },
+    {
       "name": "test_b20_records_made_together_and_no_room_at_all",
       "ki": "KI-440",
       "added": "6.0.0",

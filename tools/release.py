@@ -75,7 +75,8 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
              previous version>` must end `REGRESS: PASS`: every registered test added after the previous release
              passes 3 runs in a row, each a fresh process (FLAKY or FAIL stops). The previous version is the next
              version heading of CHANGELOG.md under <version> (none: 0.0.0, every test is new), so the tests of the
-             version being released still count as new although VERSION already says it. Other repos: SKIP
+             version being released still count as new although VERSION already says it. Other repos: SKIP. 6.0.0 (KI-492): the same runs
+             seen green on GitHub for this very commit (cloud_regress) count; when that cannot be seen they run here
   scan       <remote>/<branch>..HEAD, everything that goes public: paths (DIRECTOR/, CLAUDE.local.md,
              .claude/settings.local.json, Claude session transcripts), added lines and commit messages (the rules and
              the allow file of tools/privacy_scan.py, 3.0.0 B9: drive paths, user folders /Users/<name> \\Users\\<name>
@@ -822,7 +823,11 @@ class Release:
         heads = [v for v, _ in changelog_dates(self.at_head("CHANGELOG.md") or "") if version_key(v)]
         older = [v for v in heads[1:] if version_key(v) < version_key(version)]
         since = older[0] if older else "0.0.0"
-        command = [sys.executable, "-I", "-X", "utf8", str(HERE / "regress_all.py"), "--repo", str(self.repo), "--new",
+        seen = self.cloud_regress()
+        if seen:
+            self.step("regress", "OK", f"{seen} (tests added after {since})")
+            return
+        command = [sys.executable, "-I", "-X", "utf8", str(HERE / "regress_all.py"), "--repo", str(self.repo), "--new", "--jobs", "3", "--timeout", "7200",
                    "--count", "3", "--since", since]
         proc = run(command, self.repo)
         lines = [l for l in (proc.stdout or "").splitlines() if l.strip()]
@@ -835,6 +840,29 @@ class Release:
                        "fix the failing test; a test that differs between runs is flaky: register it in "
                        "FLAKY_REGISTER.md and find the cause (docs/07), never rerun until it passes; commit, run again")
         self.step("regress", "OK", f"{verdict} (tests added after {since}, 3 runs each)")
+
+    def cloud_regress(self):
+        """6.0.0 (KI-492): what GitHub says of the new tests of this very commit, or None (then they run here, as before). The workflow file of the
+        commit must run every new test 2 more times (its whole self-test is the first), and the newest run of it for this commit must have ended
+        green, with those steps in it. Anything that cannot be read, is still running or is red is no proof."""
+        flow = self.at_head(".github/workflows/selftest.yml") or ""
+        counts = [int(n) for n in re.findall(r"^[^#\n]*regress_all\.py --new --count (\d+)", flow, re.M)]
+        gh = shutil.which("gh")
+        if not counts or min(counts) < 2 or not gh or not self.target:
+            return None
+        try:
+            name = self.config["gh_repo"] or gh_repo_from_url(git(self.repo, "remote", "get-url", self.remote))
+            if not name:
+                return None
+            asked = run([gh, "run", "list", "-R", name, "-c", self.target, "-w", "selftest.yml", "-L", "20", "--json", "databaseId,status,conclusion,headSha"], self.repo)
+            newest = max((r for r in json.loads(asked.stdout) if r["headSha"] == self.target), key=lambda r: r["databaseId"]) if asked.returncode == 0 else {}
+            if (newest.get("status"), newest.get("conclusion")) != ("completed", "success"):
+                return None
+            asked = run([gh, "run", "view", str(newest["databaseId"]), "-R", name, "--json", "jobs"], self.repo)
+            ends = [s["conclusion"] for j in json.loads(asked.stdout)["jobs"] for s in j["steps"] if "new tests" in s["name"]] if asked.returncode == 0 else []
+        except (KeyError, OSError, RuntimeError, TypeError, ValueError):
+            return None
+        return f"GitHub run {newest['databaseId']} of this commit is green, new tests run again in {len(ends)} jobs" if ends and set(ends) == {"success"} else None
 
     def kept(self, version):
         """6.0.0 KI-407: everything the previous release offered is still there, or tools/KEPT.json says where it went and why."""
