@@ -4,7 +4,7 @@
 
 ## 6.1.0+agy.15 — 2026-12-27
 
-還沒發版；日期是開始合併的那天。跟到基板 DIRECTOR-WORK 6.1.0 的工作分支（commit `c17d9e3e1256d1d61bad8581d9d896f9dd218335`），基板發版前還會再跟一次。MINOR：和基板 6.1.0 同一個理由，內容見 `CHANGELOG-upstream.md` 的 6.1.0 段；這裡只寫 Antigravity 版自己的部分。
+還沒發版；日期是開始合併的那天。跟到基板 DIRECTOR-WORK 6.1.0 的工作分支（commit `50ad96ef76a6f2a9a6beb2c64db4a3c268400aa0`），基板發版前還會再跟一次。MINOR：和基板 6.1.0 同一個理由，內容見 `CHANGELOG-upstream.md` 的 6.1.0 段；這裡只寫 Antigravity 版自己的部分。
 
 | 上游項目 | 怎麼處理（沿用／改寫／不做） | 理由 |
 |---|---|---|

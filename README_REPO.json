@@ -34,5 +34,9 @@
    "alt": ["四個最常問的：不會寫程式可以用；流程本身免費；你原本的檔案不動，只多它自己的檔；程式碼不會自己公開。",
    "The four most asked: you need no code; the process is free; your files stay as they are, it only adds its own; your code is not made public by itself."]
   }
- }
+ },
+ "choices_title": ["需求卡和選擇題",
+   "The brief and the choices"],
+ "choices": ["- 要看圖才選得出來的事，選項和成品截圖記在 `DIRECTOR/PO_PENDING.md`，在聊天裡問你，每題附總監的建議。這一版沒有網頁可以點。",
+   "- When you need to see something to choose, the options and real screenshots are noted in `DIRECTOR/PO_PENDING.md` and it asks you in the chat, each with the director's advice. This version has no web page for that."]
 }

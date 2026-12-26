@@ -198,7 +198,7 @@ SCOPE:
 - tests/**
 ```
 
-**2. AI 改完程式就說做好了，被停下來**
+**2. AI 改完程式就說做好了，{{done_seen}}**
 
 ```text
 STOP_GATE: BLOCK N13: 改了 ledger.py 之後（04:37），還沒有跑過、開起來看過，或跑過但失敗。
@@ -221,7 +221,7 @@ BLOCKED by hook_guard [G02]: 這一步還沒執行：推送要先有使用者的
 ……還沒問：先問他一次（工作線和子代理回報總監），不要換別的寫法做同一件事。
 ```
 
-中間省略的是給總監看的登記指令。
+中間省略的是給總監看的登記指令。{{push_note}}
 
 </details>
 @en
@@ -244,7 +244,7 @@ SCOPE:
 
 *WO-001: the budget tool lists the total of each category. It serves line B-2 of the brief. AC-1: amounts of one category are added up; food 185, transport 30.*
 
-**2. The AI changed the code, said it was done, and was stopped**
+**2. The AI changed the code, said it was done, and {{done_seen}}**
 
 ```text
 STOP_GATE: BLOCK N13: 改了 ledger.py 之後（04:37），還沒有跑過、開起來看過，或跑過但失敗。
@@ -269,7 +269,7 @@ BLOCKED by hook_guard [G02]: 這一步還沒執行：推送要先有使用者的
 ……還沒問：先問他一次（工作線和子代理回報總監），不要換別的寫法做同一件事。
 ```
 
-*This step was not run: a push needs the user's yes, and none is on record. … If he was not asked yet, ask him once; do not try the same thing in another form.* The part left out is the command the director uses to record the yes.
+*This step was not run: a push needs the user's yes, and none is on record. … If he was not asked yet, ask him once; do not try the same thing in another form.* The part left out is the command the director uses to record the yes.{{push_note}}
 
 </details>
 @@
@@ -294,11 +294,10 @@ You talk first, until it fits on one brief. Every order then names the line it s
 
 @zh
 <details>
-<summary>需求卡、選擇題和待決頁</summary>
+<summary>{{choices_title}}</summary>
 
 - 需求卡寫給誰、一定要有、絕對不要、做完長怎樣。你確認了才開工；要拿掉你要的東西，會先問你。
-- 要看圖才選得出來的事，選項和成品截圖放在同一頁給你點，每題附總監的建議。
-- 你不想用網頁，就說一聲，它改在聊天裡問。
+{{choices}}
 
 </details>
 
@@ -307,11 +306,10 @@ You talk first, until it fits on one brief. Every order then names the line it s
 對話會變長、會斷，也會換人。做到哪、決定過什麼，都寫在你專案的 `DIRECTOR/` 資料夾，不會進 git。
 @en
 <details>
-<summary>The brief, the choices and the decisions page</summary>
+<summary>{{choices_title}}</summary>
 
 - The brief says who it is for, what it must have, what it must never have and what it looks like when done. Work starts after you confirm it. Taking out something you wanted needs your yes.
-- When you need to see something to choose, the options and real screenshots sit on one page, each with the director's advice.
-- If you do not want a web page, say so and it asks in the chat.
+{{choices}}
 
 </details>
 

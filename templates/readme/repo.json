@@ -29,5 +29,13 @@
   "guide": ["完整的防護表和已知限制在[使用說明](docs/14_user_guide.md)。",
     "The full table of guards and known limits is in the [user guide](docs/14_user_guide.md) (Traditional Chinese)."],
   "files": ["它會在專案裡建一個 `DIRECTOR/` 資料夾，並在你的 AI 工具每次會讀的規則檔（例如 `CLAUDE.md`）最上面加一段，原內容不動。小白模式在開工前只寫 `DIRECTOR/`。",
-    "It makes a `DIRECTOR/` folder in the project and adds a section at the top of the rule file your AI tool reads (for example `CLAUDE.md`), leaving the rest as it is. In beginner mode it writes only in `DIRECTOR/` until work starts."]
+    "It makes a `DIRECTOR/` folder in the project and adds a section at the top of the rule file your AI tool reads (for example `CLAUDE.md`), leaving the rest as it is. In beginner mode it writes only in `DIRECTOR/` until work starts."],
+  "choices_title": ["需求卡、選擇題和待決頁",
+    "The brief, the choices and the decisions page"],
+  "choices": ["- 要看圖才選得出來的事，選項和成品截圖放在同一頁給你點，每題附總監的建議。\n- 你不想用網頁，就說一聲，它改在聊天裡問。",
+    "- When you need to see something to choose, the options and real screenshots sit on one page, each with the director's advice.\n- If you do not want a web page, say so and it asks in the chat."],
+  "done_seen": ["被停下來",
+    "was stopped"],
+  "push_note": ["",
+    ""]
 }
