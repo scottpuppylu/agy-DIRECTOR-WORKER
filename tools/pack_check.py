@@ -56,6 +56,7 @@ Prints one line per finding and a last line `PACK_CHECK: PASS|FAIL images=n find
 pack cannot be read. Only reads, except `readme`.
 """
 import argparse
+import contextlib
 import hashlib
 import json
 import pathlib
@@ -272,6 +273,17 @@ def blind_text_findings(pack, data, max_mb):
     return out
 
 
+def words_in(pack, data):
+    """The words a blind reviewer will read, whatever language they are in: the text files without their tables, and the strings of the manifest that
+    are no names of files."""
+    names, out = set(pack_files(pack)), []
+    for name in sorted(names):
+        if name != "manifest.json" and (pack / name).suffix.lower() in TEXT:
+            with contextlib.suppress(OSError, UnicodeError):
+                out += [line.strip() for line in (pack / name).read_text(encoding="utf-8-sig").splitlines() if line.strip() and not re.match(r"\s*[|#]", line)]
+    return list(dict.fromkeys(out + [s.strip() for s in manifest_strings(data) if re.search(r"\s|[^\x00-\x7f]", s.strip()) and s not in names]))
+
+
 def false_block_probe(rule_id, negative):
     """True when the check RULE_ID would stop NEGATIVE (a text, or a file size in bytes)."""
     if rule_id == "BLIND_TEXT":
@@ -364,6 +376,9 @@ def main(argv=None):
                 continue
             for n in prejudge_lines(said):
                 print(f"~ WARN PREJUDGE {name} line {n}: tells the reviewer what (not) to find; let it judge (hint only)")
+    words = words_in(pack, data)
+    if words:  # KI-485: the list of words knows Chinese and English only; whoever sends the pack reads what the reviewer will read
+        print("~ NOTE BLIND_WORDS " + runtime().sibling_ask(f"盲審的人會讀到 {len(words)} 句字：", " ⏎ ".join(words), "有哪一句說了好壞、新舊或結果？", "有就拿掉再包一次", "只是說明怎麼看就照送"))
     print(f"PACK_CHECK: {'FAIL' if findings else 'PASS'} images={len(data['images'])} findings={len(findings)} "
           f"unique={unique}")
     return 1 if findings else 0

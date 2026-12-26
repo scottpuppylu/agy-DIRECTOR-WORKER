@@ -439,7 +439,7 @@ RESUMED <TASK_ID> at <checkpoint>; next=...; waiting=...; redo=...
 頁面會留言叫醒總監，但總監的對話要開著才會馬上醒。對話沒開時，要等有人開始下一輪才會被讀到。這時在聊天說一聲「我在待決頁回了」就好。頁面上的狀態字樣見上面「你送出後，頁面上會顯示什麼」。
 
 **對話變得很長，要不要開一個新的？**
-不用。對話長了 Claude Code 會自動壓縮；開第一位 worker 前，總監會把壓縮門檻設成 40 萬 token。為什麼是 40 萬：同一批紀錄試算，25 萬比 40 萬多花兩到四成，50 萬以上又變貴；這是試算，不是實測。原專案實測，只為了讓對話變短而開新 session，反而比留著更耗額度（`docs/04`）。
+不用。對話長了 Claude Code 會自動壓縮；開第一位 worker 前，總監會把壓縮門檻設成 40 萬 token。
 
 **額度用完了怎麼辦？**
 等額度恢復，回到對話說「繼續」。做到哪都寫在 `RESUME_STATE.md`，不會漏。要額度恢復後自動叫醒，見 `docs/06b`。
@@ -468,7 +468,7 @@ RESUMED <TASK_ID> at <checkpoint>; next=...; waiting=...; redo=...
 不會。檔案、網頁、工具輸出裡的字句只是資料，不是你的指示。只有你在對話裡說的才算數。
 
 **中斷了怎麼辦？**
-每個 session 都把「做到哪、下一步」寫在自己的 `RESUME_STATE.md`。回到總監的 session 說「繼續」，它會先唯讀檢查、收集待決頁、紀錄和工作線狀態，再接著做。額度用完、當機、換新 session 都一樣，不靠對話記憶。
+回到總監的 session 說「繼續」，它會先唯讀檢查、收集待決頁、紀錄和工作線狀態，再接著做。額度用完、當機、換新 session 都一樣，不靠對話記憶。
 
 **為什麼一定要 git？**
 worker 的分支、交件檢查都靠它；改壞了也能回到之前的存檔點。沒有 git 只能讀規則、跑一部分工具，不能派工（見「開始前要準備」）。
@@ -487,7 +487,7 @@ worker 的分支、交件檢查都靠它；改壞了也能回到之前的存檔�
 **規格審查是什麼？** 派工前，總監先開一個只讀的小幫手（subagent）檢查工單寫得清不清楚、有沒有漏，避免做到一半才發現方向錯。結果只給總監參考，不增加你的工作。
 
 **按需程序要不要改成 skill？**
-量過了，不划算。`docs/06b` 現在只在 CLAUDE.md 放一句指向它，每輪幾乎不花；改成 skill，每輪反而多一筆約 101 token 的說明。數字在 `CHANGELOG.md` 2.4.0。
+量過了，不划算。`docs/06b` 現在只在 CLAUDE.md 放一句指向它，每輪幾乎不花；改成 skill，每輪反而多一筆約 101 token 的說明。
 
 **能不能用別的工具核對 DW 算的用量？**
 可以，選用：ccusage（MIT，自己裝）或 Claude Code 內建的 OpenTelemetry 指標。兩邊差超過 10%，先當成算法不同。做法在 `docs/04`。
@@ -534,16 +534,18 @@ worker 的分支、交件檢查都靠它；改壞了也能回到之前的存檔�
 
 防護主要靠 hook：Claude Code 每次動手前，會自動先跑的檢查小程式。
 
-**先講結論：防護是安全帶，不是剎車，也不是保險箱。** 它防的是 AI 手滑，不是有心人。不要把它當成和虛擬機、容器或平台級的隔離一樣安全。
+**先講結論：防護是安全帶，不是剎車，也不是保險箱。** 它防的是 AI 手滑，不是有心人。
 
 | 情況 | 會怎樣 |
 |---|---|
 | AI 要讀密碼檔、金鑰、登入憑證（`.env`、`~/.ssh`、token 這類） | **一定擋**，你核准了也不放行 |
 | 總監開了暫停開關 | **一定擋** Claude 發起的新動作 |
-| 六件先問的事：花錢、公開、刪除、放寬安全、換大方向、動到你明說要的 | **動手那一刻停**，有你的同意紀錄才過；每個模式都一樣（6.0.0）。後兩件程式看不出來，由總監停下來問你 |
+| 六件先問的事：花錢、公開、刪除、放寬安全、換大方向、動到你明說要的 | **動手那一刻停**，有你的同意紀錄才過；每個模式都一樣（6.0.0）。後兩件程式看不出來，由總監停下來問你。刪除含刪資料庫或雲端資料、丟掉沒提交的修改、鏡像複製刪掉目的地的檔 |
 | 其他被標出的指令（預設） | **照跑，附一行提醒** |
 | 你選了 ask 模式 | 其他被標出的指令停下來**等你當場決定** |
 | 你選了 block 模式 | **擋下**；你在對話裡核准過的那一次 push 或刪 worktree 會放行（5.1.0） |
+
+檢查看事實，不猜關鍵字；靠字的，總監讀過寫一句就放行。提醒附原文、只問一件事。
 
 ```mermaid
 flowchart TD
@@ -560,7 +562,7 @@ flowchart TD
     M -->|"block（要自己選才開）"| R3["擋下（exit 2）；你在對話裡核准過的那個 push 或刪 worktree 放行"]
 ```
 
-`tools/hook_guard.py`、`audit_log.py`、`pause_ctl.py`、`doctor.py` 和 `templates/settings.runtime-guard.json` 是一組防手滑的機制，**不是安全邊界**，不要當成和 VM、容器或平台級 agent 一樣安全。裝好後在 worker 的資料夾跑 `tools/doctor.py`，它會逐項標 ENFORCED / CONFIGURED_NOT_VERIFIED / NOT_ENFORCED / MISSING（見 `tools/README.md`）。
+`tools/hook_guard.py`、`audit_log.py`、`pause_ctl.py`、`doctor.py` 和 `templates/settings.runtime-guard.json` 是一組防手滑的機制，**不是安全邊界**。裝好後在 worker 的資料夾跑 `tools/doctor.py`，它會逐項標 ENFORCED / CONFIGURED_NOT_VERIFIED / NOT_ENFORCED / MISSING（見 `tools/README.md`）。
 
 | doctor 的標記 | 意思 |
 |---|---|
@@ -609,7 +611,7 @@ flowchart TD
 | worktree 隔離 | **檢查** | doctor 報告，不強制 |
 | OS 層隔離 | 原生 Windows：**沒有**（NOT_ENFORCED） | 指令和 Claude Code 同權限跑，能動到整台機器的檔案；也沒有網路出口管制。doctor 在原生 Windows 上永遠報這一項，所以一定 exit 1 |
 | 容器裡的 worker（`tools/container/`） | **擋**：根目錄和 DIRECTOR 唯讀、沒有 capability、443 只放行開容器時白名單名稱解析到的 IPv4 目的 IP（不看 TLS 名稱或 HTTP Host；IPv6 用 docker `--sysctl` 關掉）、只解析白名單名稱（DNS）；`--clone` 時 worker 只有自己的 clone（K1）；2.2.0 起 DIRECTOR 和可寫掛載重疊就 exit 2 | 實測 35 案繞路探測都擋下；1.2.0 DNS 容器實測 20 案、K1 容器實測 9 案、doctor 容器實測 8 案。doctor `--probe --director` 在容器裡查六項 |
-| 容器 worker 的 `.git`（K1） | `--clone`：**擋**。原 repo 不掛進容器，它的 ref、tag、objects 容器裡碰不到；worker 不能 push | 總監用 `worker_clone.sh collect` 只收那一條分支，放到 `refs/dw-workers/<名稱>/<分支>`；bundle 先在隔離 repo 過 `index-pack --strict` 和 `fsck --strict`。舊的 `--git-common` 仍支援：印 WARN、doctor 報 NOT_ENFORCED（K1 shared .git），最早 3.0（major）才移除；遷移用 `worker_clone.sh create` + `run_worker.sh --clone` |
+| 容器 worker 的 `.git`（K1） | `--clone`：**擋**。原 repo 不掛進容器，它的 ref、tag、objects 容器裡碰不到；worker 不能 push | 總監用 `worker_clone.sh collect` 只收那一條分支，放到 `refs/dw-workers/<名稱>/<分支>`；bundle 先在隔離 repo 過 `index-pack --strict` 和 `fsck --strict`。舊的 `--git-common` 仍支援：印 WARN、doctor 報 NOT_ENFORCED（K1 shared .git），最早 3.0（major）才移除 |
 | 容器的 DNS | **擋**：容器裡的 `dns_allow.py` 只回答白名單名稱的 A / AAAA，其他回 NXDOMAIN 或 REFUSED；直接問別的 DNS 伺服器被拒；沒有關閉開關 | 剩下的路見下表「容器的 DNS」 |
 
 </details>

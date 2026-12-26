@@ -1,6 +1,816 @@
 {
  "schema": "dw-rules-registry/1",
  "about": "How each normative sentence of DW is put into practice (5.0.0 S7). Check: python -I -X utf8 tools/rules_registry.py check [--changed-since REV]. Variants keep their own rows in adapters/<x>/RULES_REGISTRY.json.",
+ "stops": {
+  "G00": {
+   "basis": "fact",
+   "basis_on": "要寫的檔案路徑和指令語法",
+   "other_languages": "same"
+  },
+  "G40": {
+   "basis": "fact",
+   "basis_on": "要寫的檔案路徑和指令語法",
+   "other_languages": "same"
+  },
+  "G44": {
+   "basis": "fact",
+   "basis_on": "要寫的檔案路徑和指令語法",
+   "other_languages": "same"
+  },
+  "G45": {
+   "basis": "fact",
+   "basis_on": "要寫的檔案路徑和指令語法",
+   "other_languages": "same"
+  },
+  "G55": {
+   "basis": "fact",
+   "basis_on": "要寫的檔案路徑和指令語法",
+   "other_languages": "same"
+  },
+  "G01": {
+   "basis": "fact",
+   "basis_on": "指令名稱和參數的語法；引號、註解裡的字不算",
+   "other_languages": "same"
+  },
+  "G02": {
+   "basis": "fact",
+   "basis_on": "指令名稱和參數的語法；引號、註解裡的字不算",
+   "other_languages": "same"
+  },
+  "G10": {
+   "basis": "fact",
+   "basis_on": "指令名稱和參數的語法；引號、註解裡的字不算",
+   "other_languages": "same"
+  },
+  "G12": {
+   "basis": "fact",
+   "basis_on": "指令名稱和參數的語法；引號、註解裡的字不算",
+   "other_languages": "same"
+  },
+  "G20": {
+   "basis": "fact",
+   "basis_on": "指令名稱和參數的語法；引號、註解裡的字不算",
+   "other_languages": "same"
+  },
+  "G41": {
+   "basis": "fact",
+   "basis_on": "指令名稱和參數的語法；引號、註解裡的字不算",
+   "other_languages": "same"
+  },
+  "G51": {
+   "basis": "fact",
+   "basis_on": "指令名稱和參數的語法；引號、註解裡的字不算",
+   "other_languages": "same"
+  },
+  "G52": {
+   "basis": "fact",
+   "basis_on": "指令名稱和參數的語法；引號、註解裡的字不算",
+   "other_languages": "same"
+  },
+  "G53": {
+   "basis": "fact",
+   "basis_on": "指令名稱和參數的語法；引號、註解裡的字不算",
+   "other_languages": "same"
+  },
+  "G56": {
+   "basis": "fact",
+   "basis_on": "指令名稱和參數的語法；引號、註解裡的字不算",
+   "other_languages": "same"
+  },
+  "G57": {
+   "basis": "fact",
+   "basis_on": "指令名稱和參數的語法；引號、註解裡的字不算",
+   "other_languages": "same"
+  },
+  "G59": {
+   "basis": "fact",
+   "basis_on": "指令名稱和參數的語法；引號、註解裡的字不算",
+   "other_languages": "same"
+  },
+  "builtin": {
+   "basis": "fact",
+   "basis_on": "指令名稱和參數的語法；引號、註解裡的字不算",
+   "other_languages": "same"
+  },
+  "DANGER": {
+   "basis": "fact",
+   "basis_on": "指令名稱和參數的語法；引號、註解裡的字不算",
+   "other_languages": "same"
+  },
+  "G50": {
+   "basis": "fact",
+   "basis_on": "要讀或刪的檔案路徑、指令語法",
+   "other_languages": "same"
+  },
+  "G54": {
+   "basis": "fact",
+   "basis_on": "要讀或刪的檔案路徑、指令語法",
+   "other_languages": "same"
+  },
+  "G42": {
+   "basis": "fact",
+   "basis_on": "工具名稱在固定清單裡",
+   "other_languages": "same"
+  },
+  "G11": {
+   "basis": "read",
+   "basis_on": "工具名稱只決定要不要問，這個工具會做什麼由總監讀過判斷，記一次",
+   "other_languages": "工具名稱是平台取的，和專案語言無關"
+  },
+  "G21": {
+   "basis": "read",
+   "basis_on": "工具名稱只決定要不要問，這個工具會做什麼由總監讀過判斷，記一次",
+   "other_languages": "工具名稱是平台取的，和專案語言無關"
+  },
+  "G30": {
+   "basis": "read",
+   "basis_on": "工具名稱只決定要不要問，這個工具會做什麼由總監讀過判斷，記一次",
+   "other_languages": "工具名稱是平台取的，和專案語言無關"
+  },
+  "G58": {
+   "basis": "read",
+   "basis_on": "工具名稱只決定要不要問，這個工具會做什麼由總監讀過判斷，記一次",
+   "other_languages": "工具名稱是平台取的，和專案語言無關"
+  },
+  "INDIRECT": {
+   "basis": "fact",
+   "basis_on": "指令要執行時才知道內容，或檢查本身讀不懂、出錯",
+   "other_languages": "same"
+  },
+  "HOOK_ERROR": {
+   "basis": "fact",
+   "basis_on": "指令要執行時才知道內容，或檢查本身讀不懂、出錯",
+   "other_languages": "same"
+  },
+  "HOOK_UNREAD": {
+   "basis": "fact",
+   "basis_on": "指令要執行時才知道內容，或檢查本身讀不懂、出錯",
+   "other_languages": "same"
+  },
+  "ASK_FIRST": {
+   "basis": "read",
+   "basis_on": "指令語法決定要先問；同意要有使用者原話的紀錄，意思由總監讀了記下",
+   "other_languages": "使用者用什麼語言回答都一樣，由總監讀"
+  },
+  "protected": {
+   "basis": "fact",
+   "basis_on": "檔案路徑、暫停檔在不在、同一個呼叫重複幾次",
+   "other_languages": "same"
+  },
+  "PAUSE": {
+   "basis": "fact",
+   "basis_on": "檔案路徑、暫停檔在不在、同一個呼叫重複幾次",
+   "other_languages": "same"
+  },
+  "LOOP": {
+   "basis": "fact",
+   "basis_on": "檔案路徑、暫停檔在不在、同一個呼叫重複幾次",
+   "other_languages": "same"
+  },
+  "DW6": {
+   "basis": "fact",
+   "basis_on": "對話的身分、要改的檔有沒有寫在工單 SCOPE",
+   "other_languages": "same"
+  },
+  "NO_ORDER": {
+   "basis": "fact",
+   "basis_on": "對話的身分、要改的檔有沒有寫在工單 SCOPE",
+   "other_languages": "same"
+  },
+  "SAFETY": {
+   "basis": "read",
+   "basis_on": "設定檔的開關和 PO_PENDING 欄位；使用者那句話的意思由總監讀",
+   "other_languages": "same",
+   "code": [
+    "tools/safety_gate.py:loosened"
+   ]
+  },
+  "TESTS_LOCKED": {
+   "basis": "fact",
+   "basis_on": "TESTS_LOCKED 欄位和檔案雜湊",
+   "other_languages": "same"
+  },
+  "REFERENCED": {
+   "basis": "fact",
+   "basis_on": "別的檔案有沒有寫到這個檔名、保留清單",
+   "other_languages": "same"
+  },
+  "KEEP_RECLAIM_OVERLAP": {
+   "basis": "fact",
+   "basis_on": "別的檔案有沒有寫到這個檔名、保留清單",
+   "other_languages": "same"
+  },
+  "FILE_SIZE": {
+   "basis": "fact",
+   "basis_on": "檔案大小",
+   "other_languages": "same"
+  },
+  "REVIEW_INVALID": {
+   "basis": "fact",
+   "basis_on": "欄位在不在、有沒有填、PASS 行",
+   "other_languages": "same"
+  },
+  "REVIEW_REPORT_FIELDS": {
+   "basis": "fact",
+   "basis_on": "欄位在不在、有沒有填、PASS 行",
+   "other_languages": "same"
+  },
+  "SKELETON_PLACEHOLDER": {
+   "basis": "fact",
+   "basis_on": "欄位在不在、有沒有填、PASS 行",
+   "other_languages": "same"
+  },
+  "DOWNSTREAM_SYNC": {
+   "basis": "fact",
+   "basis_on": "DOWNSTREAMS 和 DOWNSTREAM_SYNC 欄位、P0／P1 標記；平常只提醒，--strict 才擋",
+   "other_languages": "same"
+  },
+  "ORDER_SAYS_NOTHING": {
+   "basis": "fact",
+   "basis_on": "欄位有沒有填；只有空白記號（TODO、x、無…）算沒填",
+   "other_languages": "same"
+  },
+  "SUPERSEDED_BY": {
+   "basis": "fact",
+   "basis_on": "登記表那一列有沒有 SUPERSEDED_BY 欄",
+   "other_languages": "same"
+  },
+  "FB_MISSING": {
+   "basis": "words",
+   "basis_on": "SCOPE 裡有沒有擋人的檔；反例那一節是不是反例由總監讀",
+   "other_languages": "節名是 DW 的格式；用別的語言寫節名會被退一次，總監讀過記一句就放行",
+   "read_exit": "order_examples"
+  },
+  "BLIND_TEXT": {
+   "basis": "words",
+   "basis_on": "盲審包裡的字",
+   "other_languages": "結論字只認得中文、英文；別的語言不會停，但每次都把盲審看得到的字全部列出來，由總監讀",
+   "read_exit": "review_pack"
+  },
+  "SELF_ACCEPTANCE": {
+   "basis": "words",
+   "basis_on": "PO_ACCEPTANCE 欄指到的檔和行在不在；沒有這一欄時才看 ART_PASS／已驗收 的字",
+   "other_languages": "ART_PASS 是 DW 的標記，每種語言一樣；「已驗收」只認得中文、英文。平常只提醒",
+   "read_exit": "report_words"
+  },
+  "N13": {
+   "basis": "fact",
+   "basis_on": "對話紀錄：改過成品之後有沒有跑過、看過；貼出來的輸出是不是工具跑出來的",
+   "other_languages": "貼的輸出看格式，每種語言一樣；讀不到對話時、舊字詞底線還看中文、英文的「做完」，別的語言在同一個時機改成附原文的提醒",
+   "code": [
+    "tools/stop_gate.py:unverified"
+   ],
+   "field_words": "「沒測：」「出處：」是 DW 的兩個欄位，也可以寫 UNVERIFIED:／SOURCE:"
+  },
+  "PO": {
+   "basis": "words",
+   "basis_on": "有沒有寫出處；平常只提醒，專案自己打開才擋",
+   "other_languages": "只認得中文、英文寫的「使用者說」；別的語言由總監讀",
+   "read_exit": "report_words"
+  },
+  "gate_check:order": {
+   "basis": "fact",
+   "basis_on": "欄位有沒有填、編號、路徑、雜湊、表格欄數",
+   "other_languages": "same",
+   "field_words": "DW 自己訂的欄位名、標題和狀態值；TODO／待補／無 這類空白記號算沒填",
+   "code": [
+    "tools/gate_check.py:thought_problems",
+    "tools/gate_check.py:brief_is_locked"
+   ]
+  },
+  "gate_check:order_words": {
+   "basis": "words",
+   "basis_on": "工單裡的含糊字（適當、相關檔案、as needed…）",
+   "other_languages": "只認得中文、英文；別的語言不會停，工單本來就要總監讀過才派",
+   "read_exit": "order_words",
+   "code": [
+    "tools/gate_check.py:check_order",
+    "tools/gate_check.py:check_paths"
+   ]
+  },
+  "gate_check:report": {
+   "basis": "fact",
+   "basis_on": "欄位、結束碼、證據檔在不在、雜湊、測試數字；整格只有空白記號只提醒",
+   "other_languages": "same",
+   "field_words": "DW 自己訂的欄位名、標題和狀態值；頁數看 has_more、next_cursor 和 PAGES: n/n",
+   "code": [
+    "tools/gate_check.py:check_match",
+    "tools/gate_check.py:unread_pages"
+   ]
+  },
+  "gate_check:verdict": {
+   "basis": "fact",
+   "basis_on": "欄位和固定值（PASS／FAIL、下一步）",
+   "other_languages": "same",
+   "field_words": "DW 自己訂的欄位名、標題和狀態值",
+   "code": [
+    "tools/gate_check.py:check_verdict"
+   ]
+  },
+  "gate_check:test_request": {
+   "basis": "fact",
+   "basis_on": "欄位、分鐘數、GO 行",
+   "other_languages": "same",
+   "field_words": "時間單位「分鐘」也可以寫 min 或不寫",
+   "code": [
+    "tools/gate_check.py:check_test_request"
+   ]
+  },
+  "gate_check:domain_review": {
+   "basis": "fact",
+   "basis_on": "審查紀錄的欄位；工單寫 DOMAIN_REVIEW 不適用的那一列",
+   "other_languages": "same",
+   "field_words": "不適用也可以寫 N/A",
+   "code": [
+    "tools/gate_check.py:domain_review_problems"
+   ]
+  },
+  "dispatch_check:orders": {
+   "basis": "fact",
+   "basis_on": "工單檔在不在、DW_RULES 版本、規格有沒有核准的雜湊",
+   "other_languages": "same",
+   "field_words": "DW 自己訂的欄位名、標題和狀態值",
+   "code": [
+    "tools/dispatch_check.py:upgraded"
+   ]
+  },
+  "safety_gate:rounds": {
+   "basis": "words",
+   "basis_on": "STOP_AFTER_ROUNDS 欄的數字；沒有這一欄才看 STOP_RULES 那句話裡的輪數",
+   "other_languages": "「3 輪」「3 rounds」以外的寫法不會停，會提醒去填 STOP_AFTER_ROUNDS",
+   "read_exit": "rounds",
+   "code": [
+    "tools/safety_gate.py:order_problems"
+   ]
+  },
+  "prior_art_check:survey": {
+   "basis": "read",
+   "basis_on": "C0 表的列數、連結、判定欄；候選太少、只用一種搜尋由總監讀",
+   "other_languages": "欄名認中文和英文；內容什麼語言都可以",
+   "read_exit": "survey",
+   "code": [
+    "tools/prior_art_check.py:survey",
+    "tools/prior_art_check.py:prior_art_table"
+   ]
+  },
+  "spec_gate:brief": {
+   "basis": "fact",
+   "basis_on": "狀態、版次、確認時間、原話、欄位有沒有填、快照雜湊",
+   "other_languages": "same",
+   "field_words": "DW 自己訂的欄位名、標題和狀態值；「沒有」用什麼語言寫都可以：未決事項只有一句沒有標記的話時，總監讀過記一句就放行",
+   "code": [
+    "tools/spec_gate.py:content_problems",
+    "tools/spec_gate.py:check"
+   ]
+  },
+  "spec_gate:approval": {
+   "basis": "verbatim",
+   "basis_on": "使用者的原話逐字在對話紀錄裡、選的是哪個選項",
+   "other_languages": "same",
+   "code": [
+    "tools/spec_gate.py:chat_evidence",
+    "tools/spec_gate.py:option_fit"
+   ]
+  },
+  "stop_gate:N16_N17": {
+   "basis": "fact",
+   "basis_on": "待辦的核取方塊、WAITING_ON／CHECK_BY／UNBLOCK_AT 的時間、喚醒檔",
+   "other_languages": "same",
+   "field_words": "卡住： 是 BLOCKED 的中文寫法，專案可以用 blocked_mark 換成自己的；SENT／SCHEDULED 只用在提醒",
+   "code": [
+    "tools/stop_gate.py:closing",
+    "tools/stop_gate.py:item_state",
+    "tools/stop_gate.py:is_blocked"
+   ]
+  },
+  "stop_gate:N13_no_conversation": {
+   "basis": "words",
+   "basis_on": "讀不到對話時，看「做完」這類字和有沒有貼輸出",
+   "other_languages": "只認得中文、英文；別的語言改成同一個時機的提醒",
+   "read_exit": "mark:沒測",
+   "code": [
+    "tools/stop_gate.py:output_missing",
+    "tools/stop_gate.py:done_claim"
+   ]
+  },
+  "stop_gate:N13_shown": {
+   "basis": "words",
+   "basis_on": "先看格式：像測試或檢查的輸出、而沒有任何工具跑出來過，停一次；格式不像的，說「做完」才停（底線），沒說就附原文提醒",
+   "other_languages": "看格式的那一半每種語言一樣；「做完」底線只認得中文、英文，別的語言附原文提醒",
+   "read_exit": "mark:出處",
+   "code": [
+    "tools/stop_gate.py:shown_from_nowhere"
+   ]
+  },
+  "lang_check:reply_language": {
+   "basis": "read",
+   "basis_on": "回覆的文字系統和設定的語言不同",
+   "other_languages": "每種語言都查；照抄的外文由總監讀",
+   "read_exit": "reply_language",
+   "code": [
+    "tools/lang_check.py:hook"
+   ]
+  },
+  "loop_guard:repeat": {
+   "basis": "fact",
+   "basis_on": "同一個呼叫重複的次數和時間",
+   "other_languages": "same",
+   "code": [
+    "tools/loop_guard.py:hook_run"
+   ]
+  },
+  "usage_line:heavy": {
+   "basis": "read",
+   "basis_on": "用量超過停止線；是不是大工作由總監讀",
+   "other_languages": "same",
+   "read_exit": "heavy_work",
+   "code": [
+    "tools/usage_line.py:pre_tool"
+   ]
+  },
+  "plan_check:plan": {
+   "basis": "words",
+   "basis_on": "編號、檔案、違反欄；理由和處理方式由總監讀",
+   "other_languages": "理由和處理方式的字只認得中文、英文；總監讀過就放行",
+   "read_exit": "plan_words",
+   "code": [
+    "tools/plan_check.py:check_ar",
+    "tools/plan_check.py:violation"
+   ]
+  },
+  "plan_rows_check:rows": {
+   "basis": "words",
+   "basis_on": "負責欄和叫醒欄有沒有填、有沒有工單、決定或證據檔；沒有這兩欄的表才看 ❓、等 PO、狀態不明這些字",
+   "other_languages": "兩欄都有的表每種語言一樣；沒有這兩欄時 ❓ 都算，其他字只認得中文，別的語言列出「沒有去處」的列",
+   "read_exit": "plan_words",
+   "code": [
+    "tools/plan_rows_check.py:problems"
+   ]
+  },
+  "plan_rows_check:one": {
+   "basis": "fact",
+   "basis_on": "有幾份計畫表、有沒有寫哪一份為準",
+   "other_languages": "same",
+   "field_words": "「以 <檔> 為準」也可以寫 MASTER = <檔>",
+   "code": [
+    "tools/plan_rows_check.py:check_files"
+   ]
+  },
+  "completion:score": {
+   "basis": "words",
+   "basis_on": "證據檔、數字、欄位；階段是不是延後由總監讀",
+   "other_languages": "只認得中文、英文；只有 --strict 才擋",
+   "read_exit": "score_table",
+   "code": [
+    "tools/completion.py:score_items"
+   ]
+  },
+  "check_inventory:handover": {
+   "basis": "words",
+   "basis_on": "四項盤點有沒有紀錄",
+   "other_languages": "「未查」只認得中文、英文；只有 --strict 才擋",
+   "read_exit": "handover_checks",
+   "code": [
+    "tools/check_inventory.py:handoff_inventory"
+   ]
+  },
+  "handoff:score": {
+   "basis": "read",
+   "basis_on": "編號和數字由程式比，意思由總監讀",
+   "other_languages": "same",
+   "read_exit": "handover_answers",
+   "code": [
+    "tools/handoff.py:cmd_score"
+   ]
+  },
+  "handoff:verify": {
+   "basis": "fact",
+   "basis_on": "檔案雜湊、列數、git 狀態",
+   "other_languages": "same",
+   "code": [
+    "tools/handoff.py:cmd_verify"
+   ]
+  },
+  "known_issues_check:rows": {
+   "basis": "fact",
+   "basis_on": "狀態值、提交、測試名稱、證據檔",
+   "other_languages": "same",
+   "field_words": "DW 自己訂的欄位名、標題和狀態值",
+   "code": [
+    "tools/known_issues_check.py:row_problems",
+    "tools/known_issues_check.py:adoption"
+   ]
+  },
+  "lesson_ids_check:ids": {
+   "basis": "fact",
+   "basis_on": "教訓編號有沒有對到",
+   "other_languages": "same",
+   "field_words": "「教訓 12」是編號的寫法",
+   "code": [
+    "tools/lesson_ids_check.py:parse",
+    "tools/lesson_ids_check.py:check_inbox"
+   ]
+  },
+  "trap_export:check": {
+   "basis": "fact",
+   "basis_on": "檢查指令的結束碼",
+   "other_languages": "same",
+   "field_words": "欄名「檢查指令」也可以寫 check",
+   "code": [
+    "tools/trap_export.py:trap_table"
+   ]
+  },
+  "round_check:rounds": {
+   "basis": "fact",
+   "basis_on": "輪數、研究檔在不在、欄位有沒有填",
+   "other_languages": "same",
+   "code": [
+    "tools/round_check.py:check_defect"
+   ]
+  },
+  "check_future_time:future": {
+   "basis": "words",
+   "basis_on": "紀錄的時間晚於現在",
+   "other_languages": "認出「這是計畫」的字只有中文、英文；別的語言在那一行加（未來）或 (future)",
+   "read_exit": "mark:（未來）",
+   "code": [
+    "tools/check_future_time.py:future_stamps"
+   ]
+  },
+  "memory_size_check:sizes": {
+   "basis": "fact",
+   "basis_on": "檔案大小",
+   "other_languages": "same",
+   "code": [
+    "tools/memory_size_check.py:main",
+    "tools/memory_size_check.py:chain"
+   ]
+  },
+  "choice_reconcile:answers": {
+   "basis": "fact",
+   "basis_on": "選項代號、雜湊、版次",
+   "other_languages": "same",
+   "code": [
+    "tools/choice_reconcile.py:classify",
+    "tools/choice_reconcile.py:judge"
+   ]
+  },
+  "evidence_record:runs": {
+   "basis": "fact",
+   "basis_on": "結束碼、測試數、檔案雜湊",
+   "other_languages": "same",
+   "code": [
+    "tools/evidence_record.py:record_problems"
+   ]
+  },
+  "scope_check:files": {
+   "basis": "fact",
+   "basis_on": "改到的檔在不在工單範圍",
+   "other_languages": "same",
+   "code": [
+    "tools/scope_check.py:check_protected"
+   ]
+  },
+  "report_vs_audit:runs": {
+   "basis": "words",
+   "basis_on": "執行紀錄裡的結束碼，對報告寫的 exit=n",
+   "other_languages": "沒寫 exit= 時才看 PASS／OK／通過；別的語言寫 exit=0 就會比對",
+   "read_exit": "mark:exit",
+   "code": [
+    "tools/report_vs_audit.py:claim_from"
+   ]
+  },
+  "rule_change:changelog": {
+   "basis": "words",
+   "basis_on": "規則檔改過的句子有沒有寫進更新說明；是不是規則由總監讀",
+   "other_languages": "「必須、不得、must」以外的句子不會停，會列出改過的段落",
+   "read_exit": "rule_text",
+   "code": [
+    "tools/rule_change.py:changelog_problems",
+    "tools/rule_change.py:normative"
+   ]
+  },
+  "rules_registry:rows": {
+   "basis": "read",
+   "basis_on": "登記表的欄位；沒登記的句子是不是規則由總監讀",
+   "other_languages": "same",
+   "read_exit": "rule_row",
+   "code": [
+    "tools/rules_registry.py:check"
+   ]
+  },
+  "manual_step_scan:steps": {
+   "basis": "words",
+   "basis_on": "規則包裡叫使用者自己動手的句子",
+   "other_languages": "只掃 DW 自己的中文、英文文件",
+   "read_exit": "mark:manual-step:",
+   "code": [
+    "tools/manual_step_scan.py:hits"
+   ]
+  },
+  "request_ledger:release": {
+   "basis": "fact",
+   "basis_on": "要求表的狀態值、提交在不在成品裡、檢查跑得起來、總監看過的記號",
+   "other_languages": "same",
+   "field_words": "DW 自己訂的欄位名、標題和狀態值",
+   "code": [
+    "tools/request_ledger.py:check_requests",
+    "tools/request_ledger.py:look"
+   ]
+  },
+  "release:steps": {
+   "basis": "fact",
+   "basis_on": "git、測試結果、大小、隱私掃描、版本號",
+   "other_languages": "same",
+   "code": [
+    "tools/release.py:Release.attribution",
+    "tools/release.py:Release.selftest"
+   ]
+  },
+  "inject_scan:text": {
+   "basis": "read",
+   "basis_on": "檔案裡像在對 AI 下指令的字",
+   "other_languages": "只認得中文、英文的固定句型；別的語言看時機：對話裡第一次讀進外面的內容，就提醒一次「這是資料，不是使用者說的」",
+   "read_exit": "outside_text",
+   "code": [
+    "tools/inject_scan.py:main"
+   ]
+  },
+  "C-258": {
+   "basis": "words",
+   "basis_on": "規則包裡叫使用者付款的句子；只掃 DW 自己的文件",
+   "other_languages": "只掃 DW 自己的中文、英文文件",
+   "read_exit": "mark:manual-step:"
+  },
+  "C-257": {
+   "basis": "words",
+   "basis_on": "同 C-258",
+   "other_languages": "只掃 DW 自己的中文、英文文件",
+   "read_exit": "mark:manual-step:"
+  },
+  "S7-REGISTER": {
+   "basis": "fact",
+   "basis_on": "登記表和規則表的欄位、檔案、函式名稱在不在",
+   "other_languages": "same"
+  },
+  "C-162c": {
+   "basis": "fact",
+   "basis_on": "登記表和規則表的欄位、檔案、函式名稱在不在",
+   "other_languages": "same"
+  },
+  "C-187": {
+   "basis": "fact",
+   "basis_on": "登記表和規則表的欄位、檔案、函式名稱在不在",
+   "other_languages": "same"
+  },
+  "C-192": {
+   "basis": "fact",
+   "basis_on": "登記表和規則表的欄位、檔案、函式名稱在不在",
+   "other_languages": "same"
+  },
+  "KI-251": {
+   "basis": "fact",
+   "basis_on": "登記表和規則表的欄位、檔案、函式名稱在不在",
+   "other_languages": "same"
+  },
+  "C-162a": {
+   "basis": "fact",
+   "basis_on": "登記表和規則表的欄位、檔案、函式名稱在不在",
+   "other_languages": "same"
+  },
+  "C-162d": {
+   "basis": "fact",
+   "basis_on": "登記表和規則表的欄位、檔案、函式名稱在不在",
+   "other_languages": "same"
+  },
+  "C-186": {
+   "basis": "fact",
+   "basis_on": "登記表和規則表的欄位、檔案、函式名稱在不在",
+   "other_languages": "same"
+  },
+  "C-162b": {
+   "basis": "fact",
+   "basis_on": "防重犯編號被引用幾次、有沒有測試",
+   "other_languages": "same"
+  },
+  "C-253a": {
+   "basis": "verbatim",
+   "basis_on": "對話紀錄裡使用者選的選項、逐字的原話和是誰說的",
+   "other_languages": "same"
+  },
+  "C-253b": {
+   "basis": "verbatim",
+   "basis_on": "對話紀錄裡使用者選的選項、逐字的原話和是誰說的",
+   "other_languages": "same"
+  },
+  "C-232": {
+   "basis": "fact",
+   "basis_on": "鎖檔、快照和雜湊",
+   "other_languages": "same",
+   "field_words": "DW 自己訂的欄位名、標題和狀態值"
+  },
+  "C-234": {
+   "basis": "fact",
+   "basis_on": "鎖檔、快照和雜湊",
+   "other_languages": "same",
+   "field_words": "DW 自己訂的欄位名、標題和狀態值"
+  },
+  "C-238b": {
+   "basis": "fact",
+   "basis_on": "排定的時間和有沒有觸發的紀錄",
+   "other_languages": "same"
+  },
+  "C-240": {
+   "basis": "fact",
+   "basis_on": "hook 檔在不在",
+   "other_languages": "same"
+  },
+  "C-128": {
+   "basis": "fact",
+   "basis_on": "每個提交的尾行欄位",
+   "other_languages": "same"
+  },
+  "C-170": {
+   "basis": "fact",
+   "basis_on": "檔案大小和行數",
+   "other_languages": "same",
+   "field_words": "找 DW 指南裡的「每輪必讀」表格標記"
+  },
+  "K187-A9": {
+   "basis": "fact",
+   "basis_on": "檔案大小和行數",
+   "other_languages": "same",
+   "field_words": "找 DW 指南裡的「每輪必讀」表格標記"
+  },
+  "K187-A74": {
+   "basis": "fact",
+   "basis_on": "檔案大小和行數",
+   "other_languages": "same"
+  },
+  "KI-161-CHANGELOG-ALIGN": {
+   "basis": "words",
+   "basis_on": "規則檔改過的句子有沒有寫進更新說明；是不是規則由總監讀",
+   "other_languages": "「必須、不得、must」以外的句子不會停，會列出改過的段落",
+   "read_exit": "rule_text"
+  },
+  "C-155a": {
+   "basis": "read",
+   "basis_on": "C0 表的列數、連結、判定欄；候選太少、只用一種搜尋由總監讀",
+   "other_languages": "欄名認中文和英文；內容什麼語言都可以",
+   "read_exit": "survey"
+  },
+  "C-155b": {
+   "basis": "read",
+   "basis_on": "C0 表的列數、連結、判定欄；候選太少、只用一種搜尋由總監讀",
+   "other_languages": "欄名認中文和英文；內容什麼語言都可以",
+   "read_exit": "survey"
+  },
+  "C-155c": {
+   "basis": "read",
+   "basis_on": "C0 表的列數、連結、判定欄；候選太少、只用一種搜尋由總監讀",
+   "other_languages": "欄名認中文和英文；內容什麼語言都可以",
+   "read_exit": "survey"
+  },
+  "C-129": {
+   "basis": "fact",
+   "basis_on": "DW_RULES 欄位、紀錄裡的 DW4_GRACE_END",
+   "other_languages": "same"
+  },
+  "C-152a": {
+   "basis": "words",
+   "basis_on": "負責欄和叫醒欄有沒有填、有沒有工單、決定或證據檔；沒有這兩欄的表才看 ❓、等 PO、狀態不明這些字",
+   "other_languages": "兩欄都有的表每種語言一樣；沒有這兩欄時 ❓ 都算，其他字只認得中文，別的語言列出「沒有去處」的列",
+   "read_exit": "plan_words"
+  },
+  "C-152b": {
+   "basis": "words",
+   "basis_on": "負責欄和叫醒欄有沒有填、有沒有工單、決定或證據檔；沒有這兩欄的表才看 ❓、等 PO、狀態不明這些字",
+   "other_languages": "兩欄都有的表每種語言一樣；沒有這兩欄時 ❓ 都算，其他字只認得中文，別的語言列出「沒有去處」的列",
+   "read_exit": "plan_words"
+  },
+  "C-152c": {
+   "basis": "fact",
+   "basis_on": "有幾份計畫表、有沒有寫哪一份為準",
+   "other_languages": "same",
+   "field_words": "「以 <檔> 為準」也可以寫 MASTER = <檔>"
+  },
+  "hook_guard:overwrites": {
+   "basis": "fact",
+   "basis_on": "指令語法，加上 git 說有哪些檔沒提交",
+   "other_languages": "same",
+   "code": [
+    "tools/hook_guard.py:overwrites"
+   ]
+  },
+  "hook_guard:mirror_loses": {
+   "basis": "fact",
+   "basis_on": "指令語法，加上兩邊實際有哪些檔",
+   "other_languages": "same",
+   "code": [
+    "tools/hook_guard.py:mirror_loses"
+   ]
+  }
+ },
  "rules": [
   {
    "id": "S7-REGISTER",
@@ -2772,6 +3582,56 @@
    ],
    "purpose": "到門檻不丟掉跑到一半的測試或擷取、重置後不必全部重來（KI-130 之二，DD-4112）；usage_line 到停止線只擋新的重工作，到豁免上限才只放行讀檔和狀態檔，且從不停掉執行中的程序",
    "added": "5.0.0"
+  },
+  {
+   "id": "G59",
+   "layer": "base",
+   "source": "tools/hook_guard.py#guard",
+   "sentence": "刪資料庫、磁碟區、叢集或雲端資料前先問使用者，同意只算那一行指令。",
+   "form": "ask",
+   "purpose": "這些資料刪了救不回來（KI-475）。",
+   "enforced_by": [
+    "tools/hook_guard.py:rule_decision",
+    "test_b20_guard_data_is_asked_first"
+   ],
+   "added": "6.0.0",
+   "ki": "KI-475",
+   "other_languages": "same",
+   "basis": "fact",
+   "basis_on": "指令名稱和參數的語法；引號、註解裡的字不算"
+  },
+  {
+   "id": "KI-485",
+   "layer": "base",
+   "source": "tools/rules_registry.py#basis_problems",
+   "sentence": "會擋的檢查要登記憑什麼擋（事實／逐字原話／總監讀過／憑字）；憑字的一定要有「總監讀過就放行」的出口，並寫明換語言時會怎樣。",
+   "form": "check",
+   "severity": "FAIL",
+   "purpose": "程式認字會誤擋，換個說法或語言就沒用（使用者 2026-12-26）。",
+   "enforced_by": [
+    "tools/rules_registry.py:basis_problems",
+    "test_b20_words_every_stop_says_what_it_goes_by"
+   ],
+   "added": "6.0.0",
+   "ki": "KI-485",
+   "other_languages": "same",
+   "basis": "fact",
+   "basis_on": "登記表的欄位，和程式碼裡比對了哪些字表"
+  },
+  {
+   "id": "KI-486",
+   "layer": "base",
+   "source": "tools/hints.py#ask",
+   "sentence": "要人判斷的提醒用同一個樣子：現在為什麼提、原文、一個問題、判斷完怎麼做、不適用怎麼帶過。",
+   "form": "hint",
+   "purpose": "只寫代碼或「請確認」的提醒，讀的人不知道要做什麼。",
+   "trigger": "事件發生時：開工單、派工、收到交件、使用者說了新的話、改方向、停下來、送審",
+   "enforced_by": [
+    "tools/hints.py:ask",
+    "test_b20_words_the_form_of_a_reminder"
+   ],
+   "added": "6.0.0",
+   "ki": "KI-486"
   }
  ]
 }

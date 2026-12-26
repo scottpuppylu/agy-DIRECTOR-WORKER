@@ -13,13 +13,14 @@
 - **測試層級**：單元、整合、系統、驗收，選一個。**測試類型**：功能、效能、視覺、安全、相容、可用性、穩定，選一個。
 - **預期來源**：答案從哪裡來。`SPEC` 規格原文、`LITERATURE` 文獻、`HAND_CALC` 手算表、`REAL_DATA` 真實資料、`REFERENCE_IMPL` 別的實作、`PROPERTY` 一定成立的性質（寫出處）。`SELF` 是把程式自己的輸出抄回來，全部都是它就等於沒驗（`ORACLE_SELF_ONLY`）。
 - **參考樣本**：看畫面、用真實資料或別的實作來比的，寫比哪一份；其他寫 `—`。
+- **預期**：也寫壞掉會看到什麼，例如「exit 1，印出哪一行」；只寫「失敗」等於沒寫。`REVIEW`、`PO` 不用。
 - **預期的數字帶單位**（`200 ms`、`5 %`、`3 個`），或另加一欄 `單位`；結束碼和版本號不用。
 - 這四欄漏了會提醒，`gate_check.py --order --strict` 會擋。
 - 想用句型就寫「當 <觸發>，系統應 <反應>」「在 <狀態> 時，系統應 <反應>」。
 - 選用 `追溯` 欄：這條驗的是 `TRACES_TO` 的哪個編號；沒有寫 `—`。寫了，`trace_report.py` 就不必猜。
 - 可有可無的不寫成 AC，寫在第 2 欄最後一行「有空再做：…」。
 
-結果不寫在工單，寫在 TASK REPORT 的 ACCEPTANCE 表。成品類交件另附常識閘門表（`docs/07`）。同一個 commit 給使用者看兩份以上成品，報告寫 `CANDIDATE_ID`（`PO_ACCEPTANCE` 的 candidate_id）。接手演練、要用 `metrics_report --run --compare` 比的單，`run.json` 寫 `sampling`（`complete`、`scenario`），不然結果是 UNKNOWN。
+結果不寫在工單，寫在 TASK REPORT 的 ACCEPTANCE 表。接手演練、要用 `metrics_report --run --compare` 比的單，`run.json` 寫 `sampling`（`complete`、`scenario`），不然結果是 UNKNOWN。
 
 ## 核准的檢查指令
 

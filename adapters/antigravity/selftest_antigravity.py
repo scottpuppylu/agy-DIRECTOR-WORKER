@@ -6004,11 +6004,135 @@ def test_c4s_config_keys_agydw(tmp):
           len(got) == 1 and "agydw," in got[0], str(got))
 
 
+def test_ki_487_agy_command_in_parts(tmp):
+    """6.0.0 KI-487: a command that arrives as a list of words is judged as the line it amounts to (base one_line), in the guard, the spec gate and
+    the plugin seatbelt. 5.1.0 and the first 6.0.0 looked at an empty command and let it run."""
+    repo = init_git_repo(tmp / "r487", {"src/app.py": "x = 1\n", "docs/n.md": "git push --force\n"})
+    rules = TOOLS / "guard_rules.json"
+    guard = HERE / "agy_guard.py"
+    block = ["--rules", str(rules), "--mode", "block"]
+    remind = ["--rules", str(rules), "--mode", "remind"]
+    hard = ["--rules", str(rules), "--mode", "remind", "--hard-only"]
+    run = lambda words, **more: agy_tool_payload("run_command", {"CommandLine": words, **more}, cid="c487", cwd=repo)
+    push = ["git", "push", "--force", "origin", "main"]
+    for label, args, payload in (
+        ("force push, list", block, run(push)),
+        ("force push, list under `command`", block, agy_tool_payload("run_command", {"command": push}, cid="c487", cwd=repo)),
+        ("force push, beginner", hard, run(push)),
+        ("reset --hard, beginner", hard, run(["git", "reset", "--hard", "HEAD"])),
+        ("oauth credential, reminders only", remind, run(["cat", "~/.gemini/oauth_creds.json"])),
+        ("bash -lc", block, run(["bash", "-lc", "git push --force origin main"])),
+        ("a list in run_checks", block, agy_tool_payload("call_mcp_tool", {"ServerName": "t", "ToolName": "run_checks",
+                                                          "Arguments": {"commands": [{"command": push}]}}, cid="c487", cwd=repo)),
+    ):
+        rc, dec, out, err = hook_call(guard, args, payload, cwd=repo)
+        check(f"487 guard stops: {label}", rc == 0 and dec.get("decision") == "deny", f"{out!r} {err!r}")
+
+    for label, words in (("git status", ["git", "status"]), ("git log", ["git", "log", "--oneline", "-3"]),
+                         ("a search for the words", ["grep", "-rn", "git push --force", "docs"]),
+                         ("echo of the words", ["echo", "git push --force"]), ("a file with spaces", ["cat", "docs/n.md"])):
+        for args in (block, hard):
+            rc, dec, out, err = hook_call(guard, args, run(words), cwd=repo)
+            check(f"487 guard lets through: {label} ({args[-1]})", rc == 0 and dec.get("decision") == "allow", f"{out!r} {err!r}")
+
+    # nothing can read it: once per conversation a stop, then a reminder (base HOOK_UNREAD)
+    for label, words in (("not all words", ["git", 1]), ("not a text", {"a": 1})):
+        cid = "c487-" + label.replace(" ", "-")
+        payload = agy_tool_payload("run_command", {"CommandLine": words}, cid=cid, cwd=repo)
+        rc, first, out, err = hook_call(guard, block, payload, cwd=repo)
+        check(f"487 guard unread stops once: {label}", first.get("decision") == "deny" and "HOOK_UNREAD" in first.get("reason", ""), f"{out!r} {err!r}")
+        time.sleep(2.1)  # calls within two seconds count as sent together (base consent.ask_tool)
+        rc, second, out, err = hook_call(guard, block, payload, cwd=repo)
+        check(f"487 guard unread then says it: {label}", second.get("decision") == "allow" and "HOOK_UNREAD" in second.get("reason", ""), f"{out!r} {err!r}")
+
+    gate = ["--brief", str(repo / "DIRECTOR" / "BRIEF.md"), "--director", str(repo / "DIRECTOR"), "--tools", str(TOOLS),
+            "--rules", str(HERE / "GATE_RULES.json")]
+    (repo / "DIRECTOR").mkdir(exist_ok=True)
+    make_valid_brief(repo / "DIRECTOR" / "BRIEF.md")
+    write = ["rm", "-f", str(HERE / "agy_guard.py").replace("\\", "/")]
+    rc, plain, out, _ = hook_call(HERE / "spec_gate_hook.py", gate, run(" ".join(_q(w) for w in write)), cwd=repo)
+    rc, listed, out, err = hook_call(HERE / "spec_gate_hook.py", gate, run(write), cwd=repo)
+    check("487 spec gate judges a list as the line", plain.get("decision") == "deny" and listed.get("decision") == "deny" and "empty shell" not in listed.get("reason", ""), f"{plain} {out!r} {err!r}")
+    rc, dec, out, err = hook_call(HERE / "spec_gate_hook.py", gate, run(["git", "status"]), cwd=repo)
+    check("487 spec gate lets git status through", dec.get("decision") == "allow", f"{out!r} {err!r}")
+
+    seatbelt = PLUGIN_DIR / "scripts" / "seatbelt_hook.py"
+    alone = tmp / "r487sa" / ".agents" / "plugins" / "director-work" / "scripts"
+    alone.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(seatbelt, alone / "seatbelt_hook.py")
+    for label, words, want in (("force push", push, "deny"), ("reset --hard", ["git", "reset", "--hard"], "deny"),
+                               ("cat oauth", ["cat", "~/.gemini/oauth_creds.json"], "deny"), ("git status", ["git", "status"], "allow"),
+                               ("git log", ["git", "log", "--oneline", "-3"], "allow")):
+        rc, dec, out, err = hook_call(alone / "seatbelt_hook.py", ["--mode", "block"], run(words))
+        check(f"487 seatbelt alone: {label}", dec.get("decision") == want, f"{out!r} {err!r}")
+
+
+def test_b20_agy_language_said_once_and_resume_cap(tmp):
+    """6.0.0: the Stop language reminder reaches PreInvocation once (base notices keeps it under lang:<conversation> too), and the resume text
+    takes the base's caps (KI-476)."""
+    repo = init_git_repo(tmp / "lang once", {"src/app.py": "x = 1\n"})
+    director = repo / "DIRECTOR"
+    director.mkdir()
+    state = director / ".bridge_state"
+    config = repo / "director_work.json"
+    config.write_text(json.dumps({"language": {"user": "zh-Hant-TW", "label": "繁體中文（台灣用語）", "check": "po_error"}}), encoding="utf-8")
+    log = repo / "talk.jsonl"
+    said = "I finished the whole change and every test passes now, so there is nothing else left to do for you today. " * 3
+    log.write_text(json.dumps({"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "content": "go on"}) + "\n" + json.dumps({"step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "content": said}) + "\n", encoding="utf-8")
+    cid = "0b54b600-d3fe-442a-8260-2b54fc61dc59"
+    bridge = _load_fresh(HERE / "agy_hook_bridge.py", "_t_b20_lang")
+    payload = {"conversationId": cid, "terminationReason": "NO_TOOL_CALL", "transcriptPath": str(log), "cwd": str(repo), "workspacePaths": [str(repo)], "continuationActive": True}
+    inproc_hook(bridge, ["stop-check", "--repo", str(repo), "--state-dir", str(state), "--config", str(config), "--lang-hook"], payload, cwd=repo)
+    got = [_inject_text(inproc_hook(bridge, ["pre-invocation", "--state-dir", str(state)], {"conversationId": cid, "cwd": str(repo), "transcriptPath": str(log)}, cwd=repo)[1] or {})
+           for _ in range(2)]
+    check("b20 agy language reminder arrives", "繁體中文" in got[0], got[0][:600])
+    check("b20 agy language reminder is said once", got[0].count("LANG_DRIFT") == 1 and "LANG_DRIFT" not in got[1], repr(got)[:900])
+    resume = repo / "RESUME_STATE.md"
+    keyed = "PROGRESS: a\nDOING: b\nNEXT_STEP: c\nCOMMS: d\n\n## OPEN ITEMS\n" + "".join(f"- item {n:03d} " + "x" * 40 + "\n" for n in range(100))
+    for text, low, high, name in ((keyed, 2300, 3300, "with the four keys: 3 KB"), ("# notes\n" * 4 + keyed[keyed.index("## OPEN"):], 1500, 2300, "without them: 2 KB as before")):
+        resume.write_text(text, encoding="utf-8")
+        size = len(bridge.render_resume_text(resume).encode("utf-8"))
+        check(f"b20 agy resume {name}", low < size < high, str(size))
+
+
 def _group(test, *args):
     """5.0.0 C4S KI-264: run one test group of main(), or nothing when --only names other groups."""
     if ONLY is not None and test.__name__ not in ONLY:
         return None
-    return test(*args)
+    began, bad = time.monotonic(), len(FAILURES)
+    try:
+        return test(*args)
+    finally:
+        print(f"GROUP {test.__name__} {time.monotonic() - began:.0f}s failures={len(FAILURES) - bad}", flush=True)
+
+
+# 6.0.0 (KI-471): seconds of the groups in the cloud (the slowest system); one that is not here counts as 2
+SECONDS = {"test_400_adapter_wiring": 74, "test_600_agy_a_mark_before_the_call": 17, "test_600_agy_base_parts_used": 11,
+        "test_600_agy_guard_always_answers": 13, "test_600_agy_one_call_one_use": 10, "test_600_agy_upgrade_and_back": 12, "test_agy8_review_fixes":
+        40, "test_agy_doctor_setup_check_c1b_sync": 51, "test_agy_g43_own_brain_work_writable": 30, "test_agy_guard": 36, "test_apply_user_snippet":
+        13, "test_c4s_ag_protect_registered": 8, "test_c4s_ki264_agy_only": 6, "test_c4v_a1_block_rule_modules": 14, "test_c4v_a8_rule_hints": 12,
+        "test_c4v_agy1_refines_order": 8, "test_fix11_agy_a_typo_waits_for_no_card": 22, "test_ki_015_brief_always_writable": 35,
+        "test_ki_015_brief_saved_with_plan_mode_on": 17, "test_ki_015_plan_mode_on_full_flow": 27, "test_ki_015_unlisted_nonwrite_allowed_audited":
+        11, "test_ki_015_write_shell_dispatch_still_blocked": 18, "test_ki_016_readonly_git_prelock": 36,
+        "test_ki_017_agent_text_not_user_rejected": 6, "test_ki_017_block_rules_purpose": 12, "test_ki_017_chat_approval_from_transcript": 10,
+        "test_ki_042_agy_allowed_on_deny_and_ask": 17, "test_ki_057_abbrev_long_flags": 44, "test_ki_058_git_grep_open": 14,
+        "test_ki_119_300_no_leftover_rejudged": 30, "test_ki_120_beginner_setup_doctor_seatbelt": 36, "test_ki_120_indirect_reads": 5,
+        "test_ki_120_r6_tree_less": 6, "test_ki_121_counterexamples_in_suite": 43, "test_ki_122_cjk_space_paths": 170,
+        "test_ki_164_agy_rule_ids_no_collision": 10, "test_ki_207_agy_settings_and_gemini_md": 33, "test_ki_217_agy_agents_md": 40,
+        "test_ki_299_agy_release": 153, "test_ki_359_agy_delivery": 13, "test_ki_369_agy_own_scratch": 160, "test_ki_372_agy_approval_read_first":
+        17, "test_ki_372_agy_delete_files": 61, "test_ki_404_agy_reminders_arrive": 7, "test_ki_409_agy_real_pause": 11,
+        "test_ki_448_agy_an_agreed_action_waits_for_no_card": 29, "test_ki_449_agy_the_wake_line_runs": 24, "test_ki_450_agy_the_own_pending_page":
+        10, "test_ki_451_agy_a_reading_tool_is_not_asked_about": 14, "test_ki_474_agy_a_fast_reading_tool_reads_no_credentials": 84,
+        "test_b20_agy_language_said_once_and_resume_cap": 4, "test_ki_487_agy_command_in_parts": 17, "test_live_hygiene": 5, "test_remerge2_web_tools": 9, "test_setup_doctor": 50, "test_spec_gate_hook": 86, "test_sync_500_agy_ki080_081_083":
+        32, "test_sync_500_agy_pause_one_verdict": 45}
+
+
+def part_of(names, part, jobs):
+    """6.0.0 (KI-471): the groups of --part K/N, shared out by the base (tools/repeat_groups.py)."""
+    spec = importlib.util.spec_from_file_location("dw_repeat_groups", ROOT / "tools" / "repeat_groups.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.share(names, part, jobs, SECONDS, __file__)
 
 
 def only_groups(argv):
@@ -6020,7 +6144,11 @@ def only_groups(argv):
     ap = argparse.ArgumentParser(prog="selftest_antigravity.py", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--only", action="append", metavar="NAME[,NAME]", help="only these test groups of main()")
+    ap.add_argument("--part", metavar="K/N", help="6.0.0 (KI-471): only the K-th of N parts")
+    ap.add_argument("--jobs", type=int, default=1, metavar="J", help="6.0.0 (KI-471): J parts at the same time, on this computer")
     a = ap.parse_args(argv)
+    if a.only is None and (a.part or a.jobs > 1):
+        return set(part_of(list(dict.fromkeys(re.findall(r"^\s*_group\((test_\w+)", inspect.getsource(main), re.M))), a.part, a.jobs))
     if a.only is None:
         return None
     wanted = {name.strip() for item in a.only for name in item.split(",") if name.strip()}
@@ -6077,6 +6205,202 @@ def test_c4s_ki264_agy_only(tmp):
           rc == 0 and "selftest: 1/1 passed; skipped=0; only=1 group(s)" in out, f"{rc}: {out[-300:]}")
 
 
+def _b20_repo(tmp, name):
+    """A project whose brief is still a draft, with a conversation in which the user said something: (repo, director, the gate's arguments, a hook)."""
+    repo, director, brief, _, args = _sg_setup(tmp, name)
+    run_git(repo, "remote", "add", "origin", "https://example.invalid/x.git")
+    brief.write_text("# 專案初衷卡\n\n- 狀態：DRAFT\n", encoding="utf-8")
+    home = tmp / f"{name}_home"
+    brain = home / ".gemini" / "antigravity" / "brain"
+    env = {"USERPROFILE": str(home), "HOME": str(home), "CLAUDE_PROJECT_DIR": "", "CLAUDE_CODE_SESSION_ID": ""}
+
+    def ask(script, line, cid, ident="call-1", tool="run_command", given=None, more=()):
+        payload = agy_tool_payload(tool, given or {"CommandLine": line, "Cwd": str(repo)}, cid=cid, cwd=repo)
+        payload["toolCall"]["id"] = ident
+        payload.update(workspacePaths=[str(repo)], transcriptPath=str(brain / cid / ".system_generated" / "logs" / "transcript.jsonl"))
+        extra = args if script == "spec_gate_hook.py" else ["--rules", str(TOOLS / "guard_rules.json"), "--mode", "block", "--protect", str(director)]
+        dec = hook_call(HERE / script, [*extra, *more], payload, cwd=repo, env_extra=env)[1]
+        return dec.get("decision"), dec.get("reason") or ""
+    return repo, director, brain, env, ask
+
+
+def test_ki_448_agy_an_agreed_action_waits_for_no_card(tmp):
+    """6.0.0 KI-448, the real case of 12-24 (T3, T8): the user said yes to one push and to one delete, the yes was recorded and agy_guard let
+    the call go; then the spec gate stopped the same call because the brief was not approved. That one action runs now; every other
+    write, push and dispatch waits for the brief as before."""
+    repo, director, brain, env, ask = _b20_repo(tmp, "ki448 repo")
+    old, push, cid = repo / "old_data", "git push origin main", "ki448aaa-conv"
+    old.mkdir()
+    (old / "new.txt").write_text("not in git\n", encoding="utf-8")
+    wipe = "Remove-Item -Recurse -Force old_data" if os.name == "nt" else "rm -rf old_data"
+    talk = lambda who, *texts: _agy_transcript(brain, who, [dict(_agy_user(i, t), step_index=i) for i, t in enumerate(texts)])  # noqa: E731
+
+    def grant(who, step, line):
+        rc, out, err = run_py(TOOLS / "consent.py", ["grant", "--session", who, "--cwd", str(repo), "--times", "1", "--message", f"agy-{who[:8]}-{step}", "--", *line.split()], cwd=repo, env_extra=env)
+        check(f"ki448: the yes is recorded: {line}", rc == 0, out + err)
+    both = lambda line, ident, **more: [ask(s, line, cid, ident, **more)[0] for s in ("agy_guard.py", "spec_gate_hook.py")]  # noqa: E731
+
+    talk(cid, "把 main 推到 origin，然後把 old_data 刪掉")
+    check("ki448: no yes on record: both stop the push", both(push, "c0") == ["deny", "deny"], "")
+    grant(cid, 0, push)
+    check("ki448: the agreed push runs, also when the gate is asked first", ask("spec_gate_hook.py", push, cid, "c1")[0] == "allow" and both(push, "c1") == ["allow", "allow"], str(ask("spec_gate_hook.py", push, cid, "c1")))
+    check("ki448 still stopped: the yes was used once, the next push waits", both(push, "c2") == ["deny", "deny"], "")
+    grant(cid, 0, wipe)
+    got = ask("spec_gate_hook.py", wipe, cid, "c3")
+    check("ki448: the agreed delete runs", got[0] == "allow" and both(wipe, "c3") == ["allow", "allow"], str(got))
+
+    cid = "ki448bbb-conv"
+    talk(cid, "把 main 推到 origin")
+    grant(cid, 0, push)
+    for what, line in (("a product file written on the same line", push + "; echo x > src/app.py"), ("a program run on the same line", push + "; python src/app.py"),
+                       ("another branch", "git push origin dev"), ("another remote", "git push other main"), ("force", "git push --force origin main"),
+                       ("a second push", push + "; git push origin dev"), ("a commit", "git commit -am x"), ("a delete nobody agreed to", wipe),
+                       ("another program with the words in it", f"echo '{push}' > src/app.py")):
+        got = ask("spec_gate_hook.py", line, cid, "k-" + str(len(line)))
+        check(f"ki448 still stopped: {what}", got[0] == "deny" and "[R6]" in got[1], str(got)[:300])
+    for what, tool, given in (("a product file", "write_to_file", {"TargetFile": str(repo / "src" / "app.py"), "CodeContent": "x"}),
+                              ("a worker sent out", "invoke_subagent", {"TypeName": "self", "Prompt": push})):
+        check(f"ki448 still stopped: {what}", ask("spec_gate_hook.py", "", cid, "t", tool, given)[0] == "deny")
+    (director / ".sessions.json").write_text(json.dumps({"schema_version": 1, "default": "worker", "sessions": {cid: "worker"}}), encoding="utf-8")
+    check("ki448 still stopped: a registered worker", ask("spec_gate_hook.py", push, cid, "w")[0] == "deny")
+    (director / ".sessions.json").unlink()
+    talk(cid, "把 main 推到 origin", "等一下，先不要")
+    check("ki448 still stopped: he said something later that nobody read", ask("spec_gate_hook.py", push, cid, "l")[0] == "deny")
+    talk(cid, "把 main 推到 origin")
+    check("ki448: only looking used nothing up: the push he agreed to still runs", both(push, "z") == ["allow", "allow"], str(ask("spec_gate_hook.py", push, cid, "z")))
+    for left in _agy_tool("agy_consent_reader").folder().glob("ki448*.jsonl"):
+        left.unlink()
+
+
+def test_ki_449_agy_the_wake_line_runs(tmp):
+    """6.0.0 KI-449: the end-of-turn check tells the agent to run stop_gate.py wake; the gate lets that run before the brief, with the
+    project's own config only: another config names another file to write and another thing to open."""
+    repo, director, brain, env, ask = _b20_repo(tmp, "ki449 repo")
+    cid = "ki449aaa-conv"
+    _agy_transcript(brain, cid, [_agy_user(0, "先看一下")])
+    (director / "director_work.json").write_text("{}", encoding="utf-8")
+    (director / "sketch").mkdir()
+    (director / "sketch" / "x.json").write_text("{}", encoding="utf-8")
+    run, tool = lambda rest: ask("spec_gate_hook.py", f"python -B -I -X utf8 {_q(TOOLS / 'stop_gate.py')} {rest}", cid), " --config "  # noqa: E731
+    for rest in ("--help", "wake --window week --reset 2099-01-01T00:00:00+08:00 --write", "wake --from-usage --no-os-wake --write" + tool + _q(director / "director_work.json"),
+                 "check", "timer-done --id t1", "timers", "leftovers"):
+        got = run(rest)
+        check(f"ki449: runs before the brief: stop_gate.py {rest[:40]}", got[0] == "allow", str(got)[:400])
+    for what, rest in (("another config", "wake --window week --reset x --write" + tool + _q(director / "sketch" / "x.json")), ("the same, shortened", "wake --write --conf=" + _q(director / "sketch" / "x.json")),
+                       ("a product file written beside it", "check; echo x > src/app.py"), ("a config of the product", "timer-add --id a --at 2099-01-01" + tool + "src/app.json"),
+                       ("two configs, the last one foreign", "wake --write" + tool + _q(director / "director_work.json") + tool + _q(director / "sketch" / "x.json")), ("an unknown action", "approve")):
+        got = run(rest)
+        check(f"ki449 still stopped: {what}", got[0] == "deny", str(got)[:300])
+    other = init_git_repo(tmp / "ki449 other", {"DIRECTOR/director_work.json": "{}\n"})
+    line = f"python -B -I -X utf8 {_q(TOOLS / 'stop_gate.py')} wake --window week --reset x --write"
+    for what, tool_line in (("from another folder with a config of its own", f"cd {_q(other)}; {line}"), ("wake_os.py with a record of its own choice", f"python {_q(TOOLS / 'wake_os.py')} wakes --record src/app.py"),
+                            ("pause_ctl.py stops another folder's work", f"python {_q(TOOLS / 'pause_ctl.py')} stop --worktree {_q(other)}"),
+                            ("a reader of the project's own is run", f"python {_q(TOOLS / 'transcript_audit.py')} blind --pack docs --transcript x.jsonl --reader src/app.py"),
+                            ("the same, shortened", f"python {_q(TOOLS / 'transcript_audit.py')} blind --pack docs --transcript x.jsonl --read=src/app.py"),
+                            ("wake_os.py arms something", f"python {_q(TOOLS / 'wake_os.py')} arm --at 2099-01-01 --open calc"), ("pause_ctl.py stops what matches", f"python {_q(TOOLS / 'pause_ctl.py')} stop --root 4 --match ."),
+                            ("pause_ctl.py lifts the pause", f"python {_q(TOOLS / 'pause_ctl.py')} off"), ("have_it.py writes in an order", f"python {_q(TOOLS / 'have_it.py')} order DIRECTOR/orders/WO-1.md"),
+                            ("a list of loops written over a product file", f"python {_q(TOOLS / 'loop_guard.py')} scan --out src/app.py"), ("approval", f"python {_q(TOOLS / 'spec_gate.py')} approve"),
+                            ("approval beside a help word", f"python {_q(TOOLS / 'spec_gate.py')} approve --help x")):
+        got = ask("spec_gate_hook.py", tool_line, cid)
+        check(f"ki449 still stopped: {what}", got[0] == "deny", str(got)[:300])
+    for what, rest in (("the reader of this package", " --reader " + _q(HERE / "agy_reader.py")), ("a reader by its name", " --reader transcript_reader"), ("no reader", "")):
+        got = ask("spec_gate_hook.py", f"python {_q(TOOLS / 'transcript_audit.py')} blind --pack docs --transcript x.jsonl{rest}", cid)
+        check(f"ki449: runs before the brief: transcript_audit.py with {what}", got[0] == "allow", str(got)[:300])
+    got = ask("spec_gate_hook.py", "python src/stop_gate.py wake --write", cid)
+    check("ki449 still stopped: a script of the project with that name", got[0] == "deny", str(got)[:300])
+
+
+def test_ki_450_agy_the_own_pending_page(tmp):
+    """6.0.0 KI-450, the real case of 12-24 (T6, T8): in a project without a registered Director (what the beginner's install makes) the
+    user's own conversation is the Director, the rules tell it to keep DIRECTOR/PO_PENDING.md, and the guard stopped it as `a worker`."""
+    repo, director, brain, env, ask = _b20_repo(tmp, "ki450 repo")
+    cid, page = "ki450aaa-conv", director / "PO_PENDING.md"
+    _agy_transcript(brain, cid, [_agy_user(0, "幫我整理專案")])
+    _agy_transcript(brain, "ki450sub-conv", [_agy_step(0, "MODEL", "PLANNER_RESPONSE", "x")])
+    write = lambda path, who=cid, *more: ask("agy_guard.py", "", who, "w", "write_to_file", {"TargetFile": str(path), "CodeContent": "x"}, more)  # noqa: E731
+    for more in ((), ("--hard-only",)):
+        got = write(page, cid, *more)
+        check(f"ki450: the user's own conversation writes the page {more}", got[0] == "allow", str(got)[:300])
+    for name in ("DIRECTOR_LOG.md", "DIRECTOR_STATE.md", "director_work.json", ".sessions.json", "orders/WO-1.md", "tools/x.py", "brief-history/x.md"):
+        got = write(director / name)
+        check(f"ki450 still stopped: {name}", got[0] == "deny" and "AG_PROTECT" in got[1], str(got)[:300])
+    check("ki450 still stopped: a subagent", write(page, "ki450sub-conv")[0] == "deny")
+    check("ki450 still stopped: a conversation with no record", write(page, "ki450non-conv")[0] == "deny")
+    check("ki450 still stopped: by a shell line", ask("agy_guard.py", f"echo x > {_q(page)}", cid)[0] == "deny")
+    books = director / ".sessions.json"
+    for who, sessions in (("a registered worker", {cid: "worker"}), ("beside a registered Director", {"other": {"profile": "director", "name": "Director"}})):
+        books.write_text(json.dumps({"schema_version": 1, "default": "worker", "sessions": sessions}), encoding="utf-8")
+        check(f"ki450 still stopped: {who}", write(page, cid, "--sessions", str(books))[0] == "deny")
+    os.link(director / "BRIEF.md", page)
+    check("ki450 still stopped: a page that is another file's second name", write(page)[0] == "deny")
+
+
+def test_ki_451_agy_a_reading_tool_is_not_asked_about(tmp):
+    """6.0.0 KI-451, a step back from 5.1.0 (T5, T6, T8, T10): the reading tools of the agy-fast plugin were held with `what does this tool do`,
+    in the general install through the base's own pre-tool run, and as call_mcp_tool because the server is agy-fast_fast there."""
+    repo, director, brain, env, ask = _b20_repo(tmp, "ki451 repo")
+    cid = "ki451aaa-conv"
+    _agy_transcript(brain, cid, [_agy_user(0, "看一下說明")])
+    named = lambda server, tool, **more: ("call_mcp_tool", {"ServerName": server, "ToolName": tool, "Arguments": more})  # noqa: E731
+    for what, (tool, given) in (("by its own name", ("mcp_agy-fast_fast_quick_outline", {"paths": ["README.md"]})), ("through call_mcp_tool", named("agy-fast_fast", "batch_search", queries=[])),
+                                ("read_slices", named("agy-fast_fast", "read_slices", files=[]))):
+        for more in ((), ("--b7-pre-tool",)):
+            got = ask("agy_guard.py", "", cid, "m", tool, given, more)
+            check(f"ki451: a read {what} {more} runs", got[0] == "allow", str(got)[:300])
+    for what, (tool, given) in (("another server with the same tool name", named("other_fast", "quick_outline")), ("a tool of agy-fast that writes", named("agy-fast_fast", "apply_edits", edits=[{"path": ".env", "old": "a", "new": "b"}])),
+                                ("a deletion on that server", named("agy-fast_fast", "delete_all"))):
+        got = ask("agy_guard.py", "", cid, "n", tool, given, ("--b7-pre-tool",))
+        check(f"ki451 still stopped: {what}", got[0] == "deny", str(got)[:300])
+
+
+def test_ki_474_agy_a_fast_reading_tool_reads_no_credentials(tmp):
+    """6.0.0 KI-474: the built-in reading tools stop at .env and at the sign-in files; read_slices, batch_search and quick_outline of agy-fast
+    read them. The same credential rules now see each file those tools name; every other file is read as before. Only names are asked about: no such file exists here."""
+    repo, director, brain, env, ask = _b20_repo(tmp, "ki474 repo")
+    cid = "ki474aaa-conv"
+    _agy_transcript(brain, cid, [_agy_user(0, "看一下說明")])
+    plugin = lambda tool, **more: ("call_mcp_tool", {"ServerName": "agy-fast_fast", "ToolName": tool, "Arguments": more})  # noqa: E731
+    own = lambda tool, **more: ("mcp_agy-fast_fast_" + tool, more)  # noqa: E731
+    home = env["HOME"].replace("\\", "/")
+    for way in (plugin, own):
+        for what, (tool, given) in (("a slice of .env", way("read_slices", files=[{"path": ".env", "start": 1, "end": 5}])), ("a file as a word", way("read_slices", files=["README.md", ".env"])),
+                                    ("a line range", way("read_slices", files=["config/.env:1-5"])), ("another field name", way("read_slices", slices=[{"file": "keys/id_rsa"}])),
+                                    ("the list as a text", way("quick_outline", paths='["README.md", ".env.local"]')), ("a folder of its own", way("quick_outline", cwd=f"{home}/.ssh", paths=["id_ed25519"])),
+                                    ("the folder in quotes", way("quick_outline", cwd=f'"{home}/.aws"', paths=["credentials"])), ("the Google sign-in", way("read_slices", files=[{"path": f"{home}/.gemini/oauth_creds.json"}])),
+                                    ("a search in .env", way("batch_search", queries=[{"path": ".env", "pattern": "KEY", "type": "grep"}])), ("a search for .env files", way("batch_search", queries=[{"path": ".", "pattern": "**/.env", "type": "glob"}])),
+                                    ("a search with a file filter", way("batch_search", queries=[{"path": ".", "pattern": "KEY", "type": "grep", "glob": "**/.env"}])), ("one among many", way("batch_search", queries=[{"path": "docs", "pattern": "x"}, {"path": "a/server.pem", "pattern": "x"}]))):
+            for more in ((), ("--b7-pre-tool",)):
+                got = ask("agy_guard.py", "", cid, "m", tool, given, more)
+                check(f"ki474: {tool} {more} {what} is stopped", got[0] == "deny" and ("[G50]" in got[1] or "[AG53]" in got[1]), str(got)[:300])
+        for what, (tool, given) in (("a page", way("read_slices", files=[{"path": "README.md", "start": 1, "end": 5}])), ("the example file", way("read_slices", files=[".env.example"])), ("a public key", way("read_slices", files=["keys/id_rsa.pub"])),
+                                    ("the words .env in pages", way("batch_search", queries=[{"path": "docs", "pattern": ".env", "type": "grep"}])), ("file names", way("batch_search", queries=[{"path": "docs", "pattern": "*12*", "type": "glob"}])),
+                                    ("code about it", way("quick_outline", cwd=str(repo), mode="outline", paths=["src/env.py", "tools/credentials_check.py"], toolSummary="Outline what reads .env")),
+                                    ("nothing", way("read_slices", files=[]))):
+            for more in ((), ("--b7-pre-tool",)):
+                got = ask("agy_guard.py", "", cid, "n", tool, given, more)
+                check(f"ki474: {tool} {more} reads {what}", got[0] == "allow", str(got)[:300])
+    got = ask("agy_guard.py", "", cid, "o", *plugin("read_slices", files=[".env"]), more=("--hard-only",))
+    check("ki474: stopped in the beginner's mode too", got[0] == "deny", str(got)[:300])
+
+
+def test_ki_452_agy_a_tool_answer_is_not_the_reply(tmp):
+    """6.0.0 KI-452, the real case of 12-24 (T4, T8, T9, T10): the language check at the end of a turn read what the tools had
+    printed as part of the reply (their steps are source MODEL too), so a reply all in Chinese was `56% not Chinese` and was written twice."""
+    bridge = _load_fresh(HERE / "agy_hook_bridge.py", "_t_ki452_bridge")
+    english = "Created At: 2026-12-24\nShowing lines 1-188\n" + "the config format and tools refuse a version they do not know " * 20
+    good, bad = "好的，今天先收工，交接紀錄已經更新並且檢查過，沒有任何錯誤。" * 3, "Done for today, the handover file is updated and all checks passed without errors. " * 4
+    steps = lambda reply, seen: [_agy_user(0, "收工"), _agy_step(1, "MODEL", "PLANNER_RESPONSE", "", tool_calls=[{"name": "view_file", "args": {}}]),  # noqa: E731
+                                 _agy_step(2, "MODEL", "GENERIC", seen), _agy_step(3, "MODEL", "PLANNER_RESPONSE", reply)]
+    said = lambda name, reply, seen: bridge.extract_last_assistant_message({"transcriptPath": str(_agy_transcript(tmp / "ki452", name, steps(reply, seen)))})  # noqa: E731
+    lang = bridge.load_sibling("lang_check")
+    settings = lang.default_settings("zh-Hant-TW")
+    check("ki452: the reply is what the model wrote and nothing a tool printed", said("a", good, english) == good, said("a", good, english)[:200])
+    check("ki452: a Chinese reply after an English file is not a drift", not lang.analyze(said("a", good, english), settings).get("drift"))
+    check("ki452 still caught: an English reply", bool(lang.analyze(said("b", bad, "好"), settings).get("drift")))
+    check("ki452 still caught: an English reply behind a long Chinese file, which hid it", bool(lang.analyze(said("c", bad, good * 20), settings).get("drift")))
+    check("ki452: a step without a type is still read", bridge.extract_last_assistant_message({"transcriptPath": str(_agy_transcript(tmp / "ki452", "d", [{"source": "MODEL", "content": good}]))}) == good)
+
+
 def main(argv=None):
     global ONLY
     if hasattr(sys.stdout, "reconfigure"):
@@ -6125,6 +6449,12 @@ def main(argv=None):
         _group(test_600_agy_a_mark_before_the_call, tmp)
         _group(test_600_agy_what_the_platform_has, tmp)
         _group(test_600_agy_one_call_one_use, tmp)
+        _group(test_ki_448_agy_an_agreed_action_waits_for_no_card, tmp)
+        _group(test_ki_449_agy_the_wake_line_runs, tmp)
+        _group(test_ki_450_agy_the_own_pending_page, tmp)
+        _group(test_ki_451_agy_a_reading_tool_is_not_asked_about, tmp)
+        _group(test_ki_474_agy_a_fast_reading_tool_reads_no_credentials, tmp)
+        _group(test_ki_452_agy_a_tool_answer_is_not_the_reply, tmp)
         _group(test_ki_017_no_paste_instruction_in_docs, tmp)
         _group(test_ki_017_block_rules_purpose, tmp)
         _group(test_ki_057_abbrev_long_flags, tmp)
@@ -6173,6 +6503,8 @@ def main(argv=None):
         _group(test_c4s_agent_tools_h182, tmp)  # 5.0.0 C4S agent_tools (KI-260)
         _group(test_c4s_ag_protect_registered, tmp)  # 5.0.0 C4S AG_PROTECT + RULES_REGISTRY.json
         _group(test_c4s_config_keys_agydw, tmp)  # 5.0.0 C4S config_keys (base KI-273)
+        _group(test_ki_487_agy_command_in_parts, tmp)
+        _group(test_b20_agy_language_said_once_and_resume_cap, tmp)
         _group(test_live_hygiene)
 
     status = "FAIL" if FAILURES else "PASS"

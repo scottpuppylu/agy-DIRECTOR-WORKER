@@ -75,13 +75,19 @@ Speed: a transcript can be over 1 GB. The place of each cited message is kept, a
 is read. When the place no longer fits (the conversation was compacted or continued in another file) the message is looked
 for once by its id; not found means: record it again, never a yes.
 
-Records: consents/<session>.json in the git folder of the repository (shared by its worktrees, so a worker finds a lasting yes the
-director recorded), or in .dw_state without git. Only a director records; hook_guard.py turns a worker's or a subagent's
+Records: dw-consents/<session>.json in the git folder of the repository (shared by its worktrees, so a worker finds a lasting yes the
+director recorded), or in .dw_state without git. Where .git cannot be written in (KI-440: the sandbox of Codex), they go to dw-consents in the
+.dw_state of the project. Both are read, and of two copies the stricter counts. Every worker can write in .dw_state, so what a record there
+lets through counts only when the conversation shows the run of this program that made it (the line 紀錄印 in its output). The run that ends a yes
+prints a mark too: found in the conversation, the yes is over, whatever became of the record, and a conversation nobody can read holds no yes.
+Limits of that: a run whose output was cut off shows no mark; where the hook cannot write .git either, an end recorded in another conversation
+than that of the yes is found from there only. Only a director records; hook_guard.py turns a worker's or a subagent's
 grant / read away. Limits: a director who misreads the user is not caught here; the message is kept word for word, and
 `status` lists what was let through because of which words, for the report. A platform whose hook input names no transcript
 gets TRANSCRIPT_UNREADABLE: ask the user once before a step that cannot be undone.
 """
 import argparse
+import contextlib
 import datetime
 import functools
 import hashlib
@@ -469,14 +475,16 @@ def parts(entry):
     return out
 
 
-def calls_in(path, start=0, word=b""):
-    """The calls and answers of the conversation from byte START on, one at a time; WORD: a call is looked at only when its line holds it.
+def calls_in(path, start=0, word=b"", stop=None):
+    """The calls and answers of the conversation from byte START on (STOP: not from there on), one at a time; WORD: a call is looked at only when its line holds it.
     A platform's own reader says what they are (calls_of); without it the lines must be in Claude Code's form, else NotRead."""
     own = getattr(platform_reader(), "calls_of", None) if platform_reader() else None
     if platform_reader() and own is None and not any(
             isinstance(m, dict) and m.get("role") for m in ((entry_of(raw) or {}).get("message") for _, raw in lines_from(path, 0) if b'"role"' in raw)):
         raise NotRead("這個平台的對話紀錄裡，程式讀不出跑過哪些指令（讀取模組沒有 calls_of）")
-    for _, raw in lines_from(path, start):
+    for at, raw in lines_from(path, start):
+        if stop is not None and at >= stop:
+            return
         if own is None and (b'"api-request-blob"' in raw[:400] or not (b'"tool_use"' in raw and word in raw or b'"tool_result"' in raw)):
             continue
         entry = entry_of(raw)
@@ -546,6 +554,7 @@ def home(folder):
     """The folder the records of FOLDER's project are in."""
     common = git_folder(folder)
     if common:
+        TOPS.setdefault(common / FOLDER, {})[str(folder)] = True
         return common / FOLDER
     return _load("_runtime").state_home(folder) / FOLDER
 
@@ -572,20 +581,345 @@ def write_file(path, data):
     _load("_common").write_json_atomic(path, data)
 
 
+# 6.0.0 (KI-440): a sandbox may keep .git read-only (Codex, workspace-write). The record is then written beside it, in the state folder of the
+# project. Every worker can write there, so nothing there is believed that lets something through, unless the conversation of the record shows
+# that this program was run and printed the mark of it; what stops something counts as it stands.
+TOPS = {}  # {records folder in a .git: {a folder it was asked for: True}}
+ASIDE = []  # what this process had to write beside .git
+RAN_IN = []  # the conversation the hook was called from: a record of another one may have been made there
+PROOF = 8 * CHUNK  # how much of a conversation is looked through for one mark
+MARKED = "紀錄印"
+MOVES = {"id", "state", "first", "used", "spent", "held", "call", "ready", "last", "stopped", "swept"}  # what changes in a grant after it was recorded
+
+
+ENDS = (*ANSWERS[1:], "done")  # how the director ends a yes
+
+
+class NoRoom(OSError):
+    """A record can be written nowhere: not in .git and not in the state folder."""
+
+
+def no_room(where=""):
+    return (f"這裡寫不進去，記不下同意：.git 和專案的狀態資料夾都不行（{where}）。給這個對話寫入專案資料夾的權限，或告訴使用者、請他自己執行這一步；"
+            "換寫法或再記一次都沒有用")
+
+
+@functools.lru_cache(maxsize=1)
+def _runtime():
+    return _load("_runtime")
+
+
+def stand_ins(place, write=False):
+    """The folders that stand in for PLACE, a records folder in a .git: in the state folder of the main checkout, of the checkout that was asked
+    about and of the other worktrees (WRITE: only of the first two). [] for a records folder that is in a state folder itself."""
+    place = pathlib.Path(place)
+    common, runtime = place.parent, _runtime()
+    if not (common / "HEAD").is_file():
+        return []
+    tops = [common.parent] if common.name == ".git" else []
+    tops += [runtime.git_folders(folder)[0] for folder in TOPS.get(place, ())]
+    for mark in () if write else sorted(common.glob("worktrees/*/gitdir")):
+        text = read_text(mark)
+        tops += [(mark.parent / text.strip()).parent] if text and text.strip() else []
+    out = []
+    for top in dict.fromkeys(pathlib.Path(os.path.realpath(top)) for top in tops if top):
+        own = runtime.project_state(top) if top.is_dir() else None
+        out += [state / FOLDER for state in (own, top / runtime.STATE_DIR_NAME) if state]
+        if write and own:
+            out.pop()
+    return list(dict.fromkeys(out))
+
+
+def cannot_write(folder):
+    """The OSError of making a file in FOLDER, or None. It is tried: on Windows os.access() says yes about a folder whose rights say no, and
+    tempfile then goes on trying names without an end."""
+    new = not folder.exists()
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        probe = folder / f".dw-try-{os.getpid()}-{time.monotonic_ns()}"
+        os.close(os.open(probe, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+        os.remove(probe)
+    except OSError as error:
+        if new:  # an administrator of Windows may make a folder where no file can be written: no empty one is left
+            with contextlib.suppress(OSError):
+                folder.rmdir()  # only an empty folder goes
+        return error
+    return None
+
+
+def put(place, name, write):
+    """write(path, beside) for NAME in the records folder PLACE, else in the first folder that stands in for it (BESIDE is then true).
+    -> the path. The OSError of PLACE when there is no room anywhere."""
+    place, first = pathlib.Path(place), None
+    for beside, find in ((False, lambda: [place]), (True, lambda: stand_ins(place, True))):
+        for spot in find():
+            path = spot / name
+            try:
+                if beside:
+                    _runtime().ready_state_dir(spot.parent)
+                error = cannot_write(path.parent)
+                if error is None:
+                    write(path, beside)
+                    ASIDE.extend([path] if beside else [])
+                    return path
+            except OSError as failed:
+                error = failed
+            first = first or error
+    raise NoRoom(no_room(place)) from first
+
+
+def full_house(place):
+    """Can a record of PLACE be written nowhere? Asked of the folders that are there: nothing is made by asking."""
+    def shut(folder):
+        return cannot_write(next(p for p in (folder, *folder.parents) if p.is_dir())) is not None
+    return shut(pathlib.Path(place)) and all(shut(spot) for spot in stand_ins(place, True))
+
+
+def seal(session, *what):
+    """The mark of a record: it is printed when the record is made beside .git and looked for in the conversation when it is used."""
+    return digest(json.dumps([session, *what], ensure_ascii=False, sort_keys=True))[:20]
+
+
+def seal_of(session, grant):
+    """The mark of a grant: everything the director recorded, without what changes later and without the place of a message."""
+    flat = lambda cite: {k: v for k, v in cite.items() if k != "offset"}  # noqa: E731
+    return seal(session, "grant", dict({k: v for k, v in grant.items() if k not in MOVES}, message=flat(grant["message"]), context=[flat(c) for c in grant["context"]]))
+
+
+def seal_line(mark):
+    """What a command prints about a record it had to write beside .git; "" when it did not."""
+    return "" if not ASIDE else (f"\n  {MARKED} {mark}\n  .git 寫不進去，改記在 {ASIDE[-1].parent}。上面那行是這筆紀錄的憑據，要留在輸出裡（不要接 head、tail）")
+
+
+_PRINTED = {}
+
+
+def run_printed(mark, place, start, stop):
+    """Is MARK in the answer to a run of this program, between these bytes of the conversation PLACE? A worker's text about it and a file that
+    says so are no run."""
+    names, guard, asked = {"consent.py", pathlib.Path(command()[0]).name}, _load("hook_guard"), {}
+    for one in calls_in(place, line_at(place, max(0, start))[0], stop=stop):
+        given = one.get("input") if isinstance(one.get("input"), dict) else {}
+        if "name" in one and isinstance(given.get("command"), str) and any(name in given["command"] for name in names):
+            asked[one.get("id")] = given["command"]
+        elif "name" not in one and f"{MARKED} {mark}" in str(one.get("text") or "") and any(
+                guard.consent_run(asked.get(one.get("id"), ""), shell) for shell in ("bash", "powershell")):
+            return True
+    return False
+
+
+def printed(mark, size, path, by=None):
+    """Did a run of this program print MARK in the conversation PATH (about SIZE bytes long at that time), or in the one it was run from
+    (BY, RAN_IN) when the user himself writes there?"""
+    places = [(path, size if type(size) is int and size >= 0 else None)]
+    try:
+        places += [(str(transcript_of(by)), None)] if by else []
+    except (NoConsent, OSError):
+        pass
+    for place, at in dict.fromkeys(places + [(p, None) for p in RAN_IN]):
+        if (mark, place) in _PRINTED:
+            return True
+        try:
+            if real(place) != real(path) and not user_wrote(place):
+                continue
+            start = max(0, os.path.getsize(place) - PROOF if at is None else at - CHUNK // 8)
+            if run_printed(mark, place, start, start + PROOF + CHUNK):
+                _PRINTED[mark, place] = True
+                return True
+        except (NoConsent, OSError):
+            continue
+    return False
+
+
+def end_mark(session, grant, state):
+    """What the run that ends GRANT prints. It is made of the grant alone, so it can be looked for when the record of the end is gone; a new yes is
+    another grant and has another one."""
+    return seal(session, "end", seal_of(session, grant), state)
+
+
+def spots(path, words, start, stop):
+    """(byte offset, word) of each of WORDS, all of one length, between these bytes of a file."""
+    long, keep = len(next(iter(words))), b""
+    with open(path, "rb") as fh:
+        fh.seek(start)
+        while start < stop:
+            block = fh.read(min(CHUNK, stop - start))
+            if not block:
+                return
+            data, base = keep + block, start - len(keep)
+            for word in words:
+                at = data.find(word)
+                while at >= 0:
+                    yield base + at, word
+                    at = data.find(word, at + 1)
+            keep, start = data[1 - long:], start + len(block)
+
+
+def ended_there(book, grant, source):
+    """The state in which a run of this program left GRANT, looked up in the conversations and not in the record, or "" (KI-440: the end written
+    beside .git can be deleted or changed back by anybody). It is looked for in the conversation of the grant, the one the hook was called from and
+    those a lasting yes was asked about in. NoConsent when the first cannot be read: a yes nobody can look up is none."""
+    session, own = book["session"], str(book["transcript"])
+    marks, files = {end_mark(session, grant, state).encode(): state for state in ENDS}, {own: own, **({source: source} if source else {})}
+    for name in dict.fromkeys([grant.get("by"), *(grant.get("for") or {}), *(book.get("others") or {})]):
+        try:
+            files.setdefault(str(transcript_of(name)), name) if name else None
+        except (NoConsent, OSError):
+            pass  # the host does not keep it any more
+    swept = grant["swept"] = dict(grant.get("swept") or {})  # how far that was done, in the .git record only
+    for place in files:
+        try:
+            stop = line_at(place, os.path.getsize(place))[0]
+            start, before = swept.pop(place, None) or (0, "")
+            start = start if start <= stop and mark(place, start) == before else 0
+            for at, word in spots(place, marks, start, stop):
+                try:
+                    found = run_printed(word.decode(), place, at - CHUNK, at + 1)
+                except NoConsent:
+                    found = True  # the mark is there and nobody can tell who printed it
+                if found:
+                    grant["state"] = marks[word]
+                    return grant["state"]
+            swept[place] = [stop, mark(place, stop)]
+        except OSError as error:
+            if place == own:
+                raise NoConsent(f"讀不到對話紀錄（{type(error).__name__}），看不出這個同意後來有沒有取消，所以不算") from None
+    grant["swept"] = dict(list(swept.items())[-HEARD:])
+    return ""
+
+
+def used_there(book, grant):
+    """Add to GRANT the uses the conversation shows: where .git cannot be written, the record of a use stands where anybody can take it out."""
+    if grant.get("always") and not grant.get("limit") or "unproven" not in book and not any(cannot_write(pathlib.Path(p)) for p in book["places"]):
+        return
+    path, size, action = book["transcript"], grant.get("size"), grant["action"]
+    asked, when, cost = {}, [], 0
+    text = re.compile(r"(?<!-- )" + re.escape(" ".join(str(action.get("text") or "").split())))  # after "-- " it is the run that recorded it
+    try:
+        start = line_at(path, size)[0] if type(size) is int and 0 <= size <= os.path.getsize(path) else 0
+        for one in calls_in(path, start):
+            given = one.get("input") if isinstance(one.get("input"), dict) else {}
+            if "name" in one:
+                same = one["name"] == action["names"][0] and action.get("args") in (None, call_key(one["name"], given)) if action["kind"] == "mcp" \
+                    else action.get("text") and text.search(" ".join(str(given.get("command") or "").split()))
+                asked.update({one.get("id"): given} if same else {})
+            elif one.get("id") in asked and one.get("failed") is not True and "BLOCKED by hook_guard" not in str(one.get("text") or ""):
+                paid = asked.pop(one["id"]).get(grant.get("field"))
+                when.append(one.get("at") or grant["at"])
+                cost += paid if isinstance(paid, (int, float)) and not isinstance(paid, bool) else 0
+    except OSError as error:
+        raise NoConsent(f"讀不到對話紀錄（{type(error).__name__}），看不出這個同意用過沒有，所以不算") from None
+    if when:
+        stricter(grant, {"state": "open", "first": min(when, key=lambda at: _runtime().parse_iso(at) or datetime.datetime.now().astimezone()),
+                         **({"used": len(when)} if grant.get("times") else {}), **({"spent": cost} if grant.get("limit") else {})}, False)
+
+
+def end_line(book, grant):
+    """What the run that ended GRANT prints when it had to write that beside .git."""
+    return f"\n  {grant['id']} 結束，{MARKED} {end_mark(book['session'], grant, grant['state'])}（這一行要留在輸出裡）" if ASIDE else ""
+
+
+def stricter(mine, other, newer):
+    """MINE, a grant, with what its copy OTHER knows about its use and its end. NEWER: OTHER was written later."""
+    parse = _runtime().parse_iso
+    if mine["state"] == "open" and other["state"] != "open":
+        mine.update({k: other[k] for k in ("state", "last", "stopped") if k in other})
+    first = [x for x in (mine.get("first"), other.get("first")) if isinstance(x, str) and parse(x)]
+    held = other.get("held") if newer and (other.get("held") or other.get("first")) else mine.get("held")
+    if first:
+        mine["first"] = min(first, key=parse)
+        held = dict(held, first=mine["first"]) if held else held  # a look is no way to use a used yes again
+    mine.pop("held", None)
+    mine.update({"held": held} if held else {})
+    for key in ("used", "spent"):
+        if key in mine or key in other:
+            mine[key] = max(mine.get(key) or 0, other.get(key) or 0)
+    if mine.get("times") and (mine.get("used") or 0) >= mine["times"] and mine["state"] == "open":
+        mine["state"] = "done"
+    if other.get("call") and (newer or not mine.get("call")):
+        mine["call"] = other["call"]
+
+
+def fold(book, beside, folder):
+    """BOOK (None: .git holds none of this conversation) with what its copy BESIDE .git says. See the top of this part: a grant, a "ready" and a
+    message read count from there only with the run that made them; an end, a use and a no count as they stand. What has no such run (yet) is kept
+    under "unproven" and goes back into that copy only."""
+    session, out = beside["session"], json.loads(json.dumps(book)) if book else new_book(beside["session"], beside["transcript"], [folder])
+    newer = len(beside["log"]) > len(out["log"])
+    if newer and beside["transcript"] != out["transcript"] and same_host(beside["transcript"], out["transcript"]):
+        out["transcript"], out["mark"] = beside["transcript"], ""  # the conversation goes on in another file
+    out["places"] = list(dict.fromkeys(out["places"] + [p for p in beside["places"] if pathlib.Path(p).name == FOLDER]))
+    path, left, fresh = out["transcript"], out.setdefault("unproven", {"grants": [], "log": []}), False
+    mine, names = {seal_of(session, g): g for g in out["grants"]}, {}
+    for other in beside["grants"]:
+        mark = seal_of(session, other)
+        if mark in mine:
+            stricter(mine[mark], other, newer)
+        elif not printed(mark, other.get("size"), path, other.get("by")):
+            left["grants"].append(other)
+            continue
+        else:
+            one = {k: v for k, v in other.items() if k not in ("ready", "swept")}
+            if any(g["id"] == one["id"] for g in out["grants"]):
+                one["id"] = f"G-{max(int(g['id'][2:]) for g in (*out['grants'], *beside['grants'])) + 1}"
+            out["grants"].append(one)
+            mine[mark], fresh = one, fresh or one["state"] == "open"
+        names[other["id"]], now = mine[mark]["id"], other.get("ready")
+        if now and now != mine[mark].get("ready") and (newer or not mine[mark].get("ready")) and printed(seal(session, "ready", mark, now), now.get("size"), path, now.get("by")):
+            mine[mark]["ready"] = now
+    known = [{k: v for k, v in row.items() if k != "ended"} for row in out["log"]]
+    for row in beside["log"]:
+        row = {k: names.get(v, v) if k in ("grant", "granted", "ready") and isinstance(v, str) else v for k, v in row.items()}
+        if {k: v for k, v in row.items() if k != "ended"} in known:
+            continue
+        ids = [i for i in row.get("read") or () if i not in out["read"]]
+        if ids and not printed(seal(session, "read", row["read"], row["cell"]), row.get("size"), path, row.get("by")):
+            left["log"].append(row)
+            continue
+        out["read"].update({i: row["cell"] for i in ids})
+        out["log"].append(row)
+    out["log"].sort(key=lambda row: str(row.get("at") or ""))
+    for name in (n for n in beside.get("others") or () if isinstance(n, str)):  # which conversations; what he said there is read again
+        out.setdefault("others", {}).setdefault(name, {"looked": 0, "said": []})
+    out["seen"] = {i: max(out["seen"].get(i, 0), beside["seen"].get(i, 0)) for i in {**out["seen"], **beside["seen"]}}
+    if fresh or out["grants"] and out["looked"] is None:  # where the copy had read up to is not believed: all he said since the first open grant is looked up again
+        out["looked"], out["mark"] = out["looked"] or 0, ""
+        try:
+            catch_up(out)
+        except NoConsent:
+            pass  # the question of the hook says so itself
+    return out
+
+
 def save(data):
     """The book of one conversation, in every place it is needed."""
-    for place in data["places"]:
-        write_file(pathlib.Path(place) / f"{data['session']}.json", data)
+    left = data.pop("unproven", None)
+
+    def write(path, beside):
+        write_file(path, dict(data, grants=[*data["grants"], *left["grants"]], log=[*data["log"], *left["log"]]) if beside and left else data)
+    try:
+        for place in data["places"]:
+            put(place, f"{data['session']}.json", write)
+    finally:
+        data.update({"unproven": left} if left else {})
 
 
 def books(folders):
-    """The books in these folders, one per conversation."""
+    """The books in these folders and in those that stand in for them, one per conversation."""
     out = {}
     for folder in folders:
         for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
             data = read_file(path)
             if data and (data.get("session") not in out or len(data["log"]) > len(out[data["session"]]["log"])):
                 out[data["session"]] = data
+    for folder, spare in ((folder, spare) for folder in folders for spare in stand_ins(folder)):
+        for path in sorted(spare.glob("*.json")) if spare.is_dir() else []:
+            data = read_file(path)
+            try:
+                if data:
+                    out[data["session"]] = fold(out.get(data["session"]), data, folder)
+            except (LookupError, TypeError, ValueError, AttributeError):
+                pass  # not written by this program: it says nothing
     return list(out.values())
 
 
@@ -788,9 +1122,7 @@ def held_now(action, book):
         files, whole = inside(name, 20 * COMPARE)
         text = json.dumps(files)
         for place in book["places"]:
-            path = pathlib.Path(place) / LISTS / f"{digest(text)}.json"
-            path.parent.mkdir(parents=True, exist_ok=True)
-            _load("_common").write_text_atomic(path, text)
+            put(place, f"{LISTS}/{digest(text)}.json", lambda path, beside, text=text: _load("_common").write_text_atomic(path, text))
         out[name] = {"files": len(files), "list": digest(text), "whole": whole}
     return out
 
@@ -803,7 +1135,8 @@ def came_since(grant, action, book):
         return ""
     for name in (n for n in action["names"] if deletion(action) and os.path.isabs(n) and os.path.isdir(n)):
         held = (grant.get("holds") or {}).get(name)
-        kept = next((t for t in (read_text(pathlib.Path(p) / LISTS / f"{held['list']}.json") for p in book["places"]) if t and digest(t) == held["list"]), None) if held else None
+        kept = next((t for t in (read_text(spot / LISTS / f"{held['list']}.json") for p in book["places"] for spot in (pathlib.Path(p), *stand_ins(p)))
+                     if t and digest(t) == held["list"]), None) if held else None
         if kept is None:
             return (f"這個同意（{grant['id']}）沒有記下資料夾 {name} 裡有哪些檔，比不出後來有沒有多：用同一則訊息再記一次就好，不用再問使用者"
                     f"（{called()} grant --message {grant['message']['id']} -- 這個指令）")
@@ -867,14 +1200,34 @@ def same_host(kept, source):
 
 def check(action, call, now=None):
     """(grant, "") when the user's words on record cover this action, else (None, why). The hook's question."""
-    if action["kind"] != "mcp":
-        return look_up(action, call, now)
+    try:
+        found, why = look_up(action, call, now) if action["kind"] != "mcp" else look_up_alone(action, call, now)
+    except NoRoom as error:  # a use that cannot be written down would be a yes for ever
+        return None, str(error)
+    if found is None and why.startswith(NOTHING):
+        shut = next((spot for spot in places(call.get("cwd") if isinstance(call.get("cwd"), str) else None, action.get("folder")) if full_house(spot)), None)
+        why = no_room(shut) if shut else why
+    return found, why
+
+
+NOTHING = "沒有記錄使用者同意這個動作"
+
+
+def look_up_alone(action, call, now=None):
+    """look_up(), one at a time: a grant for one call must not serve two that start together."""
     audit = _load("audit_log")
     folder = home(action["folder"])
-    try:  # a grant for one call must not serve two that start together
+    if cannot_write(folder):
+        spare = next((spot for spot in stand_ins(folder, True) if cannot_write(spot) is None), None)
+        if spare is None:
+            raise NoRoom(no_room(folder))
+        folder = spare
+    try:
         folder.mkdir(parents=True, exist_ok=True)
         with audit.locked(folder / "tools"):
             return look_up(action, call, now)
+    except NoRoom:
+        raise
     except (audit.AuditError, OSError) as error:
         return None, f"同意的紀錄現在讀不到（{type(error).__name__}）：再試一次"
 
@@ -960,6 +1313,19 @@ def looked_at(book, grant, action, call):
     return None
 
 
+def over(grant):
+    """Why a grant whose end only the conversation shows is no yes."""
+    return f"這個同意（{grant['id']}）已經結束（{grant['state']}）：對話紀錄裡有總監記下結束的那一次執行。不照做：{ASK_AGAIN}（新的 grant）"
+
+
+def keep_end(book):
+    """save() of a book in which something ended; the answer is no whether it can be written or not."""
+    try:
+        save(book)
+    except NoRoom:
+        pass
+
+
 def look_up(action, call, now=None):
     """What check() asks. call["look"] true: it is only asked whether this may run, by a platform that asks again when it runs or has nothing that
     does; the use is not taken then (looked_at)."""
@@ -967,16 +1333,23 @@ def look_up(action, call, now=None):
     if not isinstance(source, str) or not os.path.isfile(source):
         return None, ("TRANSCRIPT_UNREADABLE 這個平台沒有給對話紀錄，程式查不到使用者的話：這一步救不回來，先問使用者一次，再請他自己執行")
     cwd = call.get("cwd") if isinstance(call.get("cwd"), str) else None
-    why = "沒有記錄使用者同意這個動作" + ("" if action["kind"] == "mcp" else f"：使用者說過的話，用 {called()} messages 找到那則的編號，再 {called()} grant --message 編號 -- 這個指令")
-    ident = call.get("tool_use_id")
+    why = NOTHING + ("" if action["kind"] == "mcp" else f"：使用者說過的話，用 {called()} messages 找到那則的編號，再 {called()} grant --message 編號 -- 這個指令")
+    ident, RAN_IN[:] = call.get("tool_use_id"), [source]
     for book in books(places(cwd, action.get("folder"))):
         if not same_host(book["transcript"], source):  # not a conversation of this host: a file anybody can write is no transcript
             if platform_reader() and any(g["state"] == "open" and fits(g, action) for g in book["grants"]):
                 why += f"。有一筆同意記在另一個資料夾的對話（{book['transcript']}），認不出那是不是這個平台自己的紀錄，所以沒有算"
             continue
+        if any(isinstance(g.get("action"), dict) and g["action"].get("text") == action.get("text") for g in (book.get("unproven") or {}).get("grants", ())):
+            why = (f"有一筆這個動作的同意記在 {_load('_runtime').STATE_DIR_NAME}（那時 .git 寫不進去），可是對話紀錄裡找不到記它的那一次執行，所以沒有算："
+                   f"總監用同一則訊息再記一次，輸出要完整（{called()} grant --message 編號 -- 這個指令）")
         ended = next((g for g in reversed(book["grants"]) if fits(g, action)), None)
         if ended and ended["state"] in ANSWERS[1:] and ended.get("last"):
             why = f"總監讀過使用者後來的話，記的是{cell_line(ended['last'])}。不照做：{ASK_AGAIN}（新的 grant）"
+            if "unproven" in book:  # the copy beside .git may be deleted by anybody: his no is written into .git as soon as it can be
+                keep_end(book)
+        elif ended and ended["state"] in ANSWERS[1:]:
+            why = over(ended)
         elif ended and ended["state"] == STOPPED:
             why = (f"他說過以後都不用問，但專案{ended['stopped']['why']}時停用了：總監讀過那句原話，還算數就再登記一次"
                    f"（{called()} grant --always --message {ended['message']['id']} -- 這個指令）")
@@ -984,6 +1357,18 @@ def look_up(action, call, now=None):
             if ident and grant.get("call") == ident and fits(grant, action):
                 return grant, ""  # two guards ask about one call: it is one use
             if grant["state"] != "open" or not fits(grant, action):
+                continue
+            try:
+                if ended_there(book, grant, source):
+                    why = over(grant)
+                else:
+                    used_there(book, grant)
+                    why = f"這個同意（{grant['id']}）用過了：同意一次只算一次，再問使用者一次" if grant["state"] != "open" else why
+            except NoConsent as error:
+                why = str(error)
+                continue
+            if grant["state"] != "open":
+                keep_end(book)
                 continue
             looked = looked_at(book, grant, action, call)
             if grant["state"] != "open":  # looked at once, and then it may have been done: that was the use
@@ -1084,11 +1469,20 @@ def transcript_of(session=None, given=None):
     return found[-1].resolve()
 
 
+def new_book(session, transcript, folders=()):
+    return {"schema_version": 1, "session": session, "transcript": str(transcript), "looked": None, "places": [str(f) for f in folders], "messages": [],
+            "read": {}, "seen": {}, "grants": [], "log": []}
+
+
+def made_in(transcript):
+    """Where the run that makes a record will stand, for printed(): how long the conversation is now, and the one it is run from."""
+    by = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    return {"size": os.path.getsize(transcript), **({"by": by} if by else {})}
+
+
 def book_for(session, transcript, folders):
     session = session or transcript.stem
-    book = next((b for b in books(folders) if b["session"] == session), None) or {
-        "schema_version": 1, "session": session, "transcript": str(transcript), "looked": None, "places": [], "messages": [],
-        "read": {}, "seen": {}, "grants": [], "log": []}
+    book = next((b for b in books(folders) if b["session"] == session), None) or new_book(session, transcript)
     book["transcript"] = str(transcript)
     book["places"] = list(dict.fromkeys(book["places"] + [str(f) for f in folders]))
     return book
@@ -1109,7 +1503,39 @@ def tool_action(call, tool, given=None, key=None):
             "called": {}, "text": tool + (f" {key}" if key else ""), "args": key}
 
 
-OWN_KINDS = {}
+STOP_REMINDS = "stop-gate-remind"  # KI-481: the check before a stop (stop_gate.py) reminds and does not block
+
+
+def stop_reminds(words, cwd):
+    if words:
+        raise NoConsent(f"{STOP_REMINDS} 後面不用寫別的")
+    return {"kind": STOP_REMINDS, "gone": False, "hard": False, "folder": str(cwd), "repo": str(home(cwd)), "remote": None, "url": None, "names": [STOP_REMINDS], "at": {},
+            "called": {}, "text": f"{STOP_REMINDS}（這個專案的收工檢查只提醒、不擋。他那句話要真的在說這件事，一般的「好」不算）", "args": None}
+
+
+OWN_KINDS = {STOP_REMINDS: stop_reminds}
+
+
+def lasting(kind, cwd, source):
+    """(the yes to KIND, a setting of this project, and its conversation) or (None, ""). SOURCE: the transcript the hook was given. The newest record
+    counts: over, it is a no. Without --always it holds for HOURS. Words of his that nobody read yet do not end it: it is named at every use."""
+    action, found, RAN_IN[:] = OWN_KINDS[kind]([], cwd), None, [source]
+    for book in books(places(cwd)):
+        for grant in book["grants"] if same_host(book["transcript"], source) else ():
+            if fits(grant, action) and (found is None or grant["at"] >= found[1]["at"]):
+                found = (book, grant)
+    if found is None or found[1]["state"] != "open" or too_late(found[1]):
+        return None, ""
+    book, grant = found
+    try:
+        over_now = ended_there(book, grant, source)
+        texts = evidence(book, grant)
+    except (NoConsent, OSError):
+        return None, ""
+    if squeezed(grant["cell"]["words"]) not in squeezed(texts[0]):  # they are shown as his
+        return None, ""
+    save(book)  # how far it was looked through, and an end found there
+    return (None, "") if over_now else (grant, book["session"])
 
 
 def own_kind(kind, find):
@@ -1219,7 +1645,8 @@ def grant(message, words, cwd, session=None, transcript=None, context=(), list_f
             save(book)
             raise NoConsent(f"先讀他之後在 {name} 說的話；沒有收回的意思，再跑同一行：\n{text}")
         covered[name] = os.path.getsize(there)
-    record = {"id": f"G-{len(book['grants']) + 1}", "state": "open", "message": dict(cite, at=said["at"]), "action": action, "cell": kept,
+    taken = [*book["grants"], *(book.get("unproven") or {}).get("grants", ())]
+    record = {"id": f"G-{len(taken) + 1}", "state": "open", **made_in(path), "message": dict(cite, at=said["at"]), "action": action, "cell": kept,
               **({"times": times} if times else {}), **({"for": covered} if covered else {}), **({"always": True} if always else {}), **({"after": True} if after else {}),
               **({"limit": limit, "field": field, "spent": 0} if pays else {}),
               **({"rule": rule_line(cwd, rule)} if rule else {}),
@@ -1335,10 +1762,28 @@ def remote_moved(path, offset, action, record):
         return False
 
 
+def others_lasting(path, folders):
+    """6.0.0 (KI-489): the lasting yeses recorded in other conversations about which he wrote something in this one (PATH) that nobody read, each with
+    the command that ends or keeps it. Without this, a no that is read here alone leaves them open there."""
+    out = []
+    for book in books(folders):
+        told = [why for g in book["grants"] if g["state"] == "open" and g.get("always") for why in [elsewhere(book, g, {"transcript_path": str(path)})] if why]
+        if told:
+            save(book)
+            out += told
+    return "".join(f"\n別的對話登記的長期同意還有效：{why}" for why in out)
+
+
 def mark_read(book, upto, verdict, only=(), now=None, sentence=None, note=""):
     """Read every message up to UPTO. verdict: one of ANSWERS, about the grants there are: 同意 = they still stand; the other two end
     them (or only those named). A grant that goes on needs every sentence of these messages shown first. -> (read, ended)."""
     catch_up(book)
+    for name, talk in book.get("others", {}).items():
+        if not talk["looked"] and not talk["said"]:  # only its name was kept (fold)
+            try:
+                talk["said"] = once(said_back(str(transcript_of(name)), HEARD)[0])[-HEARD:]
+            except (NoConsent, OSError):
+                pass
     there = next((t for t in book.get("others", {}).values() if any(m["id"] == upto for m in t["said"])), None)
     if there is not None and not any(upto in (m["id"], m.get("was")) for m in book["messages"]):
         return read_there(book, there, upto, verdict, only, now, sentence, note)
@@ -1364,7 +1809,7 @@ def mark_read(book, upto, verdict, only=(), now=None, sentence=None, note=""):
     for g in ending:
         g["state"] = kept["judgement"]
     ended = [g["id"] for g in ending]
-    book["log"].append({"at": kept["at"], "read": [m["id"] for m in done], "cell": kept, "ended": ended, "words": [m["text"][:300] for m in done]})
+    book["log"].append({"at": kept["at"], **made_in(book["transcript"]), "read": [m["id"] for m in done], "cell": kept, "ended": ended, "words": [m["text"][:300] for m in done]})
     save(book)
     return done, ended
 
@@ -1403,7 +1848,7 @@ def ready(book, ident, text, transcript, cwd, now=None):
         raise NoConsent("這裡沒有要發的分支或標籤")
     stamp = max(int((guard.git_text(folder, "log", "-1", "--format=%ct", sha) or "0").strip() or 0) for sha in action["at"].values())
     command, said, at = ran_after(transcript, text, datetime.datetime.fromtimestamp(stamp, datetime.timezone.utc))
-    grant["ready"] = {"at": action["at"], "ran": command[:300], "said": said, "when": at}
+    grant["ready"] = {"at": action["at"], "ran": command[:300], "said": said, "when": at, **made_in(transcript)}
     book["log"].append({"at": (now or datetime.datetime.now().astimezone()).isoformat(timespec="seconds"), "ready": ident, "ran": command[:300]})
     save(book)
     return grant
@@ -1425,7 +1870,7 @@ def read_there(book, talk, upto, verdict, only=(), now=None, sentence=None, note
         g["last"] = kept
         g["state"] = g["state"] if agreed(kept) else kept["judgement"]
     ended = [] if agreed(kept) else [g["id"] for g in about]
-    book["log"].append({"at": kept["at"], "read": [m["id"] for m in done], "cell": kept, "ended": ended, "words": [m["text"][:300] for m in done]})
+    book["log"].append({"at": kept["at"], **made_in(book["transcript"]), "read": [m["id"] for m in done], "cell": kept, "ended": ended, "words": [m["text"][:300] for m in done]})
     save(book)
     return done, ended
 
@@ -1443,7 +1888,7 @@ def stop_lasting(folders, version, write=True):
         for g in found if write else ():
             g["state"] = STOPPED
             g["stopped"] = {"at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "why": f"退回 {version}"}
-        if found and write:
+        if write and (found or "unproven" in book):  # that version does not look beside .git: what ended there is written into .git too
             save(book)
     return out
 
@@ -1478,12 +1923,73 @@ def standing(folder):
 
 def judgements(cwd):
     """{"rows": {key: row}, "asked": {conversation: {tool: ...}}} of the project of CWD; empty when there is none."""
+    place = home(cwd)
+    data, new = judged_file(place / JUDGED), False
+    for spare in stand_ins(place):
+        if (spare / JUDGED).is_file():
+            try:
+                new = fold_judged(data, judged_file(spare / JUDGED)) or new
+            except (LookupError, TypeError, ValueError, AttributeError):
+                pass  # not written by this program
+    if new and cannot_write(place) is None:  # looked up once: from now on it stands in .git
+        try:
+            write_file(place / JUDGED, {k: v for k, v in data.items() if k != "unproven"})
+        except OSError:
+            pass
+    return data
+
+
+def judged_file(path):
     try:
-        data = json.loads((home(cwd) / JUDGED).read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         data = {}
     data = data if isinstance(data, dict) else {}
     return {"schema_version": 1, "rows": dict(data.get("rows") or {}), "asked": dict(data.get("asked") or {}), "small": [r for r in data.get("small") or [] if isinstance(r, dict)]}
+
+
+STRICT = {name: n for names in ((ANSWERS[0], ANSWERS[2], ANSWERS[1]), ("查詢", "可還原", "送出", PAYS, DELETES)) for n, name in enumerate(names)}  # the more, the stricter
+
+
+def seal_judged(key, row):
+    """The mark of a judgement (KEY: of a row; "small": of a small fix), as seal_of() for a grant."""
+    return seal(row.get("by"), key, {k: v for k, v in row.items() if k in ("judgement", "words", "note", "covers", "at", "files", "why", "session", "size")})
+
+
+def believed(key, row):
+    """Was this judgement, found beside .git, recorded by a run of this program in its conversation?"""
+    try:
+        return bool(row.get("by")) and printed(seal_judged(key, row), row.get("size"), str(transcript_of(row["by"])))
+    except (NoConsent, OSError):
+        return False
+
+
+def fold_judged(data, beside):
+    """DATA with what the copy BESIDE .git says, as fold() does it for a book; True when a run was found for something new in it."""
+    new, left = False, data.setdefault("unproven", {"rows": {}, "small": []})
+    for key, row in beside["rows"].items():
+        mine, said = data["rows"].get(key), row.get("judgement")
+        if mine and mine.get("judgement") in STRICT and (STRICT.get(said, -1), str(row.get("at"))) <= (STRICT[mine["judgement"]], str(mine.get("at"))):
+            continue
+        if said and (said == ANSWERS[0] or KINDS.get(said) is False or said not in STRICT):
+            if believed(key, row):
+                new = True
+            else:
+                left["rows"][key] = row
+                row = {k: v for k, v in row.items() if k not in ("judgement", "words", "note", "covers")}
+        seen = {i: max((mine or {}).get("seen", {}).get(i, 0), row.get("seen", {}).get(i, 0)) for i in {**(mine or {}).get("seen", {}), **row.get("seen", {})}}
+        if not mine or row.get("judgement"):
+            data["rows"][key] = mine = {**(mine or {}), **row}
+        mine.update({"seen": seen} if seen else {})
+    data["asked"] = {**beside["asked"], **{talk: {**(beside["asked"].get(talk) or {}), **rows} for talk, rows in data["asked"].items()}}
+    for row in beside["small"]:
+        if row not in data["small"]:
+            if believed("small", row):
+                data["small"].append(row)
+                new = True
+            else:
+                left["small"].append(row)
+    return new
 
 
 def keep_judgements(cwd, data):
@@ -1492,7 +1998,16 @@ def keep_judgements(cwd, data):
     data["rows"] = dict(rows[-KEEP_ROWS:])
     data["asked"] = dict(list(data["asked"].items())[-40:])
     data["small"] = data["small"][-40:]
-    write_file(home(cwd) / JUDGED, data)
+    left = data.pop("unproven", None)
+
+    def write(path, beside):
+        more = {"rows": {**data["rows"], **{k: r for k, r in left["rows"].items() if not data["rows"].get(k, {}).get("judgement")}}, "small": [*left["small"], *data["small"]]} \
+            if beside and left else {}
+        write_file(path, {**data, **more})
+    try:
+        return put(home(cwd), JUDGED, write)
+    finally:
+        data.update({"unproven": left} if left else {})
 
 
 def ask_to_read(cwd, about, words, context=(), now=None):
@@ -1535,7 +2050,8 @@ READ_AND_GO = {
     "same_work": "看起來像同一件事的工作", "handover_checks": "交接前的四件事有沒有查過", "handover_answers": "交接小考的答案意思對不對",
     "report_words": "交件報告裡的字句", "survey": "找現成做法的候選和搜尋", "plan_words": "計畫表的理由和處理方式", "rule_text": "規則檔改過的句子是不是規則",
     "rule_row": "規則檔的句子要不要登記", "reply_language": "回覆裡照抄的外文", "heavy_work": "用量到停止線時，這個指令是不是大工作",
-    "repeat_call": "同樣的呼叫再來一次", "score_table": "完成度表寫的階段是不是延後", "outside_text": "檔案裡像在對 AI 下指令的字"}
+    "repeat_call": "同樣的呼叫再來一次", "score_table": "完成度表寫的階段是不是延後", "outside_text": "檔案裡像在對 AI 下指令的字",
+    "open_items": "初衷卡「未決事項」只有一句、沒有標記的那一句"}
 FOR_NOW = ("heavy_work", "repeat_call")  # true for now only: counts HOURS hours
 
 
@@ -1591,6 +2107,8 @@ def let_go(cwd, row, judgement, note, session, transcript=None):
         raise NoConsent("使用者沒在這個對話說過話，這是工作線：把這一段回報給總監，由他讀過再記")
     common, log = git_folder(cwd), _load("audit_log")
     path = log.default_log_path(common) if common else str(home(cwd) / "rule-changes.jsonl")
+    if common and cannot_write(pathlib.Path(log.expand(path)).parent):  # KI-440: the record is still made, beside .git like the judgement itself
+        path = next((str(spot / "rule-changes.jsonl") for spot in stand_ins(home(cwd), True) if cannot_write(spot) is None), path)
     try:
         pathlib.Path(log.expand(path)).parent.mkdir(parents=True, exist_ok=True)
         _load("rule_change").log_override(path, f"READ:{row['check']}", " ".join(note.split()), f"{row['about']}：{shown(next(iter(row['texts'].values())), 300)}",
@@ -1615,9 +2133,17 @@ def judged(cwd, key, judgement, sentence=None, note="", now=None, session=None, 
         raise NoConsent(not_seen_text(left, key))
     if row.get("check"):
         row["log"] = let_go(cwd, row, kept["judgement"], note, session, transcript)
-    row.update(kept)
+    row.update(kept, **by_run(session, transcript))
     keep_judgements(cwd, data)
     return row
+
+
+def by_run(session, transcript=None):
+    """The conversation a judgement is recorded in and how long it is now, for believed(); {} when nobody can tell."""
+    try:
+        return {"by": session, "size": os.path.getsize(transcript_of(session, transcript))} if session else {}
+    except (NoConsent, OSError):
+        return {}
 
 
 def around(cwd, words, session=None):
@@ -1655,7 +2181,7 @@ def small(cwd, files, why, session, now=None):
     if core:
         raise NoConsent(f"{'、'.join(core)} 是登記過的核心檔：開工單，不當小東西改")
     data = judgements(cwd)
-    data["small"].append({"files": paths, "why": why[:300], "session": session, "at": stamp_of(now)})
+    data["small"].append({"files": paths, "why": why[:300], "session": session, "at": stamp_of(now), **by_run(session)})
     keep_judgements(cwd, data)
     return paths
 
@@ -1666,16 +2192,15 @@ def small_files(cwd, session, now=None):
     return {p for r in judgements(cwd)["small"] if session and r.get("session") == session and (_load("_runtime").parse_iso(r.get("at") or "") or since) > since for p in r.get("files") or []}
 
 
-def tool_known(cwd, tool, kind, note="", now=None):
+def tool_known(cwd, tool, kind, note="", now=None, session=None, transcript=None):
     """What an MCP tool (or every other tool of its server: mcp__server) does, as the Director registers it: one of KINDS."""
     if not re.fullmatch(r"mcp__\S+", tool):
         raise NoConsent(f"{tool} 不是外掛工具的完整名稱（mcp__伺服器__工具，或 mcp__伺服器）")
     if kind not in KINDS:
         raise NoConsent(f"看到「{shown(kind)}」，要寫它是哪一類：{KINDS_HELP}")
     data = judgements(cwd)
-    data["rows"][tool] = {"about": "外掛工具", "at": stamp_of(now), "judgement": kind, "note": note.strip()}
-    keep_judgements(cwd, data)
-    return home(cwd) / JUDGED
+    data["rows"][tool] = {"about": "外掛工具", "at": stamp_of(now), "judgement": kind, "note": note.strip(), **by_run(session, transcript)}
+    return keep_judgements(cwd, data)
 
 
 def tool_kind(cwd, tool, server=None):
@@ -1684,18 +2209,26 @@ def tool_kind(cwd, tool, server=None):
     return next((rows[name]["judgement"] for name in (tool, server) if name and rows.get(name, {}).get("judgement") in KINDS), None)
 
 
+def call_key(tool, given):
+    """The number of one call: the tool and exactly this input."""
+    return "C-" + digest(f"{tool}\n{json.dumps(given or {}, ensure_ascii=False, sort_keys=True)}")[:8]
+
+
 def tool_call(call, tool, now=None):
     """(True, "") when the user agreed to this call of a tool that pays, sends or deletes; else (False, what to do). Asked at every
     call: a grant covers this tool with this input (or, without a C- key, any input) and is used up by it."""
     cwd = call.get("cwd") if isinstance(call.get("cwd"), str) else os.getcwd()
     given = json.dumps(call.get("tool_input") or {}, ensure_ascii=False, sort_keys=True)
-    key, data = "C-" + digest(f"{tool}\n{given}")[:8], judgements(cwd)
+    key, data = call_key(tool, call.get("tool_input")), judgements(cwd)
     found, why = check(tool_action(call, tool, key=key), call, now)
     if found:
         return True, ""
     if key not in data["rows"]:
         data["rows"][key] = {"about": "外掛工具的一次呼叫", "tool": tool, "at": stamp_of(now)}
-        keep_judgements(cwd, data)
+        try:
+            keep_judgements(cwd, data)
+        except NoRoom as error:
+            return False, str(error)
     return False, (f"這次要送出的內容：{shown(given, SHOWN)}\n{why}\n使用者同意過這一次：總監記一格再照原樣呼叫 {run_line()} grant "
                    f"--message <編號> --cwd {_load('_common').shell_folder(cwd)} -- {_load('_common').shell_word(tool) or '這個工具的全名'} {key}（編號用 {called()} messages 看；同意好幾次就去掉 {key}，加 --times 次數）。"
                    f"不同意、不確定，或還沒問：{ASK_AGAIN}")
@@ -1748,6 +2281,17 @@ def unpacked(text):
 def shown(text, limit=200):
     text = " ".join(text.split())
     return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
+def own_mark(cwd, key):
+    """The line about a judgement just recorded beside .git, or "". Without a conversation nobody can look it up later."""
+    if not ASIDE:
+        return ""
+    data = judged_file(ASIDE[-1])
+    row = data["small"][-1] if key == "small" else data["rows"].get(key) or {}
+    if not row.get("by"):
+        raise NoConsent("上面那筆還不算數：.git 寫不進去，改記在專案的狀態資料夾，要對得到是哪個對話記的。加 --session <這個對話的編號> 再跑一次同一行")
+    return seal_line(seal_judged(key, row))
 
 
 def main(argv=None):
@@ -1810,16 +2354,17 @@ def main(argv=None):
             words = words or unpacked(a.words64)
         if a.cmd == "small":
             paths = small(a.cwd, a.files, a.why, a.session)
-            print(f"CONSENT: SMALL {a.why}（這個對話 {HOURS} 小時內可以改）\n  " + "\n  ".join(paths) + "\n  改完看成品，用一句話告訴使用者改了什麼")
+            said = own_mark(a.cwd, "small")
+            print(f"CONSENT: SMALL {a.why}（這個對話 {HOURS} 小時內可以改）\n  " + "\n  ".join(paths) + "\n  改完看成品，用一句話告訴使用者改了什麼" + said)
             return 0
         if a.cmd == "tool":
-            path = tool_known(a.cwd, a.tool, a.kind, a.note)
-            print(f"CONSENT: TOOL {a.tool}：{a.kind}（{'每次呼叫都要對得到使用者的同意' if KINDS[a.kind] else '這個專案以後不再問'}）\n  寫入：{path}")
+            path = tool_known(a.cwd, a.tool, a.kind, a.note, session=a.session, transcript=a.transcript)
+            print(f"CONSENT: TOOL {a.tool}：{a.kind}（{'每次呼叫都要對得到使用者的同意' if KINDS[a.kind] else '這個專案以後不再問'}）\n  寫入：{path}" + own_mark(a.cwd, a.tool))
             return 0
         if a.cmd == "judged":
             row = judged(a.cwd, a.key, a.judgement, a.words, a.note, session=a.session, transcript=a.transcript)
             print(f"CONSENT: JUDGED {a.key} {cell_line(row)}" + ("" if agreed(row) else "\n  照舊擋：改掉檢查列出的那幾處" if row.get("check") else f"\n  不放行：{ASK_AGAIN}")
-                  + (f"\n  寫進規則改動紀錄：{row['log']}" if row.get("log") else ""))
+                  + (f"\n  寫進規則改動紀錄：{row['log']}" if row.get("log") else "") + own_mark(a.cwd, a.key))
             return 0
         if a.cmd == "show" and (a.id or "").startswith("J-"):
             data = judgements(a.cwd)
@@ -1862,7 +2407,7 @@ def main(argv=None):
                                  always=a.always, rule=a.rule, after=a.after, limit=a.limit, field=a.field)
             waiting = unread(book, record)
             print(f"CONSENT: GRANTED {record['id']} {record['action']['text']}" + (f"（可用 {record['times']} 次）" if record.get("times") else "（以後都算，直到他改口）" if record.get("always") else f"（做完就發：檢查通過後 {called()} ready {record['id']} --ran <檢查指令>）" if record.get("after") else f"（一次，到他說完後 {HOURS} 小時；多了新提交要再問）")
-                  + f"\n  {cell_line(record['cell'])}")
+                  + f"\n  {cell_line(record['cell'])}" + seal_line(seal_of(book["session"], record)))
             if record.get("not_checked"):
                 print(f"  ~ NOT_CHECKED {record['not_checked']}")
             if record["action"].get("only_here"):
@@ -1894,16 +2439,21 @@ def main(argv=None):
             print(show_more(book["seen"], texts))
             save(book)
             return 0
+        for one in [g for g in book["grants"] if g["state"] == "open"] if book else []:
+            ended_there(book, one, str(path))
         if book is None or book["looked"] is None:
-            print("CONSENT: NONE 這個對話沒有記錄過核准")
+            print("CONSENT: NONE 這個對話沒有記錄過核准" + others_lasting(path, places(a.cwd)))
             return 0 if a.cmd == "status" else 1
         if a.cmd == "read":
             done, ended = mark_read(book, a.upto, a.verdict, a.grant, sentence=a.words, note=a.note)
-            print(f"CONSENT: READ {len(done)} 則，{cell_line(book['log'][-1]['cell'])}" + (f"\n  結束的核准：{'、'.join(ended)}。{ASK_AGAIN}" if ended else ""))
+            print(f"CONSENT: READ {len(done)} 則，{cell_line(book['log'][-1]['cell'])}" + (f"\n  結束的核准：{'、'.join(ended)}。{ASK_AGAIN}" if ended else "")
+                  + "".join(end_line(book, g) for g in book["grants"] if g["id"] in ended)
+                  + seal_line(seal(book["session"], "read", book["log"][-1]["read"], book["log"][-1]["cell"])) + others_lasting(path, places(a.cwd)))
             return 0
         if a.cmd == "ready":
             got = ready(book, a.grant, a.ran, path, a.cwd)
-            print(f"CONSENT: READY {a.grant} {got['ready']['at']}\n  檢查：{got['ready']['ran']}（{got['ready']['when']}）\n{got['ready']['said']}")
+            print(f"CONSENT: READY {a.grant} {got['ready']['at']}\n  檢查：{got['ready']['ran']}（{got['ready']['when']}）\n{got['ready']['said']}"
+                  + seal_line(seal(book["session"], "ready", seal_of(book["session"], got), got["ready"])))
             return 0
         if a.cmd == "done":
             found = next((g for g in book["grants"] if g["id"] == a.grant), None)
@@ -1911,7 +2461,7 @@ def main(argv=None):
                 raise NoConsent(f"沒有 {a.grant}")
             found["state"] = "done"
             save(book)
-            print(f"CONSENT: DONE {a.grant}")
+            print(f"CONSENT: DONE {a.grant}" + end_line(book, found))
             return 0
         if catch_up(book):
             save(book)
@@ -1923,10 +2473,13 @@ def main(argv=None):
         if waiting:
             print(unread_text(book, waiting))
             save(book)
-        print(f"CONSENT: STATUS grants={len(book['grants'])} open={sum(g['state'] == 'open' for g in book['grants'])} unread={len(waiting)}")
+        print(f"CONSENT: STATUS grants={len(book['grants'])} open={sum(g['state'] == 'open' for g in book['grants'])} unread={len(waiting)}" + others_lasting(path, places(a.cwd)))
         return 0
     except NoConsent as error:
         print(f"CONSENT: REFUSED {error}")
+        return 1
+    except (NoRoom, PermissionError) as error:
+        print(f"CONSENT: REFUSED {error if isinstance(error, NoRoom) else no_room(error.filename or error)}。什麼都沒記下")
         return 1
 
 

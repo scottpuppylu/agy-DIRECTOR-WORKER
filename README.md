@@ -50,7 +50,7 @@
 
 ## 所屬系列
 
-本變體＝基板 `6.0.0`（`97d83df`）＋`adapters/antigravity/`。
+本變體＝基板 `6.0.0`（`1303e68`）＋`adapters/antigravity/`。
 
 | repo | 給哪個平台用 | 目前版號 |
 |---|---|---|

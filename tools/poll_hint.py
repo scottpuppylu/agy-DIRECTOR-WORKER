@@ -13,7 +13,8 @@ and the count for that file starts again. 6.0.0 (KI-426): the Read tool on a .lo
 tools that show a background task count too; the output of work this conversation itself put in the background brings
 the hint the second time, because its end is announced; so does the second wait of 20 seconds or more in front (`sleep 45;
 tail run.log`), once per 30 minutes. No hint: the call also does other work, the user spoke in between, the work has ended, the call wrote the file
-itself, another part of a log nothing was added to. Each conversation's reads are kept in a small JSON file under --state-dir
+itself, another part of a log nothing was added to, a file that a call in front of it wrote (KI-482: that call is over, so nothing runs that could
+still add to it; until it does grow). Each conversation's reads are kept in a small JSON file under --state-dir
 (default: <temp>/dw-poll-hint); nothing else is written. Settings, per project (.claude/settings.local.json):
 
   "PostToolUse": [{"matcher": "Bash|PowerShell|Read|TaskOutput", "hooks": [{"type": "command",
@@ -106,6 +107,9 @@ WAIT = re.compile(r"\b(?:sleep|start-sleep(?:\s+-(?:seconds|s))?)\s+(\d+(?:\.\d+
 LOOKS = ("Bash", "PowerShell", "Read", "TaskOutput", "BashOutput")
 LONG_WAIT = 20  # seconds: a shorter one lets a program start
 WRITTEN = re.compile(r"""(?<![\w$<>=-])(?:\d|\*|&)?>>?\s*("[^"\n]+"|'[^'\n]+'|[^\s;|&<>()]+)""")
+# KI-482: other ways a command in front writes its output to a file; and what goes on writing after the call came back
+SAVED = re.compile(r"""\b(?:tee|tee-object|out-file|set-content|add-content)\s+(?:-(?:a|append|i|force|nonewline|filepath|path|literalpath|encoding\s+\S+)\s+)*("[^"\n]+"|'[^'\n]+'|[^\s;|&<>()-][^\s;|&<>()]*)""", re.I)
+DETACHED = re.compile(r"[^\s;|&({=]\s*&(?![&>\d])|\b(?:nohup|setsid|disown|start-process|start-job|start-threadjob)\b", re.I)
 OUTPUT_AT = re.compile(r"written to:\s*(.+?\.output)\b", re.I)
 LOOP = re.compile(r"\b(?:for\s+\w+\s+in\s+(?:\$\(\s*seq\s+(?:\d+\s+)?(\d+)|\{\d+\.\.(\d+))|while\b|until\b)", re.I)  # a loop with a sleep waits each time
 LEAD = re.compile(r"^(?:(?:do|then|else|if|while|until|time|\{|\(|!)\s+|\w+=(?:\"[^\"]*\"|'[^']*'|\S*)(?:\s+|$))+")
@@ -120,12 +124,18 @@ def plain(path):
     return str(path).strip().strip("'\"").replace("\\", "/").lower()
 
 
+def same_file(one, other):
+    """Two spellings of one path: the same, or the longer one ends with the shorter."""
+    one, other = (re.sub(r"^(?:\.\.?/)+", "", p) for p in (one, other))
+    return one == other or one.endswith("/" + other) or other.endswith("/" + one)
+
+
 def look_of(tool, given, response=None, seconds=None):
     """What one call looks at: {"targets", "waits" (seconds it stood still in front), "jobs" (outputs of work it put in the background, for
-    which a notice comes), "wrote" (files it writes itself), "only" (it does nothing but look and wait), "view" (the call as it is)}.
+    which a notice comes), "wrote" (files it writes itself), "made" (those of them that are finished, because it ran in front), "only" (it does nothing but look and wait), "view" (the call as it is)}.
     SECONDS is how long the call really took, when the platform says so: a loop that ended at once did not wait."""
     given = given if isinstance(given, dict) else {}
-    out = {"targets": set(), "waits": 0, "jobs": set(), "wrote": set(), "only": True, "view": ""}
+    out = {"targets": set(), "waits": 0, "jobs": set(), "wrote": set(), "made": set(), "only": True, "view": ""}
     if tool == "Read":
         name = plain(given.get("file_path") or "")
         # further on in a long file (offset) is paging
@@ -136,7 +146,7 @@ def look_of(tool, given, response=None, seconds=None):
         return out
     command = str(given.get("command") or "")
     text = HERE_STRING.sub(" ", HERE_DOC.sub(lambda m: " " + m.group("rest") + "\n", command))
-    out["wrote"] = {plain(m.group(1)) for m in WRITTEN.finditer(text)} - {"/dev/null", "$null", "nul"}
+    out["wrote"] = {plain(m.group(1)) for rx in (WRITTEN, SAVED) for m in rx.finditer(text)} - {"/dev/null", "$null", "nul"}
     if given.get("run_in_background"):
         said = response if isinstance(response, str) else json.dumps(response, ensure_ascii=False).replace("\\\\", "\\") if response else ""
         found = OUTPUT_AT.search(said)
@@ -144,6 +154,7 @@ def look_of(tool, given, response=None, seconds=None):
         return out
     out["targets"], out["view"] = read_targets(command), command.strip()
     bare = re.sub(r"'[^']*'|\"[^\"]*\"", "''", text)
+    out["made"] = set() if DETACHED.search(REDIRECT.sub(" ", bare)) else out["wrote"]
     parts = [LEAD.sub("", p.strip()) for p in SEPARATORS.split(bare)]
     out["only"] = text == command and all(not p or QUIET.match(p) for p in parts)
     waits = max([float(n) * (60 if m else 1) for n, m in WAIT.findall(bare)] or [0])
@@ -157,12 +168,18 @@ def look_of(tool, given, response=None, seconds=None):
 def judge(state, look, now, window=600, times=3, mark=None, news=None):
     """("look", files, how many) or ("wait", [], 2) when this look is one too many, else None; keeps the look in STATE.
     An output whose end is announced is one too many the second time, any other log the THIRD, a long wait in front the second. Never one too
-    many: a look inside a call that also does work (it costs no turn of its own), a log this very call wrote, another view of a log nothing was added to (finding out why), and what NEWS(since, files) says is
+    many: a look inside a call that also does work (it costs no turn of its own), a log this very call or one in front of it wrote and that did
+    not grow since, another view of a log nothing was added to (finding out why), and what NEWS(since, files) says is
     a fresh start: the user spoke in between, or the work has ended."""
-    jobs, seen, waits = (state.setdefault(k, v) for k, v in (("jobs", {}), ("looks", {}), ("waits", [])))
-    for path in look["jobs"]:
-        jobs[path] = now
-        seen.pop(path, None)
+    jobs, seen, waits, made = (state.setdefault(k, v) for k, v in (("jobs", {}), ("looks", {}), ("waits", []), ("made", {})))
+    for path in look["jobs"] | look["made"]:
+        for kept in (seen, jobs, made):
+            for name in [n for n in kept if same_file(n, path)]:
+                del kept[name]
+        if path in look["jobs"]:
+            jobs[path] = now
+        elif mark and mark(path) is not None:
+            made[path] = [mark(path), now]
     view, hit, count = hashlib.sha256(look["view"].encode("utf-8", "replace")).hexdigest()[:12], [], 0
     for target in sorted(look["targets"]):
         tail = "/" + re.sub(r"^(?:\.\.?/)+", "", target)
@@ -173,6 +190,8 @@ def judge(state, look, now, window=600, times=3, mark=None, news=None):
         if not look["only"]:
             continue
         size = mark(target) if mark else None
+        if size is not None and any(same_file(name, target) and row[0] == size for name, row in made.items()):
+            continue
         before = [x for x in seen.get(target, []) if now - x[0] < window]
         if before and size is not None and before[-1][1] == size and before[-1][2] != view and not look["waits"]:
             continue
@@ -192,6 +211,8 @@ def judge(state, look, now, window=600, times=3, mark=None, news=None):
     state["waits"] = waits
     for path in [p for p, t in jobs.items() if now - t > 86400]:
         del jobs[path]
+    for path in [p for p, row in made.items() if now - row[1] > window]:
+        del made[path]
     for path in [p for p, row in seen.items() if not row or now - row[-1][0] >= window]:
         del seen[path]
     if hit:
@@ -380,7 +401,7 @@ def main(argv=None):
         took = event.get("duration_ms")
         look = look_of(event["tool_name"], event.get("tool_input"), event.get("tool_response"),
                        took / 1000 if isinstance(took, (int, float)) and not isinstance(took, bool) else None)
-        if not look["targets"] and not look["jobs"] and look["waits"] < LONG_WAIT:
+        if not look["targets"] and not look["jobs"] and not look["made"] and look["waits"] < LONG_WAIT:
             return 0
         session, agent = str(event.get("session_id") or "unknown"), str(event.get("agent_id") or "")
         state_dir = pathlib.Path(a.state_dir)

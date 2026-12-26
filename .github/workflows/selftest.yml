@@ -1,29 +1,66 @@
 # Runs tools/selftest.py, the same check run locally before every commit (tools/README.md).
 # Third-party actions are pinned to a commit SHA; the comment names the release.
+# 6.0.0 (KI-471): the evidence of a release, so it leaves nothing out: main, candidate/ branches, pull requests, or by hand on any branch. Every
+# other push runs try.yml, which says what it leaves out. The parts are small, so that a run ends in about ten minutes when the 20
+# machines of a free account are free; the versions of a series that are pushed together share those 20.
 name: selftest
 
 on:
   push:
+    branches: [main, "candidate/**"]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:  # a newer push ends the run of the older one; on main every commit keeps its own
+  group: selftest-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
+  # 6.0.0 (KI-471): what a variant may leave to the base. In the base it leaves nothing out. A variant leaves the other Pythons to the base only
+  # when a selftest.yml run of the base with the same files is green; otherwise, and when this job fails, every answer is empty: everything runs.
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      windows_python: ${{ steps.plan.outputs.windows_python }}
+      linux_python: ${{ steps.plan.outputs.linux_python }}
+      pick_other: ${{ steps.plan.outputs.pick_other }}
+      proven: ${{ steps.plan.outputs.proven }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -I -X utf8 tools/selftest.py --release-plan
+
   selftest:
+    needs: plan
+    if: ${{ !cancelled() }}
     runs-on: windows-latest
     # 5.0.0 (KI-065): a hung step used to hold the runner for GitHub's 6-hour default. The number is each project's own
     # (director_work.json ci.timeout_minutes, written by tools/ci_timeout.py; DW's default is 90). DW's own: 4.0.1
     # took 17-21 minutes per Python version, so the Director set 45 (C1C ruling 4); 5.0.1 (KI-279): 5.0.0 took 21-32 minutes, so 120.
     timeout-minutes: 120
-    # 6.0.0 (KI-391): the groups in two parts, four at a time (the runner has four processors). selftest.py works the parts
+    # 6.0.0 (KI-391): the groups in parts, four at a time (the runner has four processors). selftest.py works the parts
     # out itself from tools/SELFTEST_GROUPS.json and fails when they do not add up to every group; its own test fails when
     # a part is missing from this matrix.
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.9", "3.12"]
-        part: [1, 2]
+        python: ${{ fromJSON(needs.plan.outputs.windows_python || '["3.9", "3.12"]') }}
+        part: [1, 2, 3, 4, 5]
     # Python 3.9 runs the groups in a fixed order (the longest first), the others in an order of chance: groups that only pass
     # in one order are found that way. The number is printed; the same number gives the same order again.
     steps:
@@ -39,17 +76,19 @@ jobs:
           python -VV
           git --version
           $PSVersionTable.PSVersion.ToString()
-      - run: python -I -X utf8 tools/selftest.py --jobs 4 --part ${{ matrix.part }}/2 ${{ matrix.python != '3.9' && format('--shuffle {0}', github.run_id) || '' }}
+      - run: python -I -X utf8 tools/selftest.py --jobs 4 --part ${{ matrix.part }}/5 ${{ matrix.python != '3.9' && format('--shuffle {0}', github.run_id) || '' }} "--pick=${{ matrix.python != '3.12' && needs.plan.outputs.pick_other || 'all' }}"
 
   # 6.0.0 (KI-391): what used to wait behind the full run, beside it.
   selftest-new:
+    needs: plan
+    if: ${{ !cancelled() }}
     runs-on: windows-latest
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.9", "3.12"]
-        part: ["1/2", "2/2"]  # 6.0.0 (KI-391): two machines, each its half of the new tests
+        python: ${{ fromJSON(needs.plan.outputs.windows_python || '["3.9", "3.12"]') }}
+        part: ["1/4", "2/4", "3/4", "4/4"]  # 6.0.0 (KI-391): four machines, each its share of the new tests
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -59,11 +98,11 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       # 5.0.0 (KI-003, KI-004): every registered regression test is still there and run by the suite; the tests added
-      # since the released VERSION pass 3 runs in a row (a flaky one fails the job).
+      # since the released VERSION pass 3 runs (a flaky one fails): the full run above is one, two more here.
       - name: regression registry
         run: python -I -X utf8 tools/regress_all.py --check
-      - name: new tests, 3 runs
-        run: python -I -X utf8 tools/regress_all.py --new --count 3 --since previous --jobs 3 --part ${{ matrix.part }}
+      - name: new tests, 2 more runs
+        run: python -I -X utf8 tools/regress_all.py --new --count 2 --since previous --jobs 3 --part ${{ matrix.part }} ${{ needs.plan.outputs.proven }}
       # 5.0.0 C3L4 (KI-257, from the dsh adapter workflow; KI-040 / KI-038): no sentence of the pack hands the user a
       # manual step (README, docs, templates, tools/README.md, guard_rules.json).
       - name: manual_step_scan
@@ -95,6 +134,8 @@ jobs:
   # from a checkout path with spaces and non-ASCII characters (a fixed fixture for path and UTF-8 handling),
   # with the environment and the skipped groups printed so a green run says what it did not run.
   selftest-linux:
+    needs: plan
+    if: ${{ !cancelled() }}
     # pinned, not ubuntu-latest: on 2026-11-07 latest became 26.04, which has no Python 3.9 build for setup-python; a moving image would
     # silently drop a version of the matrix, so this job moves to a new image only when someone edits this line.
     runs-on: ubuntu-24.04
@@ -103,7 +144,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.9", "3.11", "3.12"]
+        python: ${{ fromJSON(needs.plan.outputs.linux_python || '["3.9", "3.11", "3.12"]') }}
+        part: [1, 2]
     env:
       LANG: C.UTF-8
     steps:
@@ -127,14 +169,37 @@ jobs:
         shell: bash
         working-directory: "dw 專案 路徑"
         run: |
-          python -I -X utf8 tools/selftest.py --jobs 4 ${{ matrix.python != '3.9' && format('--shuffle {0}{1}', github.run_number, matrix.python == '3.11' && '1' || '2') || '' }} 2>&1 | tee "$RUNNER_TEMP/selftest.log"
-          { echo "### selftest Linux, Python ${{ matrix.python }}"; echo '```'; grep -E '^(SKIP|selftest|[0-9]+/[0-9]+)' "$RUNNER_TEMP/selftest.log" || true; tail -n 3 "$RUNNER_TEMP/selftest.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-      - name: regression registry, new tests 3 runs (5.0.0, KI-003, KI-004)
+          python -I -X utf8 tools/selftest.py --jobs 4 --part ${{ matrix.part }}/2 ${{ matrix.python != '3.9' && format('--shuffle {0}{1}', github.run_number, matrix.python == '3.11' && '1' || '2') || '' }} "--pick=${{ matrix.python != '3.9' && needs.plan.outputs.pick_other || 'all' }}" 2>&1 | tee "$RUNNER_TEMP/selftest.log"
+          { echo "### selftest Linux, Python ${{ matrix.python }}, part ${{ matrix.part }}/2"; echo '```'; grep -E '^(SKIP|selftest|[0-9]+/[0-9]+)' "$RUNNER_TEMP/selftest.log" || true; tail -n 3 "$RUNNER_TEMP/selftest.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  # 6.0.0 (KI-471): beside the full run, not behind it.
+  selftest-linux-new:
+    needs: plan
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ${{ fromJSON(needs.plan.outputs.linux_python || '["3.9", "3.11", "3.12"]') }}
+        part: ["1/2", "2/2"]
+    env:
+      LANG: C.UTF-8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0  # as in selftest-new: the released 5.1.0 from its tag
+          path: "dw 專案 路徑"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: regression registry, new tests 2 more runs (5.0.0, KI-003, KI-004)
         shell: bash
         working-directory: "dw 專案 路徑"
         run: |
           python -I -X utf8 tools/regress_all.py --check
-          python -I -X utf8 tools/regress_all.py --new --count 3 --since previous --jobs 3
+          python -I -X utf8 tools/regress_all.py --new --count 2 --since previous --jobs 3 --part ${{ matrix.part }} ${{ needs.plan.outputs.proven }}
 
   # 6.0.0 (KI-407): nothing the previous release offered gets lost. First the list (tools, options, reports, rules, settings,
   # document sections, tests, each check), then that release's own self-test on the tools of this version. What is different
@@ -145,7 +210,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5]
     env:
       LANG: C.UTF-8
     steps:
@@ -161,7 +226,7 @@ jobs:
         run: python -I -X utf8 tools/regress_all.py --kept previous
       - name: the previous release's own self-test on these tools
         if: ${{ !cancelled() }}
-        run: python -I -X utf8 tools/regress_all.py --kept previous --old-tests --jobs 4 --part ${{ matrix.part }}/4
+        run: python -I -X utf8 tools/regress_all.py --kept previous --old-tests --jobs 4 --part ${{ matrix.part }}/5
 
   # 6.0.0 (KI-391): beside the full run; see selftest-without-git.
   selftest-linux-without-git:

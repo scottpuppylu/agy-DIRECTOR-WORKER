@@ -104,6 +104,7 @@ def test_b1_release_needs_its_ledger(tmp):
     git_ = lambda *args: rel_git(job.repo, *args)  # noqa: E731
 
     def stopped(name, *args):
+        job.known = {}  # each call is a run of its own: the tag comes in between
         try:
             getattr(release.Release, name)(job, *args)
         except release.Stop as stop:

@@ -61,6 +61,17 @@ def load_base_tool(name, here=None, prefix="_dw_base_"):
     return _load_module(target, prefix)
 
 
+def command_text(given, powershell=False):
+    """6.0.0 KI-487: (a command as one line, what no check can read). A command may come as a list of words (["git","push","--force"]); the base
+    joins it (hook_guard.one_line) and names what is neither a text nor such a list (hook_guard.unread). It used to be judged as an empty command."""
+    if isinstance(given, str) or not given:
+        return given if isinstance(given, str) else "", None
+    hg = load_base_tool("hook_guard", here=HERE, prefix="_agy_cmd_")
+    what, told = hg.unread(json.dumps({"tool_name": "PowerShell" if powershell else "Bash", "tool_input": {"command": given}}))
+    line = told["tool_input"].get("command") if isinstance(told.get("tool_input"), dict) else None
+    return (line if isinstance(line, str) else ""), what
+
+
 def load_sibling(here, name, prefix="_agy_"):
     """Load a sibling module in `here/<name>.py`, falling back to base `tools/<name>.py`."""
     local = pathlib.Path(here).resolve() / f"{name}.py"
