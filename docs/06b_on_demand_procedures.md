@@ -6,7 +6,7 @@
 
 ### 恢復程序（任何 session 被打斷後第一件事）
 
-1. 重讀：規則檔的「語言」行 → 工單 → 自己的 RESUME_STATE → 專案 CLAUDE.md → 本專案版規則（總監另讀 `DIRECTOR_STATE.md`）。
+1. 對話還在（只是停過），只重讀停下之後改過的檔；壓縮過或換人接手，照順序重讀：規則檔的「語言」行 → 工單 → 自己的 RESUME_STATE → 專案 CLAUDE.md → 本專案版規則（總監另讀 `DIRECTOR_STATE.md`）。
 2. `git status`、`git log -3`，和 RESUME_STATE 的 HEAD、`LAST_VERIFIED_CHECKPOINT` 比對（`gate_check.py --resume` 只查格式，內容對不對靠這一步）；不一致先查原因，不覆寫。
 3. IN_FLIGHT：只檢查自己的 PID。程序不在了，就看完成判定檔；不完整就列入重做。**中斷的擷取、量測、打包、匯入一律重做，不沿用。**工具：`proc_tree.py interrupted --resume RESUME_STATE.md` 會列出被打斷的項目（`REDO`＝要重做，`CHECK`＝沒寫完成檔，要人工看）；記錄時用 `proc_tree.py inflight-line --pid --what --out --done` 產生 IN_FLIGHT 行，裡面帶開始時間（5.0.0 KI-177；開工時 `resume_inject.py` 也會印出這一行提醒）。
 4. 被中斷的 GO：通知總管「RESUMED <task>，需要重新排程」，不假設時段還有效。

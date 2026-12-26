@@ -13,7 +13,8 @@ Every run prints `RUN n/N: PASS|FAIL exit=<code> failed=<k>`. Last line:
   REPEAT: PASS runs=N              every run passed
   REPEAT: FLAKY runs=N passed=p    the runs differ (same code, different results): record it in FLAKY_REGISTER.md
   REPEAT: FAIL runs=N              every run failed the same way (a real failure, not flaky)
-Exit 0 only for PASS; 1 for FLAKY or FAIL; 2 cannot run. Per-run timeout --timeout seconds (default 1800); a run that
+6.0.0 (KI-471): the self-test of a variant shares its groups out with share(): its --part K/N is one of N parts of about the same seconds,
+--jobs J runs J of them at the same time on one computer. Exit 0 only for PASS; 1 for FLAKY or FAIL; 2 cannot run. Per-run timeout --timeout seconds (default 1800); a run that
 times out counts as a failed run.
 6.0.0 (KI-379): a group that is FLAKY here, or that selftest.py --jobs only passed when it ran again alone, goes into the register of
 unstable tests (in the repo's git folder, shared by its worktrees, never committed). The second time needs a cause (--why TEST CAUSE), the
@@ -34,6 +35,39 @@ import tempfile
 HERE = pathlib.Path(__file__).resolve().parent
 CHILD = "--child-run"
 WHY = 900  # characters of a failure that are shown
+
+
+def share(names, part, jobs, seconds, suite):
+    """The names --part K/N of a self-test runs, in their order; together the parts are every name exactly once. seconds: what a group took (2
+    when it is not there). With jobs this process only starts that many of itself, each with its smaller part, prints what they said and
+    ends: with 0 only when all of them ended with 0."""
+    try:
+        k, n = map(int, str(part or "1/1").split("/"))
+    except ValueError:
+        k, n = 0, 0
+    if not 1 <= k <= n:
+        raise SystemExit(f"--part {part}: K/N with 1 <= K <= N")
+    if jobs > 1:
+        flags = ["-I", "-X", "utf8"] + ["-B"] * sys.flags.dont_write_bytecode
+        with tempfile.TemporaryDirectory(prefix="dw_share_") as folder:
+            files = [open(pathlib.Path(folder, str(j)), "w+b") for j in range(jobs)]
+            running = [subprocess.Popen([sys.executable, *flags, str(suite), "--part", f"{(k - 1) * jobs + j + 1}/{n * jobs}"], stdin=subprocess.DEVNULL, stdout=file, stderr=subprocess.STDOUT)
+                       for j, file in enumerate(files)]
+            codes = [process.wait() for process in running]
+            for file in files:
+                file.seek(0)
+                print(file.read().decode("utf-8", "replace"))
+                file.close()
+        print(f"SHARES: {'FAIL' if any(codes) else 'PASS'} part={k}/{n} jobs={jobs} exit={codes}")
+        raise SystemExit(1 if any(codes) else 0)
+    parts = [[0, i, set()] for i in range(n)]
+    for name in sorted(set(names), key=lambda name: (-seconds.get(name, 2), name)):
+        least = min(parts, key=lambda one: one[:2])
+        least[0] += seconds.get(name, 2)
+        least[2].add(name)
+    if sorted(name for one in parts for name in one[2]) != sorted(set(names)):
+        raise SystemExit("--part: the parts are not every group exactly once")
+    return [name for name in names if name in parts[k - 1][2]]
 
 
 def child(repo, groups):

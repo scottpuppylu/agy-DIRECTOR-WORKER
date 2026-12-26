@@ -104,7 +104,7 @@ DAY = re.compile(r"(?<![\d-])(\d{4})-(\d{2})-(\d{2})(?![\d-])|(?<!\d)(\d{1,2})\s
 SAID_DAY = re.compile(DAY.pattern + r"|(?<![\d/.])(\d{1,2})[/／-](\d{1,2})(?![\d/.])")
 SOURCE = re.compile(r"(?:來源|出處|source)\s*[:：]\s*[^\s）)]|(?<![A-Za-z0-9])[A-Z]{2,}-\d+|https?://|重置|\bresets?\b", re.I)
 READ_FIELD = re.compile(r"\b[A-Z][A-Z_]*_(?:AT|BY|UNTIL)\s*[:=：]\s*$|\b(?:EXPIRES|SINCE|UPDATED)\s*[:=：]\s*$")
-NO_SOURCE = "日期沒有來源；真的截止日、額度重置或使用者說的才寫，同一行加（來源：…）；沒有就改寫正在做、卡在什麼或完成"
+NO_SOURCE = "日期沒有來源；真的截止日、額度重置或使用者說的，同一行加（來源：…）；自己估的就拿掉，改寫正在做、卡在什麼或完成"
 
 
 def days_in(pattern, text, today):

@@ -193,7 +193,8 @@ BLOCK_RULES = [
     {"id": "AG_PROTECT",
      "purpose": "a worker does not change the Director's governance files in a protected DIRECTOR folder (--protect): "
                 "DIRECTOR_LOG.md, DIRECTOR_STATE.md, PO_PENDING.md, director_work.json, .sessions.json, the setup "
-                "state, orders/, tools/, adapters/ and brief-history/, by a file tool or a shell write",
+                "state, orders/, tools/, adapters/ and brief-history/, by a file tool or a shell write; in a project without "
+                "a registered Director the user's own conversation writes PO_PENDING.md (6.0.0 KI-450)",
      "why_not_remind": "these files are the orders, the record and the checks every other line runs on; a worker that "
                        "rewrites its own order or the tools that check it has already changed what the others see, "
                        "and a reminder after the write cannot undo that",
@@ -314,7 +315,8 @@ DIRECTOR_PROTECTED_REL = (
     "brief-history/**",
 )
 PS_PATH_ARG_RE = re.compile(r"^-(?:path|literalpath|filepath):(.+)$", re.I)
-FAST_READ = re.compile(r"mcp__(?:agy-fast|dw)__(?:quick_outline|batch_search|read_slices)")  # server and tool: another server may use the name
+# server and tool: another server may use the name. KI-451: call_mcp_tool names a plugin's server with the plugin (agy-fast_fast)
+FAST_READ = re.compile(r"mcp__(?:agy-fast(?:_fast)?|dw)__(?:quick_outline|batch_search|read_slices)")
 # 4.0.0+agy.8 review fix P2-7: irreversible git stays blocked in beginner (--hard-only) mode.
 HARD_ONLY_GUARD_IDS = ("G01",)
 HARD_ONLY_DANGER_IDS = ("D01", "D02", "D03")
@@ -334,6 +336,24 @@ def agy_pause_verdict(call, hg, rules_data, profile):
 
 
 UNCHECKED = []  # 6.0.0 KI-404: (what, error) of this call: checks that could not look; main() queues them for PreInvocation
+
+
+def _writes_own_page(call, raw_payload, sessions, protect_dirs, hg):
+    """6.0.0 KI-450: does this call write DIRECTOR/PO_PENDING.md, the list of what waits for the user, and nothing else, by a file tool, in
+    the user's own conversation of a project where no Director is registered? Then the one writing is the Director. A subagent, a
+    registered worker, and any conversation beside a registered Director are held as before, and so is every other file of the folder."""
+    if call.get("tool_name") not in hg.WRITE_TOOLS or call.get("extra_shell_cmds"):
+        return False
+    known = ((sessions or {}).get("sessions") or {}).values()
+    if any((e.get("profile") if isinstance(e, dict) else e) == "director" for e in known) or not _user_here(call, raw_payload, sessions, hg):
+        return False
+    pages = [pathlib.Path(p) / "PO_PENDING.md" for p in protect_dirs]
+    if any(p.is_symlink() or p.is_file() and p.stat().st_nlink > 1 for p in pages):  # another name of some other file
+        return False
+    pages = {hg.canonical(p) for p in pages}
+    asked = [(call.get("tool_input") or {}).get(f) for f in hg.PATH_FIELDS] + list(call.get("extra_write_paths") or [])
+    asked = [p for p in asked if isinstance(p, str) and p]
+    return bool(asked) and all(hg.canonical(p, call.get("cwd")) in pages for p in asked)
 
 
 def _user_here(call, raw_payload, sessions, hg):
@@ -495,11 +515,16 @@ def _normalize_call(raw_payload):
 
     if low in ("run_command", "bash", "powershell", "monitor"):
         tool_name = "PowerShell" if (low == "powershell" or (low == "run_command" and os.name == "nt")) else ("Monitor" if low == "monitor" else "Bash")
-        cmd = args.get("CommandLine") if isinstance(args.get("CommandLine"), str) else args.get("command", "")
+        given = args.get("CommandLine") or args.get("command")
+        cmd, unread = _COMMON.command_text(given, tool_name == "PowerShell")  # KI-487
+        if unread:
+            norm["unread"] = unread
+        elif cmd and not isinstance(given, str):
+            norm["joined"] = True  # --overwrite-utf8 sends no line back in place of a list
         cmd_cwd = args.get("Cwd") if isinstance(args.get("Cwd"), str) and args["Cwd"].strip() else cwd
         norm["cwd"] = cmd_cwd or norm["cwd"]
         norm["tool_name"] = tool_name
-        norm["tool_input"] = {"command": cmd if isinstance(cmd, str) else ""}
+        norm["tool_input"] = {"command": cmd}
         if "WaitMsBeforeAsync" in args:
             norm["tool_input"]["WaitMsBeforeAsync"] = args["WaitMsBeforeAsync"]
         return norm, None
@@ -543,7 +568,16 @@ def _normalize_call(raw_payload):
             edit_paths = [e["path"] for e in (inner.get("edits") or []) if isinstance(e, dict) and isinstance(e.get("path"), str)]
             norm["extra_write_paths"] = edit_paths
         elif act in ("run_checks",) or act.endswith("_run_checks"):
-            norm["extra_shell_cmds"] = [c["command"] for c in (inner.get("commands") or []) if isinstance(c, dict) and isinstance(c.get("command"), str)]
+            lines = [_COMMON.command_text(c.get("command"), os.name == "nt") for c in (inner.get("commands") or []) if isinstance(c, dict)]
+            norm["extra_shell_cmds"] = [line for line, _ in lines if line]
+            unread = next((what for _, what in lines if what), None)
+            if unread:
+                norm["unread"] = unread
+        if "command" in norm["tool_input"] and not isinstance(norm["tool_input"]["command"], str):  # a terminal of an MCP server
+            line, unread = _COMMON.command_text(norm["tool_input"]["command"], os.name == "nt")
+            norm["tool_input"]["command"] = line
+            if unread:
+                norm["unread"] = unread
         return norm, None
 
     if low in AGY_WEB_TOOLS:  # tool_input keeps the original arguments; raw_name keeps the Antigravity name
@@ -554,6 +588,55 @@ def _normalize_call(raw_payload):
     norm["tool_name"] = raw_name
     norm["tool_input"] = dict(args)
     return norm, None
+
+
+FAST_READ_TEXT = {"pattern", "query", "regex", "type", "mode", "toolsummary", "toolaction", "description", "cwd"}  # not the name of a file
+FAST_READ_GLOB = {"glob", "globs", "include", "includes", "filepattern"}
+
+
+def _fast_reads(call):
+    """6.0.0 KI-474: what a reading tool of agy-fast opens, as the calls of the built-in reading tools it amounts to: the credential rules know
+    those by name, so `.env` was stopped in view_file and came through read_slices. Any text of the input that is not a search word, a
+    mode or a summary may name a file, whatever its field is called; a line range behind it (`.env:1-5`) is no part of the name."""
+    if not FAST_READ.fullmatch(str(call.get("tool_name"))):
+        return []
+    key = lambda name: re.sub(r"[^a-z]", "", str(name).lower())  # noqa: E731
+    found = []
+
+    def plain(value):
+        value = _COMMON.unwrap_arg_value(value)
+        if isinstance(value, str) and value.lstrip()[:1] in ("[", "{"):
+            try:
+                return json.loads(value)
+            except ValueError:
+                pass  # a file name may start with a bracket
+        return value
+
+    def folder(given, cwd):
+        named = next((plain(v) for k, v in given.items() if key(k) == "cwd"), None)
+        return os.path.join(cwd, named) if isinstance(named, str) and named.strip() else cwd
+
+    def look(value, name, cwd):
+        value = plain(value)
+        if isinstance(value, list):
+            for one in value:
+                look(one, name, cwd)
+        elif isinstance(value, dict):
+            cwd = folder(value, cwd)
+            fields = {key(k): plain(v) for k, v in value.items()}
+            root = next((fields[k] for k in ("path", "root", "dir", "directory") if isinstance(fields.get(k), str) and fields[k]), ".")
+            files = [fields[k] for k in fields if k in FAST_READ_GLOB] + ([fields.get("pattern")] if str(fields.get("type")).lower() in ("glob", "file", "files") else [])
+            for wanted in (w for f in files for w in (f if isinstance(f, list) else [f]) if isinstance(w, str) and w):
+                found.append(("Glob", {"path": root, "pattern": wanted}, cwd))
+            for k, v in value.items():
+                if key(k) not in FAST_READ_TEXT | FAST_READ_GLOB:
+                    look(v, key(k), cwd)
+        elif isinstance(value, str) and value.strip():
+            for one in {value, re.sub(r"(?:#L?|:)\d+(?:[-:,]L?\d+)*$", "", value)} - {""}:
+                found.append(("Read", {"file_path": one}, cwd))
+
+    look(call.get("tool_input") or {}, "", call.get("cwd") or os.getcwd())
+    return [dict(call, tool_name=tool, tool_input=given, cwd=cwd) for tool, given, cwd in found]
 
 
 def _ps_colon_path_args(commands, cwd, hg):
@@ -1474,6 +1557,8 @@ def _run_400_b7_checks(a, call, b7_calls, is_director_session, log_decision, hg,
     run_b7_guard = bool(a.b7_pre_tool or a.director_no_edit)
     if run_b7_guard:
         for sub in b7_calls[1 if call.get("extra_shell_cmds") else 0:]:  # a terminal of an MCP server is judged by its lines
+            if FAST_READ.fullmatch(str(sub.get("tool_name"))):
+                continue  # KI-451: as in _main and in 5.1.0: the base would ask what this tool does
             box = _notices_waiting(sub)
             blk, r_lines = _base_pre_tool(hg, a.config, _scratch_named_for_base(sub) if own is not None and own(sub) else sub, is_director_session)
             r_lines = _notices_back(box, r_lines)
@@ -1657,7 +1742,7 @@ def _main(argv, seen):
     if sessions is not None:
         profile = hg.session_profile(sessions, call, profile)
 
-    real_command = (call.get("tool_input") or {}).get("command")  # 5.1.0: --overwrite-utf8 sends this one back
+    real_command = None if call.get("joined") else (call.get("tool_input") or {}).get("command")  # 5.1.0: --overwrite-utf8 sends this one back
     # Strip heredocs before inspection cleanly
     if call.get("tool_name") in ("Bash", "Monitor") and isinstance((call.get("tool_input") or {}).get("command"), str):
         call = dict(call, tool_input=dict(call["tool_input"], command=hg.strip_heredocs(call["tool_input"]["command"])))
@@ -1684,6 +1769,16 @@ def _main(argv, seen):
             audit_mod.append_entry(target, audit_mod.decision_entry(original, dec, rule_id))
         except Exception as error:  # noqa: BLE001 - the decision stands
             UNCHECKED.append(("守門紀錄（這個決定沒有記進 audit）", error))
+
+    # 6.0.0 KI-487: a command no check can read stops once in a conversation (base HOOK_UNREAD), after that it is said
+    told_unread = []
+    if call.get("unread"):
+        stop_now = hg.unread_once(call)
+        said = hg.unread_text(call["unread"], stop_now).replace("hook_guard ", "agy_guard ", 1)
+        log_decision("deny" if stop_now else "remind", "HOOK_UNREAD")
+        if stop_now:
+            return _emit(a.format, "deny", with_allowed(hg, rules_data, "HOOK_UNREAD", said))
+        told_unread = [said]
 
     # 1. Pause flag (bypassed only for Director role when .sessions.json distinguishes Director)
     paused = hg.pause_state(a.pause_flag) if (a.pause_flag and not (sessions is not None and profile == "director")) else None
@@ -1731,6 +1826,10 @@ def _main(argv, seen):
     if why_prot:
         hits.append(("deny", "AG_PROTECT", why_prot))
     hits.extend(_extra_hits(call, rules_data, a.rules, profile, protect_dirs, hg))
+    reads = _fast_reads(call)  # KI-474: only the credential rules are asked; any other file is read as before
+    keys = {r.get("id") for r in rules_data.get("rules", []) if r.get("category") == "secret"} | {"AG53"} if reads else ()
+    for one in reads:
+        hits.extend(h for h in (*hg.decide(rules_data, profile, one, a.rules), *_extra_hits(one, rules_data, a.rules, profile, protect_dirs, hg)) if h[1] in keys)
     for alt in _alt_flavor_calls(call):
         alt_flavor = "powershell" if alt["tool_name"] == "PowerShell" else "bash"
         if alt_flavor == "bash":
@@ -1739,6 +1838,9 @@ def _main(argv, seen):
         hits.extend(_extra_hits(alt, rules_data, a.rules, profile, protect_dirs, hg))
         if why_builtin is None and not why_prot:
             why_builtin = hg.reason(alt["tool_input"]["command"], alt_flavor)
+
+    if any(h[1] == "AG_PROTECT" for h in hits) and _writes_own_page(original, raw_payload, sessions, protect_dirs, hg):
+        hits = [h for h in hits if h[1] != "AG_PROTECT"]  # KI-450
 
     # 5.0.0: AG53 is the narrower credential rule; like the base `overrides` field, its message replaces G50's
     # (both deny: `cat ~/.gemini/*.json` is stopped either way, the agent sees the Gemini-specific reason)
@@ -1781,6 +1883,7 @@ def _main(argv, seen):
                                              pause_ok=lambda c: agy_pause_verdict(c, hg, rules_data, profile),
                                              own=lambda c: _own_scratch(c, rules_data, hg, a.config, made))
                           if b7_calls else (None, []))
+    b7_reminds = [*told_unread, *b7_reminds]
     if b7_blk:
         _queue_bridge_alert(a.bridge_state, call.get("session_id"), " | ".join(b7_reminds))
         text = with_allowed(hg, rules_data, _b7_rule_id(b7_blk, "B7"), b7_blk)

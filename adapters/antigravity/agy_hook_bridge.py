@@ -131,7 +131,7 @@ def alerts_given(files):
             pass
 
 
-def render_resume_text(resume_path, max_bytes=2048, config=None):
+def render_resume_text(resume_path, max_bytes=None, config=None):
     """Render RESUME_STATE header + open sections via base `tools/resume_inject.py` (with LANG + NOW)."""
     ri = load_sibling("resume_inject")
     path = pathlib.Path(resume_path)
@@ -149,6 +149,8 @@ def render_resume_text(resume_path, max_bytes=2048, config=None):
         except Exception as error:  # noqa: BLE001
             UNCHECKED.append(("對話語言的設定", error))
     now_str = ri.now_text() if hasattr(ri, "now_text") else None
+    # 6.0.0 (KI-476): the base's own caps, 3 KB with the four header keys, a file without them as before
+    max_bytes = max_bytes or (ri.MAX_BYTES if ri.header_rows(ri.uncommented(text)) else ri.OLD_MAX_BYTES)
     shown = ri.render(text, path.as_posix(), max_bytes, ri.DEFAULT_SECTIONS, lang=lang_str, now=now_str).rstrip(chr(10))
     # 6.0.0 (KI-405): the lines the base's own hook adds: a header older than the notes, what waits for the user, a wake that did not come
     more = [*ri.project_lines_of(path, text, config), ri.missed_wake_line(config)]
@@ -203,7 +205,8 @@ def extract_last_assistant_message(payload):
         msg = obj.get("message") if isinstance(obj.get("message"), dict) else obj
         role = str(msg.get("role") or "").lower()
         txt = _extract_msg_text(obj)
-        is_assistant = (src == "MODEL" or typ in ("PLANNER_RESPONSE", "ASSISTANT_RESPONSE") or role == "assistant")
+        # KI-452: a tool's answer is source MODEL too (type GENERIC, RUN_COMMAND, ...): a file or a log read, not a word of the reply
+        is_assistant = typ in ("PLANNER_RESPONSE", "ASSISTANT_RESPONSE") or not typ and src == "MODEL" or role == "assistant"
         is_user = (src in ("USER_EXPLICIT", "USER") or typ == "USER_INPUT" or role == "user")
         if is_assistant and txt.strip():
             parts.append(txt)
@@ -1101,6 +1104,17 @@ def _after_stop_gate(args, payload, rems):
         UNCHECKED.append(("使用者在這一輪說的話（要不要記成需求）", exc))
 
 
+def _queued(args, payload, source):
+    """The queue has this reminder, so the one kept in notices.py counts as said."""
+    try:
+        notices = _COMMON.load_base_tool("notices", here=HERE, prefix="_agy_bridge_")
+        home = notices.home(payload.get("cwd") or resolve_stop_repo(args.repo, payload))
+        if home is not None and payload.get("conversationId"):
+            notices.given(home, payload["conversationId"], [source])
+    except Exception as exc:  # noqa: BLE001 - a reminder never costs the hook its job
+        UNCHECKED.append(("對話語言的提醒（可能會說兩次）", exc))
+
+
 def cmd_stop_check(args):
     """Handle Antigravity Stop hook: 4.0.0 B7 stop hooks + RESUME_STATE freshness once per fingerprint."""
     payload = read_stdin_json()
@@ -1129,6 +1143,8 @@ def cmd_stop_check(args):
             for r in rems:
                 if args.state_dir:
                     queue_alert(args.state_dir, conv_id, r)
+            if rems and args.state_dir:
+                _queued(args, payload, f"lang:{conv_id}")  # 6.0.0: lang_check keeps it in notices.py too; said once
         if getattr(args, "stop_gate", False):
             sg_args = ["--hook", "stop", "--hook-format", "json"]
             if cfg_path:
@@ -1237,7 +1253,7 @@ def main(argv=None):
 
     s1 = sub.add_parser("session-start", help="SessionStart hook: inject RESUME_STATE header + open items + optional N11 log")
     s1.add_argument("--resume", help="path to RESUME_STATE.md")
-    s1.add_argument("--max-bytes", type=int, default=2048, help="max injected UTF-8 bytes (default 2048)")
+    s1.add_argument("--max-bytes", type=int, help="max injected UTF-8 bytes (default: the base resume_inject caps, 3072 / 2048)")
     s1.add_argument("--state-dir", help="bridge state directory for compaction tracking")
     s1.add_argument("--config", help="4.0.0: director_work.json for P-LANG and runtime.rules_load")
     s1.add_argument("--rules-load-log", help="4.0.0 N11: JSONL log for doctor.py --rules-load-record")
@@ -1255,7 +1271,7 @@ def main(argv=None):
     s3 = sub.add_parser("pre-invocation", help="PreInvocation hook: drain queued alerts & check compaction")
     s3.add_argument("--state-dir", required=True)
     s3.add_argument("--resume", help="RESUME_STATE.md to re-inject on new CHECKPOINT")
-    s3.add_argument("--max-bytes", type=int, default=2048)
+    s3.add_argument("--max-bytes", type=int)
     s3.add_argument("--config", help="4.0.0: director_work.json for P-LANG and compaction LANG line")
     s3.add_argument("--lang-hook", action="store_true", help="4.0.0 P-LANG: run lang_check --hook prompt once per reply")
     s3.add_argument("--brief", help="5.0.0 KI-017: DIRECTOR/BRIEF.md approved from the user's words in the transcript")

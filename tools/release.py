@@ -100,7 +100,9 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
              whose commit is not in it, a switch that is off and nobody decided, a result nobody decided, an item of a list of
              put-off work with no end. `~` lines. What has no result (request_ledger.NO_RESULT: no owner, past its date, nobody
              decided, never read) stops a version for the user; a test version (1.2.0-beta.1, -alpha, -rc, -dev, -test) is only
-             told, `STEP requests: WARN`. No DIRECTOR folder with work handed out: SKIP
+             told, `STEP requests: WARN`. For a version for the user the checks of the table (檢查 `...`) run too, when HEAD is that
+             commit and nothing is uncommitted: one that fails stops; one that cannot run, or that passes without its change
+             too (tried in a temporary folder), is told (KI-465). No DIRECTOR folder with work handed out: SKIP
   delivery   3.0.0 B3 (C2 hard line, from cdx_release): when <director>/evidence/DELIVERY.json exists (default
              DIRECTOR/ of the repo, --director or "director" in the config), `delivery.py check --delivered <the
              checked commit>` must exit 0 with `DELIVERY_CHECK: PASS`: the commit about to be pushed is the delivered,
@@ -421,6 +423,7 @@ class Release:
         self.director = pathlib.Path(director) if director else repo / config["director"]
         self.target = self.verified_remote = None  # 3.0.0 B3: set by pin() right after the state step
         self.releasing = None  # the version check_version() read
+        self.known = {}  # 6.0.0 (KI-472): what git said of a commit; a commit does not change, HEAD, a branch and the remote do
         self.today = None  # 5.0.0 C2W (KI-195): the release day for the heading date (tests: --release-day), else today
 
     def pin(self):
@@ -509,15 +512,30 @@ class Release:
         self.step("state", "OK", f"{detail}; merged into {target} ({self.head()[:10]})")
         return "merged"
 
+    def has(self, name):
+        """Whether the commit being released has this file. Every step asked git again (6.0.0, KI-472): once pin() has set the commit, its list
+        of files is read once. Never for what may move meanwhile: push(), still_target() and tag_step() ask git and the remote themselves."""
+        if not self.target:
+            return bool(git(self.repo, "ls-tree", "--name-only", "HEAD", "--", name))
+        files = self.known.get(self.target)
+        if files is None:
+            files = self.known[self.target] = set(git(self.repo, "ls-tree", "-r", "-z", "--name-only", "--full-tree", self.target).split("\0"))
+        return name in files
+
     def at_head(self, name):
         """A file's text as committed at HEAD (never the working tree), or None when HEAD has no such file. 4.0.0 B9e:
         a git that fails is a RuntimeError with git's own words, never "HEAD has no such file"."""
-        if not git(self.repo, "ls-tree", "--name-only", "HEAD", "--", name):
+        if ("text", name) in self.known:
+            return self.known["text", name]
+        if not self.has(name):
             return None
-        proc = git(self.repo, "show", f"HEAD:{name}", check=False)
+        proc = git(self.repo, "show", f"{self.target or 'HEAD'}:{name}", check=False)
         if proc.returncode != 0:
             raise RuntimeError(f"git show HEAD:{name}: {(proc.stderr or proc.stdout).strip()[:400] or 'no output'}")
-        return proc.stdout.lstrip("\ufeff")
+        text = proc.stdout.lstrip("\ufeff")
+        if self.target:
+            self.known["text", name] = text
+        return text
 
     def read_version(self):
         if self.version:
@@ -616,7 +634,7 @@ class Release:
             path = self.repo / self.config["ledger"]
         else:
             path = self.director / "KNOWN_ISSUES.md"
-        ships = git(self.repo, "ls-tree", "--name-only", "HEAD", "--", "tools/known_issues_check.py")
+        ships = self.has("tools/known_issues_check.py")
         if not path.is_file() and (ships or path_named):  # 6.0.0 (KI-423): what a release needs and nobody finds stops it
             raise Stop(f"the known-issues ledger {path.name} is not there ({path.as_posix()}): nobody knows what is still open",
                        "write it (templates/KNOWN_ISSUES.md: every problem of this version, its owner, red and green commit), or name it: --ledger "
@@ -729,7 +747,7 @@ class Release:
     def readme(self):
         """3.0.0 (PO 11-28): a series README has every section; no exit code or no PASS line is FAIL."""
         # 4.0.0 B9e: ls-tree, so a git that fails stops the release (RuntimeError) instead of skipping the README gate
-        if not git(self.repo, "ls-tree", "--name-only", "HEAD", "--", "tools/readme_check.py"):
+        if not self.has("tools/readme_check.py"):
             self.lost("tools/readme_check.py")
             self.step("readme", "SKIP", "HEAD has no tools/readme_check.py: not a DIRECTOR-WORK series repo")
             return
@@ -753,7 +771,7 @@ class Release:
     def size(self):
         """5.0.0 C3L4 (KI-170): memory_size_check.size_limits on the checkout (the worktree step made it equal HEAD):
         the must-read chain (24 KB) and each platform rule file it holds (200 lines). Anything not OK stops."""
-        if not git(self.repo, "ls-tree", "--name-only", "HEAD", "--", "tools/memory_size_check.py"):
+        if not self.has("tools/memory_size_check.py"):
             self.lost("tools/memory_size_check.py")
             self.step("size", "SKIP", "HEAD has no tools/memory_size_check.py: no size limits to measure")
             return
@@ -797,7 +815,7 @@ class Release:
 
     def regress(self, version):
         """5.0.0 C2W (KI-004): the tests added after the previous release pass 3 runs in a row (regress_all --new)."""
-        if not git(self.repo, "ls-tree", "--name-only", "HEAD", "--", "tools/regress_all.py"):
+        if not self.has("tools/regress_all.py"):
             self.lost("tools/regress_all.py")
             self.step("regress", "SKIP", "HEAD has no tools/regress_all.py: no regression registry")
             return
@@ -824,7 +842,7 @@ class Release:
         for rev in (f"v{since}", since) if since else ():
             if run(["git", "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}"], self.repo).returncode == 0:
                 tag = tag or rev
-        checks = git(self.repo, "ls-tree", "--name-only", "HEAD", "--", "tools/regress_all.py")
+        checks = self.has("tools/regress_all.py")
         if not checks:
             self.lost("tools/regress_all.py")
         if tag is None and since and checks:
@@ -851,7 +869,10 @@ class Release:
         """6.0.0 (KI-423): a check of the previous release that HEAD no longer has stops the release; one it never had is a SKIP."""
         since = self.previous_version(self.releasing) if getattr(self, "releasing", None) else None
         for rev in (f"v{since}", since) if since else ():
-            if run(["git", "cat-file", "-e", f"{rev}:{tool}"], self.repo).returncode == 0:
+            if ("release", rev) not in self.known:
+                asked = run(["git", "ls-tree", "-r", "-z", "--name-only", "--full-tree", rev], self.repo)
+                self.known["release", rev] = set(asked.stdout.split("\0")) if asked.returncode == 0 else set()
+            if tool in self.known["release", rev]:
                 raise Stop(f"{tool} was in {rev} and is not in HEAD: its check cannot run, and a check that did not run is no pass",
                            f"bring it back (git checkout {rev} -- {tool}), commit, run again")
 
@@ -869,7 +890,7 @@ class Release:
         """5.0.0 C3W hook #2 (KI-161 ③): DW rules changed since the previous release are named in the CHANGELOG
         section of VERSION with its 對齊初衷 line (rule_change.py changelog). Exit 1 stops; no tool or no previous
         release tag in the repo: SKIP."""
-        if not git(self.repo, "ls-tree", "--name-only", "HEAD", "--", "tools/rule_change.py"):
+        if not self.has("tools/rule_change.py"):
             self.lost("tools/rule_change.py")
             self.step("rules", "SKIP", "HEAD has no tools/rule_change.py: no rule-change check")
             return
@@ -900,7 +921,7 @@ class Release:
     def manual_steps(self):
         """5.0.0 C3W hook #2 (KI-040, L4 ruling): manual_step_scan.py on the pack of the checkout (README, docs/,
         templates/, tools/README.md, guard_rules.json); any hit (a step handed to the user) stops."""
-        if not git(self.repo, "ls-tree", "--name-only", "HEAD", "--", "tools/manual_step_scan.py"):
+        if not self.has("tools/manual_step_scan.py"):
             self.lost("tools/manual_step_scan.py")
             self.step("manual", "SKIP", "HEAD has no tools/manual_step_scan.py: no manual-step scan")
             return
@@ -1047,7 +1068,8 @@ class Release:
                 self.step("requests", "SKIP", f"no {self.director.name}/REQUESTS.md and no work handed out there")
                 return
             config = config_path or self.director / "director_work.json"
-            found = module.look(self.director, config if pathlib.Path(config).is_file() else None, self.repo, self.target)
+            found = module.look(self.director, config if pathlib.Path(config).is_file() else None, self.repo, self.target,
+                                run=final, prove=final)  # KI-465: the checks run on the commit that goes out, for the version the user gets
         except Exception as error:  # noqa: BLE001 - said; what was not looked at is no pass
             if final:
                 raise Stop(f"what the user asked for was not checked ({type(error).__name__}: {error})",

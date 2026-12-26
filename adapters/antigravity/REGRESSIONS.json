@@ -459,6 +459,70 @@
       "expect": "before the card is approved a replace_file_content of three lines in a tracked file and its commit run in the user's own conversation; a core file, four lines, a new file, a subagent and an unknown conversation wait",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_487_agy_command_in_parts",
+      "ki": "KI-487",
+      "added": "6.0.0",
+      "expect": "a command that comes as a list of words is judged as one line by the guard, the spec gate and the plugin seatbelt; one nothing can read stops once, then is said",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_b20_agy_language_said_once_and_resume_cap",
+      "ki": "KI-486",
+      "added": "6.0.0",
+      "expect": "the Stop language reminder reaches the model once; the resume text takes the base caps (3 KB with the four header keys)",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_448_agy_an_agreed_action_waits_for_no_card",
+      "ki": "KI-448",
+      "added": "6.0.0",
+      "expect": "an action the user agreed to is not stopped a second time by the spec gate",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_449_agy_the_wake_line_runs",
+      "ki": "KI-449",
+      "added": "6.0.0",
+      "expect": "a command a DW message tells the agent to run is not stopped by the agy checks",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_450_agy_the_own_pending_page",
+      "ki": "KI-450",
+      "added": "6.0.0",
+      "expect": "with no registered Director the user's own conversation writes PO_PENDING.md",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_451_agy_a_reading_tool_is_not_asked_about",
+      "ki": "KI-451",
+      "added": "6.0.0",
+      "expect": "the three reading tools of the plugin are not asked about",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_452_agy_a_tool_answer_is_not_the_reply",
+      "ki": "KI-452",
+      "added": "6.0.0",
+      "expect": "the language check reads the agent's replies, not tool output",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_474_agy_a_fast_reading_tool_reads_no_credentials",
+      "ki": "KI-474",
+      "added": "6.0.0",
+      "expect": "the plugin's fast reading tools read no credentials",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
     }
   ]
 }

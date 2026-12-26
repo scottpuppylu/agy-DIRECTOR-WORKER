@@ -16,14 +16,19 @@ release.py run it; install.py makes the empty table.
                                                                           --key M-1a2b3c4d --answer 算數|不算 [--note WHY]: read once, not asked again
   python -I -X utf8 tools/request_ledger.py handover --director DIRECTOR   the draft of what the user reads when work is handed in (KI-399):
                                                                           what he asked for, what was decided for him, what is not done
+  python -I -X utf8 tools/request_ledger.py left --order WO-20 [--report FILE] --director DIRECTOR   the requests and decisions that go to that order;
+                                                                          the ones its report does not name are marked (KI-458)
   python -I -X utf8 tools/request_ledger.py seen --upto ID [--note 無新要求]      the director has read what the user said up to ID
 
 DIRECTOR/REQUESTS.md, one row per request of the user (the format of the 5.1.0 interim patch; old tables stay valid):
   | 編號 | 要求 | 在成品裡怎麼看到 | 狀態 | 證據 | 負責人 | 期限 |      狀態: 未生效, 已生效 or 不做
 What the cells may hold besides words, so that a program can look:
-  a commit (`a1b2c3d`)                  已生效: it is in the delivered version, or its title is there (cherry-pick, squash)
+  a commit (`a1b2c3d`)                  已生效: what it changed is in the delivered version, under any number or title
+  看過 k1a2b3c4d 改寫成新版選單           the director read what became of that commit; holds until those lines change again
   開關 config/flags.json:newMenu=true   已生效: the delivered version of that file says so
-  檢查 `python tools/x.py`              only run with --run (exit 0 = seen); otherwise listed as not run
+  檢查 `python tools/x.py`              run with --run, and by release.py for a version for the user: exit 0 = seen; only where the folder is the
+                                        delivered commit with nothing uncommitted
+  不做 with 開關, 檢查 or 沒有 `舊按鈕` 在 src/   in 證據: it is looked for in the delivered version, and must not be there (KI-466)
 
 The delivered version: --rev, else "requests": {"delivered": REF} in director_work.json, else the commit of
 evidence/DELIVERY.json, else the newest version tag, else the trunk. The CHECKED line says which one it was.
@@ -32,9 +37,22 @@ evidence/DELIVERY.json, else the newest version tag, else the trunk. The CHECKED
   REQUEST_INCOMPLETE      a row without its 7 cells, or 未生效 without a way to see it, an owner or a date
   REQUEST_OVERDUE         未生效 and the date is past
   REQUEST_NO_EVIDENCE     已生效 or 不做 with an empty 證據
-  REQUEST_NOT_DELIVERED   已生效, and its commit is not in the delivered version
+  REQUEST_NOT_DELIVERED   已生效, and what its commit did is not in the delivered version: never merged, reverted, or all of it gone
+  REQUEST_CHANGED_LATER   已生效, and only a part of it is there, or a part was turned back: the director looks once (看過 k...)
+  REQUEST_UNSEEN          已生效, and git could not say, or not in time (at a hook the rest comes the next time: NOTE COMMITS_UNFINISHED)
   REQUEST_SWITCH_OFF      已生效, and the switch it names has another value there, or is not there
-  REQUEST_CHECK_FAILED    --run: its check did not pass
+  REQUEST_CHECK_FAILED    --run: its check ran and did not pass
+  REQUEST_CHECK_UNKNOWN   --run: it could not run (no such program or module, too long): neither passed nor failed
+  REQUEST_CHECK_UNSEEN    release.py, a version for the user: it could not run or was not run, and the row has no other proof that holds; stops like REQUEST_UNSEEN
+  REQUEST_CHECK_NOT_RUN   --run: this folder is not the delivered version, so it was not run
+  REQUEST_CHECK_PROVES_NOTHING   release.py: it passes also without the change (tried in a temporary folder)
+  REQUEST_STILL_THERE     不做, and the delivered version still has it
+  REQUEST_ROW_GONE, REQUEST_PUT_BACK, REQUEST_NOBODY, REQUEST_ORDER_DONE, REQUEST_ID_UNKNOWN   KI-458: a row not done that left the table, put
+                          back twice, with no order for 7 days, whose orders are all closed; an order that names a row nobody has
+  DECISION_ORDER_DONE     KI-458: decisions that go to a closed order (去處：WO-20) and that no report or verdict of it names
+  HANDOVER_NOT_EMPTY      KI-458: the last message to the user says nothing is left, and the records say otherwise
+  BETTER_WAY_OPEN         KI-469: a better way in a report (BETTER_WAY: - BW-1 ...) without 採用, 不採用 + why, 之後做 + when
+                          (these are reminders only; each k-number is answered once, 看過 k... 一句原因, in REQUESTS.md or the register)
   USER_SAID_MORE          KI-375: the user said something after the table was last written, and nobody recorded that it holds
                           no new request (heard.py: two times are compared, no wording is judged)
   SWITCH_UNDECIDED        a switch that is off in a flags / features / switches file of the delivered version, or one the
@@ -60,16 +78,18 @@ Always printed: CHECKED (what was looked at) and NOT_CHECKED (what was not). Whe
 director to read. At a hook the worktrees are looked at for HOOK_SECONDS at most, the rest the next time (NOTE
 WORKTREES_UNFINISHED); `check` typed by hand looks at all of them.
 Settings, all optional: "requests": {"repo", "delivered", "switch_files": [..], "switches_ok": {name or pattern: reason},
-"later_lists": [files], "later_outcomes": file, "later_ok": {file name: reason},
+"check_seconds": 900 (all checks together), "later_lists": [files], "later_outcomes": file, "later_ok": {file name: reason},
 "switch_patterns": [{"match": "OptIn\\(\"([^\"]+)\"\\)", "files": ["src/**/*.cs"]}], "results_days": 7, "results_ok":
 {branch, worktree folder or path pattern: reason}}. A switch the user chooses himself, a parameter or a switch for
 developers goes in switches_ok. switch_patterns: group 1 of match is the name; [] says the code holds no switches.
 Last line REQUESTS: OK|WARN rows=n warnings=n; exit 0, 1 only with --strict, 2 when it cannot run.
 """
 import argparse
+import collections
 import concurrent.futures
 import contextlib
 import datetime
+import difflib
 import fnmatch
 import hashlib
 import importlib.util
@@ -77,9 +97,12 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
+import threading
 import time
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -102,8 +125,8 @@ SWITCH_WORDS = {"flag", "flags", "feature", "features", "switch", "switches", "t
 SWITCH_TYPES = {".json", ".yaml", ".yml", ".toml", ".ini", ".cfg"}
 OFF_LINE = re.compile(r"^\s*[\"']?([A-Za-z][\w.-]*)[\"']?\s*[:=]\s*[\"']?(?:false|off|disabled)[\"']?\s*,?\s*(?:[#;/].*)?$", re.I)
 # KI-342: what has no result in the version for the user stops that release (release.py, gate_check.py --final)
-NO_RESULT = ("REQUESTS_NONE", "REQUEST_INCOMPLETE", "REQUEST_OVERDUE", "REQUEST_NO_EVIDENCE", "REQUEST_NOT_DELIVERED", "REQUEST_SWITCH_OFF",
-             "REQUEST_CHECK_FAILED", "RESULT_UNDECIDED", "LATER_NOT_READ", "LATER_NO_END", "LATER_WAKE_PASSED", "LATER_WAKE_GONE")
+NO_RESULT = ("REQUESTS_NONE", "REQUEST_INCOMPLETE", "REQUEST_OVERDUE", "REQUEST_NO_EVIDENCE", "REQUEST_NOT_DELIVERED", "REQUEST_UNSEEN", "REQUEST_SWITCH_OFF",
+             "REQUEST_CHECK_FAILED", "REQUEST_CHECK_UNSEEN", "RESULT_UNDECIDED", "LATER_NOT_READ", "LATER_NO_END", "LATER_WAKE_PASSED", "LATER_WAKE_GONE")
 OLD_COPY = "local_checks/request_ledger.py"
 HOOK_SECONDS, ALL_SECONDS, TREE_SECONDS = 4, 120, 30  # KI-373: the time for all worktrees at a hook, by hand, and for one
 TREES_FRESH = 6 * 3600  # at a hook a worktree looked at within this time is not looked at again
@@ -113,9 +136,24 @@ SAYS = {
     "REQUEST_INCOMPLETE": "缺欄位：要有 7 欄，狀態只能寫 未生效／已生效／不做；未生效要寫在成品裡怎麼看到、負責人和期限",
     "REQUEST_OVERDUE": "過期了還沒生效：今天處理，或告訴使用者原因並改期限",
     "REQUEST_NO_EVIDENCE": "沒有證據：已生效要寫在哪一版看到什麼，不做要寫原因",
-    "REQUEST_NOT_DELIVERED": "寫已生效，但提交不在使用者拿到的版本裡：合進去再改狀態，或改回未生效",
+    "REQUEST_NOT_DELIVERED": "寫已生效，但內容不在使用者拿到的版本裡：合進去再改狀態，或改回未生效；換了做法就把證據改成版本裡的那個提交；有 k 編號的，總監看過確定沒少，就在證據欄加「看過 k… 一句原因」",
+    "REQUEST_CHANGED_LATER": "進了版本，後來又改過，請看一眼還在不在：還在就在證據欄加「看過 k… 一句話」（那一段沒再動就不再問），或把證據改成取代它的提交；不在就改回未生效",
+    "REQUEST_UNSEEN": "查不出來在不在使用者拿到的版本裡，不能當成在：再跑一次 request_ledger.py check；還是查不出來就自己看成品，在證據欄加「看過 k… 看到什麼」",
     "REQUEST_SWITCH_OFF": "寫已生效，但使用者拿到的版本裡開關沒打開：打開，或改寫不做和原因",
     "REQUEST_CHECK_FAILED": "檢查指令沒過：成品裡看不到這個要求",
+    "REQUEST_CHECK_UNKNOWN": "檢查跑不起來，查不出來，不算過也不算沒過：裝好缺的程式、改對指令或縮短時間再跑，不行就自己看成品",
+    "REQUEST_CHECK_UNSEEN": "這一列只有檢查這一個證據，檢查又跑不起來或沒跑，不能當成在：讓它跑得起來，或補提交、開關；都不行就自己看成品，在證據欄加「看過 k… 看到什麼」",
+    "REQUEST_CHECK_NOT_RUN": "檢查沒有跑，沒有對到交付版：這個資料夾不是要交付的那個提交，或有檔沒提交；切到那個提交、把檔提交掉再跑（check --run）",
+    "REQUEST_CHECK_PROVES_NOTHING": "這個檢查看不出這次修改：把那次修改拿掉再跑一次，還是會過。改成真的去看那個功能的檢查；確定沒問題就在證據欄加「看過 k… 一句原因」",
+    "REQUEST_STILL_THERE": "寫不做，但使用者拿到的版本裡還有：拿掉，或改寫實際的狀態",
+    "REQUEST_ROW_GONE": "還沒做的要求從表裡不見了：放回去；真的不要了，就在 REQUESTS.md 或 DECISION_REGISTER.md 寫「看過 k… 一句原因」（搬到別的檔、換編號不會列）",
+    "REQUEST_PUT_BACK": "還沒做，期限已經往後改了兩次以上：今天決定做、不做，或告訴使用者原因；說明過就寫「看過 k… 一句原因」",
+    "REQUEST_NOBODY": "登記一個多星期了，沒有任何工單提到它，像是沒有人在做：派出去，或寫不做；不用開單就寫「看過 k… 一句原因」",
+    "REQUEST_ORDER_DONE": "負責它的工單都結案了，要求還寫未生效：看成品，做到了就改狀態，漏做了就再派；另有原因寫「看過 k… 一句原因」",
+    "REQUEST_ID_UNKNOWN": "工單的 TRACES_TO 寫了要求表沒有的編號：打錯字就改，列被刪掉就放回去；沒關係就寫「看過 k… 一句原因」",
+    "DECISION_ORDER_DONE": "這些決定指派給已經結案的工單，回報和裁決都沒提到：看成品做到沒，漏做就再派；看過就寫「看過 k… 一句原因」",
+    "HANDOVER_NOT_EMPTY": "給使用者的交件寫「還有什麼沒做：沒有」，但紀錄裡還有：照 `request_ledger.py handover` 印的補上，或把紀錄改對",
+    "BETTER_WAY_OPEN": "做的人提了更好的做法，總監還沒回：在這張單的裁決「D. 取捨」寫一行「BW-1：採用」、「BW-1：不採用，因為…」或「BW-1：之後做，等 <哪一版／哪張單／哪一天>」",
     "SWITCH_UNDECIDED": "這些開關關著，沒有人決定要不要開：在 REQUESTS.md 記一列（負責人、期限），或寫不做和原因",
     "SWITCH_PATTERN_BROKEN": "requests.switch_patterns 讀不懂或一個開關都沒找到，當作檢查壞掉：對一下樣式和檔案範圍",
     "WORK_UNCOMMITTED": "改了沒提交，而且放著沒動：提交、寫明不用，或在成果表寫負責人和期限（資料夾名稱要寫進那一列）",
@@ -236,8 +274,9 @@ def home_of(folder):
 class Repo:
     """One checkout and the version the user gets out of it. version is None when git cannot say."""
 
-    def __init__(self, folder, rev=None, conf=None, director=None, trunk=None):
+    def __init__(self, folder, rev=None, conf=None, director=None, trunk=None, quick=False):
         self.folder, self.version, self.name, self.trunk = pathlib.Path(folder), None, "", None
+        self.director, self.quick, self._records, self.delivered = director, quick, None, Delivery(self)
         if shutil.which("git") is None or git(folder, "rev-parse", "--git-dir")[0] != 0:
             return
         self.trunk = self.trunk_of(trunk)
@@ -274,25 +313,481 @@ class Repo:
             yield tag, "最新的版本標籤"
         yield self.trunk or "HEAD", "主幹，沒有交付紀錄也沒有版本標籤"
 
-    def holds(self, sha):
-        """True / False: is the commit in the delivered version, by itself or by its title; None: not a commit here."""
-        full = self.commit(sha)
-        if full is None:
-            return None
-        code, _ = git(self.folder, "merge-base", "--is-ancestor", full, self.version)
-        if code == 0:
-            return True
-        if code != 1:
-            return None  # a shallow clone or a git that failed: not judged
-        title = git(self.folder, "log", "-1", "--format=%s", full)[1].strip()
-        if len(title) < 12:
-            return False
-        code, out = git(self.folder, "log", "-F", f"--grep={title}", "-1", "--format=%h", self.version)
-        return bool(out.strip()) if code == 0 else None
+    @property
+    def records(self):
+        """The DIRECTOR folder as git names it, or "": its files are written all day and say nothing about what a commit was for."""
+        if self._records is None:
+            code, top = git(self.folder, "rev-parse", "--show-toplevel")
+            try:
+                here = pathlib.Path(self.director).resolve().relative_to(pathlib.Path(top.strip()).resolve()).as_posix() if self.director and code == 0 else ""
+            except ValueError:
+                here = ""
+            self._records = "" if here == "." else here
+        return self._records
+
+    def delivery(self, sha):
+        """What is left of a commit in the delivered version (Delivery.look); None: not a commit here."""
+        return self.delivered.ask([sha])[sha]
 
     def text(self, path):
         code, out = git(self.folder, "show", f"{self.version}:{path}")
         return out if code == 0 else None
+
+
+# ---- KI-445, KI-446, KI-447: is what a commit did still in the delivered version ----
+# What counts is the content, never the title: the lines the commit put in (and took out) against the same files of the delivered version.
+# A repeated line counts by its number, so a revert is seen although the line stands elsewhere in the file too.
+
+DELIVERED = "delivered_commits.json"
+RULES = 2  # raise it when the comparison changes: what was kept of the older one is not used
+COMMIT_QUICK, COMMIT_SECONDS, ONE_COMMIT = 3, 60, 15  # seconds for all commits at a hook, by hand, and for one commit
+LOOK_FILES, LOOK_BYTES, LANDINGS = 300, 1024 * 1024, 100  # files looked at in one commit; a larger file is compared as a whole; versions looked through
+FILE_WEIGHT = 40  # a file counts for no more lines than this, so a big data file does not hide a small one
+KEPT_ENOUGH, HALF, GONE_BELOW = 0.8, 0.5, 0.1  # from HALF on it is later work when less than CUT of it was taken out with nothing in its place
+CUT = 0.2
+TUNED = 0.8  # of the lost lines: each still stands where it stood, with another value or name
+PIECE = re.compile(r"\"[^\"]*\"|'[^']*'|`[^`]*`|[-+]?\d+(?:\.\d+)*\w*|\w+|[^\w\s]")
+OFF_WORDS = {"false", "off", "no", "none", "null", "nil", "never", "disable", "disabled", "hide", "hidden", "remove", "removed", "skip", "stub"}
+LOOKED_AT = re.compile(r"看過[\s*`]*k([0-9a-f]{8})[`*]*([^；;]*)", re.I)
+STATES_OF = {"whole": "內容都在", "minor": "後來小改過", "part": "只剩一部分", "back": "有一部分被改回原樣", "gone": "整段不見", "reverted": "被撤回",
+             "tuned": "同一個位置的數值或名稱又改過", "missing": "沒有（全部）進到版本裡", "empty": "沒有內容可對", "unseen": "查不出來"}
+
+
+class Unseen(Exception):
+    """Git gave no answer, or not in time: nothing is said about the commit, and that is no pass."""
+
+
+def words_of(line):
+    return re.findall(r"\w+|[^\w\s]", line)
+
+
+def file_lines(data):
+    """The lines of one file for the comparison (spaces and line ends do not count), or None: it is compared as a whole (binary, LFS pointer)."""
+    if b"\0" in data[:8000] or data.startswith(b"version https://git-lfs"):
+        return None
+    return [" ".join(line.split()) for line in data.decode("utf-8-sig", "replace").splitlines() if line.strip()]
+
+
+def alike(a, b):
+    """Is one line the other one with a value or a word changed?"""
+    match = difflib.SequenceMatcher(None, a, b, False)
+    return match.real_quick_ratio() >= 0.6 and match.quick_ratio() >= 0.6 and match.ratio() >= 0.6
+
+
+def only_tuned(old, new):
+    """Is NEW the line OLD with another value or another name in it: the same shape, a word in common, and nothing turned off, emptied or set to 0?"""
+    a, b = PIECE.findall(old), PIECE.findall(new)
+    is_word = lambda piece: len(piece) > 1 and piece[0] in "\"'`" or bool(re.search(r"\w$", piece))  # noqa: E731
+    if [x if not is_word(x) else "" for x in a] != [x if not is_word(x) else "" for x in b]:
+        return False
+    small = lambda piece: {w.lower() for w in re.findall(r"[A-Z]?[a-z]+|[A-Z]+", piece)}  # noqa: E731
+    for x, y in zip(a, b):
+        if x != y and ((small(y) - small(x)) & OFF_WORDS or re.fullmatch(r"[-+]?0+(?:\.0+)?|([\"'`])\s*\1", y)):
+            return False
+    return any(x == y and is_word(x) for x, y in zip(a, b)) or alike(old, new)
+
+
+def still_said(before, line, now):
+    """Does NOW still hold every piece the commit put into this line (BEFORE: the lines it replaced), with nothing turned off beside it? Settings that
+    stand in one long line get new neighbours, and are there all the same."""
+    a, b, c = PIECE.findall(max(before, key=lambda l: difflib.SequenceMatcher(None, l, line, False).quick_ratio(), default="")), PIECE.findall(line), PIECE.findall(now)
+    changes = [(i, j) for tag, _, _, i, j in difflib.SequenceMatcher(None, a, b, False).get_opcodes() if tag in ("insert", "replace")]
+    if not a or not changes or 2 * sum(j - i for i, j in changes) > len(b) or OFF_WORDS & ({w.lower() for w in c} - {w.lower() for w in b}):
+        return False
+    held = "\0" + "\0".join(c) + "\0"
+    return all("\0" + "\0".join(b[max(0, i - 2):j]) + "\0" in held for i, j in changes)
+
+
+def pairs_of(lines):
+    return list(zip([None, *lines], [*lines, None]))
+
+
+class Text:
+    """One version of one file: its lines, how often each stands there, and which stand beside each other. No file: no lines."""
+
+    def __init__(self, data):
+        self.lines = file_lines(data) if data is not None else []
+        self.whole = self.lines is None
+        self.lines = self.lines or []
+        self.count = collections.Counter(self.lines)
+        self.pairs = set(pairs_of(self.lines))
+        self.packed = self.index = None
+
+    def squeezed(self):
+        if self.packed is None:
+            self.packed = re.sub(r"\s", "", "".join(self.lines))
+        return self.packed
+
+    def holds_inside(self, line, before):
+        """Is LINE part of this text, only not as a line of its own: broken over lines, or in a longer one (the older version's lines left out)?"""
+        packed, want = re.sub(r"\s", "", line), words_of(line)
+        if len(packed) >= 8 and packed in self.squeezed() and packed not in before.squeezed():
+            return True
+        if self.index is None:
+            self.index = {}
+            for new in [words_of(l) for l in self.count if l not in before.count and len(l) < 2000][:5000]:
+                for word in set(new):
+                    self.index.setdefault(word, []).append(new)
+        for have in min((self.index.get(w, []) for w in want if re.match(r"\w", w)), key=len, default=[])[:200]:
+            rest = iter(have)
+            if len(have) > len(want) and all(w in rest for w in want):
+                return True
+        return False
+
+
+def of_file(old, new, now, fork=None):
+    """What is left of one file's change, or None when nothing can be compared line by line. old, new, now, fork: Text of the version before the
+    commit, the commit, the delivered version, and where a commit that is no part of it branched off."""
+    real = [line for line in {**old.count, **new.count} if re.search(r"\w", line)]
+    counts = [{l: t.count[l] for l in real if t.count[l]} for t in (old, new, now, fork or old)]
+    if not any(counts[1].get(l, 0) != counts[0].get(l, 0) for l in real):  # only moved about, or only brackets: which line follows which
+        counts = [collections.Counter(pairs_of(t.lines)) for t in (old, new, now, fork or old)]
+    o, n, v, f = counts
+    out = {"added": 0, "kept": 0, "inside": 0, "lost": [], "removed": 0, "back": 0, "undone": False}
+    near = {line for pair in new.pairs & now.pairs for line in pair}
+    returned = []
+    for line in {**o, **n}:
+        change = n.get(line, 0) - o.get(line, 0)
+        if change > 0:
+            there = max(v.get(line, 0) - o.get(line, 0), v.get(line, 0) - f.get(line, 0) if fork else 0)
+            there = min(change, max(0, there))
+            beside = there if not isinstance(line, str) or len(line) >= 20 or line in near else 0  # a short line with other neighbours may be another one
+            out["added"] += change
+            out["kept"] += beside
+            if beside < change:
+                out["lost"].append(line)
+                if there or isinstance(line, str) and now.holds_inside(line, old):
+                    out["inside"] += change - beside
+        elif change < 0:
+            back = min(-change, max(0, v.get(line, 0) - n.get(line, 0)))
+            out["removed"] -= change
+            out["back"] += back
+            if back:
+                returned.append(line)
+    if returned and out["lost"] and isinstance(returned[0], str):  # the old line is back and the new one is gone: a switch turned back
+        out["undone"] = any(alike(a, b) for a in out["lost"][:60] for b in returned[:60] if a not in now.count and len(a) < 500 and len(b) < 500)
+    return out
+
+
+class Delivery:
+    """Asks git, within a time, what is left of a commit in one delivered version."""
+
+    def __init__(self, repo):
+        self.repo, self.tree, self.env = repo, None, {**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_OPTIONAL_LOCKS": "0"}
+        self.clock, self.end, self.kept, self.new, self.found = threading.local(), None, {}, {}, {}
+
+    @property
+    def until(self):
+        return min(self.end, getattr(self.clock, "until", self.end))
+
+    def git(self, *args, ask=None, ok=(0,), most=None):
+        left = self.until - time.monotonic()
+        if left <= 0:
+            raise Unseen("時間到")
+        try:
+            done = subprocess.run(["git", "-C", str(self.repo.folder), "-c", "core.quotepath=off", *args], input=ask, capture_output=True,
+                                  timeout=min(left, most or left), env=self.env)
+        except subprocess.TimeoutExpired:
+            raise Unseen("時間到")
+        except (OSError, subprocess.SubprocessError) as error:
+            raise Unseen(type(error).__name__)
+        if done.returncode not in ok:
+            raise Unseen(f"git {args[0]} 失敗")
+        return done.stdout
+
+    def blobs(self, names):
+        """{name: (blob number, size)} of the names (blob numbers or REV:PATH) that are files."""
+        names = [n for n in dict.fromkeys(names) if n and "\n" not in n]
+        rows = self.git("cat-file", "--batch-check", ask="".join(f"{n}\n" for n in names).encode("utf-8")).splitlines() if names else []
+        return {n: (row.split()[0].decode(), int(row.split()[2])) for n, row in zip(names, rows) if re.fullmatch(rb"[0-9a-f]+ blob \d+", row)}
+
+    def texts(self, names):
+        """{name: bytes} of those of them that are no larger than LOOK_BYTES."""
+        want, out = [n for n, (_, size) in self.blobs(names).items() if size <= LOOK_BYTES], {}
+        data, at = self.git("cat-file", "--batch", ask="".join(f"{n}\n" for n in want).encode("utf-8")) if want else b"", 0
+        for name in want:
+            end = data.index(b"\n", at)
+            size = int(data[at:end].split()[-1])
+            out[name] = data[end + 1:end + 1 + size]
+            at = end + 1 + size + 1
+        return out
+
+    def files(self, rev):
+        """{path: (mode, blob number)} of the whole tree."""
+        rows = (row.partition(b"\t") for row in self.git("ls-tree", "-r", "-z", rev).split(b"\0") if row)
+        return {path.decode("utf-8", "replace"): (head.split()[0].decode(), head.split()[2].decode()) for head, _, path in rows}
+
+    def change(self, sha):
+        """(the commit before, [(path, old mode, new mode, old blob, new blob)]); None for no blob. A merge is compared with its first parent."""
+        parent = self.git("rev-list", "--parents", "-n", "1", sha).decode().split()[1:2]
+        args = ["-r", "-z", "--raw", "--no-renames", "--abbrev=64", "--no-commit-id"]
+        out = self.git("diff-tree", *args, parent[0], sha) if parent else self.git("diff-tree", *args, "--root", sha)
+        parts = out.decode("utf-8", "replace").split("\0")
+        rows = []
+        for head, path in zip(parts[::2], parts[1::2]):
+            old_mode, new_mode, old, new, _ = head.lstrip(":").split()
+            rows.append((path, old_mode, new_mode, old if old.strip("0") else None, new if new.strip("0") else None))
+        return (parent[0] if parent else None), rows
+
+    def score(self, rows, now_ids, texts, forks=None):
+        """[(path, result of of_file, or of the file as a whole)] against the blobs in now_ids {path: (mode, blob)}."""
+        out = []
+        for path, old_mode, new_mode, old, new in rows:
+            now = now_ids.get(path)
+            sides = [Text(texts[x]) if x in texts else Text(None) if not x else None for x in (old, new, now and now[1])]
+            if old == new or None in sides or any(s.whole for s in sides):  # mode only, too large, binary, submodule
+                side = 0 if old == new else 1
+                same, was = (now or (None, None))[side] == (new_mode, new)[side], (now or (None, None))[side] == (old_mode, old)[side]
+                if new:
+                    out.append((path, {"added": FILE_WEIGHT, "kept": FILE_WEIGHT * same, "inside": FILE_WEIGHT * (not same and not was and now is not None),
+                                       "lost": [] if same else [None], "removed": 0, "back": 0, "undone": was and old is not None}))
+                else:
+                    out.append((path, {"added": 0, "kept": 0, "inside": 0, "lost": [], "removed": FILE_WEIGHT, "back": FILE_WEIGHT * (not same), "undone": False}))
+                continue
+            fork = forks.get(path) if forks else None
+            out.append((path, of_file(*sides, Text(fork) if fork is not None else None)))
+        return out
+
+    def elsewhere(self, rows, scored, texts, parent):
+        """Lost lines that stand in another file now, one that did not have them before the commit: a renamed file still has them, lines taken
+        out of a file that is still there are only `inside`. Adds to the results; the new places."""
+        ids, places, missing = {r[0]: r for r in rows}, {}, [(p, r) for p, r in scored if r["lost"]]
+        by_blob, by_name = {}, {}
+        for path, (_, blob) in self.tree.items() if missing else ():
+            by_blob.setdefault(blob, []).append(path)
+            by_name.setdefault(path.rsplit("/", 1)[-1], []).append(path)
+        ask, asked = {}, 0
+        for path, result in missing:
+            ask[path] = [] if path in self.tree else [*by_blob.get(ids[path][4], [])[:5], *by_name.get(path.rsplit("/", 1)[-1], [])[:5]]
+            lines = sorted((l for l in result["lost"] if isinstance(l, str) and 8 <= len(l) < 500), key=len, reverse=True)[:4]
+            if lines and asked < 5 and not any(self.tree[p][1] == ids[path][4] for p in ask[path]):
+                asked += 1
+                suffix = pathlib.PurePosixPath(path).suffix
+                say = [re.sub(r" ", "[[:space:]]+", re.sub(r"([][().*+?^${}|\\])", r"\\\1", l)) for l in lines]
+                try:
+                    found = self.git("grep", "-I", "-l", "-z", "-E", *(x for l in say for x in ("-e", l)), self.repo.version,
+                                     *(["--", f"*{suffix}"] if re.fullmatch(r"\.\w+", suffix) else []), ok=(0, 1), most=5)
+                    ask[path] += [f.decode("utf-8", "replace").split(":", 1)[1] for f in found.split(b"\0") if f][:20]
+                except Unseen:
+                    if self.until - time.monotonic() <= 0:
+                        raise
+        names = {p for path in ask for p in ask[path] if p != path}
+        before = [f"{parent}:{p}" for p in names] if parent else []
+        more, was_there = self.texts([self.tree[p][1] for p in names] + before), self.blobs(before)
+        new = {p: Text(more.get(self.tree[p][1])).count - Text(more.get(f"{parent}:{p}")).count for p in names}
+        stands = collections.Counter(line for lines in new.values() for line in lines)
+        for path, result in missing:
+            lost, moved = result["lost"], path not in self.tree
+            for place in [p for p in dict.fromkeys(ask[path]) if p != path]:
+                blob = self.tree[place][1]
+                if lost == [None]:  # as a whole
+                    if blob == ids[path][4] and was_there.get(f"{parent}:{place}", (None,))[0] != blob:
+                        result.update(kept=result["added"], inside=0, lost=[])
+                        places[path] = place
+                        break
+                    continue
+                found = [l for l in lost if isinstance(l, str) and new[place][l]]
+                if len([l for l in found if stands[l] <= 2]) * 2 >= len(lost):  # lines every file of that kind has say nothing about where it went
+                    if moved:
+                        result["kept"] = min(result["added"], result["kept"] + len(found))
+                    else:
+                        result["inside"] = min(result["added"] - result["kept"], result["inside"] + len(found))
+                    lost = result["lost"] = [l for l in lost if l not in found]
+                    places[path] = place
+        return places
+
+    def verdict(self, scored):
+        """(state, share that is there as it was)."""
+        total = lambda key, base: sum(min(r[base], FILE_WEIGHT) * r[key] / r[base] for _, r in scored if r[base])  # noqa: E731
+        added = sum(min(r["added"], FILE_WEIGHT) for _, r in scored)
+        removed = sum(min(r["removed"], FILE_WEIGHT) for _, r in scored)
+        back = total("back", "removed") / removed if removed else 0
+        if not added:
+            kept = 1 - back
+            return ("empty" if not removed else "whole" if not back else "reverted" if kept < GONE_BELOW else "minor" if kept >= KEPT_ENOUGH else "back"), kept
+        kept, inside = total("kept", "added") / added, total("inside", "added") / added
+        undone = any(r["undone"] for _, r in scored) or back >= 0.5
+        if kept + inside < GONE_BELOW:
+            return "reverted" if undone else "gone", kept
+        if undone:
+            return "back", kept
+        if kept > 0.9999:
+            return "whole", 1
+        return ("minor" if kept >= KEPT_ENOUGH else "part"), kept
+
+    def around(self, rows, scored, places):
+        """(what stands now where the lost lines stood, the share of the change that is gone with nothing in its place, the share that only has
+        another value or name there now). The answer of the director holds as long as the first is the same; lines rewritten where they stood are
+        later work, lines taken out are a loss."""
+        ids, parts, cut, tuned, added = {r[0]: r for r in rows}, [], 0, 0, sum(min(r["added"], FILE_WEIGHT) for _, r in scored)
+        for path, result in sorted(scored, key=lambda s: s[0]):
+            if not result["lost"] and not result["back"]:
+                continue
+            new, now = ids[path][4], self.tree.get(places.get(path, path), (None, None))[1]
+            text, out, again, was = now or "-", 0 if now else len(result["lost"]), 0, None
+            if new and now and None not in result["lost"]:
+                hunks, lost = [], {l for l in result["lost"] if isinstance(l, str)}
+                diff = self.git("diff", "--no-ext-diff", "--no-textconv", "--no-color", "-U0", new, now).decode("utf-8", "replace")
+                for hunk in re.split(r"(?m)^@@.*$", diff)[1:]:
+                    sides = {s: [" ".join(l[1:].split()) for l in hunk.split("\n") if l.startswith(s) and l[1:].strip()] for s in "-+"}
+                    here = [l for l in sides["-"] if l in lost]
+                    if here or not lost:
+                        hunks += sides["+"]
+                        out += len(here) if len(sides["+"]) * 4 < len(sides["-"]) else 0
+                        left = sides["+"][:200]
+                        for line in here[:200]:
+                            other = next((l for l in left if only_tuned(line, l)), None)
+                            if other is None and left and len(line) >= 60 and ids[path][3]:
+                                if was is None:
+                                    was = self.git("diff", "--no-ext-diff", "--no-textconv", "--no-color", "-U0", ids[path][3], new).decode("utf-8", "replace")
+                                    was = [[[" ".join(l[1:].split()) for l in h.split("\n") if l.startswith(s)] for s in "-+"] for h in re.split(r"(?m)^@@.*$", was)[1:]]
+                                before = next((b[:50] for b, a in was if line in a), [])
+                                other = next((l for l in left if still_said(before, line, l)), None)
+                            if other is not None:
+                                left.remove(other)
+                                again += 1
+                text = "\n".join(hunks)
+            if result["added"]:
+                cut += min(result["added"], FILE_WEIGHT) * min(1, out / result["added"])
+                tuned += min(result["added"], FILE_WEIGHT) * min(1, again / result["added"])
+            parts.append(f"{path}\0{sorted(map(str, result['lost']))}\0{result['back']}\0{text}")
+        return "\1".join(parts), cut / added if added else 0, tuned / added if added else 0
+
+    def look(self, full):
+        """{"state": one of STATES_OF, "in": is the commit itself in the version, "kept": share, "files": the files that lost something, ...}."""
+        version = self.repo.version
+        code, _ = git(self.repo.folder, "merge-base", "--is-ancestor", full, version, timeout=max(0.1, self.until - time.monotonic()))
+        inside = {0: True, 1: False}.get(code)
+        parent, rows = self.change(full)
+        home = self.repo.records
+        rows = [r for r in rows if not (home and r[0].startswith(home + "/"))] or rows  # the records are written all day: not what was asked for
+        sampled = len(rows) > LOOK_FILES
+        if sampled:
+            rows = [rows[n * len(rows) // LOOK_FILES] for n in range(LOOK_FILES)]
+        if self.tree is None:
+            raise Unseen("讀不到版本的檔案清單")
+        out = {"in": inside, "sampled": sampled, "files": [], "moved": [], "paths": [r[0] for r in rows]}
+        if not rows:
+            return {**out, "state": "empty" if inside else "missing", "kept": 0}
+        if all(r[3] != r[4] and self.tree.get(r[0], (None, None))[1] == r[4] for r in rows):
+            return {**out, "state": "whole", "kept": 1}
+        fork = None
+        if not inside:
+            fork = self.git("merge-base", full, version, ok=(0, 1)).decode().strip() or None
+        texts = self.texts([x for r in rows for x in (r[3], r[4], self.tree.get(r[0], (None, None))[1])] + ([f"{fork}:{r[0]}" for r in rows] if fork else []))
+        forks = {r[0]: texts.get(f"{fork}:{r[0]}") or b"" for r in rows} if fork else None
+        scored = self.score(rows, self.tree, texts, forks)
+        places = self.elsewhere(rows, scored, texts, parent)
+        state, kept = self.verdict(scored)
+        if not inside and state != "whole":
+            landed = None if state == "empty" else self.landed(rows, texts, forks, fork, {p for p, r in scored if r["lost"] or r["back"]})
+            if landed:
+                out["landed"] = landed
+            elif inside is None:
+                raise Unseen("看不出在不在歷史裡")
+            else:
+                state, title = "missing", self.git("log", "-1", "--format=%s", full).decode("utf-8", "replace").strip()
+                with contextlib.suppress(Unseen):  # a title proves nothing, but it helps to find the commit that is meant
+                    out["same_title"] = self.git("log", "-F", f"--grep={title}", "-1", "--format=%h", *([f"{fork}..{version}"] if fork else [version]),
+                                                 most=5).decode().strip() if len(title) >= 12 else ""
+        out.update(state=state, kept=round(kept, 3), moved=[f"{a.rsplit('/', 1)[-1]} 搬到 {b}" for a, b in places.items()][:3],
+                   files=[p for p, r in sorted(scored, key=lambda s: -(len(s[1]["lost"]) + s[1]["back"])) if r["lost"] or r["back"]][:3])
+        if state in ("part", "back", "gone", "reverted"):
+            text, cut, tuned = self.around(rows, scored, places)
+            if state == "part" and kept >= HALF and cut < CUT:
+                out["state"] = "minor"
+            else:
+                if state == "gone" and tuned >= TUNED:
+                    out["state"] = "tuned"
+                out["key"] = hashlib.sha1(f"{full}\0{text}".encode("utf-8")).hexdigest()[:8]
+        return out
+
+    def landed(self, rows, texts, forks, fork, lost):
+        """The commit of the delivered history that had all of it once (squashed or picked, and changed later), or None."""
+        paths = [r[0] for r in rows][:50]
+        old = self.git("log", f"--max-count={LANDINGS}", "--format=%H", *([f"{fork}..{self.repo.version}"] if fork else [self.repo.version]),
+                       "--", *(f":(literal){p}" for p in paths)).decode().split()
+        ids = self.blobs([f"{c}:{r[0]}" for c in old for r in rows])
+        for row in sorted(rows, key=lambda r: r[0] not in lost):  # the files that lost most first: they soon leave no version to look at
+            here = {c: ids.get(f"{c}:{row[0]}", (None,))[0] for c in old}
+            more = {b for b in here.values() if b and b != row[4]}
+            texts.update(self.texts([b for b in more if b not in texts]))
+            fits = {row[4]}
+            for blob in [*more, None]:
+                (_, r), = self.score([row], {row[0]: (row[2], blob)} if blob else {}, texts, forks)
+                if r["kept"] == r["added"] and not r["back"]:
+                    fits.add(blob)
+                if self.until - time.monotonic() <= 0:
+                    raise Unseen("時間到")
+            old = [c for c in old if here[c] in fits]
+            if not old:
+                return None
+        return old[0]
+
+    # what was found is kept: a commit against a version never changes
+
+    def recall(self):
+        if self.repo.director is None:
+            return
+        try:
+            data = json.loads((_load("_runtime").state_home(self.repo.director) / DELIVERED).read_text(encoding="utf-8"))
+            rows, before = dict(data["commits"]), data["version"]
+            if data["rules"] != RULES:
+                return
+            if before != self.repo.version:  # another version: what is whole stays so while nobody touched its files
+                touched = set(self.git("diff", "--name-only", "--no-renames", "-z", before, self.repo.version, most=5).decode("utf-8", "replace").split("\0"))
+                rows = {k: r for k, r in rows.items() if r["state"] == "whole" and not r["moved"] and not touched & set(r["paths"])}
+            self.kept = rows
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, Unseen):
+            pass
+
+    def keep(self):
+        if not self.new or self.repo.director is None:
+            return
+        try:
+            path = _load("_runtime").state_home(self.repo.director) / DELIVERED
+            _load("_runtime").ready_state_dir(path.parent)
+            _load("_common").write_json_atomic(path, {"rules": RULES, "version": self.repo.version, "commits": {**self.kept, **self.new}})
+        except OSError:
+            pass
+        self.new = {}
+
+    def of(self, full):
+        """What `look` says of one commit, or state "unseen" with the reason; `late`: the time for all of them was over."""
+        self.clock.until = time.monotonic() + ONE_COMMIT
+        try:
+            found = self.kept.get(full) or self.look(full)
+            self.new[full] = found
+            return found
+        except (Unseen, ValueError, IndexError, KeyError, OSError) as error:
+            return self.unseen(full, error)
+
+    def unseen(self, sha, error):
+        return {"state": "unseen", "in": None, "why": str(error), "late": time.monotonic() >= self.end, "kept": 0, "files": [], "moved": [], "paths": [],
+                "key": hashlib.sha1(f"{sha}\0{self.repo.version}".encode()).hexdigest()[:8]}
+
+    def ask(self, shas):
+        """{number as written: what is left of it, or None: no commit here} for all of them, some at a time, within the time there is."""
+        shas = [s for s in dict.fromkeys(shas) if s not in self.found]
+        if not shas:
+            return self.found
+        self.end = time.monotonic() + (COMMIT_QUICK if self.repo.quick else COMMIT_SECONDS)
+        self.clock.until = self.end
+        try:
+            rows = self.git("cat-file", "--batch-check", ask="".join(f"{s}^{{commit}}\n" for s in shas).encode()).splitlines()
+        except Unseen as error:  # not even which of the numbers are commits here
+            self.found.update({s: self.unseen(s, error) for s in shas})
+            return self.found
+        full = {s: row.split()[0].decode() for s, row in zip(shas, rows) if re.fullmatch(rb"[0-9a-f]+ commit \d+", row)}
+        self.found.update({s: None for s in shas if s not in full})
+        if full:
+            self.recall()
+            with contextlib.suppress(Unseen):
+                if set(full.values()) - set(self.kept):
+                    self.tree = self.files(self.repo.version)
+            with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+                self.found.update(zip(full, pool.map(self.of, full.values())))
+        return self.found
 
 
 def switch_value(text, path, name):
@@ -349,12 +844,323 @@ def names(text, word):
 
 # ---- the four looks ----
 
+def delivered_code(left, proof):
+    """(the code, how it holds: "whole", "minor", "empty", "read" or None) of one commit. What the director wrote behind 看過 k... holds for this
+    very state of the lines, and only for a commit that is, or once was, in the version: what never got there needs no reading but a merge."""
+    state = left["state"]
+    if state in ("whole", "minor", "empty"):
+        return None, state
+    if left.get("key") and any(key.lower() == left["key"] and len(re.findall(r"\w", why)) >= 2 for key, why in LOOKED_AT.findall(proof)):
+        return None, "read"
+    return {"part": "REQUEST_CHANGED_LATER", "tuned": "REQUEST_CHANGED_LATER", "back": "REQUEST_CHANGED_LATER", "unseen": "REQUEST_UNSEEN"}.get(state, "REQUEST_NOT_DELIVERED"), None
+
+
+def delivered_words(sha, left):
+    """`a1b2c3d4e5 只剩一部分 40%，menu.py，k1a2b3c4d`: no line of the file is shown, it may be a secret."""
+    share = f" {min(99, int(left['kept'] * 100))}%" if left["state"] in ("minor", "part", "back") or left["state"] == "missing" and left["kept"] >= 0.1 else ""
+    return "，".join([f"{sha[:10]} {STATES_OF[left['state']]}{share}", *([left["why"]] if left.get("why") else []), *left["moved"][:1],
+                     *([f.rsplit("/", 1)[-1] for f in left["files"][:2]] if not left["moved"] else []), *([f"版本裡同標題的是 {left['same_title']}"] if left.get("same_title") else []), *([f"k{left['key']}"] if left.get("key") else [])])
+
+
+# ---- KI-465, KI-466: the checks the project wrote behind 檢查, on the delivered version ----
+# Three answers: ok, no (it ran and did not pass), unknown (it could not run, and that is neither). Ideas: GSD Core docs/adr/1606 and
+# verify-command-path-grounding (MIT, Copyright (c) 2026 Open GSD), Spec Kitty acceptance/matrix.py (MIT, Copyright GitHub, Inc., (c) 2026 Open
+# Kitty Community), SpecGuard "change red" (MIT, Copyright (c) 2024 SpecGuard), govctl verification runner (MIT, Copyright (c) 2026 govctl-org).
+
+CHECK_SECONDS, CHECKS_SECONDS = 300, 900  # one check, and all of them with the second runs
+PROVE_BYTES = 300 * 1024 * 1024  # a larger version is not written to a temporary folder
+IN_SHELL = {"cd", "echo", "type", "dir", "set", "if", "for", "exit", "ver", "call", "copy", "del", "test", "true", "false", "[", "export", ".", "source"}
+RUNNERS = re.compile(r"(?:python[\d.]*|py|node|bash|sh|pwsh|powershell|ruby|perl)(?:\.exe)?", re.I)
+NO_PROGRAM = re.compile(r"is not recognized as an internal or external command|不是內部或外部命令|不是内部或外部命令|can't open file '|: command not found", re.I)
+NO_MODULE = re.compile(r"No module named ['\"]?([\w.]+)|Cannot find (?:module|package) ['\"]([^'\"]+)['\"]")
+TEST_PATH = re.compile(r"(?:^|/)(?:tests?|specs?|__tests__|e2e|selftests?)/|(?:^|/)test_[^/]*$|[._-](?:test|spec)\.[^/]+$", re.I)
+ABSENT = re.compile(r"沒有\s*`([^`]+)`\s*(?:在|於)\s*`?([^\s`|，。；]+)`?")
+
+
+def words_in(command):
+    try:
+        return [w.strip("\"'") for w in shlex.split(command, posix=False)]
+    except ValueError:
+        return []
+
+
+def scripts_in(command):
+    """[(a file a runner such as python is to run, is it a module after -m)] of a command."""
+    out, rest = [], iter(words_in(command))
+    for word in rest:
+        if RUNNERS.fullmatch(word.replace("\\", "/").rsplit("/", 1)[-1]):
+            for word in rest:
+                if word in ("-X", "-W"):
+                    next(rest, None)
+                elif word == "-m":
+                    out.append((next(rest, "").replace(".", "/") + ".py", True))
+                    break
+                elif not word.startswith("-"):
+                    out.append((word, False))
+                    break
+                elif word in ("-c", "-e", "-p", "-", "-Command", "--eval"):
+                    break
+    return out
+
+
+def cannot_start(command, root):
+    """Why this command cannot even start, or None. The Windows shell answers 1 for a program that is not there, as a check that fails does, so it is
+    looked at before. Only the first command; what cannot be read for sure is just run."""
+    first = re.match(r"\s*(?:\"([^\"]+)\"|'([^']+)'|([^\s;&|<>()]+))", command)
+    first = next(filter(None, first.groups())) if first else ""
+    if not first or first[0] in "$%@!" or "=" in first or first.lower() in IN_SHELL:
+        return None
+    if not shutil.which(first) and not shutil.which(str(pathlib.Path(root, first))) and not pathlib.Path(root, first).exists():
+        return f"找不到程式 {first}"
+    if RUNNERS.fullmatch(first.replace("\\", "/").rsplit("/", 1)[-1]):
+        for word, module in scripts_in(command)[:1]:
+            if not module and re.search(r"\.\w{1,4}$", word) and not re.search(r"[$%*]", word) and not pathlib.Path(root, word).exists():
+                return f"找不到檔案 {word}"
+    return None
+
+
+def end_tree(proc):
+    """End a check that took too long, with what it started: ending only the shell leaves the real program running."""
+    tree = _load("proc_tree")  # each member is ended only while it still is the process that was written down (KI-104)
+    with contextlib.suppress(OSError, ValueError, subprocess.SubprocessError):
+        tree.end_tree(tree.snapshot(proc.pid))
+    with contextlib.suppress(OSError):
+        proc.kill()
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        proc.wait(10)
+
+
+def files_below(folder):
+    """Every file below FOLDER; a link or a junction counts as a file and is never gone into: it may lead to somebody's own files."""
+    for entry in os.scandir(folder):
+        linked = entry.is_symlink() or getattr(entry.stat(follow_symlinks=False), "st_file_attributes", 0) & 0x400
+        if linked or not entry.is_dir(follow_symlinks=False):
+            yield pathlib.Path(entry.path)
+        else:
+            yield from files_below(entry.path)
+
+
+class Checks:
+    """The checks of the request table, each once, within one time for all of them, and only where the folder is the delivered version."""
+
+    def __init__(self, repo, prove=False, seconds=None):
+        self.repo, self.prove, self.did, self.end = repo, prove, {}, time.monotonic() + (seconds or CHECKS_SECONDS)
+        self.home = self.tree = self.no_tree = None
+        self.begun = False
+        self.files, self.base = set(), {}
+
+    def off_version(self):
+        """Why this folder is not the delivered version, or "". The records of the director are written all day and do not count."""
+        head = self.repo.commit("HEAD") if self.repo.version else None
+        if not head:
+            return "這裡找不到交付版"
+        if head != self.repo.version:
+            return f"資料夾現在是 {head[:10]}，交付版是 {self.repo.version[:10]}"
+        code, out = git(self.repo.folder, "--no-optional-locks", "status", "--porcelain", "-z",
+                        "--untracked-files=" + ("no" if self.begun else "normal"))  # what the checks themselves leave behind is not somebody's work
+        home = self.repo.records
+        left = [p[3:] for p in out.split("\0") if p[2:3] == " " and not (home and (p[3:] + "/").startswith(home + "/"))]
+        return "看不出有沒有未提交的檔" if code else f"有 {len(left)} 個檔沒提交，例如 {left[0]}" if left else ""
+
+    def start(self, command, root, env=None):
+        """(ok | no | unknown, why) of one run in ROOT."""
+        why, left = cannot_start(command, root), min(CHECK_SECONDS, self.end - time.monotonic())
+        if why or left < 1:
+            return "unknown", why or "總時間用完了，還沒跑"
+        with tempfile.TemporaryFile() as said:
+            try:
+                proc = subprocess.Popen(command, shell=True, cwd=root, stdin=subprocess.DEVNULL, stdout=said, stderr=subprocess.STDOUT, env=env,
+                                        start_new_session=os.name != "nt")
+            except (OSError, ValueError) as error:
+                return "unknown", f"跑不起來（{type(error).__name__}）"
+            try:
+                code = proc.wait(left)
+            except subprocess.TimeoutExpired:
+                end_tree(proc)
+                return "unknown", f"{left:.0f} 秒沒跑完"
+            said.seek(max(0, said.seek(0, os.SEEK_END) - 65536))
+            data = said.read()
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            text = data.decode("oem" if os.name == "nt" else "utf-8", "replace")
+        if code == 0:
+            return "ok", "exit 0"
+        missing = [a or b for a, b in NO_MODULE.findall(text)][-1:]
+        if code in (126, 127, 9009) or NO_PROGRAM.search(text[-3000:]):
+            return "unknown", f"有程式不存在或跑不起來（exit {code}）"
+        if missing and not missing[0].startswith(".") and (pathlib.PurePath(missing[0]).is_absolute() or not self.own(missing[0])):
+            return "unknown", f"沒有裝或找不到 {pathlib.PurePath(missing[0]).name}"
+        return "no", f"exit {code}"
+
+    def own(self, name):
+        """Is this module one the project has, or had: then it is not a program somebody forgot to install."""
+        top = re.split(r"[./]", name)[0]
+        code, out = git(self.repo.folder, "log", "-1", "--format=%h", self.repo.version, "--", f":(top,glob)**/{top}.*", f":(top,glob)**/{top}/**")
+        return bool(code or out.strip())
+
+    def run(self, command):
+        """(ok | no | unknown | off, why): `off` is not run, because this folder is not the delivered version."""
+        if command not in self.did:
+            why = self.off_version()
+            self.begun = self.begun or not why
+            self.did[command] = ("off", why) if why else self.start(command, self.repo.folder, {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+        return self.did[command]
+
+    # does the check see the change at all: the same check without it, in a folder of its own
+
+    def place(self):
+        """The delivered version in a temporary folder and the environment for it, once; raises Unseen with the reason."""
+        if self.no_tree:
+            raise Unseen(self.no_tree)
+        if self.tree is None:
+            try:
+                code, out = git(self.repo.folder, "ls-tree", "-r", "-l", "--full-tree", self.repo.version)
+                size = sum(int(row.split()[3]) for row in out.splitlines() if row.split()[3].isdigit()) if code == 0 else None
+                if size is None or size > PROVE_BYTES or shutil.disk_usage(tempfile.gettempdir()).free < size * 2 + 2 ** 28:
+                    raise Unseen("版本太大或暫存空間不夠")
+                if self.repo.folder.resolve() in [pathlib.Path(tempfile.gettempdir()).resolve(), *pathlib.Path(tempfile.gettempdir()).resolve().parents]:
+                    raise Unseen("暫存資料夾在專案裡面")
+                self.home = pathlib.Path(tempfile.mkdtemp(prefix="dw_check_")).resolve()
+                tree = self.home / "version"
+                tree.mkdir()
+                _load("evidence_record").materialize(self.repo.folder, self.repo.version, tree)
+            except Exception as error:  # noqa: BLE001 - said; it is no answer
+                self.no_tree = str(error)[:80] if isinstance(error, Unseen) else f"暫存的一份寫不出來（{type(error).__name__}）"
+                raise Unseen(self.no_tree)
+            self.tree, self.files = tree, set(files_below(tree))
+        return self.tree
+
+    def surroundings(self):
+        """The environment without what leads back to the user's own folder."""
+        own = self.spelled()
+        leads = lambda text: any(o in text.replace("\\", "/").lower() for o in own)  # noqa: E731
+        env = {k: v for k, v in os.environ.items() if k.upper() == "PATH" or not leads(v) and k.upper() not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR")}
+        env.update({k: os.pathsep.join(p for p in v.split(os.pathsep) if not leads(p)) for k, v in env.items() if k.upper() == "PATH"})
+        return {**env, "GIT_CEILING_DIRECTORIES": str(self.home), "PYTHONDONTWRITEBYTECODE": "1"}
+
+    def spelled(self):
+        """The user's folder as a command may write it."""
+        out = set()
+        for folder in (self.repo.folder.absolute(), self.repo.folder.resolve()):
+            text = folder.as_posix().lower()
+            out |= {text, re.sub(r"^([a-z]):", r"/\1", text)}
+        return out
+
+    def clean(self):
+        for path in [p for p in files_below(self.tree) if p not in self.files]:
+            with contextlib.suppress(OSError):
+                path.unlink()
+
+    def sees(self, command, commits):
+        """(yes | no | unknown, why): does the check, which passes, fail when what these commits changed is taken out? The files they changed are put
+        back to what they were before; tests and the files the command names stay. Nothing of the user's folder is touched."""
+        text = command.replace("\\", "/").lower()
+        if any(own in text for own in self.spelled()) or re.search(r"\.\.(?:/|\s|$)|\bcd\s+(?:/d\s+)?[\"']?(?:[a-z]:|[/~%$])", text):
+            return "unknown", "指令寫了固定的路徑，會跑到別的資料夾"
+        try:
+            place = self.place()
+            code, prefix = git(self.repo.folder, "rev-parse", "--show-prefix")
+            root, env = place / prefix.strip(), self.surroundings()
+            if command not in self.base:
+                self.base[command] = self.start(command, root, env)
+            if self.base[command][0] != "ok":
+                return "unknown", f"在另外寫出來的一份裡本來就跑不過（{self.base[command][1]}）"
+            before = self.before(command, commits)
+            if not before:
+                return "unknown", "只改了測試、紀錄或檢查本身"
+            kept = {place / p: (place / p).read_bytes() if (place / p).is_file() else None for p in before}
+            if all(kept[place / p] == data for p, data in before.items()):
+                return "unknown", "交付版和修改前一樣"
+            self.clean()
+            try:
+                self.write({place / p: data for p, data in before.items()})
+                state, why = self.start(command, root, env)
+            finally:
+                self.write(kept)
+                self.clean()
+        except Unseen as error:
+            return "unknown", str(error)
+        except (OSError, subprocess.SubprocessError) as error:  # the folder may be half changed now: nothing more is tried in it
+            self.no_tree = f"暫存的一份改不了（{type(error).__name__}）"
+            return "unknown", self.no_tree
+        return {"ok": "no", "no": "yes"}.get(state, "unknown"), why
+
+    def before(self, command, commits):
+        """{path: what the file held before the first of these commits, None: it was not there}."""
+        named = {re.sub(r"^(?:\./)+", "", w.replace("\\", "/").split("::")[0]) for w in [*words_in(command)[:1], *(w for w, _ in scripts_in(command))]}
+        home, out = self.repo.records, {}
+        code, order = git(self.repo.folder, "log", "--no-walk=sorted", "--format=%H", *commits)
+        for sha in reversed(order.split()) if code == 0 else []:
+            code, paths = git(self.repo.folder, "diff-tree", "-r", "-m", "--first-parent", "--root", "--no-renames", "--no-commit-id", "--name-only", "-z", sha)
+            for path in paths.split("\0") if code == 0 else []:
+                if not path or path in out or path in named or any(path.endswith("/" + n) for n in named if "/" in n) or TEST_PATH.search(path) or home and path.startswith(home + "/"):
+                    continue
+                done = subprocess.run(["git", "-C", str(self.repo.folder), "cat-file", "blob", f"{sha}^:{path}"], capture_output=True, timeout=60)
+                out[path] = done.stdout if done.returncode == 0 else None
+        return out
+
+    @staticmethod
+    def write(files):
+        for path, data in files.items():
+            if data is None:
+                path.unlink() if path.is_file() else None
+            else:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+
+    def close(self):
+        if self.home:
+            shutil.rmtree(self.home, ignore_errors=True)
+            self.home = self.tree = None
+
+
+def still_there(repo, text, where):
+    """(present | absent | unknown, why): is TEXT, letter for letter, in WHERE of the delivered version? A place that is not there and a word that never
+    was in the project are unknown: both look like "gone" and mostly are a slip of the pen. Binary files and the records are not looked at."""
+    where = where.replace("\\", "/").rstrip("/")
+    where = where[2:] if where.startswith("./") else where
+    place = [] if where in ("", ".") else [where]
+    if repo.version is None:
+        return "unknown", "這裡找不到交付版"
+    if place:
+        code, out = git(repo.folder, "ls-tree", "--name-only", repo.version, "--", where)
+        if code or not out.strip():
+            return "unknown", f"交付版沒有 {where}；整個拿掉的，改寫上一層資料夾"
+    skip = [":(exclude,glob)**/REQUESTS.md", *([f":(exclude,top){repo.records}"] if repo.records else [])]
+    code, out = git(repo.folder, "grep", "-I", "-l", "-F", "-e", text, repo.version, "--", *(place or ["."]), *skip)
+    if code == 0:
+        files = [line.split(":", 1)[-1] for line in out.splitlines()]
+        return "present", f"還在 {files[0]}" + (f" 等 {len(files)} 個檔" if len(files) > 1 else "")
+    if code != 1:
+        return "unknown", "git 查詢失敗"
+    code, out = git(repo.folder, "log", "-1", "--format=%h", "-S", text, repo.version, "--", *(place or ["."]), *skip)
+    return ("unknown", "查詢失敗") if code else ("absent", "不在了") if out.strip() else ("unknown", "這個字從來沒有出現過，可能打錯")
+
+
+def looked_keys(text):
+    """The k-numbers the director wrote a reason behind (看過 k1a2b3c4d 一句原因), anywhere in TEXT: these things are not listed again."""
+    return {key.lower() for line in text.splitlines() for key, why in re.findall(r"看過[\s*`]*k([0-9a-f]{8})[`*]*([^；;|]*)", line, re.I) if len(re.findall(r"\w", why)) >= 2}
+
+
+def mark_of(*parts):
+    return hashlib.sha1("\0".join(map(str, parts)).encode("utf-8")).hexdigest()[:8]
+
+
 def check_requests(rows, repo, today, run=False):
-    """({code: [ids]}, {what: number}) of the request table."""
-    found, seen = {}, {"commits": 0, "switches": 0, "commands": 0, "not_run": 0, "words_only": 0}
+    """({code: [ids]}, {what: number}) of the request table. run: False, True, or the Checks to run the commands with."""
+    found, seen = {}, {"commits": 0, "switches": 0, "commands": 0, "not_run": 0, "words_only": 0, "later": 0, "read": 0, "minor": [], "empty": [], "other": [], "sampled": [],
+                       "gone": 0, "unknown": [], "untried": []}
+    checks = run if isinstance(run, Checks) or not run else Checks(repo)
 
     def say(code, name):
         found.setdefault(code, []).append(name)
+
+    def numbers(proof):  # a number with letters and digits, or one behind the word 提交 / commit
+        return [(word, sha) for word, sha in dict.fromkeys(SHA.findall(proof)) if word or re.search(r"[a-f]", sha, re.I) and re.search(r"\d", sha)]
+    named = [sha for cells in rows if len(cells) == 7 and cells[3] == "已生效" for _, sha in numbers(cells[4])]
+    if repo.version is not None and named:
+        repo.delivered.ask(named)
     for cells in rows:
         name = cells[0] or "（沒有編號）"
         if len(cells) != 7 or cells[3] not in STATES or blank(cells[1]):
@@ -371,40 +1177,84 @@ def check_requests(rows, repo, today, run=False):
         if blank(proof):
             say("REQUEST_NO_EVIDENCE", name)
             continue
-        if state == "不做":
+        commands = list(dict.fromkeys(COMMAND.findall(how) + COMMAND.findall(proof)))
+        if state == "不做":  # KI-466: only what the row itself offers as proof is looked at
+            for path, key, want in dict.fromkeys(SWITCH.findall(proof)):
+                text = repo.text(path.replace("\\", "/")) if repo.version else None
+                got = switch_value(text, path, key) if text is not None else None
+                seen["gone"] += got == want.lower()
+                if got is None:
+                    seen["unknown"].append(f"{name}（{'開關' if text is not None else '檔案'} {key if text is not None else path} 不在交付版裡）")
+                elif got != want.lower():
+                    say("REQUEST_STILL_THERE", f"{name}（{key}={got}，寫的是 {want}）")
+            for text, where in dict.fromkeys(ABSENT.findall(proof)):
+                got, why = still_there(repo, text, where)
+                seen["gone"] += got == "absent"
+                if got == "unknown":
+                    seen["unknown"].append(f"{name}（{why}）")
+                elif got == "present":
+                    say("REQUEST_STILL_THERE", f"{name}（{why}）")
+            for command in dict.fromkeys(COMMAND.findall(proof)):
+                got, why = checks.run(command) if checks else ("", "")
+                seen["not_run" if not checks else "commands"] += 1
+                if got in ("unknown", "off"):
+                    say("REQUEST_CHECK_UNKNOWN" if got == "unknown" else "REQUEST_CHECK_NOT_RUN", f"{name}（{why}）")
+                elif got == "no":
+                    say("REQUEST_STILL_THERE", f"{name}（檢查 {why}）")
             continue
-        looked = False
+        looked, commits, holds, dark = False, [], False, []
         # 6.0.0 (KI-382): the same thing written in two cells is one thing to look at
         switches = list(dict.fromkeys((path.strip().replace("\\", "/"), key, want.lower()) for path, key, want in SWITCH.findall(how) + SWITCH.findall(proof)))
-        for word, sha in dict.fromkeys(SHA.findall(proof)):
-            if repo.version is None or not (word or (re.search(r"[a-f]", sha, re.I) and re.search(r"\d", sha))):
+        for word, sha in numbers(proof) if repo.version else []:
+            left = repo.delivery(sha)
+            if left is None:  # a commit of another repo, or a number that is none
+                seen["other"] += [f"{name}（{sha[:10]}）"] if word else []
                 continue
-            held = repo.holds(sha)
-            if held is None:
-                continue  # a commit of another repo, or a number that is none
-            seen["commits"] += 1
             looked = True
+            if left["state"] == "unseen" and left["late"] and repo.quick:
+                seen["later"] += 1
+                continue
+            seen["commits"] += 1
+            seen["sampled"] += [f"{name}（{sha[:10]}）"] if left.get("sampled") else []
+            commits += [sha]
+            code, held = delivered_code(left, proof)
+            holds = holds or held in ("whole", "minor", "read")
+            if held in seen:
+                seen[held] = seen[held] + 1 if held == "read" else seen[held] + [f"{name}（{delivered_words(sha, left)}）"]
             if not held:
-                say("REQUEST_NOT_DELIVERED", f"{name}（{sha[:10]}）")
+                say(code, f"{name}（{delivered_words(sha, left)}）")
         for path, key, want in switches if repo.version else []:
             seen["switches"] += 1
             looked = True
             text = repo.text(path)
             got = switch_value(text, path, key) if text is not None else None
+            holds = holds or got == want
             if got != want:
                 say("REQUEST_SWITCH_OFF", f"{name}（{key}={got if got is not None else '找不到'}，要 {want}）")
-        for command in dict.fromkeys(COMMAND.findall(how) + COMMAND.findall(proof)):
+        for command in commands:
             looked = True
-            if not run:
+            if not checks:
                 seen["not_run"] += 1
                 continue
             seen["commands"] += 1
-            try:
-                code = subprocess.run(command, shell=True, cwd=repo.folder, capture_output=True, timeout=300).returncode
-            except (OSError, subprocess.SubprocessError):
-                code = -1
-            if code != 0:
-                say("REQUEST_CHECK_FAILED", f"{name}（exit {code}）")
+            got, why = checks.run(command)
+            holds = holds or got == "ok"
+            if got in ("unknown", "off") and checks.prove:  # for a version for the user: whether it stops depends on the other proofs of the row
+                dark.append((mark_of("unseen", name, command), got, why))
+            elif got != "ok":
+                say({"no": "REQUEST_CHECK_FAILED", "off": "REQUEST_CHECK_NOT_RUN"}.get(got, "REQUEST_CHECK_UNKNOWN"), f"{name}（{why}）")
+            elif checks.prove:
+                key = mark_of("proves", name, command, *commits)
+                got, why = checks.sees(command, commits) if commits else ("unknown", "這一列沒有寫提交編號")
+                if got == "unknown":
+                    seen["untried"].append(f"{name}（{why}）")
+                elif got == "no" and key not in looked_keys(proof):
+                    say("REQUEST_CHECK_PROVES_NOTHING", f"{name}（k{key}）")
+        for key, got, why in dark:
+            if holds:
+                say("REQUEST_CHECK_UNKNOWN" if got == "unknown" else "REQUEST_CHECK_NOT_RUN", f"{name}（{why}）")
+            elif key not in looked_keys(proof):
+                say("REQUEST_CHECK_UNSEEN", f"{name}（{why}{'；切到要發的提交、把檔提交掉再跑' if got == 'off' else ''}，k{key}）")
         if not looked:
             seen["words_only"] += 1
     return found, seen
@@ -680,8 +1530,8 @@ def said_before(director, prompt, least=0.5):
     if best is None:
         return None
     _, ident, said, times, how = best
-    return (f"HINT H-343: 這句話和使用者糾正過的 {ident} 很像（「{said[:40]}」，已 {times} 次）。是同一件事就把次數加 1，"
-            + (f"並看檢查 {how} 為什麼沒抓到" if not blank(how) else "並改成自動檢查（tools/local_checks/）；只寫文字擋不住"))
+    return (f"HINT H-343: 這句話和使用者糾正過的 {ident} 很像（「{said[:80]}」，已 {times} 次）。是同一件事嗎？是就把次數加 1，"
+            + (f"並看檢查 {how} 為什麼沒抓到" if not blank(how) else "並改成自動檢查（tools/local_checks/）；不是就不用理"))
 
 
 def check_corrections(director, repo_folder):
@@ -1020,6 +1870,14 @@ def true_states(director, register, rows):
     return out
 
 
+def says_nothing(words, still):
+    """The section "what is not done yet" holds one short line and names none of what is still open (STILL): whatever language "nothing" is written in."""
+    lines = [line.strip(" \t-*") for line in words.splitlines() if line.strip(" \t-*")]
+    squeeze = lambda text: re.sub(r"[\W_]", "", text.lower())  # noqa: E731
+    pieces = {squeeze(item)[n:n + 4] for item in still for n in range(max(1, len(squeeze(item)) - 3))}
+    return len(lines) == 1 and len(lines[0]) <= 30 and not re.search(r"[A-Za-z]-\d", lines[0]) and not any(p and p in squeeze(lines[0]) for p in pieces)
+
+
 def check_copies(director, conf, register, rows):
     """["WO-12（RESUME_STATE.md:14 還沒做完，DIRECTOR_LOG.md 已結案）"]: a to-do box or a state cell behind an ID that says another thing."""
     truth, out = true_states(director, register, rows), []
@@ -1034,6 +1892,245 @@ def check_copies(director, conf, register, rows):
             if closed is not None and closed != truth[ident][0]:
                 out.append(f"{ident}（{path.name}:{n} {'寫做完了' if closed else '還沒做完'}，{truth[ident][1]} {'已結案' if truth[ident][0] else '還沒'}）")
     return out
+
+
+# ---- KI-458, KI-469: what was asked for or decided and then lost, and the better way a worker offered ----
+# Only fixed fields and tables are read, no wording. Ideas: Spec Kitty issue-matrix-verdicts.md (MIT, Copyright GitHub, Inc., (c) 2026 Open Kitty
+# Community), GSD Core decision-coverage-gates.md (MIT, Copyright (c) 2026 Open GSD), gstack autoplan (MIT, garrytan/gstack), Symphony (Apache-2.0, openai/symphony).
+
+ROWS_SEEN = "requests_rows.json"
+NOBODY_DAYS, PUT_BACK = 7, 2
+ORDER = re.compile(r"(?<![A-Za-z0-9-])WO-(?:[A-Z]+-)*\d+[A-Za-z0-9]*", re.I)
+DECISION = re.compile(r"\**((?!(?:RULE|CARRY|WO|TODO|CH|AC)-)[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-?\d+[a-z]?)\**")
+GOES_TO = re.compile(r"去處|負責|工單|交給|落實|處理|狀態")
+BETTER = re.compile(r"^[ \t]*(?:[-*][ \t]*)?BETTER_WAY[ \t]*[:：][ \t]*(.*)$", re.M)
+BETTER_ROW = re.compile(r"[ \t]*(?:[-*][ \t]*|\|[ \t]*)?(BW-\d+)\b[ \t:：|｜]*(.*)")
+BETTER_ANSWER = re.compile(r"(BW-\d+)\b[ \t*`]*[:：|｜][ \t*`]*(不採用|採用|之後做)[ \t*`]*(.*)")
+NO_REASON = re.compile(r"[\s，,。:：;；|｜\-—…]*(?:因為|等|原因)?[\s，,。:：;；|｜\-—…]*(?:<.*>)?[\s|]*")
+
+
+def papers_near(director, deep=2):
+    """The .md files in DIRECTOR and at most DEEP folders below it (out/WO-20/REPORT.md). A real project has 45,000 folders of evidence under there,
+    and this runs at a hook."""
+    out, todo = [], [(director, deep)]
+    for folder, left in todo:
+        with contextlib.suppress(OSError):
+            for entry in os.scandir(folder):
+                if entry.name.lower().endswith(".md"):
+                    out.append(pathlib.Path(entry.path))
+                elif left and not entry.name.startswith((".", "_")) and entry.name not in ("templates", "samples") and "." not in entry.name[-6:] and entry.is_dir(follow_symlinks=False):
+                    todo.append((entry.path, left - 1))
+    return sorted(out)
+
+
+def order_ids(text):
+    return list(dict.fromkeys(i.upper() for i in ORDER.findall(text or "")))
+
+
+class Papers:
+    """The orders, reports and verdicts below DIRECTOR, read once: {order: {"text", "traces", "closed", "said"}} and the reports themselves."""
+
+    def __init__(self, director):
+        self.orders, self.reports, verdicts = {}, [], []
+        found = [p for p in papers_near(director) if "orders" in p.relative_to(director).parts[:-1] or re.search(r"REPORT|VERDICT", p.name, re.I)]
+        for path in _load("_runtime").not_dw(found, director):
+            text, name = read(path), path.name
+            if re.search(r"VERDICT", name, re.I):
+                line = re.search(r"^[ \t]*ORDER[ \t]*[:：](.*)$", text, re.M)
+                turn = re.search(r"^[ \t]*VERDICT_ROUND[ \t]*[:：=][ \t]*(\d+)", text, re.M)
+                verdicts.append((int(turn[1]) if turn else 0, (DATE.search(text) or [""])[0], name, order_ids(name) or order_ids(line[1] if line else ""), line[1] if line else "", text))
+            elif re.search(r"REPORT", name, re.I):
+                self.reports.append((name, (order_ids(name) or order_ids(text)[:1] or [""])[0], text))
+            else:
+                ident = (order_ids(name) or order_ids(text.lstrip().split("\n", 1)[0]) or [None])[0]
+                if ident:
+                    row = self.orders.setdefault(ident, {"text": "", "traces": set(), "closed": False, "said": ""})
+                    row["text"] += text + "\n"
+                    for line in re.findall(r"^[ \t]*TRACES_TO[ \t]*[=:：][ \t]*([^#\n]*)", text, re.M):
+                        row["traces"] |= {i for i in re.split(r"[\s,，、`]+", line) if re.search(r"\d", i) and not i.startswith("<")}
+        self.verdicts, last = [(ids, text) for *_, ids, _, text in sorted(verdicts)], {}
+        for line in read(director / "DIRECTOR_LOG.md").splitlines():
+            event = re.match(r"[\s*\-]*(?:[^|\n]*\|\s*)?(DONE|CLOSED|DISPATCH)\s+(\S+)(?:\s+rev=(\d+))?", line)
+            for ident in order_ids(event[2])[:1] if event else []:
+                last[ident] = (event[1] != "DISPATCH", int(event[3] or 0))
+        by_log = {ident for ident, (closed, _) in last.items() if closed}
+        for *_, ids, named, text in sorted(verdicts):  # the last one of an order counts, and only for the revision it read
+            revision = re.search(r"(?:REVISION|\brev)\s*[=:]?\s*(\d+)", named, re.I)
+            for ident in ids[:1]:
+                sent = last.get(ident, (False, 0))[1]
+                if ident not in by_log and not (revision and sent > int(revision[1])):
+                    last[ident] = (bool(re.search(r"^\s*下一步\s*[:：]\s*`?ACCEPT_AND_CLOSE\b(?!\s*\|)", text, re.M)), sent)
+        for ident, (closed, _) in last.items():
+            self.orders.setdefault(ident, {"text": "", "traces": set(), "closed": False, "said": ""})["closed"] = closed
+        for ids, text in [([i], t) for _, i, t in self.reports] + self.verdicts:
+            for ident in ids[:1]:
+                if ident in self.orders:
+                    self.orders[ident]["said"] += text + "\n"
+
+
+def fold_row(known, cells, day):
+    """Adds one sight of a row of the request table to what is known of it: its words, the first day, and how often its date was put back."""
+    if len(cells) != 7 or blank(cells[0]) or cells[0] == "編號" or blank(cells[1]):
+        return
+    row, due = known.setdefault(cells[0], {"since": str(day), "due": "", "late": 0}), as_date(cells[6])
+    row.update(text=cells[1], open=cells[3] == STATES[0])
+    if row["open"] and due:
+        row["late"] += bool(row["due"]) and str(due) > row["due"]
+        row["due"] = max(row["due"], str(due))
+
+
+def rows_history(path, director, rows, today, quick=False):
+    """({ID: what is known of the row}, IDs that were there before, why it could not be looked at). From git; where the table is not in git, from
+    what this tool saw on an earlier day."""
+    known = {}
+    code, out = git(path.parent, "log", "--reverse", "-p", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--format=%x01%cs", "--", path.name, timeout=5 if quick else 60)
+    if code not in (0, 128) and shutil.which("git"):
+        return {}, set(), "git 沒有在時間內回答"
+    if out.strip():
+        day = str(today)
+        for line in out.splitlines():
+            day = line[1:] if line.startswith("\x01") else day
+            for cells in table_rows(line[1:]) if line.startswith("+|") else []:
+                fold_row(known, cells, day)
+        before = set(known)
+        for cells in rows:
+            fold_row(known, cells, today)
+        return known, before, ""
+    state = _load("_runtime").state_home(director) / ROWS_SEEN
+    try:
+        data = json.loads(read(state) or "{}")
+        known = data.setdefault(str(path.resolve()), {})
+        old = json.dumps(data, sort_keys=True)
+        before = {ident for ident, row in known.items() if row["since"] < str(today)}
+        for cells in rows:
+            fold_row(known, cells, today)
+        if json.dumps(data, sort_keys=True) != old:
+            _load("_runtime").ready_state_dir(state.parent)
+            _load("_common").write_json_atomic(state, data)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}, set(), "紀錄讀寫不了"
+    return known, before, ""
+
+
+def assigned(register):
+    """[(ID, words, the orders it goes to)] of the decisions still in force that name an order as the place where they are done: `去處：WO-20`, or a cell
+    that begins with the order below such a title (the last cell where the title line does not fit). An order only mentioned is none."""
+    out, header = [], []
+    for cells in table_rows(register):
+        ident = DECISION.fullmatch(cells[0])
+        if not ident:
+            header = cells if re.fullmatch(r"\**(?:ID|編號|#)\**", cells[0]) else header
+            continue
+        if len(cells) < 3 or any(GONE.fullmatch(c) or CLOSED_WORD.fullmatch(c) or "SUPERSEDED" in c for c in cells[1:]):
+            continue
+        places = [m for c in cells[1:] for m in re.findall(r"去處\s*[:：]\s*([^；;。]*)", c)]
+        places += [c for t, c in zip(header, cells) if GOES_TO.search(t)] if len(header) == len(cells) else cells[-1:]
+        orders = [i for c in places if ORDER.match(c.lstrip(" *`")) for i in order_ids(re.sub(r"（[^）]*）|\([^)]*\)", "", c))]
+        if orders:
+            words = next((c for t, c in zip(header, cells) if re.search(r"決定|原話|指示|規則", t)), "") if len(header) == len(cells) else ""
+            out.append((ident[1], re.sub(r"\s+", " ", words or (cells[2] if len(cells) > 3 else cells[1])), list(dict.fromkeys(orders))))
+    return out
+
+
+def loose_ends(director, rows, register, today, quick=False, papers=None):
+    """({code: texts}, what of it belongs into the hand-over, why something was not looked at). Everything has a k-number: what the director explained
+    once (looked_keys) is not listed again."""
+    ledger, found, left, unseen = listed(director), {}, [], []
+    papers, told = papers or Papers(director), looked_keys(read(ledger) + "\n" + register)
+    short = lambda text: text[:30].strip()  # noqa: E731
+
+    def say(code, text, *parts):
+        key = mark_of(code, *parts)
+        if key not in told:
+            found.setdefault(code, []).append(f"{text}（k{key}）")
+        return key not in told
+    known, before, why = rows_history(ledger, director, rows, today, quick) if ledger.is_file() else ({}, set(), "")
+    if why:
+        unseen.append(f"要求表以前有哪些列（{why}）")
+    now, texts = {c[0] for c in rows}, {re.sub(r"\s+", "", c[1]) for c in rows if len(c) > 1}
+    gone = [i for i in known if i in before and i not in now and known[i]["open"] and re.sub(r"\s+", "", known[i]["text"]) not in texts]
+    if gone:  # moved to another table of the records is not gone
+        moved = "\n".join(re.sub(r"\s+", "", line) for p in [*director.glob("*.md"), *director.glob("*/*.md")] if p.name != ledger.name
+                          for line in read(p).splitlines() if line.lstrip().startswith("|"))
+        for ident in [i for i in gone if re.sub(r"\s+", "", known[i]["text"]) not in moved]:
+            if say("REQUEST_ROW_GONE", f"{ident} {short(known[ident]['text'])}", ident, known[ident]["text"]):
+                left.append(f"- {known[ident]['text']}（{ident} 從要求表不見了，沒有說明；來源：{ledger.name}）")
+    for cells in rows:
+        if len(cells) != 7 or cells[3] != STATES[0]:
+            continue
+        ident, what = cells[0], f"{cells[0]} {short(cells[1])}"
+        row = known.get(ident) or {"since": str(today), "late": 0}
+        if row["late"] >= PUT_BACK:
+            say("REQUEST_PUT_BACK", f"{what}（延 {row['late']} 次）", ident, row["late"])
+        mine = {i for i, o in papers.orders.items() if ident in o["traces"]} | set(order_ids(cells[5]))
+        days = (today - (as_date(row["since"]) or today)).days
+        if mine and all(papers.orders.get(i, {}).get("closed") for i in mine):
+            say("REQUEST_ORDER_DONE", f"{what}（{'、'.join(sorted(mine))}）", ident, *sorted(mine))
+        elif not mine and days > NOBODY_DAYS and not order_ids(cells[4]) and not any(names(o["text"], ident) for o in papers.orders.values()):
+            say("REQUEST_NOBODY", f"{what}（{days} 天）", ident)
+    heads = {re.sub(r"\d+$", "", i) for i in now if re.search(r"-\d+$", i)}
+    for ident, order in papers.orders.items():
+        for wrong in sorted(i for i in order["traces"] - now - set(known) if re.sub(r"\d+$", "", i) in heads and not names(register, i)):
+            say("REQUEST_ID_UNKNOWN", f"{ident} 寫的 {wrong}", ident, wrong)
+    lost, waiting = {}, {}
+    for ident, what, orders in assigned(register):
+        states = [papers.orders.get(i, {}) for i in orders]
+        if not all(o.get("closed") for o in states):
+            waiting.setdefault(next(i for i, o in zip(orders, states) if not o.get("closed")), []).append(ident)
+        elif not any(names(o["said"], ident) for o in states):
+            lost.setdefault(orders[-1], []).append((ident, what))
+    for order, several in lost.items():
+        ids = [i for i, _ in several]
+        if say("DECISION_ORDER_DONE", f"{order}：{' '.join(ids[:SHOWN])}{f' 等 {len(ids)} 條' if len(ids) > SHOWN else ''}", order, *ids):
+            left += [f"- {what[:80]}（{i}；指派給 {order}，單子結案了但回報沒交代做到沒）" for i, what in several]
+    if waiting:  # one line for all of them: a project that never wrote the word its orders close with has many
+        orders = "；".join(f"{order}（{'、'.join(ids[:SHOWN])}{f' 等 {len(ids)} 條' if len(ids) > SHOWN else ''}）" for order, ids in list(waiting.items())[:SHOWN_LEFT])
+        left.append(f"- 沒看到結案紀錄的工單 {len(waiting)} 張，指派給它們的決定 {sum(map(len, waiting.values()))} 條：{orders}{'…' if len(waiting) > SHOWN_LEFT else ''}。"
+                    f"做完的在 DIRECTOR_LOG.md 各補一行「{today} | DONE {next(iter(waiting))} 結案」就不再列；沒補的當成還沒做（來源：{REGISTER}）")
+    for order, code, lack, what in better_ways(papers, register):
+        found.setdefault("BETTER_WAY_OPEN", []).append(f"{order} {code}（{lack}：{short(what)}）")
+    return found, left, unseen
+
+
+def better_ways(papers, register):
+    """[(order, code, what is lacking, the words)] of the better ways (BETTER_WAY: BW-1 ... in a report) that no verdict of that order and no line of the
+    register that names the order answered. Whether a reason is good is for people to read."""
+    def answered(text):
+        return {code: "沒寫原因" if end == "不採用" and NO_REASON.fullmatch(why) else "沒寫看得到的叫醒時機" if end == "之後做" and not WAKE.search(why) else ""
+                for code, end, why in BETTER_ANSWER.findall(text)}
+    out = []
+    for name, order, text in papers.reports:
+        field, said = BETTER.search(text), {}
+        rows = [] if not field else [field[1]] if BETTER_ROW.match(field[1]) else []
+        for line in text[field.end():].lstrip("\r\n").splitlines() if field else []:
+            if not BETTER_ROW.match(line):
+                break
+            rows.append(line)
+        ways = [(row[1], row[2].strip(" |")) for row in map(BETTER_ROW.match, rows) if row[2].strip(" |") and not row[2].strip().startswith("<")]
+        if ways and order:
+            for ids, verdict in papers.verdicts:
+                said.update(answered(verdict) if order in ids else {})
+            for line in register.splitlines():
+                said.update(answered(line) if order in order_ids(line) else {})
+        out += [(order or name, code, said.get(code, "還沒有人回"), what) for code, what in ways if said.get(code, "x")]
+    return list(dict.fromkeys(out))
+
+
+def left_of_order(director, order, report=None):
+    """(the order, [(ID, words, state, is it named in the report)]) for the end of one order: every request and decision that goes to it."""
+    rows, register, papers = request_rows(read(listed(director))), read(director / REGISTER), Papers(director)
+    path = pathlib.Path(order)
+    text = read(path) if path.is_file() else ""
+    ident = next(iter(order_ids(path.name) or order_ids(text)), None)
+    if ident is None:
+        return None, []
+    row = papers.orders.get(ident, {"traces": set(), "said": ""})
+    said = row["said"] + (read(report) if report else "")
+    mine = [(c[0], c[1], c[3]) for c in rows if len(c) == 7 and c[3] == STATES[0] and (c[0] in row["traces"] or ident in order_ids(c[5]))]
+    mine += [(i, what, "決定") for i, what, orders in assigned(register) if ident in orders]
+    mine += [(d[1], cells[2] if len(cells) > 3 else cells[-1], "決定") for cells in table_rows(register) for d in [DECISION.fullmatch(cells[0])]
+             if d and d[1] in row["traces"] and d[1] not in {i for i, *_ in mine}]
+    return ident, [(i, what, state, bool(names(said, i))) for i, what, state in mine]
 
 
 # ---- KI-399: what the user reads when work is handed in ----
@@ -1092,6 +2189,7 @@ def handover(director, config=None, since=None):
     chosen = [line(f"{i} {what}", why, f"「{i} 改回去」（{back or '？'}）") for i, what, why, back in decided_for_him(register, since)]
     left = [f"- {c[1]}（{c[3]}；負責：{c[5] if len(c) > 5 else '？'}）" for c in rows if len(c) > 3 and c[3] == STATES[0]]
     left += still_open(director, conf, register)
+    left += loose_ends(director, rows, register, datetime.date.today())[1]  # KI-458
     later = later_open(director, config)[0] + later_unfinished(director, config)
     left += [f"- 之後再做的事還有 {len(later)} 項沒有結果（request_ledger.py later）"] if later else []
     return "\n".join(["<!-- dw: po-message -->", "# 交件", "", f"## {HANDOVER[0]}", "",
@@ -1149,18 +2247,26 @@ def ledger_age(path, rows, checkout):
             if days >= OLD_DAYS else None)
 
 
-def look(director, config=None, repo=None, rev=None, today=None, run=False, quick=False, words=True):
+def look(director, config=None, repo=None, rev=None, today=None, run=False, quick=False, words=True, prove=False):
     """{"lines": [text], "warnings": n, "rows": n} of the whole check. quick: at a hook (check_worktrees). words: also what the
-    user said since; a hook has that in a reminder of its own (heard.py)."""
+    user said since; a hook has that in a reminder of its own (heard.py). run: run the checks too; prove: and see whether each of them would
+    notice that its change is missing (KI-465; release.py, for a version for the user)."""
     director = pathlib.Path(director).resolve()
     today = today or datetime.date.today()
     conf, whole = settings(director, config)
     folder = pathlib.Path(repo) if repo else director.parent / conf["repo"] if isinstance(conf.get("repo"), str) else director.parent
     trunk = whole.get("trunk") if isinstance(whole.get("trunk"), str) else None
-    checkout = Repo(folder, rev, conf, director, trunk)
+    checkout = Repo(folder, rev, conf, director, trunk, quick)
     ledger, register = read(listed(director)), read(director / REGISTER)
     rows, new = request_rows(ledger), scope.fresh(director)
-    found, seen = check_requests(rows, checkout, today, run)
+    limit = conf.get("check_seconds")
+    checks = Checks(checkout, prove, limit if isinstance(limit, (int, float)) and limit > 0 else None) if run else None
+    try:
+        found, seen = check_requests(rows, checkout, today, checks)
+    finally:
+        if checks:
+            checks.close()
+    checkout.delivered.keep()
     switches, files = check_switches(checkout, conf, ledger + "\n" + register)
     results, looked, kept = check_results(checkout, conf, register, ledger + "\n" + register, today, director)
     coded, code_names, broken, missed = code_switches(checkout, conf, ledger + "\n" + register)
@@ -1168,6 +2274,15 @@ def look(director, config=None, repo=None, rev=None, today=None, run=False, quic
         if checkout.version else ([], 0, 0, [])
     later, later_seen, later_lists, _ = check_later(director, conf, register, rows, checkout)
     found.update(later)
+    ends, still, unseen = loose_ends(director, rows, register, today, quick)
+    found.update(ends)
+    still = [f"- {c[1]}（{c[0]} 未生效）" for c in rows if len(c) > 3 and c[3] == STATES[0]] + still
+    if not quick and still:
+        kept_at = max([p.stat().st_mtime for p in (listed(director), director / REGISTER) if p.is_file()] or [0])
+        for path in messages_to_po(director)[-1:]:
+            part = re.search(rf"(?ms)^##\s+{HANDOVER[2]}[^\n]*\n(.*?)(?=^##\s|\Z)", read(path))
+            if part and path.stat().st_mtime >= kept_at and says_nothing(part[1], still):  # what was written down later is not its fault
+                found["HANDOVER_NOT_EMPTY"] = [f"{path.name}（還有 {len(still)} 件，例如 {still[0][2:42]}）"]
     corrections, said = check_corrections(director, folder)
     same = [(who, group) for who, group in waits_together(director, conf) if len(group) > 1]
     have = _load("have_it")
@@ -1195,6 +2310,8 @@ def look(director, config=None, repo=None, rev=None, today=None, run=False, quic
     if more:
         out.append("WARN " + heard.text_of(more, heard.kept_at(director, heard.load_state(director)), 20))
     warnings = len(out)
+    if seen["later"]:
+        out.append(f"NOTE COMMITS_UNFINISHED 還有 {seen['later']} 個寫已生效的提交沒對完，下次接著對；要現在看完就跑 request_ledger.py check")
     if waiting_trees:
         out.append("NOTE WORKTREES_UNFINISHED 還有工作樹沒查完有沒有未提交的檔，下次接著查；要現在看完就跑 request_ledger.py check")
     states = "、".join(f"{s} {sum(1 for c in rows if len(c) > 3 and c[3] == s)}" for s in STATES)
@@ -1202,6 +2319,10 @@ def look(director, config=None, repo=None, rev=None, today=None, run=False, quic
     if checkout.version:
         checked += [(seen["commits"] + seen["switches"], f"個提交和開關，對 {checkout.name}"), (len(files), "個開關檔"),
                     (len(code_names), "個程式碼裡的開關"), (looked, "項成果（未合併的分支、成果表）"), (seen_trees, "個工作樹的未提交檔案")]
+    if seen["read"]:
+        checked.append((seen["read"], "個後來改過、總監看過的提交"))
+    checked += [(seen["commands"], "個檢查指令")] if seen["commands"] else []
+    checked += [(seen["gone"], "個寫不做、確認過成品裡沒有的")] if seen["gone"] else []
     checked += [(later_seen, f"項之後再做的事（{later_lists} 份清單）"), (said, "條使用者糾正")]
     outside = ["使用者說過的話裡有沒有沒登記的要求（要總監讀；程式只列出表更新之後的話）"] if readable else \
         ["使用者說過、但沒登記的要求（讀不到對話紀錄）"]
@@ -1209,10 +2330,21 @@ def look(director, config=None, repo=None, rev=None, today=None, run=False, quic
         outside.append("更早的對話（紀錄太大，只看了最後一段）")
     if copies:
         outside.append(f"{len(copies)} 個對話最近說的話（這次讀不到新的，看的是舊抄本，可能少了最近幾句）")
+    outside += unseen
+    for key, what in (("unknown", "個寫不做的查不出來還在不在"), ("untried", "個檢查試不出拿掉修改會不會變成沒過")):
+        if seen[key]:
+            outside.append(f"{len(seen[key])} {what}：{'、'.join(seen[key][:SHOWN])}")
     if not later_lists and "LATER_NOT_READ" not in found and conf.get("later_lists") != []:
         outside.append("之後再做的清單（沒有登記，也沒有檔名像清單的檔；放在別處就寫進 requests.later_lists，真的沒有就填 []）")
     if seen["words_only"]:
         outside.append(f"{seen['words_only']} 個已生效只有文字證據，程式沒辦法確認")
+    for key, what in (("minor", "個提交後來小改過、大部分還在，沒有逐一看"), ("empty", "個提交是空的或只改了空白，看不出做了什麼"),
+                      ("sampled", f"個提交改的檔太多，只抽看 {LOOK_FILES} 個檔"),
+                      ("other", "個提交這個 repo 裡沒有（別的 repo，或已經清掉）")):
+        if seen[key]:
+            outside.append(f"{len(seen[key])} {what}：{'、'.join(seen[key][:SHOWN])}")
+    if seen["later"]:
+        outside.append(f"{seen['later']} 個提交在不在交付的版本（時間到，還沒對）")
     if seen["not_run"]:
         outside.append(f"{seen['not_run']} 個檢查指令沒有執行（加 --run）")
     if kept:
@@ -1304,7 +2436,9 @@ def old_copy(tools_dir):
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("action", choices=("check", "init", "seen", "later", "waits", "mentions", "handover"), nargs="?", default="check")
+    ap.add_argument("action", choices=("check", "init", "seen", "later", "waits", "mentions", "handover", "left"), nargs="?", default="check")
+    ap.add_argument("--order", metavar="FILE", help="left: the order (WO-20 or its file)")
+    ap.add_argument("--report", metavar="FILE", help="left: the report of that order")
     ap.add_argument("--on", metavar="NAME", help="waits: a decision, an order, a version, or a word such as 試玩")
     ap.add_argument("--key", action="append", default=[], metavar="M-...", help="mentions: the one that is answered (repeatable; `all`: every one listed)")
     ap.add_argument("--answer", choices=HOLDS, help="mentions: does what the others wait for still hold")
@@ -1341,6 +2475,16 @@ def main(argv=None):
         return 0
     if a.action == "handover":
         print(handover(director.resolve(), a.config))
+        return 0
+    if a.action == "left":
+        ident, mine = left_of_order(director.resolve(), a.order or "", a.report)
+        if not a.order:
+            ap.error("left needs --order WO-20 or the file of the order")
+        if ident is None:
+            print("NOT_CHECKED REQUESTS: 這張單沒有 WO-… 編號，看不出哪些要求和決定指派給它")
+            return 0
+        print("\n".join([f"~ {i} {what[:60]}（{state}）" if told else f"~ WARN ORDER_ITEM_OPEN {i} {what[:60]}（{state}；回報沒交代做到沒）" for i, what, state, told in mine]
+                        + [f"REQUESTS: LEFT order={ident} items={len(mine)} not_named={sum(not told for *_, told in mine)}"]))
         return 0
     if a.action == "mentions":
         if bool(a.key) != bool(a.answer):

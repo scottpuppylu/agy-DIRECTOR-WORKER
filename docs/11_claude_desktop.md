@@ -31,8 +31,8 @@
 - 新 session 的權限模式不一定和總監一樣（實測：從提案卡開出的 worker 是 `bypassPermissions`）。開完用 `get_session` 看；不能靠權限詢問擋住越界，要靠工單的 SCOPE / FORBIDDEN、`scope_check.py`，需要時加裝 `hook_guard.py`。`bypassPermissions` 只略過權限詢問，不略過 hook（實測 2026-11-04：worker 資料夾的 `.claude/settings.local.json` 裝了 `hook_guard.py`，`git push`、`git clean -fd` 照樣被擋）。
 - 安裝時加 `--protect-director <DIRECTOR 路徑> --director-worktree <總監的 worktree>`，worker 的 hook 也會擋 Write / Edit 改 `orders/` 和 `DIRECTOR_LOG.md`，總監自己的 worktree 不受影響。這只是防手誤，不是安全隔離：Bash / PowerShell 寫檔、MultiEdit、NotebookEdit 都擋不到，改了工單還是靠 `--dispatch-log` 的雜湊比對查出（`docs/02`）；細節見 `tools/README.md`。
 - 1.1.0 起用 `setup_project_settings.py --runtime-guard` 一次裝好整組防護，再在 worker 的資料夾跑 `tools/doctor.py`，看哪些真的生效（原生 Windows 上隔離一項永遠是 NOT_ENFORCED）。
-- 要 OS 隔離和網路出口管制，worker 改在 WSL 的容器裡開：`tools/container/run_worker.sh`（用法、掛載和實測見 `tools/README.md`）。這種 worker 是 CLI，不是 `start_session` 開的 Desktop session，不會出現在 `list_sessions`；進度只看它的 RESUME_STATE 和分支。第一次要 PO 在容器裡 `/login`（account B），DW 不碰帳密。1.2.0 起每個容器 worker 用自己的 clone（K1）：總監先 `worker_clone.sh create`，再 `run_worker.sh --clone` 開；worker 不能 push，做完由總監 `worker_clone.sh collect` 收進 `refs/dw-workers/<名稱>/<分支>`，驗收用 `git rev-parse refs/dw-workers/<名稱>/<分支>` 取候選 commit。舊的 `--git-common` 讓容器能改 repo 的每個 ref，doctor 報 NOT_ENFORCED；仍支援，最早 3.0（major）才移除，遷移改用 `worker_clone.sh create` + `run_worker.sh --clone`。2.2.0 起 DIRECTOR 和 clone／worktree／`--git-common` 重疊（相同、在裡面或包住）就 exit 2：用容器 worker 時，DIRECTOR 放在 repo 和 clone 外面。
-- worker 的資料夾要先寫好壓縮門檻，而且**只在開第一位 worker 前**才需要做：`setup_project_settings.py --repo <worker 的資料夾> --only-this` 報告模式，確認忽略規則後加 `--apply`，再報告一次要 `OK`；開線後用 `get_usage` 讀該 worker 的 `contextWindow`（要是設定的門檻，預設 400000；讀不到記 NOT_VERIFIED）。沒寫的資料夾，`get_usage` 會看到上下文視窗 1,000,000。設好後寫進 `GUARDS.md`（`BOOTSTRAP` 第 7、11 步）。
+- 要 OS 隔離和網路出口管制，worker 改在 WSL 的容器裡開：`tools/container/run_worker.sh`（用法、掛載和實測見 `tools/README.md`）。這種 worker 是 CLI，不是 `start_session` 開的 Desktop session，不會出現在 `list_sessions`；進度只看它的 RESUME_STATE 和分支。第一次要 PO 在容器裡 `/login`（account B），DW 不碰帳密。1.2.0 起每個容器 worker 用自己的 clone（K1）：總監先 `worker_clone.sh create`，再 `run_worker.sh --clone` 開；worker 不能 push，做完由總監 `worker_clone.sh collect` 收進 `refs/dw-workers/<名稱>/<分支>`，驗收用 `git rev-parse refs/dw-workers/<名稱>/<分支>` 取候選 commit。舊的 `--git-common` 讓容器能改 repo 的每個 ref，doctor 報 NOT_ENFORCED；改用 `worker_clone.sh create` + `run_worker.sh --clone`。2.2.0 起 DIRECTOR 和 clone／worktree／`--git-common` 重疊（相同、在裡面或包住）就 exit 2：用容器 worker 時，DIRECTOR 放在 repo 和 clone 外面。
+- worker 的資料夾要先寫好壓縮門檻，而且**只在開第一位 worker 前**才需要做：`--only-this`，步驟照 `docs/13` 第 7 步「時點」。開線後 `get_usage` 的 `contextWindow` 要是設定的門檻（預設 400000）；沒寫的資料夾會看到 1,000,000。
 - 額度重置後的喚醒（`docs/06b`）是被計時器叫醒的那一輪：只用 `SendMessage` 叫醒既有的 session，不開新的（從這種一輪送訊息是否可行，未實測）。
 
 ## 待決頁網頁的授權與備援
@@ -50,6 +50,7 @@
 - **確認壓縮門檻生效**（`BOOTSTRAP` 第 7.5 步）：`get_usage` 看自己的 `context.contextWindow`。設定只對之後開的 session 生效，建置中的 session 會是舊值；換到下一個 session 再讀一次，要是設定的門檻（預設 `400000`）。
 - **收尾線和停止線**（數字只在 `docs/04`）：每次喚醒先讀 `get_usage` 的週額度，不靠人看畫面。讀不到時 `plan.status` 會是 `unavailable`，記 UNKNOWN，不當成 0%。
 - **快壓縮時**：`context.percentUsed` 接近 `autoCompactsAtPercent` 時，先更新 RESUME_STATE 四行，讓壓縮後的摘要可以短；不為了縮上下文換新 session（`docs/04` 第 2 點）。
+- **Agent Teams**：隊友在 plan mode 交的計畫平台會自動核准，不算 `PLAN_APPROVED`；隊友轉述的同意不算使用者同意。
 - **看 worker 是否還在跑**：先讀它的 RESUME_STATE；要叫醒它之前，先用 `get_session` 確認狀態，不為了問進度發訊息。`get_usage` 讀別的 session 的上下文視窗時，閒置的 session 可能讀得到（實測讀得到），也可能回 unavailable；讀不到不代表它中斷了。
 
 ## 為什麼

@@ -62,8 +62,8 @@ def test_b3a_word_lists_in_reports_and_records(tmp):
     write = lambda text: " ".join(hints.for_event("PostToolUse", {"tool_name": "Write", "session_id": text, "tool_input":  # noqa: E731
                                   {"file_path": "DIRECTOR/PO_PENDING.md", "content": text}}, top, state_dir=top / "state"))
     guess = write("# 待決\n- 方案 A 還是方案 B？\n")
-    check("b3a 30 a guess says so and names the line; what only the user decides is not guessed at", "H-183" in guess and "第 2 行" in guess and "照字猜的" in guess
-          and "H-183" not in write("# 待決\n- 要不要刪掉舊的紀錄？\n"), guess)
+    check("b3a 30 nothing is guessed from the words: the line itself is shown and asked about (KI-485)", "H-183" in guess and "方案 A 還是方案 B" in guess and "嗎？" in guess
+          and "H-183" in write("# 待決\n- 古い記録を消しますか\n") and "H-183" not in write("# 待決\n"), guess)
     heard, at = load_tool_240("heard"), datetime.datetime(2026, 12, 23, tzinfo=datetime.timezone.utc)
     line = heard.text_of([{"id": "m1", "at": at, "text": "字還是太小"}], at)
     check("b3a 24 the user's own words are shown, and the list of what was corrected is named", "字還是太小" in line and "ANTI_REPEAT_INDEX.md" in line, line)

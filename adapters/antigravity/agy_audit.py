@@ -91,7 +91,7 @@ def normalize_tool_and_input(raw_name, raw_args):
     low = (raw_name or "").lower()
     if low == "run_command":
         shell_tool = "PowerShell" if os.name == "nt" else "Bash"
-        cmd = args.get("CommandLine") if isinstance(args.get("CommandLine"), str) else args.get("command", "")
+        cmd = _COMMON.command_text(args.get("CommandLine") or args.get("command"), shell_tool == "PowerShell")[0]  # KI-487
         norm_input = {"command": cmd}
         for k in ("Cwd", "WaitMsBeforeAsync"):
             if k in args:
