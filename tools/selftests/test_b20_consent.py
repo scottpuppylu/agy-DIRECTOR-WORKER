@@ -553,7 +553,17 @@ def test_b20_496_a_yes_for_one_time_taken_back_elsewhere(tmp):
         check("b20 496 many: a lasting yes too; the rest is counted, and no line is cut", "G-1 git push origin main（以後都算）" in out and "還有 " in out and "…" not in out and out.endswith(f'--cwd "{k.repo.as_posix()}"')
               and out.count("收回：python") + int(re.search(r"還有 (\d+) 筆", out)[1]) == 7, out)
         check("b20 496 many: the line of a lasting yes ends it", "結束的核准：G-1" in end(out), out)
-        check("b20 496 many: said once", tells(other, "b-8") == "")
+        rest, line = [out], re.compile(r"收回：python.*?--session (\S+)")
+        while len(rest) < 9 and rest[-1]:
+            rest.append(tells(other, "b-8"))
+        check("b20 496 many: said once", rest[-1] == "" and sorted(line.findall("\n".join(rest))) == ["a-9", *(f"more-{n}" for n in range(6))], rest)
+        for n in range(5):  # KI-519: used once, and for some minutes the same push may still be run again
+            book = json.loads((kept / f"more-{n}.json").read_text(encoding="utf-8"))
+            book["grants"][0].pop("always")
+            book["grants"][0]["first"] = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+            _write_text(kept / f"more-{n}.json", json.dumps(book, ensure_ascii=False))
+        out = tells(other, "b-9")
+        check("b20 519: a yes nobody used yet is named before the used ones", line.findall(out)[0] == "more-5" and "還有 " in out, out)
         code, out = run("consent.py", "tool", "mcp__shop__send", "送出", "--cwd", k.home / "other")
         check("b20 496 tool: one that sends: does it pay? the line for that", code == 0 and "tool mcp__shop__send 花錢" in out, out)
         code, out = run("consent.py", "tool", "mcp__shop__list", "查詢", "--cwd", k.home / "other")
