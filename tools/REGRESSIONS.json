@@ -6026,6 +6026,302 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a registry row without proof is no problem; a broken proof, or no_difference without next, is"
+    },
+    {
+      "name": "test_b20_513_an_old_test_starts_ready_made",
+      "ki": "KI-513",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the suite of the previous release was read again by each of 1,960 processes; now once, only that very file is used, and a folder that holds one name more counts as different"
+    },
+    {
+      "name": "test_b20_513_a_traced_run_takes_the_next_group",
+      "ki": "KI-513",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "four lists made before ended up to a minute and a half apart; a group whose process ends, and a traced run that ends, are failures"
+    },
+    {
+      "name": "test_b20_speed_dealt_to_the_machines",
+      "ki": "KI-513",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "one machine of three worked 29 minutes while the others were done after 17; the groups are dealt out by the seconds they took, each on exactly one machine, and one that is on none sends the round back to the fixed matrix"
+    },
+    {
+      "name": "test_b20_516_a_call_answered_in_the_process_is_compared",
+      "ki": "KI-516",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a tool that lets one call through which the earlier version stopped fails the comparison, also when the self-test answered the call in its own process; a group whose calls were not seen is no pass"
+    },
+    {
+      "name": "test_b20_525_nothing_compared_is_no_pass",
+      "ki": "KI-525",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a comparison of the earlier version with this one that compared not one call says so and is no pass; each group without a compared call is named with its reason, and a call is recognized though its folder has a name made up at each run"
+    },
+    {
+      "name": "test_610_a_disk_is_no_project",
+      "ki": "KI-521",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a DIRECTOR at the top of a disk or in the home folder is the project of that folder itself, of what is in the same checkout and of who names it, not of every folder below; projects without git, subfolders and a DIRECTOR beside a worktree are found as before"
+    },
+    {
+      "name": "test_610_nothing_is_written_into_another_project",
+      "ki": "KI-521",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "hooks and tools started in a loose folder or a repo below it write nothing into that DIRECTOR and say that no project is found; started in that folder they do"
+    },
+    {
+      "name": "test_610_a_guard_stops_no_less",
+      "ki": "KI-521",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "what was recorded there against a step goes on stopping it below, a yes from there does not count, nothing is written there; a pause and the settings a guard reads count as before"
+    },
+    {
+      "name": "test_i610_511_who_said_it_decides_what_is_told",
+      "ki": "KI-511",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "his rows by their table, mark, kind or DECIDED_BY; not what was found out, holds once, was replaced or is blank"
+    },
+    {
+      "name": "test_i610_511_nothing_is_dropped_in_silence",
+      "ki": "KI-511",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "60, 300, 1000 rows: all of the text within its limit, twice-said and last-decided rows first, the rest counted, `told` prints all"
+    },
+    {
+      "name": "test_i610_511_told_once_and_after_a_compaction",
+      "ki": "KI-511",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "first message whole, second nothing, a changed row alone, whole again after a compaction, none for a subagent"
+    },
+    {
+      "name": "test_i610_511_other_indexes",
+      "ki": "KI-511",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the index the settings name; one in which nobody wrote who said it, told once to the project; the templates as they come"
+    },
+    {
+      "name": "test_i610_511_each_sentence_has_a_place",
+      "ki": "KI-511",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "three things in one message and one row: the other two are listed until each is placed; a row that is gone or never was; nothing forgotten by handing in; 8 breaks"
+    },
+    {
+      "name": "test_i610_511_sentences",
+      "ki": "KI-511",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "cut at marks in three languages, not in 2.5, 10:30, a.py; a long text is one"
+    },
+    {
+      "name": "test_i610_511_handed_in_with_the_list",
+      "ki": "KI-511",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "beside the draft and never in it, one line at the end of an order, the line it gives runs, no word when none is left"
+    },
+    {
+      "name": "test_i610_511_one_conversation_has_a_limit",
+      "ki": "KI-511",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "rows added all day: 4000 letters a conversation at most until a compaction, said once when that is reached; 2 breaks"
+    },
+    {
+      "name": "test_i610_511_a_register_with_other_columns",
+      "ki": "KI-511",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "columns by the names the settings give; told once with settings that work when pasted; settings that find nothing are told"
+    },
+    {
+      "name": "test_i610_511_how_long_ago_he_said_it",
+      "ki": "KI-511",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "after a compaction: how long ago his last words were, steps and files since; not when just said, not to a subagent; 4 breaks"
+    },
+    {
+      "name": "test_i610_512_a_yes_holds_for_the_card_it_was_given_on",
+      "ki": "KI-512",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a change made and put back after his yes does not ask again; another version, an unseen change, an older or taken back yes still does; the program locks the card and puts it back when not approved; 5 breaks"
+    },
+    {
+      "name": "test_610_words_what_an_order_names",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an entry of SCOPE or FORBIDDEN that names no file, folder or glob fails an order in every language; a word like etc. or 適當 inside a real name fails nothing"
+    },
+    {
+      "name": "test_610_words_what_forbidden_protects",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "where SCOPE has a folder or a wildcard, or the checkout is shared, FORBIDDEN entries that name no place stop the order, all at once, with the forms to copy and paths that are there; where SCOPE is single files one is said only, and a change of any other file is outside; `ACTION: ...` and `OUTSIDE_SCOPE` hold no path and stop nothing"
+    },
+    {
+      "name": "test_610_words_what_a_row_is_checked_by",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an AUTO acceptance row with a command in CHECKS is never stopped for its words; without one it needs a command or a file in how it is checked and something to compare with in what is expected, each cell by itself, in every language; all rows that lack it are listed at once with a line to copy; REVIEW and PO rows are read by a person"
+    },
+    {
+      "name": "test_610_words_a_card_in_another_language",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "初衷卡用固定英文鍵、旁邊寫別的語言，和中文卡同樣放行、同樣擋"
+    },
+    {
+      "name": "test_610_words_a_verdict_in_another_language",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "裁決三個面向和下一步用英文鍵也算；少一項仍擋"
+    },
+    {
+      "name": "test_610_words_handing_in_in_another_language",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "交件三段用鍵認得；改回去的那一句在引號裡就好，沒有就擋；日期沒出處、使用者的話和決定紀錄也沒有那一天就擋"
+    },
+    {
+      "name": "test_610_words_who_reviews_the_coordinator",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "總監是誰看工單 ISSUED_BY、設定、整個名字，名字裡有那個字不算"
+    },
+    {
+      "name": "test_610_words_times_units_and_reviews",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "行首和紀錄欄位的以後時間都不過，（未來）放行，紀錄欄位和紀錄列不看旁邊的字；單位只問效能列；盲審看欄位"
+    },
+    {
+      "name": "test_610_words_rows_and_reasons_of_a_plan",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "計畫列看格子有沒有填或整格是狀態值；取代的理由有沒有寫、不挑字；沒寫一致也沒寫取代的格子，總監讀過記下來才放行"
+    },
+    {
+      "name": "test_610_words_reports_go_by_exit_codes",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "only exit=n of a report is compared with the log; a failed run whose line gives no exit code stops under RESULT: PASS in any wording and language; what asks for tests is a list or an AUTO row"
+    },
+    {
+      "name": "test_610_words_examples_are_run",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an order that changes a file of blocking rules has its section of examples (FB_MISSING); dw.py done and the full self-test of a release run every rule's must-pass examples and fail when one is stopped or there are fewer than 3"
+    },
+    {
+      "name": "test_610_words_orders_before_they_go_out",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "ROUTINE is doubted by new files in SCOPE, a source is asked for by TRACES_TO, an order is blank when fewer than two lines are filled in; no word of the order is looked for, in any language"
+    },
+    {
+      "name": "test_610_words_a_name_windows_cannot_have",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a value read from an order, a record or a manifest that holds `<`, `>` or `*` is looked up with os.path.realpath, never with Path.resolve(), which stops on Windows with an older Python 3.9 (WinError 123)"
+    },
+    {
+      "name": "test_610_words_an_order_already_sent",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an order sent out under older rules and not changed since is not held by the new row rule (the three real orders of 6.0.0 go on and are handed in); one changed after it went out is looked at again"
+    },
+    {
+      "name": "test_610_readme_two_pages",
+      "ki": "KI-527",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the two README pages have the same places, headings, pictures and code blocks, the start prompt first, links and pictures that are there and rows for the five repos; START.md picks a version in the words of choose.md; the maintainers' sections are still asked for where they moved; a repo on an older base is checked as before"
+    },
+    {
+      "name": "test_610_readme_is_made",
+      "ki": "KI-527",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "README.md, README.en.md and the pictures are what templates/readme gives, compared by default and written with --write; a phone gets the narrow picture and a desktop never does, also with a fixed GitHub theme"
+    },
+    {
+      "name": "test_610_a_platform_changes_words_only",
+      "ki": "KI-527",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a platform changes the title, texts and words in a picture through README_REPO.json, never the template; a misspelt word is INVALID; base_sync_check takes a page that is made from the template and stops one edited by hand"
+    },
+    {
+      "name": "test_610_start_is_read_first",
+      "ki": "KI-527",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the must-read chain begins with START.md, with README.md where there is no START.md; a map file without the map is no pass"
     }
   ]
 }

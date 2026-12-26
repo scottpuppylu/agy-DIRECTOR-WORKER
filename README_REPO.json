@@ -1,0 +1,38 @@
+{
+ "_about": "what the Antigravity pages say in their own words; everything else comes from templates/readme/ (tools/readme_build.py)",
+ "address": "https://github.com/scottpuppylu/agy-DIRECTOR-WORKER",
+ "title": ["DIRECTOR-WORK · Antigravity 版",
+   "DIRECTOR-WORK · Antigravity"],
+ "lede": ["DIRECTOR-WORK 的 Antigravity 版。讓一個 AI 當總監，替你派工、檢查、交付。你只要說想做什麼，最後看成品。",
+   "DIRECTOR-WORK for Antigravity. One AI acts as your director: it hands out the work, checks it and delivers it. You say what you want and look at the result."],
+ "tool": [" Antigravity ",
+   "Antigravity"],
+ "real_note": ["這段用五版共用的工具錄的，AI 的對話是模擬的，不是在 Antigravity 裡錄下來的。",
+   " It was recorded with the tools all five versions share and a simulated chat, not inside Antigravity."],
+ "guide": ["這一版的安裝細節、已知限制和還沒測過的清單在[平台說明](adapters/antigravity/README.md)，通用的防護表在[使用說明](docs/14_user_guide.md)。",
+   "Setup details, known limits and what is still untested are in the [platform guide](adapters/antigravity/README.md); the general table of guards is in the [user guide](docs/14_user_guide.md) (both in Traditional Chinese)."],
+ "decisions": ["3. 我同意你先在 DIRECTOR/ 寫最少的狀態檔，要我決定的事記在 DIRECTOR/PO_PENDING.md。\n   我同意你把本套件的 statusLine／Hook 寫進 ~/.gemini/（只限這些，寫前先備份）。",
+   "3. You may write the minimum state files in DIRECTOR/; note what I must decide in DIRECTOR/PO_PENDING.md.\n   You may write this pack's own statusLine and hooks into ~/.gemini/ (only those; back up first)."],
+ "install": ["安裝由總監自己做：工具放進 `DIRECTOR/`，規則放進 `.agent/rules/`，hook 寫進 `.agents/hooks.json`。用命令列版時，照你貼的那句同意，把額度顯示寫進 `~/.gemini/`，寫之前先備份。",
+   "The director does the setup: the tools go into `DIRECTOR/`, the rules into `.agent/rules/`, the hooks into `.agents/hooks.json`. With the command-line version it also writes the quota display into `~/.gemini/`, as the prompt you pasted allows, after a backup."],
+ "limits": ["| 情況 | 這一版會怎樣 | 試到哪裡 |\n|---|---|---|\n| 沒有你的同意就推送、公開、付費、刪除；讀密碼檔；規格沒談好就寫程式；改完沒驗證就說做好 | 停下來 | 用 Antigravity 的輸入格式在假專案測過；6.0 起的版本沒在真的 App、命令列、IDE 裡測 |\n| 其他有風險的指令 | 一般模式提醒，小白模式不提醒，都照跑 | 同上 |\n| 可疑的網頁文字、一直重看同一份紀錄 | 提醒一行，照跑 | 同上 |\n| 檢查的檔不見、壞掉，或電腦忙到 90 秒內起不來 | 擋不到，平台會照做 | 檔案壞掉那一種在真的 Antigravity 上看過（2026-12-24） |\n| 把指令寫進腳本再跑、用拼字或編碼藏起來 | 擋不到 | 已知限制 |\n",
+   "| When | What this version does | How far it was tried |\n|---|---|---|\n| Pushing, publishing, paying or deleting without your yes; reading password files; coding before the brief is agreed; saying done with no check | Stops | Tried with Antigravity's input format in a made-up project; not yet in the real app, command line or IDE since 6.0 |\n| Other risky commands | General mode: one line; beginner mode: nothing. Both go on | Same |\n| Suspicious text in a page, reading the same log again | One line, goes on | Same |\n| The check's file is missing or broken, or the computer is too busy to start it within 90 seconds | Not caught: the platform goes on | The broken file was seen in a real Antigravity (2026-12-24) |\n| Commands written into a script first, or hidden by joining or encoding | Not caught | Known limit |\n"],
+ "files": ["它只加自己的檔：`DIRECTOR/` 資料夾、`.agent/rules/director-work.md` 和 `.agents/hooks.json`。你原本的 `AGENTS.md`、`GEMINI.md` 預設不動。",
+   "It only adds files of its own: a `DIRECTOR/` folder, `.agent/rules/director-work.md` and `.agents/hooks.json`. Your own `AGENTS.md` and `GEMINI.md` are left alone by default."],
+ "words": {
+  "hero": {
+   "tag": ["一張工單走完全程 · Antigravity 版",
+   "ONE ORDER, START TO FINISH · ANTIGRAVITY"]
+  },
+  "guard": {
+   "b2": ["一直重看同一份紀錄",
+   "Reading the same log again"]
+  },
+  "faq": {
+   "a3": ["只加它自己的檔",
+   "It adds its own files"],
+   "alt": ["四個最常問的：不會寫程式可以用；流程本身免費；你原本的檔案不動，只多它自己的檔；程式碼不會自己公開。",
+   "The four most asked: you need no code; the process is free; your files stay as they are, it only adds its own; your code is not made public by itself."]
+  }
+ }
+}

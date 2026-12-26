@@ -13,12 +13,14 @@
   "prior_art_fields": ["連結", "授權", "最後更新日", "星數或使用量", "有沒有人維護", "Windows 能不能用", "安裝風險", "判定",
                        "理由"],
   "prior_art_verdicts": ["直接採用", "推薦", "觀察", "不採用"],
-  "_research_triggers": "4.0.0 (P-RESEARCH): words that mean new work. An order marked RESEARCH_CLASS = ROUTINE whose text (outside its C0 section) holds one gets `~ WARN RESEARCH_CLASS_SUSPECT` from gate_check.py --order. ASCII words match whole words, any case; others match as written. Keep them out of templates/WORK_ORDER.md outside its C0 section.",
-  "research_triggers": ["第一次", "首次", "新工具", "新功能", "新技術", "新格式", "新範本", "新流程", "新素材", "從零",
-                        "演算法", "公式", "效能門檻", "品質門檻", "前一張工單", "上一張工單", "別人怎麼做",
-                        "業界", "第 2 組", "第二組", "付費", "要花錢", "外部工具", "資料集", "動作素材", "美術素材",
-                        "畫面設計", "first time", "new tool", "new feature", "algorithm", "from scratch",
-                        "performance target", "quality bar", "dataset", "third-party", "paid tool", "how others do"],
+  "_own_names": "6.1.0 (KI-515): the fixed English key of every field, section and class of these three papers. A project whose user reads another language writes the key and, after it, the name he sees: `- ONE_LINE（ひとこと）：...`, `## LIMITS 制限`, `## 残っていること <!-- STILL_OPEN -->`. The Chinese names still count.",
+  "own_names": {
+    "brief": {"PROJECT": "專案", "MODE": "模式", "STATUS": "狀態", "REVISION": "版次", "CONFIRMED_AT": "使用者確認時間", "CONFIRMED_WORDS": "使用者確認原話",
+              "ONE_LINE": "一句話", "FIRST_STAGE": "第一階段", "FOR_WHOM": "給誰", "MUST_HAVE": "一定要有", "MUST_NOT": "絕對不要", "LIMITS": "限制",
+              "OPEN_ITEMS": "未決事項", "SETTLED": "已解決", "DEFERRED": "暫緩", "PRIOR_ART": "現成方案調查"},
+    "verdict": {"ENGINEERING": "工程", "PRODUCT": "成品", "USER_ACCEPTANCE": "PO 驗收", "NEXT_STEP": "下一步", "MISSING": "少了什麼"},
+    "handover": {"ASKED": "你要的做到沒", "DECIDED_FOR_YOU": "我替你決定了什麼", "STILL_OPEN": "還有什麼沒做"}
+  },
   "ac_worker_statuses": {
     "AUTO": ["PASS", "FAIL", "BLOCKED", "UNVERIFIED"],
     "REVIEW": ["READY_FOR_REVIEW", "FAIL", "BLOCKED", "UNVERIFIED"],

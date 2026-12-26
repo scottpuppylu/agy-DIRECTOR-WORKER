@@ -28,11 +28,17 @@ background of an order and records that only name it.
   python -I -X utf8 tools/have_it.py siblings ORDER.md     the three files most like the ones an order changes (KI-392)
   python -I -X utf8 tools/have_it.py lessons [ORDER.md ...] [--files PATH ...] [--about WORDS] [--foundation]     what was found out before (KI-420)
   python -I -X utf8 tools/have_it.py decisions FILE ...     each decision a file names, with what was said then
+  python -I -X utf8 tools/have_it.py told [--director DIRECTOR]     all the user decided or corrected, whole (6.1.0, KI-511)
 
 lessons reads ANTI_REPEAT_INDEX.md of the DIRECTOR folder ("have_it": {"lessons": "path"} in director_work.json names another file). With files: the
 entries that name one of them or its folder; else, and also, those that share a word with the work. An entry that happened twice comes
 first; the entries of the foundation are always counted, --foundation shows them all. Nothing found says how many there are and what was
 looked for. decisions puts the line that names a decision and the user's words side by side: whether they agree is for the reader.
+told sorts by who said it, never by what a sentence is about: the rows of the table with his words, the conclusions marked 【使用者】, and in
+DECISION_REGISTER.md the rows of kind 原則 and the rules DECIDED_BY him. Nobody has to run it: a conversation gets the list when it starts and
+after a compaction, later only what is new (notices.told). What does not fit is counted, with the command that shows it.
+A register with other columns: "have_it": {"decided": [{"file", "id", "what", "his", "who", "state", "ended"}]}, the names of its columns; his: how
+the cells of `who` (without it: the ids) of his rows begin; ended: how the state of one that is over begins.
 
 Last line HAVE_IT: FOUND|NONE|BROKEN or STOPPED_WORK: WARN|OK. Exit 0; 1 for BROKEN; 2 when it cannot run.
 """
@@ -41,6 +47,7 @@ import datetime
 import difflib
 import importlib.util
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -533,6 +540,132 @@ def lesson_lines(found, name="", most=8, foundation=False):
     return out
 
 
+TOLD_MARK, TOLD_CHARS, TOLD_ROW = "【使用者】", 2400, 200  # who said it, as the index marks it; characters of the whole text, its last lines too; of one row
+
+
+def told_rows(director):
+    """([(id, what he decided, times, "file:line", (from a file the settings describe, how many rows its table has after it))], [ids of the rest of the index], the index).
+    One a newer decision replaced (SUPERSEDED_BY <id>) is not among them. A file the settings describe (have_it.decided) is read by the columns named there."""
+    plan, his, rest, seen, index = _load("plan_check"), [], [], set(), lessons_file(director)
+    own = [(place_of(director, spec), spec) for spec in described(director)]
+    files = [(path, None) for path in (index, pathlib.Path(director) / "DECISION_REGISTER.md") if path and not any(same_place(path, p) for p, _ in own)]
+    for path, spec in [*files, *own]:
+        for head, body in whole_tables(read(path)):
+            names = [plan.plain(c) for c in head]
+            for after, (line, got) in zip(range(len(body) - 1, -1, -1), body):
+                cells = [plan.plain(c) for c in got]
+                cell = lambda *words: next((cells[n] for w in words for n, name in enumerate(names) if name.startswith(w) and n < len(cells) and not cells[n].startswith("<")), "")  # noqa: B023, E731
+                exact = lambda word: next((cells[n] for w in several(spec.get(word)) for n, name in enumerate(names) if name == w and n < len(cells) and not cells[n].startswith("<")), "")  # noqa: B023, E731
+                key = exact("id") if spec else cells[0] if cells else ""
+                if not (key and " " not in key and len(key) <= 24 if spec else re.fullmatch(r"[A-Z]+-\d+", key)) or key in seen or re.search(r"SUPERSEDED_BY\s+[A-Z]+-\d", " ".join(cells)):
+                    continue
+                if spec:
+                    mine = (exact("who") if spec.get("who") else key).startswith(tuple(several(spec.get("his")) or ["\0"]))
+                    mine = mine and not exact("state").startswith(tuple(several(spec.get("ended")) or ["\0"]))
+                    what = exact("what")
+                elif path == index:
+                    said, words = cell("規則", "結論"), cell("使用者原話")
+                    if not (said or words):
+                        continue
+                    mine = words or TOLD_MARK in said
+                    what = said if words and said else words or "；".join(part.split("【")[0].strip() for part in said.split(TOLD_MARK)[1:])
+                    if not mine:
+                        rest.append(key)
+                else:
+                    mine = cell("種類") == "原則" or re.match(r"PO|使用者", cell("DECIDED_BY"))
+                    what = cell("規則", "PO 原話", "使用者原話", "總監解讀")
+                seen.add(key)
+                if mine and what:
+                    again = cell("再犯次數")
+                    his.append((key, " ".join(what.split()), int(again) if again.isdigit() else 1, f"{path.name}:{line}", (spec is not None, after)))
+    return his, rest, index
+
+
+def whole_tables(text):
+    """The tables of a file, each with the rows that stand below it after a blank line or a remark: somebody went on without a new header. As many cells as
+    its header has, or they are not taken."""
+    ki = _load("plan_check").KI
+    tables, lines = [(head, list(rows)) for head, rows in ki.tables(text)], text.splitlines()
+    used = {n + 1 for n, line in enumerate(lines) if n + 1 < len(lines) and lines[n + 1].lstrip().startswith("|") and ki.is_rule(ki.cells(lines[n + 1]))}
+    used |= {n for _, rows in tables for n, _ in rows}
+    for n, line in enumerate(lines, 1):
+        if line.lstrip().startswith("|") and n not in used and not ki.is_rule(got := ki.cells(line)):
+            above = next((t for t in reversed(tables) if t[1] and t[1][0][0] < n), None)
+            if above and len(got) == len(above[0]):
+                above[1].append((n, got))
+    return tables
+
+
+def several(value):
+    return [value] if isinstance(value, str) else [v for v in value or [] if isinstance(v, str)]
+
+
+def described(director):
+    """The files with his decisions that the settings describe by their columns: have_it.decided."""
+    return [spec for spec in settings(director)[0].get("decided") or [] if isinstance(spec, dict) and isinstance(spec.get("file"), str)]
+
+
+def place_of(director, spec):
+    return next((p for p in (pathlib.Path(director) / spec["file"], pathlib.Path(director).parent / spec["file"]) if p.is_file()), pathlib.Path(director) / spec["file"])
+
+
+def same_place(a, b):
+    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
+def told_unread(director, his):
+    """Why nothing comes out of a register that has rows, with the settings that would change it; None when it is read. Columns are looked at, no word."""
+    plan, path = _load("plan_check"), pathlib.Path(director) / "DECISION_REGISTER.md"
+    named = [place_of(director, spec) for spec in described(director)]
+    dead = [p.name for p in named if not any(where.rpartition(":")[0] == p.name for _, _, _, where, *_ in his)]
+    if dead:
+        return f"~ NOTE director_work.json 的 have_it.decided 寫了 {'、'.join(dead)}，但一條使用者的決定都沒讀到：檔在不在、欄名和表頭一不一樣、his 是不是使用者那幾列的開頭"
+    tables = [([plan.plain(c) for c in head], [[plan.plain(c) for c in got] for _, got in body]) for head, body in whole_tables(read(path))] if not named else []
+    tables = [(head, rows) for head, body in tables if (rows := [got for got in body if re.fullmatch(r"[A-Z]+-\d+", got[0] if got else "")])]
+    if not tables or any(name.startswith(("種類", "DECIDED_BY")) for head, _ in tables for name in head):
+        return None
+    longest = [max(range(1, len(head)), key=lambda n: sum(len(r[n]) for r in rows if n < len(r))) for head, rows in tables if len(head) > 1]
+    what = list(dict.fromkeys(head[n] for (head, _), n in zip([t for t in tables if len(t[0]) > 1], longest)))
+    kinds = list(dict.fromkeys(r[0].split("-")[0] for _, rows in tables for r in rows))
+    text = json.dumps({"have_it": {"decided": [{"file": path.name, "id": tables[0][0][0], "what": what[:4], "his": ["<使用者決定的編號開頭>"]}]}}, ensure_ascii=False)
+    return (f"~ NOTE {path.name} 有 {sum(len(rows) for _, rows in tables)} 條，看不出哪些是使用者定的（沒有「種類」或 DECIDED_BY 欄），開場不會給。把這段併進 director_work.json："
+            f"{text}　what 是寫他決定了什麼的欄，這裡挑的是字最多的，不對就換（欄名：{'、'.join(dict.fromkeys(n for head, _ in tables for n in head))[:120]}）；his 改成使用者那幾列的編號開頭（這份有 {'、'.join(kinds[:6])}）；有「誰說的」欄就加 \"who\": 欄名，his 改寫那一欄的開頭；有狀態欄就加 \"state\": 欄名、\"ended\": [作廢的寫法]")
+
+
+def told_pick(his, rest, index, only=None, chars=TOLD_CHARS, row=TOLD_ROW):
+    """(the list as the model gets it or None, [the rows that did not fit]). ONLY: the ids that are new or changed since. All of the text is within CHARS.
+    What he said twice goes first, then what stands last in its table: a register grows at its end. The rows of a file the settings describe come after: nobody
+    marked there what holds for good and what was for once. The wording is the one that was measured (KI-511)."""
+    rows = [r for r in his if only is None or r[0] in only]
+    if not rows:
+        return None, []
+    head = "使用者定過、糾正過的事" + ("" if only is None else "（這幾條剛加或剛改）") + "，動手前對一次；有關就照做，要改就引他後來說的哪一句："
+    end = [f"另有 {len(rest)} 條查明過的（不是使用者說的），動到哪一塊就先看 {index.name} 的「範圍」欄"] if rest and only is None else []
+
+    def fit(room):
+        kept = set()
+        for r in sorted(rows, key=lambda r: (r[2] < 2, r[4])):
+            room -= len(told_line(r, row)) + 1
+            if room < 0:  # a short one further down does not go before it
+                break
+            kept.add(r[0])
+        return kept
+    room = chars - len(head) - sum(len(line) + 1 for line in end)
+    kept = fit(room)
+    over = [r for r in rows if r[0] not in kept]
+    if over:
+        run = f'python -I -X utf8 "{pathlib.Path(__file__).resolve().as_posix()}" told'
+        kept = fit(room - 80 - len(run))  # the line that says so
+        over = [r for r in rows if r[0] not in kept]
+        end.insert(0, f"~ 還有 {len(over)} 條放不下，一樣算數：動手前跑 {run}")
+    return "\n".join([head, *(told_line(r, row) for r in sorted(rows, key=lambda r: r[2] < 2) if r[0] in kept), *end]), over
+
+
+def told_line(r, row=TOLD_ROW):
+    key, what, times, where = r[:4]
+    return f"{key}{f'（犯過 {times} 次）' if times >= 2 else ''} {what if len(what) <= row else what[:row] + f'…（沒寫完，全文在 {where}）'}"
+
+
 def about_of(text):
     """What an order is about: its title, the bold line under it and what its first part says."""
     why = re.search(r"(?ms)^\*\*1\.[^\n]*\n(.*?)(?=^\*\*\d\.|^---|^#|\Z)", text)
@@ -598,7 +731,7 @@ def order_decisions(order):
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("action", choices=("find", "order", "stopped", "siblings", "lessons", "decisions"))
+    ap.add_argument("action", choices=("find", "order", "stopped", "siblings", "lessons", "decisions", "told"))
     ap.add_argument("what", nargs="*", help="words (find) or order files (order, stopped)")
     ap.add_argument("--director", help="the DIRECTOR folder (default: DIRECTOR/ here, when there is one)")
     ap.add_argument("--repo", help="the project folder (default: the folder above DIRECTOR, else the current one)")
@@ -611,6 +744,10 @@ def main(argv=None):
     if a.director and not director.is_dir():
         print(f"HAVE_IT: NOT_RUN no folder {director}")
         return 2
+    if a.action == "told":
+        his, rest, index = told_rows(director) if director else ([], [], None)
+        print(told_pick(his, rest, index, chars=10 ** 9, row=10 ** 9)[0] or f"沒有標明使用者定過的事：索引裡 {len(rest)} 條都沒標是誰說的，他定的在結論前面寫 {TOLD_MARK}")
+        return 0
     if a.action in ("siblings", "decisions", "lessons"):
         home = director or next((d for d in map(director_of, a.what) if d), None)
         index = lessons_file(home) if home and a.action == "lessons" else None

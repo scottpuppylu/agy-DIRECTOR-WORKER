@@ -60,6 +60,7 @@
     "proc_tree": {"when": "on_demand"},
     "quota_report": {"when": "on_demand"},
     "ran_line": {"when": "stop"},
+    "readme_build": {"when": "maintainer"},
     "readme_check": {"when": "maintainer"},
     "regress_all": {"when": "maintainer"},
     "release": {"when": "release"},

@@ -13,7 +13,7 @@ more than one, cannot run: name it).
 Every file of the base (all of the checkout but .git; caches left out as install.py leaves them out, tools/ read with
 install.py's own manifest) must be in the variant with the same bytes (CRLF read as LF), unless the registry lists it:
   overrides    {path: {"why": reason, "base_sha256": hex}}  the variant changed this base file on purpose; the reason
-               is required, the README must name the file (`path`), and a listed file that is the same as the base is
+               is required, the README must name the file (`path`; with a START.md, 6.1.0: a row of VARIANT_SYNC.md), and a listed file that is the same as the base is
                STALE (take it out). base_sha256 is the base file (CRLF read as LF) the override was last reviewed
                against: when the base file changes, OVERRIDE_STALE「覆寫已過期，要重新審」(review P1-8) until someone
                ports the base change into the override and records the new sha256 the line prints
@@ -21,6 +21,8 @@ install.py's own manifest) must be in the variant with the same bytes (CRLF read
   variant_files {path: reason} files only the variant has outside its adapter folder (BASE_VERSION...)
   variant_rules {name: text}  steps the variant adds around base files it does not change (e.g. the beginner
                fast path running hooks.py before the first question): documentation, a text is required
+  With a README_REPO.json (6.1.0, KI-527) the pages and pictures readme_build.py makes from the shared template and that file
+  need no entry: they pass when they are what it makes (line MADE), and are CHANGED as before when somebody edits one by hand.
   adapter      the variant's own folder (adapters/<platform>/); every file there is the variant's
 3.0.0 B11: a base tools/ file install.py marks optional (OPTIONAL: transcript_audit.py,
 context_probe.py, browser_check.py - only Claude uses them; hook_guard.py since 4.0.0 B8g is required) may be left out without a not_ported entry: line
@@ -212,6 +214,22 @@ def find_registry(variant):
     return found[0]
 
 
+def made_pages(files):
+    """The paths of FILES that are, byte for byte, what readme_build.py makes from the template and README_REPO.json (6.1.0, KI-527)."""
+    if "README_REPO.json" not in files or "START.md" not in files:
+        return set()
+    spec = importlib.util.spec_from_file_location("dw_readme_build", pathlib.Path(__file__).with_name("readme_build.py"))
+    module = importlib.util.module_from_spec(spec)
+    folder = "templates/readme/figures/"
+    try:
+        spec.loader.exec_module(module)
+        made = module.render(lambda name: files[name].decode("utf-8-sig") if name in files else None,
+                             [p[len(folder):] for p in files if p.startswith(folder) and p.endswith(".svg")])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, SyntaxError) as error:
+        raise CannotRun(f"README_REPO.json with templates/readme makes no pages ({type(error).__name__}: {error})")
+    return {path for path, text in made.items() if files.get(path) == text.encode("utf-8")}
+
+
 def check(base, variant, registry, base_commit=None):
     """(lines, problems, counts)."""
     install = load_install(variant)
@@ -239,9 +257,12 @@ def check(base, variant, registry, base_commit=None):
                          f"committed (first: {changed[0]}); they are compared too: give --base-commit or registry "
                          "base_commit")
     v = listing(variant, install)
+    made = made_pages(v)
     counts = {"same": 0, "overrides": 0, "added": 0, "optional": 0}
     optional = getattr(install, "OPTIONAL", {})  # 3.0.0 B11
     readme = v.get("README.md", b"").decode("utf-8", errors="replace")
+    if "START.md" in v:  # 6.1.0 (KI-527): the README is for people then; an override has its own row in the table of VARIANT_SYNC.md
+        readme = "\n".join(re.findall(r"(?m)^\| (`[^`]+`) \|", v.get("VARIANT_SYNC.md", b"").decode("utf-8", errors="replace").replace("\r\n", "\n")))
     for path, why in sorted({**overrides, **gone, **extra, **rules}.items()):
         if not isinstance(why, str) or not why.strip():
             bad.append(f"REGISTRY    {path}: no reason")
@@ -269,7 +290,9 @@ def check(base, variant, registry, base_commit=None):
                 bad.append(f"OVERRIDE_STALE {path}: 覆寫已過期，要重新審 (the base file changed since the override was "
                            f"reviewed: recorded {recorded[path][:12]}, now {now}; port the change, then record it)")
             if f"`{path}`" not in readme:
-                bad.append(f"README      {path}: an override the README does not name")
+                bad.append(f"README      {path}: an override the {'table of VARIANT_SYNC.md' if 'START.md' in v else 'README'} does not name")
+        elif path in made:
+            lines.append(f"MADE        {path} (readme_build.py, from the shared template and README_REPO.json)")
         else:
             bad.append(f"CHANGED     {path}: differs from the base and is not a registered override")
     for path in sorted(set(v) - set(b)):

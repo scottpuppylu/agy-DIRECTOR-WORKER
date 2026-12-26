@@ -1,0 +1,7 @@
+<!-- what stops, what only warns, what is not caught (phone) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 596" width="400" height="596" role="img">
+<rect class="bg s-ln" x="1" y="1" width="398" height="594" rx="12"/>
+<g transform="translate(20 20)"><rect class="sf s-ac" x="0" y="0" width="360" height="178" rx="10" stroke-width="2.5"/><text class="n w ac" x="20" y="36" font-size="14">{{h1}}</text><text class="ink" x="20" y="78" font-size="17">{{a1}}</text><text class="ink" x="20" y="112" font-size="17">{{a2}}</text><text class="ink" x="20" y="146" font-size="17">{{a3}}</text></g>
+<g transform="translate(20 209)"><rect class="sf s-ln" x="0" y="0" width="360" height="178" rx="10"/><text class="n w ink" x="20" y="36" font-size="14">{{h2}}</text><text class="ink" x="20" y="78" font-size="17">{{b1}}</text><text class="ink" x="20" y="112" font-size="17">{{b2}}</text><text class="ink" x="20" y="146" font-size="17">{{b3}}</text></g>
+<g transform="translate(20 398)"><rect class="bg s-mu" x="0" y="0" width="360" height="178" rx="10" stroke-dasharray="5 6"/><text class="n w mu" x="20" y="36" font-size="14">{{h3}}</text><text class="mu" x="20" y="78" font-size="17">{{c1}}</text><text class="mu" x="20" y="112" font-size="17">{{c2}}</text><text class="mu" x="20" y="146" font-size="17">{{c3}}</text></g>
+</svg>

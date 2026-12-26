@@ -1,0 +1,12 @@
+<!-- which tool gets which version (phone) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 424" width="400" height="424" role="img">
+<rect class="bg s-ln" x="1" y="1" width="398" height="422" rx="12"/>
+<text class="mu" x="20" y="42" font-size="17">{{q}}</text>
+<text class="mu" x="380" y="42" font-size="17" text-anchor="end">{{a}}</text>
+<rect class="sf s-ln" x="20" y="58" width="226" height="46" rx="8"/><text class="ink w" x="38" y="88" font-size="17">{{t1}}</text><path class="z s-cld" d="M246 81H288" stroke-width="3"/><circle class="cld" cx="246" cy="81" r="5"/><rect class="cld" x="292" y="58" width="88" height="46" rx="23"/><text class="bg x" x="336.0" y="88" font-size="18" text-anchor="middle">{{v1}}</text>
+<rect class="sf s-ln" x="20" y="114" width="226" height="46" rx="8"/><text class="ink w" x="38" y="144" font-size="17">{{t2}}</text><path class="z s-cdx" d="M246 137H288" stroke-width="3"/><circle class="cdx" cx="246" cy="137" r="5"/><rect class="cdx" x="292" y="114" width="88" height="46" rx="23"/><text class="bg x" x="336.0" y="144" font-size="18" text-anchor="middle">{{v2}}</text>
+<rect class="sf s-ln" x="20" y="170" width="226" height="46" rx="8"/><text class="ink w" x="38" y="200" font-size="17">{{t3}}</text><path class="z s-dsh" d="M246 193H288" stroke-width="3"/><circle class="dsh" cx="246" cy="193" r="5"/><rect class="dsh" x="292" y="170" width="88" height="46" rx="23"/><text class="bg x" x="336.0" y="200" font-size="18" text-anchor="middle">{{v3}}</text>
+<rect class="sf s-ln" x="20" y="226" width="226" height="46" rx="8"/><text class="ink w" x="38" y="256" font-size="17">{{t4}}</text><path class="z s-agy" d="M246 249H288" stroke-width="3"/><circle class="agy" cx="246" cy="249" r="5"/><rect class="agy" x="292" y="226" width="88" height="46" rx="23"/><text class="bg x" x="336.0" y="256" font-size="18" text-anchor="middle">{{v4}}</text>
+<rect class="sf s-ln" x="20" y="282" width="226" height="46" rx="8"/><text class="ink w" x="38" y="312" font-size="17">{{t5}}</text><path class="z s-ink" d="M246 305H288" stroke-width="3"/><circle class="ink" cx="246" cy="305" r="5"/><rect class="ink" x="292" y="282" width="88" height="46" rx="23"/><text class="bg x" x="336.0" y="312" font-size="18" text-anchor="middle">{{v5}}</text>
+<text class="mu" x="20" y="366" font-size="16">{{note2}}</text>
+</svg>

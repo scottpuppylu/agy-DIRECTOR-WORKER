@@ -1,12 +1,12 @@
 # 路徑和大小
 
 - **什麼時候要**：要改檔的單。只讀的單 `SCOPE` 寫 `- NONE`；工單檔和約定的報告位置不算越界。
-- **缺了會怎樣**：`SCOPE`、`FORBIDDEN` 沒寫、空白、含糊，`gate_check.py --order` 不過，派不出去。
+- **缺了會怎樣**：沒寫、空白、看不出是哪個檔，`gate_check.py --order` 不過，派不出去。
 
-- 寫相對於 repo 根目錄的路徑，一行一個。不寫「相關檔案」這種話，也不要用 `*`、`**`、`.`、`/` 把整個 repo 包進來。
-- `*` 不跨資料夾，`**` 跨資料夾；沒有萬用字元的名稱，底下全部都算。沒有斜線的（`*.js`、`setup.py`）符合任何資料夾，和 gitignore 一樣；只要根目錄就寫 `/*.js`。
-- 路徑後面可以加「（新）」這類全形括號說明。兩邊都符合時，以 `FORBIDDEN` 為準。
-- 交件時 `scope_check.py` 直接讀這兩份清單，改到外面就是越界。
+- 寫相對於 repo 根目錄的路徑，一行一個；資料夾後面加 `/`，怪名字用反引號包起來。不要用 `*`、`**`、`.`、`/` 把整個 repo 包進來。
+- `*` 不跨資料夾，`**` 跨資料夾；沒有萬用字元的名稱，底下全部都算。沒有斜線的（`*.js`、`setup.py`）符合任何資料夾；只要根目錄就寫 `/*.js`。
+- `FORBIDDEN` 要保護的檔寫路徑；不是檔案、是不做的事，寫 `- ACTION: 不推送`；`SCOPE` 以外全部寫 `- OUTSIDE_SCOPE`。
+- 路徑後面可以加「（新）」這類全形括號說明。兩邊都符合時，以 `FORBIDDEN` 為準；交件時 `scope_check.py` 照這兩份清單查。
 
 這次不做什麼也要寫在第 4 欄；沒有就寫「無」。
 
@@ -19,7 +19,7 @@ REQUIRED_CHANGES:
 - src/parser.py
 ```
 
-每一條都要在 `SCOPE` 裡、不在 `FORBIDDEN` 裡，不然 `gate_check.py --order` 不過。交件時沒改到會印 `MISSING` 並判越界。比的是最後結果，改了又改回的不算；總監用 `scope_check.py --order 本工單 --repo <repo> --candidate <候選 commit>` 查。
+每一條都要在 `SCOPE` 裡、不在 `FORBIDDEN` 裡。交件時沒改到會印 `MISSING` 並判越界。比的是最後結果，改了又改回的不算；總監用 `scope_check.py --order 本工單 --repo <repo> --candidate <候選 commit>` 查。
 
 ## 大小上限（選用）
 

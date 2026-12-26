@@ -1,0 +1,19 @@
+<!-- what is read every time and what is not (desktop) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 252" width="1000" height="252" role="img">
+<rect class="bg s-ln" x="1" y="1" width="998" height="250" rx="12"/>
+<text class="n ac w" x="24" y="42" font-size="14">{{h}}</text>
+<g transform="translate(24 64)"><path class="ink" d="M0 6Q0 0 6 0H70L92 22V106Q92 112 86 112H6Q0 112 0 106Z"/><path class="z s-mu" d="M14 74H70M14 88H54"/><text class="w bg" x="14" y="48" font-size="18">{{a1}}</text></g>
+<g transform="translate(124 64)"><path class="ink" d="M0 6Q0 0 6 0H70L92 22V106Q92 112 86 112H6Q0 112 0 106Z"/><path class="z s-mu" d="M14 74H70M14 88H54"/><text class="w bg" x="14" y="48" font-size="18">{{a2}}</text></g>
+<g transform="translate(224 64)"><path class="ink" d="M0 6Q0 0 6 0H70L92 22V106Q92 112 86 112H6Q0 112 0 106Z"/><path class="z s-mu" d="M14 74H70M14 88H54"/><text class="w bg" x="14" y="48" font-size="18">{{a3}}</text></g>
+<g transform="translate(324 64)"><path class="ink" d="M0 6Q0 0 6 0H70L92 22V106Q92 112 86 112H6Q0 112 0 106Z"/><path class="z s-mu" d="M14 74H70M14 88H54"/><text class="w bg" x="14" y="48" font-size="18">{{a4}}</text></g>
+<path class="z s-ac" d="M24 204H416" stroke-width="4"/>
+<text class="ink w" x="24" y="230" font-size="16">{{lim}}</text>
+<path class="z s-ln" d="M440 40V228"/>
+<text class="n mu w" x="464" y="42" font-size="14">{{h2}}</text>
+<g transform="translate(464 64)"><path class="sf s-ln" d="M0 6Q0 0 6 0H70L92 22V106Q92 112 86 112H6Q0 112 0 106Z"/><path class="z s-mu" d="M14 74H70M14 88H54"/><text class="w ink" x="14" y="48" font-size="18">{{b1}}</text></g>
+<g transform="translate(548 104)"><path class="sf s-ln" d="M0 6Q0 0 6 0H70L92 22V106Q92 112 86 112H6Q0 112 0 106Z"/><path class="z s-mu" d="M14 74H70M14 88H54"/><text class="w ink" x="14" y="48" font-size="18">{{b2}}</text></g>
+<g transform="translate(632 64)"><path class="sf s-ln" d="M0 6Q0 0 6 0H70L92 22V106Q92 112 86 112H6Q0 112 0 106Z"/><path class="z s-mu" d="M14 74H70M14 88H54"/><text class="w ink" x="14" y="48" font-size="18">{{b3}}</text></g>
+<g transform="translate(716 104)"><path class="sf s-ln" d="M0 6Q0 0 6 0H70L92 22V106Q92 112 86 112H6Q0 112 0 106Z"/><path class="z s-mu" d="M14 74H70M14 88H54"/><text class="w ink" x="14" y="48" font-size="18">{{b4}}</text></g>
+<g transform="translate(800 64)"><path class="sf s-ln" d="M0 6Q0 0 6 0H70L92 22V106Q92 112 86 112H6Q0 112 0 106Z"/><path class="z s-mu" d="M14 74H70M14 88H54"/><text class="w ink" x="14" y="48" font-size="18">{{b5}}</text></g>
+<g transform="translate(884 104)"><path class="sf s-ln" d="M0 6Q0 0 6 0H70L92 22V106Q92 112 86 112H6Q0 112 0 106Z"/><path class="z s-mu" d="M14 74H70M14 88H54"/><text class="w ink" x="14" y="48" font-size="18">{{b6}}</text></g>
+</svg>

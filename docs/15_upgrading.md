@@ -88,7 +88,7 @@
 - 新格式 `X.Y.Z+<平台>.N`（例 `4.0.0+cld.2`），合 PEP 440；舊的 `X.Y.Z-<平台>.N` 不合 PEP 440，但 DW 的工具照樣讀。
 - 排序：`4.0.0-cld.1` < `4.0.0` < `4.0.0+cld.2` < `4.0.0+cld.14` < `4.0.1`。同一個平台的序號跨新舊標記接著算。
 - 遷移一行：下一次發版把 `VERSION` 和 CHANGELOG 最上面的版號改成 `+`，序號照舊加 1；已經發出去的舊 tag 不用改。
-- 讀版號的工具：`release.py`（排序、序號、repo 說明）、`base_sync_check.py`（`VERSION` 檢查和 `--sync`）、`readme_check.py`（系列表）、`doctor.py --version-lag`（落後幾版）都收兩種。
+- 讀版號的工具：`release.py`（排序、序號、repo 說明）、`base_sync_check.py`（`VERSION` 檢查和 `--sync`）、`readme_check.py`（系列表；6.1.0 起表裡連到發行頁，不手寫版號）、`doctor.py --version-lag`（落後幾版）都收兩種。
 
 ### copier 評估
 
@@ -99,6 +99,14 @@
 ### 4.0.0 遷移（行為改變：N10、N13、DW6）
 
 從 3.x 升上來才要看：`CHANGELOG.md`〈遷移細節：3.x 升到 4.0.0〉。總監只派工和審查的設定（`director_may_write` 建議放 `"**/DIRECTOR/**"`）也在那裡。
+
+## 版號規則
+
+基板 `X.Y.Z`；變體 `X.Y.Z+<標籤>.N`，序號接續前一版，不歸 1；舊 `-` 版號仍有效。
+
+## 跨變體借用
+
+無：已併進基板（`CHANGELOG.md` 3.0.0）。
 
 ## 為什麼
 

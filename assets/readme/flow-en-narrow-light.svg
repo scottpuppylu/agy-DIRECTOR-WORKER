@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 660" width="400" height="660" role="img"><style>.bg{fill:#f4f3ef}.s-bg{stroke:#f4f3ef}.sf{fill:#fbfaf7}.s-sf{stroke:#fbfaf7}.ink{fill:#17191c}.s-ink{stroke:#17191c}.mu{fill:#5f6368}.s-mu{stroke:#5f6368}.ln{fill:#d9d7d0}.s-ln{stroke:#d9d7d0}.so{fill:#ecebe5}.s-so{stroke:#ecebe5}.ac{fill:#c2410c}.s-ac{stroke:#c2410c}.cld{fill:#a16207}.s-cld{stroke:#a16207}.cdx{fill:#0f766e}.s-cdx{stroke:#0f766e}.dsh{fill:#1d4ed8}.s-dsh{stroke:#1d4ed8}.agy{fill:#7e22ce}.s-agy{stroke:#7e22ce}text{font-family:ui-sans-serif,-apple-system,'Segoe UI','PingFang TC','Microsoft JhengHei UI','Noto Sans TC',sans-serif}.n{font-family:ui-monospace,SFMono-Regular,Consolas,'PingFang TC','Microsoft JhengHei UI',monospace}.x{font-weight:700}.w{font-weight:600}.z{fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}@media (prefers-reduced-motion:reduce){.go{display:none}}</style>
+<rect class="bg s-ln" x="1" y="1" width="398" height="658" rx="12"/>
+<path class="z s-ln" d="M62 62V582" stroke-width="4"/>
+<path class="z s-ac" d="M28 452H20Q12 452 12 444V330Q12 322 20 322H22" stroke-width="2.5" stroke-dasharray="5 5"/>
+<circle class="ac go" r="7"><animateMotion dur="8s" repeatCount="indefinite" path="M62 62V452H12V322H62V582"/></circle>
+<circle class="ink" cx="62" cy="62" r="32" stroke-width="2"/><g transform="translate(62 62) scale(1.15)"><path class="z s-bg" d="M-13 -10h26v17h-15l-7 6v-6h-4z" stroke-width="2.5"/></g><text class="n mu" x="116" y="40" font-size="13">YOU</text><text class="ink x" x="116" y="66" font-size="21">Say it</text>
+<circle class="sf s-ink" cx="62" cy="192" r="32" stroke-width="2"/><g transform="translate(62 192) scale(1.15)"><path class="z s-ink" d="M-10 -13h14l6 6v20h-20zM-5 -2h10M-5 4h10" stroke-width="2.5"/></g><text class="n mu" x="116" y="170" font-size="13">DIRECTOR</text><text class="ink x" x="116" y="196" font-size="21">Write it</text>
+<circle class="sf s-ink" cx="62" cy="322" r="32" stroke-width="2"/><g transform="translate(62 322) scale(1.15)"><path class="z s-ink" d="M-12 9l12 -12M-2 -9a7 7 0 0 1 11 -2l-5 5l3 3l5 -5a7 7 0 0 1 -9 8l-3 -2" stroke-width="2.5"/></g><text class="n mu" x="116" y="300" font-size="13">WORKER</text><text class="ink x" x="116" y="326" font-size="21">Build it</text>
+<circle class="ac" cx="62" cy="452" r="32" stroke-width="2"/><g transform="translate(62 452) scale(1.15)"><path class="z s-bg" d="M-4 -4m-8 0a8 8 0 1 0 16 0a8 8 0 1 0 -16 0M2 3l9 9" stroke-width="2.5"/></g><text class="n mu" x="116" y="430" font-size="13">PROGRAM + DIRECTOR</text><text class="ink x" x="116" y="456" font-size="21">Check it</text>
+<circle class="ink" cx="62" cy="582" r="32" stroke-width="2"/><g transform="translate(62 582) scale(1.15)"><path class="z s-bg" d="M-12 0l8 9l16 -18" stroke-width="2.5"/></g><text class="n mu" x="116" y="560" font-size="13">YOU</text><text class="ink x" x="116" y="586" font-size="21">Accept it</text>
+<text class="ink" x="116" y="92" font-size="16">Work starts once you both agree</text>
+<text class="ink" x="116" y="222" font-size="16">Says what counts as done</text>
+<text class="ink" x="116" y="352" font-size="16">Another AI, only in allowed files</text>
+<text class="ink" x="116" y="482" font-size="16">Not run or looked at: not done</text>
+<text class="ink" x="116" y="612" font-size="16">Your word closes it</text>
+<text class="ac w" x="376" y="456" font-size="15" text-anchor="end">What fails goes back</text>
+</svg>

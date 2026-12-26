@@ -618,6 +618,9 @@ def find_config(repo, explicit):
     path, how, problem = load_tool("_runtime").project_config(repo, explicit)
     if problem:
         sys.exit(f"CONFIG_UNCLEAR {problem}")
+    lost = "" if path else load_tool("_runtime").no_project(repo)
+    if lost:
+        print(f"CONFIG      NONE {lost}")
     if how == "remembered":
         print(f"CONFIG      {path.as_posix()} (remembered from the last --apply; --config FILE changes it)")
     return path

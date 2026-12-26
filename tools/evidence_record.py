@@ -612,7 +612,7 @@ def program_in(command, root):
         return first
     if first.lower() in PYTHON_NAMES:
         return sys.executable
-    path = (root / first).resolve()
+    path = pathlib.Path(os.path.realpath(root / first))
     if root not in path.parents or not path.is_file():
         raise Refused(f"the approved check starts {first!r}, which is not a file inside the candidate")
     return str(path)
@@ -969,7 +969,7 @@ def report(a, artifacts, lines, test, extra, root=None, base=None):
         path = pathlib.Path(item["path"])
         if root is not None:
             try:
-                path = (root / (path.relative_to(base) if path.is_absolute() else path)).resolve()
+                path = pathlib.Path(os.path.realpath(root / (path.relative_to(base) if path.is_absolute() else path)))
             except ValueError:
                 path = None
             if path is None or (path != root and root not in path.parents):

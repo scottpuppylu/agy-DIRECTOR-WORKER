@@ -9,7 +9,7 @@
 | 步 | 做什麼 | 要問 PO 的 |
 |---|---|---|
 | 0 | 唯讀確認環境：repo、既有規則與記憶、指示的三層、時鐘 | 不是 git repo、既有規則衝突 |
-| 1 | 取得規則包，記版本；讀 README、本檔、每輪必讀的四份 docs | — |
+| 1 | 取得規則包，記版本；讀 `START.md`、本檔、每輪必讀的四份 docs | — |
 | 2 | 盤點專案（唯讀），第 3 步後寫進 `DIRECTOR_STATE.md` | — |
 | 3 | 建 `DIRECTOR/`（不進 git），`tools/install.py` 裝工具 | — |
 | 4 | 專案 `CLAUDE.md` 最上方加總監段落 | git 身分、push |
@@ -36,7 +36,7 @@
 | 步驟 | 談需求前 | 延到 |
 |---|---|---|
 | 0 | 第 1～3 點，不改任何檔 | 語言衝突詳查等到相關時 |
-| 1 | 讀 README、本檔、`docs/12a`，和每輪必讀的 `docs/01、03、06、08` | 其餘照 README 檔案地圖需要時才讀（`PURPOSE.md` 在談需求前）；規則包版本在這時記下 |
+| 1 | 讀 `START.md`、本檔、`docs/12a`，和每輪必讀的 `docs/01、03、06、08` | 其餘照 `START.md` 檔案地圖需要時才讀（`PURPOSE.md` 在談需求前）；規則包版本在這時記下 |
 | 2 | 只記產品目標、階段、已知 PO 決定 | build、測試、磁碟、重資源、成品怎麼看：首版範圍明確後 |
 | 3 | 只建小白快速路徑第 2 點的最少狀態 | 完整資料夾與 `tools/`：鎖卡後、開第一位 worker 前（`gate_check --order` 和追溯核對也在這時跑） |
 | 4、10 | 不做 | 開第一位 worker 前 |
@@ -67,8 +67,8 @@
    沒有 git 程式時，PO 可以從 GitHub 下載 ZIP 解開放到 `<RULES>`，版本的 commit 記 `NONE (ZIP)`；這樣只能讀規則、跑不需要 git 的工具，完整導入和派工要 git（第 0 步第 1 點）。
    PO 給了連結，就算同意下載這一個專案。跑工具前先讀過它的程式碼；第一輪會跑 `setup_project_settings.py`、`context_probe.py`、`usage_report.py`、`memory_size_check.py`、`gate_check.py`，其他的等要用時再讀。
    記下規則包的版本（`<RULES>/VERSION` 加上 `git -C <RULES> rev-parse --short HEAD`），第 3 步寫進 `DIRECTOR_OPERATING_RULES.md`。
-2. 讀 `README.md`、本檔和 README 標「每輪必讀」的 `docs/01、03、06、08`。其他文件照 README 檔案地圖的「何時讀」需要時才讀：`PURPOSE.md` 在談需求前，小白模式選完模式就讀 `docs/12a`（在必讀鏈裡），`docs/12` 在談需求、開選擇題時，Claude Desktop 上另讀 `docs/11`，建置做到哪一步就讀這份同號的段落（3.0.0）。
-3. 之後每輪只讀 README 標「每輪必讀」的檔。
+2. 讀 `START.md`、本檔和它標「每輪必讀」的 `docs/01、03、06、08`。其他文件照 `START.md` 檔案地圖的「何時讀」需要時才讀：`PURPOSE.md` 在談需求前，小白模式選完模式就讀 `docs/12a`（在必讀鏈裡），`docs/12` 在談需求、開選擇題時，Claude Desktop 上另讀 `docs/11`，建置做到哪一步就讀這份同號的段落（3.0.0）。
+3. 之後每輪只讀 `START.md` 標「每輪必讀」的檔。
 
 ## 2. 盤點專案（唯讀，結論寫檔）
 

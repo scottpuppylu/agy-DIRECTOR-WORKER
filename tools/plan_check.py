@@ -5,13 +5,14 @@ A plan item is a table row whose first cell is a work-order ID (default `WO-<n>[
 table whose first header is the item column (WO, 工單, work order, ID, 項目, item). Columns are found by header names:
 AR (the anti-repeat stance), KI (the known issues it carries), files (可能動到的檔 / files).
 
-  ① AR      each item cites at least one anti-repeat entry (AR-<n>) and says 一致 / consistent, or 取代 / supersedes.
-            No AR column, an empty cell or no AR-<n>: FAIL PLAN_NO_AR. Neither stance word: FAIL PLAN_AR_NO_STANCE.
-            Every clause (split on ； ; 。) that supersedes must give its reason in the same clause (因為, because,
-            since, 理由), or point at another item that does: `同 WO-10 取代 AR-031` / `same as WO-10` reuses the
-            reason WO-10 gave for the same AR entries (WO-10 matches WO-410-10 when only one item ends in -10).
-            Otherwise FAIL PLAN_SUPERSEDE_NO_REASON. With --index, an AR entry that is not in the index: FAIL
-            PLAN_AR_UNKNOWN; superseding an entry whose 範圍 says 地基 needs the user's own words (使用者：「…」), else FAIL
+  ① AR      each item cites at least one anti-repeat entry (AR-<n>). No AR column, an empty cell or no AR-<n>: FAIL
+            PLAN_NO_AR. Only entry IDs, with or without the field `違反：否|是`, and nothing on where it stands (一致 / 取代): FAIL
+            PLAN_AR_NO_STANCE. A clause (split on ； ; 。) `取代 AR-<n>` / `supersedes AR-<n>` with nothing written beside it, in
+            any words, FAIL PLAN_SUPERSEDE_NO_REASON, unless it points at an item that wrote it: `同 WO-10 取代 AR-031` / `same as WO-10`
+            (WO-10 matches WO-410-10 when only one item ends in -10). A cell in words of its own,
+            with neither 一致 nor 取代: FAIL PLAN_AR_READ until the Director has read it and said so (consent.py READ_AND_GO, plan_words). What
+            a cell adds to its form is printed as `~ READ PLAN_AR`. With --index, an AR entry that is not in the index: FAIL
+            PLAN_AR_UNKNOWN; superseding (or 違反：是) an entry whose 範圍 says 地基 needs the user's own words (使用者：「…」), else FAIL
             PLAN_FOUNDATION_NO_WORDS (6.0.0 KI-420). Without --index or --ledger what was not looked at is a NOT_CHECKED
             line. The violation field `違反：否|是` / `violates: no|yes`: missing `~ WARN
             PLAN_NO_VIOLATION_FIELD`; `是` needs the new ruling after it (→ text, a DD-<n> or a file; `同上` / `same as
@@ -31,7 +32,7 @@ AR (the anti-repeat stance), KI (the known issues it carries), files (可能動�
             PLAN_RESEARCH_FILE_MISSING; it is looked up relative to the plan's folder, each folder above it and each
             --root; `docs/10` matches docs/10_*.md; a bare name after a path in the same cell is in that path's folder
             (`tools/a.py`、`b.py` is tools/b.py). MISSING rows are not looked up. PARTIAL and MISSING rows say how
-            they are handled (a note in brackets after the word, or 處理 / handling / → in the row), else FAIL
+            they are handled (anything beside the word or the file's name, or 處理 / handling / → in the row), else FAIL
             PLAN_RESEARCH_NO_HANDLING. A row naming no file: `~ WARN PLAN_RESEARCH_ROW_NO_FILE`. With --index: the
             files under an index heading with 研究檔 / research files must each be in the plan's table (same file
             name), else FAIL PLAN_RESEARCH_NOT_COVERED.
@@ -58,9 +59,8 @@ ITEM_HEADS = ("wo", "工單", "work order", "id", "項目", "item")
 COLUMNS = {"ar": ("ar", "防重犯", "anti-repeat"), "ki": ("ki", "known issues", "已知問題"),
            "files": ("可能動到的檔", "files", "檔案")}
 RESEARCH_COLUMNS = {"file": ("研究檔", "file", "files", "research", "研究"), "status": ("讀完狀態", "狀態", "status")}
-CONSISTENT = ("一致", "consistent")
 SUPERSEDE = ("取代", "supersede", "supersedes", "replaces")
-REASON = ("因為", "because", "since", "理由")
+FORM = re.compile(r"一致|取代|consistent(?: with)?|supersedes?|replaces", re.I)  # the two forms templates/PLAN.md gives
 STATUS_WORDS = ("READ", "PARTIAL", "MISSING")
 HANDLING = ("處理", "handling", "handled", "→", "->")
 NONE_WORDS = ("", "—", "-", "–", "n/a", "none", "無", "沒有")
@@ -157,11 +157,19 @@ def has(text, words):
     return any(w in low for w in words)
 
 
+def own_words(clause):
+    """What a clause of an AR cell says besides the entries, the form, a pointer to another item, brackets and the violation field."""
+    text = re.sub(r"(?:違反|violat\w*)\s*[:：].*", "", clause, flags=re.I)
+    text = re.sub(r"[（(][^（）()]*[）)]|AR-\d+(?:.{1,5}?AR-\d+)*|(?:同|same as|as in)\s*[A-Za-z]+-\d+(?:-\d+)*", " ", text, flags=re.I)
+    text = FORM.sub(" ", text).strip(" 、，,：:；;。.-—")
+    return text if len(re.findall(r"\w", text)) > 1 else ""
+
+
 def reasoned_supersedes(cell):
     """The AR entries an AR cell supersedes with a reason in the same clause."""
     found = set()
     for clause in clauses(cell):
-        if has(clause, SUPERSEDE) and has(clause, REASON):
+        if has(clause, SUPERSEDE) and own_words(clause):
             found |= set(AR_ID.findall(clause))
     return found
 
@@ -221,10 +229,14 @@ def check_ar(plan_items, index, decision, problems, warnings, foundation=()):
             continue
         if plain(cell).lower() in NONE_WORDS or not refs:
             problems.append(f"PLAN_NO_AR {where}: the AR cell cites no AR-<n> entry ({plain(cell)[:60] or 'empty'})")
-        elif not (has(cell, CONSISTENT) or has(cell, SUPERSEDE)):
-            problems.append(f"PLAN_AR_NO_STANCE {where}: say 一致 (consistent) or 取代 AR-<n>，因為… (supersedes)")
+        elif not FORM.search(cell) and not own_words(cell):
+            problems.append(f"PLAN_AR_NO_STANCE {where}: only entry IDs; write 一致 AR-<n> (consistent) or 取代 AR-<n>，<why> (supersedes)")
+        elif own_words(cell) and not FORM.search(cell):  # 6.1.0 (KI-515): only the Director can tell; it stops until he has read it
+            problems.append(f"PLAN_AR_READ {where}: {plain(cell)[:200]}（寫 `一致 AR-<n>` 或 `取代 AR-<n>，<為什麼>`，或總監讀過、記下來）")
+        elif any(own_words(c) for c in clauses(cell)):
+            warnings.append(f"READ PLAN_AR {where}: {plain(cell)[:200]}（照舊還是推翻、理由夠不夠，程式沒有判斷）")
         for clause in clauses(cell):
-            if not has(clause, SUPERSEDE) or has(clause, REASON):
+            if not has(clause, SUPERSEDE) or own_words(clause):
                 continue
             pointer = re.search(r"(?:同|same as|as in)\s*(" + r"[A-Za-z]+-\d+(?:-\d+)*" + r")", clause, re.I)
             target = resolve(pointer.group(1), ids) if pointer else None
@@ -232,10 +244,10 @@ def check_ar(plan_items, index, decision, problems, warnings, foundation=()):
             if target and target != item["id"] and wanted and wanted <= reasoned_supersedes(by_id[target]["ar"]):
                 continue
             why = (f"it points at {pointer.group(1)}, which gives no reason for {', '.join(sorted(wanted)) or 'it'}"
-                   if pointer else "no reason (因為 / because) in the same clause")
+                   if pointer else "no reason in the same clause (取代 AR-<n>，<why>)")
             problems.append(f"PLAN_SUPERSEDE_NO_REASON {where}: `{clause[:70]}`: {why}")
         for clause in clauses(cell) if foundation else []:
-            hit = foundation & set(AR_ID.findall(clause)) if has(clause, SUPERSEDE) else set()
+            hit = foundation & set(AR_ID.findall(clause)) if has(clause, SUPERSEDE) or violation(cell)[0] == "yes" else set()
             if hit and not re.search(r"使用者[^「『\"“]*[「『\"“][^」』\"”]+[」』\"”]|\buser\b[^\"“]*[\"“][^\"”]+[\"”]", cell, re.I):
                 problems.append(f"PLAN_FOUNDATION_NO_WORDS {where}: {', '.join(sorted(hit))} 是地基，不能只寫理由；寫上使用者怎麼說的（使用者：「原話」），"
                                 "沒說過就先問他")
@@ -375,10 +387,10 @@ def check_research(plan_path, plan_text, index_text, roots, problems, warnings):
                     problems.append(f"PLAN_RESEARCH_FILE_MISSING {where}: {token} is not in the plan's folder, a "
                                     "folder above it or a --root")
         if word in ("PARTIAL", "MISSING"):
-            note = re.search(word + r"\s*[（(]", status.upper().replace("（", "(")) is not None
+            note = re.search(r"\w", status.upper().replace(word, "", 1) + re.sub(r"`[^`]*`", "", file_cell)) is not None
             if not note and not has(" | ".join(got), HANDLING):
                 problems.append(f"PLAN_RESEARCH_NO_HANDLING {where}: a {word} row says how it is handled "
-                                "(a note in brackets, or 處理 / handling)")
+                                "(a note after the word, or 處理 / handling)")
     if index_text is not None:
         names = {pathlib.PurePosixPath(t).name for t in listed}
         for _, body in sections(index_text, ("研究檔", "research files")):
@@ -440,29 +452,20 @@ def check_plan(path, ledger=None, index=None, old_plan=None, roots=(), pattern=I
     if old_plan:
         check_old(pathlib.Path(old_plan).read_text(encoding="utf-8"), plan_items, text, pattern, decision, problems)
     left, said = read_by_director(path, text, problems)
-    warnings += said
-    return left, warnings, counts
-
-
-WORDS_ONLY = r"^PLAN_(?:SUPERSEDE_NO_REASON|AR_NO_STANCE|RESEARCH_NO_HANDLING)\b"
+    return left, warnings + said, counts
 
 
 def read_by_director(path, text, problems):
-    """6.0.0 (KI-404): (what still stops, notes): a reason or a handling is there in other words than these lists have. Bound to the lines
-    themselves. A foundation entry still needs the user's words (PLAN_FOUNDATION_NO_WORDS is not in it)."""
-    lines, picked = text.splitlines(), [p for p in problems if re.match(WORDS_ONLY, p)]
-    at = [int(n) for p in picked for n in re.findall(r"\bline (\d+)", p)]
-    plain_of = {re.sub(r"\s*\(?\bline \d+\)?", "", p): p for p in picked}
-    left, said = runtime().director_read("plan_words", path.resolve().parent, list(plain_of), None,
-                                            "\n".join(lines[n - 1] for n in at if n <= len(lines)))
-    return [p for p in problems if p not in picked or left], said
-
-
-def runtime():
+    """6.1.0 (KI-515): (what still stops, notes): an AR cell in words of its own goes once the Director read it and kept one line why (consent.py
+    READ_AND_GO, plan_words), bound to the lines themselves: a changed cell is read again."""
+    lines, picked = text.splitlines(), [p for p in problems if p.startswith("PLAN_AR_READ ")]
+    at = [int(n) for p in picked for n in re.findall(r"\(line (\d+)\)", p.split("：")[0])[:1]]
+    plain_of = {re.sub(r"\s*\(line \d+\)", "", p, count=1): p for p in picked}
     spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    runtime = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(runtime)
+    left, said = runtime.director_read("plan_words", path.resolve().parent, list(plain_of), None, "\n".join(lines[n - 1] for n in at))
+    return [p for p in problems if p not in picked or left], said
 
 
 def main(argv=None):

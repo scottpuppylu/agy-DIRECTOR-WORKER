@@ -14,6 +14,16 @@ What it checks (a `## ` heading inside a ``` block does not count):
               跨變體借用 is its table (做法 | 原本出自哪版 | 現在用哪版 | 怎麼處理) or 無
   variant     also the base version from BASE_VERSION and a frozen base commit (7-40 hex, in backticks) in 所屬系列,
               and the sections 新增 / 沿用上游 / 拿掉（NOT_PORTED） / 安裝.
+  6.1.0 (KI-527): from version 6.1.0 on (VERSION of the base, BASE_VERSION of a variant), or when START.md is there, the README is
+  for people, in two languages, and START.md is what an AI reads. The words of a heading are free; what is checked is the form:
+              README.md and README.en.md have the places PLACES (`<a id="...">`), each with something under it, in the same order, and as
+              many headings, pictures and code blocks as each other; the first code block is the start prompt: it names one repo of the
+              series and START.md; the place `versions` has a row for each repo with its address and its release (a link to releases/latest or a version);
+              every picture and link in the repo is there and a picture has alternative text; pictures keep to PICTURE_KB / PAGE_KB;
+              START.md begins with the section of templates/readme/choose.md, word for word (so it is the same in the five repos);
+              the pages and pictures are what readme_build.py makes from templates/readme/;
+              the sections for people who maintain a repo (HOME: 跨變體借用, 版號規則, for a variant also the base version and commit, 新增,
+              沿用上游, 拿掉) are in docs/15_upgrading.md (base) or VARIANT_SYNC.md (variant).
 A section with nothing to say says 無; a section that is missing, or a heading with nothing under it, fails.
 The heading names are matched from the start, so `## 新增（只有這個變體有）` is the 新增 section.
 
@@ -22,10 +32,13 @@ Prints `MISSING <section>`, `EMPTY <section>` or `BAD <section>: <why>` per prob
 checkout with --rev, an unknown --rev). A caller that gets no exit code, or no PASS line, counts it as FAIL.
 """
 import argparse
+import importlib.util
+import io
 import pathlib
 import re
 import subprocess
 import sys
+import tarfile
 
 SERIES = ("DIRECTOR-WORK", "cld-DIRECTOR-WORKER", "dsh-DIRECTOR-WORKER", "cdx-DIRECTOR-WORKER", "agy-DIRECTOR-WORKER")
 SERIES_SECTION = "所屬系列"
@@ -34,6 +47,14 @@ VARIANT_SECTIONS = ("新增", "沿用上游", "拿掉", "跨變體借用", "安�
 BORROW_HEADER = "| 做法 | 原本出自哪版 | 現在用哪版 | 怎麼處理 |"
 VERSION_SHAPE = re.compile(r"`\d+\.\d+\.\d+(?:[+-][a-z]+\.\d+)?`")  # 4.0.0 B8a: +<label>.<n>, old -<label>.<n>
 SHA_SHAPE = re.compile(r"`[0-9a-f]{7,40}`")
+# 6.1.0 (KI-527)
+PLACES = ("start", "compare", "how", "ask", "versions", "steps", "real", "why", "handover", "limits", "faq", "credits")
+HOME = {"base": ("docs/15_upgrading.md", ("跨變體借用", "版號規則")),
+        "variant": ("VARIANT_SYNC.md", (SERIES_SECTION, "新增", "沿用上游", "拿掉", "跨變體借用", "版號規則"))}
+PICTURE_KB, PAGE_KB, PROMPT_LINES = 40, 400, 12
+PLACE = re.compile(r'<a id="([\w-]+)"></a>')
+BLOCK = re.compile(r"(?ms)^```[^\n]*\n(.*?)^```")
+LINK = re.compile(r'(?:\]\(|\b(?:src|srcset|href)=")([^)"\s]+)')
 
 
 class Invalid(Exception):
@@ -135,6 +156,128 @@ def problems_of(text, kind, base_version):
     return problems
 
 
+def names_repo(repo):
+    return r"github\.com/[\w.-]+/" + re.escape(repo) + r"(?![\w-])"
+
+
+def page_problems(name, text, get):
+    """6.1.0 (KI-527): what is wrong with one page, looked at alone."""
+    problems, bare = [], BLOCK.sub("", text)
+    parts = PLACE.split(text)
+    under = {parts[i]: parts[i + 1] for i in range(1, len(parts), 2)}
+    for place in PLACES:
+        if place not in under:
+            problems.append(f'MISSING {name}: the place <a id="{place}"></a>')
+        elif not re.sub(r"(?m)^#+ .*$", "", under[place]).strip():
+            problems.append(f"EMPTY {name}: nothing under {place}")
+    blocks = BLOCK.findall(text)
+    prompt = blocks[0] if blocks else ""
+    if sum(bool(re.search(names_repo(repo), prompt)) for repo in SERIES) != 1 or "START.md" not in prompt:
+        problems.append(f"BAD {name}: the first code block is not the start prompt (it names one repo of the series and START.md)")
+    elif len(prompt.splitlines()) > PROMPT_LINES:
+        problems.append(f"BAD {name}: the start prompt has {len(prompt.splitlines())} lines, more than {PROMPT_LINES}")
+    if "versions" in under:
+        rows = [line for line in under["versions"].split("\n") if line.lstrip().startswith("|")]
+        for repo in SERIES:
+            row = next((r for r in rows if re.search(names_repo(repo) + r"\)?", r)), "")
+            if not row or not (VERSION_SHAPE.search(row) or re.search(names_repo(repo) + r"/releases/latest\b", row)):
+                problems.append(f"BAD {name}: under versions, {repo} has no row with its address and its release")
+    if "](START.md)" not in bare:
+        problems.append(f"BAD {name}: no link to START.md (an older start prompt sends the AI here)")
+    size = 0
+    for target in sorted({t for t in LINK.findall(bare) if not re.match(r"[a-z]+:|//", t)}):
+        path, _, spot = target.partition("#")
+        if not path:
+            if spot not in under:
+                problems.append(f"BAD {name}: a link to #{spot}, and no such place")
+            continue
+        there = get(path)
+        if there is None:
+            problems.append(f"BAD {name}: {path} is not there")
+        elif path.endswith(".svg"):
+            size += len(there.encode("utf-8"))
+            if len(there.encode("utf-8")) > PICTURE_KB * 1024:
+                problems.append(f"BAD {path}: over {PICTURE_KB} KB")
+    if size > PAGE_KB * 1024:
+        problems.append(f"BAD {name}: its pictures are {size // 1024} KB together, over {PAGE_KB}")
+    if re.search(r"!\[\s*\]\(", bare) or any(not re.search(r'\balt="[^"]*[^"\s]', tag) for tag in re.findall(r"<img\b[^>]*>", bare)):
+        problems.append(f"BAD {name}: a picture without alternative text")
+    return problems
+
+
+def two_page_problems(get, kind, base_version, made=None):
+    """6.1.0 (KI-527): README.md, README.en.md and START.md together. made: what readme_build.py gives ({path: text}), or why not (text)."""
+    pages = {name: get(name) for name in ("README.md", "README.en.md")}
+    problems = [f"MISSING {name}" for name in (*pages, "START.md") if get(name) is None]
+    for name, text in pages.items():
+        if text is not None:
+            problems += page_problems(name, text, get)
+    if None not in pages.values():
+        for what, count in (("places, in this order", PLACE.findall), ("## headings", lambda t: len(re.findall(r"(?m)^## ", BLOCK.sub("", t)))),
+                            ("### headings", lambda t: len(re.findall(r"(?m)^### ", BLOCK.sub("", t)))),
+                            ("pictures", lambda t: len(re.findall(r"<img\b|!\[", t))), ("code blocks", lambda t: len(BLOCK.findall(t)))):
+            here, there = (count(text) for text in pages.values())
+            if here != there:
+                problems.append(f"BAD README.en.md: not the same {what} as README.md ({there} and {here})")
+    choose = get("templates/readme/choose.md")
+    found = sections(get("START.md") or "")[1]
+    first = next(iter(found), "")
+    if choose is None or f"## {first}\n{found.get(first, '')}".strip() != choose.strip():
+        problems.append("BAD START.md: its first section is not templates/readme/choose.md word for word")
+    home, wanted = HOME[kind]
+    found = sections(get(home) or "")[1]
+    for name in wanted:
+        heading = find(found, name)
+        if heading is None or not found[heading].strip():
+            problems.append(f"{'MISSING' if heading is None else 'EMPTY'} {home}: {name} (write 無 when there is nothing to say)")
+    borrowed = found.get(find(found, "跨變體借用") or "", "").strip()
+    if borrowed and BORROW_HEADER not in borrowed and not borrowed.startswith("無"):
+        problems.append(f"BAD {home}: 跨變體借用 is the table `{BORROW_HEADER}` or 無")
+    series = found.get(find(found, SERIES_SECTION) or "", "")
+    if kind == "variant" and series.strip():
+        if base_version and f"`{base_version}`" not in series:
+            problems.append(f"BAD {home}: the base version `{base_version}` (BASE_VERSION) is not named")
+        if not SHA_SHAPE.search(series):
+            problems.append(f"BAD {home}: no frozen base commit (7-40 hex in backticks)")
+    if made is not None:
+        stale = [name for name, text in made.items() if get(name) != text] if isinstance(made, dict) else [made]
+        problems += [f"BAD {name}: not what tools/readme_build.py makes (run it with --write)" for name in stale[:5]]
+        problems += [f"BAD ... and {len(stale) - 5} more"] if len(stale) > 5 else []
+    return problems
+
+
+def made_by_template(repo, rev, get):
+    """{path: text} of readme_build.py, or the reason it cannot say (text)."""
+    folder = "templates/readme/figures"
+    if rev is None:
+        names = [p.name for p in (pathlib.Path(repo) / folder).glob("*.svg")]
+    else:
+        listed = subprocess.run(["git", "-C", str(repo), "ls-tree", "--name-only", rev, "--", folder + "/"], capture_output=True, text=True)
+        names = [line.rsplit("/", 1)[-1] for line in listed.stdout.splitlines() if line.endswith(".svg")]
+    spec = importlib.util.spec_from_file_location("dw_readme_build", pathlib.Path(__file__).resolve().parent / "readme_build.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    try:
+        return module.render(get, names)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        return f"templates/readme ({type(error).__name__}: {error})"
+
+
+def at_once(repo, rev):
+    """{path: text} of a commit, read by one git call instead of three for each of some hundred files; read() is asked for what is not in it."""
+    packed = subprocess.run(["git", "-C", str(repo), "archive", "--format=tar", rev], capture_output=True)
+    if packed.returncode != 0:
+        return {}
+    with tarfile.open(fileobj=io.BytesIO(packed.stdout)) as tar:
+        return {m.name: tar.extractfile(m).read().decode("utf-8-sig", "replace").replace("\r\n", "\n")
+                for m in tar if m.isfile() and m.name.endswith((".md", ".svg", ".json"))}
+
+
+def new_form(version, start):
+    numbers = re.match(r"(\d+)\.(\d+)", version or "")
+    return start is not None or bool(numbers) and (int(numbers.group(1)), int(numbers.group(2))) >= (6, 1)
+
+
 def check(repo, rev=None, kind=None):
     """(kind, problems); raises Invalid when there is nothing to check."""
     text = read(repo, rev, "README.md")
@@ -142,6 +285,14 @@ def check(repo, rev=None, kind=None):
         raise Invalid("no README.md" + (f" at {rev}" if rev else f" in {repo}"))
     base_version = read(repo, rev, "BASE_VERSION")
     kind = kind or ("variant" if base_version is not None else "base")
+    if new_form(base_version if base_version is not None else read(repo, rev, "VERSION"), read(repo, rev, "START.md")):
+        seen = {} if rev is None else at_once(repo, rev)
+
+        def get(name):
+            if name not in seen:
+                seen[name] = read(repo, rev, name)
+            return seen[name]
+        return kind, two_page_problems(get, kind, (base_version or "").strip(), made_by_template(repo, rev, get))
     return kind, problems_of(text, kind, (base_version or "").strip())
 
 

@@ -1,6 +1,6 @@
 # 變體版本同步表（VARIANT_SYNC）
 
-本變體（`agy-DIRECTOR-WORKER` `6.0.1+agy.14`）跟隨基板 `6.0.1`（commit `78ba126`）。合入新的基板凍結版時，`BASE_COMMIT` 和〈覆寫〉表一起改。
+本變體（`agy-DIRECTOR-WORKER` `6.1.0+agy.15`）跟隨基板 `6.1.0`（commit `c17d9e3`，還沒發版）。合入新的基板凍結版時，`BASE_COMMIT` 和〈覆寫〉表一起改。
 
 檢查（不寫檔、不花額度）：
 
@@ -11,9 +11,9 @@ python -B -I -X utf8 tools/base_sync_check.py --sync --latest <最新基板版�
 下面三行由工具讀，格式照抄，只改值：
 
 ```text
-BASE_VERSION = 6.0.1        # 跟的基板版本，要和 BASE_VERSION 檔一樣
-BASE_COMMIT = 78ba126   # 合併進來的基板 commit（7～40 位 hex）
-<!-- 6.0.1：BASE_COMMIT 是合併時的基板 6.0.1 提交；基板發版前再有提交時，合進來後一起改。 -->
+BASE_VERSION = 6.1.0        # 跟的基板版本，要和 BASE_VERSION 檔一樣
+BASE_COMMIT = c17d9e3   # 合併進來的基板 commit（7～40 位 hex）
+<!-- 6.1.0：BASE_COMMIT 是合併時的基板 6.1.0 提交；基板發版前再有提交時，合進來後一起改。 -->
 MAX_BEHIND_MINOR = 1        # 最新基板多出幾個 MINOR 還算可以；超過就 WARN
 ```
 
@@ -27,10 +27,31 @@ MAX_BEHIND_MINOR = 1        # 最新基板多出幾個 MINOR 還算可以；超�
 
 | 基板檔 | 為什麼要改 |
 |---|---|
-| `README.md` | Antigravity 變體說明頁（`6.0.1+agy.14`、系列表、新增／沿用／拿掉／安裝，配合 24 KB 必讀鏈上限） |
+| `START.md` | 給 AI 讀的入口：第 1 節選版本和基板一字不差，第 2 節是 Antigravity 的讀法和安裝，檔案地圖多一列平台說明 |
 | `CHANGELOG.md` | 變體自己的版本歷史（基板原檔完整保存於 `CHANGELOG-upstream.md`） |
-| `VERSION` | 變體版號 `6.0.1+agy.14`（PEP 440 接續 `3.0.0-agy.7`、`4.0.0+agy.8` 不歸 1；基板版號在 `BASE_VERSION`） |
+| `VERSION` | 變體版號 `6.1.0+agy.15`（PEP 440 接續 `3.0.0-agy.7`、`4.0.0+agy.8` 不歸 1；基板版號在 `BASE_VERSION`） |
 
-## 從別的變體借的做法
+## 所屬系列
 
-寫在 `README.md` 的〈跨變體借用〉（`無：3.0.0 借用的做法都已併進基板...`）。
+本變體＝基板 `6.1.0`（`c17d9e3`）＋`adapters/antigravity/`。五個版本的網址和適合誰用見 `README.md`「選哪一個版本」，版號看各自的發行頁。
+
+## 新增（只有這個變體有）
+
+`adapters/antigravity/`：hook、安裝、檢查、額度工具與 `plugin/director-work/`（逐檔見其 `README.md` 第一節）。根目錄另加 `VARIANT_SYNC.md`、`CHANGELOG-upstream.md`、`BASE_VERSION`、`.github/workflows/antigravity-adapter.yml`。
+`README_REPO.json` 寫這個平台自己的字，兩頁和圖由基板的樣板產生（`tools/readme_build.py --write`），不手改。
+
+## 沿用上游（和基板逐位元組相同）
+
+覆寫 3 檔（`CHANGELOG.md`、`VERSION`、`START.md`）；其餘全部沿用，理由見 `adapters/antigravity/BASE_SYNC.json`；agy 自己說法的句子登記在 `adapters/antigravity/VARIANT.json` 的 `readme_words`，回歸測試登記在 `adapters/antigravity/REGRESSIONS.json`。
+
+## 拿掉（NOT_PORTED）
+
+不刪基板檔。Antigravity 沒有的 hook 事件、額度檔和輸出改寫怎麼替代，見 `adapters/antigravity/README.md`「拿掉（NOT_PORTED）」。
+
+## 跨變體借用
+
+無：已併進基板（`CHANGELOG-upstream.md` 3.0.0）。
+
+## 版號規則
+
+基板 `X.Y.Z`；變體 `X.Y.Z+agy.N`，序號接續前一版，不歸 1；舊 `-` 版號仍有效；`agy_version.py` 檢查。

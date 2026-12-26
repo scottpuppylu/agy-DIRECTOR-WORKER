@@ -558,7 +558,7 @@ def prompt_lines(data):
         shown, left = notices.few(state, session, [text for source, text in rows if not source.startswith("heard:")])  # KI-486
         notices.keep_rest(state, session, left)
         notices.given(state, session, [source for source, _ in rows])
-        return ([said] if said else []) + whole + shown
+        return notices.told(state, session) + ([said] if said else []) + whole + shown  # KI-511
     except Exception:  # noqa: BLE001 - a reminder never fails the hook
         return []
 

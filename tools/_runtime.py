@@ -234,7 +234,26 @@ def remember_config(folder, config, options=()):
     return True
 
 
-def project_config(folder, explicit=None):
+def wide(place):
+    """KI-521: does this folder hold everything of a disk or of a person (a drive root, his home)? A DIRECTOR there is that folder's own and says
+    nothing about a folder further down, unless both are in one checkout."""
+    try:
+        return place.parent == place or place in (pathlib.Path.home(), pathlib.Path.home().resolve())
+    except (OSError, RuntimeError):  # nobody is at home here
+        return False
+
+
+def no_project(folder):
+    """KI-521: "" or one line for a person: a DIRECTOR stands in a wide() folder above FOLDER and was not taken for its project."""
+    state, beside = project_state(folder, passed=True), project_config(folder, stops=True)[0]
+    if project_state(folder) or state is None and (beside is None or project_config(folder)[0] is not None):
+        return ""
+    there = state.parent if state else beside.parent
+    return (f"這裡找不到專案：{there.as_posix()} 在磁碟根目錄或家目錄，看不出管不管這裡，所以沒有算，也不會寫進去。"
+            f"真的是同一個專案，就在 {there.parent.as_posix()} 跑，或用 --cwd、--repo、--config 指定")
+
+
+def project_config(folder, explicit=None, stops=False):
     """(config path or None, where it came from, problem or None) for the project that folder belongs to.
 
     1. --config: that file; a problem when it is not there.
@@ -242,6 +261,7 @@ def project_config(folder, explicit=None):
     3. the first of these places that holds one: the worktree's top folder and its DIRECTOR/, then DIRECTOR/<name>/,
        then DIRECTOR/ beside the worktree, then the main checkout in the same order. Two in one place is a problem
        that names them both: nobody can tell which one was meant, so nothing is picked.
+       KI-521: DIRECTOR/ beside it in a wide() folder is another project's. STOPS: a guard asks, it goes on reading that one, to stop no less.
     None with no problem means there is no config; whether that stops the caller is the caller's question."""
     if explicit:
         path = pathlib.Path(explicit)
@@ -257,7 +277,8 @@ def project_config(folder, explicit=None):
         yield [root / CONFIG_NAME, root / "DIRECTOR" / CONFIG_NAME]
         yield sorted((root / "DIRECTOR").glob("*/" + CONFIG_NAME))
 
-    groups = [*places(top), [top.parent / "DIRECTOR" / CONFIG_NAME]] + (list(places(main)) if main and main != top else [])
+    beside = [top.parent / "DIRECTOR" / CONFIG_NAME] if stops or not wide(top.parent) else []
+    groups = [*places(top), beside] + (list(places(main)) if main and main != top else [])
     for group in groups:
         found = [path for path in group if path.is_file()]
         if len(found) > 1:
@@ -268,10 +289,10 @@ def project_config(folder, explicit=None):
     return None, "none", None
 
 
-def config_for(folder, explicit=None):
+def config_for(folder, explicit=None, stops=False):
     """project_config for a caller that hands --config on (stop_gate, a hook dispatcher): the path as text, None when the
     project has no config, ValueError with the reason when it is not clear which one it is."""
-    path, _, problem = project_config(folder, explicit)
+    path, _, problem = project_config(folder, explicit, stops)
     if problem:
         raise ValueError(problem)
     return str(path) if path else None
@@ -478,7 +499,7 @@ def project_rules(folder, config=None):
     project's file that says so (`CLAUDE.md:12`, `DIRECTOR/DECISION_REGISTER.md DD-012`); without it, with a file or line that is
     not there, or with a name nobody knows, the row does not count and one note says why."""
     try:
-        path = pathlib.Path(config or CONFIG_IN_USE or project_config(folder)[0] or "")
+        path = pathlib.Path(config or CONFIG_IN_USE or project_config(folder, stops=True)[0] or "")
         rows = json.loads(path.read_text(encoding="utf-8-sig")).get("project_rules") if path.name else None
     except (OSError, ValueError, AttributeError):
         return {}, []
@@ -810,15 +831,19 @@ def at(base, value):
     return state_home(base).joinpath(*path.parts[1:]) if path.parts[:1] == (STATE_DIR_NAME,) else base / path
 
 
-def project_state(folder):
+def project_state(folder, passed=False):
     """The state folder of the project FOLDER is in: that of its DIRECTOR folder (the one with the log, else with director_work.json), or None.
-    Looked for from FOLDER up to the top of its checkout, so a worktree and a repo inside a repo keep their own."""
+    Looked for from FOLDER up to the top of its checkout, so a worktree and a repo inside a repo keep their own. KI-521: a wide() folder above that
+    is no checkout ends it: every loose folder of the disk wrote into that project. PASSED: the one that was not taken for that reason, else None."""
     folder = pathlib.Path(folder or ".").resolve()
     for place in [folder, *folder.parents]:
+        far = place != folder and wide(place) and not (place / ".git").exists()
+        if far and not passed:
+            break
         for name in ("DIRECTOR_LOG.md", CONFIG_NAME):
             for director in (place, place / "DIRECTOR"):
                 if (director / name).is_file():
-                    return director / STATE_DIR_NAME
+                    return director / STATE_DIR_NAME if far == passed else None
         if (place / ".git").exists():
             break
     return None
@@ -1025,7 +1050,7 @@ def not_dw(paths, director):
             return None
 
     for path in paths:
-        full = pathlib.Path(path).resolve()
+        full = pathlib.Path(os.path.realpath(path))
         for folder in full.parents:
             if folder == director or director not in folder.parents:
                 out.append(path)

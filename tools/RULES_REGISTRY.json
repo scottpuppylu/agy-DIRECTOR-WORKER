@@ -270,22 +270,15 @@
   },
   "gate_check:order": {
    "basis": "fact",
-   "basis_on": "欄位有沒有填、編號、路徑、雜湊、表格欄數",
+   "basis_on": "欄位有沒有填、編號、路徑（寫法和磁碟上有沒有）、雜湊、表格欄數；AUTO 列有沒有查得到的東西或 CHECKS 指令",
    "other_languages": "same",
    "field_words": "DW 自己訂的欄位名、標題和狀態值；TODO／待補／無 這類空白記號算沒填",
    "code": [
     "tools/gate_check.py:thought_problems",
-    "tools/gate_check.py:brief_is_locked"
-   ]
-  },
-  "gate_check:order_words": {
-   "basis": "words",
-   "basis_on": "工單裡的含糊字（適當、相關檔案、as needed…）",
-   "other_languages": "只認得中文、英文；別的語言不會停，工單本來就要總監讀過才派",
-   "read_exit": "order_words",
-   "code": [
+    "tools/gate_check.py:brief_is_locked",
     "tools/gate_check.py:check_order",
-    "tools/gate_check.py:check_paths"
+    "tools/gate_check.py:check_paths",
+    "tools/gate_check.py:names_place"
    ]
   },
   "gate_check:report": {
@@ -420,20 +413,20 @@
    ]
   },
   "plan_check:plan": {
-   "basis": "words",
-   "basis_on": "編號、檔案、違反欄；理由和處理方式由總監讀",
-   "other_languages": "理由和處理方式的字只認得中文、英文；總監讀過就放行",
-   "read_exit": "plan_words",
+   "basis": "fact",
+   "basis_on": "編號、檔案、違反欄、理由和處理方式有沒有寫；寫了什麼列出來給總監讀",
+   "other_languages": "same",
+   "field_words": "PLAN.md 範本的兩種寫法「一致／取代 AR-<n>」（consistent／supersedes）和「違反：否／是」",
    "code": [
     "tools/plan_check.py:check_ar",
     "tools/plan_check.py:violation"
    ]
   },
   "plan_rows_check:rows": {
-   "basis": "words",
-   "basis_on": "負責欄和叫醒欄有沒有填、有沒有工單、決定或證據檔；沒有這兩欄的表才看 ❓、等 PO、狀態不明這些字",
-   "other_languages": "兩欄都有的表每種語言一樣；沒有這兩欄時 ❓ 都算，其他字只認得中文，別的語言列出「沒有去處」的列",
-   "read_exit": "plan_words",
+   "basis": "fact",
+   "basis_on": "負責欄和叫醒欄有沒有填、有沒有工單、決定或證據檔、整格是不是只有計畫表自己的狀態值",
+   "other_languages": "same",
+   "field_words": "計畫表自己的狀態值 ❓、狀態不明、沒工單、沒人追、等 PO，要整格就是它；別的寫法列出「沒有去處」的列",
    "code": [
     "tools/plan_rows_check.py:problems"
    ]
@@ -521,7 +514,7 @@
   },
   "check_future_time:future": {
    "basis": "words",
-   "basis_on": "紀錄的時間晚於現在",
+   "basis_on": "行首、紀錄欄位、紀錄列（時間 | …）的時間晚於現在",
    "other_languages": "認出「這是計畫」的字只有中文、英文；別的語言在那一行加（未來）或 (future)",
    "read_exit": "mark:（未來）",
    "code": [
@@ -563,10 +556,9 @@
    ]
   },
   "report_vs_audit:runs": {
-   "basis": "words",
-   "basis_on": "執行紀錄裡的結束碼，對報告寫的 exit=n",
-   "other_languages": "沒寫 exit= 時才看 PASS／OK／通過；別的語言寫 exit=0 就會比對",
-   "read_exit": "mark:exit",
+   "basis": "fact",
+   "basis_on": "執行紀錄裡的結束碼，對報告寫的 exit=n；沒寫的，紀錄失敗而 RESULT 是 PASS",
+   "other_languages": "same",
    "code": [
     "tools/report_vs_audit.py:claim_from"
    ]
@@ -768,16 +760,16 @@
    "other_languages": "same"
   },
   "C-152a": {
-   "basis": "words",
-   "basis_on": "負責欄和叫醒欄有沒有填、有沒有工單、決定或證據檔；沒有這兩欄的表才看 ❓、等 PO、狀態不明這些字",
-   "other_languages": "兩欄都有的表每種語言一樣；沒有這兩欄時 ❓ 都算，其他字只認得中文，別的語言列出「沒有去處」的列",
-   "read_exit": "plan_words"
+   "basis": "fact",
+   "basis_on": "負責欄和叫醒欄有沒有填、有沒有工單、決定或證據檔、整格是不是只有計畫表自己的狀態值",
+   "other_languages": "same",
+   "field_words": "計畫表自己的狀態值 ❓、狀態不明、沒工單、沒人追、等 PO，要整格就是它；別的寫法列出「沒有去處」的列"
   },
   "C-152b": {
-   "basis": "words",
-   "basis_on": "負責欄和叫醒欄有沒有填、有沒有工單、決定或證據檔；沒有這兩欄的表才看 ❓、等 PO、狀態不明這些字",
-   "other_languages": "兩欄都有的表每種語言一樣；沒有這兩欄時 ❓ 都算，其他字只認得中文，別的語言列出「沒有去處」的列",
-   "read_exit": "plan_words"
+   "basis": "fact",
+   "basis_on": "負責欄和叫醒欄有沒有填、有沒有工單、決定或證據檔、整格是不是只有計畫表自己的狀態值",
+   "other_languages": "same",
+   "field_words": "計畫表自己的狀態值 ❓、狀態不明、沒工單、沒人追、等 PO，要整格就是它；別的寫法列出「沒有去處」的列"
   },
   "C-152c": {
    "basis": "fact",
@@ -1630,7 +1622,7 @@
    "id": "C-152a",
    "layer": "base",
    "source": "docs/10_lessons_learned.md#G-24",
-   "sentence": "計畫表的列寫 ❓／狀態不明／沒工單／沒人追，同一列要有工單編號、決定編號或證據",
+   "sentence": "計畫表的列有一格是 ❓／狀態不明／沒工單／沒人追，同一列要有工單編號、決定編號或證據",
    "form": "check",
    "enforced_by": [
     "tools/plan_rows_check.py:problems",
@@ -1645,7 +1637,7 @@
    "id": "C-152b",
    "layer": "base",
    "source": "docs/10_lessons_learned.md#G-24",
-   "sentence": "「等 PO」只用在使用者身分、帳號、金鑰、付款或品味決定；其餘寫「自驗: <方法>」",
+   "sentence": "「等 PO」要寫等他什麼；代理自己能驗的寫「自驗: <方法>」",
    "form": "check",
    "enforced_by": [
     "tools/plan_rows_check.py:problems",
@@ -2023,7 +2015,7 @@
   {
    "id": "K187-A4",
    "layer": "base",
-   "source": "README.md#DIRECTOR-WORK",
+   "source": "START.md#2. 讀什麼、做什麼",
    "sentence": "每張工單要追溯到需求卡",
    "form": "judgment",
    "enforced_by": [],
@@ -2034,7 +2026,7 @@
   {
    "id": "K187-A5",
    "layer": "base",
-   "source": "README.md#DIRECTOR-WORK",
+   "source": "START.md#2. 讀什麼、做什麼",
    "sentence": "選項與截圖放同一個待決頁",
    "form": "judgment",
    "enforced_by": [],

@@ -1,0 +1,19 @@
+<!-- first picture: one order from start to finish (phone) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 1140" width="400" height="1140" role="img">
+<rect class="bg s-ln" x="1" y="1" width="398" height="1138" rx="12"/>
+<path class="ac" d="M1 326V13Q1 1 13 1H387Q399 1 399 13V326Z"/>
+<text class="n bg w" x="24" y="46" font-size="14">{{tag}}</text>
+<text class="bg x " x="24" y="98" font-size="42">{{h}}</text>
+<text class="bg" x="24" y="246" font-size="17">{{p}}</text>
+<path class="so" d="M1.5 326H398.5V1126Q398.5 1138.5 386 1138.5H14Q1.5 1138.5 1.5 1126Z"/>
+<path class="z s-ac" d="M60 440V500M60 676V716M60 780V830" stroke-width="3"/>
+<text class="n mu" x="24" y="356" font-size="14">{{l1}}</text>
+<rect class="ink" x="24" y="368" width="340" height="76" rx="14"/>
+<text class="bg" x="42" y="400" font-size="18">{{say}}</text>
+<text class="n mu" x="78" y="478" font-size="14">{{l2}}</text>
+<g transform="translate(24 492)"><rect class="sf s-ln" x="0" y="0" width="352" height="184" rx="8"/><text class="n ac w" x="18" y="30" font-size="14">{{wo}}</text><text class="ink x" x="18" y="56" font-size="18">{{wt}}</text><path class="z s-ln" d="M18 94H334"/><path class="z s-cdx" d="M20 118l5 5l9 -11" stroke-width="3"/><text class="ink" x="46" y="123" font-size="16">{{r2}}</text><path class="z s-cdx" d="M20 148l5 5l9 -11" stroke-width="3"/><text class="ink" x="46" y="153" font-size="16">{{r4}}</text></g>
+<text class="n mu" x="78" y="701" font-size="14">{{l3}}</text>
+<g transform="translate(24 714)"><rect class="sf s-ac" x="0" y="0" width="352" height="76" rx="8" stroke-width="2"/><path class="ac" d="M28 23h13l9 9v13l-9 9h-13l-9 -9v-13z"/><path class="z s-bg" d="M29 38.5h11" stroke-width="3.5"/><text class="ac x" x="64" y="34" font-size="19">{{st}}</text><text class="ink" x="64" y="58" font-size="15">{{sp}}</text></g>
+<text class="n mu" x="78" y="816" font-size="14">{{l4}}</text>
+<g transform="translate(24 828)"><rect class="sf s-ink" x="0" y="0" width="352" height="290" rx="10"/><path class="z s-ln" d="M0 32H352"/><circle class="ac" cx="18" cy="16" r="4"/><circle class="ln" cx="32" cy="16" r="4"/><circle class="ln" cx="46" cy="16" r="4"/><text class="mu" x="20" y="62" font-size="15">{{app}}</text><text class="ink x" x="20" y="100" font-size="36">{{sum}}</text><text class="ink" x="20" y="140" font-size="16">{{k1}}</text><text class="ink w" x="332" y="140" font-size="16" text-anchor="end">{{v1}}</text><rect class="so" x="20" y="150" width="312" height="12" rx="6"/><rect class="ac" x="20" y="150" width="268" height="12" rx="6"/><text class="ink" x="20" y="192" font-size="16">{{k2}}</text><text class="ink w" x="332" y="192" font-size="16" text-anchor="end">{{v2}}</text><rect class="so" x="20" y="202" width="312" height="12" rx="6"/><rect class="ink" x="20" y="202" width="44" height="12" rx="6"/><path class="z s-ln" d="M20 236H332"/><path class="z s-cdx" d="M22 260l5 5l9 -11" stroke-width="3"/><text class="cdx w" x="48" y="266" font-size="16">{{ok}}</text></g>
+</svg>

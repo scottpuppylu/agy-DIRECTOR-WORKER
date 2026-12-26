@@ -38,7 +38,7 @@ step 6, director_work.json at step 7):
 todo_file / todo_json) is read too; one that cannot be read is a `~ TODO_MISSING ...` note (never a failure, also with
 --strict: stop_gate itself blocks the stop once with TODO_UNKNOWN).
 5.0.0 (KI-066): when the project folder (DIRECTOR's parent) has a CLAUDE.md or AGENTS.md, the chain the director reads
-every turn (this pack's README, BOOTSTRAP, must-read docs, + docs/12a in beginner mode, + the DW section of those rule
+every turn (this pack's START.md, BOOTSTRAP, must-read docs, + docs/12a in beginner mode, + the DW section of those rule
 files) is measured as a CRLF checkout; under 2,048 bytes free a `~ CHAIN_MARGIN ...` note (never a failure).
 These start in shadow mode: what they find is printed as `  ~ shadow: ...` and the exit code stays what the PO page
 check gives. --strict turns them into `  - problem` lines that fail.
@@ -467,28 +467,22 @@ def check_ci_timeout(folder, notes):
 
 
 def check_chain_margin(folder, notes):
-    """5.0.0 (KI-066, AR-010, AR-056): the chain the director reads every turn - this rules pack's README, BOOTSTRAP
+    """5.0.0 (KI-066, AR-010, AR-056): the chain the director reads every turn - this rules pack's START.md, BOOTSTRAP
     and 每輪必讀 docs (+ docs/12a when director_work.json says mode beginner) and the DW section of the project's
     CLAUDE.md / AGENTS.md (DIRECTOR's parent, with their @imports) - measured by memory_size_check --chain as a CRLF
     checkout. Under 2,048 bytes free: one `CHAIN_MARGIN` note, never a failure. Only when the project has a rule file."""
     import contextlib
     import io
     rules_files = [folder.parent / name for name in ("CLAUDE.md", "AGENTS.md") if (folder.parent / name).is_file()]
-    readme = HERE.parent / "README.md"
-    if not rules_files or not readme.is_file():
-        return
-    try:
-        resident = re.findall(r"^\| `(docs/[^`]+)` \|.*\*\*每輪必讀\*\*", readme.read_text(encoding="utf-8"), re.M)
-    except (OSError, UnicodeDecodeError):
+    tool = neighbour("memory_size_check")
+    if not rules_files or not tool.map_file(HERE.parent).is_file():
         return
     try:
         data = json.loads((folder / "director_work.json").read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         data = {}
-    chain = [readme, HERE.parent / "BOOTSTRAP.md", *(HERE.parent / name for name in resident)]
-    if isinstance(data, dict) and data.get("mode") == "beginner":
-        chain.append(HERE.parent / "docs" / "12a_before_brief.md")
-    tool, out = neighbour("memory_size_check"), io.StringIO()
+    chain = tool.must_read_files(HERE.parent, isinstance(data, dict) and data.get("mode") == "beginner")
+    out = io.StringIO()
     with contextlib.redirect_stdout(out):
         tool.chain([str(p) for p in chain], tool.CHAIN_LIMIT, [str(p) for p in rules_files])
     found = re.search(r"^CHAIN: \w+ .*? margin=(-?\d+) ", out.getvalue(), re.M)

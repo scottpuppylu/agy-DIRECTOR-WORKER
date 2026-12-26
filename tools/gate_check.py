@@ -31,8 +31,7 @@ evidence and the product is still the Director's job (docs/02, docs/07).
              candidate at least has an outside http(s) link (`✗ C0_NO_EXTERNAL`), or the C0 says `C0: NONE_FOUND` with
              its search log or `C0: N/A <reason>`; 授權 is needed only for an adopted / recommended candidate. Empty fields, a 判定 outside
              the vocabulary and a C0 that adopts nothing without `BORROWED_FROM:` are notes (with --strict: problems).
-             A ROUTINE order whose text outside C0 holds a word of vocabulary.json research_triggers gets
-             `~ WARN RESEARCH_CLASS_SUSPECT`.
+             A ROUTINE order whose SCOPE names files that are not there yet gets `~ WARN RESEARCH_CLASS_SUSPECT`.
              4.0.0 G-21 (a warning only): when DECISION_REGISTER.md (in the order's folder or one of the two above
              it) has rows marked 原則, `PRINCIPLE_CHECK = ...` must name each: `~ WARN PRINCIPLE_CHECK_MISSING`.
   --report   required fields filled in; RESULT in the vocabulary; PASS is refused with NOT_RUN tests or a scope violation.
@@ -267,12 +266,11 @@ Lines starting with `~` are notes for the newer format (v0.10): they never fail 
              (`~ WARN FROZEN_UNVERIFIED`) and the list's format problems; frozen_check.py gives the exit code
              (R-03, DW5).
   --order    an order with DW_RULES = 4.0.0 or later (R-02, L-400-22, L-400-07): each AC names 測試層級, 測試類型,
-             預期來源 (an oracle from vocabulary.json oracle_sources) and 參考樣本; numbers in 預期 carry units;
+             預期來源 (an oracle from vocabulary.json oracle_sources) and 參考樣本; the number of a 效能 row carries its unit;
              CONTINUES_ROUNDS_OF is filled. Missing or wrong: `~ WARN AC_FIELDS` / AC_LEVEL / AC_TEST_TYPE /
              AC_ORACLE / AC_NO_REFERENCE / AC_UNITLESS / ROUNDS_CARRY_MISSING, all SELF: ORACLE_SELF_ONLY (a
              PROPERTY counts as INDEPENDENT only with its source: PROPERTY（規格第 3 條） or a 參考樣本);
-             --strict turns each into `✗` except AC_UNITLESS, which stays WARN (whether a number needs a unit is
-             a guess from the text: 回應 200 may be a status code). An older order is not checked.
+             --strict turns each into `✗` except AC_UNITLESS, which stays WARN. An older order is not checked.
 
 Bringing in a project that already has files in another format:
   --warn          print WARN instead of FAIL and exit 0, so old files do not block work
@@ -308,7 +306,6 @@ COLUMNS = {"類型": "type", "type": "type", "要求": "requirement", "req": "re
 LEGACY_COLUMNS = ["requirement", "how verified", "expected", "actual", "evidence", "status"]
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 DATED_BY = {"order": r"^\s*ISSUED_BY\s*=.*?(\d{4}-\d{2}-\d{2})", "resume": r"^UPDATED\s*:.*?(\d{4}-\d{2}-\d{2})"}
-VAGUE = re.compile(r"視情況|相關檔案|相關的檔案|等等|之類|適當|盡量|儘量|必要時|(?<![\w./\-])(?:as needed|etc|tbd|todo)(?![\w/\-]|\.\w)", re.I)  # not inside a name like todo.py
 PLACEHOLDER = re.compile(r"<[^<>@\n]+>")  # <name@host> is an address, not a placeholder
 CODE = re.compile(r"`[^`\n]*`")  # <...> inside a code span is format text, not a placeholder
 EVIDENCE_FILE = re.compile(r"[\w.-]+\.json\b")
@@ -351,7 +348,7 @@ RESEARCH_CLASSES, PRIOR_ART_FIELDS = PRIOR_ART.RESEARCH_CLASSES, PRIOR_ART.PRIOR
 PRIOR_ART_VERDICTS, PRIOR_ART_ADOPTED = PRIOR_ART.PRIOR_ART_VERDICTS, PRIOR_ART.PRIOR_ART_ADOPTED
 PRIOR_ART_MIN = 3  # candidates a C0 lists at least
 RULES_FROM = (4, 0, 0)  # an order with DW_RULES at or above this is held to the C0 rule; an older one only warned
-RESEARCH_TRIGGERS, C0_HEAD = PRIOR_ART.RESEARCH_TRIGGERS, PRIOR_ART.C0_HEAD
+C0_HEAD = PRIOR_ART.C0_HEAD
 header_value, rules_version, c0_section = PRIOR_ART.header_value, PRIOR_ART.rules_version, PRIOR_ART.c0_section
 prior_art_table, prior_art_notes, _StrictNotes = PRIOR_ART.prior_art_table, PRIOR_ART.prior_art_notes, PRIOR_ART.StrictNotes
 
@@ -360,25 +357,135 @@ def blank(value):
     return value.strip() in ("", "...", "…")
 
 
-def vague_read(problems, notes, path):
-    """6.0.0 (KI-419): a vague word in an order fails it, as in 5.1.0. When the word is no evasion (the button is called that), the Director reads
-    that very entry and keeps one line why (consent.py judged --note): then it is a note. Another entry, or changed words, fails again.
-    KI-404: the same for a number of rounds in a sentence that names no root cause."""
+def rounds_read(problems, notes, path):
+    """6.0.0 (KI-404): a number of rounds in a sentence that names no root cause may be about something else: the Director reads that very
+    sentence and keeps one line why (consent.py judged --note); then it is a note. Other words fail again."""
     left, stem = [], pathlib.Path(path).stem
     for problem in problems:
-        vague = re.match(r"(?:SCOPE|FORBIDDEN|REQUIRED_CHANGES): vague entry: |AC-\d+ [a-z ]+: vague: ", problem)
-        rounds = problem.startswith("STOP_RULES: allows ") and problem.endswith(safety_module().UNNAMED_ROUNDS)
-        if not vague and not rounds:
+        if not (problem.startswith("STOP_RULES: allows ") and problem.endswith(safety_module().UNNAMED_ROUNDS)):
             left.append(problem)
             continue
-        folder = pathlib.Path(path).resolve().parent
-        still, said = RUNTIME.director_read("order_words" if vague else "rounds", folder, [f"{stem} {problem}"])
+        still, said = RUNTIME.director_read("rounds", pathlib.Path(path).resolve().parent, [f"{stem} {problem}"])
         if still:
-            how = said[0].partition("一句就放行：")[2] or said[0]
-            left.append(f"{problem}（{'改寫成檔名、資料夾，或看得到的結果；真的就叫這個名字' if vague else '說的是別的輪數'}，總監讀過記一句：{how}）")
+            left.append(f"{problem}（說的是別的輪數，總監讀過記一句：{said[0].partition('一句就放行：')[2] or said[0]}）")
         else:
             notes.append(said[0].removeprefix(f"{stem} "))
     problems[:] = left
+
+
+UNFILLED = re.compile(r"(?i)\s*(?:TBD|TODO)\s*")  # the whole cell: a marker for "not written yet", like `...`
+# 6.1.0 (KI-515): what somebody else can look up or compare, in any language: a number, `code`, quoted words, a file or path, an option, a comparison
+NAMED = r"[\w-]+\.[A-Za-z]\w*|[\w.-]+(?:[/\\][\w.-]+){2,}|[\w.-]+[/\\](?![\w.-])|[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+"  # a name with an extension, two separators or one at its end; a name in code
+SEEN = re.compile(r"""\d|`[^`]+`|「[^」]+」|『[^』]+』|«[^»]+»|"[^"]+"|“[^”]+”|(?<!\S)--?[A-Za-z]|[<>=≤≥＜＞＝]|""" + NAMED)
+RUNS = re.compile(r"(?<!\S)--?[A-Za-z]|`[^`\s]+[ \t][^`]*`|`[\w-]+`|[\w-]+\.(?:py|sh|ps1|bat|cmd|exe|js|mjs|cjs|ts|rb|pl)\b")  # a command: its exit code can be compared
+WAY = re.compile(RUNS.pattern + r"|`[^`]+`|" + NAMED)
+ROWS_FROM = (6, 1, 0)  # an order written for these rules: a row with no type is AUTO
+PLACE_WAYS = "寫檔名、資料夾（後面加 `/`）或 glob；說明寫在 ` #` 後面；名字真的長這樣就用反引號包起來，沒有就寫 `- NONE`"
+
+
+def row_lacks(ac, row, checks, file=None):
+    """6.1.0 (KI-515): what an AUTO row lacks to be told passed or not. A command in CHECKS (its own, or the one it names) settles it, whatever the cells say; the one who takes the order reads
+    what they mean (work_rules.md). Without one 怎麼驗 holds a command or a file, and 預期 something to compare with; PASS and OK are the exit code of a
+    command. Which words are vague is not guessed. FILE: what the order makes, for the example."""
+    if ac in checks or any(other in checks for other in re.findall(r"CHECKS[ \t]+(AC-[\w-]+)", row.get("how verified", ""))):
+        return []
+    how, wanted, lacks = row.get("how verified", ""), row.get("expected", ""), []
+    if how.strip() and not WAY.search(how):
+        named = re.search(NAMED, row.get("requirement", ""))
+        named = named[0] if named else file
+        lacks.append(f"「怎麼驗」沒有指令也沒有檔案，寫「看 `{named}`」" if named and not RUNS.search(named) else f"「怎麼驗」沒有指令也沒有檔案，在 CHECKS: 下加一行 `- {ac}: [\"python\", \"-I\", \"-m\", \"unittest\"]`")
+    if wanted.strip() and not SEEN.search(re.sub(r"\bAC-[\w-]+", "", wanted)) and not (wanted.strip(" `") in ("PASS", "OK") and RUNS.search(how)):
+        lacks.append("「預期」沒有可對照的東西，" + ("改成 `exit 0`" if RUNS.search(how) else "寫數字或原字，例如 `缺 0 項`"))
+    return lacks
+
+
+def was_sent(path, text, data):
+    """Was this very order sent out: its latest DISPATCH line in the DIRECTOR_LOG.md beside its folder has its hash as it is now."""
+    ids = order_ids(text, path)
+    for folder in list(pathlib.Path(path).resolve().parents)[:2]:
+        sent = [m.group(3).lower() for m in map(DISPATCH.fullmatch, log_lines(read_or_none(folder / "DIRECTOR_LOG.md") or "")) if m and m.group(1) in ids]
+        if sent:
+            return sent[-1] == order_hash(data)
+    return False
+
+
+def names_place(item, text, roots):
+    """6.1.0 (KI-515): whether a list entry names a file, a folder or a glob. Seen from its shape and the disk, never from its words: written in
+    backticks, with a separator, a wildcard or an extension, there on the disk (the code may be one folder down), or used as a folder elsewhere in the order."""
+    if unset(item) or re.search(rf"(?m)^[ \t]*-[ \t]+`{re.escape(item)}`", text):
+        return True
+    bare = sibling_tool("scope_check").without_note(item).strip()
+    if re.search(r"(?:\.\w+|[/*])$" if re.search(r"\s", bare) else r"[/*?]|\.\w", bare):
+        return True
+    return any(on_disk(root, bare) for root in roots) or re.search(rf"(?<![\w./\\-]){re.escape(bare)}[/\\]\w", text) is not None
+
+
+def on_disk(root, bare):
+    """BARE is there in ROOT; one name also in a folder of it: the code often has a folder of its own beside DIRECTOR."""
+    try:
+        return (root / bare).exists() or re.fullmatch(r"[\w.-]+", bare) is not None and any((child / bare).exists() for child in root.iterdir() if child.is_dir())
+    except OSError:  # a folder that may not be read says nothing
+        return False
+
+
+def opens_a_folder(item, roots):
+    """6.1.0 (KI-515): whether a SCOPE entry lets more than the one file it names be changed, as scope_check.py matches it: a wildcard, a folder, or a
+    name without an extension that is not a file here."""
+    bare = sibling_tool("scope_check").without_note(item).strip().lstrip("/")
+    if unset(item) or re.search(r"[*?]|/$", bare) or any(os.path.isdir(root / bare) for root in roots):
+        return not unset(item)
+    return not re.search(r"\.\w+$", bare) and not any(os.path.isfile(root / bare) for root in roots)
+
+
+def paths_below(items, roots):
+    """A few paths that are there below the folders of ITEMS, to choose from."""
+    found = []
+    for item in items:
+        bare = sibling_tool("scope_check").without_note(item).strip().lstrip("/")
+        base = re.split(r"[*?]", bare)[0].rpartition("/")[0] if re.search(r"[*?]", bare) else bare.rstrip("/")
+        folder = next((root / base for root in roots if base and os.path.isdir(root / base)), None)
+        try:
+            names = sorted(n for n in os.listdir(folder) if n[0] not in "._")[:4] if folder else []
+        except OSError:  # a folder that may not be read offers nothing
+            names = []
+        found += [f"{base}/{n}" + ("/" if os.path.isdir(folder / n) else "") for n in names]
+    return list(dict.fromkeys(found))[:8]
+
+
+def check_forbidden(items, text, problems, notes, roots):
+    """6.1.0 (KI-515): the FORBIDDEN entries that name no place, all at once. What SCOPE does not list is outside anyway (scope_check.py), so where
+    SCOPE is single files one is only said; below a folder of SCOPE, or in a shared checkout (files of others are not checked there), it would protect
+    nothing, so it stops the order. Two fixed forms hold no path:
+    `ACTION: <what is not done>` (the worker says it back, work_rules.md) and `OUTSIDE_SCOPE`."""
+    about = [item for item in items if sibling_tool("scope_check").names_files(item)]
+    if any(re.fullmatch(r"ACTION[ \t]*[:：][ \t]*", item) for item in items):
+        problems.append("FORBIDDEN: ACTION: 後面是空的；寫 `- ACTION: 不做的事`")
+    folders = [item for item in parse_list(text, "SCOPE") or [] if opens_a_folder(item, roots)]
+    vague = [item for item in about if not blank(item) and not PLACEHOLDER.search(CODE.sub("", item)) and not names_place(item, text, roots)]
+    unknown = [item for item in vague if not_looked_up(item, text, roots)]
+    notes += [f"NOT_CHECKED FORBIDDEN: {item}: 這台電腦沒有這張單的專案，查不到是不是資料夾" for item in unknown]
+    vague = [item for item in vague if item not in unknown]
+    if vague and (folders or sibling_tool("scope_check").shared_mode(text, False)):
+        inside = paths_below(folders, roots)
+        problems.append(f"FORBIDDEN: vague entry: {'、'.join(vague)}（看不出是哪個檔或資料夾，程式擋不到。每一項改成一種：要保護的檔寫路徑，"
+                        f"例如 `- {inside[0] if inside else 'src/pay/**'}`；不是檔案、是不做的事，寫 `- ACTION: {vague[0]}`；SCOPE 以外全部就寫 `- OUTSIDE_SCOPE`。"
+                        + (f"SCOPE 底下有：{'、'.join(inside)}。" if inside else "") + "名字真的長這樣就用反引號包起來）")
+    else:
+        notes += [f"FORBIDDEN: {item}: 指不出是哪個檔，程式不照這一項擋；沒列在 SCOPE 的檔照樣算越界" for item in vague]
+
+
+def not_looked_up(item, text, roots):
+    """One file name's worth of characters, and nothing the order names is on this disk: the project is not here, so whether it is a folder is not known."""
+    named = [n for n in re.findall(r"(?m)^[ \t]*-[ \t]+`?([\w./\\-]+)", text) if n.strip("./\\")]
+    return re.fullmatch(r"[\w.-]+", item, re.A) and not UNFILLED.fullmatch(item) and not any((root / n).exists() for root in roots for n in named)
+
+
+def order_roots(path, text, repo=None):
+    """Where a name in an order can be looked up: --repo, its WORKTREE, this folder and the folders above the order (never a whole drive)."""
+    tree = header_value(text, "WORKTREE")
+    found = [pathlib.Path(p) for p in (repo, tree and tree.strip("` ")) if p] + [pathlib.Path.cwd(), *list(pathlib.Path(path).resolve().parents)[:5]]
+    # os.path.realpath here and below: the value is from a file, and Path.resolve() of an older Python 3.9 on Windows stops at `<` or `*` (WinError 123)
+    return [p for p in found if os.path.dirname(os.path.realpath(p)) != os.path.realpath(p)]
 
 
 def filled(name, value, problems):
@@ -421,18 +528,21 @@ def comment_notes(text, notes):
                              "comment); if ` #` is part of the name, write the item in backticks")
 
 
-def check_paths(key, text, problems, notes):
+def check_paths(key, text, problems, notes, roots=()):
     items = parse_list(text, key)
     if items is None:
         problems.append(f"{key}: missing (a `{key}:` line followed by `- glob` lines)")
     elif not items:
         problems.append(f"{key}: no entries (write `- NONE` when nothing applies)")
     else:
+        if key == "FORBIDDEN":
+            check_forbidden(items, text, problems, notes, roots)
         for item in items:
             if not filled(key, item, problems):
                 continue
-            if VAGUE.search(item):
-                problems.append(f"{key}: vague entry: {item}")
+            if key != "FORBIDDEN" and not names_place(item, text, roots):
+                notes.append(f"NOT_CHECKED {key}: {item}: 這台電腦沒有這張單的專案，查不到是不是資料夾") if not_looked_up(item, text, roots) else problems.append(
+                    f"{key}: vague entry: {item}（看不出是哪個檔或資料夾；{PLACE_WAYS}）")
             if item in TOO_BROAD:
                 problems.append(f"{key}: too broad: {item}")
             elif item.startswith(("/", "..")) or re.match(r"[A-Za-z]:", item):
@@ -655,7 +765,7 @@ def brief_table(text):
             width = None
             continue
         cells = split_cells(line)
-        if cells[0] == "編號":
+        if cells[0] == "編號" or len(cells) == 4 and re.match(r"ID\b", cells[0]):  # 6.1.0 (KI-515): the fixed key; the name beside it is the user's
             width, found = len(cells), True
             continue
         ident = re.fullmatch(r"\*{0,2}`?([A-Za-z]+-\d+)`?\*{0,2}", cells[0]) if width is not None else None
@@ -667,7 +777,7 @@ def brief_table(text):
             ambiguous.add(name)
             continue
         rows[name] = [name] + cells[1:]
-    return rows, ambiguous, (None if found else "no table whose header starts with 編號")
+    return rows, ambiguous, (None if found else "no table whose header starts with 編號 (or ID, four columns)")
 
 
 def brief_fingerprint(row):
@@ -679,12 +789,12 @@ def brief_fingerprint(row):
 
 
 def brief_revision(text):
-    m = re.search(r"^\s*[-*]?\s*版次\s*[:：]\s*(\d+)", text, re.M)
+    m = re.search(r"^\s*[-*]?\s*版次\s*[:：]\s*(\d+)", load_common().own_names(text, "brief"), re.M)
     return int(m.group(1)) if m else None
 
 
 def brief_is_locked(text):
-    return bool(re.search(r"^\s*[-*]?\s*狀態\s*[:：]\s*LOCKED\b", text, re.M))
+    return bool(re.search(r"^\s*[-*]?\s*狀態\s*[:：]\s*LOCKED\b", load_common().own_names(text, "brief"), re.M))
 
 
 def brief_locks(text):
@@ -1149,7 +1259,7 @@ def acceptance_product(record, root):
         if not (isinstance(name, str) and name.strip()):
             problems.append(f"{key} is not a path")
             continue
-        path = (root / name).resolve()
+        path = pathlib.Path(os.path.realpath(root / name))
         if path != root and root not in path.parents:
             problems.append(f"{key} {name} is outside the product folder {root}")
         elif not path.is_file():
@@ -1354,7 +1464,7 @@ def resume_limits_for(path, config, notes):
     return size_tool().config_limits(found, notes)
 
 
-def check_order(text, notes):
+def check_order(text, notes, roots=(), sent=False):
     problems = []
     for key in ORDER_FIELDS:
         m = re.search(rf"^\s*{re.escape(key)}\s*=\s*(.*)$", text, re.M)
@@ -1362,18 +1472,18 @@ def check_order(text, notes):
             problems.append(f"{key}: missing")
         elif filled(key, m.group(1), problems) and key == "GOVERNANCE" and m.group(1).strip() not in GOVERNANCE:
             problems.append(f"GOVERNANCE: must be one of {', '.join(GOVERNANCE)}")
-    check_paths("SCOPE", text, problems, notes)
-    check_paths("FORBIDDEN", text, problems, notes)
+    check_paths("SCOPE", text, problems, notes, roots)
+    check_paths("FORBIDDEN", text, problems, notes, roots)
     comment_notes(text, notes)
-    required_changes(text, problems, notes)
+    required_changes(text, problems, notes, roots)
     rows = ac_table(text, problems)
     if not rows:
         problems.append("acceptance: no AC-<n> row")
     for ac, row in rows.items():
         for name in ("requirement", "how verified", "expected"):
             cell = row.get(name, "")
-            if filled(f"{ac} {name}", cell, problems) and VAGUE.search(cell):
-                problems.append(f"{ac} {name}: vague: {cell.strip()}")
+            if filled(f"{ac} {name}", cell, problems) and UNFILLED.fullmatch(cell):
+                problems.append(f"{ac} {name}: not written yet: {cell.strip()}")
         if "type" in row and row["type"] not in AC_STATUSES:
             problems.append(f"{ac} 類型: must be one of {', '.join(AC_STATUSES)}, got: {row['type'] or 'empty'}")
     sample = next(iter(rows.values()), {})
@@ -1381,6 +1491,11 @@ def check_order(text, notes):
         notes.append(f"acceptance: no 類型 column; give each AC one of {' / '.join(AC_STATUSES)}")
     if {"actual", "evidence", "status"} & sample.keys():
         notes.append("acceptance: 實際 / 證據 / 狀態 belong in the TASK REPORT's ACCEPTANCE table, not in the order")
+    new = (rules_version(text) or (0,)) >= ROWS_FROM
+    if sent and not new:  # 6.1.0 (KI-515): approved under older rules and not changed since: work that is under way does not stop at an upgrade
+        vague = [p for p in problems if ": vague entry: " in p]
+        problems = [p for p in problems if p not in vague]
+        notes += ["這張在舊版已經派出、內容沒變，照當時的規則，不重驗驗收列和檔名"] + vague
     checks = order_checks(text, problems)
     for ac in sorted(checks or {}):
         kind = rows.get(ac, {}).get("type") or "AUTO"
@@ -1388,6 +1503,15 @@ def check_order(text, notes):
             problems.append(f"CHECKS: {ac} is not an acceptance criterion of this order")
         elif kind != "AUTO" and kind in AC_STATUSES:  # a type outside the vocabulary is reported above
             problems.append(f"CHECKS: {ac} is {kind}; only an AUTO criterion has a check to rerun")
+    if new or not sent:
+        made = re.search(r"(?m)^REQUIRED_CHANGES:[ \t]*\n-[ \t]+`?([^\s`]+\.\w+)", text)
+        short = {ac: row_lacks(ac, row, checks or {}, made and made[1]) for ac, row in rows.items() if row.get("type", "AUTO" if new else "") == "AUTO"}
+        for ac, lacks in short.items():
+            if lacks:
+                problems.append(f"{ac}: 判不出過不過：{'；'.join(lacks)}；要人看的，類型改成 REVIEW")
+        for ac, row in rows.items():  # an older form without types: the three cells together
+            if "type" not in row and not new and ac not in (checks or {}) and not SEEN.search(" ".join(row.get(name, "") for name in ("requirement", "how verified", "expected"))):
+                problems.append(f"{ac}: 判不出過不過：三格都沒有查得到的東西；加「類型」欄，或在 CHECKS: 下加一行 `- {ac}: [\"python\", \"-I\", \"-m\", \"unittest\"]`")
     if RUNTIME.order_level(text)[0] == "Strict":
         unchecked = [ac for ac, row in rows.items() if (row.get("type") or "AUTO") == "AUTO" and ac not in (checks or {})]
         if unchecked:
@@ -1613,18 +1737,18 @@ def check_head(text, problems, notes, strict=False):
     return value
 
 
-def required_changes(text, problems, notes=None):
+def required_changes(text, problems, notes=None, roots=()):
     """An optional REQUIRED_CHANGES list must be concrete and lie inside SCOPE and outside FORBIDDEN."""
     required = parse_list(text, "REQUIRED_CHANGES")
     if required is None:
         return
-    check_paths("REQUIRED_CHANGES", text, problems, [] if notes is None else notes)
+    check_paths("REQUIRED_CHANGES", text, problems, [] if notes is None else notes, roots)
     import importlib.util
     spec = importlib.util.spec_from_file_location("scope_check", pathlib.Path(__file__).resolve().parent / "scope_check.py")
     scope_check = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(scope_check)
     scope = [scope_check.glob_regex(g) for g in parse_list(text, "SCOPE") or [] if g != "NONE"]
-    forbidden = [(g, scope_check.glob_regex(g)) for g in parse_list(text, "FORBIDDEN") or [] if g != "NONE"]
+    forbidden = [(g, scope_check.glob_regex(g)) for g in parse_list(text, "FORBIDDEN") or [] if scope_check.names_files(g)]
     for item in required:
         path = scope_check.without_note(item).lstrip("/")
         rule = next((g for g, rx in forbidden if rx.fullmatch(path)), None)
@@ -2573,7 +2697,6 @@ def self_check_level(verdict_path, config_path, notes):
 # 5.0.0 (KI-172, KI-173, KI-174): the review and delivery flow, checked on reports and verdicts
 NEGATED = r"(?:不|未|沒|無|免|待|勿|非|no|not|without|pending)\W{0,3}\S{0,6}\s*$"
 SELF_ACCEPT = re.compile(r"ART_PASS|已驗收|驗收通過|通過驗收|(?i:(?:\bPO accepted\b|\baccepted by the PO\b))")
-VISUAL_WORDS = re.compile(r"盲審|(?i:(?:\bblind review\b|\breview pack\b))|審查包")
 CSG_ANSWER = re.compile(r"^\s*\|\s*(10|[1-9])\s*\|.*\|\s*(OK|WRONG|看不到)\s*\|?\s*$", re.M)
 BLOCK_RULES = [
     {"id": "REVIEW_INVALID", "purpose": "a visual verdict rests on a pack that passed pack_check and on a reviewer "
@@ -2730,9 +2853,9 @@ def review_flow_problems(kind, text, folder, notes, strict=False):
     problems = []
     out, tag = (problems, "") if strict else (notes, "WARN ")
     visual = review_pack_named(text)
-    if not visual and any(not_negated(text, m) for m in VISUAL_WORDS.finditer(text)):
-        notes.append("WARN REVIEW_PACK the text names a blind review but has no REVIEW_PACK: line, so the review "
-                     "checks did not run (KI-172)")
+    ran = [key for key in ("PACK_CHECK", "BLIND_AUDIT") if not unset(field_value(text, key))]
+    if ran and not visual:  # 6.1.0 (KI-515): seen from the fields of a review that ran, not from words that name one
+        notes.append(f"WARN REVIEW_PACK the text has {' and '.join(ran)} but no REVIEW_PACK: line, so the review checks did not run (KI-172)")
     if visual and kind == "verdict":
         for key, tool in (("PACK_CHECK", "pack_check.py check PACK"), ("BLIND_AUDIT", "transcript_audit.py blind")):
             if not re.search(rf"^\s*{key}:\s*PASS\b", text, re.M):
@@ -2785,19 +2908,21 @@ def false_block_probe(rule_id, negative):
     return bool(review_flow_problems(kind, negative, None, []))
 
 
+ASPECTS = list(VOCAB["own_names"]["verdict"].items())[:3]
+
+
 def check_verdict(text, notes, self_check=SELF_CHECK_DEFAULT):
-    problems = []
+    problems, text = [], load_common().own_names(text, "verdict")  # 6.1.0 (KI-515): the fixed keys of vocabulary.json, in any language
     section = re.search(r"^##\s*A\b.*?$(.*?)(?=^##\s|\Z)", text, re.M | re.S)
     lines = [line.strip() for line in section.group(1).splitlines() if line.strip()] if section else []
     if not lines or lines[0] not in VERDICTS:
         problems.append(f"verdict: the first line of section A must be exactly one of {', '.join(VERDICTS)}")
-    aspects = next((line for line in lines if "工程" in line), "")
-    if not all(word in aspects for word in ("工程", "成品", "PO 驗收")):
-        problems.append("status by aspect: one line must cover 工程, 成品 and PO 驗收")
+    if not any(all(re.search(rf"{name}|(?<!\w){key}(?!\w)", line) for key, name in ASPECTS) for line in lines):
+        problems.append("status by aspect: one line must cover 工程, 成品 and PO 驗收 (or " + ", ".join(key for key, _ in ASPECTS) + ")")
     step = next((line for line in lines if line.startswith("下一步")), None)
     value = re.split(r"[:：]", step, maxsplit=1)[-1].strip() if step else ""
     if value not in NEXT_STEPS:
-        problems.append(f"下一步: must be exactly one of {', '.join(NEXT_STEPS)}")
+        problems.append(f"下一步 (or NEXT_STEP): must be exactly one of {', '.join(NEXT_STEPS)}")
     stop = re.search(r"^##\s*F\b.*?$(.*?)(?=^##\s|\Z)", text, re.M | re.S)
     if not stop or blank(stop.group(1)):
         problems.append("section F (stop state): missing or empty")
@@ -2807,7 +2932,7 @@ def check_verdict(text, notes, self_check=SELF_CHECK_DEFAULT):
         else:
             notes.append("WARN SELF_CHECK " + SELF_CHECK_MESSAGE + " (verdict_self_check: warn; set \"fail\" to enforce)")
     if re.search(r"^- 少了什麼[:：][ \t]*(?:<[^\n]*>)?[ \t\r]*$", text, re.M):  # KI-478: only a form that asks; an older verdict has no such line
-        notes.append("WARN MISSING_NOT_SAID 「少了什麼」還空著：寫該有卻沒有的，也想使用者還沒說到的；沒有寫 NONE")
+        notes.append("WARN MISSING_NOT_SAID 「少了什麼」（MISSING）還空著：寫該有卻沒有的，也想使用者還沒說到的；沒有寫 NONE")
     return problems
 
 
@@ -3428,8 +3553,8 @@ def domain_review_problems(folder, notes):
 # 4.0.0 B8b (L-400-04): the coordinator's own work is reviewed like anyone else's. When the delivered order's
 # PRIMARY_WORKER (or the verdict's AUTHOR:) is the coordinator, no review record of it - the gate verdict, a
 # DOMAIN_REVIEW - may be written by the coordinator or by someone who answers to the coordinator (MANAGED_BY). The PO
-# is independent of everyone. Who the coordinator is: the built-in names, the orders' ISSUED_BY, and
-# runtime.roles.director_names / director_sessions of director_work.json. Explanation: docs/07_quality_gates.md 5b.
+# is independent of everyone. Who the coordinator is: DW's own role names, the orders' ISSUED_BY, and
+# runtime.roles.director_names / director_sessions of director_work.json; 6.1.0 (KI-515): the whole name, not a word inside one. Explanation: docs/07_quality_gates.md 5b.
 COORDINATOR_NAMES = ("總監", "協調者", "director", "coordinator")
 OWNER_NAMES = ("PO", "product owner", "產品負責人")
 SIGNED_LINE = re.compile(r"^\s*\d{4}-\d{2}-\d{2}[ T]\d{1,2}:\d{2}\S*\s+(.+?)\s*$")
@@ -3447,7 +3572,7 @@ def person(value):
 
 
 def named_as(name, aliases):
-    """Is the name one of the aliases? ASCII aliases match whole words, any case; others match inside the name."""
+    """Does the name say one of the aliases (the user's)? ASCII aliases match whole words, any case; others match inside the name."""
     name = person(name).casefold()
     for alias in aliases:
         alias = person(alias).casefold()
@@ -3459,6 +3584,18 @@ def named_as(name, aliases):
         elif alias in name:
             return True
     return False
+
+
+def whole_name(name):
+    """The name as it is compared: without the note in brackets, in one case."""
+    return person(re.sub(r"[（(][^（）()]*[）)]", "", str(name or ""))).casefold()
+
+
+def same_name(name, names):
+    """Is it one of the names, whole (`總監（Claude B）` is 總監; `Art Director Chen` is not director), or DW's role name with a letter or number (`總監 B`)?"""
+    name = whole_name(name)
+    return bool(name) and (name in {whole_name(n) for n in names}
+                           or any(re.fullmatch(rf"{re.escape(role)}\s*[a-z0-9]{{1,2}}", name) is not None for role in COORDINATOR_NAMES if role in names))
 
 
 def coordinator_aliases(base, config, notes):
@@ -3520,7 +3657,10 @@ def coordinator_review_problems(folder, notes, config=None):
     order, delivered = str(data.get("order") or ""), str(data.get("candidate") or "").lower()
     coordinators = coordinator_aliases(base, config, notes)
     owners = list(OWNER_NAMES)
-    is_coordinator = lambda name: bool(name) and named_as(name, coordinators) and not named_as(name, owners)  # noqa
+    is_coordinator = lambda name: same_name(name, coordinators) and not named_as(whole_name(name), owners)  # noqa: E731
+    if len(coordinators) == len(COORDINATOR_NAMES):
+        notes.append("NOT_CHECKED COORDINATOR names: no order says ISSUED_BY and director_work.json has no runtime.roles.director_names, so only "
+                     f"{' / '.join(COORDINATOR_NAMES)} count as the coordinator")
     checked = 0
     if order:
         rx = re.compile(re.escape(order) + r"(?!\d)", re.I)
@@ -3545,7 +3685,7 @@ def coordinator_review_problems(folder, notes, config=None):
             if reviewer is None:
                 flag(f"COORDINATOR_REVIEWER_UNKNOWN {name}: the work is the coordinator's own ({mine[0]}); the "
                      "verdict names no reviewer (REVIEWER: or the signed second line)")
-            elif is_coordinator(reviewer) or named_as(reviewer, mine):
+            elif is_coordinator(reviewer) or same_name(reviewer, mine):
                 flag(f"COORDINATOR_SELF_REVIEW {name}: the work is the coordinator's own ({mine[0]}) and the verdict "
                      f"is signed by {reviewer}")
             elif named_as(reviewer, owners):
@@ -3553,7 +3693,7 @@ def coordinator_review_problems(folder, notes, config=None):
             elif managed is None:
                 flag(f"COORDINATOR_REVIEW_NO_MANAGER {name}: the work is the coordinator's own ({mine[0]}); write "
                      f"MANAGED_BY: <whom {reviewer} answers to>")
-            elif is_coordinator(managed) or named_as(managed, mine):
+            elif is_coordinator(managed) or same_name(managed, mine):
                 flag(f"COORDINATOR_REVIEW_NOT_INDEPENDENT {name}: the reviewer {reviewer} answers to {managed}, the "
                      "coordinator whose work it is")
     folders = [base, base / "reviews", base / "evidence"]
@@ -3567,7 +3707,7 @@ def coordinator_review_problems(folder, notes, config=None):
         if not is_coordinator(author):
             continue
         checked += 1
-        if reviewer and (is_coordinator(reviewer) or named_as(reviewer, [author])):
+        if reviewer and (is_coordinator(reviewer) or same_name(reviewer, [author])):
             flag(f"COORDINATOR_SELF_REVIEW {path.name}: AUTHOR {author} is the coordinator and so is REVIEWER "
                  f"{reviewer}")
         elif reviewer and not named_as(reviewer, owners) and managed and is_coordinator(managed):
@@ -3597,12 +3737,7 @@ AC_FIELD_NAMES = {"level": "測試層級", "test type": "測試類型", "oracle"
 AC_LEVEL_WORDS = {"unit": "單元", "integration": "整合", "system": "系統", "acceptance": "驗收"}
 AC_TYPE_WORDS = {"functional": "功能", "performance": "效能", "visual": "視覺", "security": "安全",
                  "compatibility": "相容", "usability": "可用性", "reliability": "穩定"}
-AC_NUMBER = re.compile(r"(?<![\w.\-/:#])\d+(?:\.\d+)?(?![\d.\-/:])")
-AC_UNIT = re.compile(r"(?:%|‰|°|[kKMGT]?i?B\b|bytes?\b|[mμun]?s\b|sec\w*|min\w*|秒|毫秒|分鐘|分|小時|天|週|px\b|fps\b|"
-                     r"[kKM]?Hz\b|x\b|倍|次|個|列|行|筆|張|位|頁|字|元|項|條|輪|格|幀|欄|層|人|台|組|"
-                     r"[ck]?m\b|mm\b|kg\b|g\b|度|frames?\b|rows?\b|lines?\b|items?\b|times?\b|files?\b|chars?\b|"
-                     r"cases?\b|runs?\b|errors?\b|warnings?\b|steps?\b)")
-AC_NUMBER_FREE = re.compile(r"(?:exit|exit code|code|returns?|回傳碼|結束碼|版本|version|v)\s*$", re.I)
+AC_BARE_NUMBER = re.compile(r"(?<![\w.\-/:#])\d+(?:[.,]\d+)?(?=\s*(?:$|[,，、;；。)）]))")  # a number with nothing written after it
 
 
 def ac_field_value(row, field):
@@ -3611,18 +3746,6 @@ def ac_field_value(row, field):
     for key, cell in row.items():
         if str(key).strip().casefold() in names:
             return cell.strip()
-    return None
-
-
-def ac_unitless(cell):
-    """The first bare number in an expected value (code spans left out) that has no unit after it, or None.
-    L-400-22: a number a program or a person compares needs its unit; exit codes and versions are not measures."""
-    text = CODE.sub("", cell)
-    for m in AC_NUMBER.finditer(text):
-        if AC_NUMBER_FREE.search(text[:m.start()]):
-            continue
-        if not AC_UNIT.match(text[m.end():].lstrip()):
-            return m.group(0)
     return None
 
 
@@ -3643,8 +3766,8 @@ def oracle_names(cell):
 def ac_fields_problems(text, strict, notes, order_path=None):
     """4.0.0 (R-02): WARN notes (`✗` problems under --strict, except AC_UNITLESS) for an order with DW_RULES = 4.0.0 or later whose
     acceptance table lacks 測試層級 / 測試類型 / 預期來源 / 參考樣本, leaves one empty or outside the vocabulary,
-    has only SELF oracles (ORACLE_SELF_ONLY), a visual or real-data AC without a reference sample, or an expected
-    number without a unit (AC_UNITLESS); also a missing CONTINUES_ROUNDS_OF line. An older order is not checked."""
+    has only SELF oracles (ORACLE_SELF_ONLY), a visual or real-data AC without a reference sample, or a performance
+    number with no unit (AC_UNITLESS); also a missing CONTINUES_ROUNDS_OF line. An older order is not checked."""
     if not PRIOR_ART.rules_held(text, order_path)[0]:
         return []
     problems = []
@@ -3691,10 +3814,10 @@ def ac_fields_problems(text, strict, notes, order_path=None):
             sink.append(f"WARN AC_NO_REFERENCE {ac}: a visual or real-data check names no 參考樣本 (the reference image, "
                         "data file or implementation it is compared with)")
         unit = ac_field_value(row, "unit")
-        bare = ac_unitless(row.get("expected", "")) if not unit or blank(unit) else None
-        if bare:  # a WARN even under --strict (Director ruling 2026-12-04): the unit test is a guess from the text
-            notes.append(f"WARN AC_UNITLESS {ac}: 預期 has the number {bare} without a unit; write the unit next to it "
-                        "(ms, %, MB, 個) or add a 單位 column")
+        bare = AC_BARE_NUMBER.search(CODE.sub("", row.get("expected", ""))) if kind == "效能" and (not unit or blank(unit)) else None
+        if bare:  # a WARN even under --strict; 6.1.0 (KI-515): only a performance row, whose number is a measure; what follows a number is not judged
+            notes.append(f"WARN AC_UNITLESS {ac}: a performance row whose 預期 has the number {bare.group(0)} and nothing after it; write the unit next "
+                         "to it (ms, %, MB) or fill a 單位 column")
     if sources and all(s == "SELF" for s in sources):
         sink.append("WARN ORACLE_SELF_ONLY: every 預期來源 is SELF (the program's own output copied back); at least one "
                     "AC needs an independent oracle (SPEC, LITERATURE, HAND_CALC, REAL_DATA, REFERENCE_IMPL, or a "
@@ -3737,17 +3860,16 @@ def sibling_tool(name):
 def future_time_problems(text, now=None):
     """5.0.0 C3W (KI-179 + WO-60 P-20, lessons 16, 93, 120): a record time in a RESUME_STATE later than now (10 minutes
     slack) fails `FUTURE_TIMESTAMP`: times are read from the clock. What counts as a record time, and the legal exit
-    (a plan word or （未來）/(future) on the line; 6.0.0: only the mark in a record field such as UPDATED:), are
-    check_future_time.py's. DW_NOW (ISO, for tests) sets now."""
+    (a plan word or （未來）/(future) on the line; in a record field such as UPDATED: only the mark), are check_future_time.py's.
+    DW_NOW (ISO, for tests) sets now."""
     now = now or os.environ.get("DW_NOW")
     now = (datetime.datetime.fromisoformat(now) if isinstance(now, str) else now) or datetime.datetime.now()
     now = now if now.tzinfo else now.astimezone()
     said = lambda line, stamp: (f"FUTURE_TIMESTAMP line {line}: {stamp} is later than now "  # noqa: E731
-                                f"{now.isoformat(timespec='minutes')}; read the time from the clock (`date`); a planned "
-                                "time says 預計 / （未來） on its line")
+                                f"{now.isoformat(timespec='minutes')}; read the time from the clock (`date`); a time meant to "
+                                "be later says （未來） on its line")
     checker = sibling_tool("check_future_time")
-    found = {(line, stamp) for fields in (False, True) for line, stamp, _ in checker.future_stamps(text, now, fields=fields)}
-    return [said(*row) for row in sorted(found)]
+    return [said(*row) for row in sorted({r[:2] for fields in (False, True) for r in checker.future_stamps(text, now, fields=fields)})]
 
 
 # 6.0.0 (KI-420): the papers --final reads, the project rule that names another file (or says it has none), and what is in it
@@ -4333,6 +4455,8 @@ def main():
         else:
             problems = (check_verdict(text, notes, self_check_level(files[0], a.config, notes)) if kind == "verdict"
                         else check_report(text, notes, files[0].resolve().parent) if kind == "report"
+                        else check_order(text, notes, order_roots(files[0], text, a.repo), was_sent(files[0], text, files[0].read_bytes())) if kind == "order"
+                        else sibling_tool("request_ledger").handover_problems(text, files[0].resolve().parent) if kind == "po-message"
                         else CHECKS[kind](text, notes))
             if kind == "verdict" and (a.match or candidate):
                 problems += verdict_binding(text, matched, candidate, notes, pairs)
@@ -4365,7 +4489,7 @@ def main():
                                         files[-1], pathlib.Path(a.repo or "."), a.config, log_text, a.dispatch_log,
                                         candidate, notes)
             if kind == "order":
-                vague_read(problems, notes, files[0])
+                rounds_read(problems, notes, files[0])
         if text is not None and kind == "match" and (a.candidate or a.repo):
             notes += trap_notes(files[1], a.repo or ".", a.candidate)
         if text is not None and kind == "match":  # 3.0.0 B4: PROTECTED_CHANGED against git

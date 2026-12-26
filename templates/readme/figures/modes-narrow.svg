@@ -1,0 +1,10 @@
+<!-- general mode and beginner mode (phone) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 660" width="400" height="660" role="img">
+<rect class="bg s-ln" x="1" y="1" width="398" height="658" rx="12"/>
+<g transform="translate(20 20)"><rect class="sf s-ink" x="0" y="0" width="360" height="236" rx="10" stroke-width="2"/><text class="x ink" x="24" y="44" font-size="24">{{a}}</text><text class="mu" x="24" y="72" font-size="16">{{as}}</text><path class="z s-mu" d="M24 92H336" stroke-width="1"/><text class="n mu" x="24" y="122" font-size="14">{{r1}}</text><text class="w ink" x="24" y="148" font-size="18">{{a1}}</text><text class="n mu" x="24" y="184" font-size="14">{{r2}}</text><text class="w ink" x="24" y="210" font-size="18">{{a2}}</text></g>
+<g transform="translate(20 272)"><rect class="ink" x="0" y="0" width="360" height="236" rx="10" stroke-width="2"/><text class="x bg" x="24" y="44" font-size="24">{{b}}</text><text class="bg" x="24" y="72" font-size="16">{{bs}}</text><path class="z s-mu" d="M24 92H336" stroke-width="1"/><text class="n ln" x="24" y="122" font-size="14">{{r1}}</text><text class="w bg" x="24" y="148" font-size="18">{{b1}}</text><text class="n ln" x="24" y="184" font-size="14">{{r2}}</text><text class="w bg" x="24" y="210" font-size="18">{{b2}}</text></g>
+<text class="n ac w" x="24" y="546" font-size="14">{{same}}</text>
+<path class="z s-cdx" d="M24 573l5 5l9 -11" stroke-width="3"/><text class="ink w" x="52" y="579" font-size="17">{{s1}}</text>
+<path class="z s-cdx" d="M24 603l5 5l9 -11" stroke-width="3"/><text class="ink w" x="52" y="609" font-size="17">{{s2}}</text>
+<path class="z s-cdx" d="M24 633l5 5l9 -11" stroke-width="3"/><text class="ink w" x="52" y="639" font-size="17">{{s3}}</text>
+</svg>

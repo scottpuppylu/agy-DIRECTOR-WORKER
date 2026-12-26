@@ -10,10 +10,11 @@ REVIEWER: <審查這份工作的人；沒寫就看第二行的署名。審的是
 MANAGED_BY: <審查人聽誰指揮；審總監自己的工作時要寫，而且不能是總監；PO 本人審查可不寫（4.0.0 L-400-04）>
 
 ## A. 判定
+<!-- 別的語言寫英文鍵：ENGINEERING／PRODUCT／USER_ACCEPTANCE、NEXT_STEP、MISSING -->
 <PASS | PASS_WITH_WARNINGS | CONDITIONAL_PASS | PARTIAL | HOLD | BLOCKED | FAIL | NOT_RUN>
 分面向：工程 <…> / 成品 <…> / 效能 <…> / 穩定性 <…> / 整合 <…> / PO 驗收：未做（保留給 PO）
 下一步：<ACCEPT_AND_CLOSE | CONTINUE_SAME_WORKER | SWITCH_TO_OTHER_WORKER | REQUEST_INDEPENDENT_REVIEW | REQUEST_OWNER_AUTHORIZATION | STOP_AND_REPORT_BLOCKER>
-自己查證的證據（寫這份裁決的人自己跑的檢查：指令 + 結果，用 `ran_line.py` 印，不手打；2.3.0）：
+自己查證的證據（自己跑的指令 + 結果，`ran_line.py` 印，不手打）：
 - `<指令>` exit=<n> at=<HH:MM>
 沒有這一行（或只有範例佔位），判定不能寫 PASS / PASS_WITH_WARNINGS / CONDITIONAL_PASS（`gate_check.py --verdict` 查；嚴重度看設定 `verdict_self_check`，`docs/07`）。worker 報告裡的指令不算。
 

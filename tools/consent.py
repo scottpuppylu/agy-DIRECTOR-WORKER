@@ -563,7 +563,10 @@ def home(folder):
     if common:
         TOPS.setdefault(common / FOLDER, {})[str(folder)] = True
         return common / FOLDER
-    return _load("_runtime").state_home(folder) / FOLDER
+    place, passed = _runtime().state_home(folder) / FOLDER, _runtime().project_state(folder, passed=True)
+    if passed:
+        PASSED[place] = passed / FOLDER
+    return place
 
 
 def places(cwd, *others):
@@ -592,6 +595,7 @@ def write_file(path, data):
 # project. Every worker can write there, so nothing there is believed that lets something through, unless the conversation of the record shows
 # that this program was run and printed the mark of it; what stops something counts as it stands.
 TOPS = {}  # {records folder in a .git: {a folder it was asked for: True}}
+PASSED = {}  # KI-521: {records folder: that of a DIRECTOR above it that is not taken for its project any more}: read, never written, and only what stops counts
 ASIDE = []  # what this process had to write beside .git
 RAN_IN = []  # the conversation the hook was called from: a record of another one may have been made there
 PROOF = 8 * CHUNK  # how much of a conversation is looked through for one mark
@@ -929,6 +933,19 @@ def books(folders):
                     out[data["session"]] = fold(out.get(data["session"]), data, folder)
             except (LookupError, TypeError, ValueError, AttributeError):
                 pass  # not written by this program: it says nothing
+    for folder in (f for f in folders if f in PASSED):
+        for data in filter(None, map(read_file, sorted(PASSED[folder].glob("*.json")) if PASSED[folder].is_dir() else [])):
+            with contextlib.suppress(LookupError, TypeError, ValueError, AttributeError):
+                ended = [g if g["state"] != "open" else dict(g, state="done") for g in data["grants"] if g["state"] != "open" or g.get("first")]
+                book = out.get(data["session"]) or new_book(data["session"], data["transcript"], [folder])
+                mine = {seal_of(book["session"], g): g for g in book["grants"]}
+                for grant in ended:  # what was used up or taken back there is no yes here
+                    known = mine.get(seal_of(book["session"], grant))
+                    if known:
+                        stricter(known, grant, False)
+                    else:
+                        book["grants"].append(dict(grant, id=f"G-{max((int(g['id'][2:]) for g in book['grants']), default=0) + 1}"))
+                    out[data["session"]] = book
     return list(out.values())
 
 
@@ -1795,7 +1812,7 @@ def note_talk(folders, session, path):
 def talks(folders):
     """{session: (its file, when he last wrote there as far as a hook saw it)} of note_talk(), the newest first."""
     out = {}
-    for spot in dict.fromkeys(spot for folder in folders for spot in (folder, *stand_ins(folder))):
+    for spot in dict.fromkeys(spot for folder in folders for spot in (folder, *stand_ins(folder), *([PASSED[folder]] if folder in PASSED else []))):
         for note in (spot / TALKS).glob("*.json") if (spot / TALKS).is_dir() else ():
             try:
                 file, at = json.loads(note.read_text(encoding="utf-8"))["transcript"], note.stat().st_mtime
@@ -2176,6 +2193,10 @@ def judgements(cwd):
                 new = fold_judged(data, judged_file(spare / JUDGED)) or new
             except (LookupError, TypeError, ValueError, AttributeError):
                 pass  # not written by this program
+    if place in PASSED:
+        for key, row in judged_file(PASSED[place] / JUDGED)["rows"].items():
+            if isinstance(row, dict) and row.get("judgement") in STRICT and row["judgement"] != ANSWERS[0] and KINDS.get(row["judgement"]) is not False:
+                data["rows"].setdefault(key, row)
     if new and cannot_write(place) is None:  # looked up once: from now on it stands in .git
         try:
             write_file(place / JUDGED, {k: v for k, v in data.items() if k != "unproven"})
@@ -2595,6 +2616,9 @@ def main(argv=None):
     p.add_argument("kind", help=KINDS_HELP)
     p.add_argument("note", nargs="?", default="")
     a = ap.parse_args(argv)
+    lost = _runtime().no_project(a.cwd) if a.cmd in ("grant", "judged", "tool", "small", "read") and git_folder(a.cwd) is None else ""
+    if lost:
+        print(f"~ NOTE {lost}")
     try:
         if a.cmd == "grant" and a.words64:
             words = words or unpacked(a.words64)

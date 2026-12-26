@@ -198,7 +198,7 @@
 - 每條會擋下動作的規則（`guard_rules.json` 的 deny／ask 規則，和 hook_guard、stop_gate、dispatch_check、safety_gate、delete_guard 各自的 `BLOCK_RULES` 表）都寫三件事：`purpose`（要防什麼）、`why_not_remind`（為什麼提醒不夠）、至少 3 個貼近邊界、一定要放行的反例（`example_allow`／`negatives`）。只提醒、不擋的規則不用寫。
 - `python -I -X utf8 tools/rules_purpose_check.py check`：缺欄位、反例不到 3 個、或反例被任何一道檢查（不只它自己那條）擋下，就印 `FAIL ...`、exit 1；全部正常時什麼都不印。
 - 用正常工作紀錄試跑（`replay`）、統計擋下後照原樣執行的次數（`overrides`、`doctor.py --block-overrides`）：至少 2 次、過半照原樣執行的規則就是疑似誤擋，回頭看目的和反例。本機對話做成的紀錄只放本機。做法在 `tools/README.md`〈誤擋怎麼量〉。
-- 改這些檔案的工單要有「不誤擋」段（寫法見 `templates/work_order/no_false_block.md`），否則 `dispatch_check.py --order` 是 `FAIL FB_MISSING`；不動判斷的寫 `誤擋: N/A <理由>`。例子用反引號寫出指令，交件時 `rules_purpose_check.py order <工單>` 逐個判斷會不會被擋（不會真的執行；`dw.py done` 自動跑）；沒寫指令的例子印 `NOT_CHECKED`，由總監試（6.0.0）。
+- 改這些檔案的工單要有「不誤擋」段（寫法見 `templates/work_order/no_false_block.md`），否則 `dispatch_check.py --order` 是 `FAIL FB_MISSING`；不動判斷的寫 `誤擋: N/A <理由>`。例子用反引號寫出指令，交件時 `rules_purpose_check.py order <工單>` 逐個判斷會不會被擋（不會真的執行；`dw.py done` 自動跑，連每條規則自己的例子一起，被擋就不過）；沒寫指令的例子印 `NOT_CHECKED`，由總監試（6.0.0）。
 - 變體的擋下規則模組要登記在 `adapters/<x>/VARIANT.json`，一樣要有目的、理由、出口和 3 個反例：`tools/README.md`〈變體的擋下規則怎麼登記〉。
 
 ## hook 延遲（5.0.0，KI-107）
@@ -236,7 +236,7 @@
   - PO 的核准要記下原話（遮罩過）和範圍：`rule_hints.py approve`；`spec_gate.py approve --from-chat` 驗過原話後也記一份（核准只存一處）。
   - 範圍內的同一個動作，引用原話照做，不重問（H-185）。
   - 同類動作超出範圍，要另外問（H-185S）。
-- 紀錄裡的時間要讀時鐘再寫：`check_future_time.py scan`（P-20 `FUTURE_TIMESTAMP`）；`gate_check.py --resume` 遇到晚於現在的紀錄時間判不過，doctor 只顯示。
+- 紀錄裡的時間要讀時鐘再寫：`check_future_time.py scan`（P-20 `FUTURE_TIMESTAMP`）；`gate_check.py --resume` 遇到晚於現在的紀錄時間判不過（故意的寫（未來）），doctor 只顯示。
 - 接手盤點：
   - `check_inventory.py handoff` 檢查秘密、可見性、部署快取、凍結清單四項（`handoff.py export --inventory` 一起跑）。
   - `check_inventory.py code --plan` 找出程式裡有、計畫裡沒寫的開關（`handoff.py export --code-inventory <計畫>`）。

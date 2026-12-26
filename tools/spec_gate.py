@@ -5,7 +5,7 @@ does not depend on hook_guard (beginner mode installs no hook), gate_check.py --
 
   spec_gate.py check   [--brief DIRECTOR/BRIEF.md] [--snapshot-dir DIR]
   spec_gate.py approve [--brief DIRECTOR/BRIEF.md] [--snapshot-dir DIR] [--from-chat [--transcript FILE
-                       [--reader MODULE]]]
+                       [--reader MODULE]] [--words "<what the user said>"]]
   spec_gate.py approve --director --quote "<what the user said>" [--brief ...]     6.0.0 (KI-406): the user asked for more or something else;
                        the Director wrote it into the card (版次 +1, the words in 改版紀錄) and tells the user. The first version, and a card
                        that lost a 一定要有 or 絕對不要, still need --from-chat
@@ -88,6 +88,13 @@ The approval is still the user's: the tool checks the evidence before it writes 
                      the whole option (its label, or label and description; spaces and marks ignored), else
                      OPTION_SCOPE, nothing written; a match records kind=option_pick and the option, question and
                      description as "scope", and prints a SCOPE line.
+                     6.1.0 (KI-512): a yes holds for the card it was given on. When the spec part now is letter for letter
+                     the one the record shows at the moment he said it, a change made and taken back after it does not ask
+                     him again. The record shows it only from a Write of the whole card in the same conversation, and the
+                     edits after it; else, and when he confirmed another version, it is STALE_WORDS as before, with the
+                     rows that differ, so that they are put back or he is asked about those only.
+  --words TEXT       6.1.0 (KI-512): the program writes 狀態 LOCKED, the time and these words into the card itself, so nobody edits the
+                     card after his yes. Every check runs as without it; not approved: the card is put back as it was.
   --reader MODULE    a platform reader for --transcript (a .py path, tools/<name>.py or a module name; default the
                      Claude Code reader): its read_messages / tool_calls give the messages and the Write / Edit calls
                      (TOOL_MAP names, PATH_FIELDS for the path; meta.seq puts them in one order), and its is_user can
@@ -155,12 +162,16 @@ def load_common():
     return common
 
 
+COMMON = load_common()
+
+
 def brief_hash(data):
     return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
 
 
 def strip_comments(text):
-    return re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    """The card as it counts: no comments, and its English keys read as DW's own names (6.1.0, KI-515: the same card in any language)."""
+    return re.sub(r"<!--.*?-->", "", COMMON.own_names(text, "brief"), flags=re.S)
 
 
 def field(text, name):
@@ -325,7 +336,7 @@ def content_problems(text):
             if item.lower() in EMPTY[1:]:
                 continue
             settled = re.match(r"已解決[:：][ \t]*\S", item) or (  # review P2-1: the item starts with it
-                re.match(r"暫緩[:：]", item) and re.search(r"「[^」]+」", item))
+                re.match(r"暫緩[:：]", item) and re.search(r"「[^」]+」|『[^』]+』|“[^”]+”|«[^»]+»|\"[^\"]+\"", item))
             if PLACEHOLDER.search(item) or not settled:
                 found.append(("OPEN_ITEMS", f"未決事項還沒清掉：「{item[:200]}」（寫「已解決：…」，或「暫緩：使用者原話「…」」；意思是沒有未決事項，就寫「- 無」或「- —」）"))
     found += spec_problems(text)
@@ -432,6 +443,27 @@ def older(stamp, since):
     return when is not None and when < since
 
 
+def card_then(calls, brief, at, fields=("file_path",)):
+    """6.1.0 KI-512: the card as it was at the place AT, or None when this record does not show it: from a Write of the whole card on, never
+    worked out back from the file, because a change the record does not show (a shell command) would then look as if he had seen it."""
+    state = None
+    for index, content, edits in brief_steps(calls, brief, fields):
+        if index >= at:
+            break
+        state = content if content is not None else redo(state, edits) if state is not None else None
+    return state
+
+
+def differences(before, after):
+    """What the spec part of the card says now and did not say then, one line each."""
+    (heads, rows, limits), (heads2, rows2, limits2) = spec_core(before), spec_core(after)
+    old, new = {str(k): [str(c) for c in v] for k, v in rows}, {str(k): [str(c) for c in v] for k, v in rows2}
+    out = [f"{k}：他同意的是「{' / '.join(old[k][1:])}」，現在是「{' / '.join(new[k][1:])}」" for k in old if k in new and old[k] != new[k]]
+    out += [f"{k} 不見了：「{' / '.join(old[k][1:])}」" for k in old if k not in new] + [f"{k} 是後來加的：「{' / '.join(new[k][1:])}」" for k in new if k not in old]
+    out += [f"少了：{x}" for x in [*heads, *limits] if x not in [*heads2, *limits2]] + [f"多了：{x}" for x in [*heads2, *limits2] if x not in [*heads, *limits]]
+    return [line[:400] for line in out]
+
+
 def spec_core(text):
     """5.0.0 KI-210: the part of the card the user confirms: 專案, 模式, 一句話, 第一階段, the B table and 限制."""
     text = strip_comments(text)
@@ -514,7 +546,7 @@ def spec_written_at(calls, brief, want, fields=("file_path",)):
             changed = squash(field(strip_comments(after), "使用者確認原話")) != want
             locked = -1 if changed else index
         else:  # an edit with no known card around it: judged by its own text, lock lines left out
-            changed = any(squash(LOCK_LINE.sub("", old)) != squash(LOCK_LINE.sub("", new)) for old, new, _ in edits)
+            changed = any(squash(LOCK_LINE.sub("", COMMON.own_names(old, "brief"))) != squash(LOCK_LINE.sub("", COMMON.own_names(new, "brief"))) for old, new, _ in edits)
         if changed:
             cut = index
         state = after
@@ -547,15 +579,18 @@ def chat_evidence(words, transcript, brief=None, since=None, reader=None, read=N
             if isinstance(m, dict) and (tr.is_user(m, own) or m.get("role") == "assistant" and want and want in squash(str(m.get("content") or ""))):
                 order.append((place(m, at), m))
         order.sort(key=lambda p: p[0])
-        cut, locked = spec_written_at(tr.iter_tool_calls(path, own, ("Write", "Edit", "MultiEdit")), brief, want, tr.path_fields(own)) \
-            if brief is not None else (-1, -1)
+        fields = tr.path_fields(own)  # only the calls on this card are kept (KI-427), an empty one in the place of each other
+        calls = [c if isinstance(c.get("input"), dict) and any(same_file(c["input"].get(key), brief) for key in fields) else {}
+                 for c in tr.iter_tool_calls(path, own, ("Write", "Edit", "MultiEdit"))] if brief is not None else []
+        cut, locked = spec_written_at(calls, brief, want, fields) if brief is not None else (-1, -1)
+        now = pathlib.Path(brief).read_bytes().decode("utf-8-sig") if cut >= 0 and pathlib.Path(brief).is_file() else ""
         digest = streamed_sha(path)
     except (OSError, UnicodeDecodeError) as error:
         return None, f"NO_TRANSCRIPT: 讀不到對話紀錄 {path}（{type(error).__name__}）"
     except Exception as error:  # a platform reader that fails on this file: the transcript cannot be read
         return None, f"NO_TRANSCRIPT: 讀不出對話紀錄 {path}（reader {type(error).__name__}）"
     latest = max((at for at, m in order if at < max(locked, 0) and tr.is_user(m, own)), default=-1)
-    said_by, stance, stale, earlier, at_last = set(), None, False, False, -1
+    said_by, stance, stale, earlier, at_last, his = set(), None, False, False, -1, None
     for index, message in order:
         user = tr.is_user(message, own)
         text = str(message.get("content") or "")
@@ -568,7 +603,9 @@ def chat_evidence(words, transcript, brief=None, since=None, reader=None, read=N
             if found[0] == "assistant":
                 said_by.add(found[0])
             continue
-        if index < cut or older(found[2], since):
+        if index < cut and not older(found[2], since):  # KI-512: given on this very spec, it still holds
+            his = card_then(calls, brief, index, fields)
+        if older(found[2], since) or index < cut and (his is None or spec_core(his) != spec_core(now)):
             stale = True
             continue
         if index < locked and index != latest:  # KI-223: not the user's latest message before the LOCKED card
@@ -602,7 +639,9 @@ def chat_evidence(words, transcript, brief=None, since=None, reader=None, read=N
                       "選項的全文（多寫或少寫了）；選項只核准它寫明的內容。把確認原話照選項寫，或請使用者用自己的話確認")
     if stale:
         return None, ("STALE_WORDS: 使用者說這句確認原話是在代理最後一次寫規格（初衷卡的一句話、B 表、限制）"
-                      "之前，或在上一次核准之前；規格寫好給使用者看過之後，要使用者再確認一次")
+                      "之前，或在上一次核准之前；規格寫好給使用者看過之後，要使用者再確認一次"
+                      + ("。他點頭以後，這幾處變了：\n" + "\n".join(f"    {line}" for line in differences(his, now)[:8])
+                         + "\n    改回他同意的那版再跑一次就算數，不用再問；非改不可的，只拿這幾處問他" if his and spec_core(his) != spec_core(now) else ""))
     if earlier:
         return None, ("STALE_WORDS: 初衷卡第一次寫入就是 LOCKED，只認使用者在寫卡前最近一則訊息裡的確認原話（最近一次"
                       "核准）；這句是更早說的，之後使用者又說過別的話。把卡給使用者看，請他再確認一次")
@@ -1172,10 +1211,40 @@ def default_folder(brief):
     return pathlib.Path(brief).parent / "brief-history"
 
 
-def run(brief, folder=None, approve=False, out=print, from_chat=False, transcript=None, reader=None, read=None, quote=None):
+def lock_card(brief, words):
+    """6.1.0 KI-512: 狀態, 使用者確認時間 and 使用者確認原話 written by the program. The bytes from before (to put back), None when nothing was
+    written: no such card, a field that is missing (the checks say so), or it holds these words already."""
+    try:
+        before = pathlib.Path(brief).read_bytes()
+        text = before.decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    if field(strip_comments(text), "狀態") == "LOCKED" and squash(field(strip_comments(text), "使用者確認原話") or "") == squash(words):
+        return None
+    lines, inside = text.splitlines(keepends=True), False
+    for name, value in (("狀態", "LOCKED"), ("使用者確認時間", datetime.datetime.now().strftime("%Y-%m-%d %H:%M")), ("使用者確認原話", " ".join(words.split()))):
+        for n, line in enumerate(lines):
+            shown = not inside and field(strip_comments(line), name) is not None
+            inside = line.rfind("<!--") > line.rfind("-->") or inside and "-->" not in line
+            if shown:
+                lines[n] = re.match(r"[^:：]*[:：]", line)[0] + value + line[len(line.rstrip("\r\n")):]
+                break
+        else:
+            return None
+        inside = False
+    load_common().write_bytes_atomic(pathlib.Path(brief), "".join(lines).encode("utf-8"))
+    return before
+
+
+def run(brief, folder=None, approve=False, out=print, from_chat=False, transcript=None, reader=None, read=None, quote=None, words=None):
     """Print the result lines and the SPEC_GATE line; return the exit code (0 / 1 / 2). For gate_check and
     dispatch_check, which load this file by path."""
-    status, lines = check(brief, folder or default_folder(brief), approve, from_chat, transcript, reader, read, quote)
+    before, status = lock_card(brief, words) if words else None, None
+    try:
+        status, lines = check(brief, folder or default_folder(brief), approve, from_chat, transcript, reader, read, quote)
+    finally:
+        if before is not None and status != "PASS":
+            load_common().write_bytes_atomic(pathlib.Path(brief), before)
     for line in lines:
         out(line)
     out(f"SPEC_GATE: {status} brief={brief}" + ("" if status == "PASS" else " (不准派工：先把需求和規格談完、使用者確認)"))
@@ -1453,7 +1522,11 @@ def main(argv=None):
     ap.add_argument("--director", action="store_true", help="6.0.0 (KI-406): approve a new 版次 the Director wrote from what the user said (--quote); "
                     "not the first one, and not one that takes a 一定要有 or 絕對不要 away")
     ap.add_argument("--quote", metavar="WORDS", help="the user's own words the change rests on; they stand in the card's 改版紀錄 too")
+    ap.add_argument("--words", metavar="WORDS", help="6.1.0 (KI-512): what the user said when he confirmed the card; the program writes LOCKED, the time "
+                    "and the words into it, and puts it back when it is not approved")
     a = ap.parse_args(argv)
+    if a.words is not None and (not a.from_chat or not squash(a.words)):
+        ap.error("--words goes with approve --from-chat and is not empty")
     if a.director != (a.quote is not None) or a.director and (a.action != "approve" or a.from_chat):
         ap.error("approve --director goes with --quote, and not with --from-chat")
     if a.read is not None and not a.from_chat:
@@ -1473,7 +1546,7 @@ def main(argv=None):
     if (a.from_chat or a.director) and not a.transcript:
         a.transcript = own_transcript()
     return run(a.brief, a.snapshot_dir, a.action == "approve", from_chat=a.from_chat, transcript=a.transcript,
-               reader=a.reader, read=a.read, quote=a.quote)
+               reader=a.reader, read=a.read, quote=a.quote, words=a.words)
 
 
 if __name__ == "__main__":

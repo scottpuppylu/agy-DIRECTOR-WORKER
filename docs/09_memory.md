@@ -2,7 +2,7 @@
 
 ## 規則
 
-1. **記憶索引（例如 `MEMORY.md`）每輪都會載入，保持在 3k token 以內**（原專案約 6 KB）。用 `tools/memory_size_check.py` 檢查，超過 exit 1。總監的必讀鏈（README「檔案地圖」那幾份加規則檔的 DW 段落）每條最多 24 KB、留 2 KB，照 CRLF 量：`tools/memory_size_check.py --chain --rules-file`。
+1. **記憶索引（例如 `MEMORY.md`）每輪都會載入，保持在 3k token 以內**（原專案約 6 KB）。用 `tools/memory_size_check.py` 檢查，超過 exit 1。總監的必讀鏈（`START.md`「檔案地圖」那幾份加規則檔的 DW 段落）每條最多 24 KB、留 2 KB，照 CRLF 量：`tools/memory_size_check.py --chain --rules-file`。
 2. 索引一行一條：`- [標題](檔名.md) — 一句話`。細節寫在個別記憶檔，不寫在索引。
 3. 結案和歷史條目移到 `ARCHIVE_INDEX.md`（同一個記憶資料夾，**每輪不載入**）。索引裡留一行指向它。
 4. **記憶檔本身不刪。** 只移動索引裡的那一行。寫錯的記憶搬進同資料夾的 `_archive/`；真的要刪，hook（G56）先自動複製一份到 `_archive/` 再問使用者。`PURPOSE.md`：加需求、調整由總監更新並記下依據的原話；拿掉已有的，照樣先問他（6.0.0）。hook（G55）在拿掉任何一句時停下來問；改寫的放行，並列出舊句和新句，意思有沒有變由總監判斷。

@@ -16,3 +16,5 @@ be013c6c674cd01058036f3d4c88da7afd558274:tools/selftest.py:curl-auth-user:5847
 d82be8d4338704670acd2734b48486e5bcae616e:tools/selftest.py:generic-api-key:42787
 # generic-api-key: selftest masking fixture F520_SECRET (synthetic value), commit d82be8d
 d82be8d4338704670acd2734b48486e5bcae616e:tools/selftest.py:generic-api-key:42788
+# curl-auth-header: selftest transcript fixture (synthetic value, host x.test), commit 02e3946
+02e394671f95747aa7129ef4b8f3efeab1bfb052:tools/selftest.py:curl-auth-header:28144

@@ -41,13 +41,13 @@ def test_b3a_words_in_orders_reports_and_plans(tmp):
         problems = safety.order_problems("GOVERNANCE = Standard\n" + text + "\n", top, config, [])
         problems = [p for p in problems if p.startswith("STOP_RULES")]
         notes = []
-        gate.vague_read(problems, notes, top / "WO-1.md")
+        gate.rounds_read(problems, notes, top / "WO-1.md")
         said = " ".join(problems)
         check(f"b3a 3 rounds stopped: {text}", "allows 10 rounds" in said and ("judged J-" in said) == go, said)
         if go:
             b3a_go(said)
             problems = [p for p in safety.order_problems("GOVERNANCE = Standard\n" + text + "\n", top, config, []) if p.startswith("STOP_RULES")]
-            gate.vague_read(problems, notes, top / "WO-1.md")
+            gate.rounds_read(problems, notes, top / "WO-1.md")
             check("b3a 3 rounds of measuring, read by the Director", problems == [] and "read by the Director" in " ".join(notes), f"{problems} {notes}")
 
     def sift(name, problems, which, bind):
@@ -64,13 +64,18 @@ def test_b3a_words_in_orders_reports_and_plans(tmp):
         return len(problems), "\n".join(problems + notes)
     b3a_both("10 only one place to search", survey, lambda c, o: "✗ C0_NONE_FOUND_NO_LOG" in o and "read by" not in o, lambda: order.update(text=order["text"] + "改過\n"))
     page = top / "PLAN.md"
-    page.write_text("| WO | AR | KI |\n|---|---|---|\n| WO-1 | 取代 AR-3：規格上週改了，舊條文不適用；違反：否 | — |\n\n## 研究覆蓋\n| 研究檔 | 狀態 |\n|---|---|\n| `PLAN.md` | READ |\n", encoding="utf-8")
-    b3a_both("11 a reason without the word 因為", lambda: run("plan_check.py", page), lambda c, o: c == 1 and "- PLAN_SUPERSEDE_NO_REASON" in o,
-             lambda: page.write_text(page.read_text(encoding="utf-8").replace("舊條文不適用", "想換"), encoding="utf-8"))
+    page.write_text("| WO | AR | KI |\n|---|---|---|\n| WO-1 | 取代 AR-3；違反：否 | — |\n\n## 研究覆蓋\n| 研究檔 | 狀態 |\n|---|---|\n| `PLAN.md` | READ |\n", encoding="utf-8")
+    code, out = run("plan_check.py", page)
+    check("b3a 11 no reason at all", code == 1 and "- PLAN_SUPERSEDE_NO_REASON" in out and "judged" not in out, out)  # 6.1.0 (KI-515): in any words it goes by itself
+    say = lambda cell: page.write_text(re.sub(r"(?m)^\| WO-1 \| .*? \|", f"| WO-1 | {cell} |", page.read_text(encoding="utf-8")), encoding="utf-8")  # noqa: E731
+    say("AR-3 と同じ；違反：否")
+    b3a_both("11 610 a stance in words of its own", lambda: run("plan_check.py", page), lambda c, o: c == 1 and "- PLAN_AR_READ WO-1" in o, lambda: say("AR-3 と違う；違反：否"))
+    say("取代 AR-3；違反：否")
+    code, out = run("plan_check.py", page)
+    check("b3a 11 610 what has no reason is not read away", code == 1 and "- PLAN_SUPERSEDE_NO_REASON" in out and "judged" not in out, out)
+    page.write_text(page.read_text(encoding="utf-8").replace("取代 AR-3", "取代 AR-3：規格上週改了，舊條文不適用"), encoding="utf-8")
     index = top / "INDEX.md"
     index.write_text("| 編號 | 範圍 |\n|---|---|\n| AR-3 | 地基 |\n", encoding="utf-8")
-    code, out = run("plan_check.py", page, "--index", index)
-    b3a_go(out)
     code, out = run("plan_check.py", page, "--index", index)
     check("b3a 11 a foundation entry still needs the user's own words", code == 1 and "- PLAN_FOUNDATION_NO_WORDS" in out and "- PLAN_SUPERSEDE" not in out, out[-500:])
 

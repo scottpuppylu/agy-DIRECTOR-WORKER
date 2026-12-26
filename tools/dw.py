@@ -136,6 +136,20 @@ def lacking(path):
     return Skip(f"沒有 {path.name}" if path else "專案寫明不用")
 
 
+def false_block(order, repo):
+    """The examples that must go through when an order changes a file of blocking rules (6.1.0, KI-515): every rule's own, run with the changed copy of
+    the tools, and those of the order."""
+    gate = _load("dispatch_check")
+    text = pathlib.Path(order).read_text(encoding="utf-8", errors="replace") if pathlib.Path(order).is_file() else ""
+    named, rows = gate.block_rule_files(text), []
+    for folder in sorted({(repo / p).parent for p in named}):
+        tool = folder / "rules_purpose_check.py"
+        rows.append(("每條規則一定要放行的例子", None, [sys.executable, "-I", "-X", "utf8", str(tool), "check"] if tool.is_file()
+                     else Skip(f"{folder.as_posix()} 沒有 rules_purpose_check.py")))
+    own = ["order", order] if gate.FB_HEADING.search(text) else Skip("這張單沒有另外寫例子" if named else "這張單不改會擋人的規則")
+    return [*rows, ("不誤擋的例子", "rules_purpose_check", own)]
+
+
 def plan(what, args, repo, director, config, days, fresh=False):
     """[(what it looks at, tool, its arguments or Skip)] of one moment."""
     log, resume = director / "DIRECTOR_LOG.md", resume_of(repo, director)
@@ -174,8 +188,7 @@ def plan(what, args, repo, director, config, days, fresh=False):
                 ("報告對實際動作", "report_vs_audit", ["--report", report, "--order", order, "--log", str(audit), "--repo", str(repo)]
                  if audit else Skip("沒有動作紀錄（沒接稽核 hook）")),
                 *([("證據", "gate_check", proof)] if isinstance(proof, Skip) else []),
-                ("不誤擋的例子", "rules_purpose_check", ["order", order] if re.search(r"^#{1,6}[ \t].*不誤擋", pathlib.Path(order).read_text(
-                    encoding="utf-8", errors="replace") if pathlib.Path(order).is_file() else "", re.M) else Skip("這張單不改會擋人的規則")),
+                *false_block(order, repo),
                 ("踩過的陷阱", "trap_export", [str(traps), "--order", order, "--repo", str(repo)] if traps else Skip("沒有 KNOWN_TRAPS.md")),
                 ("語言", "lang_check", [report, *conf]),
                 ("這次多了什麼、少了什麼", "check_inventory", ["map", "--look", "--repo", str(repo), "--director", str(director)]),
@@ -298,7 +311,7 @@ def main(argv=None):
         return 2
     director = runtime.tool_home(repo, config)
     if director is None:
-        print(f"DW {a.what}: NOT_CHECKED 這裡沒有 director_work.json，也沒有 DIRECTOR 資料夾：用 --repo 指到專案")
+        print(f"DW {a.what}: NOT_CHECKED " + (runtime.no_project(repo) or "這裡沒有 director_work.json，也沒有 DIRECTOR 資料夾：用 --repo 指到專案"))
         return 2
     director, todo, skipped, ran, failed = pathlib.Path(director).resolve(), [], [], [], 0
     files = [str(pathlib.Path(f).resolve()) if a.what != "pretest" else f for f in a.files]

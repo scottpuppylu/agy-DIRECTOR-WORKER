@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 252" width="1000" height="252" role="img"><style>.bg{fill:#16181b}.s-bg{stroke:#16181b}.sf{fill:#1e2024}.s-sf{stroke:#1e2024}.ink{fill:#ebeae6}.s-ink{stroke:#ebeae6}.mu{fill:#a3a5a9}.s-mu{stroke:#a3a5a9}.ln{fill:#35383d}.s-ln{stroke:#35383d}.so{fill:#282a2f}.s-so{stroke:#282a2f}.ac{fill:#f0794a}.s-ac{stroke:#f0794a}.cld{fill:#e0a83f}.s-cld{stroke:#e0a83f}.cdx{fill:#4fb5a8}.s-cdx{stroke:#4fb5a8}.dsh{fill:#7ba4f4}.s-dsh{stroke:#7ba4f4}.agy{fill:#bb8be8}.s-agy{stroke:#bb8be8}text{font-family:ui-sans-serif,-apple-system,'Segoe UI','PingFang TC','Microsoft JhengHei UI','Noto Sans TC',sans-serif}.n{font-family:ui-monospace,SFMono-Regular,Consolas,'PingFang TC','Microsoft JhengHei UI',monospace}.x{font-weight:700}.w{font-weight:600}.z{fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}@media (prefers-reduced-motion:reduce){.go{display:none}}</style>
+<rect class="bg s-ln" x="1" y="1" width="998" height="250" rx="12"/>
+<text class="n ac w" x="24" y="42" font-size="14">每次開工都讀</text>
+<g transform="translate(24 64)"><path class="ink" d="M0 6Q0 0 6 0H70L92 22V106Q92 112 86 112H6Q0 112 0 106Z"/><path class="z s-mu" d="M14 74H70M14 88H54"/><text class="w bg" x="14" y="48" font-size="18">角色</text></g>
+<g transform="translate(124 64)"><path class="ink" d="M0 6Q0 0 6 0H70L92 22V106Q92 112 86 112H6Q0 112 0 106Z"/><path class="z s-mu" d="M14 74H70M14 88H54"/><text class="w bg" x="14" y="48" font-size="18">溝通</text></g>
+<g transform="translate(224 64)"><path class="ink" d="M0 6Q0 0 6 0H70L92 22V106Q92 112 86 112H6Q0 112 0 106Z"/><path class="z s-mu" d="M14 74H70M14 88H54"/><text class="w bg" x="14" y="48" font-size="18">接續</text></g>
+<g transform="translate(324 64)"><path class="ink" d="M0 6Q0 0 6 0H70L92 22V106Q92 112 86 112H6Q0 112 0 106Z"/><path class="z s-mu" d="M14 74H70M14 88H54"/><text class="w bg" x="14" y="48" font-size="18">安全</text></g>
+<path class="z s-ac" d="M24 204H416" stroke-width="4"/>
+<text class="ink w" x="24" y="230" font-size="16">上限 24 KB，由工具量</text>
+<path class="z s-ln" d="M440 40V228"/>
+<text class="n mu w" x="464" y="42" font-size="14">做到那件事才讀</text>
+<g transform="translate(464 64)"><path class="sf s-ln" d="M0 6Q0 0 6 0H70L92 22V106Q92 112 86 112H6Q0 112 0 106Z"/><path class="z s-mu" d="M14 74H70M14 88H54"/><text class="w ink" x="14" y="48" font-size="18">派工</text></g>
+<g transform="translate(548 104)"><path class="sf s-ln" d="M0 6Q0 0 6 0H70L92 22V106Q92 112 86 112H6Q0 112 0 106Z"/><path class="z s-mu" d="M14 74H70M14 88H54"/><text class="w ink" x="14" y="48" font-size="18">看成品</text></g>
+<g transform="translate(632 64)"><path class="sf s-ln" d="M0 6Q0 0 6 0H70L92 22V106Q92 112 86 112H6Q0 112 0 106Z"/><path class="z s-mu" d="M14 74H70M14 88H54"/><text class="w ink" x="14" y="48" font-size="18">額度</text></g>
+<g transform="translate(716 104)"><path class="sf s-ln" d="M0 6Q0 0 6 0H70L92 22V106Q92 112 86 112H6Q0 112 0 106Z"/><path class="z s-mu" d="M14 74H70M14 88H54"/><text class="w ink" x="14" y="48" font-size="18">教訓</text></g>
+<g transform="translate(800 64)"><path class="sf s-ln" d="M0 6Q0 0 6 0H70L92 22V106Q92 112 86 112H6Q0 112 0 106Z"/><path class="z s-mu" d="M14 74H70M14 88H54"/><text class="w ink" x="14" y="48" font-size="18">升級</text></g>
+<g transform="translate(884 104)"><path class="sf s-ln" d="M0 6Q0 0 6 0H70L92 22V106Q92 112 86 112H6Q0 112 0 106Z"/><path class="z s-mu" d="M14 74H70M14 88H54"/><text class="w ink" x="14" y="48" font-size="18">說明書</text></g>
+</svg>

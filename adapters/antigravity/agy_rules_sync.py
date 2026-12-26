@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate `.agent/rules/director-work.md` from the single-source base `templates/AGENTS.md` (6.0.1+agy.14, N10).
+"""Generate `.agent/rules/director-work.md` from the single-source base `templates/AGENTS.md` (6.1.0+agy.15, N10).
 
 `agydw` keeps shared governance rules in the base `templates/AGENTS.md` without using Node/npm `ruler`:
 - Antigravity requires YAML frontmatter (`trigger: always_on`) at the top of `.agent/rules/*.md` or silently ignores it.

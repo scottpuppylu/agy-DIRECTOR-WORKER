@@ -394,7 +394,7 @@ def repos_from(args, director, manifest=None):
     if args.repo:
         return [pathlib.Path(r) for r in args.repo]
     if manifest is not None:
-        return [(director / r["path"]).resolve() for r in manifest.get("repos", [])]
+        return [pathlib.Path(os.path.realpath(director / r["path"])) for r in manifest.get("repos", [])]
     return default_repo(director)
 
 
@@ -499,7 +499,9 @@ def takeover_hook(director):
         call = json.loads(text) if text.strip() else {}
         load("dw_runtime", "_runtime.py").note_tool_use(call, "handoff")
         if not call.get("agent_id") and pathlib.Path(director).is_dir():
-            print("\n".join(load("dw_resume", "resume_inject.py").taken_over(director, str(call.get("session_id") or ""))), end="")
+            notices, session = load("dw_notices", "notices.py"), str(call.get("session_id") or "")
+            said = notices.told(notices.home(director), session) if session and notices.home(director) else []  # KI-511
+            print("\n".join(said + load("dw_resume", "resume_inject.py").taken_over(director, session)), end="")
     except Exception as error:  # noqa: BLE001 - a hook never fails
         print(f"~ NOTE HANDOFF 換手檢查沒跑成（{type(error).__name__}），還沒查：跑 handoff.py verify")
     return 0

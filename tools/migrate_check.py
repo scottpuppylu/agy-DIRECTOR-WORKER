@@ -158,6 +158,7 @@ def scope_items(files, director, dispatched, gate, install):
     top, log = meant_top(director, install), files.read(director / "DIRECTOR_LOG.md") or ""
     if top is False:
         return
+    about_files = tool("scope_check").names_files
     for path in sorted((director / "orders").rglob("*.md")):
         text = files.read(path)
         if text is None:
@@ -174,7 +175,7 @@ def scope_items(files, director, dispatched, gate, install):
                 continue
             entry = re.match(r"(\s*-\s+`?)([^`#\s][^`#]*?)(`?(?:\s+#.*|\s*（[^（）]*）)?\s*)$", line) if inside else None
             inside = inside and bool(re.match(r"\s*-\s+", line))
-            if not entry or re.search(r"[/\\<>]", entry[2]) or entry[2] in ("NONE", "無", "*", "**", "."):
+            if not entry or re.search(r"[/\\<>]", entry[2]) or entry[2] in ("NONE", "無", "*", "**", ".") or not about_files(entry[2]):
                 continue
             how = f"write `/{entry[2]}` (the top folder only, what it meant before) or `**/{entry[2]}` (any folder)"
             if sent:

@@ -45,6 +45,7 @@ need another runtime (Rego / Rust) and neither reads guard_rules.json.
 import argparse
 import importlib.util
 import json
+import os
 import pathlib
 import re
 import statistics
@@ -142,7 +143,7 @@ def variant_modules(tools_dir=None):
             problems.append(f"FAIL {variant}: block_rule_modules must be a list of .py paths from the repo root")
             continue
         for rel in paths:
-            path = (root / rel).resolve()
+            path = pathlib.Path(os.path.realpath(root / rel))
             if root not in path.parents or path.suffix != ".py":
                 problems.append(f"FAIL {variant}: block_rule_modules {rel!r} is not a .py file inside the repo")
                 continue

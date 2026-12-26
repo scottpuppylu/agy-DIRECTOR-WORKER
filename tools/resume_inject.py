@@ -451,12 +451,15 @@ def project_lines_of(path, text, config=None, now=None, stdin_text=""):
         if isinstance(call, dict) and state is not None and not call.get("agent_id"):
             if call.get("source") == "compact":  # KI-405
                 notices.forget(state, str(call.get("session_id") or "-"))
+            out += notices.told(state, str(call.get("session_id") or "-"), call.get("source") == "compact")  # KI-511
             out += notices.take(state, str(call.get("session_id") or "-"))
         if isinstance(call, dict) and state is not None and call.get("source") != "compact" and not call.get("agent_id"):  # KI-394: another one takes over
             out += taken_over(path.resolve().parent, str(call.get("session_id") or ""))
         if isinstance(call, dict) and call.get("source") == "compact" and call.get("transcript_path"):  # KI-360
             reader = load("transcript_reader")
             line = reader.compact_advice(reader.compactions(call["transcript_path"]))
+            out += [line] if line else []
+            line = load("heard").last_said(call)  # KI-511
             out += [line] if line else []
     except Exception:  # noqa: BLE001 - a hook never fails, and the state itself is printed already
         pass

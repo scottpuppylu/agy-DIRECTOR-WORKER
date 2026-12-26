@@ -59,7 +59,7 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
              section 1-9 for a variant). Only exit 0 with the line `README_CHECK: PASS` passes: no exit code (it
              could not start, it timed out), another exit code or no PASS line stops. Other repos: SKIP
   size       5.0.0 C3L4 (KI-170): when HEAD tracks tools/memory_size_check.py, its size_limits() on the checkout:
-             the must-read chain (README.md, BOOTSTRAP.md, the README map's 每輪必讀 docs and the DW section of each
+             the must-read chain (START.md, BOOTSTRAP.md, its map's 每輪必讀 docs and the DW section of each
              platform rule file the checkout holds: CLAUDE.md, AGENTS.md, .agent/rules/*.md) is at most 24 KB, and each
              such rule file is at most 200 lines. Over, missing or unreadable stops. Other repos: SKIP. doctor.py
              gets the same function (the memory index, 3k tokens, too)
@@ -67,7 +67,7 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
              version heading of CHANGELOG.md, as for regress) has a tag v<previous> in the repo, `rule_change.py
              changelog --since v<previous> --version <version>` must exit 0: every DW rule file changed since then is
              named in the section, which holds the 對齊初衷 line. Exit 1 stops. No tool or no previous tag: SKIP
-  manual     5.0.0 C3W hook #2 (KI-040): when HEAD tracks tools/manual_step_scan.py, it scans README.md, docs/,
+  manual     5.0.0 C3W hook #2 (KI-040): when HEAD tracks tools/manual_step_scan.py, it scans README.md, README.en.md, START.md, docs/,
              templates/, tools/README.md and tools/guard_rules.json of the checkout; any MANUAL_STEP hit (a technical
              step handed to the user) stops. Other repos: SKIP
   selftest   the selftest command exits 0 (default `python -I -X utf8 tools/selftest.py --jobs 6`). 6.0.1 (KI-508): that default, in a repo with
@@ -1022,7 +1022,7 @@ class Release:
             self.lost("tools/manual_step_scan.py")
             self.step("manual", "SKIP", "HEAD has no tools/manual_step_scan.py: no manual-step scan")
             return
-        paths = [p for p in ("README.md", "docs", "templates", "tools/README.md", "tools/guard_rules.json")
+        paths = [p for p in ("README.md", "README.en.md", "START.md", "docs", "templates", "tools/README.md", "tools/guard_rules.json")
                  if (self.repo / p).exists()]
         if not paths:  # the scan's own default would read the pack beside the tools folder, not this repo
             self.step("manual", "SKIP", "the checkout has none of README.md, docs/, templates/, tools/README.md")

@@ -21,6 +21,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # 6.1.0 (KI-513): what is red on every machine alike is told after a minute and a half; nobody waits for it
+  fast:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      LANG: C.UTF-8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python -I -X utf8 tools/selftest.py --fast --jobs 4 --shuffle ${{ github.run_id }}
+
   plan:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -62,7 +78,9 @@ jobs:
       - shell: bash
         env:
           PICK: ${{ needs.plan.outputs.pick_windows }}
-        run: python -I -X utf8 tools/selftest.py --jobs 4 --part ${{ matrix.part }} "--pick=$PICK"
+          TEMP: ${{ runner.temp }}\Temp  # the second disk: a fifth less time (run 51989595516); Python 3.9 in selftest.yml keeps the usual place
+          TMP: ${{ runner.temp }}\Temp
+        run: mkdir -p "$TEMP" && python -I -X utf8 tools/selftest.py --jobs 4 --part ${{ matrix.part }} "--pick=$PICK"
 
   # --looks-at: the same groups, and the system writes down which files each of them looked at; the next plan goes by that.
   linux:

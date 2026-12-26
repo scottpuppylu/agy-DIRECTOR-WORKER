@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-test suite for adapters/antigravity (agy-DIRECTOR-WORKER 6.0.1+agy.14).
+"""Self-test suite for adapters/antigravity (agy-DIRECTOR-WORKER 6.1.0+agy.15).
 
 Exercises R6 (`spec_gate_hook.py`), `agy_guard.py` (fail-closed, G00/G01/G02/AG43/G50/AG53,
 PowerShell `-Path:`, `find_by_name`, `--protect`, MCP mapping, `--pause-flag`, `--overwrite-utf8`),
@@ -1049,7 +1049,7 @@ def test_base_b1_b2_b4_and_variant(tmp):
     # B19: 24 KB must-read chain including .agent/rules DW section for general & beginner modes
     rules_file = ROOT / "adapters" / "antigravity" / "rules" / "director-work.md"
     general_chain = [
-        ROOT / "README.md",
+        ROOT / "START.md",
         ROOT / "BOOTSTRAP.md",
         ROOT / "docs" / "01_roles_authority.md",
         ROOT / "docs" / "03_communication.md",
@@ -1811,6 +1811,7 @@ MANUAL_STEP_PATTERNS = (
 )
 KI015_DOCS = (
     ("README.md", lambda: ROOT / "README.md"),
+    ("START.md", lambda: ROOT / "START.md"),
     ("adapter README", lambda: HERE / "README.md"),
     ("rules file", lambda: HERE / "rules" / "director-work.md"),
     ("dw-bootstrap SKILL", lambda: HERE / "plugin" / "director-work" / "skills" / "dw-bootstrap" / "SKILL.md"),
@@ -1824,6 +1825,8 @@ def _manual_step_hits(text):
     """Manual-step instructions in user-facing text. A clause that says the step is NOT asked for
     ("不叫使用者開終端機", "never ask the user to ...") is the promise itself, so it is skipped."""
     text = NEGATED_CLAUSE.sub("", text)
+    # 6.1.0 (KI-527): the table that says which version fits names the terminal as a place Claude Code or Codex runs in
+    text = "\n".join(line for line in text.splitlines() if not re.match(r"\| (?:Claude Code|Codex)（終端機、", line))
     return [m.group(0) for rx in MANUAL_STEP_PATTERNS for m in rx.finditer(text)]
 
 
@@ -3755,17 +3758,17 @@ def test_ki_066_agy_must_read_margin_crlf_2k(tmp):
     """5.0.0 KI-066 (OMISSIONS C15, Director ruling 2026-12-12 for agy): the agy beginner must-read chain had 767 B
     free when measured with CRLF line ends (a Windows checkout with core.autocrlf), below the 2 KB ruling that cld,
     cdx and the base already meet. Expected values: the ruling (free >= 2,048 B under memory_size_check.py's default
-    24,576 B limit, every file converted to CRLF). The chain is the one start prompt point 1 names (README, BOOTSTRAP,
-    the README map's 每輪必讀 docs, docs/12a in beginner mode) plus the rule file Antigravity loads on every turn, in
+    24,576 B limit, every file converted to CRLF). The chain is the one START.md section 2 point 1 names (itself, BOOTSTRAP,
+    its map's 每輪必讀 docs, docs/12a in beginner mode) plus the rule file Antigravity loads on every turn, in
     both layouts agy_setup.py can install: one combined `.agent/rules/director-work.md`, or (`--split-agents-md`) a
     slim rule file that imports the shared section from `<REPO>/AGENTS.md`."""
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    point1 = readme.split("1. 依序讀", 1)[-1].split("\n2.", 1)[0]
-    check("KI-066 agy: start prompt point 1 names README, BOOTSTRAP, the 每輪必讀 docs and 12a",
-          all(word in point1 for word in ("README.md", "BOOTSTRAP.md", "每輪必讀", "12a")), point1[:200])
-    resident = re.findall(r"^\| `(docs/[^`]+)` \|.*\*\*每輪必讀\*\*", readme, re.M)
-    chain = ["README.md", "BOOTSTRAP.md", *resident, "docs/12a_before_brief.md"]
-    check("KI-066 agy: the README map marks four 每輪必讀 docs", len(resident) == 4, str(resident))
+    start = (ROOT / "START.md").read_text(encoding="utf-8")
+    point1 = start.split("1. 總監只讀這條鏈", 1)[-1].split("\n2.", 1)[0]
+    check("KI-066 agy: START.md section 2 point 1 names itself, BOOTSTRAP, the 每輪必讀 docs and 12a",
+          all(word in point1 for word in ("本檔", "BOOTSTRAP.md", "每輪必讀", "12a")), point1[:200])
+    resident = re.findall(r"^\| `(docs/[^`]+)` \|.*\*\*每輪必讀\*\*", start, re.M)
+    chain = ["START.md", "BOOTSTRAP.md", *resident, "docs/12a_before_brief.md"]
+    check("KI-066 agy: the START.md map marks four 每輪必讀 docs", len(resident) == 4, str(resident))
     sync = _load_fresh(HERE / "agy_rules_sync.py", "_test_agy_rules_sync_ki066")
     base_agents = (ROOT / "templates" / "AGENTS.md").read_text(encoding="utf-8")
     layouts = {
@@ -4384,7 +4387,7 @@ def test_sync_500_agy_ki043_guard_text(tmp):
     import ast
     scan = _load_fresh(TOOLS / "manual_step_scan.py", "_t_s500_scan")
     jsons = [HERE / "GATE_RULES.json", HERE / "hooks.antigravity.json", PLUGIN_DIR / "hooks.json"]
-    rc, out, err = run_py(TOOLS / "manual_step_scan.py", [HERE, ROOT / "README.md", *jsons, "--summary"], cwd=ROOT)
+    rc, out, err = run_py(TOOLS / "manual_step_scan.py", [HERE, ROOT / "README.md", ROOT / "START.md", *jsons, "--summary"], cwd=ROOT)
     check("SYNC500 KI-043 manual_step_scan: agy docs, rules and JSON reasons have no manual step / guard-off advice",
           rc == 0 and "MANUAL_SCAN: OK" in out, out + err)
 
@@ -5323,15 +5326,16 @@ def test_c4v_agy2_readme_words(tmp):
     pairs = {
         "其他文件照地圖的「何時讀」需要時才讀（PURPOSE.md 在談需求前；小白模式另讀 12a；在 Claude Desktop 上另讀 11）":
             "其他文件照地圖的「何時讀」需要時才讀（PURPOSE.md 在談需求前；小白模式另讀 12a）",
-        "建置時就把待決頁做成我的 Claude 私人頁面並置頂": "用 Antigravity 的 ask_question 問我",
-        "選擇題和成品截圖放在同一個待決頁": "待決的選擇題和成品截圖都記在 DIRECTOR/PO_PENDING.md",
+        "我同意你先發布一頁只有我看得到的「待決頁」並置頂": "要我決定的事記在 DIRECTOR/PO_PENDING.md",
+        "選擇題和成品截圖放在同一個待決頁": "選擇題和成品截圖都記在 `DIRECTOR/PO_PENDING.md`",
     }
     got = {k: (v if isinstance(v, list) else [v]) for k, v in words.items()}
     check("C4V AGY2: VARIANT.json readme_words has the 3 agy README sentences",
           got == {k: [v] for k, v in pairs.items()}, str(words))
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    missing = [v for v in pairs.values() if v not in readme]
-    check("C4V AGY2: README.md says each agy sentence", not missing, str(missing))
+    # 6.1.0 (KI-527): the prompt is in README.md, the rest moved to START.md; the base tests read the two as one
+    pages = "".join((ROOT / name).read_text(encoding="utf-8") for name in ("README.md", "START.md"))
+    missing = [v for v in pairs.values() if v not in pages]
+    check("C4V AGY2: README.md or START.md says each agy sentence", not missing, str(missing))
     st = (TOOLS / "selftest.py").read_text(encoding="utf-8")
     check("C4V AGY2: tools/selftest.py has the base README needles and no agy edit",
           all(k in st for k in pairs) and "4.0.0+agy.8" not in st and not any(v in st for v in pairs.values()))
@@ -5340,7 +5344,8 @@ def test_c4v_agy2_readme_words(tmp):
           "tools/selftest.py" not in (sync.get("overrides") or {}), str(list(sync.get("overrides") or {})))
     vs = (ROOT / "VARIANT_SYNC.md").read_text(encoding="utf-8")
     check("C4V AGY2: VARIANT_SYNC.md has no tools/selftest.py override row", "| `tools/selftest.py` |" not in vs)
-    check("C4V AGY2: README says 3 overridden files", "覆寫 3 檔" in readme and "tools/selftest.py`；" not in readme)
+    check("C4V AGY2: VARIANT_SYNC.md says how many files are overridden",
+          f"覆寫 {len(sync.get('overrides') or {})} 檔" in vs and "tools/selftest.py`；" not in vs)
 
 
 SHARED_FILES = ["adapters/antigravity/agy_guard_main.py", "adapters/antigravity/spec_gate_hook.py",

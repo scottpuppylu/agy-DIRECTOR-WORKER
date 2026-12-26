@@ -3,21 +3,17 @@
   python tools/plan_rows_check.py PLAN.md [MORE.md ...]
   python tools/plan_rows_check.py --config director_work.json      (the table(s) named by `plan_table`)
 
-A table row that says ❓, 狀態不明, 沒工單, 沒人追 or 等 PO is a row with nowhere to go unless the same row names where it
-goes: a work order (WO-...), a decision (DD-..., PO-..., L0-...) or evidence (an http(s) address or a file such as
-report.md). Such a row fails PLAN_ORPHAN_ROW. 等 PO is kept for what only the user can give: their identity, an account,
-a key or password, a payment, or a taste / art call; any other 等 PO row writes how the agent checks it itself
-(`自驗: <how>`) and fails PLAN_WAIT_OWNER_NO_REASON without one. A 等 PO row with its reason needs no work order (the
-user is where it goes); `自驗: <how>` also counts as a place for the other words. With two plan files or more, one is the master and
-every other one says so in a line naming it (`以 <master file name> 為準`, or `MASTER = <name>`), or PLAN_NOT_ONE.
+What counts is which cells are filled, not what a sentence says (6.0.0 KI-485, 6.1.0 KI-515):
+  - in a table with a column for who does it (負責, owner) and one for when to look again (叫醒, wake, CHECK_BY), a row with both cells empty, no
+    place and no done mark (✅ ✔ ☑ [x]) fails PLAN_ROW_NOBODY. A place is a work order (WO-...), a decision (DD-..., PO-..., L0-...) or evidence
+    (an http(s) address or a file such as report.md);
+  - a cell that is one of the plan's own states and nothing else (❓, 狀態不明, 沒工單, 沒人追) on a row with no place and no `自驗: <how>` fails
+    PLAN_ORPHAN_ROW; a cell that is only 等 PO, on a row with no `自驗: <how>`, fails PLAN_WAIT_OWNER_NO_REASON: write what he is waited on for.
+Every other row that names no place is listed, never failed: what it says is for the Director to read. A row he has read goes with one line why
+(consent.py READ_AND_GO, plan_words); a changed row is read again. With two plan files or more, one is the master and every other one says so in a
+line naming it (`以 <master file name> 為準`, or `MASTER = <name>`), or PLAN_NOT_ONE.
 
-Whatever language the table is in (6.0.0, KI-485): in a table with a column for who does it (負責, owner) and one for when to look again (叫醒,
-wake, CHECK_BY), a row with both cells empty, no place and no done mark (✅ ✔ ☑ [x]) fails PLAN_ROW_NOBODY. Rows of other tables that name no place
-are listed, never failed: what a word says in a language nobody taught this program is for the Director to read. A row he has read goes with one
-line why (consent.py READ_AND_GO, plan_words); a changed row is read again.
-
-Not checked (never blocked): words in prose outside a table, the header row of a table, anything inside a ``` block,
-a word quoted in 「」 or a `code span` (a rule naming the word, not a row's status).
+Not checked: prose outside a table, the header row of a table, anything inside a ``` block.
 Exit 1 when a file fails, 0 otherwise; a `--config` without `plan_table` prints NOT_CONFIGURED and exits 0.
 Module use (stop_gate): problems(text, label) and check_files(paths) return the `✗` lines.
 """
@@ -27,20 +23,16 @@ import pathlib
 import re
 import sys
 
-# the stop words of WO-410-05 (lesson 23 of the reorg study); 等PO / 等 PO / 等待 PO all count; 乾等 PO names the bad habit itself
-STOP = re.compile(r"❓|狀態不明|沒工單|沒人追|(?<!乾)等待?[ \t]*PO(?![A-Za-z])")
-WAIT_OWNER = re.compile(r"(?<!乾)等待?[ \t]*PO(?![A-Za-z])")
+STATES = ("❓", "狀態不明", "沒工單", "沒人追")  # the plan's own states for "nowhere to go" (WO-410-05): the whole cell, never a word of a sentence
+WAIT_OWNER = re.compile(r"等待?\s*PO")
 # where a row goes: a work order, a decision, or evidence (an address or a file a reader can open)
 WHERE = re.compile(r"\bWO-[A-Za-z0-9][\w.-]*|\b(?:DD|PO|L0)-[A-Za-z0-9][\w.-]*|https?://\S+"
                    r"|[\w./\\-]+\.(?:md|json|jsonl|log|txt|csv|png|jpe?g|gif|mp4|zip|html?|py|yaml|yml)\b")
-# what only the user can give (WO-410-05): identity, account, key / password, payment, a taste call
-OWNER_ONLY = re.compile(r"身分|身份|帳號|帳戶|登入|金鑰|密碼|權杖|token|付款|付費|購買|品味|美術|驗收|ART_PASS|簽核", re.I)
 SELF_CHECK = re.compile(r"自驗[ \t]*[:：][ \t]*\S")
 OWNER_COLUMN = re.compile(r"[\s*`]*(?:負責(?:人|的人)?|owner)[\s*`]*", re.I)
 WAKE_COLUMN = re.compile(r"[\s*`]*(?:叫醒(?:時機|時間)?|何時再看|wake(?:_at)?|check_by)[\s*`]*", re.I)
 DONE_MARK = re.compile(r"[✅✔☑]|\[[xX]\]")
 FENCE = re.compile(r"^[ \t]*```.*?^[ \t]*```[^\n]*$", re.M | re.S)
-QUOTED = re.compile(r"`[^`\n]*`|「[^」\n]*」")  # a word quoted is a mention (a rule naming it), not the row's status
 MASTER = re.compile(r"以[ \t]*`?([^`\s]+?)`?[ \t]*為準|^[ \t]*MASTER[ \t]*=[ \t]*`?([^`\s]+)`?", re.M)
 
 
@@ -91,20 +83,16 @@ def problems(text, label):
     """The `✗` lines for one plan file's text."""
     found, held = [], {n for n, (filled, _) in followed(text).items() if filled == 2}  # somebody has it and there is a day to look again
     for n, row in table_rows(text):
-        said = QUOTED.sub(" ", row)
-        stop = STOP.search(said)
-        if not stop:
-            continue
+        cells = [c.strip("* ") for c in cells_of(row)]
+        state = next((c for c in cells if c in STATES and not (c == "沒人追" and n in held)), None)  # the two cells say otherwise
         short = row if len(row) <= 160 else row[:157] + "..."
-        if WAIT_OWNER.search(said) and not OWNER_ONLY.search(row) and not SELF_CHECK.search(row):
-            found.append(f"✗ PLAN_WAIT_OWNER_NO_REASON {label}:{n}: 等 PO is for the user's identity, an account, a key, "
-                         f"a payment or a taste call; say which, or write `自驗: <how the agent checks it>`: {short}")
+        if SELF_CHECK.search(row):
             continue
-        if n in held:
-            said = said.replace("沒人追", " ")  # the two cells say otherwise; not knowing how it stands still needs a place
-        other = STOP.search(WAIT_OWNER.sub(" ", said))  # a 等 PO with its reason goes to the user; other words still need a place
-        if other and not WHERE.search(STOP.sub(" ", row)) and not SELF_CHECK.search(row):
-            found.append(f"✗ PLAN_ORPHAN_ROW {label}:{n}: says {other.group(0)} with nowhere to go; write on the same "
+        if any(WAIT_OWNER.fullmatch(c) for c in cells):
+            found.append(f"✗ PLAN_WAIT_OWNER_NO_REASON {label}:{n}: the cell says 等 PO and not what for; write it there (`等 PO：<what only he can "
+                         f"give>`), or write `自驗: <how the agent checks it>`: {short}")
+        elif state and not WHERE.search(row):
+            found.append(f"✗ PLAN_ORPHAN_ROW {label}:{n}: says {state} with nowhere to go; write on the same "
                          f"row its work order (WO-...), decision (DD-... / PO-...) or evidence file / address: {short}")
     said = {m[1] for line in found for m in [re.search(r":(\d+): ", line)] if m}
     found += [f"✗ PLAN_ROW_NOBODY {label}:{n}: 負責和叫醒兩格都空著，也沒有寫工單、決定或證據檔：寫誰做、什麼時候再看；做完的打 ✅：{row[:160]}"

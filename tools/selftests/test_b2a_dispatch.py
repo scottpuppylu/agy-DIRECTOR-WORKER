@@ -91,7 +91,7 @@ def test_b2a_one_command_reads_the_whole_order(tmp):
     check("b2a 398 blank words do not go, a reason does", not wrong, wrong)
     code, out = b2a_send(root, B2A_ORDER.replace("session「甲」", "待確認"))
     check("b2a 384 a worker still to be found is no worker", code == 1 and "PRIMARY_WORKER: 待確認" in out, out[-1500:])
-    old = B2A_ORDER.replace(line + "\n", "").replace("DW_RULES       = 6.0.0", "DW_RULES       = 5.1.0").replace("| 近處看得到草葉", "| 適當")
+    old = B2A_ORDER.replace(line + "\n", "").replace("DW_RULES       = 6.0.0", "DW_RULES       = 5.1.0").replace("- NONE", "- 其他相關的").replace("- Assets/Taipei/grass.mat\n", "- Assets/Taipei/\n")
     code, out = b2a_send(root, old)
     check("b2a 384 an older order is told, not held", code == 0 and "想過" not in out.split("ORDER_LOOKED_AT")[0].split("ORDER_FIELDS")[1] and "vague" in out, out[-1500:])
     code, out = b2a_send(root, B2A_ORDER.replace("- 這次只做：貼圖和近處的草\n", ""))

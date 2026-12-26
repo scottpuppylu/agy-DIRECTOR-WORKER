@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 660" width="400" height="660" role="img"><style>.bg{fill:#16181b}.s-bg{stroke:#16181b}.sf{fill:#1e2024}.s-sf{stroke:#1e2024}.ink{fill:#ebeae6}.s-ink{stroke:#ebeae6}.mu{fill:#a3a5a9}.s-mu{stroke:#a3a5a9}.ln{fill:#35383d}.s-ln{stroke:#35383d}.so{fill:#282a2f}.s-so{stroke:#282a2f}.ac{fill:#f0794a}.s-ac{stroke:#f0794a}.cld{fill:#e0a83f}.s-cld{stroke:#e0a83f}.cdx{fill:#4fb5a8}.s-cdx{stroke:#4fb5a8}.dsh{fill:#7ba4f4}.s-dsh{stroke:#7ba4f4}.agy{fill:#bb8be8}.s-agy{stroke:#bb8be8}text{font-family:ui-sans-serif,-apple-system,'Segoe UI','PingFang TC','Microsoft JhengHei UI','Noto Sans TC',sans-serif}.n{font-family:ui-monospace,SFMono-Regular,Consolas,'PingFang TC','Microsoft JhengHei UI',monospace}.x{font-weight:700}.w{font-weight:600}.z{fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}@media (prefers-reduced-motion:reduce){.go{display:none}}</style>
+<rect class="bg s-ln" x="1" y="1" width="398" height="658" rx="12"/>
+<path class="z s-ln" d="M62 62V582" stroke-width="4"/>
+<path class="z s-ac" d="M28 452H20Q12 452 12 444V330Q12 322 20 322H22" stroke-width="2.5" stroke-dasharray="5 5"/>
+<circle class="ac go" r="7"><animateMotion dur="8s" repeatCount="indefinite" path="M62 62V452H12V322H62V582"/></circle>
+<circle class="ink" cx="62" cy="62" r="32" stroke-width="2"/><g transform="translate(62 62) scale(1.15)"><path class="z s-bg" d="M-13 -10h26v17h-15l-7 6v-6h-4z" stroke-width="2.5"/></g><text class="n mu" x="116" y="40" font-size="13">你</text><text class="ink x" x="116" y="66" font-size="21">說要什麼</text>
+<circle class="sf s-ink" cx="62" cy="192" r="32" stroke-width="2"/><g transform="translate(62 192) scale(1.15)"><path class="z s-ink" d="M-10 -13h14l6 6v20h-20zM-5 -2h10M-5 4h10" stroke-width="2.5"/></g><text class="n mu" x="116" y="170" font-size="13">總監</text><text class="ink x" x="116" y="196" font-size="21">寫工單</text>
+<circle class="sf s-ink" cx="62" cy="322" r="32" stroke-width="2"/><g transform="translate(62 322) scale(1.15)"><path class="z s-ink" d="M-12 9l12 -12M-2 -9a7 7 0 0 1 11 -2l-5 5l3 3l5 -5a7 7 0 0 1 -9 8l-3 -2" stroke-width="2.5"/></g><text class="n mu" x="116" y="300" font-size="13">工人</text><text class="ink x" x="116" y="326" font-size="21">照單做</text>
+<circle class="ac" cx="62" cy="452" r="32" stroke-width="2"/><g transform="translate(62 452) scale(1.15)"><path class="z s-bg" d="M-4 -4m-8 0a8 8 0 1 0 16 0a8 8 0 1 0 -16 0M2 3l9 9" stroke-width="2.5"/></g><text class="n mu" x="116" y="430" font-size="13">程式＋總監</text><text class="ink x" x="116" y="456" font-size="21">查證據</text>
+<circle class="ink" cx="62" cy="582" r="32" stroke-width="2"/><g transform="translate(62 582) scale(1.15)"><path class="z s-bg" d="M-12 0l8 9l16 -18" stroke-width="2.5"/></g><text class="n mu" x="116" y="560" font-size="13">你</text><text class="ink x" x="116" y="586" font-size="21">驗收</text>
+<text class="ink" x="116" y="92" font-size="16">用自己的話說，談好才動工</text>
+<text class="ink" x="116" y="222" font-size="16">怎樣算好、不能動什麼先寫清楚</text>
+<text class="ink" x="116" y="352" font-size="16">另一個 AI，只動工單准的檔案</text>
+<text class="ink" x="116" y="482" font-size="16">沒跑過、沒看過的不算完成</text>
+<text class="ink" x="116" y="612" font-size="16">看真的成品，說好才算好</text>
+<text class="ac w" x="376" y="456" font-size="15" text-anchor="end">沒過就退回重做</text>
+</svg>

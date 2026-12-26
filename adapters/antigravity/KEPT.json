@@ -6,13 +6,13 @@
   {
    "kind": "section",
    "name": "adapters/antigravity/plugin/director-work/rules/AGENTS.md#Core Layout (6.0.0+agy.13)",
-   "now": "adapters/antigravity/plugin/director-work/rules/AGENTS.md#Core Layout (6.0.1+agy.14)",
+   "now": "adapters/antigravity/plugin/director-work/rules/AGENTS.md#Core Layout (6.1.0+agy.15)",
    "because": "版號換了，每次發版都會換"
   },
   {
    "kind": "section",
    "name": "adapters/antigravity/plugin/director-work/rules/AGENTS.md#agy-DIRECTOR-WORKER (`agydw`) Plugin Rules (6.0.0+agy.13)",
-   "now": "adapters/antigravity/plugin/director-work/rules/AGENTS.md#agy-DIRECTOR-WORKER (`agydw`) Plugin Rules (6.0.1+agy.14)",
+   "now": "adapters/antigravity/plugin/director-work/rules/AGENTS.md#agy-DIRECTOR-WORKER (`agydw`) Plugin Rules (6.1.0+agy.15)",
    "because": "版號換了，每次發版都會換"
   },
   {"kind": "check", "name": "P-LANG stop-check blocks first drifted reply", "now": "P-LANG stop-check does not stop a drifted reply (6.0.1 KI-514: reminded, never blocked)", "because": "KI-514：語言檢查只提醒、不擋（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"},

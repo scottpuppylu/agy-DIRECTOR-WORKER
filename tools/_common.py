@@ -177,6 +177,17 @@ def shell_words(words, before=""):
     return "--words64 " + base64.urlsafe_b64encode(json.dumps([str(w) for w in words], ensure_ascii=False).encode("utf-8")).decode("ascii").rstrip("=")
 
 
+def own_names(text, paper):
+    """6.1.0 (KI-515): TEXT with the fixed English keys of PAPER (vocabulary.json own_names: brief, verdict, handover) read as DW's own names, whatever
+    display name stands beside them in the user's language. Only where a name counts: a heading, the start of a line, the second cell of a row. The file is not changed."""
+    names = json.loads(pathlib.Path(__file__).with_name("vocabulary.json").read_text(encoding="utf-8"))["own_names"][paper]
+    keys = "|".join(sorted(names, key=len, reverse=True))
+    one = rf"(?<![A-Za-z0-9_])({keys})(?![A-Za-z0-9_])"
+    text = re.sub(rf"(?m)^(##[ \t]+)[^\n]*?{one}[^\n]*", lambda m: m[1] + names[m[2]], text)
+    text = re.sub(rf"(?m)^([ \t]*(?:[-*][ \t]*)?){one}(?:[ \t]*[（(][^）)\n]*[）)])?(?=[ \t]*[:：])", lambda m: m[1] + names[m[2]], text)
+    return re.sub(rf"(?m)^([ \t]*\|[^|\n]*\|[ \t]*){one}[^|\n]*(?=\|)", lambda m: m[1] + names[m[2]] + " ", text)
+
+
 def unpacked(text):
     """The words of `--words64 TEXT`; ValueError: it is not one."""
     words = json.loads(base64.urlsafe_b64decode(text + "=" * (-len(text) % 4)).decode("utf-8"))

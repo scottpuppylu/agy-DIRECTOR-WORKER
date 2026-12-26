@@ -15,6 +15,15 @@ said later is shown to the director, who reads it and adds a row, or records tha
   other_yeses(director, call, skip) KI-496: when he says something here, the yeses he gave in other conversations of the project that still let
                                     something through, his words and the line that takes one back; each once in a conversation. What his
                                     sentence means is read by the model: nothing here looks at it, and nothing is stopped
+  not_placed(director)              6.1.0 (KI-511): when work is handed in, each sentence of his that nobody wrote a place for, in his words. A row kept
+                                    says nothing about the other two things he asked for in the same message. Which sentence is a request is
+                                    said by the model (request_ledger.py placed); here is only looked at whether it said so, and whether the row it
+                                    names is there. "" when nothing is left
+  at_handover(director)             (a part for the message to the user: the sentences that were said to be no request, "" for none; not_placed()).
+                                    He sees what was put aside and can say that it was wrong. A record; it stops nothing
+  last_said(call)                   6.1.0 (KI-511): one line for the text put back after a compaction: how long ago his last words were and what was done
+                                    since. In the summary they look as if he had just said them. Counted, nothing is read into them
+  place(director, marks)            what the model said: "7f3a 1=R-3 2,4=-"
 
 Only for the director's conversation (runtime.roles, DW_SESSION_ROLE; without either, a conversation in a linked worktree is
 a worker's); a subagent never. The first look of a hook reads the last FIRST_LOOK bytes of a conversation, later ones only
@@ -22,10 +31,13 @@ what was added; `check` by hand reads back as far as the table's last change. No
 """
 import contextlib
 import datetime
+import hashlib
 import importlib.util
 import json
 import os
 import pathlib
+import re
+import unicodedata
 
 HERE = pathlib.Path(__file__).resolve().parent
 STATE, LEDGER = "requests_heard.json", "REQUESTS.md"
@@ -54,7 +66,8 @@ def load_state(director):
     data = data if isinstance(data, dict) else {}
     return {"sessions": data.get("sessions") if isinstance(data.get("sessions"), dict) else {},
             "seen": data.get("seen") if isinstance(data.get("seen"), dict) else {},
-            "yeses": data.get("yeses") if isinstance(data.get("yeses"), dict) else {}}
+            "yeses": data.get("yeses") if isinstance(data.get("yeses"), dict) else {},
+            **({"placed": data["placed"]} if isinstance(data.get("placed"), dict) else {})}
 
 
 def save_state(director, data):
@@ -221,6 +234,8 @@ def hear(director, call, skip=None):
         entry = data["sessions"].pop(session, {})
         data["sessions"][session] = entry  # the one used last is kept longest
         catch_up(entry, pathlib.Path(call["transcript_path"]), _load("consent"))
+        if not (data.get("placed") or {}).get("from") and entry["messages"] and entry["messages"][-1]["at"]:
+            data["placed"] = {"from": entry["messages"][-1]["at"]}  # KI-511: what he says from here on has to have a place
         floor, source = kept_at(director, data), f"heard:{session}"
         box = notices.read_box(state_file(director).parent).get(source) or {}
         if session in (box.get("given") or []):  # handed out since: those are said
@@ -239,22 +254,30 @@ def hear(director, call, skip=None):
         return False
 
 
+def this_talk(director, data, session=None):
+    """No hook has run here: DATA gets the conversation this command is typed in, when it is about this project. False: there is none."""
+    consent = _load("consent")
+    here = _load("notices").home(os.getcwd())
+    if here is None or here.parent != director.resolve():
+        return False
+    try:
+        reader = consent.platform_reader()  # a platform with its own conversations finds the one of this project itself
+        own = reader.this_session(os.getcwd())[0] if not session and hasattr(reader, "this_session") else None
+        path = consent.transcript_of(session or own or os.environ.get("CLAUDE_CODE_SESSION_ID"))
+    except Exception:  # noqa: BLE001 - NoConsent, or a host without one
+        return False
+    data["sessions"][path.stem] = {"transcript": str(path)}
+    return True
+
+
 def waiting(director, session=None):
     """(the user's messages nobody has taken care of, could a conversation be read, was all of it read, old copies)."""
     director, consent = pathlib.Path(director), _load("consent")
     data = load_state(director)
     known = bool(data["sessions"])
-    if not known:  # no hook has run here: the conversation this command is typed in, when it is about this project
-        here = _load("notices").home(os.getcwd())
-        if here is None or here.parent != director.resolve():
+    if not known:
+        if not this_talk(director, data, session):
             return [], False, False, []
-        try:
-            reader = consent.platform_reader()  # a platform with its own conversations finds the one of this project itself
-            own = reader.this_session(os.getcwd())[0] if not session and hasattr(reader, "this_session") else None
-            path = consent.transcript_of(session or own or os.environ.get("CLAUDE_CODE_SESSION_ID"))
-        except Exception:  # noqa: BLE001 - NoConsent, or a host without one
-            return [], False, False, []
-        data["sessions"][path.stem] = {"transcript": str(path)}
     floor, out, readable, whole, copies = kept_at(director, data), [], False, True, []
     for name, entry in data["sessions"].items():
         try:
@@ -284,3 +307,206 @@ def seen(director, ident, note=""):
     save_state(director, data)
     done = left.index(found) + 1
     return f"SEEN {done} 則，到 {when(found['at'])} 為止" + (f"（{note}）" if note else "") + (f"；之後還有 {len(left) - done} 則" if len(left) > done else "")
+
+
+# ---- 6.1.0 (KI-511): his last words after a compaction ----
+
+STEPS = 5  # fewer since: he did just say it
+LOOKS = (8 * 1024 * 1024, 256 * 1024 * 1024)  # bytes of the end that are read, the second when he said nothing in the first: a hook has no time for more
+WRITERS = ("Edit", "Write", "NotebookEdit", "MultiEdit")
+
+
+def last_said(call, now=None):
+    """See the top. "" for a subagent, when little was done since, and when nothing can be read."""
+    try:
+        path, consent = call.get("transcript_path"), _load("consent")
+        if call.get("agent_id") or not path:
+            return ""
+        size, said, back = os.path.getsize(path), [], 0
+        for back in LOOKS if size > LOOKS[0] else LOOKS[:1]:
+            start = consent.line_at(path, size - back)[0] if size > back else 0
+            said = [m for m in consent.said_since(path, start)[0] if m["sure"] and m["at"] and not consent.TAGGED.match(m["text"]) and not NO_WORDS.match(m["text"])]
+            if said:
+                break
+        if not said:
+            return f"~ NOTE LAST_SAID 使用者最後一句是很久以前說的：這個對話最後 {back >> 20} MB 裡沒有他的話，摘要裡他的話都不是剛說的" if size > back else ""
+        last, did, files = said[-1], set(), []
+        for one in consent.calls_in(path, last["offset"]):
+            if one.get("name"):
+                did.add(one.get("id"))  # the last messages before a compaction are written again after it
+                given = one["input"] if isinstance(one.get("input"), dict) else {}
+                if one["name"] in WRITERS:
+                    files.append(re.split(r"[\\/]", str(given.get("file_path") or given.get("notebook_path") or "?"))[-1])
+        if len(did) < STEPS:
+            return ""
+        minutes = max(0, round(((now or datetime.datetime.now(UTC)) - _load("_runtime").parse_iso(last["at"])).total_seconds() / 60))
+        ago, files = f"{minutes} 分鐘" if minutes < 120 else f"{round(minutes / 60)} 小時" if minutes < 2880 else f"{round(minutes / 1440)} 天", list(dict.fromkeys(files))
+        return (f"~ NOTE LAST_SAID 使用者最後一句是 {ago}前說的，不是剛說的：之後已經做了 {len(did)} 步"
+                + (f"，改過 {len(files)} 個檔（{'、'.join(files[-6:])}）" if files else "") + f"。原話：「{' '.join(last['text'].split())[:LETTERS]}」。先看它交代的做到哪，從那裡接著做")
+    except Exception:  # noqa: BLE001 - a reminder never costs the hook its job
+        return ""
+
+
+# ---- 6.1.0 (KI-511): every sentence of his has a place ----
+
+FIRST_DAYS = 1  # no hook ever ran here: no further back than this; else from the first message a hook of 6.1.0 saw (hear)
+LONG, BIT, LISTED = 60, 400, 150  # sentences of one message (more is a text, read as a whole); letters of one that are shown; sentences shown at once
+ASIDE = 1200  # letters of the line with what was said to be no request
+QUOTED = 8  # letters: a shorter sentence stands in any table by chance
+BLOCK = re.compile(r"<(pasted_content|system-reminder|attached_\w+|recent-project-folders)\b[^>]*>.*?(?:</\1[^>]*>|\Z)", re.S)  # put there by the host
+NO_WORDS = re.compile(r"（使用者拒絕了這一步）\Z|\[Request interrupted by user")  # consent.py's own line for a no without words, and the host's
+
+
+def flat(text):
+    return "".join(c for c in unicodedata.normalize("NFKC", text).lower() if c.isalnum())
+
+
+def clauses(text):
+    """TEXT cut at its marks and new lines, in any language; a mark inside 2.5, 10:30 or a.py is none. Less than four letters go with what follows."""
+    out, last = [], 0
+    for n, c in enumerate(text):
+        if c in "\n\r" or unicodedata.category(c) == "Po" and c not in "/\\@#%&*'’\"" and not (
+                0 < n < len(text) - 1 and ord(c) < 128 and text[n - 1].isalnum() and text[n + 1].isalnum()):
+            if c in "\n\r" or len(flat(text[last:n])) >= 4:
+                out.append(text[last:n + 1])
+                last = n + 1
+    return [" ".join(p.split()) for p in [*out, text[last:]] if flat(p)]
+
+
+def sentences(text):
+    """What he typed, one by one; a pasted block is one, and so is a message of more than LONG."""
+    out, last = [], 0
+    for m in BLOCK.finditer(text):
+        out += clauses(text[last:m.start()]) + ([f"（貼上的內容，{len(m[0])} 字）"] if m[1] == "pasted_content" else [])
+        last = m.end()
+    out += clauses(text[last:])
+    return out if len(out) <= LONG else [f"（整則 {len(out)} 句、{len(text)} 字，要整則讀；開頭：{out[0][:60]}）"]
+
+
+def places(director):
+    """(the numbers a sentence can be given to: the rows and headings of the project's own tables and its orders; the letters of his table and the register)."""
+    ledger, known, said = _load("request_ledger"), set(), ""
+    own, director = _load("_runtime").registered, pathlib.Path(director)
+    for n, path in enumerate([ledger.listed(director), director / ledger.REGISTER, *(own(rule, director) for rule in ("known_issues_file", "anti_repeat_file", "plan_file"))]):
+        text = ledger.read(path) if path else ""
+        said += flat(text) + " " if n < 2 else ""
+        known.update(m[1].strip().strip("`*~").upper() for m in re.finditer(r"^\s*(?:\|\s*|#+\s+|[-*]\s+)([^\s|：:]*\d[^\s|：:]*)", text, re.M))
+    known.update(i for path in director.glob("orders/**/*.md") for i in ledger.order_ids(path.name))
+    return known, said
+
+
+def words_of(director, data):
+    """([{"id", "key", "at", "parts"}] of what he said since the last hand-over that has all its places, a conversation could be read)."""
+    if not data["sessions"] and not this_talk(director, data):
+        return [], False
+    consent, parse = _load("consent"), _load("_runtime").parse_iso
+    placed = data.setdefault("placed", {})
+    start = parse(placed.get("from")) or datetime.datetime.now(UTC) - datetime.timedelta(days=FIRST_DAYS)
+    placed["from"], found, readable = start.isoformat(), {}, False
+    for name, entry in data["sessions"].items():
+        try:
+            rows = consent.said_back(newest(name, entry, consent)[0], KEEP, start)[0]
+        except (OSError, KeyError):
+            continue
+        readable = True
+        found.update({m["id"]: m for m in rows if m["sure"] and m["id"] and (parse(m["at"]) or start) >= start
+                      and not consent.TAGGED.match(m["text"]) and not NO_WORDS.match(m["text"])})
+    rows = sorted(found.values(), key=lambda m: str(m["at"]))
+    codes = {m["id"]: hashlib.sha256(m["id"].encode("utf-8")).hexdigest() for m in rows}
+    size = next(n for n in range(4, 65) if len({c[:n] for c in codes.values()}) == len(codes))
+    return [{"id": m["id"], "key": codes[m["id"]][:size], "at": m["at"], "parts": parts} for m in rows if (parts := sentences(m["text"]))], readable
+
+
+def open_words(director, rows, marks):
+    """[(message, [(n, sentence, the place that is gone or "")])]: said to be nowhere, or in a place that is not there."""
+    (known, said), out = places(director), []
+    for m in rows:
+        mine, left = marks.get(m["id"]) or {}, []
+        for n, text in enumerate(m["parts"], 1):
+            at = mine.get(str(n))
+            gone = [i for i in (at or "").split("+") if i not in ("", "-") and i not in known]
+            if at is None and not (len(flat(text)) >= QUOTED and flat(text) in said) or gone:
+                left.append((n, text, "、".join(gone)))
+        if left:
+            out.append((m, left))
+    return out
+
+
+def not_placed(director, brief=False):
+    """See the top. BRIEF: one line that counts them, for the end of one order."""
+    return at_handover(director, brief)[1]
+
+
+def at_handover(director, brief=False):
+    director = pathlib.Path(director).resolve()
+    data, parse = load_state(director), _load("_runtime").parse_iso
+    rows, readable = words_of(director, data)
+    if not readable:
+        return "", "" if brief else "NOT_CHECKED WORDS 讀不到對話，使用者說的話有沒有每一句都處理，要自己回頭看"
+    marks = data["placed"].setdefault("marks", {})
+    left = open_words(director, rows, marks)
+    total = sum(len(some) for _, some in left)
+    ledger = f"python -I -X utf8 \"{(HERE / 'request_ledger.py').as_posix()}\""
+    if brief:
+        return "", f"~ 使用者說的話還有 {total} 句沒寫下落，交件前會列（{ledger} handover）" if total else ""
+    sent = [t for t in (datetime.datetime.fromtimestamp(p.stat().st_mtime, UTC) for p in _load("request_ledger").messages_to_po(director)) if t > parse(data["placed"]["from"])]
+    first = min((str(m["at"]) for m, _ in left), default="")
+    done = [t for t in sent if not first or t < (parse(first) or t)]
+    if done:  # handed in, and all he said before it has its place
+        data["placed"]["from"] = done[-1].isoformat()
+        for m in rows:
+            if (parse(m["at"]) or done[-1]) < done[-1]:
+                marks.pop(m["id"], None)
+    save_state(director, data)
+    aside = [f"「{text[:60]}{'…' if len(text) > 60 else ''}」（{m['key']} {n}）" for m in rows for n, text in enumerate(m["parts"], 1) if (marks.get(m["id"]) or {}).get(str(n)) == "-"]
+    if not left:
+        return aside_part(aside), ""
+    lines, room = [], LISTED
+    for m, some in left:
+        if room <= 0:
+            break
+        lines.append(f"[{m['key']}] {when(m['at'])}")
+        lines += [f"  {n} {text[:BIT]}{f'…（共 {len(text)} 字）' if len(text) > BIT else ''}{f'（{gone} 找不到了）' if gone else ''}" for n, text, gone in some[:room]]
+        room -= len(some)
+    key, some = left[0][0]["key"], left[0][1]
+    return aside_part(aside), "\n".join([f"WORDS_NOT_PLACED 使用者說過的話有 {total} 句沒寫下落（從 {when(data['placed']['from'])} 起，原文在下面，他不用看這段）。一句一句讀：要做的，寫它記在哪一列（沒有就先記一列）；不是要求的寫 -：",
+                      *lines, *([f"還有 {total - LISTED} 句，標完再跑一次就會列"] if total > LISTED else []),
+                      f"  寫下落：{ledger} placed --director \"{director.as_posix()}\" --mark \"{key} {some[0][0]}=R-1\"（也可以 2,4=-；一句兩件事 3=R-1+R-2；--mark 可重複）"])
+
+
+def aside_part(rows):
+    """The part of the message, one line within ASIDE letters; the rest is counted. A heading of its own, so that no other part looks filled in."""
+    if not rows:
+        return ""
+    shown = [row for n, row in enumerate(rows) if sum(len(r) + 1 for r in rows[:n + 1]) <= ASIDE]
+    return (f"## 我當成不是要求的話\n\n這 {len(rows)} 句沒有另外處理，看錯了跟我說：{'、'.join(shown)}"
+            + (f"，還有 {len(rows) - len(shown)} 句" if len(rows) > len(shown) else "") + "\n")
+
+
+def place(director, given):
+    """Keep what the model said of his sentences. (the line that says so, [what is wrong]). Only this is looked at: the sentence and the row are there."""
+    director = pathlib.Path(director).resolve()
+    data, wrong, kept = load_state(director), [], 0
+    rows, _ = words_of(director, data)
+    known, marks = places(director)[0], data.setdefault("placed", {}).setdefault("marks", {})
+    for line in given:
+        key, *pairs = line.replace("[", " ").replace("]", " ").split() or [""]
+        m = next((m for m in rows if m["key"] == key.lower()), None)
+        if m is None or not pairs:
+            wrong.append(f"{line[:40]}：" + ("沒寫第幾句＝哪裡" if m else "沒有這則話"))
+            continue
+        for pair in pairs:
+            numbers, _, at = pair.partition("=")
+            at = at.upper()
+            gone = [i for i in at.split("+") if i != "-" and i not in known]
+            for n in numbers.split(","):
+                if not n.isdigit() or not 1 <= int(n) <= len(m["parts"]):
+                    wrong.append(f"{key} 沒有第 {n} 句")
+                elif gone:
+                    wrong.append(f"{key} 第 {n} 句：找不到 {'、'.join(gone) or '（沒寫哪一列）'}，先記一列")
+                else:
+                    marks.setdefault(m["id"], {})[str(int(n))] = at
+                    kept += 1
+    save_state(director, data)
+    left = sum(len(some) for _, some in open_words(director, rows, marks))
+    return f"PLACED {kept} 句" + (f"，還有 {left} 句沒寫" if left else "，每一句都有下落"), wrong

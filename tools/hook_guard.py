@@ -7864,7 +7864,7 @@ def own_scratch(rule, call):
         if common.project_rule("own_scratch", cwd):  # the project says who deletes
             return False
         top = git_text(cwd, "rev-parse", "--show-toplevel") if cwd else None
-        config = common.project_config(cwd or os.getcwd())[0]
+        config = common.project_config(cwd or os.getcwd(), stops=True)[0]
         folders = [(top or "").strip() or cwd, config and str(pathlib.Path(config).parent), pad]
         return named_in_papers(spots, [f for f in folders if f and os.path.isdir(f)]) is None
     except (OSError, ValueError, IndexError, GitSilent):  # not known is not its own
@@ -7950,7 +7950,7 @@ def project_roles(config, cwd):
     """runtime.roles of the project's director_work.json (the one given, else the one of CWD's project)."""
     rt = load_runtime()
     try:
-        return rt.load_runtime(config or rt.config_for(cwd or os.getcwd()))[0].get("roles") or {}
+        return rt.load_runtime(config or rt.config_for(cwd or os.getcwd(), stops=True))[0].get("roles") or {}
     except Exception:  # noqa: BLE001 - doctor reports a config nobody can read
         return {}
 

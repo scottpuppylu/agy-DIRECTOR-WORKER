@@ -1,7 +1,7 @@
 {
  "schema": "dw-kept/1",
- "about": "6.0.0 KI-407: where each thing 6.0.0 offered went, when it is not simply still there. Check: python -I -X utf8 tools/regress_all.py --kept v6.0.0",
- "from": "6.0.0",
+ "about": "6.0.0 KI-407: where each thing 6.0.1 offered went, when it is not simply still there. Check: python -I -X utf8 tools/regress_all.py --kept previous",
+ "from": "6.0.1",
  "rows": [
   {
    "kind": "check",
@@ -117,9 +117,10 @@
    "kind": "old test",
    "name": "test_b20_speed_the_two_workflows",
    "checks": [
-    "mutation b20 471 workflows: a release leaves out what nobody planned:"
+    "mutation b20 471 workflows: a release leaves out what nobody planned:",
+    "b20 471 the workflows:"
    ],
-   "because": "KI-499：發版輪改由雲端的計畫逐組決定（使用者 2026-12-26：「測試要減肥，不要做臃腫浪費時間的測試」），計畫的測試跟著改寫"
+   "because": "KI-499：發版輪改由雲端的計畫逐組決定（使用者 2026-12-26：「測試要減肥，不要做臃腫浪費時間的測試」），計畫的測試跟著改寫；KI-513：機器和各自的份由計畫一次給，不等 fast 那一台"
   },
   {
    "kind": "check",
@@ -314,7 +315,266 @@
    ],
    "because": "KI-519：一次列不完的同意，以前沒列到就不再提，還沒用過的那筆可能永遠沒人收回；現在下一則話再列剩下的，每一筆還是只說一次",
    "by": "test_b20_496_a_yes_for_one_time_taken_back_elsewhere"
-  }
+  },
+  {
+   "kind": "check",
+   "name": "b3a 32 a sentence that does not fit the run is quoted, an exit code is not",
+   "now": "610 a13 {}: no claim is read out of it",
+   "because": "KI-515：見 DD-4129；只有 exit= 算報告寫的結果"
+  },
+  {
+   "kind": "check",
+   "name": "b3a 32 a word is read as a claim and compared with the run, as before",
+   "now": "610 a13 {}: under RESULT: PASS the failed run stops",
+   "because": "KI-515：見 DD-4129；紀錄失敗、沒寫結束碼而 RESULT 是 PASS，照樣不過"
+  },
+  {
+   "kind": "check",
+   "name": "ki419 another order is another entry",
+   "changed": "沒有籠統字詞的檢查了，所以不用總監讀過放行；SCOPE 看不出是哪個檔、AC 沒有東西可以對照的照樣不過（610 a1）",
+   "because": "KI-515：見 DD-4129；總監讀字的那一步一起拿掉"
+  },
+  {
+   "kind": "check",
+   "name": "ki419 it fails and says both ways out",
+   "changed": "沒有籠統字詞的檢查了，所以不用總監讀過放行；SCOPE 看不出是哪個檔、AC 沒有東西可以對照的照樣不過（610 a1）",
+   "because": "KI-515：見 DD-4129；總監讀字的那一步一起拿掉"
+  },
+  {
+   "kind": "check",
+   "name": "ki419 no reason given",
+   "changed": "沒有籠統字詞的檢查了，所以不用總監讀過放行；SCOPE 看不出是哪個檔、AC 沒有東西可以對照的照樣不過（610 a1）",
+   "because": "KI-515：見 DD-4129；總監讀字的那一步一起拿掉"
+  },
+  {
+   "kind": "check",
+   "name": "ki419 read and clear: a note with the reason",
+   "changed": "沒有籠統字詞的檢查了，所以不用總監讀過放行；SCOPE 看不出是哪個檔、AC 沒有東西可以對照的照樣不過（610 a1）",
+   "because": "KI-515：見 DD-4129；總監讀字的那一步一起拿掉"
+  },
+  {
+   "kind": "check",
+   "name": "ki419 read and not clear",
+   "changed": "沒有籠統字詞的檢查了，所以不用總監讀過放行；SCOPE 看不出是哪個檔、AC 沒有東西可以對照的照樣不過（610 a1）",
+   "because": "KI-515：見 DD-4129；總監讀字的那一步一起拿掉"
+  },
+  {
+   "kind": "check",
+   "name": "ki419 {}",
+   "changed": "沒有籠統字詞的檢查了，所以不用總監讀過放行；SCOPE 看不出是哪個檔、AC 沒有東西可以對照的照樣不過（610 a1）",
+   "because": "KI-515：見 DD-4129；總監讀字的那一步一起拿掉"
+  },
+  {
+   "kind": "check",
+   "name": "ki419 {}: stops",
+   "changed": "沒有籠統字詞的檢查了，所以不用總監讀過放行；SCOPE 看不出是哪個檔、AC 沒有東西可以對照的照樣不過（610 a1）",
+   "because": "KI-515：見 DD-4129；總監讀字的那一步一起拿掉"
+  },
+  {
+   "kind": "check",
+   "name": "order fields 4.0.0: ac_unitless({})",
+   "changed": "改成只看效能列的數字有沒有單位（test_610_words_times_units_and_reviews）",
+   "because": "KI-515：見 DD-4129；型號、版本、張數不是單位；只有效能列的數字少了單位會判不出過不過，其他列的數字是筆數"
+  },
+  {
+   "kind": "check",
+   "name": "prior art 4.0.0: ROUTINE saying {} gets RESEARCH_CLASS_SUSPECT",
+   "changed": "ROUTINE 可不可疑只看 SCOPE 有沒有還不存在的檔（610 b1）",
+   "because": "KI-515：見 DD-4129；38 個字的表拿掉"
+  },
+  {
+   "kind": "check",
+   "name": "prior art 4.0.0: WORK_ORDER outside C0 holds no trigger word (a ROUTINE order from it is not suspect)",
+   "changed": "ROUTINE 可不可疑只看 SCOPE 有沒有還不存在的檔（610 b1）",
+   "because": "KI-515：見 DD-4129；38 個字的表拿掉"
+  },
+  {
+   "kind": "check",
+   "name": "prior art 4.0.0: a trigger word inside C0 does not make ROUTINE suspect",
+   "changed": "ROUTINE 可不可疑只看 SCOPE 有沒有還不存在的檔（610 b1）",
+   "because": "KI-515：見 DD-4129；38 個字的表拿掉"
+  },
+  {
+   "kind": "check",
+   "name": "prior art 4.0.0: an ASCII trigger needs a whole word",
+   "changed": "ROUTINE 可不可疑只看 SCOPE 有沒有還不存在的檔（610 b1）",
+   "because": "KI-515：見 DD-4129；38 個字的表拿掉"
+  },
+  {
+   "kind": "check",
+   "name": "prior art 4.0.0: trigger words, classes and fields come from vocabulary.json",
+   "now": "prior art 4.0.0: classes and fields come from vocabulary.json",
+   "because": "KI-515：見 DD-4129；38 個字的表拿掉"
+  },
+  {
+   "kind": "report",
+   "name": "tools/plan_check.py AR_NO_STANCE",
+   "changed": "沒寫一致、取代的格子改報 PLAN_AR_READ，總監讀過、記下來才放行；只有編號照樣 PLAN_AR_NO_STANCE（610 a5）",
+   "because": "KI-515：見 DD-4129；一致、取代換一種說法就擋錯"
+  },
+  {
+   "kind": "report",
+   "name": "tools/plan_check.py RESEARCH_NO_HANDLING",
+   "changed": "看那一格有沒有寫字，空的照樣不過",
+   "because": "KI-515：見 DD-4129；處理方式換一種說法就擋錯"
+  },
+  {
+   "kind": "report",
+   "name": "tools/plan_check.py SUPERSEDE_NO_REASON",
+   "changed": "看編號旁邊有沒有自己寫的字，沒有的列在 `~ READ PLAN_AR`",
+   "because": "KI-515：見 DD-4129；「因為」換一種說法就擋錯"
+  },
+  {
+   "kind": "report",
+   "name": "tools/plan_rows_check.py ART_PASS",
+   "changed": "這是舊字詞表裡的一個字，不是會印的報告；狀態格只認 DW 自己的狀態值（610 a4）",
+   "because": "KI-515：見 DD-4129；列裡的字不再用來猜狀態"
+  },
+  {
+   "kind": "old test",
+   "name": "test_b2a_one_command_reads_the_whole_order",
+   "checks": [
+    "b2a 384 an older order is told, not held",
+    "US-1（犯過 2 次） 草地要看玩家鏡頭",
+    "AR-1 太亮的顏色退過"
+   ],
+   "because": "KI-515：見 DD-4129；舊例子靠「適當」這個字；新的同名測試換成 FORBIDDEN 看不出是哪個檔，照樣列出來、不擋"
+  },
+  {
+   "kind": "old test",
+   "name": "test_b3a_word_lists_in_reports_and_records",
+   "checks": [
+    "b3a 32 a word is read as a claim",
+    "b3a 32 a sentence that does not fit the run"
+   ],
+   "because": "KI-515：見 DD-4129；報告只比 exit=；沒寫的，紀錄失敗而 RESULT 是 PASS 照樣不過（610 a13）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_b3a_words_in_orders_reports_and_plans",
+   "checks": [
+    "test_b3a_words_in_orders_reports_and_plans DIED"
+   ],
+   "because": "KI-515：見 DD-4129；含糊字不再擋，讀字放行的那一步一起拿掉"
+  },
+  {
+   "kind": "old test",
+   "name": "test_coordinator_review_400",
+   "checks": [
+    "mutation br15:"
+   ],
+   "because": "KI-515：見 DD-4129；總管是誰看設定和整個名字，不再用名字的一部分；新的同名測試有自己的突變"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_002_missing_ar_fails",
+   "checks": [
+    "plan 5.0.0 ar: templates/PLAN.md has its parts"
+   ],
+   "because": "KI-515：見 DD-4129；取代的理由可以用任何寫法，範本的例子跟著改成「取代 AR-<n>，<理由>」"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_002_supersede_needs_reason",
+   "checks": [
+    "plan 5.0.0 reason: a supersede without a reason fails",
+    "plan 5.0.0 reason: in process: ['a supersede without a reason fails"
+   ],
+   "because": "KI-515：見 DD-4129；沒寫理由照樣不過，只是說明不再要求「因為」這個字"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_317_report_is_not_its_own_proof",
+   "checks": [
+    "ki 317: a pass with no command is a WARN too"
+   ],
+   "because": "KI-515：見 DD-4129；照樣警告，說明改成「TESTS 填了卻沒有指令」，不看寫了哪個字"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_383_acceptance_is_a_record",
+   "checks": [
+    "ki419 a vague entry fails: docs/適當/**"
+   ],
+   "because": "KI-515：見 DD-4129；資料夾名字裡有「適當」是誤擋；看不出是哪個檔的照樣不過（610 a1）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_419_a_vague_word_fails_an_order",
+   "checks": [
+    "ki419 it fails and says both ways out",
+    "test_ki_419_a_vague_word_fails_an_order DIED",
+    "SCOPE: vague entry: 相關檔案"
+   ],
+   "because": "KI-515：見 DD-4129；看不出是哪個檔照樣不過，總監讀字放行的那一步不需要了（610 a1）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_order_fields_400",
+   "checks": [
+    "order fields 4.0.0: unitless is a warning",
+    "test_order_fields_400 DIED"
+   ],
+   "because": "KI-515：見 DD-4129；單位只提醒效能列（test_610_words_times_units_and_reviews）；其他列的 200 可能是狀態碼"
+  },
+  {
+   "kind": "old test",
+   "name": "test_prior_art_gate_400",
+   "checks": [
+    "prior art 4.0.0: ROUTINE saying",
+    "test_prior_art_gate_400 DIED"
+   ],
+   "because": "KI-515：見 DD-4129；ROUTINE 可不可疑只看 SCOPE 有沒有還不存在的檔（610 b1）"
+  },
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain build: AC-1 cell 3 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138。以前：字詞表看到「要求」那格的空話就擋。現在：這一列有 CHECKS，過不過由指令的結束碼判；空話由接單的人開工前退回（work_rules.md 第 3 句）。證據：試接單第三輪「只有要求含糊、有 CHECKS」退回 4/4；獨立再驗「幾格都含糊、有 CHECKS」退回 6/6。限度：只證明抓得到明顯空泛的，隱約不清的沒測過；比 6.0.0 鬆，不是一樣嚴"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain build: AC-1 cell 4 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138。以前：字詞表看到「怎麼驗」那格的空話就擋。現在：這一列有 CHECKS，過不過由指令的結束碼判；空話由接單的人開工前退回（work_rules.md 第 3 句）。證據：試接單第三輪「只有怎麼驗含糊、有 CHECKS」退回 3/4，漏 1 張；獨立再驗「幾格都含糊、有 CHECKS」退回 6/6。限度：只證明抓得到明顯空泛的，隱約不清的沒測過；比 6.0.0 鬆，不是一樣嚴"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain build: AC-1 cell 5 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138。以前：字詞表看到「預期」那格的空話就擋。現在：這一列有 CHECKS，過不過由指令的結束碼判；空話由接單的人開工前退回（work_rules.md 第 3 句）。證據：獨立再驗「幾格都含糊、有 CHECKS」退回 6/6；「有 CHECKS、只有預期含糊」獨立補試退回 6/6，寫清楚的 6 張誤退 0 張。限度：只證明抓得到明顯空泛的，隱約不清的沒測過；比 6.0.0 鬆，不是一樣嚴"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain build: AC-2 cell 3 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 3 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain build: AC-2 cell 4 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 4 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain build: AC-2 cell 5 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 5 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain build: AC-3 cell 3 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 3 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain build: AC-3 cell 4 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 4 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain build: AC-3 cell 5 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 5 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain build: AC-4 cell 3 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 3 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain build: AC-4 cell 4 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 4 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain build: AC-4 cell 5 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 5 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain build: AC-5 cell 3 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 3 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain build: AC-5 cell 4 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 4 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain build: AC-5 cell 5 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 5 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain build: AC-6 cell 3 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 3 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain build: AC-6 cell 4 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 4 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain build: AC-6 cell 5 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 5 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain tests: AC-1 cell 3 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 3 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain tests: AC-1 cell 4 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 4 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain tests: AC-1 cell 5 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 5 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain tests: AC-2 cell 3 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 3 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain tests: AC-2 cell 4 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 4 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain tests: AC-2 cell 5 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 5 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain tests: AC-3 cell 3 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 3 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain tests: AC-3 cell 4 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 4 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain tests: AC-3 cell 5 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 5 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain tests: AC-4 cell 3 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 3 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain tests: AC-4 cell 4 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 4 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain tests: AC-4 cell 5 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 5 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain tests: AC-5 cell 3 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 3 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain tests: AC-5 cell 4 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 4 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain tests: AC-5 cell 5 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 5 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain tests: AC-6 cell 3 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 3 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain tests: AC-6 cell 4 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 4 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain tests: AC-6 cell 5 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 5 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "strict build: AC-1 cell 3 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 3 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "strict build: AC-1 cell 4 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 4 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "strict build: AC-1 cell 5 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 5 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "strict tests: AC-1 cell 3 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 3 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "strict tests: AC-1 cell 4 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 4 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "strict tests: AC-1 cell 5 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 5 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "old test", "name": "test_b20_498_an_old_test_that_fails_by_chance", "checks": ["b20 499 what an old test looked at stands beside", "b20 498 our own test passes: explained, and it says so"], "because": "KI-513：regress_all.py 讀系統紀錄時用同一版 selftest.py 的函式，舊的 selftest.py 還沒有。KI-525：單跑一組、一筆都沒比到時不再算通過，雲端那一份加 --dealt；新的同名測試照驗這兩點"},
+  {"kind": "old test", "name": "test_ki_407_the_old_tests_on_the_new_tools", "checks": ["ki407 explained, with its reason"], "because": "KI-525：單跑一組、一筆都沒比到時不再算通過（總監 2026-12-27）；新的同名測試加 --dealt 照驗"},
+  {"kind": "check", "name": "b20 499 chosen names said as marks and back", "now": "b20 499 a plan as text and back, short, and nothing a shell would read", "because": "KI-513：每一組改按實際秒數分給機器，每台收到自己那份的組名，最後核對每一組剛好跑一次；計畫的測試跟著改寫"},
+  {"kind": "check", "name": "b20 499 marks: {}: the run stops", "now": "b20 499 a plan: {}: the run stops", "because": "KI-513：每一組改按實際秒數分給機器，每台收到自己那份的組名，最後核對每一組剛好跑一次；計畫的測試跟著改寫"},
+  {"kind": "check", "name": "b20 499 a machine of Windows: first, again, without git", "now": "b20 499 a machine of Windows: first, again, without git, each on its Python", "because": "KI-513：每一組改按實際秒數分給機器，每台收到自己那份的組名，最後核對每一組剛好跑一次；計畫的測試跟著改寫"},
+  {"kind": "check", "name": "b20 499 a machine of Linux: it writes down what they look at, the first one does the small checks", "now": "b20 499 a machine of Linux: it writes down what they look at", "because": "KI-513：每一組改按實際秒數分給機器，每台收到自己那份的組名，最後核對每一組剛好跑一次；計畫的測試跟著改寫"},
+  {"kind": "check", "name": "b20 499 the second machine does not repeat them", "now": "b20 499 another machine does not repeat them", "because": "KI-513：每一組改按實際秒數分給機器，每台收到自己那份的組名，最後核對每一組剛好跑一次；計畫的測試跟著改寫"}
  ],
  "calls": []
 }

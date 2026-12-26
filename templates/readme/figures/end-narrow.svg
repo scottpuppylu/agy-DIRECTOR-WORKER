@@ -1,0 +1,7 @@
+<!-- the last picture: paste and start (phone) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 262" width="400" height="262" role="img">
+<rect class="bg s-ln" x="1" y="1" width="398" height="260" rx="12"/>
+<rect class="ac" x="1" y="1" width="398" height="260" rx="12"/>
+<text class="bg x" x="24" y="64" font-size="34">{{h}}</text><text class="bg" x="24" y="104" font-size="17">{{p2}}</text>
+<rect class="bg" x="24" y="178" width="352" height="56" rx="10"/><path class="z s-ac" d="M44 198l8 8l-8 8" stroke-width="3"/><text class="n ink" x="66" y="212" font-size="16">{{in}}</text><rect class="ink" x="328" y="190" width="34" height="32" rx="8"/><path class="z s-bg" d="M345 214v-15M339 204l6 -6l6 6" stroke-width="2.6"/>
+</svg>

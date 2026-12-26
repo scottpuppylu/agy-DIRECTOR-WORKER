@@ -2,11 +2,13 @@
 # Third-party actions are pinned to a commit SHA; the comment names the release.
 # 6.0.0 (KI-471): the evidence of a release: main, candidate/ branches, pull requests, or by hand on any branch. Every other push runs try.yml.
 # 6.0.0 (KI-499): what an earlier green round showed on the same files is not run again; the job `plan` says what and which round, with a link:
-#   everything   the base after a change of its tools, and whatever cannot be told: the jobs selftest ... browser
-#   chosen       a variant whose base is green with the same files, or a change of text files alone: the jobs chosen-*; `counted` proves that
-#                all that was chosen has ended
+#   everything   the base after a change of its tools, and whatever cannot be told
+#   chosen       a variant whose base is green with the same files, or a change of text files alone
+#   6.1.0 (KI-513): both are dealt out by the seconds each group took last time, to as many machines as end soonest: the jobs chosen-*; `counted`
+#                proves that all of it has ended, each group once. A plan that could not be made: the jobs selftest ... browser, everything
 #   shown        these very files were green on another branch (the push to main after a release): no job, a green check and the link
-# The versions of a series that are pushed together share the 20 machines of a free account: a variant waits for its base.
+# The versions of a series that are pushed together share the 20 machines of a free account: a variant waits for its base, and the plan counts who
+# else needs machines now.
 name: selftest
 
 on:
@@ -23,6 +25,22 @@ concurrency:  # a newer push ends the run of the older one; on main every commit
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  # 6.1.0 (KI-513): what is red on every machine alike is told after a minute and a half; nobody waits for it
+  fast:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      LANG: C.UTF-8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python -I -X utf8 tools/selftest.py --fast --jobs 4 --shuffle ${{ github.run_id }}
+
   # When this job fails every answer is empty, and an empty answer leaves nothing out. It may wait 40 minutes for the round of the base.
   plan:
     runs-on: ubuntu-24.04
@@ -41,13 +59,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
-        with:
-          python-version: "3.12"
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python -I -X utf8 tools/selftest.py --release-plan
+        run: python3 -I -X utf8 tools/selftest.py --release-plan
       # release.py looks for a green step with this name in the round of its commit (KI-492)
       - name: new tests, shown by round ${{ steps.plan.outputs.shown }}
         if: ${{ steps.plan.outputs.shown != '' }}
@@ -56,6 +71,7 @@ jobs:
         run: echo "These very files were green in $ROUND" | tee -a "$GITHUB_STEP_SUMMARY"
 
   chosen-windows:
+    name: chosen-windows (${{ matrix.part }})
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.mode == 'chosen' && needs.plan.outputs.windows != '[]' }}
     runs-on: windows-latest
@@ -63,7 +79,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(needs.plan.outputs.windows || '[]') }}
+        include: ${{ fromJSON(needs.plan.outputs.windows || '[]') }}  # part, pythons, plan
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -71,23 +87,22 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
-          python-version: |  # the last one is the one that runs
-            3.9
-            3.12
+          python-version: ${{ matrix.pythons }}  # those this machine needs; the last one is the one that runs
       - name: what the plan chose, the new tests 2 more runs
         env:
-          PLAN: ${{ needs.plan.outputs.plan_windows }}
+          PLAN: ${{ matrix.plan }}
         run: python -I -X utf8 tools/selftest.py --release-part windows ${{ matrix.part }}
 
   chosen-linux:
+    name: chosen-linux (${{ matrix.part }})
     needs: plan
-    if: ${{ !cancelled() && needs.plan.outputs.mode == 'chosen' }}
+    if: ${{ !cancelled() && needs.plan.outputs.mode == 'chosen' && needs.plan.outputs.linux != '[]' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(needs.plan.outputs.linux || '[]') }}
+        include: ${{ fromJSON(needs.plan.outputs.linux || '[]') }}  # part, pythons, plan
     env:
       LANG: C.UTF-8
     steps:
@@ -98,14 +113,11 @@ jobs:
           path: "dw 專案 路徑"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
-          python-version: |
-            3.11
-            3.12
-            3.9
+          python-version: ${{ matrix.pythons }}  # those this machine needs; the last one is the one that runs
       - name: what the plan chose, the new tests 2 more runs
         working-directory: "dw 專案 路徑"
         env:
-          PLAN: ${{ needs.plan.outputs.plan_linux }}
+          PLAN: ${{ matrix.plan }}
         run: |
           command -v strace > /dev/null || sudo apt-get install -y -q strace
           python -I -X utf8 tools/selftest.py --release-part linux ${{ matrix.part }}
@@ -122,7 +134,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
       - env:
           GH_TOKEN: ${{ github.token }}
           PLAN_WINDOWS: ${{ needs.plan.outputs.plan_windows }}
@@ -299,7 +310,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5]
+        part: [1, 2, 3]
     env:
       LANG: C.UTF-8
     steps:
@@ -317,7 +328,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           command -v strace > /dev/null || sudo apt-get install -y -q strace
-          python -I -X utf8 tools/regress_all.py --kept previous --old-tests --jobs 4 --looks-at --part ${{ matrix.part }}/5
+          python -I -X utf8 tools/regress_all.py --kept previous --old-tests --jobs 4 --looks-at --part ${{ matrix.part }}/3
 
   # 6.0.0 (KI-391): beside the full run; see selftest-without-git.
   selftest-linux-without-git:

@@ -13,7 +13,8 @@ Claims come from two places in the report:
   inline `code` in the TESTS:, EVIDENCE: and DONE: fields that looks like a run of a selftest, Unity, Blender or a hash
     check (selftest.py, Unity.exe / -batchmode / mcp__UnityMCP__*, blender / mcp__blender__*, sha256sum, Get-FileHash,
     certutil -hashfile, gate_check.py --hash, evidence_record.py). The same line's "exit=N" / "exit N" sets the exit;
-    PASS / OK / 通過 there means exit 0.
+    a line that gives no exit code says so in the result; when that run ended in an error and the report's RESULT: is PASS, it FAILs
+    (6.1.0, KI-515: seen from the log and the field, not from a word like PASS or 通過 on the line).
 
 The session is --session, else the report's SESSION_ID: line, else the only session_id in the logs (else exit 2).
 A shell claim matches a Bash / PowerShell line of that session whose command holds the claimed command (spaces, quotes,
@@ -127,7 +128,8 @@ KINDS = [
 ]
 EXIT = re.compile(r"\bexit(?:\s*code)?\s*[=:]?\s*(-?\d+)\b", re.I)
 AT = re.compile(r"\bat=([^\s（(，,；;]+)")  # 2.2.3: stops before a full-width note, e.g. at=13:28（重跑）
-PASS_WORD = re.compile(r"\b(?:[Pp][Aa][Ss][Ss](?:[Ee][Dd])?|OK)\b|通過")
+RESULT_PASS = re.compile(r"^[ \t]*RESULT[ \t]*[:：][ \t]*PASS", re.M)
+NOTHING = re.compile(r"(?i)\s*(?:none\b|n/?a\b|無|沒有\s*$|—|-\s*$|<)")
 FIELD = re.compile(r"^[ \t]*([A-Z][A-Z_]+)[ \t]*:[ \t]?(.*)$")
 MARK = "\x00"  # 2.2.4: a variable with no value found, inside a word: any text
 VAR_REF = re.compile(r"\$\{(\w+)\}|\$env:(\w+)|\$(\w+)|%(\w+)%", re.I)
@@ -186,12 +188,7 @@ def kind_of(command):
 
 def claim_from(line, command, explicit):
     exit_found = EXIT.search(line.replace(command, " ")) if command in line else EXIT.search(line)
-    if exit_found:
-        code = int(exit_found.group(1))
-    elif PASS_WORD.search(line.replace(command, " ")):
-        code = 0
-    else:
-        code = None
+    code = int(exit_found.group(1)) if exit_found else None
     at = AT.search(line)
     return {"command": command.strip(), "kind": kind_of(command) or "command", "exit": code,
             "at": at.group(1) if at else None, "explicit": explicit, "line": line.strip()}
@@ -1061,8 +1058,13 @@ def check(claim, mine, offset, tolerance, session):
                     f"this session has status error, so its status does not carry the exit code")
         else:
             got = ", ".join(sorted({str((e.get("result") or {}).get("status")) for e in runs}))
-            word = "" if EXIT.search(claim["line"]) else f"; the report writes no exit code, only this sentence: {claim['line'][:100]}"  # KI-404
-            problems.append(f"exit={claim['exit']}, but the log says {got} (seq {runs[-1].get('seq')}){word}")
+            problems.append(f"exit={claim['exit']}, but the log says {got} (seq {runs[-1].get('seq')})")
+    elif {(e.get("result") or {}).get("status") for e in runs} == {"error"} and not runs_more(claim["command"], runs[-1]):
+        said = f"no exit code on the line, but the log says error (seq {runs[-1].get('seq')}): {claim['line'][:100]}"
+        if claim.get("passed"):
+            problems.append(f"{said}; RESULT is PASS: write exit=<n> and what became of it")
+        else:
+            note = said
     if not problems and not matches(claim, runs[-1], subset=False):
         left = left_out(claim, runs[-1])
         if left:
@@ -1194,7 +1196,7 @@ def find_order(report, text):
 
 def wants_tests(text):
     """5.1.0 (KI-317): the line of an order that asks for a test run, or None: an entry of its TESTS_LOCKED: or CHECKS:
-    list, an acceptance row of kind AUTO, or a line that starts by saying to run tests. A template's <...> is no entry."""
+    list, or an acceptance row of kind AUTO (what a sentence asks for is not guessed, KI-515). A template's <...> is no entry."""
     listed = False
     for line in text.splitlines():
         field = re.match(r"^[ \t]*[A-Z][A-Z_]+[ \t]*[:：]", line)
@@ -1204,16 +1206,14 @@ def wants_tests(text):
             listed = False
         entry = re.sub(r"^[ \t]*(?:-[ \t]+)?", "", line[field.end():] if field else line).strip(" \t`")
         if ((listed and entry and not re.match(r"(?i)(?:none\b|n/?a\b|無|沒有|<)|.*<--lock-tests", entry))
-                or re.match(r"^[ \t]*\|[^|]+\|[ \t]*AUTO[ \t]*\|", line)
-                or re.match(r"(?i)^[\W\d_]*(?:(?:run|execute)\b[^.\n]{0,40}\b(?:tests?|selftest|pytest)\b"
-                            r"|(?:跑|執行)[^。\n]{0,20}(?:測試|selftest|pytest))", line)):
+                or re.match(r"^[ \t]*\|[^|]+\|[ \t]*AUTO[ \t]*\|", line)):
             return line.strip()
     return None
 
 
 def no_run_warning(text, found_claims, order):
     """5.1.0 (KI-317): what to print when the report has no RAN line: a WARN when tests were asked for (by the order) or
-    are said to have passed (TESTS: / EVIDENCE:), a note when nothing at all was checked, else None."""
+    TESTS: is filled in (EVIDENCE: with no file either) and names no command, a note when nothing at all was checked, else None."""
     if any(claim["explicit"] for claim in found_claims):
         return None
     if order is not None:
@@ -1227,8 +1227,8 @@ def no_run_warning(text, found_claims, order):
     if found_claims:
         return None
     for field, value in re.findall(r"^[ \t]*(TESTS|EVIDENCE)[ \t]*[:：][ \t]*(.+)$", text, re.M):
-        if PASS_WORD.search(value):
-            return (f"WARN no_ran: {field}: says a pass ({shorten(value.strip(), 80)}) but names no command, so no run was "
+        if not NOTHING.match(value) and not (field == "EVIDENCE" and re.search(r"[\w-]\.\w{1,5}\b|[/\\]|\b[0-9a-f]{7,}\b", value)):
+            return (f"WARN no_ran: {field}: is filled in ({shorten(value.strip(), 80)}) and names no command, so no run was "
                     "checked; add a RAN line with ran_line.py (exit code unchanged)")
     return "  ~ note: the report has no RAN line and no command to check, so NONE means nothing was checked, not a pass"
 
@@ -1392,6 +1392,8 @@ def main(argv=None):
             broken.append(f"{log}: {problem}")
         entries += [e for _, e in lines]
     found_claims, loose = parse(text)
+    for claim in found_claims if a.report and RESULT_PASS.search(texts[0][1]) else ():
+        claim["passed"] = True
     session = a.session
     if not session:
         found = re.search(r"^[ \t]*SESSION_ID[ \t]*:[ \t]*(\S+)", text, re.M)
@@ -1470,7 +1472,7 @@ def main(argv=None):
         print(f"OK   {label}: seq {', '.join(str(e.get('seq')) for e in shown)} at {last.get('ts')} "
               f"status={(last.get('result') or {}).get('status')}"
               + (f" agent={','.join(sorted({str(e.get('agent_id') or 'main') for e in shown}))}" if agents else "")
-              + ("" if claim["exit"] is not None else " (exit not claimed)")
+              + ("" if claim["exit"] is not None else " (這行沒寫結束碼 exit=)")
               + "".join(f" (~ {note})" for note in notes))
     for line in loose:
         print(f"WARN ran: a RAN line with no `command`, so nothing to check: {line} (shadow, exit code unchanged)")

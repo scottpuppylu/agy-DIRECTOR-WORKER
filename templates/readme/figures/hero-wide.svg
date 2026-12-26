@@ -1,0 +1,22 @@
+<!-- first picture: one order from start to finish (desktop) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 580" width="1000" height="580" role="img">
+<rect class="bg s-ln" x="1" y="1" width="998" height="578" rx="12"/>
+<path class="ac" d="M478 1H13Q1 1 1 13V567Q1 579 13 579H478Z"/>
+<path class="so" d="M478 1.5H986Q998.5 1.5 998.5 14V566Q998.5 578.5 986 578.5H478Z"/>
+<text class="n bg w" x="44" y="66" font-size="15">{{tag}}</text>
+<text class="bg x " x="44" y="146" font-size="51">{{h}}</text>
+<text class="bg" x="44" y="352" font-size="19">{{p}}</text>
+<path class="z s-bg" d="M44 508H434"/>
+<text class="bg" x="44" y="536" font-size="16">{{foot}}</text>
+<path class="z s-ac" d="M536 116V176M610 412V456M726 490H752" stroke-width="3"/>
+<circle class="ac go" r="7"><animateMotion dur="7s" repeatCount="indefinite" path="M536 116V176V440H610V490H752"/></circle>
+<text class="n mu" x="506" y="38" font-size="13">{{l1}}</text>
+<rect class="ink" x="506" y="48" width="318" height="74" rx="14"/>
+<text class="bg" x="524" y="80" font-size="17">{{say}}</text>
+<text class="n mu" x="548" y="164" font-size="13">{{l2}}</text>
+<g transform="translate(506 176)"><rect class="sf s-ln" x="0" y="0" width="222" height="236" rx="8"/><text class="n ac w" x="18" y="30" font-size="14">{{wo}}</text><text class="ink x" x="18" y="56" font-size="18">{{wt}}</text><path class="z s-ln" d="M18 94H204"/><path class="z s-cdx" d="M20 118l5 5l9 -11" stroke-width="3"/><text class="ink" x="46" y="123" font-size="16">{{r1}}</text><path class="z s-cdx" d="M20 148l5 5l9 -11" stroke-width="3"/><text class="ink" x="46" y="153" font-size="16">{{r2}}</text><path class="z s-cdx" d="M20 178l5 5l9 -11" stroke-width="3"/><text class="ink" x="46" y="183" font-size="16">{{r3}}</text><path class="z s-cdx" d="M20 208l5 5l9 -11" stroke-width="3"/><text class="ink" x="46" y="213" font-size="16">{{r4}}</text></g>
+<g transform="translate(506 456)"><rect class="sf s-ac" x="0" y="0" width="222" height="76" rx="8" stroke-width="2"/><path class="ac" d="M28 23h13l9 9v13l-9 9h-13l-9 -9v-13z"/><path class="z s-bg" d="M29 38.5h11" stroke-width="3.5"/><text class="ac x" x="64" y="34" font-size="19">{{st}}</text><text class="ink" x="64" y="58" font-size="15">{{sp}}</text></g>
+<text class="n mu" x="506" y="554" font-size="13">{{l3}}</text>
+<text class="n mu" x="752" y="222" font-size="13">{{l4}}</text>
+<g transform="translate(752 232)"><rect class="sf s-ink" x="0" y="0" width="222" height="300" rx="10"/><path class="z s-ln" d="M0 32H222"/><circle class="ac" cx="18" cy="16" r="4"/><circle class="ln" cx="32" cy="16" r="4"/><circle class="ln" cx="46" cy="16" r="4"/><text class="mu" x="20" y="62" font-size="15">{{app}}</text><text class="ink x" x="20" y="100" font-size="36">{{sum}}</text><text class="ink" x="20" y="140" font-size="16">{{k1}}</text><text class="ink w" x="202" y="140" font-size="16" text-anchor="end">{{v1}}</text><rect class="so" x="20" y="150" width="182" height="12" rx="6"/><rect class="ac" x="20" y="150" width="157" height="12" rx="6"/><text class="ink" x="20" y="192" font-size="16">{{k2}}</text><text class="ink w" x="202" y="192" font-size="16" text-anchor="end">{{v2}}</text><rect class="so" x="20" y="202" width="182" height="12" rx="6"/><rect class="ink" x="20" y="202" width="25" height="12" rx="6"/><path class="z s-ln" d="M20 236H202"/><path class="z s-cdx" d="M22 260l5 5l9 -11" stroke-width="3"/><text class="cdx w" x="48" y="266" font-size="16">{{ok}}</text></g>
+</svg>

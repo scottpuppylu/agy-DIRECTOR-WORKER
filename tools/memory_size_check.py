@@ -42,10 +42,10 @@ followed up to IMPORT_DEPTH hops, each file once: `CHAIN <path> [imported by <fi
 An import inside a ``` / ~~~ fence or a `code span` does not count; a path must end in a file extension. An import that
 is not there is NOT_FOUND (MISSING). The summary line then ends with imports=n.
 --must-read ROOT (5.0.0 C2W, KI-066 pulled into the base) is --chain with the files start prompt point 1 names, read
-from ROOT: README.md, BOOTSTRAP.md and the docs the README map marks **每輪必讀**, plus docs/12a_before_brief.md with
+from ROOT: START.md (6.1.0; README.md in a pack without one), BOOTSTRAP.md and the docs its map marks **每輪必讀**, plus docs/12a_before_brief.md with
 --beginner; --chain FILE... adds more files and --rules-file the variant's own rule file (relative to the current
 folder, like every path), so a variant measures its own chain with one line, e.g. `--must-read . --beginner
---rules-file .agent/rules/director-work.md --min-margin 2048`. A README without the map is NOT_FOUND (MISSING).
+--rules-file .agent/rules/director-work.md --min-margin 2048`. A START.md / README.md without the map is NOT_FOUND (MISSING).
 Without --file, --glob or --workstreams it looks at ~/.claude/projects/<current-folder-as-project-dir>/memory/MEMORY.md.
 Only reads; tidy by hand: the memory index per docs/09_memory.md, a RESUME_STATE per docs/06_resume_lossless.md (move
 closed sections to RESUME_HISTORY_<YYYYMMDD>.md beside it, never delete them).
@@ -61,7 +61,7 @@ import sys
 LIMITS = {"memory": (6144, None), "resume": (20480, 4096)}
 CHAIN_LIMIT = 24576  # 3.0.0 plan 6.9 item 2: the must-read chain is 24 KB at most
 CHAIN_MARGIN = 2048  # 5.0.0 KI-066 (AR-010): a chain keeps 2 KB free, measured as a CRLF checkout (AR-056)
-MUST_READ_ROW = re.compile(r"^\| `(docs/[^`]+)` \|.*\*\*每輪必讀\*\*", re.M)  # the README map's resident docs
+MUST_READ_ROW = re.compile(r"^\| `(docs/[^`]+)` \|.*\*\*每輪必讀\*\*", re.M)  # the resident docs of the map
 BEGINNER_DOC = "docs/12a_before_brief.md"
 RESUME_PATH = re.compile(r"[^\s`|()<>\"']*RESUME_STATE[^\s`|()<>\"'/\\]*\.md", re.I)
 
@@ -297,28 +297,36 @@ def dw_section(raw):
     return None if start is None else (start + 1, len(lines), b"".join(lines[start:]))
 
 
+def map_file(root):
+    """6.1.0 (KI-527): the file an AI reads first, with the file map: START.md; README.md in a pack from before 6.1.0."""
+    root = pathlib.Path(root)
+    return root / ("START.md" if (root / "START.md").is_file() else "README.md")
+
+
 def must_read_files(root, beginner=False):
-    """5.0.0 C2W (KI-066): the must-read chain start prompt point 1 names, as paths under root: README.md, BOOTSTRAP.md,
-    the docs the README map marks 每輪必讀, and docs/12a in beginner mode. No map (or no README): README.md alone;
+    """5.0.0 C2W (KI-066): the must-read chain the start prompt names, as paths under root: START.md (map_file), BOOTSTRAP.md,
+    the docs its map marks 每輪必讀, and docs/12a in beginner mode. No map (or no such file): that file alone;
     no_map() then says so, and the chain is MISSING, never a pass by default."""
     root = pathlib.Path(root)
+    first = map_file(root)
     try:
-        resident = MUST_READ_ROW.findall((root / "README.md").read_text(encoding="utf-8"))
+        resident = MUST_READ_ROW.findall(first.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError):
         resident = []
-    names = ["README.md", "BOOTSTRAP.md", *resident] if resident else ["README.md"]
+    names = [first.name, "BOOTSTRAP.md", *resident] if resident else [first.name]
     return [root / name for name in names + ([BEGINNER_DOC] if beginner else [])]
 
 
 def no_map(root):
-    """5.1.0 (KI-307): what is wrong when ROOT has a README.md that marks no doc 每輪必讀; "" otherwise. It used to show
+    """5.1.0 (KI-307): what is wrong when the map file of ROOT marks no doc 每輪必讀; "" otherwise. It used to show
     as a file that was not found, under a name nobody wrote."""
+    first = map_file(root)
     try:
-        text = (pathlib.Path(root) / "README.md").read_text(encoding="utf-8")
+        text = first.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return ""  # the chain itself says NOT_FOUND / INVALID
     return "" if MUST_READ_ROW.search(text) else \
-        f"{pathlib.Path(root) / 'README.md'} has no must-read map (no table row marks a doc 每輪必讀): only README.md is measured"
+        f"{first} has no must-read map (no table row marks a doc 每輪必讀): only {first.name} is measured"
 
 
 def chain(paths, max_bytes, rules=(), min_margin=None, mapless=""):
@@ -336,13 +344,13 @@ def chain(paths, max_bytes, rules=(), min_margin=None, mapless=""):
         name, rule, parent, depth = queue.pop(0)
         path = pathlib.Path(name)
         if parent is not None:  # 4.0.0 B7 (N10): an @import of a rule file, read once
-            key = str(path.resolve()).lower() if os.name == "nt" else str(path.resolve())
+            key = os.path.normcase(os.path.realpath(path))
             if key in seen:
                 continue
             seen.add(key)
             imported += 1
         elif rule:
-            seen.add(str(path.resolve()).lower() if os.name == "nt" else str(path.resolve()))
+            seen.add(os.path.normcase(os.path.realpath(path)))
         if not path.is_file():
             missing.append(path)
             print(f"NOT_FOUND {path}")
@@ -402,7 +410,7 @@ RULE_FILE_NAMES = ("CLAUDE.md", "AGENTS.md", ".agent/rules/*.md")  # the platfor
 
 def size_limits(root, rules_files=None, memory_index=None, beginner=False):
     """5.0.0 C3L4 (KI-170): the three size limits in one place, for release.py (a step) and doctor.py (an item):
-      chain        README.md, BOOTSTRAP.md, the README map's 每輪必讀 docs under ROOT and the DW section of each rule
+      chain        START.md (or README.md), BOOTSTRAP.md, its map's 每輪必讀 docs under ROOT and the DW section of each rule
                    file: at most CHAIN_LIMIT bytes (24 KB), as `--must-read ROOT --rules-file ...`
       rule_lines   each rule file (the platform reads it whole every turn): at most RULE_FILE_LINES lines
       memory       the memory index, when given: at most LIMITS["memory"] bytes (6144, about 3k tokens)

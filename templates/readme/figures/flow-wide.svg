@@ -1,0 +1,14 @@
+<!-- the five steps of an order (desktop) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 348" width="1000" height="348" role="img">
+<rect class="bg s-ln" x="1" y="1" width="998" height="346" rx="12"/>
+<path class="z s-ln" d="M110 118H890" stroke-width="4"/>
+<path class="z s-ac" d="M695 84V58Q695 44 681 44H514Q500 44 500 58V74" stroke-width="2.5" stroke-dasharray="6 6"/>
+<path class="z s-ac" d="M494 74l6 6l6 -6"/>
+<text class="ac w" x="598" y="34" font-size="15" text-anchor="middle">{{back}}</text>
+<circle class="ac go" r="7"><animateMotion dur="8s" repeatCount="indefinite" path="M110 118H695V44H500V118H890"/></circle>
+<circle class="ink" cx="110" cy="118" r="34" stroke-width="2"/><g transform="translate(110 118) scale(1.15)"><path class="z s-bg" d="M-13 -10h26v17h-15l-7 6v-6h-4z" stroke-width="2.5"/></g><text class="n mu" x="110" y="184" font-size="13" text-anchor="middle">{{w1}}</text><text class="ink x" x="110" y="214" font-size="22" text-anchor="middle">{{t1}}</text><text class="ink" x="110" y="246" font-size="16" text-anchor="middle">{{d1}}</text>
+<circle class="sf s-ink" cx="305" cy="118" r="34" stroke-width="2"/><g transform="translate(305 118) scale(1.15)"><path class="z s-ink" d="M-10 -13h14l6 6v20h-20zM-5 -2h10M-5 4h10" stroke-width="2.5"/></g><text class="n mu" x="305" y="184" font-size="13" text-anchor="middle">{{w2}}</text><text class="ink x" x="305" y="214" font-size="22" text-anchor="middle">{{t2}}</text><text class="ink" x="305" y="246" font-size="16" text-anchor="middle">{{d2}}</text>
+<circle class="sf s-ink" cx="500" cy="118" r="34" stroke-width="2"/><g transform="translate(500 118) scale(1.15)"><path class="z s-ink" d="M-12 9l12 -12M-2 -9a7 7 0 0 1 11 -2l-5 5l3 3l5 -5a7 7 0 0 1 -9 8l-3 -2" stroke-width="2.5"/></g><text class="n mu" x="500" y="184" font-size="13" text-anchor="middle">{{w3}}</text><text class="ink x" x="500" y="214" font-size="22" text-anchor="middle">{{t3}}</text><text class="ink" x="500" y="246" font-size="16" text-anchor="middle">{{d3}}</text>
+<circle class="ac" cx="695" cy="118" r="34" stroke-width="2"/><g transform="translate(695 118) scale(1.15)"><path class="z s-bg" d="M-4 -4m-8 0a8 8 0 1 0 16 0a8 8 0 1 0 -16 0M2 3l9 9" stroke-width="2.5"/></g><text class="n mu" x="695" y="184" font-size="13" text-anchor="middle">{{w4}}</text><text class="ink x" x="695" y="214" font-size="22" text-anchor="middle">{{t4}}</text><text class="ink" x="695" y="246" font-size="16" text-anchor="middle">{{d4}}</text>
+<circle class="ink" cx="890" cy="118" r="34" stroke-width="2"/><g transform="translate(890 118) scale(1.15)"><path class="z s-bg" d="M-12 0l8 9l16 -18" stroke-width="2.5"/></g><text class="n mu" x="890" y="184" font-size="13" text-anchor="middle">{{w5}}</text><text class="ink x" x="890" y="214" font-size="22" text-anchor="middle">{{t5}}</text><text class="ink" x="890" y="246" font-size="16" text-anchor="middle">{{d5}}</text>
+</svg>

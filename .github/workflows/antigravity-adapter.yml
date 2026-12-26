@@ -88,7 +88,7 @@ jobs:
         if: ${{ startsWith(matrix.part, '1/') }}
         run: |
           python -B -I -X utf8 tools/manual_step_scan.py
-          python -B -I -X utf8 tools/manual_step_scan.py adapters/antigravity README.md adapters/antigravity/GATE_RULES.json adapters/antigravity/hooks.antigravity.json adapters/antigravity/plugin/director-work/hooks.json
+          python -B -I -X utf8 tools/manual_step_scan.py adapters/antigravity README.md START.md adapters/antigravity/GATE_RULES.json adapters/antigravity/hooks.antigravity.json adapters/antigravity/plugin/director-work/hooks.json
       - name: Check monotonic variant version
         if: ${{ startsWith(matrix.part, '1/') }}
         run: python -B -I -X utf8 adapters/antigravity/agy_version.py
@@ -104,8 +104,8 @@ jobs:
       - name: Check memory budget chain (<= 24,576 B incl. .agent/rules)
         if: ${{ startsWith(matrix.part, '1/') }}
         run: |
-          python -B -I -X utf8 tools/memory_size_check.py --chain README.md BOOTSTRAP.md docs/01_roles_authority.md docs/03_communication.md docs/06_resume_lossless.md docs/08_safety_rules.md --rules-file adapters/antigravity/rules/director-work.md
-          python -B -I -X utf8 tools/memory_size_check.py --chain README.md BOOTSTRAP.md docs/01_roles_authority.md docs/03_communication.md docs/06_resume_lossless.md docs/08_safety_rules.md docs/12a_before_brief.md --rules-file adapters/antigravity/rules/director-work.md
+          python -B -I -X utf8 tools/memory_size_check.py --chain START.md BOOTSTRAP.md docs/01_roles_authority.md docs/03_communication.md docs/06_resume_lossless.md docs/08_safety_rules.md --rules-file adapters/antigravity/rules/director-work.md
+          python -B -I -X utf8 tools/memory_size_check.py --chain START.md BOOTSTRAP.md docs/01_roles_authority.md docs/03_communication.md docs/06_resume_lossless.md docs/08_safety_rules.md docs/12a_before_brief.md --rules-file adapters/antigravity/rules/director-work.md
       - name: Check variant README sections (HEAD)
         if: ${{ startsWith(matrix.part, '1/') }}
         run: python -B -I -X utf8 tools/readme_check.py --repo . --rev HEAD --kind variant

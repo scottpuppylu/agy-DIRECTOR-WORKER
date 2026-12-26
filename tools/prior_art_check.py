@@ -41,8 +41,6 @@ PRIOR_ART_VERDICTS = tuple(VOCAB["prior_art_verdicts"])
 PRIOR_ART_ADOPTED = PRIOR_ART_VERDICTS[:2]  # 直接採用 / 推薦: a candidate is taken, nothing is built from zero
 PRIOR_ART_MIN = 3  # candidates a C0 lists at least (gate_check.py keeps its own copy, which --order uses)
 RULES_FROM = (4, 0, 0)  # an order with DW_RULES at or above this is held to the C0 rule; an older one only warned
-RESEARCH_TRIGGERS = [(word, re.compile(rf"(?<![\w-]){re.escape(word)}(?![\w-])", re.I) if word.isascii()
-                      else re.compile(re.escape(word))) for word in VOCAB["research_triggers"]]
 C0_HEAD = re.compile(r"^(#{2,3})[ \t]*C0(?![\w-]).*$", re.M)
 C0_MARK = re.compile(r"^[ \t]*(?:[-*][ \t]*)?C0[ \t]*[:：=][ \t]*(NONE_FOUND|N/A)\b[ \t]*(.*)$", re.M)
 GRACE_END = re.compile(r"^[ \t]*(?:[-*][ \t]*)?(?:\d{4}-\d{2}-\d{2}[^|\n]*\|[ \t]*)?DW4_GRACE_END\b", re.M)
@@ -300,13 +298,7 @@ def survey(text, order_path, enforced, minimum, problems, notes, field_problems=
             return problems
         source, label = path.read_text(encoding="utf-8-sig", errors="replace"), path.name
     if kind == "ROUTINE":
-        body = text.replace(c0_section(text), "") if c0_section(text) else text
-        hits = [word for word, pattern in RESEARCH_TRIGGERS if pattern.search(body)]
-        if hits:
-            notes.append(f"WARN RESEARCH_CLASS_SUSPECT: ROUTINE, but the order says {', '.join(hits[:6])}; ROUTINE is "
-                         "only a typo, a setting value, rerunning an existing flow or a small fix to an approved design "
-                         "(words: vocabulary.json research_triggers)")
-        elif new_files(text, order_path):  # KI-404: a fact, for the orders that use none of those words
+        if new_files(text, order_path):  # KI-404, 6.1.0 KI-515: a fact, whatever words the order uses
             notes.append(f"WARN RESEARCH_CLASS_SUSPECT: ROUTINE, but SCOPE names files that are not there yet ({', '.join(new_files(text, order_path)[:3])}): "
                          "something new is made; is it really a rerun or a small fix? The Director decides")
         if source is not None and c0_mark(text, source) is None and candidates(source)[1] \

@@ -50,14 +50,15 @@ def test_b3a_word_lists_in_reports_and_records(tmp):
     check("b3a 35 work whose name it does not know is left to be read", "其他的讀一下是什麼工作" in said and "其他的" not in tree.interrupted_hint(top / "R.md"), said)
     tree.interrupted = real
     claim = report.claim_from("- `pytest -q` 沒有一項通過", "pytest -q", False)
-    check("b3a 32 a word is read as a claim and compared with the run, as before", claim["exit"] == 0 and report.EXIT.search(claim["line"]) is None, claim)
+    check("b3a 32 a sentence is no exit code, whatever words it has", claim["exit"] is None, claim)  # 6.1.0 (KI-515)
     failed = [{"kind": "result", "seq": 7, "ts": "2026-12-23T00:00:00Z", "tool": "Bash", "input": json.dumps({"command": "pytest -q"}), "result": {"status": "error"}}]
     match, report.matches = report.matches, lambda *a, **k: True
-    wrong = report.check(claim, failed, datetime.timedelta(0), 5, "s")[0]
+    wrong, _, note = report.check(claim, failed, datetime.timedelta(0), 5, "s")
+    passed = report.check(dict(claim, passed=True), failed, datetime.timedelta(0), 5, "s")[0]
     exact = report.check(report.claim_from("- `pytest -q` exit=0", "pytest -q", False), failed, datetime.timedelta(0), 5, "s")[0]
     report.matches = match
-    check("b3a 32 a sentence that does not fit the run is quoted, an exit code is not", len(wrong) == 1 and "only this sentence" in wrong[0] and "沒有一項通過" in wrong[0]
-          and len(exact) == 1 and "only this sentence" not in exact[0], f"{wrong} {exact}")
+    check("b3a 32 a run that failed and a line that does not say so: quoted; it stops under RESULT: PASS", wrong == [] and "沒有一項通過" in note and len(passed) == 1
+          and "沒有一項通過" in passed[0] and len(exact) == 1 and "沒有一項通過" not in exact[0], f"{wrong} {note} {passed} {exact}")
     hints = load_tool_240("rule_hints")
     write = lambda text: " ".join(hints.for_event("PostToolUse", {"tool_name": "Write", "session_id": text, "tool_input":  # noqa: E731
                                   {"file_path": "DIRECTOR/PO_PENDING.md", "content": text}}, top, state_dir=top / "state"))

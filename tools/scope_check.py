@@ -147,6 +147,12 @@ def without_note(glob):
     return NOTE.sub("", g)
 
 
+def names_files(item):
+    """6.1.0 (KI-515): whether a FORBIDDEN entry is about files. `NONE`, `OUTSIDE_SCOPE` (everything SCOPE does not list: it is outside anyway) and
+    `ACTION: <what is not done>` are fixed forms that hold no path."""
+    return re.fullmatch(r"NONE|OUTSIDE_SCOPE|ACTION[ \t]*[:：].*", item) is None
+
+
 def glob_regex(glob):
     """The entry as a regex for fullmatch. A name that really ends in （…） still matches as written."""
     written, bare = glob.replace("\\", "/"), without_note(glob)
@@ -643,7 +649,7 @@ def main():
         return cannot("work order has no SCOPE: / FORBIDDEN: list (run gate_check.py --order)")
     if not scope or not forbidden:
         return cannot("SCOPE: / FORBIDDEN: has no `- item` line right below it (run gate_check.py --order)")
-    scope, forbidden = [s for s in scope if s != "NONE"], [f for f in forbidden if f != "NONE"]
+    scope, forbidden = [s for s in scope if s != "NONE"], [f for f in forbidden if names_files(f)]
     required = parse_list(text, "REQUIRED_CHANGES")
     base = a.base or order_base(text)
     if not base or base.startswith("<"):

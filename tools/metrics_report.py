@@ -157,6 +157,7 @@ def order_like(root):
 
 
 def next_step(text):
+    text = gate.load_common().own_names(text, "verdict")
     section = re.search(r"^##\s*A\b.*?$(.*?)(?=^##\s|\Z)", text, re.M | re.S)
     step = next((line for line in section.group(1).splitlines() if line.strip().startswith("下一步")), "") if section else ""
     return re.split(r"[:：]", step, maxsplit=1)[-1].strip()

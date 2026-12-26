@@ -16,6 +16,10 @@ in a box in the state folder, and the next hook whose text does reach the agent 
   mode_check(state_dir)              KI-481: while the check before a stop only reminds, one line says so in every conversation
   few(state_dir, who, lines)         KI-388, the one way out while work goes on: at most LINES lines a time, in the order given; the rest
                                      is kept for the next calls (keep_rest) and "另外 n 件" says so. Nothing to say: nothing
+  told(state_dir, session, again)    KI-511: what the user decided or corrected, whole: once a conversation, once more after a compaction (AGAIN),
+                                     else only the rows that are new or changed. Given by the hook of his message and of the start, never cut to three lines
+                                     Measured on a made-up small project, short conversations, with the text of the hook put in the task (18 runs): 13 of 18
+                                     decisions kept without it, 18 of 18 with it, with 6 or 300 decisions. Not measured: a long conversation
   track(state_dir, lines)            KI-395: counts what the project's lists report. A problem that is still there on another day asks for
                                      who does it or why nobody does; one that went away counts as handled
 
@@ -44,6 +48,9 @@ MOST = 1500  # characters of one text
 KEEP_SESSIONS = 20
 KEEP_SOURCES = 40
 LINES, REST, KEEP_REST = 3, "notices_rest.json", 60  # KI-388: lines a time; the ones kept for later, for the last 20 conversations
+TOLD = "told.json"  # KI-511: what each conversation has of what the user decided
+TOLD_TALK, TOLD_FULL, TOLD_LEAST = 4000, 100, 300  # characters of all of it until a compaction; kept for the line that says it is full; no list
+#                                                                  in less room than this; lines at one tool call
 PROBLEMS, IDLE = "problems.json", 5  # KI-395; a check that spoke this often about nothing anybody handled is named in the report
 FIRST = ("heard:", "stop:", "brief")  # what the user said goes before how the last turn ended, then the card, then the project's lists
 BRIEF_SEEN, MODE_SEEN = "brief_check.txt", "mode_check.txt"
@@ -186,6 +193,46 @@ def take(state_dir, session, most=2):
         return [text for _, text in rows]
     except Exception:  # noqa: BLE001
         return []
+
+
+def told(state_dir, session, again=False):
+    """[the text] for SESSION, or []. A file that did not change since costs one look at its time."""
+    try:
+        state = pathlib.Path(state_dir)
+        director, book = state.parent, {} if again else read_json(state / TOLD).get(session) or {}
+        base = [director / "director_work.json", director / "DECISION_REGISTER.md", *director.glob("ANTI_REPEAT_INDEX.md")]
+        mark = file_marks([*base, *(book.get("files") or [])])
+        if book.get("mark") == mark:
+            return []
+        have = _load("have_it")
+        his, rest, index = have.told_rows(director)
+        more = [str(p) for p in [index, *(have.place_of(director, spec) for spec in have.described(director))] if p and p not in base]  # the settings name them
+        now, before, used = {r[0]: digest(r[1]) for r in his}, book.get("rows"), book.get("used") or 0
+        fresh = None if before is None else {key for key in now if before.get(key) != now[key]}
+        gone = [key for key in before or {} if key not in now]  # taken out or replaced: the conversation has it still
+        back = f"之前給你的這幾條不再算數（拿掉了或已被取代）：{'、'.join(gone[:20])}{f' 等 {len(gone)} 條' if len(gone) > 20 else ''}" if gone else ""
+        data = read_json(state / TOLD)
+        data.pop(session, None)
+        asked, notes = data.pop("asked", None) or [], {}
+        if rest and not his:  # an index from before 6.1.0
+            notes["index"] = f"~ NOTE {index.name} 的 {len(rest)} 條都沒標是誰說的：使用者定的，在結論前面寫 {have.TOLD_MARK}，以後開場會整份給你"
+        if unread := have.told_unread(director, his):
+            notes["register"] = unread
+        news = [line for line in [back, *(said for name, said in notes.items() if name not in asked)] if line]  # a note once to the project
+        room = min(have.TOLD_CHARS, TOLD_TALK - TOLD_FULL - used) - sum(len(line) + 1 for line in news)
+        text, over = have.told_pick(his, rest, index, fresh, room) if room >= TOLD_LEAST else (None, [r for r in his if fresh is None or r[0] in fresh])
+        text, full = "\n".join(filter(None, [text, *news])), bool(book.get("full"))
+        if over and room < TOLD_LEAST and not full:
+            text, full = "\n".join(filter(None, [text, f"~ 使用者定過的事又有 {len(over)} 條新增或改動，這次對話能給的已經滿了：have_it.py told"])), True
+        data[session] = {"mark": file_marks([*base, *more]), "rows": now, "files": more, "used": used + len(text), "full": full}
+        write_json(state, TOLD, {**dict(list(data.items())[-KEEP_SESSIONS:]), "asked": list(notes)})
+        return [text] if text else []
+    except Exception:  # noqa: BLE001 - a reminder never costs the hook its job
+        return []
+
+
+def file_marks(paths):
+    return "|".join(f"{p.name} {p.stat().st_mtime_ns} {p.stat().st_size}" for p in dict.fromkeys(map(pathlib.Path, paths)) if p.is_file())
 
 
 def read_json(path):

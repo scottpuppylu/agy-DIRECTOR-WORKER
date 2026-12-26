@@ -180,7 +180,23 @@
       "type": "object",
       "properties": {
         "synonyms": {"type": "object"},
-        "roots": {"type": "array", "items": {"type": "string"}}
+        "roots": {"type": "array", "items": {"type": "string"}},
+        "decided": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["file", "id", "what", "his"],
+            "properties": {
+              "file": {"type": "string"},
+              "id": {"type": ["string", "array"]},
+              "what": {"type": ["string", "array"]},
+              "his": {"type": ["string", "array"]},
+              "who": {"type": ["string", "array"]},
+              "state": {"type": ["string", "array"]},
+              "ended": {"type": ["string", "array"]}
+            }
+          }
+        }
       }
     },
     "project_rules": {

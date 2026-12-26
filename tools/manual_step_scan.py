@@ -5,7 +5,7 @@
   manual_step_scan.py [PATH ...] [--summary]
 
 PATH: files or folders (folders: every *.md under them, and the docstrings / printed text of *.py files are NOT
-scanned - only Markdown); default: README.md, docs/ and templates/ beside the tools folder, tools/README.md and
+scanned - only Markdown); default: README.md, README.en.md, START.md, docs/ and templates/ beside the tools folder, tools/README.md and
 tools/guard_rules.json. A .json file is read for its "reason", "allowed", "purpose" and "why_not_remind" texts only,
 reported as `<file>:<rule id>`.
 Fenced code blocks, inline `code` and HTML comments are not read (they are commands for agents and tools, or notes).
@@ -82,7 +82,7 @@ COMMENT = re.compile(r"<!--.*?-->")
 
 def default_paths():
     root = HERE.parent
-    return [p for p in (root / "README.md", root / "docs", root / "templates", HERE / "README.md",
+    return [p for p in (root / "README.md", root / "README.en.md", root / "START.md", root / "docs", root / "templates", HERE / "README.md",
                         HERE / "guard_rules.json") if p.exists()]
 
 

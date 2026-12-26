@@ -6,6 +6,8 @@
 - 它多了什麼、照抄了什麼、少了什麼；
 - 從別的變體借了什麼。
 
+**6.1.0 起**：`README.md`、`README.en.md` 和圖由 `templates/readme/` 產生，五版同一份版面。變體只在自己的 repo 最上層放一份 `README_REPO.json`，寫和 `templates/readme/repo.json` 不同的值（`address`、`title`、`lede`、徽章、安裝、實際攔得到什麼，和 `words` 裡圖上要換的字；圖本身不另畫），再跑 `tools/readme_build.py --write`。給 AI 讀的入口是 `START.md`：第一段「先選版本」照抄 `templates/readme/choose.md`，後面是這個變體自己的讀法和檔案地圖。下面〈所屬系列〉〈新增〉〈沿用上游〉〈拿掉〉〈跨變體借用〉〈版號規則〉搬到 `VARIANT_SYNC.md`，內容要求不變；安裝步驟寫進 `START.md` 或安裝文件。還沒對齊 6.1.0 的變體照原來的寫法。
+
 用白話寫，不用先懂基板。下面每一節都要有；沒有內容就寫「無」，不能整節省略。`tools/readme_check.py` 會檢查，缺一節就不准發版（`release.py` 的 `readme` 步驟）。
 
 標題下面第一段寫三件事：這是什麼、給哪個平台用、一句話怎麼開始。通常就是基板的啟動提示詞，網址換成這個變體的 repo。
@@ -17,7 +19,7 @@
 - 凍結 SHA：這一版合併進來的基板 commit，例如 `<基板 commit>`。
 - 版本同步表：repo 根目錄的 `VARIANT_SYNC.md`（範本 `templates/VARIANT_SYNC.md`），寫跟哪一版基板、改了哪些基板檔；`base_sync_check.py --sync` 檢查落後幾版（4.0.0）。
 
-系列表和基板 README 的同一張：
+系列表（6.1.0 前手寫在 README；之後由樣板產生）：
 
 | repo | 平台 | 目前版號 | 適合什麼情況用 |
 |---|---|---|---|
