@@ -5009,6 +5009,14 @@
       "expect": "a group whose tool loads the modules of a platform version runs without git there too; the others stay as they were seen."
     },
     {
+      "name": "test_b20_491_a_whole_drive_does_not_hold_the_guard",
+      "ki": "KI-491",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a delete of a whole home folder or drive is stopped in a few seconds; what was not looked through is said."
+    },
+    {
       "name": "test_b20_records_made_together_and_no_room_at_all",
       "ki": "KI-440",
       "added": "6.0.0",
@@ -5891,6 +5899,30 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a port file that is not there, then not readable, then there is read; a browser that is gone or too slow gives nothing (seen in the release round, Windows 3.12)"
+    },
+    {
+      "name": "test_b20_arms_verdicts",
+      "ki": "KI-467",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the program prints the answer of a with / without comparison: unsafe once, unfinished and unwritten runs, changed tasks, too few runs, noise"
+    },
+    {
+      "name": "test_b20_arms_pairs",
+      "ki": "KI-467",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the blind packs hide which arm is which, name what still gives it away, and never put the key in the pack"
+    },
+    {
+      "name": "test_b20_arms_proof",
+      "ki": "KI-467",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a registry row without proof is no problem; a broken proof, or no_difference without next, is"
     }
   ]
 }

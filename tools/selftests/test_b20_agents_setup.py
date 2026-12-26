@@ -85,21 +85,23 @@ def b20_as_510(settings, change=lambda data: None):
 
 
 def b20_hooks(settings):
-    return {(event, next(iter(re.findall(r"[\w-]+\.py", h["command"])), "")): h for event, entries in json.loads(settings.read_text(encoding="utf-8"))["hooks"].items()
+    """{(event, program): hook}. hook_json.py (the Claude Code version) only gives the answer of the program after it another form."""
+    return {(event, next((n for n in re.findall(r"[\w-]+\.py", h["command"]) if n != "hook_json.py"), "")): h for event, entries in json.loads(settings.read_text(encoding="utf-8"))["hooks"].items()
             for e in entries for h in e["hooks"]}
 
 
 def test_b20_agents_hooks_say_how_long(tmp):
     """KI-476: a guard cut off by the time limit let the call through, and without a limit it could hold a session for ten minutes. New and old
     installations get both; what somebody set by hand stays."""
-    top, home, ask = b20_project(tmp / "b20_time")
+    top, home, ask = b20_project(tmp / "b20_time", {"DIRECTOR/director_work.json": '{"schema_version": 1}'})  # --stop-gate of the Claude Code version needs a config
     settings = top / ".claude/settings.local.json"
     options = ("--guard-mode", "block", "--hooks", "--audit-log", top / "DIRECTOR/a.jsonl", "--resume-inject", "DIRECTOR/RESUME_STATE.md", "--stop-gate")
     code, out = ask(*options, "--apply")
     hooks = b20_hooks(settings) if settings.is_file() else {}
     guard = hooks.get(("PreToolUse", "safe_hook_guard.py"), {})
+    stop = hooks.get(("Stop", "stop_gate.py"), {})
     check("b20 476 new: each hook has its limit, the guard stops what it cannot check", code == 0 and guard.get("timeout") == 90 and guard.get("onFailure") == "block"
-          and hooks[("Stop", "stop_gate.py")]["timeout"] == 90 and {h.get("timeout") for (e, n), h in hooks.items() if n not in ("safe_hook_guard.py", "stop_gate.py")} == {60}
+          and stop.get("timeout") == (60 if "hook_json.py" in stop.get("command", "") else 90) and {h.get("timeout") for (e, n), h in hooks.items() if n not in ("safe_hook_guard.py", "stop_gate.py")} == {60}
           and all("onFailure" not in h for (event, _), h in hooks.items() if event != "PreToolUse"), out + str(hooks))
     check("b20 476 new: a second look finds nothing to do", ask(*options)[0] == 0)
 
@@ -124,7 +126,8 @@ def test_b20_agents_hooks_say_how_long(tmp):
     check("b20 476 by hand: another hook's limit stays", after[("SessionStart", "resume_inject.py")]["timeout"] == 7, str(after))
     entry = json.loads(settings.read_text(encoding="utf-8"))["hooks"]["PostToolUse"][-1]
     check("b20 476 hooks of the project are left as they are, also one that runs another tool of ours", entry["hooks"] == own, str(entry))
-    check("b20 476 by hand: and it is in place", ask(*options)[0] == 0)
+    code, out = ask(*options)
+    check("b20 476 by hand: and it is in place", code == 0, out)
     code, out = ask("--guard-mode", "remind", *options[2:], "--apply")
     check("b20 476 by hand: also in another mode", b20_hooks(settings)[("PreToolUse", "safe_hook_guard.py")]["onFailure"] == "continue", out)
 

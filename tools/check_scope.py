@@ -94,12 +94,15 @@ def ignored_note(folder):
             "先看要不要留，要留的先備份（git status --ignored 看全部）")
 
 
-def repos_in(folder, levels=3):
-    """The checkouts whose own .git folder lies in FOLDER, down to LEVELS folders below it (a linked worktree has a .git file: not one)."""
+def repos_in(folder, levels=3, until=None):
+    """The checkouts whose own .git folder lies in FOLDER, down to LEVELS folders below it (a linked worktree has a .git file: not one).
+    UNTIL (6.0.0 KI-491): the time.monotonic() at which it stops looking; the last item is None when it did not get through."""
     found, here = [], [pathlib.Path(folder)]
     for _ in range(levels + 1):
         below = []
         for path in here:
+            if until is not None and time.monotonic() > until:
+                return [*found, None]
             try:
                 if (path / ".git").is_dir():
                     found.append(path)
@@ -110,14 +113,18 @@ def repos_in(folder, levels=3):
     return found
 
 
-NOTE_SECONDS = 5  # 6.0.0 (KI-475): how long repo_note may ask git in all: the call waits for it, and a hook has a time limit
+NOTE_SECONDS = 2  # 6.0.0 (KI-475, 491): how long repo_note may look for repos and ask git in all: the call waits for it, and a hook has a time limit
 
 
 def repo_note(folder, seconds=NOTE_SECONDS):
     """6.0.0 (KI-376): what is lost with the .git folders in FOLDER, before it is deleted: the worktrees elsewhere that stop working, the
     commits no remote has, stashes and changes nobody committed. None: no repo in it, or nothing of the kind. After SECONDS it says how many repos
     it looked at, and of how many: what was not looked at is not safe."""
-    out, repos, until = [], list(repos_in(folder)), time.monotonic() + seconds
+    until = time.monotonic() + seconds
+    out, repos = [], repos_in(folder, until=time.monotonic() + seconds / 2)
+    if repos[-1:] == [None]:  # a whole home or drive took 9 to 24 seconds
+        repos.pop()
+        out.append(f"{folder} 太大，{seconds:g} 秒內沒有看完裡面有哪些 git 專案，不代表沒有東西會丟：一次點名一個子資料夾")
 
     def ask(repo, *args):
         left = until - time.monotonic()

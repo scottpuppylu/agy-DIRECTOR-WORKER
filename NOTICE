@@ -21,7 +21,7 @@ tools/samples/guard/ 的測試樣本另有自己的說明：tools/samples/guard/
   用在：tools/resume_inject.py（同上）
 - https://github.com/EveryInc/compound-engineering-plugin/tree/b48030f6d0ca89090377649ef20b0195d43a14a5
   MIT｜Copyright (c) 2025 Every
-  用在：tools/resume_inject.py、templates/HANDOFF.md、docs/02（交接、記誰說的、先證明再縮短）
+  用在：tools/resume_inject.py、templates/HANDOFF.md、docs/02（交接、記誰說的、先證明再縮短）、tools/selftests/ARMS.md（漏答案的情形）
 - https://github.com/openai/codex/tree/f8cc658d4616a071489aa0d2d67a04b57cb20412
   Apache-2.0｜Copyright 2025 OpenAI
   用在：docs/02（只為這次選的寫明只到這次）
@@ -36,10 +36,11 @@ tools/samples/guard/ 的測試樣本另有自己的說明：tools/samples/guard/
   用在：docs/06b（接續時重讀什麼）
 - https://github.com/garrytan/gstack/tree/5e799b65190b66681baa41d6810e049fb21b4ea0
   MIT｜Copyright (c) 2026 Garry Tan
-  用在：tools/scope_check.py（放寬檢查的種類和配對）、tools/evidence_record.py（跑 0 個測試）、docs/02
+  用在：tools/scope_check.py（放寬檢查的種類和配對）、tools/evidence_record.py（跑 0 個測試）、docs/02、
+  tools/metrics_report.py --arms、tools/pack_check.py pairs、tools/rules_registry.py 的 proof、tools/selftests/arms_tasks.py、tools/selftests/ARMS.md
 - https://github.com/garrytan/gstack-evals/tree/f593b559e9ebdc22d131d5a132d1b5369c18fb5d
   MIT｜Copyright (c) 2026 Garry Tan
-  用在：docs/02（檢查要證明的情形、環境壞了）
+  用在：docs/02（檢查要證明的情形、環境壞了）、tools/selftests/arms_tasks.py（放回舊錯那一題）
 - https://github.com/open-gsd/gsd-core/tree/a6e9f258976271979422c18c1f156a4772a87dc0
   MIT｜Copyright (c) 2026 Open GSD
   用在：docs 和 templates（多餘防護、假設和錯了的代價）
@@ -58,6 +59,12 @@ tools/samples/guard/ 的測試樣本另有自己的說明：tools/samples/guard/
 - https://github.com/gastownhall/gascity/blob/6f13e552eae36cf2c6271b5cbe23c96b1834daac/cmd/gc/claim_stall_guard.go
   MIT｜Copyright (c) 2026 Gas City Contributors
   用在：tools/dispatch_check.py（改寫成 Python，只提醒）
+- https://github.com/anthropics/claude-plugins-official/tree/c9308d8f85c0dd11919e9c9620743e5246980241/plugins/skill-creator
+  Apache-2.0｜研究時沒有記到版權人
+  用在：tools/selftests/ARMS.md（開跑前的考試、用量當下記；改寫）
+- https://github.com/nicobailon/skill-diet/blob/b93e14766ef327e2ff1b1d44f93027fb654e880b/skills/skill-diet/references/eval.md
+  MIT｜Copyright (c) 2026 Nico Bailon
+  用在：tools/rules_registry.py 的 proof（模型和日期）
 
 二、只參考做法或資料
 --------------------
@@ -104,6 +111,12 @@ tools/samples/guard/ 的測試樣本另有自己的說明：tools/samples/guard/
 - https://github.com/BYVoid/OpenCC
   Apache-2.0｜授權檔沒有填版權人；作者見上游的 AUTHORS
   用在：tools/vocabulary.json 的簡繁字詞表（由 tools/lang_vocab_gen.py 從它的字典檔產生；這一項是資料，不只是想法）
+- https://github.com/ruvnet/ruflo（docs/benchmarks/context-delegation.md）
+  研究時沒有記到授權；只用想法
+  用在：tools/metrics_report.py --arms（重跑不是獨立的題目）
+- Atlassian 公開說明頁（https://support.atlassian.com/rovo/docs/evaluate-the-performance-of-your-rovo-agent/）
+  網頁說明；只用概念
+  用在：tools/selftests/arms_tasks.py（一行一件事、真事出題）
 
 授權全文
 --------

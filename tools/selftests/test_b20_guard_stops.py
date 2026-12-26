@@ -283,6 +283,21 @@ def test_b20_guard_the_note_on_repos_ends_in_time(tmp):
     check("b20 guard note: it ends, and says what was not looked at", time.monotonic() - began < 20 and "共有 3 個 git 專案" in note and "沒有查" in note, note)
 
 
+def test_b20_491_a_whole_drive_does_not_hold_the_guard(tmp):
+    """KI-491: to look for repositories in a home folder or a drive took 9 to 24 seconds before the delete was stopped."""
+    scope = load_tool_240("check_scope")
+    top = tmp / "b20_491"
+    for n in range(300):
+        (top / f"d{n}" / "sub").mkdir(parents=True)
+    repo_b20(top / "d7" / "sub" / "mine")
+    began = time.monotonic()
+    found = scope.repos_in(top, until=began - 1)
+    note = str(scope.repo_note(top, seconds=-1))
+    check("b20 491: it stops looking when the time is up, and says so", found == [None] and "沒有看完" in note and "不代表沒有東西會丟" in note, (found, note))
+    check("b20 491: with time it looks through and says nothing of the kind", [p.name for p in scope.repos_in(top, until=began + 600)] == ["mine"] and "沒有看完" not in str(scope.repo_note(top, seconds=60)))
+    check("b20 491: a hook does not wait longer than a few seconds for it", scope.NOTE_SECONDS <= 2)
+
+
 def test_b20_guard_accepted_gaps(tmp):
     """Card 8: what the guard is known to miss and why that is left: each with a reason and what would open it again."""
     claims = json.loads((TOOLS / "GUARD_CLAIMS.json").read_text(encoding="utf-8"))
