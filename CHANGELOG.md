@@ -2,9 +2,9 @@
 
 版本號在 `VERSION`（`6.0.1+agy.14`，依 4.0.0 變體規格 `SPEC_VARIANTS_400`（建置文件，不隨本 repo 發佈）採用 PEP 440 `+agy.N` 格式接續 `3.0.0-agy.7`、`4.0.0+agy.8`、`4.0.1+agy.9` 遞增，永不歸 `1`）。基板 `6.0.1` 原文完整保留於 `CHANGELOG-upstream.md`。
 
-## 6.0.1+agy.14 — 2026-12-26
+## 6.0.1+agy.14 — 2026-12-27
 
-跟上基板 DIRECTOR-WORK 6.0.1（commit `b19899c`）。PATCH：雲端測試瘦身，發版會停下的事都在推送之前先問。基板的改動見 `CHANGELOG-upstream.md` 的 6.0.1 段；agy 自己的部分是雲端測試（KI-506）。
+跟上基板 DIRECTOR-WORK 6.0.1（commit `db89769`）。PATCH：雲端測試瘦身，發版會停下的事都在推送之前先問。基板的改動見 `CHANGELOG-upstream.md` 的 6.0.1 段；agy 自己的部分是雲端測試（KI-506）。
 
 | 上游項目 | 怎麼處理（沿用／改寫／不做） | 理由 |
 |---|---|---|
