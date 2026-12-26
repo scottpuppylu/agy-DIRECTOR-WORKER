@@ -551,6 +551,8 @@ def test_b20_498_an_old_test_that_fails_by_chance(tmp):
     (place / "strace").write_text('''#!/bin/sh
 while [ "$1" != "-o" ]; do shift; done
 echo "7 execve(\\"/usr/bin/python3\\", [], 0x7ffc) = 0" > "$2"
+echo "7 openat(AT_FDCWD<$PWD>, \\"adapters\\", O_RDONLY) = -1 ENOENT" >> "$2"
+echo "7 access(\\"/dw-selftest-group/test_zz_alpha\\", F_OK) = -1 ENOENT" >> "$2"
 echo "7 openat(AT_FDCWD<$PWD>, \\"tools/alpha.py\\", O_RDONLY) = 3<$PWD/tools/alpha.py>" >> "$2"
 shift 2
 exec "$@"
@@ -587,6 +589,10 @@ def test_b20_505_the_old_tests_are_those_that_version_runs(tmp):
         ran += re.findall(r"^\[\d+/\d+\] ok (test_\w+)", said, re.M)
         check(f"b20 505 part {part} is green", "KEPT_BEHAVIOUR: PASS" in said, said[-900:])
     check("b20 505 each old test once, the made-up one never", sorted(ran) == ["test_zz_alpha", "test_zz_beta", "test_zz_other"], ran)
+    ask = "import importlib.util, os, sys; s = importlib.util.spec_from_file_location('r', sys.argv[1]); r = importlib.util.module_from_spec(s); s.loader.exec_module(r); " \
+          "os.access = lambda path, how: print('MARK', path, flush=True); r.record(sys.argv[2], sys.argv[3], ['--only', 'test_zz_beta'])"
+    said = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", ask, str(TOOLS / "regress_all.py"), str(repo / "calls.txt"), str(suite)], cwd=repo, stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8").stdout
+    check("b20 505 what an old test looks at is counted from its start, not from that of the program", 0 <= said.find("MARK /dw-selftest-group/test_zz_beta") < said.find("ok test_zz_beta"), said[-500:])
     tree = regress.tree_of("v1.0.0", repo)
     names = regress.old_groups(tree)
     for what, wrong, word in (("a name in a text", [*names, "test_zz_ghost"], "old group test_zz_ghost: that version does not run it"),

@@ -819,7 +819,14 @@ def record(log, suite, args):
                     sys.stdout = before
                 write(path, [a[0] if a else k.get("argv"), ""], strength(code, "".join(tee.parts)))
         module.main = main_
-    subprocess.run, importlib.machinery.SourceFileLoader.exec_module = run_, load_
+    make = tempfile.mkdtemp
+
+    def make_(suffix=None, prefix=None, dir=None):
+        suite_names = sys._getframe(1).f_globals
+        if prefix == "director_work_selftest_" and "LOOKING" in suite_names:  # KI-505: its main() begins; it says itself when a group starts, as with --looks-at
+            suite_names["LOOKING"] = lambda name: os.access(f"/dw-selftest-group/{name}", os.F_OK)
+        return make(suffix, prefix, dir)
+    subprocess.run, importlib.machinery.SourceFileLoader.exec_module, tempfile.mkdtemp = run_, load_, make_
     sys.argv = [str(suite), *args]
     runpy.run_path(str(suite), run_name="__main__")
 
@@ -1124,11 +1131,13 @@ def old_tests(a, repo):
             return name, last and (int(last[1]), int(last[2])), fails, (pairs, lost), seen
 
         def looked(trace, side, name):
-            """The files of that version its process, and all below it, looked at; None when nothing was written down."""
+            """The files of that version its process, and all below it, looked at since the mark record() made; without a mark all since the
+            start, where every suite looks for adapters/ (KI-505). None when nothing was written down."""
             with open(trace, encoding="utf-8", errors="replace") as lines:
                 first = next(lines, "")
-                mark = f'{first.split(" ", 1)[0]} access("/dw-selftest-group/{name}", F_OK) = -1\n'
-                found = trace_looks(itertools.chain([mark, first], lines), tmp / side, str(tmp / side)).get(name) if first else None
+                mark = f'{first.split(" ", 1)[0]} access("/dw-selftest-group/loading", F_OK) = -1\n'
+                found = trace_looks(itertools.chain([mark, first], lines), tmp / side, str(tmp / side)) if first else {}
+                found = found.get(name) or found.get("loading")
             trace.unlink()
             return {path for path in found if not path.startswith(".git/") and path != ".git"} if found else None
 
