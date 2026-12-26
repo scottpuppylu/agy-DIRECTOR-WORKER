@@ -406,3 +406,17 @@ def test_b20_492_a_release_does_not_repeat_what_the_cloud_ran(tmp):
     check("b20 492: a green run of this commit with the repeated tests is taken", "GitHub run 5 " in (asked(module, [one()]) or ""))
     for label, runs, more in no:
         check(f"b20 492: {label}: the tests run here", asked(module, runs, **more) is None)
+
+
+def test_b20_494_the_tests_hold_no_line_a_release_stops_at(tmp):
+    """6.0.0 KI-494: a made-up password in a test stopped the release at its last steps; every test file is read with the same rule here."""
+    release = load_tool_240("release")
+    secrets, privacy = release.secret_module(), release.privacy_module()
+    root = TOOLS.parent
+    allow = root / privacy.ALLOW_PATH
+    rules, allows = privacy.rules_and_allows(root, allow.read_text(encoding="utf-8") if allow.is_file() else "")
+    found = lambda text: [k for k, _ in release.line_findings(text, secrets, privacy, rules, allows)]  # noqa: E731
+    check("b20 494 the rule sees a made-up password", "secret_assignment" in found("password" + "=hunter2SYNTHTAIL"))
+    files = [*TOOLS.glob("selftest*.py"), *(TOOLS / "selftests").glob("*.py"), *(root / "adapters").glob("*/selftest*.py")]
+    bad = [f"{p.name}:{n}" for p in files for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1) if "secret_assignment" in found(line)]
+    check("b20 494 no test file holds a line the release stops at", len(files) > 1 and not bad, bad[:9])

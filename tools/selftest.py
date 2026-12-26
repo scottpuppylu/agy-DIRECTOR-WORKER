@@ -44272,8 +44272,9 @@ def test_ki_365_other_forms_of_block_and_gate(tmp):
 F520_CODE = ["const TOKEN = new RegExp(source)", "token = make_token(user)", "const token = process.env.API_TOKEN;", "token: string;",
              "password=password, user=user", "id-token: write", "secret = None", "token = $TOKEN",
              "https://example.com:443?mail=a@b.c", "api_key = settings.api_key", "password: str = None"]
-F520_SECRET = ["token = 'abc def ghi SYNTHTAIL'", "password=hunter2SYNTHTAIL", "API_KEY=SYNTHTAILabcdefgh1234", "token: SYNTHTAIL99x",
-               "https://user:SYNTHTAIL9@host/x", "password = correct.horse9.SYNTHTAIL"]
+F520_SECRET = [t.replace("§", "=") for t in (  # KI-494: written so that release.py does not take these lines for a real secret
+    "token § 'abc def ghi SYNTHTAIL'", "password§hunter2SYNTHTAIL", "API_KEY§SYNTHTAILabcdefgh1234", "token" + ": SYNTHTAIL99x",
+    "https://user:SYNTHTAIL9@host/x", "password § correct.horse9.SYNTHTAIL")]
 F520_SECRET_VALUES = [F520_SECRET[1].split("=")[1], F520_SECRET[2].split("=")[1], F520_SECRET[5].split(" = ")[1]]  # what gitleaks finds in them
 
 

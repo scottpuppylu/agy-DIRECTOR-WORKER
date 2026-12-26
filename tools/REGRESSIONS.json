@@ -5017,6 +5017,14 @@
       "expect": "a delete of a whole home folder or drive is stopped in a few seconds; what was not looked through is said."
     },
     {
+      "name": "test_b20_494_the_tests_hold_no_line_a_release_stops_at",
+      "ki": "KI-494",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "no test file holds a line that release.py takes for a secret."
+    },
+    {
       "name": "test_b20_492_a_release_does_not_repeat_what_the_cloud_ran",
       "ki": "KI-492",
       "added": "6.0.0",
