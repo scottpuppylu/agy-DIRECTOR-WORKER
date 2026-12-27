@@ -27,9 +27,10 @@ WAITS_BRIEF = {
           ("delivery.py", ""): WORK, ("pack_check.py", "readme"): WORK,
           ("prior_art_check.py", "add-header"): WORK, ("dwlock.py", ""): WORK, ("waiver.py", ""): WORK, ("delete_guard.py", "--trash"): WORK, ("audit_log.py", "recover"): "changes the record: only after the user has looked",
           ("pause_ctl.py", "off"): "the pause is lifted by who put it there", ("hook_guard.py", ""): HOST, ("agy_hook_bridge.py", ""): HOST},
-    "codex": {("audit_log.py", "append"): HOST},
+    "codex": {("audit_log.py", "append"): HOST, ("dw.py", "done"): WORK, ("dw.py", "pretest"): WORK},  # both run the checks a project wrote for itself
     "antigravity": {("dw.py", "done"): WORK, ("dw.py", "pretest"): WORK},
-    "claude": {("hooks.py", ""): SETUP, ("guard_check.py", "all"): SETUP, ("usage_line.py", "record"): HOST, ("round_check.py", "--hook"): HOST, ("pause_ctl.py", "hook"): HOST},
+    "claude": {("hooks.py", ""): SETUP, ("guard_check.py", "all"): SETUP, ("usage_line.py", "record"): HOST, ("round_check.py", "--hook"): HOST, ("pause_ctl.py", "hook"): HOST,
+               ("dw.py", "done"): WORK, ("dw.py", "pretest"): WORK},
 }
 WAITS_ALWAYS = {
     "antigravity": {("spec_gate.py", "approve"): "here the user's reply in the chat approves the brief (PreInvocation); the refusal says so", ("gate_check.py", "--snapshot"): "the same",
@@ -259,7 +260,7 @@ def test_ki_449_a_suggested_command_is_not_stopped(tmp):
         for key, command in stopped:
             why = not {(key[0], w) for w in ("", *key[1:])} & waits and ask(command)
             for pause in (5, 20, 60):  # a check of a busy PC says `again`, which is no verdict; after the last try it is a stop as any other
-                if why and "CANNOT_CHECK" in why[0]:
+                if why and re.search("CANNOT_CHECK|HOOK_BUSY", why[0]):
                     time.sleep(pause)
                     why = ask(command)
             if why:

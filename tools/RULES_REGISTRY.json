@@ -2109,7 +2109,7 @@
   {
    "id": "K187-A23",
    "layer": "base",
-   "source": "docs/01_roles_authority.md#總監可以自己決定（事後記錄）",
+   "source": "docs/01_roles_authority.md#總監可以自己決定",
    "sentence": "總監決定寫進 DECISION_REGISTER 與 DIRECTOR_LOG",
    "form": "judgment",
    "enforced_by": [],

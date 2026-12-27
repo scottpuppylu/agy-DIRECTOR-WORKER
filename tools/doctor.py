@@ -1401,7 +1401,9 @@ def main():
         else:
             layers = [layer for _, layer in (data if platform is None else platform[0])]
             listed = [r for rows in load("variant_info").variant_values("hooks", a.variant_tools)[0].values() if isinstance(rows, list) for r in rows if isinstance(r, dict)]
-            print("\n".join(tool_use.moments(director, layers, listed, wrapper)))  # 6.1.0 (KI-560)
+            nowhere = load("variant_info").no_hook_file(a.variant_tools) if platform and not layers else ""  # 6.1.0 (KI-560): no moment can be connected here
+            print(f"NOTE                     hooks: 這個平台沒有掛鉤，各時機不會自動檢查，也沒有東西可以接上：{nowhere}" if nowhere else
+                  "\n".join(tool_use.moments(director, layers, listed, wrapper)))  # 6.1.0 (KI-560)
             places = [p / "tools" for p in (a.director and pathlib.Path(a.director), director, repo / "DIRECTOR") if p]
             print("\n".join(tool_use.lines(director, project_config, tool_use.tools_folder(*places), used_log, layers))
                   or "INFO                     tool use: every tool that belongs to a step was run in this project")

@@ -1997,9 +1997,8 @@ def _main(argv, seen):
             break
     if not stop and not a.hard_only:
         stop = _no_order(sent, hg, a.config, sessions, profile)
-    if a.mode == "block" and why_builtin and not stop and not why_prot and isinstance(cmd_str, str) and re.fullmatch(
-            r"\s*git(?:\s+-C\s+[^\s;&|]+)?\s+reset\s+--hard(?:\s+HEAD)?\s*", cmd_str):
-        why_builtin = None  # git was asked (git_loses): nothing uncommitted is there to lose, and the branch stays where it is
+    if a.mode == "block" and why_builtin and not stop and not why_prot and hg.resets_nothing(original):
+        why_builtin = None  # git was asked: nothing uncommitted is there to lose, and the branch stays where it is
     # KI-544: a stop with a way that takes nothing away is as good as the deny of the same rule, which knows no such way
     free = stop and hg.COPY in stop[2] and not why_prot and not held_back and all(h[1] == stop[0] for h in hits if h[0] == "deny")
     if stop and (free or not (a.mode == "block" and not a.hard_only and (why_builtin or any(h[0] == "deny" for h in hits)))):

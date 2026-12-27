@@ -89,6 +89,7 @@ def room_541(top):
     go, stop = True, False
     cases = {
         "its own folder": (f"rm -rf {pad}/run1", go), "with quotes and a redirect": (f'rm -rf "{pad}/run1" 2>/dev/null', go), "after a cd": (f"cd {pad} && rm -rf run1", go),
+        "a cd after a name is set": (f"S=x; cd {pad} && rm -rf run1", go), "a cd that does not stay": (f"(cd {pad}); rm -rf run1", stop), "a cd in a pipe": (f"cd {pad} | cat; rm -rf run1", stop),
         "a name given on the line": (f"S={pad}; rm -rf $S/run1", go), "files a wildcard takes": (f"rm -f {pad}/shot_*.png", go), "in a folder with a blank": (f'rm -r "{pad}/with write"', go),
         "test output of the project": ("rm -rf out/new", go), "made by a subagent that has ended": (f"rm -rf {pad}/agents", go), "two at once": (f"rm -rf {pad}/run1 {pad}/agents", go),
         "one of another in it": (f"rm -rf {pad}/mixed", stop), "one of two is another's": (f"rm -rf {pad}/run1 {pad}/nobody", stop), "made while nobody's call ran": (f"rm -rf {pad}/nobody", stop),
@@ -115,6 +116,62 @@ def far_temp_541(top):
         yield
     finally:
         tempfile.tempdir = kept
+
+
+def test_610_574_its_own_files_outside_every_project(tmp):
+    """KI-574: what this conversation made itself outside every project still stops, and is given the way to a recycle folder on the same disk. Another's, a
+    person's folder, the top of a disk, a link, a report and the like: stopped, nothing offered, and the line by hand does not go either."""
+    cases, k = room_541(tmp)
+    settings, pad = k.repo / "DIRECTOR" / "director_work.json", k.pad.as_posix()
+    _write_text(settings, json.dumps({"runtime": {"temp": {"dirs": [], "evidence": ["../../pad/evidence"]}}}))
+    (tmp / "far").mkdir()
+
+    def given_610(text):
+        found = re.search(r"照抄：\n  ([^\n]+)", text)
+        return found and found[1]
+
+    def looked(module):
+        """{case: (stops, the line it is given)}, the recycle folder being the one of the pad."""
+        module.DELETE_CHECK["skip"], module.spare_root = [], lambda real, roots, home: (module.rule_path(str(k.pad), None), "")
+        with far_temp_541(tmp / "far"):
+            said = {name: module.asks_first(call) for name, (call, _) in cases.items() if name != "no conversation to look at"}
+        return {name: (one is not None, one and given_610(one[2])) for name, one in said.items()}
+    guard = load_tool_240("hook_guard")
+    root = guard.spare_root
+    seen = looked(guard)
+    inside = {"test output of the project", "was in git once", "no temporary folder", "through a link"}  # files of the project: KI-544
+    own = [n for n, (_, may) in cases.items() if may and n not in inside and n in seen]
+    check("610 574 all of them stop", all(stops for n, (stops, _) in seen.items()), [n for n, s in seen.items() if not s[0]])
+    check(f"610 574 its own ({len(own)}): given the line", all(seen[n][1] and "--made-here" in seen[n][1] for n in own), [n for n in own if not seen[n][1]])
+    fine = {"not there", "filled just before"}  # what is there is its own
+    wrong = [n for n, (_, may) in cases.items() if not may and n in seen and n not in inside | fine and seen[n][1]]
+    check("610 574 not its own, or not known: nothing offered", not wrong, {n: seen[n] for n in wrong})
+    move = f'python -I -X utf8 "{(TOOLS / "delete_guard.py").as_posix()}" --trash --made-here --root "{pad}" '
+    with far_temp_541(tmp / "far"):
+        for name in ("nobody", "mixed", "there_before", "other_talk", "both", "busy", "links", "repo_in_it", "reported"):
+            check(f"610 574 the line by hand for {name}: stopped", guard.asks_first(k.call(f'{move}"{pad}/{name}"')) is not None)
+        check("610 574 the line that was given: goes", guard.asks_first(k.call(seen["its own folder"][1])) is None, seen["its own folder"][1])
+        check("610 574 and in another conversation it does not", guard.asks_first({**k.call(seen["its own folder"][1]), "transcript_path": "gone.jsonl"}) is not None)
+    env = dict(os.environ, TEMP=pad, TMP=pad, TMPDIR=pad)
+    do = lambda line: subprocess.run([sys.executable, *shlex.split(line)[1:]], cwd=k.repo, env=env, capture_output=True, encoding="utf-8", timeout=120)  # noqa: E731
+    was = {p.relative_to(k.pad).as_posix(): p.read_bytes() for p in (k.pad / "run1").rglob("*") if p.is_file()}
+    moved = do(seen["its own folder"][1])
+    back = do(next(iter(re.findall(r"找回：(.+)", moved.stdout)), "python -c 1"))
+    check("610 574 it is moved, and comes back as it was", moved.returncode == 0 and (k.pad / ".dw_trash").is_dir() and back.returncode == 0
+          and was and {p.relative_to(k.pad).as_posix(): p.read_bytes() for p in (k.pad / "run1").rglob("*") if p.is_file()} == was, (moved.stdout, moved.stderr, back.stdout))
+    plain = do(f'python -I "{TOOLS / "delete_guard.py"}" --trash "{pad}/run1"')
+    check("610 574 without --made-here the program moves nothing from outside", plain.returncode == 1 and (k.pad / "run1").is_dir(), plain.stdout)
+    join, ann = "/".join, ("C:", "users", "ann")  # put together here: a whole path in a public file is taken for a real one
+    his, temp = join(ann), join((*ann, "appdata", "local", "temp"))
+    for parts, want in ((("D:", "tmp", "a", "b.txt"), ("D:", "tmp")), (("D:", "b.txt"), None), ((*ann, "x", "b.txt"), None), (("D:", "documents", "b.txt"), None), (("", "home", "ann", "b.txt"), None),
+                        (("", "srv", "a", "b.txt"), ("", "srv")), (("", "b.txt"), None), ((temp, "a.txt"), (temp,)), (("E:", "me", "a.txt"), None)):
+        got = root(join(parts), [temp], his if parts[0] != "E:" else join(("E:", "me")))
+        check(f"610 574 the recycle folder of {parts}: {want}", got[0] == (want and join(want)), got)
+    for name, case, old, new in (("whose it is", "made while nobody's call ran", "if not alone and not made_alone(call, real, found, end):", "if False:"),
+                                 ("a report", "a report in it", "if any(HANDED.search(os.path.basename(p)) for p, _ in found) or config and named", "if config and named")):
+        module = mutant(TOOLS / "hook_guard.py", [(old, new)], "f610_spare")
+        if module is not None:
+            killed(f"610 574 {name}", looked(module)[case][1])
 
 
 def test_610_541_its_own_temporary_files(tmp):

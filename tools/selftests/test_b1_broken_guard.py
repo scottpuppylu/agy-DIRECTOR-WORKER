@@ -40,6 +40,7 @@ def test_b1_a_broken_guard_lets_only_reading_and_saving_run(tmp):
     check("b1 broken: which files", not bad, bad)
     check("b1 broken: an MCP tool, a subagent start, no call at all are stopped", not any(small.small_check(c) for c in (
         {"tool_name": "mcp__shop__buy", "tool_input": {}}, {"tool_name": "Agent", "tool_input": {"prompt": "x"}}, None, {}, [])))
+    check("b1 broken: he can still be asked", small.small_check({"tool_name": "AskUserQuestion", "tool_input": {"questions": []}}), "")
     for name, old, new in (("plain words only", "            return None\n    return [p", "            at += 1\n    return [p"),
                            ("a shortened --amend", 'r"--(?:am|no-v)"', 'r"--(?:amend|no-verify)$"'), ("secrets", "SECRET.search(line) and words", "False and words"),
                            ("the end of the message", r"(?:(?![ \t]*\2[ \t]*\r?\n)[^\n]*\n)*", r"(?:[^\n]*\n)*?")):

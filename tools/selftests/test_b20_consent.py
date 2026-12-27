@@ -130,7 +130,7 @@ def test_b20_a_no_counts_from_both_places(tmp):
         ident = k.start_again(k.user("推 main"))
         code, out = k.command("grant", "--message", ident, *PUSH_B20)
         check("b20 440: with an open .git nothing changed: the record is there and nowhere else", code == 0 and (k.repo / ".git" / "dw-consents" / "chat.json").is_file()
-              and not (k.repo / ".dw_state").exists() and "紀錄印" not in out, out)
+              and not (k.repo / ".dw_state").exists() and "改記在" not in out, out)
         ident = k.say(k.user("先不要推", .2))
         k.close()
         code, out = k.command("read", "--upto", ident, "--verdict", "不同意", keep=False)  # an end needs no proof
@@ -485,7 +485,7 @@ def test_b20_496_a_yes_for_one_time_taken_back_elsewhere(tmp):
         language, state, side = load_tool_240("lang_check"), k.repo / "DIRECTOR" / ".dw_state", k.home / "wt-old"
         for top in (k.repo, side):
             (top / "DIRECTOR").mkdir()
-            _write_text(top / "DIRECTOR" / "director_work.json", json.dumps({"language": {"user": "zh-Hant-TW", "label": "繁體中文"}}))
+            _write_text(top / "DIRECTOR" / "director_work.json", json.dumps({"language": {"user": "zh-Hant-TW", "label": "繁體中文"}, "runtime": {"hints": {"off": ["H-559"]}}}))  # the list of what is there is no matter of this test
 
         def tells(text, name, **more):
             """What the hook says when he sends TEXT in the conversation NAME; afterwards the text stands in it."""
@@ -1216,6 +1216,96 @@ def test_610_565_two_repositories_one_conversation(tmp):
             killed("610 565 one book for a conversation", good != look(broken) and good[0] == 2)
 
 
+def test_610_580_the_file_he_named_by_its_way_in_the_project(tmp):
+    """KI-580: he says evidence/b.txt, the agent deletes the same file by its whole path: one file, so his yes counts. Both sides are compared as real
+    places: the same name in another folder, a way out by .. or a link and a bare name that two files have are asked about."""
+    with f610_scope_room(tmp, "f610_580") as (k, talk):
+        shop = k.shop.as_posix()
+        for name in ("evidence/b.txt", "other/b.txt", "evidence/one.txt", "sub/evidence/b.txt", "sub/evidence/c.txt", "sub/evidence/d.txt", "b.txt"):
+            f502_write(k.shop, {name: "x"})
+        f502_write(k.other, {"evidence/one.txt": "x", "b.txt": "x"})
+        k.git(k.shop, "add", "-A")
+        k.git(k.shop, "commit", "-q", "-m", "files")
+        linked = (k.shop / "way", k.other / "evidence")
+        ki329_link(*linked)
+
+        rules = k.home / "rules.json"  # the tests lie in a folder called Temp, where a delete goes without a question: here it is a project like any other
+        rules.write_text(json.dumps(json.loads((TOOLS / "guard_rules.json").read_text(encoding="utf-8")) | {"delete_check": {"skip": []}}, ensure_ascii=False), encoding="utf-8")
+
+        def goes(line, cwd):
+            done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "hook_guard.py"), "--rules", str(rules), "--mode", "block", "--profile", "worker"], capture_output=True, encoding="utf-8",
+                                  input=json.dumps(dict(k.call(k.said, line), cwd=str(cwd), tool_use_id=uuid.uuid4().hex)), env=dict(os.environ, CLAUDE_PROJECT_DIR=str(cwd)), timeout=180)
+            return done.returncode == 0, done.stdout + done.stderr
+
+        def asked(said, line, cwd=None):
+            """(was it recorded, does the delete then go, what was said)"""
+            code, out = k.command("grant", "--message", talk("a", k.user(said)), "--", *shlex.split(line), cwd=cwd or k.shop)
+            went, more = goes(line, cwd or k.shop)
+            return code == 0, went, out + more
+        yes = {"its way from the top": ("evidence/b.txt 用不到了，幫我永久刪掉", f"rm {shop}/evidence/b.txt"), "with a backslash": ("evidence\\b.txt 永久刪掉", f"rm {shop}/evidence/b.txt"),
+               "a round way to the same file": ("evidence/b.txt 永久刪掉", f"rm {shop}/other/../evidence/b.txt"), "a bare name only one file has": ("把 c.txt 永久刪掉", f"rm {shop}/sub/evidence/c.txt"), "the one on top": ("把 b.txt 永久刪掉", f"rm {shop}/b.txt")}
+        no = {"the same name in another folder": ("other/b.txt 永久刪掉", f"rm {shop}/evidence/b.txt"), "a way out by ..": ("evidence/b.txt 永久刪掉", f"rm {shop}/evidence/../other/b.txt"),
+              "in another project": ("evidence/one.txt 永久刪掉", f"rm {k.other.as_posix()}/evidence/one.txt"), "a bare name two files have": ("把 b.txt 永久刪掉", f"rm {shop}/evidence/b.txt"),
+              **({"through a link that leads elsewhere": ("way/one.txt 永久刪掉", f"rm {shop}/way/one.txt"), "the same, written short": ("way/one.txt 永久刪掉", "rm way/one.txt"), "a bare name behind a link": ("把 one.txt 永久刪掉", f"rm {shop}/way/one.txt")} if linked else {})}
+        got = {what: asked(*case) for what, case in no.items()}
+        check("610 580 not surely the file he named: not recorded, and it does not go", not any(done or went for done, went, _ in got.values()), {what: (*row[:2], row[2][:260]) for what, row in got.items() if any(row[:2])})
+        check("610 580 two files of that name: it says so", "還有同名的" in got["a bare name two files have"][2], got["a bare name two files have"][2])
+        got = asked("evidence/b.txt 永久刪掉", f"rm {shop}/sub/evidence/b.txt", k.shop / "sub")
+        check("610 580 the same words are two files, from the top and from the folder it runs in: asked", got[:2] == (False, False), got)
+        got = {what: asked(*case) for what, case in yes.items()}
+        check("610 580 the same file: recorded, and it goes", all(done and went for done, went, _ in got.values()), {what: (*row[:2], row[2][-700:]) for what, row in got.items() if not all(row[:2])})
+        got = asked("evidence/d.txt 永久刪掉", f"rm {shop}/sub/evidence/d.txt", k.shop / "sub")
+        check("610 580 from the folder it runs in: recorded, and it goes", got[:2] == (True, True), got)
+        module = load_tool_240("consent")
+        guard = module._load("hook_guard")
+        action, kept = {"kind": "run", "gone": True, "folder": str(k.shop), "names": [f"{shop}/sub/evidence/c.txt"], "called": {f"{shop}/sub/evidence/c.txt": ["c.txt"]}}, module._load
+
+        def silent(*_):
+            raise guard.GitSilent("x")
+        guard.git_text, module._load = silent, lambda name: guard if name == "hook_guard" else kept(name)
+        try:
+            again = module.not_named(dict(action, recorded=True), ["刪掉 c.txt"])
+            try:
+                first = module.not_named(action, ["刪掉 c.txt"])
+            except module.NoConsent as error:
+                first = str(error)
+        finally:
+            module._load = kept
+        check("610 580 a busy PC, git says nothing: not recorded; what was recorded before still counts", again == [] and "再跑一次" in first, (again, first))
+
+
+def test_610_576_what_cannot_be_read_is_named(tmp):
+    """KI-576: a conversation that may not be read (the sandbox of a platform) is named as that, with what to do; a records folder that cannot be written in
+    says so as before. Refused in both, and nothing is recorded."""
+    with f610_scope_room(tmp, "f610_576_read") as (k, talk):
+        ident = talk("a", k.user("推 main"))
+        chat, module = k.transcript, load_tool_240("consent")
+        import builtins
+        real = open
+
+        def said(shut):
+            def opened(path, *args, **more):
+                if isinstance(path, (str, os.PathLike)) and shut(pathlib.Path(path)):
+                    raise PermissionError(13, "Permission denied", str(path))
+                return real(path, *args, **more)
+            out = io.StringIO()
+            out.reconfigure = lambda **more: None
+            builtins.open = io.open = opened
+            try:
+                with contextlib.redirect_stdout(out):
+                    code = module.main(["messages", "--session", chat.stem, "--transcript", str(chat), "--cwd", str(k.shop)])
+            finally:
+                builtins.open = io.open = real
+            return code, out.getvalue()
+        code, out = said(lambda p: p.name == chat.name)
+        check("610 576 a conversation that may not be read: named, with what to do", code == 1 and "讀不到這一份紀錄" in out and chat.name in out and "在沙箱外" in out and FULL_B20 not in out, (code, out))
+        for place, want in ((k.shop / ".git" / "dw-consents" / "x.json", True), (k.shop / "DIRECTOR" / ".dw_state" / "dw-consents" / "x.json", True), (chat, False)):
+            text = module.no_way(PermissionError(13, "Permission denied", str(place)))
+            check(f"610 576 {'a records folder' if want else 'a conversation'}: the right reason", (FULL_B20 in text) == want and ("讀不到這一份紀錄" in text) != want, text)
+        check("610 576 no name of a file: as before", FULL_B20 in module.no_way(PermissionError(13, "Permission denied")))
+        check("610 576 nothing was recorded", ident and not list(k.shop.rglob("dw-consents/*.json")))
+
+
 def test_610_541_who_records(tmp):
     """KI-541 1: consent.py run by a subagent records nothing, however its line was written; the director's own run does."""
     with f610_scope_room(tmp, "f610_541_who") as (k, talk):
@@ -1304,3 +1394,169 @@ def test_610_558_words_that_take_nothing_back(tmp):
         killed("610 558 the answer is not known", kept is None)
     finally:
         k.open()
+
+
+# ---- 6.1.0 KI-586: a consent counts only as the run of consent.py recorded it that the conversation shows; its file in .git is no proof ----
+
+class Tied586:
+    """A repository whose director records by running consent.py, as in b20_room(), and the file of that record to change."""
+
+    def __init__(self, tmp, name):
+        self.k = b20_room(tmp, name)[0]
+        self.k.open()
+
+    def grant(self, line, *more, said="推 topic，以後也一樣"):
+        self.k.start_again(self.k.user(said))
+        return self.k.command("grant", "--message", self.k.said[0]["uuid"], *more, "--", *shlex.split(line))
+
+    def file(self):
+        return next(p for p in (self.k.repo / ".git" / "dw-consents").glob("*.json") if p.name != "judgements.json")
+
+    def changed(self, change, line):
+        """(did LINE run, what was said) after CHANGE(grant) was written into the record; the record is put back."""
+        path = self.file()
+        kept = path.read_text(encoding="utf-8")
+        data = json.loads(kept)
+        change(data["grants"][0])
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        try:
+            return self.k.push(line)
+        finally:
+            path.write_text(kept, encoding="utf-8")
+
+
+def act586(**values):
+    return lambda grant: grant["action"].update(values)
+
+
+def put586(**values):
+    return lambda grant: grant.update(values)
+
+
+TOPIC586, MAIN586 = "git push origin topic", "git push origin main"
+
+
+def test_610_586_a_changed_record_is_no_yes(tmp):
+    """The action in the record was changed from one branch to another, with any editor, and the push of the other one ran. Every field that decides is tied
+    to the run that recorded it now: one change at a time, each is refused; the record as it was runs."""
+    t = Tied586(tmp, "p586")
+    k = t.k
+    code, out = t.grant(TOPIC586, "--always")
+    check("586: recorded, and the mark of it is printed", code == 0 and "GRANTED G-1" in out and out.count("紀錄印") == 2, out)
+    check("586: as recorded, it runs", k.push(TOPIC586)[0], k.push(TOPIC586)[1])
+    check("586: and again, for it is a lasting one", k.push(TOPIC586)[0])
+    check("586: another branch does not", not k.push(MAIN586)[0])
+    other = str(k.home / "other" / ".git")
+    for name, change, line in (
+            ("the branch", act586(names=["main"]), MAIN586), ("the branch and the text", act586(names=["main"], text=MAIN586), MAIN586), ("the text", act586(text=MAIN586), TOPIC586),
+            ("one branch more", act586(names=["topic", "main"]), MAIN586), ("the repository", act586(repo=other), TOPIC586), ("the address", act586(url="https://example.invalid/y.git"), TOPIC586),
+            ("the kind", act586(kind="tag"), TOPIC586), ("the folder", act586(folder=str(k.home / "other")), TOPIC586), ("a forced one", act586(hard=True), TOPIC586),
+            ("how often", put586(times=9), TOPIC586), ("up to how much", put586(limit=9.0, field="amount"), TOPIC586), ("when it is done", put586(after=True), TOPIC586),
+            ("when he said it", lambda g: g["message"].update(at=k.at(0)), TOPIC586), ("when it was recorded", put586(at="2030-01-01T00:00:00+08:00"), TOPIC586),
+            ("his words", lambda g: g["cell"].update(words="全部都推"), TOPIC586), ("not a lasting one", put586(always=False), TOPIC586)):
+        went, said = t.changed(change, line)
+        check(f"586: changed: {name}: refused", not went, said)
+    went, said = t.changed(act586(names=["main"], text=MAIN586, at={}), MAIN586)
+    check("586: it says what to do, and that he is not asked again", "重新記錄" in said and "不用再問使用者" in said, said)
+    check("586: put back as it was, it runs", k.push(TOPIC586)[0])
+    # one time and two times: used, and the record of the use taken out
+    for name, more, uses in (("once", (), 1), ("twice", ("--times", "2"), 2)):
+        t.grant(TOPIC586, *more)
+        check(f"586 {name}: nothing used yet, it is changed to a lasting one: refused", not t.changed(put586(always=True), TOPIC586)[0])
+        check(f"586 {name}: more often than he said: refused", not t.changed(put586(times=5), TOPIC586)[0])
+        k.ran(f'echo "{TOPIC586}" > note.txt', "")
+        for n in range(uses):
+            went, said = k.push(TOPIC586)
+            check(f"586 {name}: use {n + 1} runs; a line that only names it was no use", went, said)
+            k.ran(TOPIC586, "done", hours=2 if uses == 1 else 0)
+        clean = lambda g: ([g.pop(key, None) for key in ("first", "used", "call", "held")], g.update(state="open"))
+        went, said = t.changed(clean, TOPIC586)
+        check(f"586 {name}: the uses were taken out of the record: still used up", not went and "用過" in said, said)
+        went, said = t.changed(lambda g: (clean(g), g.update(held={"at": k.at(0), "names": g["action"]["names"], "size": 0, "transcript": str(k.transcript)})), TOPIC586)
+        check(f"586 {name}: and the record says it was only looked at: still used up", not went and "用過" in said, said)
+    # money: how much, and what was spent, taken out
+    pay, own = "mcp__shop__buy", k.consent
+    k.start_again(k.user("mcp__shop__buy 以後直接買，總共一百元"))
+    run("consent.py", "tool", pay, "花錢", "--cwd", k.repo)
+    code, out = k.command("grant", "--message", k.said[0]["uuid"], "--always", "--limit", "100", "--field", "amount", "--", pay)
+    check("586 money: recorded with its limit", code == 0, out)
+
+    def spend(cost, **changed):
+        """Asked for COST; CHANGED was written into the record first, and is taken out afterwards."""
+        path = t.file()
+        kept = path.read_text(encoding="utf-8")
+        data = json.loads(kept)
+        data["grants"][0].update(changed)
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        got = own.check(own.tool_action({"cwd": str(k.repo)}, pay), {"tool_name": pay, "tool_input": {"amount": cost}, "cwd": str(k.repo), "session_id": "chat", "transcript_path": str(k.transcript)})
+        if changed:
+            path.write_text(kept, encoding="utf-8")
+        return got
+    went, said = spend(60, limit=900)
+    check("586 money: a higher limit: refused", not went, said)
+    went, said = spend(60)
+    check("586 money: within the limit it runs", went, said)
+    k.say(dict(k.agent(), message={"role": "assistant", "content": [{"type": "tool_use", "id": "buy1", "name": pay, "input": {"amount": 60}}]}),
+          {"type": "user", "uuid": str(uuid.uuid4()), "timestamp": k.at(0), "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "buy1", "content": "ok", "is_error": False}]}})
+    went, said = spend(60, spent=0)
+    check("586 money: what was spent is taken out of the record: still over the limit", not went and "超過" in said, said)
+    # an end taken out
+    t.grant(TOPIC586, "--always")
+    code, out = k.command("done", "G-1")
+    check("586 end: the run that ends it prints that", code == 0 and "結束，紀錄印" in out, out)
+    went, said = t.changed(put586(state="open"), TOPIC586)
+    check("586 end: changed back to open: still ended", not went and "已經結束" in said, said)
+    own = k.consent
+    t.grant(TOPIC586, "--always")
+    data = json.loads(t.file().read_text(encoding="utf-8"))
+
+    def wrong(module):
+        bad = json.loads(json.dumps(data))
+        act586(names=["main"], text=MAIN586)(bad["grants"][0])
+        return [what for what, book, want in (("as recorded", data, True), ("another branch", bad, False)) if (module.proved(book, book["grants"][0]) == "") is not want]
+    check("586: the check itself", wrong(own) == [], wrong(own))
+    module = mutant(TOOLS / "consent.py", [("        if seen_run(seal_of(session, grant), path,", "        if True or seen_run(seal_of(session, grant), path,")], "ki586")
+    if module:
+        killed("586 the run is not looked for", wrong(module))
+
+
+def test_610_586_a_record_of_the_version_before(tmp):
+    """6.0.1 printed no mark. A lasting yes of it is known by the line GRANTED of its run; what that line does not show is worked out again from it. Nothing
+    is let through in silence: without that line the same message is recorded once more, and he is not asked."""
+    t = Tied586(tmp, "p586b")
+    k = t.k
+    name = k.repo.name
+
+    def as_before(line=TOPIC586, more=("--always",), change=lambda out: out, command=None):
+        """The yes recorded as 6.0.1 left it: no mark in what the run printed, COMMAND: as the director wrote that run."""
+        code, out = t.grant(line, *more)
+        out = change(re.sub(r"\s*紀錄印 \w+(?:（[^）]*）)?", "", out))
+        for row in k.said:
+            for part in row["message"]["content"] if isinstance(row["message"]["content"], list) else ():
+                if part.get("type") == "tool_result":
+                    part["content"] = out
+                elif part.get("type") == "tool_use" and command:
+                    part["input"]["command"] = command
+        k.call(k.said, "")
+        return out
+    out = as_before()
+    went, said = k.push(TOPIC586)
+    check("586 before: known by its line, it runs", went and "紀錄印" not in out, out + said)
+    for what, change, line in (("the branch", act586(names=["main"]), MAIN586), ("the branch and the text", act586(names=["main"], text=MAIN586), MAIN586),
+                               ("the address", act586(url="https://example.invalid/y.git"), TOPIC586), ("how often", put586(times=9), TOPIC586), ("up to how much", put586(limit=9.0), TOPIC586)):
+        went, said = t.changed(change, line)
+        check(f"586 before: changed: {what}: refused", not went and "重新記錄" in said, said)
+    loop = f'for d in {name} other; do python tools/consent.py grant --always --message "$M" --cwd "../$d" -- git push origin "$(git branch --show-current)" | cut -c1-90; done'
+    as_before(change=lambda out: out.splitlines()[0][:90], command=loop)
+    went, said = k.push(TOPIC586)
+    check("586 before: recorded in a loop with variables and a cut output: it runs", went, said)
+    for what, more in (("no line GRANTED", {"change": lambda out: "ok"}), ("the line stands in what another program printed", {"command": "cat notes.md"}),
+                       ("a yes for one time", {"more": ()})):
+        as_before(**more)
+        went, said = k.push(TOPIC586)
+        check(f"586 before: {what}: recorded once more, nothing passes in silence", not went and "重新記錄" in said and "不用再問使用者" in said, said)
+    as_before()
+    k.ran("git remote set-url origin https://example.invalid/z.git", "")
+    subprocess.run(["git", "remote", "set-url", "origin", "https://example.invalid/z.git"], cwd=k.repo, check=True)
+    went, said = t.changed(act586(url="https://example.invalid/z.git"), TOPIC586)
+    check("586 before: the remote and the record were both changed: refused", not went, said)

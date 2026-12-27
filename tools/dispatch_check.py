@@ -682,6 +682,15 @@ def order_fields(path):
     return [f"ORDER_FIELDS {name}:", *lines], bool(code) and new
 
 
+def ready_now(home, orders):
+    """6.1.0 (KI-559): what the project's plan says can start at the same time (completion.py start_now); [] without a plan or its depends_on column."""
+    plan, log = neighbour("_runtime").registered("plan_file", home), pathlib.Path(home) / "DIRECTOR_LOG.md"
+    if plan is None or not plan.is_file():
+        return []
+    sent = [name for _, name, _ in dispatch_records(log.read_text(encoding="utf-8-sig", errors="replace"))] if log.is_file() else []
+    return neighbour("completion").start_now(plan, [re.split(r"[\\/]", str(name))[-1] for name in [*sent, *orders]])
+
+
 def order_steps(path):
     """[WARN ...] once per order (KI-425): which step this one is for and where the handover goes are not written."""
     text = pathlib.Path(path).read_text(encoding="utf-8-sig", errors="replace")
@@ -1136,6 +1145,12 @@ def main(argv=None):
             print("".join(f"{line}\n" for home in homes if home for line in neighbour("install").first_papers(home)), end="")
         except Exception as error:  # noqa: BLE001 - never stops a dispatch
             print(f"~ NOTE NOT_CHECKED 專案紀錄的空表（{type(error).__name__}）")
+            homes = set()
+        for home in filter(None, homes):
+            try:
+                print("".join(f"{line}\n" for line in ready_now(home, a.order)), end="")
+            except Exception as error:  # noqa: BLE001 - never stops a dispatch
+                print(f"~ NOTE NOT_CHECKED 計畫裡能同時開工的（{type(error).__name__}）")
         for path in absent:
             print(f"FAIL ORDER_MISSING {path}: 沒有這個工單檔，先不要派出；把檔案寫好、確認打得開，再跑一次")
             failed = True

@@ -2402,8 +2402,10 @@ def look(director, config=None, repo=None, rev=None, today=None, run=False, quic
         out.append(f"WARN REQUEST_VERSION_UNKNOWN {checkout.name}：沒辦法對版本")
     for code in SAYS:
         if code in found:
-            more = f" 等 {len(found[code])} 項" if len(found[code]) > SHOWN else ""
-            out.append(f"WARN {code} {'、'.join(found[code][:SHOWN])}{more}：{SAYS[code]}")
+            brief = quick and code == "CORRECTION_NO_CHECK"  # 6.1.0 (KI-559): at every start, and a third of all that was said there
+            most = 1 if brief else SHOWN
+            more = f" 等 {len(found[code])} 項" if len(found[code]) > most else ""
+            out.append(f"WARN {code} {'、'.join(found[code][:most])}{more}：{'講過兩次以上還只是文字，改成自動檢查（dw.py list 看全部和做法）' if brief else SAYS[code]}")
     out += stopped
     heard = _load("heard")
     more, readable, whole, copies = heard.waiting(director) if words and listed(director).is_file() else ([], not words, True, [])

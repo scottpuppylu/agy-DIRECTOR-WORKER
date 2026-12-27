@@ -1474,6 +1474,7 @@ def check_order(text, notes, roots=(), sent=False):
 NEW_FORM = (6, 0, 0)  # an order written for these rules or later has the six parts and the 想過 line; an older one is not asked for them
 THOUGHT = re.compile(r"^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?(?:想過|THOUGHT)(?:\*\*)?[ \t]*[:：=][ \t]*(.*(?:\n(?![ \t]*(?:$|\||#|\*\*\d|---)).+)*)", re.M)
 NO_WORDS = re.compile(r"[\s\-—–.。?？…]*|TODO|TBD|待補|待確認|未定|無|沒有|不用|不需要|x|n/?a|none", re.I)
+KNOWN = "新的工作線寫外面有沒有現成的（用什麼做、怎麼做、怎麼驗），小修改寫「不用查：原因」"  # KI-569: word for word in templates/WORK_ORDER.md and docs/02
 SIX_PARTS = {1: "為什麼做", 3: "已經知道什麼", 5: "怎麼看成品"}  # 2, 4 and 6 are held by the acceptance table, SCOPE / FORBIDDEN and STOP_RULES
 
 
@@ -1496,7 +1497,7 @@ def thought_problems(text):
         said = [l for l in part.group(1).splitlines() if not THOUGHT.match(l) and not l.lstrip().startswith("|")] if part else []
         rows = [l for l in part.group(1).splitlines() if l.lstrip().startswith("|")][2:] if part else []
         if part and no_words("\n".join(said)) and all(no_words(c) for l in rows for c in split_cells(l)):
-            problems.append(f"第 {number} 欄 {name}: empty（真的沒有就寫「沒有，因為…」）")
+            problems.append(f"第 {number} 欄 {name}: empty（{KNOWN if number == 3 else '真的沒有就寫「沒有，因為…」'}）")
     for key in ("ISSUED_BY", "PRIMARY_WORKER", "MODEL / EFFORT", "FALLBACK", "BASE_REF"):
         said = (order_value(text, key) or "").strip()
         if said and re.fullmatch(r"(?i)TODO|TBD|待補|待確認|未定|x|[-—?？]+", said):

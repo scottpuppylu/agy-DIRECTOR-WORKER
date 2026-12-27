@@ -99,6 +99,8 @@ def words_of(entry):
     return entry["said"] if entry.get("by") == "model" and entry.get("form") == "said" else ""
 def id_of(entry):
     return entry.get("key")
+def calls_of(entry):
+    return entry.get("calls") or []
 WORTH
 '''
 
@@ -114,6 +116,8 @@ def fix8_platform(tmp, worth="", command=""):
         spec = importlib.util.spec_from_file_location(f"fix8_{name}", pack / "tools" / f"{name}.py")
         out.append(importlib.util.module_from_spec(spec))
         spec.loader.exec_module(out[-1])
+    run_leaver()(out[0], lambda ident, line, said, now: [{"key": ident, "by": "model", "form": "call", "calls": [{"id": ident, "name": "Bash", "input": {"command": line}}]},
+                                                         {"key": ident + "x", "by": "tool", "form": "result", "calls": [{"id": ident, "text": said, "failed": False, "at": now}]}])
     return out
 
 

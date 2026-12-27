@@ -34,6 +34,9 @@ background of an order and records that only name it.
 have looks in what DW itself brings (its documents, registered rules, tools and templates, of the version in use: RULES_TEXT.jsonl), in the
 project's own files where ways of working are kept (practice_places), in what the user said, and with find in the rest. The words only sort. Nobody has to
 start it: first_look() is asked with the user's message, before work goes out and before a rule, a tool or an order is written (rule_hints.py).
+Words find only words. What is there under another name is chosen by its meaning from ways() (KI-559): one line for each tool with the need it answers ("for" in
+TOOL_WHEN.json), the project's own scripts (the first line of each), the tables of commands in its documents and its lists. A conversation gets it with the user's first message;
+before a new tool or table, and before work goes to somebody, one line reminds of it. `dw.py have` without words prints all of it.
 
 lessons reads ANTI_REPEAT_INDEX.md of the DIRECTOR folder ("have_it": {"lessons": "path"} in director_work.json names another file). With files: the
 entries that name one of them or its folder; else, and also, those that share a word with the work. An entry that happened twice comes
@@ -53,6 +56,7 @@ import contextlib
 import datetime
 import fnmatch
 import difflib
+import heapq
 import importlib.util
 import json
 import math
@@ -61,6 +65,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 HEADING = "## 專案裡已經有的（派工前自動查"
@@ -440,16 +445,291 @@ def spoken(row, most=200):
     return f"- {row[0]}{f'（{row[2]}）' if row[2] and row[2] not in row[0] else ''} {short(row[3], most)}"
 
 
-# 6.1.0 (KI-529, ten runs in Codex): what is told when the words of a request are too general to be like any rule ("a way of checking"): the ways of working every project with
-# DW has, each with the call that does it. A table of contents for the reader to judge by, never matched against the request.
+# ---- 6.1.0 (KI-559): what is there, one line each, for the reader to choose from by its meaning ----
+# Three times in one day the thing was there and the words of the request were not its words. So nothing is matched here: the need each tool answers is
+# written once beside the tool ("for" of TOOL_WHEN.json; the first line of a project's own script; the table of commands a project keeps), and this puts them under each other.
+
+LIST_HEAD = "現成的：照意思挑，有就用或改它，沒有才做新的（tools/名稱.py，用法加 --help；全部：dw.py have）"
+LIST_AGAIN = "先對一下前面那份「現成的」：有就用或改它，交給別人做也一樣；沒有才做新的"
+LIST_ASK = "先看「現成的」清單：dw.py have \"要做的事\"；有就用或改它，交給別人做也一樣"
+LINE_WAYS = "dw.py done 報告 工單：交件前一次查完｜dw.py pretest：送測前；做法：驗收 docs/07"
+LIST_WAYS = ("做法（已裝好、每天在用，接著用，只補缺的）：主動發想 docs/01、談需求 docs/12、派工 docs/02、檢查和驗收 docs/07（done 逐條對、先 pretest、打開成品看）、"
+             "記住他說的 docs/02、省額度 docs/04、教訓 docs/10")
+# What somebody gets who asks by himself (dw.py have): each way with what it does and the call for it, in place of the index above. 2026-12-27, trials with a real model: with
+# these lines it built on the checks that are installed, with the index alone it had read the same list and wrote its own from nothing.
 WAYS = (
+    "都裝好了，接著用，只補缺的；回他寫「原有：…；這次補：…」：",
     "- 發想：每一步先想有沒有更好的做法，大事先查別人怎麼做再提案（PURPOSE.md、docs/01、docs/06b）",
     "- 談需求：BRIEF.md 每項寫「怎麼算做到」，使用者確認才開工（docs/12）",
     "- 派工：工單寫範圍和驗收條件，`dw.py dispatch 工單`（docs/02）",
     "- 檢查、驗收：`dw.py done 報告 工單` 逐條對；測試前 `dw.py pretest`；成品要真的打開看（docs/07）",
-    "- 記住他說的：要求在 REQUESTS.md、決定在 DECISION_REGISTER.md，`dw.py list` 列出還沒做的（docs/06b）",
+    "- 記住他說的：要求在 REQUESTS.md、決定在 DECISION_REGISTER.md，`dw.py list` 列出還沒做的（docs/02）",
     "- 續接、額度、教訓：docs/06、docs/04、docs/10",
 )
+LIST_MOMENTS = "dw.py dispatch 工單｜done 報告 工單｜list｜usage｜pretest｜health：派工前、交件、還沒做的、額度、送測前、設定，各一次查完"
+LIST_DW, LIST_OWN, LIST_ORDERS = 720, 780, 700  # token_size() of DW's part, of the project's and of its past orders; ten times as many make none of them longer
+COMMAND_HEAD = re.compile(r"指令|命令|怎麼跑|執行|用法|commands?\b|usage\b|how to run", re.I)
+NAME_HEAD, FOR_HEAD = re.compile(r"名稱|工具|腳本|name\b|tools?\b|scripts?\b", re.I), re.compile(r"用途|做什麼|說明|purpose|what\b|description", re.I)
+KEPT_LIST = re.compile(r"inventory|leftover|unused|catalog|asset_index|installed|盤點|清單|清冊", re.I)
+TOOL_LIST = re.compile(r"tools?|scripts?|readme|commands?|checks?|工具|指令", re.I)
+NOT_IN_USE = re.compile(r"^(?:[._~]|test_|conftest|changelog)|(?:report|resume|review|history|handoff|plan|log)[^/]*\.md$|\.bak|[._-]bak[._-]|\.old-", re.I)
+WALK_NO = {"node_modules", "library", "temp", "tmp", "obj", "bin", "out", "dist", "build", "target", "logs", "backup", "venv", "site-packages", "samples", "tests", "fixtures", "orders", "reports", "templates"}
+WALK_SECONDS, WALK_DEEP, LIST_FILES = 0.7, 3, 300
+ALWAYS = 40  # the documents and folders changed last are read however busy the computer is; the clock is for the rest
+
+
+def token_size(text):
+    """No fewer tokens than a model counts, by the characters: 1.4 for one of Chinese, a third for another."""
+    wide = sum("\u3000" <= c <= "\uffef" for c in text)
+    return wide * 1.4 + (len(text) - wide) / 3
+
+
+def clause(text, most=24):
+    """What something says of itself, cut after the first clause that tells enough, at most MOST tokens."""
+    plain = re.sub(r"\s*（[^（）]*）|\s*\([^()]*\)", "", re.sub(r"[*`]|\[([^\]]*)\]\([^)]*\)", r"\1", text)).strip()
+    parts = re.split(r"([：，；。？！（(;:]|\.\s|,\s|\s[-—–]\s)", plain)
+    words = parts[0].strip()
+    for mark, more in zip(parts[1::2], parts[2::2]):
+        if token_size(words) >= 9 or mark[0] in "。.；;" and words:
+            break
+        words = f"{words}{mark}{more.strip()}" if words else more.strip()
+    return cut_to(words.strip(" ：，（(:,."), most)
+
+
+def cut_to(words, most):
+    """WORDS in at most MOST tokens."""
+    if token_size(words) <= most:
+        return words
+    while token_size(words) > most - 1:
+        words = words[:-1]
+    return words.rstrip() + "…"
+
+
+def md_files(repo, director):
+    """[(when it was last changed, document)] in which a project may keep a table of its commands, the one changed last first: of a checkout what git knows; else a
+    walk of WALK_SECONDS that takes the folder changed last first, for that is where the work is. Of a checkout below it only what lies at its top."""
+    names = {}
+    if (repo / ".git").exists():
+        for name in scope.repo_files(repo):
+            if name.lower().endswith(".md") and name.count("/") <= WALK_DEEP and not WALK_NO & {x.lower() for x in name.split("/")[:-1]}:
+                with contextlib.suppress(OSError):
+                    names[repo / name] = (repo / name).stat().st_mtime
+    else:
+        rest, end, seen = [(0, 0, str(repo))], time.monotonic() + WALK_SECONDS, 0
+        while rest and (seen < ALWAYS or time.monotonic() < end):
+            seen += 1
+            _, deep, at = heapq.heappop(rest)
+            with contextlib.suppress(OSError):
+                inside = list(os.scandir(at))
+                other = deep and any(e.name == ".git" for e in inside)
+                for e in inside:
+                    if e.is_dir(follow_symlinks=False):
+                        if not other and deep < WALK_DEEP and e.name.lower() not in WALK_NO and e.name[0] not in "._~":
+                            heapq.heappush(rest, (-e.stat(follow_symlinks=False).st_mtime, deep + 1, e.path))
+                    elif e.name.lower().endswith(".md"):
+                        names[pathlib.Path(e.path)] = e.stat().st_mtime
+    for path in director.glob("*.md") if director else ():
+        with contextlib.suppress(OSError):
+            names.setdefault(path, path.stat().st_mtime)
+    return sorted(((at, p) for p, at in names.items() if not NOT_IN_USE.search(p.name)), key=lambda r: -r[0])[:LIST_FILES]
+
+
+def command_rows(text, names=False):
+    """[what a command is for] of the tables that have a column of commands, most of its cells written as `code`. NAMES: also of those with a column of names and one of
+    what each is for (a list of tools; in other documents such a table is about something else)."""
+    if "|--" not in text and "| --" not in text and "|:-" not in text:
+        return []
+    out = []
+    for head, rows in _load("completion").tables(text):
+        find = lambda what, *no: next((n for n, c in enumerate(head) if n not in no and what.search(c)), None)  # noqa: B023, E731
+        runs = find(COMMAND_HEAD)
+        if runs is not None and sum(len(c) > runs and "`" in c[runs] for _, c in rows) * 2 < len(rows):
+            runs = None
+        name = find(NAME_HEAD, runs)
+        why = find(FOR_HEAD, runs, name)
+        if why is None and runs is not None:
+            why = next((n for n in range(len(head)) if n not in (runs, name)), name)
+        if why is None or runs is None and (name is None or not names):
+            continue
+        for _, cells in rows:
+            said = clause(cells[why]) if len(cells) > why else ""
+            if said and (runs is None or len(cells) > runs and cells[runs].strip(" `—-")):
+                out.append(f"{clause(cells[name], 12)} {said}" if name not in (None, why) and len(cells) > name else said)
+    return list(dict.fromkeys(out))
+
+
+def own_sources(director, repo):
+    """[(where, when it was last changed, [one thing it can do])] of the project itself, the one changed last first: that is where the work is."""
+    found, mine = [], set(_load("tool_use").table())
+    tops = [t for t in dict.fromkeys(p.resolve() for p in (repo, director) if p)]
+    where = lambda p: next((p.resolve().relative_to(t).as_posix() for t in tops if t in p.resolve().parents), p.name)  # noqa: E731
+    for folder in dict.fromkeys(f for top in tops for f in (top / n for n in sorted(TOOL_FOLDERS)) if f.is_dir()):
+        listed = set()
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+            listed = {pathlib.PurePath(f["path"]).name for f in json.loads(read(folder / "INSTALL_MANIFEST.json"))["files"]}
+        try:
+            files = sorted(p for p in folder.iterdir() if p.is_file() and SCRIPT.search(p.name) and not NOT_IN_USE.search(p.name) and p.name not in listed
+                           and not (folder.resolve() == HERE and p.stem in mine) and p.stat().st_size < 1 << 20)[:LIST_FILES]
+            rows = [(p.stat().st_mtime, f"{p.name} {clause(said_first(read(p)[:4000], p.name)[len(p.stem):].strip(' :：-—').removeprefix(p.name))}".strip()) for p in files]
+        except OSError:
+            continue
+        if rows:
+            found.append((where(folder) + "/", max(at for at, _ in rows), [r for _, r in rows]))
+    documents = md_files(repo, director)  # before the clock starts: git alone may take that long on a busy computer
+    end = time.monotonic() + WALK_SECONDS
+    for n, (at, path) in enumerate(documents):
+        if n >= ALWAYS and time.monotonic() > end:
+            break
+        with contextlib.suppress(OSError):
+            rows = command_rows(read(path), bool(TOOL_LIST.search(path.name))) if path.stat().st_size < 200_000 else []
+            if len(rows) >= 2:
+                found.append((where(path), at, rows))
+    out = []
+    for place, at, rows in sorted(found, key=lambda s: -s[1]):
+        if not any(len(set(rows) & set(other)) * 2 >= min(len(rows), len(other)) for _, _, other in out):  # an older copy of the same table
+            out.append((place, at, rows))
+    return out
+
+
+def past_orders(director, whole=False):
+    """One line with what was made here before: each order by its number and its title, or by its file's name when the title is only a code; those that differ in a number
+    at the end are one. All of them shorter before some are left out, the one changed last first. WHOLE: a line for each."""
+    folder = director / "orders" if director else None
+    files = sorted((p for p in folder.glob("*.md") if not NOT_IN_USE.search(p.name)), key=lambda p: -p.stat().st_mtime) if folder and folder.is_dir() else []
+    begin = re.sub(r"[^-_]*$", "", os.path.commonprefix([p.stem for p in files])) if len(files) > 1 else ""
+    rows = {}
+    for path in files:
+        stem, top = path.stem, [x.strip() for x in read(path)[:4000].splitlines() if x.strip()][:4]
+        title, said = next((x for x in top if x.startswith("#")), ""), ""
+        for line in top[:next((n for n, x in enumerate(top) if x.startswith("```")), 4)]:  # a title that is only a code: the line under it says what it is
+            said = said or clause(re.sub(r"\b[A-Z]+(?:[-_][A-Z0-9]+)+\b", " ", line.replace(stem, " ")).strip("# \t:：—–-"), 40)
+            said = said if sum(c > "\u3000" for c in said) >= 4 else ""
+        if whole:
+            rows[stem] = f"{stem} {said or cut_to(' '.join(title.lstrip('#').replace(stem, '').split()), 40)}"
+            continue
+        name = stem.removeprefix(begin)
+        number = re.match(r"\d+\w*(?=[-_]|$)", name)
+        same = re.sub(r"[-_]?\d+$", "", name) or name
+        words = f"{number[0] if number else same} {said}" if said else re.sub(r"[-_]+", " ", name if number else same)
+        rows.setdefault(name if number else same, " ".join(words.split()))
+    if not rows or whole:
+        return "\n".join(["做過的工單：", *rows.values()]) if rows else ""
+    rows, head = list(rows.values()), f"做過的工單 {folder.name}/（{len(files)}）："
+    room = LIST_ORDERS - token_size(head) - 12
+    most = next((m for m in range(24, 7, -1) if sum(min(m, token_size(row)) + 1.4 for row in rows) <= room), 8)
+    said = []
+    for row in rows:
+        row = cut_to(row, most)
+        room -= token_size(row) + 1.4
+        if room < 0:
+            break
+        said.append(row)
+    return head + "；".join(said) + (f"；還有 {len(rows) - len(said)} 件：dw.py have" if len(said) < len(rows) else "")
+
+
+def ways(director=None, repo=None, whole=False, line=None):
+    """The list: DW's tools with the need each answers, the calls that run several, the ways of working, and what the project itself can do. WHOLE: with no limit.
+    LINE: the folder a line of work is in: without what only the Director needs, with what its own checkout can do; of the rest of the project the places."""
+    table = _load("tool_use").table()
+    rows = [f"{name} {row['for']}" for name, row in table.items() if row.get("for") and (whole or not row.get("in")) and not (line and row.get("by") == "director")
+            and (HERE / f"{name}.py").is_file()]
+    out, left = [LIST_HEAD], LIST_DW - token_size(LIST_MOMENTS + LIST_WAYS)
+    for n, row in enumerate(rows):
+        left -= token_size(row) + 1
+        if left < 0 and not whole:
+            out.append(f"還有 {len(rows) - n} 支：dw.py have")
+            break
+        out.append(row)
+    out += [LINE_WAYS] if line else [LIST_MOMENTS, LIST_WAYS]
+    if not (director or repo):
+        return "\n".join(out)
+    director = pathlib.Path(director) if director else None
+    repo = pathlib.Path(repo) if repo else repo_of(director)
+    sources, places = own_sources(director, repo), ""
+    if line:
+        top = _load("_runtime").git_folders(pathlib.Path(line))[0] or pathlib.Path(line)
+        own = own_sources(None, top)
+        rest = [f"{place}（{len(rows)}）" for place, _, rows in sources if not any(set(rows) & set(mine) for _, _, mine in own)]
+        sources, places = own, f"專案別處還有：{'、'.join(rest[:6])}：dw.py have" if rest else ""
+    lists = sorted((p for p in (director.iterdir() if director and director.is_dir() else ()) if p.suffix.lower() in (".md", ".tsv", ".csv") and KEPT_LIST.search(p.stem)
+                    and not NOT_IN_USE.search(p.name)), key=lambda p: -p.stat().st_mtime)
+    last = places if line else f"專案的清單：{'、'.join(p.name for p in lists[:4])}{f' 等 {len(lists)} 份' if len(lists) > 4 else ''}" if lists else ""
+    left = LIST_OWN - token_size(last)
+    for n, (place, _, rows) in enumerate(sources):
+        rest = len(sources) - n
+        if left < 40 and not whole:
+            out.append(f"還有 {rest} 處：{'、'.join(p for p, _, _ in sources[n:n + 2])}")
+            break
+        head, said = f"專案 {place}（{len(rows)}）：", []
+        need = [token_size("；".join(r)) + 30 for _, _, r in sources[n:]]
+        room = (left if sum(need) <= left else max(left / min(rest, 3), left - sum(need[1:3]))) - token_size(head) - 10
+        most = next((m for m in range(30, 9, -1) if sum(min(m, token_size(row)) + 1.4 for row in rows) <= room), 10)  # all of them shorter before some of them not at all
+        for row in rows:
+            row = row if whole else cut_to(row, most)
+            room -= token_size(row) + 1.4
+            if room < 0 and not whole:
+                break
+            said.append(row)
+        out.append(head + "；".join(said) + (f"；還有 {len(rows) - len(said)} 個在檔裡" if len(said) < len(rows) else ""))
+        left -= token_size(out[-1])
+    return "\n".join(filter(None, [*out, last, "" if line else past_orders(director, whole)]))
+
+
+def with_ways(text):
+    """The answer to somebody who asks: TEXT (the list, or the line that reminds of it) with WAYS in place of the index."""
+    full = "\n".join(WAYS)
+    return text.replace(LIST_WAYS, full) if LIST_WAYS in text else f"{text}\n{full}"
+
+
+LIST_MARK, LIST_EVER = "559", "559 ever"  # in said_lines.json: a compaction clears the first (rule_hints.said_anew), not the second
+
+
+def list_given(state, session, ever=False):
+    """Has SESSION the list before it now? EVER: was it given in this conversation at all, before a compaction too?"""
+    return (LIST_EVER in (_seen(state, SAID_LINES) or {}).get(f"{session} list", [])) if ever else LIST_MARK in ((_seen(state, SAID_LINES) or {}).get(session) or [])
+
+
+def give_list(state, session, director, repo, line=None, also=()):
+    """The list, noted as given to SESSION, with the marks ALSO."""
+    text, book = ways(director, repo, line=line), _seen(state, SAID_LINES) or {}
+    book[session] = [*(book.get(session) or []), LIST_MARK, *also]
+    book[f"{session} list"] = [LIST_EVER]
+    _load("_runtime").ready_state_dir(pathlib.Path(state))
+    _load("_common").write_json_atomic(pathlib.Path(state) / SAID_LINES, dict(list(book.items())[-60:]))
+    return text
+
+
+SAID_LINES = "said_lines.json"  # what a conversation was told: rule_hints.SAID_FILE
+
+
+PASSING = {"temp", "tmp", "scratchpad", "$recycle.bin"}  # folders of what is thrown away again
+
+
+def new_things(tool_input, command, cwd, inside=()):
+    """The scripts and tables this call is about to make: files that are not there yet, by where it writes, not by the names its text speaks of. What goes into a temporary
+    folder that is not in the project (INSIDE), and a report or notes with a table in it, is no new tool."""
+    at, names, text = pathlib.Path(cwd or "."), [], command
+    if command:
+        if not MADE.search(command):
+            return []
+        for m in MADE.finditer(_load("hook_guard").strip_heredocs(command) if "<<" in command else command):
+            if m["cd"]:
+                at = at / here(m["cd"])
+            else:
+                names.append(at / here(m["to"] or m["put"]))
+    else:
+        name, _, text = named_in(tool_input, "", cwd)
+        names = [at / here(n) for n in name]
+    out = []
+    for path in dict.fromkeys(pathlib.Path(os.path.normpath(n)) for n in names if not re.search(r"[*?$%]", str(n))):
+        table = path.suffix.lower() in (".tsv", ".csv", ".xlsx") or path.suffix.lower() == ".md" and re.search(r"(?m)^\s*\|[\s:|-]*--[\s:|-]*$", text)
+        if not (SCRIPT.search(path.name) or table and not NOT_IN_USE.search(path.name)) or path.exists():
+            continue
+        if not PASSING & {x.lower() for x in path.parts} or any(pathlib.Path(top) in path.parents for top in inside if top):
+            out.append(path)
+    return out
+
+
 LIKE = 2.0  # closest(): with less than this in common the words are not alike, and a line shown as like it only misleads
 
 
@@ -458,17 +738,17 @@ def words_alike(text, score):
     return score >= min(LIKE, 0.3 * len(pairs(text)))
 
 
-def have(asked, director=None, repo=None, most=6, transcript=None):
-    """{"lines", "found"}: everything that may already be what ASKED wants. The words only sort."""
+def have(asked, director=None, repo=None, most=3, transcript=None):
+    """{"lines", "found"}: everything that may already be what ASKED wants: the list to choose from by its meaning, then what is like it in its words."""
     out, outside, looked, rows = [], [], [], dw_rows()
     near = [r for s, r in closest(asked, rows, most) if words_alike(asked, s)]
     if rows:
         looked.append((len(rows), f"條 DW {version()} 自己的規則、文件、工具、範本"))
     else:
         outside.append("DW 自己的規則和文件（工具旁邊沒有 RULES_TEXT.jsonl：重跑 install.py）")
-    out += ["DW 自己的（字面最像的在前；細節打開那一行）："] + [spoken(r) for r in near] if near else [
-        "DW 自己的：字面上沒有很像的，不代表沒有。這些做法已經裝好、每天在用；要訂的是其中一種就接著用，只補缺的：", *WAYS,
-        *(["docs 沒有裝在這裡：內文在 tools/RULES_TEXT.jsonl，搜檔名"] if rows and not (HERE.parent / "docs").is_dir() else [])]
+    out += ["DW 自己的（字面最像的在前；細節打開那一行）："] + [spoken(r, 120) for r in near] if near else []
+    if rows and not (HERE.parent / "docs").is_dir():
+        out.append("docs 沒有裝在這裡：內文在 tools/RULES_TEXT.jsonl，搜檔名")
     found = len(near)
     if director or repo:
         director = pathlib.Path(director) if director else None
@@ -479,7 +759,7 @@ def have(asked, director=None, repo=None, most=6, transcript=None):
             looked.append((len(files), "份專案寫做法的檔（規則、計劃、決定、教訓、記憶）"))
             outside += [f"太大沒讀：{'、'.join(left)}"] if left else []
             mine = [r for s, r in closest(asked, own, most) if s > 0.5]
-            out += ["專案自己的（和 DW 不同時照專案的）："] + [spoken(r) for r in mine] if mine else []
+            out += ["專案自己的（和 DW 不同時照專案的）："] + [spoken(r, 120) for r in mine] if mine else []
             said = [r for s, r in closest(asked, [[f"{r[3]}", "", r[0], r[1]] for r in told_rows(director)[0]], 3) if s > 0.5]
             out += ["使用者定過、糾正過的："] + [spoken(r) for r in said if spoken(r) not in out] if said else []
             stopped = stopped_words(read(director / "DECISION_REGISTER.md"))
@@ -524,6 +804,8 @@ REDIRECT = re.compile(r"(?<![0-9&>=<-])>{1,2}\s*[\"']?([^\s\"'<>|;&()]+)")
 WRITES = re.compile(r"\btee\b|write_text|write_bytes|\.write(?:lines)?\(|open\([^)\n]*,\s*[\"'][wax]|\bsed\s+(?:-\w+\s+)*-i|(?:Set|Add)-Content|Out-File|"
                     r"WriteAllText|AppendAllText|(?:write|append)File(?:Sync)?\(", re.I)
 NAMED = re.compile(r"[^\s\"'<>|;&()=,`]+\.\w{1,5}(?![\w.])")
+MADE = re.compile(r"(?:^|[;&|(\n])\s*(?:cd|pushd|Set-Location)\s+[\"']?(?P<cd>[^\s\"';&]+)|" + REDIRECT.pattern.replace("([^", "(?P<to>[^", 1) +
+                  r"|\b(?:tee|(?:Set|Add)-Content|Out-File)\s+(?:-a\s+|-\w*Path\s+)?[\"']?(?P<put>[^\s\"'<>|;&()-][^\s\"'<>|;&()]*)")
 
 
 def said_first(text, name):
@@ -549,16 +831,17 @@ def share(text, other):
     return max(part(pairs(text), other), part(pairs(other), text)) if len(pairs(text)) >= 6 else (sum(p in other.lower() for p in pairs(text)) / max(1, len(pairs(text))))
 
 
-def first_look(text, director, repo, path="", transcript=None):
-    """6.1.0 (KI-529, KI-540, KI-542): THE one question before work begins, work goes out or something is put to the user: [(reminder id, sentence, key)] of
-    what he said about it and what is there already, each with its place. [] when nothing is near. The words only sort; the reader decides."""
+def first_look(text, director, repo, path="", there=False, transcript=None):
+    """6.1.0 (KI-540, KI-542): what the user said about it before work begins, work goes out or something is put to him: [(reminder id, sentence, key)], each with its
+    place. [] when nothing is near. The words only sort; the reader decides. THERE (work that goes out, a rule or an order that is written): also the line of the project's own
+    plan, rules or notes that says in very like words that it is there. Not with his message, nor from DW's text and the decisions (KI-559: in nine replayed
+    conversations those lines were about something else); what goes by another name is chosen from ways()."""
     his = {r[0]: r for r in [*(his_about_file(director, repo, path, 1) if path else []), *(his_near(text, director) if text else [])]}
     out = [("H-544", f"他說過「{short(words, 56)}」（{key}{'，' + date if date else ''}{f'，講過 {times} 次' if times > 1 else ''}）", key) for key, words, times, _, date in list(his.values())[:2]]
-    if len(pairs(text)) >= 6:
+    if there and len(pairs(text)) >= 6:
         own, _ = practice_rows({f: k for f, k in practice_files(practice_places(director, repo, transcript)).items() if not_dw([f], director)})
-        told = {r[3] for r in told_rows(director)[0]}
-        at = re.sub(r".*/", "", path.replace("\\", "/"))
-        rows = [r for r in dw_rows() + own if r[0] not in told and r[3] not in text and not (at and r[0].startswith(at + ":"))]
+        told, at = {r[3] for r in told_rows(director)[0]}, re.sub(r".*/", "", path.replace("\\", "/"))
+        rows = [r for r in own if r[0] not in told and r[3] not in told and r[3] not in text and not r[0].startswith("DECISION_REGISTER") and not (at and r[0].startswith(at + ":"))]
         for score, r in closest(text[:600], rows, 1):
             if score >= 3 and share(text[:600], r[3]) >= 0.29 or score >= 2.5 and share(text[:600], r[3]) >= 0.35:  # measured on 285 real messages: below it, most lines were about something else
                 out.append(("H-529", f"已經有：{r[0]}「{part_like(r[3], text, 40)}」", r[0]))
@@ -571,23 +854,28 @@ def in_both(one, other, most=3):
     return sorted({w for w in found if len(w) >= (2 if re.search(r"[\u3400-\u9fff]", w) else 4)}, key=lambda w: (-len(w), one.find(w)))[:most]
 
 
-def about_to(tool_input, command, cwd, director, repo, transcript=None):
-    """[(path, "rule" | "tool", [text], [what goes])]: what this call is about to put into a file that says how the project works, or the new tool it is about
-    to make. By where the file is and what stands in it, never by what the words may mean. A line that is only changed is no new one, and what the
-    user decided (the decision register) is written down unasked."""
-    cwd = pathlib.Path(cwd or repo)
+def named_in(tool_input, command, cwd):
+    """(the files a call writes, the folder it starts from, what it writes)."""
+    cwd = pathlib.Path(cwd or ".")
     if command:
         names = [m[1] for m in REDIRECT.finditer(command)] + (NAMED.findall(command) if WRITES.search(command) else [])
         moved = re.match(r"\s*cd\s+[\"']?([^\s\"';&]+)", command)
         cwd = cwd / here(moved[1]) if moved else cwd
         text = "\n".join(command.splitlines()[1:] if "\n" in command.strip() else [a or b for a, b in re.findall(r"\"([^\"]{16,})\"|'([^']{16,})'", command)])
-        gone = []
     else:
         names = [next((tool_input[k] for k in ("file_path", "path", "notebook_path", "filename") if isinstance(tool_input.get(k), str)), "")]
         edits = [e for e in [tool_input, *(tool_input.get("edits") or [])] if isinstance(e, dict)]
         text = "\n".join(e[k] for e in edits for k in ("content", "new_string", "text") if isinstance(e.get(k), str))
-        gone = [line for e in edits if isinstance(e.get("old_string"), str) for line in e["old_string"].splitlines()]
-    names, out = list(dict.fromkeys(n for n in names if n and not re.search(r"[*?]|://", n))), []
+    return list(dict.fromkeys(n for n in names if n and not re.search(r"[*?]|://", n))), cwd, text
+
+
+def about_to(tool_input, command, cwd, director, repo, transcript=None):
+    """[(path, "rule" | "tool", [text], [what goes])]: what this call is about to put into a file that says how the project works, or the new tool it is about
+    to make. By where the file is and what stands in it, never by what the words may mean. A line that is only changed is no new one, and what the
+    user decided (the decision register) is written down unasked."""
+    names, cwd, text = named_in(tool_input, command, cwd or repo)
+    gone = [] if command else [line for e in [tool_input, *(tool_input.get("edits") or [])] if isinstance(e, dict) and isinstance(e.get("old_string"), str) for line in e["old_string"].splitlines()]
+    out = []
     places = practice_places(director, repo, transcript, watch=True) if names else []  # most calls write nothing: nothing is looked up for them
     for name in names:
         path = pathlib.Path(os.path.normpath(cwd / here(re.sub(r"^\$\{?\w+\}?/", "", name))))

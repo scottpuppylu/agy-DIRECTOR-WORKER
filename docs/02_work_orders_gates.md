@@ -15,7 +15,7 @@
 - 工單落檔：`DIRECTOR/orders/WO-<編號>-<短名>.md`，格式見 `templates/WORK_ORDER.md`。訊息只附路徑、一句摘要和必要的決定。
 - 必填：工單六欄，加上 `PRIMARY_WORKER / MODEL / EFFORT / FALLBACK / GOVERNANCE / BASE_REF / SCOPE / FORBIDDEN / ACCEPTANCE / DELIVERABLES / STOP_RULES`。後面這些缺一樣，`gate_check.py --order` 不過，派不出去；六欄裡純文字的（為什麼做、已經知道什麼、怎麼看成品）空白，總監檢查，不派。表頭每一欄從哪裡來：`templates/work_order/header.md`。
 - BASE_REF 寫 `origin/main @ <commit>`：派工前先 `git fetch`，填 fetch 後遠端分支的最新 commit（2.2.2）。`gate_check.py --order <工單> --repo <專案>` 會自己 fetch 再比：commit 不存在或落後遠端時印 `~ WARN BASE_REF`，加 `--strict-base` 判不過；fetch 失敗或不是 git checkout 會印「not compared with the remote」，不當作通過。故意從舊版開工就在工單寫明理由。開關在 `director_work.json` 的 `"base_ref"`（`check`、`fetch`、`strict`，預設 true／true／false）。
-- 六欄：為什麼做、做成怎樣算好、已經知道什麼、能動和不能動、怎麼看成品、誰做和做到哪先停。目標是接手的人不用猜：為什麼、使用者原話、怎樣算好、不能動什麼、何時停、會影響做法的結論寫在正文；其他細節用資料索引指過去（`templates/work_order/data_index.md`）。已知事實附證據等級（下面「證據等級」那一行）。沒有就寫「沒有，因為…」。索引到的檔案或段落不在、做的人打不開，不派（總監檢查）；工單沒結束前不能清掉那些檔。
+- 六欄：為什麼做、做成怎樣算好、已經知道什麼、能動和不能動、怎麼看成品、誰做和做到哪先停。「已經知道什麼」：新的工作線寫外面有沒有現成的（用什麼做、怎麼做、怎麼驗），小修改寫「不用查：原因」。為什麼、使用者原話、怎樣算好、不能動什麼、何時停、會影響做法的結論寫在正文；其他用資料索引指過去（`templates/work_order/data_index.md`）。已知事實附證據等級。索引到的檔案或段落不在、做的人打不開，不派；工單沒結束不能清那些檔。
 - 驗收條件每項有：ID、類型、要求、驗證方法、預期。結果（實際、證據、狀態）寫在 TASK REPORT 的 ACCEPTANCE 表，不寫回工單。Mock 和單元測試不能當成真實環境的驗收。
 - 類型 `AUTO / REVIEW / PO`：
   - AUTO：有指令可以重跑，總監重跑後判定。核准的指令寫在工單的 `CHECKS:`（`templates/work_order/acceptance.md`），派工雜湊一起鎖住。

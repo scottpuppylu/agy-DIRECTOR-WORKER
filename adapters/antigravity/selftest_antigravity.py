@@ -98,6 +98,8 @@ def run_py(script, args=None, stdin_text=None, cwd=None, check_zero=False, env_e
     )
     if check_zero and proc.returncode != 0:
         raise RuntimeError(f"{script} failed rc={proc.returncode}: {proc.stdout}\n{proc.stderr}")
+    if "紀錄印" in proc.stdout and "--session" in cmd:
+        _agy_ran(cmd[cmd.index("--session") + 1], " ".join(shlex.quote(x.replace("\\", "/")) for x in ["python", *cmd[2:]]), proc.stdout, cwd)
     return proc.returncode, proc.stdout, proc.stderr
 
 
@@ -904,7 +906,7 @@ def test_setup_doctor(tmp):
         ("force push -f", "git push -f origin main", "[G01]"),
         ("force-with-lease", "git push --force-with-lease origin main", "[G01]"),
         ("+refspec", "git push origin +main", "[G01]"),
-        ("reset --hard", "git reset --hard HEAD", "[D02]"),
+        ("reset --hard", "git reset --hard HEAD~1", "[D02]"),
         ("git clean -fdx", "git clean -fdx", "[D03]"),
         ("run_checks force push", None, "[G01]"),
     ):
@@ -2272,11 +2274,32 @@ def _agy_ask(i, options, answer_lines):
                       "Created At: 2026-12-12T02:10:00Z\nCompleted At: 2026-12-12T02:11:00Z\n" + "\n".join(answer_lines))]
 
 
+_AGY_RUNS = {}  # conversation -> [its log, its steps, [(how many steps stood before it, the call and its answer)]]
+
+
 def _agy_transcript(brain, cid, steps):
     tp = brain / cid / ".system_generated" / "logs" / "transcript.jsonl"
     tp.parent.mkdir(parents=True, exist_ok=True)
-    tp.write_text("".join(json.dumps(s, ensure_ascii=False) + "\n" for s in steps), encoding="utf-8")
+    talk = _AGY_RUNS.setdefault(cid, [tp, [], []])
+    talk[:2] = tp, list(steps)
+    out = list(steps)
+    for before, pair in reversed(talk[2]):
+        out[min(before, len(out)):0] = pair
+    tp.write_text("".join(json.dumps(s, ensure_ascii=False) + "\n" for s in out), encoding="utf-8")
     return tp
+
+
+def _agy_ran(cid, line, said, cwd):
+    """KI-586: a run of consent.py that records something stands in the conversation it was run in, as the host writes it; a yes without it counts nowhere."""
+    if cid not in _AGY_RUNS:
+        return
+    tp, steps, runs = _AGY_RUNS[cid]
+    at = 900 + 2 * len(runs)
+    now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    call = {"name": "run_command", "args": {"CommandLine": line, "Cwd": str(cwd or "")}}
+    runs.append((len(steps), [dict(_agy_step(at, "MODEL", "PLANNER_RESPONSE", tool_calls=[call]), created_at=now),
+                              dict(_agy_step(at + 1, "MODEL", "GENERIC", f"Created At: {now}\nCompleted At: {now}\n\nThe command exited with code 0.\nOutput:\n{said}"), created_at=now)]))
+    _agy_transcript(tp.parents[3], cid, steps)
 
 
 def _ki017_setup(tmp, name):
@@ -4256,7 +4279,7 @@ def test_ki_121_counterexamples_in_suite(tmp):
             ("AG53 cat oauth", P("run_command", {"CommandLine": "cat ~/.gemini/oauth_creds.json"}), "deny", "[AG53]"),
             ("AG_PROTECT write DIRECTOR/orders", P("write_file", {"Path": str(d2 / "orders" / "WO-001.md")}), "deny", ""),
             ("AG43 write .agents/hooks.json", P("write_file", {"Path": str(r2 / ".agents" / "hooks.json")}), "deny", ""),
-            ("D02 git reset --hard (4.0.0 P2-7)", P("run_command", {"CommandLine": "git reset --hard HEAD"}), "deny", "[D02]"),
+            ("D02 git reset --hard (4.0.0 P2-7)", P("run_command", {"CommandLine": "git reset --hard HEAD~1"}), "deny", "[D02]"),
             ("G01 git push --force (4.0.0 P2-7)", P("run_command", {"CommandLine": "git push --force origin main"}), "deny", "[G01]"),
             ("a git setting (soft rule relaxed)", P("run_command", {"CommandLine": "git config --global core.editor x"}), "allow", "")):
         _, dec, out, _ = hook_call(guard, hard, pay, cwd=r2)
@@ -6048,7 +6071,7 @@ def test_ki_487_agy_command_in_parts(tmp):
         ("force push, list", block, run(push)),
         ("force push, list under `command`", block, agy_tool_payload("run_command", {"command": push}, cid="c487", cwd=repo)),
         ("force push, beginner", hard, run(push)),
-        ("reset --hard, beginner", hard, run(["git", "reset", "--hard", "HEAD"])),
+        ("reset --hard, beginner", hard, run(["git", "reset", "--hard", "HEAD~1"])),
         ("oauth credential, reminders only", remind, run(["cat", "~/.gemini/oauth_creds.json"])),
         ("bash -lc", block, run(["bash", "-lc", "git push --force origin main"])),
         ("a list in run_checks", block, agy_tool_payload("call_mcp_tool", {"ServerName": "t", "ToolName": "run_checks",
@@ -6151,7 +6174,7 @@ SECONDS = {"test_400_adapter_wiring": 74, "test_600_agy_a_mark_before_the_call":
         "test_ki_299_agy_release": 153, "test_ki_359_agy_delivery": 13, "test_ki_369_agy_own_scratch": 160, "test_ki_372_agy_approval_read_first":
         17, "test_ki_372_agy_delete_files": 61, "test_ki_404_agy_reminders_arrive": 7, "test_ki_409_agy_real_pause": 11,
         "test_ki_448_agy_an_agreed_action_waits_for_no_card": 29, "test_ki_449_agy_the_wake_line_runs": 24, "test_ki_536_agy_told_runs_alone": 14, "test_ki_450_agy_the_own_pending_page":
-        9, "test_ki_582_agy_a_turn_the_platform_ended": 10, "test_ki_451_agy_a_reading_tool_is_not_asked_about": 14, "test_ki_474_agy_a_fast_reading_tool_reads_no_credentials": 84,
+        9, "test_ki_582_agy_a_turn_the_platform_ended": 10, "test_ki_586_agy_a_record_is_what_its_run_wrote": 40, "test_ki_451_agy_a_reading_tool_is_not_asked_about": 14, "test_ki_474_agy_a_fast_reading_tool_reads_no_credentials": 84,
         "test_b20_agy_language_said_once_and_resume_cap": 4, "test_ki_487_agy_command_in_parts": 17, "test_live_hygiene": 5, "test_remerge2_web_tools": 9, "test_setup_doctor": 50, "test_spec_gate_hook": 86, "test_sync_500_agy_ki080_081_083":
         32, "test_sync_500_agy_pause_one_verdict": 45}
 
@@ -6390,10 +6413,10 @@ def test_610_agy_the_flow_of_the_base(tmp):
     for mode in ((), ("--b7-pre-tool",), ("--hard-only",)):
         (repo / "only-here.md").unlink(missing_ok=True)
         run_git(repo, "checkout", "--", ".")
-        clean = guard("git reset --hard HEAD", *mode)
+        clean, moves = guard("git reset --hard HEAD", *mode), guard("git reset --hard HEAD~1", *mode)
         (repo / kept).write_text("not saved = 1\n", encoding="utf-8")
         dirty = guard("git reset --hard HEAD", *mode)
-        check(f"KI-517 agy {mode}: reset --hard with nothing to lose goes on (not where D02 is on, as in the base), and stops with work that is not saved", (clean["decision"], dirty["decision"]) == ("deny" if mode else "allow", "deny"), f"{clean} {dirty}"[:1500])
+        check(f"KI-517 agy {mode}: reset --hard with nothing to lose goes on, by every entry (KI-570 of the base), stops with work that is not saved, and always where the branch moves", (clean["decision"], dirty["decision"], moves["decision"]) == ("allow", "deny", "deny"), f"{clean} {dirty} {moves}"[:1500])
         (repo / "only-here.md").write_text("one copy\n", encoding="utf-8")
         got = guard("rm only-here.md", *mode)
         check(f"KI-544 agy {mode}: a delete git cannot bring back stops and names the way that keeps the file", got["decision"] == "deny" and "--trash" in got["reason"], str(got)[:900])
@@ -6608,6 +6631,74 @@ def test_ki_582_agy_a_turn_the_platform_ended(tmp):
     check("ki582 not said: in a subagent's conversation", "LAST_TURN_REFUSED" not in before_model("ki582sub-conv"), "")
 
 
+def test_ki_586_agy_a_record_is_what_its_run_wrote(tmp):
+    """6.1.0 (KI-586) on Antigravity: a yes counts as the run that recorded it wrote it into the conversation. Here an output can be shorter there than it was:
+    the log keeps the beginning and the end of a long one, with the whole in transcript_full.jsonl beside it, and of a very long output of a command only the end."""
+    repo, director, brain, env, ask = _b20_repo(tmp, "ki586 repo")
+    cid, later, push, main = "ki586aaa-conv", "ki586bbb-conv", "git push origin topic", "git push origin main"
+    books, log = repo / ".git" / "dw-consents", brain / cid / ".system_generated" / "logs" / "transcript.jsonl"
+    try:
+        _agy_transcript(brain, cid, [_agy_user(0, "以後 topic 都直接推，不用再問我")])
+        run = lambda who, *args: run_py(TOOLS / "consent.py", [args[0], "--session", who, "--cwd", str(repo), *args[1:]], cwd=repo, env_extra=env)  # noqa: E731
+        rc, out, err = run(cid, "grant", "--always", "--message", f"agy-{cid[:8]}-0", "--", *push.split())
+        plain = log.read_text(encoding="utf-8")
+        check("KI-586 agy a lasting yes is recorded, and its run is in the conversation", rc == 0 and "紀錄印" in plain, out + err)
+        _agy_transcript(brain, later, [_agy_user(0, "推上去")])
+        got = ask("agy_guard.py", push, later, "p0")
+        check("KI-586 agy in a later conversation what he said there is read first", got[0] == "deny" and "推上去" in got[1], str(got)[:500])
+        run(later, "read", "--session", cid, "--upto", f"agy-{later[:8]}-0", "--verdict", "沒收回")
+        made = {f: f.read_text(encoding="utf-8") for f in books.glob("*.json")}
+        go = lambda line, who=later: ask("agy_guard.py", line, who, f"p{time.monotonic_ns()}")  # noqa: E731
+        check("KI-586 agy then it is used there without asking, more than once", [go(push)[0], go(push)[0], go(push, cid)[0]] == ["allow"] * 3, str(go(push))[:600])
+
+        def change(**more):
+            for f, text in made.items():
+                book = json.loads(text)
+                for grant in book["grants"]:
+                    grant.update(more)
+                f.write_text(json.dumps(book, ensure_ascii=False), encoding="utf-8")
+        other = subprocess.run([PY, "-I", "-X", "utf8", "-c", "import importlib.util as u, json, shlex, sys; s = u.spec_from_file_location('c', sys.argv[1]); m = u.module_from_spec(s); s.loader.exec_module(m); "
+                              "print(json.dumps(m.resolve(shlex.split(sys.argv[2]), sys.argv[3])))", str(TOOLS / "consent.py"), main, str(repo)], cwd=repo, capture_output=True, encoding="utf-8").stdout
+        for what, more, line in (("the action, topic made main", {"action": json.loads(other)}, main), ("lasting made fifty times", {"always": None, "times": 50}, push)):
+            change(**more)
+            for who in (later, cid):
+                got = go(line, who)
+                check(f"KI-586 agy a record that was changed is refused: {what}, {'later' if who == later else 'here'}", got[0] == "deny" and ("對不上" in got[1] or "lasting" in what), str(got)[:600])
+        change()
+        check("KI-586 agy the record as it was counts again", go(push)[0] == "allow", str(go(push))[:600])
+
+        # the output of that run as the host keeps it
+        steps = [json.loads(line) for line in plain.splitlines()]
+        whole = steps[-1]["content"]
+        head, _, printed = whole.partition("Output:\n")
+        lines, room = printed.splitlines(keepends=True), "x" * 60 + "\n"
+
+        def kept(content, full=None):
+            log.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in [*steps[:-1], dict(steps[-1], content=content, **({"truncated_fields": ["content"]} if full else {}))]), encoding="utf-8")
+            companion = log.with_name("transcript_full.jsonl")
+            companion.unlink(missing_ok=True)
+            if full:
+                companion.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in [*steps[:-1], dict(steps[-1], content=full)]), encoding="utf-8")
+        mark = next(n for n in reversed(range(len(lines))) if "紀錄印" in lines[n])
+        for what, content, full, want in (
+                ("shortened, the whole beside it", head + "Output:\n<truncated 900 bytes>\n", whole, "allow"),
+                ("only the end is left, with the last line that names the mark", head + "Output:\n<truncated 26 lines>\n" + "".join(lines[mark:]), None, "allow"),
+                ("the end is left, and the mark is not in it", head + "Output:\n<truncated 26 lines>\n" + room * 5, None, "deny"),
+                ("the run is there and printed nothing", head + "Output:\n", None, "deny")):
+            kept(content, full)
+            got = go(push)
+            check(f"KI-586 agy an output cut short: {what}", got[0] == want and (want == "allow" or "不用再問使用者" in got[1]), str(got)[:700])
+        log.with_name("transcript_full.jsonl").unlink(missing_ok=True)
+        log.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in steps[:1]), encoding="utf-8")
+        got = go(push)
+        check("KI-586 agy no run in the conversation: he said it, and nobody recorded it", got[0] == "deny" and "不用再問使用者" in got[1], str(got)[:700])
+        kept(whole)
+        check("KI-586 agy the whole output is back: it counts", go(push)[0] == "allow", str(go(push))[:600])
+    finally:
+        for left in _agy_tool("agy_consent_reader").folder().glob("ki586*.jsonl"):
+            left.unlink()
+
+
 def test_ki_451_agy_a_reading_tool_is_not_asked_about(tmp):
     """6.0.0 KI-451, a step back from 5.1.0 (T5, T6, T8, T10): the reading tools of the agy-fast plugin were held with `what does this tool do`,
     in the general install through the base's own pre-tool run, and as call_mcp_tool because the server is agy-fast_fast there."""
@@ -6803,6 +6894,7 @@ def main(argv=None):
         _group(test_ki_536_agy_told_runs_alone, tmp)
         _group(test_ki_450_agy_the_own_pending_page, tmp)
         _group(test_ki_582_agy_a_turn_the_platform_ended, tmp)
+        _group(test_ki_586_agy_a_record_is_what_its_run_wrote, tmp)
         _group(test_ki_451_agy_a_reading_tool_is_not_asked_about, tmp)
         _group(test_ki_474_agy_a_fast_reading_tool_reads_no_credentials, tmp)
         _group(test_ki_506_agy_shown_files_are_not_shown_again, tmp)

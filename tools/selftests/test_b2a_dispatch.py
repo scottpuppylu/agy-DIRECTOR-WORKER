@@ -81,6 +81,9 @@ def test_b2a_one_command_reads_the_whole_order(tmp):
     code, out = b2a_send(root, template)
     left = [w for w in ("想過: empty", "第 1 欄", "第 3 欄", "第 5 欄", "PRIMARY_WORKER", "SCOPE", "AC-1") if w not in out]
     check("b2a 384 a blank order: every blank part is named and it does not go", code == 1 and not left, (left, out[-2500:]))
+    known = load_tool_240("gate_check").KNOWN
+    check("569 what is known: the form, the document and the message ask for what others have in the same words",
+          known in template and known in (TOOLS.parent / "docs/02_work_orders_gates.md").read_text(encoding="utf-8") and f"第 3 欄 已經知道什麼: empty（{known}）" in out, out[-1500:])
     line = next(l for l in B2A_ORDER.splitlines() if l.startswith("想過"))
     wrong = {}
     for words, ok in (("無", False), ("-", False), ("x", False), ("待確認", False), ("", False), ("不用", False), ("<比過哪些>", False),

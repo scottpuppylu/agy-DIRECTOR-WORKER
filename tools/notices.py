@@ -39,6 +39,7 @@ import os
 import pathlib
 import re
 import sys
+import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 BOX, TICK = "notices.json", "project_check.txt"
@@ -63,12 +64,8 @@ def _load(name):
     return module
 
 
-def read_box(state_dir):
-    try:
-        data = json.loads((pathlib.Path(state_dir) / BOX).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return {k: v for k, v in data.items() if isinstance(v, dict)} if isinstance(data, dict) else {}
+def read_box(state_dir, change=False):
+    return {k: v for k, v in read_json(pathlib.Path(state_dir) / BOX, change).items() if isinstance(v, dict)}
 
 
 def write_box(state_dir, box):
@@ -90,7 +87,7 @@ def home(folder):
 def post(state_dir, source, text, now=None, session=None):
     """Keep TEXT as the one open reminder of SOURCE (of one SESSION only, when given). True when the box changed."""
     try:
-        box, text = read_box(state_dir), str(text or "").strip()
+        box, text = read_box(state_dir, True), str(text or "").strip()
         most = MOST * 4 if source.startswith("stop:") else MOST  # KI-481: no shorter than the block it stands for
         text = text if len(text) <= most else text[:most - 1] + "…"
         if (box.get(source) or {}).get("text", "") == text:
@@ -163,7 +160,7 @@ def mode_check(state_dir, now=None):
 def given(state_dir, session, sources):
     """SESSION has the reminders of SOURCES now."""
     try:
-        box = read_box(state_dir)
+        box = read_box(state_dir, True)
         for source in sources:
             if source in box:
                 box[source]["given"] = ([*(box[source].get("given") or []), session])[-KEEP_SESSIONS:]
@@ -175,7 +172,7 @@ def given(state_dir, session, sources):
 def forget(state_dir, session):
     """KI-405: SESSION was compacted, so it no longer has what it was given: what is still open goes out again."""
     try:
-        box = read_box(state_dir)
+        box = read_box(state_dir, True)
         if any(session in (entry.get("given") or []) for entry in box.values()):
             for entry in box.values():
                 entry["given"] = [s for s in entry.get("given") or [] if s != session]
@@ -211,7 +208,7 @@ def told(state_dir, session, again=False):
         fresh = None if before is None else {key for key in now if before.get(key) != now[key]}
         gone = [key for key in before or {} if key not in now]  # taken out or replaced: the conversation has it still
         back = f"之前給你的這幾條不再算數（拿掉了或已被取代）：{'、'.join(gone[:20])}{f' 等 {len(gone)} 條' if len(gone) > 20 else ''}" if gone else ""
-        data = read_json(state / TOLD)
+        data = read_json(state / TOLD, True)
         data.pop(session, None)
         asked, notes = data.pop("asked", None) or [], {}
         if rest and not his:  # an index from before 6.1.0
@@ -237,12 +234,21 @@ def file_marks(paths):
     return "|".join(f"{p.name} {p.stat().st_mtime_ns} {p.stat().st_size}" for p in dict.fromkeys(map(pathlib.Path, paths)) if p.is_file())
 
 
-def read_json(path):
-    try:
-        data = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
+def read_json(path, change=False):
+    """What the file holds, {} when there is none. KI-572: one that is there and cannot be read now (another program has it open) is read again; for who
+    writes it back (CHANGE) it is an error then, not empty, or all that waits in it would be gone."""
+    path = pathlib.Path(path)
+    for last in (False, True):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except (FileNotFoundError, NotADirectoryError, ValueError):
+            return {}
+        except OSError:
+            if last and change:
+                raise
+            time.sleep(0 if last else 0.2)
+    return {}
 
 
 def write_json(state_dir, name, data):
@@ -264,7 +270,7 @@ def few(state_dir, who, lines, most=LINES):
 def keep_rest(state_dir, who, left):
     """What few() left over is kept, or the old rest taken away. A file is only written when it changes."""
     try:
-        data = read_json(pathlib.Path(state_dir) / REST)
+        data = read_json(pathlib.Path(state_dir) / REST, True)
         if data.get(who, []) == left:
             return
         data.pop(who, None)
@@ -283,7 +289,7 @@ def track(state_dir, lines, now=None):
     is its code and the names before its colon; a code that says nothing any more, or only about other names, was handled."""
     day = (now or datetime.datetime.now()).date().isoformat()
     try:
-        book = read_json(pathlib.Path(state_dir) / PROBLEMS)
+        book = read_json(pathlib.Path(state_dir) / PROBLEMS, True)
         before, out, here = json.dumps(book), [], set()
         for line in lines:
             hit = PROBLEM.match(line)
@@ -331,7 +337,7 @@ def report(state_dir):
 def count(state_dir, rule):
     """One more reminder RULE reached the agent."""
     try:
-        data = read_json(pathlib.Path(state_dir) / "hints_count.json")
+        data = read_json(pathlib.Path(state_dir) / "hints_count.json", True)
         data[str(rule)] = int(data.get(str(rule)) or 0) + 1
         write_json(state_dir, "hints_count.json", data)
     except Exception:  # noqa: BLE001
@@ -395,7 +401,7 @@ def still_open(state_dir, rows, now=None):
         stamp = stamp if stamp.tzinfo else stamp.astimezone()
         if not text or (stamp - datetime.datetime.fromisoformat(entry.get("checked") or entry["at"])).total_seconds() < RECHECK:
             return rows
-        box = read_box(state_dir)
+        box = read_box(state_dir, True)
         box["project"]["checked"] = stamp.isoformat(timespec="seconds")
         write_box(state_dir, box)  # before the look: one that takes too long for its hook is not done again at every call
         lines, whole = looked(pathlib.Path(state_dir).parent, None, now)
@@ -416,7 +422,7 @@ def still_open(state_dir, rows, now=None):
                 kept.append(now_says + (old[0] if old else "") if now_says else line)
         said = "\n".join(kept).strip()
         said = said if len(said) <= MOST else said[:MOST - 1] + "…"
-        box = read_box(state_dir)
+        box = read_box(state_dir, True)
         if said:
             box["project"]["text"] = said
         else:

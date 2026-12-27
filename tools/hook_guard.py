@@ -4513,7 +4513,15 @@ def files_under(path):
     return None if bad else out
 
 
-def delete_folder(commands, cwd):
+def goes_there(command, shell):
+    """Does the line's first command, a cd, change the folder of the rest? KI-575: not one in ( ), in a pipe, sent to the background or in an if."""
+    pieces = [(sep, text.strip()) for sep, text in top_segments(FD_DUP.sub(" ", command), shell)]
+    at = next((k for k, (_, text) in enumerate(pieces) if text and any(True for _ in simple_commands(text, shell))), 0)  # A=x; before it runs nothing
+    return bool(pieces) and (pieces[at][1].split() or [""])[0].lower() in CD_WORDS and not any(sep in ("(", "{") for sep, _ in pieces[:at + 1]) \
+        and (at + 1 >= len(pieces) or pieces[at + 1][0] not in ("|", "&"))
+
+
+def delete_folder(commands, cwd, command, shell):
     """Where the delete of a line runs: the hook folder, or the one folder the line goes to first; None when not known."""
     moves = [(k, [w for w in rest if not w.startswith("-")]) for k, (name, rest) in enumerate(commands) if name.lower() in CD_WORDS]
     if not moves:
@@ -4521,7 +4529,41 @@ def delete_folder(commands, cwd):
     if len(moves) > 1 or moves[0][0] or len(moves[0][1]) != 1 or re.search(r"[$%`*?]", moves[0][1][0]):
         return None
     folder = arg_path(moves[0][1][0], cwd)
-    return folder if os.path.isdir(folder) else None
+    return folder if os.path.isdir(folder) and goes_there(command, shell) else None
+
+
+OPENS = {"if", "then", "else", "elif", "for", "while", "until", "do", "case", "select", "function", "!"}  # what follows may not happen
+UNSEEN = {".", "source", "eval", "iex", "invoke-expression", "&", "popd", "pop-location", "alias"}  # may change the folder, and does not say to what
+
+
+def worked_out(data, command, shell, cwd, home):
+    """Does a delete of the line get a name from a command, rm $(...)? What it takes is only known when it runs: no way is offered (KI-574)."""
+    hidden = re.compile(r"\$\(" if shell == "powershell" else r"\$\(|`")
+    return any(hidden.search(text) and names_taken(data, list(simple_commands(FD_DUP.sub(" ", text), shell)), cwd, home) for _, text in top_segments(command, shell))
+
+
+def delete_spot(data, command, shell, cwd, home):
+    """KI-573: (the folder the deletes of a line run in, the names they take) when the line changes its folder once before them, or only after them; None
+    when that is not sure. Only for the line that is offered: whether the delete stops is judged without it."""
+    pieces, took, went, opened = release_pieces(command, shell, cwd), [], [], False
+    for k, (sep, text, _, _, _, folder) in enumerate(pieces):
+        commands = list(simple_commands(FD_DUP.sub(" ", text), shell))
+        first = (text.split() or [""])[0].lower()
+        if any(name.lower() in CD_WORDS for name, _ in commands) or re.search(r"(?i)(?<![\w-])(?:cd|chdir|pushd|set-location)(?![\w-])", text):
+            after = pieces[k + 1][0] if k + 1 < len(pieces) else ""
+            went.append((k, folder if first in CD_WORDS and sep in ("", ";", "\n", "&&") and after not in ("|", "&") and not opened and not re.search(r"[$%`*?{]", text) else None))
+        elif first in UNSEEN:
+            went.append((k, None))
+        opened = opened or first in OPENS or sep in ("(", "{")
+        named = names_taken(data, commands, folder or cwd, home)
+        if named:
+            took.append((k, folder, named))
+    before = [w for w in went if took and w[0] < took[-1][0]]
+    if not took or len(before) > 1 or before and (before[0][1] is None or before[0][0] > took[0][0]):
+        return None
+    if before and pieces[before[0][0]][0] == "&&" and any(p[0] != "&&" for p in pieces[before[0][0] + 1:took[-1][0] + 1]):
+        return None  # x && cd a; rm b: whether it went there is not known
+    return took[0][1] or cwd or os.getcwd(), [n for _, _, named in took for n in named]
 
 
 def files_taken(named, cwd):
@@ -4880,6 +4922,65 @@ def must_stay(call, paths, alone=False):
         return None, f"查不出能不能搬（{type(error).__name__}）"
 
 
+def spare_root(real, roots, home):
+    """(the folder whose recycle folder takes REAL, a path outside every project; ""), or (None, why there is none): the temporary folder it is in, else the
+    first folder of its disk."""
+    parts, name = real.split("/"), real.rsplit("/", 1)[-1]
+    temp = max((r for r in roots if real.startswith(r + "/")), key=len, default=None)
+    if temp:
+        return temp, ""
+    if len(parts) < 3:
+        return None, f"{name} 就在磁碟的根目錄"
+    if (real + "/").startswith(home.rstrip("/") + "/") or parts[1].lower() in PERSONAL | {"users", "home", "root"}:
+        return None, f"{name} 在個人資料夾裡"
+    return "/".join(parts[:2]), ""
+
+
+def spare_place(call, paths, alone=False):
+    """KI-574: (the folder whose recycle folder takes PATHS, ""), or (None, why not), for things outside every project: only what this conversation made itself
+    and no other one uses. ALONE: the program itself asks; whose they are was looked at by the hook. Not known is a reason."""
+    end, cwd = time.monotonic() + TEMP_SECONDS, call.get("cwd") if isinstance(call.get("cwd"), str) else os.getcwd()
+    try:
+        rt, spots = load_runtime(), set()
+        if rt.project_rule("own_scratch", cwd):
+            return None, "這個專案寫明只有清理員能刪檔"
+        (roots, evidence), home, config = temp_places(call), rule_path(str(pathlib.Path.home()), None), rt.config_for(cwd, stops=True)
+        for path in paths:
+            given = arg_path(str(path), cwd).rstrip("/\\")
+            name, real = os.path.basename(given), rule_path(given, cwd).rstrip("/")
+            if not os.path.lexists(given) or is_link(os.lstat(given)):
+                return None, f"{name} 是連結，或現在不在"
+            spot, why = spare_root(real, roots, home)
+            if why:
+                return None, why
+            parts = real.lower().split("/")
+            if ".dw_trash" in parts:
+                return None, f"{name} 已經在回收處，再刪就找不回來"
+            if {".git", ".claude", "director"} & set(parts) or project_folder(os.path.dirname(real))[0]:
+                return None, f"{name} 屬於別的專案"
+            if os.lstat(real).st_dev != os.stat(spot).st_dev:
+                return None, f"{name} 在另一顆硬碟，只能複製不能搬"
+            found = all_in(real, end)
+            if found is None:
+                return None, f"{name} 裡面有連結、版本庫，或太多看不完"
+            if any((real + "/").startswith(e + "/") or (e + "/").startswith(real + "/") for e in evidence):
+                return None, f"{name} 在證據資料夾"
+            if any(HANDED.search(os.path.basename(p)) for p, _ in found) or config and named_in_papers([real], [str(pathlib.Path(config).parent)], pads=[spot.rsplit("/", 1)[-1]]) is not None:
+                return None, f"{name} 是報告、工單，或被它們提到"
+            if not alone and not made_alone(call, real, found, end):
+                return None, f"{name} 不是這段對話自己建的，或別的對話也用過"
+            spots.add(spot)
+        return (spots.pop(), "") if len(spots) == 1 else (None, "它們分在不同的資料夾，一次搬一處")
+    except Exception as error:  # noqa: BLE001 - not known is no
+        return None, f"查不出能不能搬（{type(error).__name__}）"
+
+
+def trash_root(rest):
+    """The folder after --root of a line of delete_guard.py, or None."""
+    words = [str(w) for w in rest]
+    return next((words[k + 1] if w == "--root" else w[7:] for k, w in enumerate(words) if w == "--root" and k + 1 < len(words) or w.startswith("--root=")), None)
+
+
 def trash_words(name, rest, folder):
     """The paths a `python delete_guard.py --trash` line moves, or None when it is no such line."""
     words = [str(w) for w in rest]
@@ -4900,19 +5001,25 @@ def trash_words(name, rest, folder):
 
 
 def trash_line(call, named, base):
-    """(the line that moves what this delete names into the project's recycle folder, ""), or ("", why must_stay() is against it)."""
+    """(the line that moves what this delete names into a recycle folder, whose it is), or ("", why must_stay() or spare_place() is against it)."""
     paths = []
     for word, full in named:
         found = [full] if full else sorted(glob.glob(os.path.join(base, str(word)))) if re.search(r"[*?]", str(word)) and not re.search(r"[$%`{}\[\]]", str(word)) else []
         if not found:
             return "", ""
         paths += [p for p in found if os.path.lexists(p)]
-    stays = must_stay(dict(call, cwd=base), paths)[1] if paths else ""
-    if stays or not paths:
+    if not paths:
+        return "", ""
+    top, stays = must_stay(dict(call, cwd=base), paths)
+    more = "" if top == project_folder(call.get("cwd"))[0] else " --root "
+    if stays and (top is None or not any((rule_path(str(p), base) + "/").startswith(rule_path(str(top), None).rstrip("/") + "/") for p in paths)):
+        (top, stays), more = spare_place(call, [os.path.join(base, str(p)) for p in paths]), " --made-here --root "
+    root = load_common().shell_word(str(top).replace("\\", "/")) if more and top else ""
+    if stays or more and not root:
         return "", stays
     near = [os.path.relpath(p, call.get("cwd") or base).replace("\\", "/") for p in paths]
     tool = str(pathlib.Path(__file__).with_name("delete_guard.py")).replace("\\", "/")
-    return f'python -I -X utf8 "{tool}" --trash {load_common().shell_words(near)}', ""
+    return f'python -I -X utf8 "{tool}" --trash {load_common().shell_words(near)}{more}{root}', root or "專案"
 
 
 def keep_line(rest, folder):
@@ -4923,8 +5030,10 @@ def keep_line(rest, folder):
     if sub == "reset" and any(not str(a).startswith("-") and str(a) != "HEAD" for a in args):  # it takes commits off the branch too: that is asked about
         return ""
     place, common = git_place(rest, folder), load_common()
-    paths = [] if sub == "reset" or not place else [str(a) for a in args if not str(a).startswith("-") and os.path.lexists(os.path.join(place, str(a)))]
-    words = [common.shell_word(w) for w in ([str(place).replace("\\", "/")] if place else [None]) + (paths or ["."] * (sub == "clean"))]
+    if not place:  # KI-571: after `cd $NAME`; which folder that is, no line can say
+        return ""
+    paths = [] if sub == "reset" else [str(a) for a in args if not str(a).startswith("-") and os.path.lexists(os.path.join(place, str(a)))]
+    words = [common.shell_word(w) for w in [str(place).replace("\\", "/")] + (paths or ["."] * (sub == "clean"))]
     if None in words:
         return ""
     return " ".join([f"git -C {words[0]} stash push", *["-u"] * (sub == "clean"), f"-m dw-{datetime.datetime.now():%m%d-%H%M%S}", *["--", *words[1:]][:len(words) if words[1:] else 0]])
@@ -4941,7 +5050,7 @@ def own_line(call):
     viewed = shell_view(call)
     line, shell = line_text(viewed), "powershell" if viewed.get("tool_name") == "PowerShell" else "bash"
     commands = list(simple_commands(FD_DUP.sub(" ", strip_heredocs(line) if shell == "bash" else line), shell))
-    base = delete_folder(commands, call.get("cwd"))
+    base = delete_folder(commands, call.get("cwd"), strip_heredocs(line) if shell == "bash" else line, shell)
     data = load_rules(str(pathlib.Path(__file__).with_name("guard_rules.json")))
     return bool(base) and own_temp(viewed, names_taken(data, commands, base, rule_path(str(pathlib.Path.home()), None)), commands, base)
 
@@ -4982,7 +5091,9 @@ def delete_check(data, hits, commands, cwd, home, now=None, call=None):
                    if name.lower() in ("find", "remove-item", "ri", "rm", "del", "erase", "rd") for w in words)
     if scratch and (not wide or filtered):  # names written out one by one are a list somebody chose
         return rest
-    base = delete_folder(commands, cwd)
+    shell = "powershell" if call and call.get("tool_name") == "PowerShell" else "bash"
+    line = line_text(call) if call else ""
+    base = delete_folder(commands, cwd, strip_heredocs(line) if shell == "bash" else line, shell)
     files = None
     if named and call and base:
         files = files_taken([(w, full and arg_path(w, base)) for w, full in (wide if scratch else named)], base)
@@ -6996,6 +7107,7 @@ def load_consent():
     spec = importlib.util.spec_from_file_location("dw_consent", pathlib.Path(__file__).with_name("consent.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    module.GUARD[:] = [type("Guard", (), {name: staticmethod(globals()[name]) for name in ("consent_run", "consent_words", "simple_commands")})]  # it needs no second one
     return module
 
 
@@ -7760,7 +7872,7 @@ def asked_about(call, data=None, profile="worker", hits=None, notes=(), config=N
         if category == "delete":
             flat = PS_LIST.sub(r" \1 ", command) if shell == "powershell" else command  # @('a', 'b') is the list 'a', 'b'
             commands = commands if flat == command else list(simple_commands(FD_DUP.sub(" ", flat), shell))
-            base = delete_folder(commands, cwd)
+            base = delete_folder(commands, cwd, command, shell)
             named = names_taken(data, commands, base, home) if base else []
             if named and all(full for _, full in named) and (all(comes_back(full) for _, full in named) or all_own(call, named, flat, shell)):
                 continue
@@ -7771,14 +7883,17 @@ def asked_about(call, data=None, profile="worker", hits=None, notes=(), config=N
         why = re.sub(r"\S+ 還沒查過能不能刪（KI-165）。.*?過了再刪。?", "", why) if category == "delete" else why  # with his yes it is not looked for
         said = ask_text(category, why + ("" if NOT_LET in why else not_let(notes)),
                         needs_yes(command, shell, cwd, data, profile, [x["match"] for x in data["rules"] if x.get("id") == rule], home))
-        if category == "delete" and named and base and not any(" --verdict " in n for n in notes):  # he said more since his yes: that is read first
-            line, stays = trash_line(call, named, base)
-            said = undo_text("刪掉就沒有了", line, "會搬到專案的回收處（.dw_trash），同一支程式加 --restore 檔名就找回來；清空回收處要他同意。", said) if line else (
+        spot = category == "delete" and ((base, named) if base else delete_spot(data, command, shell, cwd, home))
+        if spot and spot[1] and not worked_out(data, command, shell, cwd, home) and not any(" --verdict " in n for n in notes):  # he said more since his yes: that is read first
+            line, stays = trash_line(call, spot[1], spot[0])
+            said = undo_text("刪掉就沒有了", line, f"會搬到{stays}的回收處（.dw_trash），同一支程式會印出找回的那一行；清空回收處要他同意。", said) if line else (
                 said.replace("查不到紀錄。", f"查不到紀錄。不能改搬到回收處：{stays}。", 1) if stays else said)
         return rule, SIX[category], said
     for name, rest in commands:  # 6.1.0 (KI-544): the line that moves to the recycle folder, given by the stop above
         moved = trash_words(name, rest, cwd) if not {"--repo", "--refs"} & set(map(str, rest)) else None
-        stays = must_stay(call, [p for p in moved if os.path.lexists(p)])[1] if moved else ""
+        root = trash_root(rest)
+        there = [p for p in moved or () if os.path.lexists(p)]
+        stays = "" if not moved else spare_place(call, there)[1] if there and "--made-here" in rest else must_stay(dict(call, cwd=arg_path(root, cwd)) if root else call, there)[1]
         if stays:
             return "G10", SIX["delete"], ask_text("delete", f"不能直接搬到回收處：{stays}", [])
     if re.search(r"(?i)\b(?:rsync|robocopy)\b", command):
@@ -9112,9 +9227,20 @@ def scratch_spots(rule, call):
     return spots
 
 
+def resets_nothing(call):
+    """Is this call `git reset --hard` (HEAD) alone, where git says nothing is there to lose? The branch stays where it is. Both entries ask here."""
+    given, folder = call.get("tool_input"), call.get("cwd") if isinstance(call.get("cwd"), str) else os.getcwd()
+    command = given.get("command") if isinstance(given, dict) else None
+    if not isinstance(command, str) or not re.fullmatch(r"\s*git(?:\s+-C\s+[^\s;&|]+)?\s+reset\s+--hard(?:\s+HEAD)?\s*", command):
+        return False
+    return all(name == "git" and not git_loses(rest, folder) for name, rest in simple_commands(command, "powershell" if call.get("tool_name") == "PowerShell" else "bash"))
+
+
 def danger_hit(rules, lines, written, cwd, home, call=None):
     """The first rule a command line or a written path hits, or None."""
     for rule in rules:
+        if call is not None and rule["id"] == "D02" and any(rule["match"].search(line) for line in lines) and resets_nothing(call):
+            continue
         if call is not None and rule["id"] == "D04" and any(rule["match"].search(line) for line in lines) and (own_scratch(rule, call) or own_line(call)):
             continue
         if any(rule["match"].search(line) and not (rule["unless"] and rule["unless"].search(line)) for line in lines):
@@ -9686,9 +9812,8 @@ def judged(a, seen):
         gone = settled(data, name.startswith("mcp__") and load_consent().tool_kind(call.get("cwd") or os.getcwd(), name, re.match(r"mcp__.+?(?=__)|", name).group(0)))
         hits = [h for h in hits if h[1] not in gone]
     deny, ask = first(hits, "deny"), first(hits, "ask")
-    if a.mode == "block" and why and not stop and not a.only and label == "builtin" and not held_back and isinstance(command, str) \
-            and re.fullmatch(r"\s*git(?:\s+-C\s+[^\s;&|]+)?\s+reset\s+--hard(?:\s+HEAD)?\s*", command):
-        why = None  # git was asked (git_loses): nothing uncommitted is there to lose, and the branch stays where it is
+    if a.mode == "block" and why and not stop and not a.only and label == "builtin" and not held_back and resets_nothing(original):
+        why = None
     # KI-544: a stop with a way that takes nothing away is as good as the deny of the same rule, which knows no such way
     free = stop and COPY in stop[2] and label != "protected" and not held_back and all(h[1] == stop[0] for h in hits if h[0] == "deny")
     if stop and (free or not (a.mode == "block" and (deny or why))):  # 6.0.0 (KI-418): in every mode, asked or not

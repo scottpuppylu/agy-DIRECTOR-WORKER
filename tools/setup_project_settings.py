@@ -154,7 +154,8 @@ STOP = pathlib.Path(__file__).resolve().parent / "stop_gate.py"
 LANG_EVENTS = (("Stop", "stop"), ("UserPromptSubmit", "prompt"))
 INJECT_MATCHER = "Read|WebFetch|WebSearch|Bash|PowerShell|Grep|mcp__.*"
 # 5.1.0 (KI-312): a command the hook stops in Bash ran in an MCP terminal. Not mcp__.*: that starts the hook for every call
-SHELL_MATCHER = ("Bash|PowerShell|mcp__.*([Tt]erminal|TERMINAL|[Pp]rocess|PROCESS|[Ss]hell|SHELL|[Cc]ommand|COMMAND|[Ee]xec|EXEC).*")
+# 6.1.0 (KI-545, KI-559): a question with choices and work handed out go through it too, for what is said before them (rule_hints.py)
+SHELL_MATCHER = ("Bash|PowerShell|^(?:AskUserQuestion|Agent|Task)$|mcp__.*([Tt]erminal|TERMINAL|[Pp]rocess|PROCESS|[Ss]hell|SHELL|[Cc]ommand|COMMAND|[Ee]xec|EXEC).*")
 HOOK = {"matcher": SHELL_MATCHER, "hooks": [{"type": "command", "command":
         f'"{pathlib.Path(sys.executable).as_posix()}" -I -X utf8 "{SAFE.as_posix()}"', "onFailure": "block"}]}  # KI-556: it stops the six kinds in every mode
 # 6.0.0 (KI-476): how long a hook may take, in seconds. Only programs this tool writes as hooks; another tool of this folder in a hook of the project keeps what it has

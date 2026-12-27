@@ -159,6 +159,9 @@ def test_610_560_every_moment_is_named(tmp):
     check("560: one without a hook says what is missing and what puts it in", any("SessionStart：沒接" in line and "--resume-inject" in line for line in got), got)
     check("560: a hook of the project's own is not taken for ours", any("PreToolUse：DW 的沒接" in line and "msg_gate" in line for line in got), got)
     check("560: connected and never run", sum("還沒看到觸發過" in line for line in got) == 2, got)
+    f502_write(tmp / "bare", {"tools/x.txt": "", "adapters/x/VARIANT.json": json.dumps({"hook_files": {"none": "推送前的檢查掛在 git"}})})
+    bare = [x for x in run("doctor.py", "--repo", repo, "--director", repo / "DIRECTOR", "--variant-tools", tmp / "bare/tools")[1].splitlines() if " hooks: " in x]
+    check("560: a platform without hooks: what it has, and nothing to connect", len(bare) == 1 and "推送前的檢查掛在 git" in bare[0] and "接了" not in bare[0] and "setup_project" not in bare[0], bare)
     call = {"hook_event_name": "PostToolUse", "tool_name": "WebFetch", "tool_input": {}, "tool_response": "ok", "session_id": "s", "cwd": str(repo)}
     clean = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "DW_"))}
     subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "inject_scan.py"), "hook"], input=json.dumps(call), encoding="utf-8", capture_output=True, cwd=repo, env=clean)

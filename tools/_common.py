@@ -53,6 +53,7 @@ import pathlib
 import re
 import stat
 import sys
+import time
 
 TAIL_BYTES = 64 * 1024
 
@@ -102,7 +103,11 @@ def write_bytes_atomic(path, data, exclusive=False):
         if exclusive:
             _link_exclusive(temp, target)
         else:
-            os.replace(temp, str(target))
+            try:
+                os.replace(temp, str(target))
+            except PermissionError:  # KI-572: Windows refuses while another program has the old file open: once more
+                time.sleep(0.2)
+                os.replace(temp, str(target))
     except BaseException:
         with contextlib.suppress(OSError):
             os.unlink(temp)

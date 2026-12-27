@@ -185,6 +185,11 @@ FIX9_CALLS = '''def calls_of(entry):
 '''
 
 
+def fix9_run(ident, line, said, now):
+    """The lines a run leaves in a conversation of FIX9_CALLS."""
+    return [{"key": ident, "by": "model", "when": now, "ran": line}, {"key": ident + "x", "by": "tool", "when": now, "of": ident, "out": said, "bad": False}]
+
+
 def test_fix9_a_platforms_checks_of_words(tmp):
     """read_and_go in VARIANT.json adds the names of a platform's own checks that stop at words; a name nobody knows, or one of the base with another meaning, lets nothing go."""
     top = tmp / "fix9top"
@@ -257,7 +262,7 @@ def test_fix9_what_ran_in_another_form(tmp):
         return path
     for kind, more in (("with calls_of", FIX9_CALLS), ("without calls_of", ""), ("a calls_of that breaks", "def calls_of(entry):\n    return entry['nothing']\n")):
         tools = fix9_pack(tmp / f"p{len(more)}", {"consent_reader": "adapters/other/reader.py"}, **{"adapters/other/reader.py": FIX9_READER.replace("MORE", more)})
-        consent, reads = fix9_load(tools, "consent")[0], kind == "with calls_of"
+        consent, reads = run_leaver()(fix9_load(tools, "consent")[0], fix9_run), kind == "with calls_of"
 
         def grant(rows, age=old, **options):
             k.forget()
@@ -287,13 +292,12 @@ def test_fix9_what_ran_in_another_form(tmp):
         if not reads:
             grant(asked, times=1)
             action, call = consent.resolve(shlex.split(push), str(k.repo)), {"cwd": str(k.repo), "session_id": "chat", "transcript_path": str(k.transcript), "look": True}
-            first = bool(consent.check(action, call)[0])
-            write([*asked, row(2, "model", ran="sh send.sh")])
-            check(f"fix9 form: {kind}: a second look cannot be told from a use", [first, bool(consent.check(action, call)[0])] == [True, False])
+            found, why = consent.check(action, call)
+            check(f"fix9 form: {kind}: nobody can see how a yes was recorded: it does not count, and it says so (KI-586)", found is None and "看不出登記它的那一次執行" in why, why)
     # the platform keeps each day's conversations in a folder of its own
     for kind, more, want in (("says which are its own", "def same_host(kept, source):\n    return 'days' in kept and 'days' in source\n", True), ("does not say", "", False), ("says something else than yes", "def same_host(kept, source):\n    return 'maybe'\n", False)):
         tools = fix9_pack(tmp / f"h{len(more)}", {"consent_reader": "adapters/other/reader.py"}, **{"adapters/other/reader.py": FIX9_READER.replace("MORE", FIX9_CALLS + more)})
-        consent = fix9_load(tools, "consent")[0]
+        consent = run_leaver()(fix9_load(tools, "consent")[0], fix9_run)
         k.forget()
         os.utime(config, (old, old))
         first, second = write(asked, k.home / "days" / "22" / "one.jsonl"), write(asked, k.home / "days" / "23" / "one.jsonl")

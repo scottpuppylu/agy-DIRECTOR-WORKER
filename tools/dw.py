@@ -8,7 +8,7 @@ found, and says what was not looked at. The tools keep their names and options; 
   python -I -X utf8 tools/dw.py health                     the set-up: guards, settings, folders, which guards this project has wired and which not;
                                                            what the project has and what could be put together (--map: all of it, KI-390)
   python -I -X utf8 tools/dw.py usage [--days 7]           where the tokens went, looking again at logs, standing still
-  python -I -X utf8 tools/dw.py have "what you want to do"  is it there already (KI-529): DW's own rules, documents, tools and templates, the project's
+  python -I -X utf8 tools/dw.py have "what you want to do"  what is there, to choose from by its meaning (without words: all of it, KI-559), and what is like it in words (KI-529): DW's own rules, documents, tools and templates, the project's
                                                            ways of working, what the user said, files and branches
   python -I -X utf8 tools/dw.py pretest [CHANGED ...]      the checks the project set up, before a test on a shared machine
 
@@ -459,8 +459,6 @@ def main(argv=None):
         ap.error("--map goes with health")
     if a.what == "dispatch" and not a.files or a.what == "done" and len(a.files) != 2:
         ap.error("dispatch needs the order file(s); done needs REPORT ORDER")
-    if a.what == "have" and not " ".join(a.files).strip() and not a.dry_run:
-        ap.error("have needs what you want to do")
     if a.files and a.what not in ("dispatch", "done", "pretest", "have"):
         ap.error(f"{a.what} takes no file")
     runtime, repo = _load("_runtime"), pathlib.Path(a.repo).resolve()
@@ -476,8 +474,15 @@ def main(argv=None):
         if a.dry_run:
             print(f"已經有的: have_it.py have() {' '.join(a.files)}".rstrip())
             return 0
-        result = _load("have_it").have(" ".join(a.files), director, repo if director else None)
-        print("\n".join([*result["lines"], f"DW have: {'FOUND' if result['found'] else 'NONE'} found={result['found']}"]))
+        have = _load("have_it")
+        if not " ".join(a.files).strip():  # KI-559: all there is, to choose from
+            print(have.with_ways(have.ways(director, repo if director else None, whole=True)))
+            return 0
+        state, session = runtime.project_state(repo) if director else None, runtime.own_session()
+        there = bool(state and session and have.list_given(state, session))
+        print(have.with_ways(have.LIST_AGAIN if there else have.give_list(state, session, director, repo) if state and session else have.ways(director, repo if director else None)))
+        result = have.have(" ".join(a.files), director, repo if director else None)
+        print("\n".join([*result["lines"], f"DW have: {'FOUND' if result['found'] else 'NONE'} found={result['found']}{'' if result['found'] else '（字面上沒有；先照意思對「現成的」那份）'}"]))
         return 0
     if director is None:
         print(f"DW {a.what}: NOT_CHECKED " + (runtime.no_project(repo) or "這裡沒有 director_work.json，也沒有 DIRECTOR 資料夾：用 --repo 指到專案"))
@@ -544,7 +549,8 @@ def main(argv=None):
             print("\n".join(shown(text, a.all, a.what == "start" and tool == "resume_inject" or a.what == "dispatch" and tool in ("have_it", "gate_check"))) or "（沒有要說的）")
             if a.what == "dispatch" and tool == "dispatch_check":  # KI-457: how many parts an order lacks is always said, also when it is not held
                 lacks = [line for line in text.splitlines() if re.search(r"ORDER_FIELDS .*少 \d+ 項", line)]
-                print("".join(f"{line}\n" for line in lacks if a.all is False and line not in shown(text)), end="")
+                now = [line for line in text.splitlines() if line.startswith("READY_NOW ")]  # KI-559: what else can start is no fault, and is said
+                print("".join(f"{line}\n" for line in [*lacks, *now] if a.all is False and line not in shown(text)), end="")
                 skipped += [f"工單是不是升級前的（{line.split('ORDER_FIELDS ')[1].split('：')[0]}）" for line in lacks if "NOT_CHECKED ORDER_FIELDS" in line]
             if code or any(BAD.search(line) for line in text.splitlines()):
                 todo.append(what)
@@ -568,4 +574,4 @@ def main(argv=None):
 
 if __name__ == "__main__":
     os.environ.setdefault("PYTHONUTF8", "1")
-    sys.exit(_load("_runtime").within(main))
+    sys.exit(_load("_runtime").within(main, **({"most": 5000} if sys.argv[1:2] == ["have"] else {})))

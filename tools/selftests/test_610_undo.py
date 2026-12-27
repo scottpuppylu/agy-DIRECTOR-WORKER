@@ -47,6 +47,19 @@ def given_610(text):
     return found and found[1]
 
 
+def test_610_585_a_pid_given_away_again_has_no_old_children(tmp):
+    """KI-585: the list of what still runs of a tree took the services of the whole PC for children of a new process: Windows had given it the number of a
+    process that ended long ago. What started before its parent is not its child; a start that cannot be read stays in the list."""
+    procs = {5: (1, 0, "new", ""), 7: (5, 0, "its child", ""), 8: (7, 0, "a child of that", ""), 6: (5, 0, "of the old 5", ""), 60: (6, 0, "a service", ""), 9: (5, 0, "not to be read", "")}
+    born = {5: 1000.0, 7: 1001.0, 8: 1002.0, 6: 10.0, 60: 11.0}.get
+    pause = load_tool_240("pause_ctl")
+    check("610 585 only what started after its parent", pause.tree([5], procs, born) == {5, 7, 8, 9}, pause.tree([5], procs, born))
+    check("610 585 the old one asked for by its own number", pause.tree([6], procs, born) == {6, 60}, pause.tree([6], procs, born))
+    broken = mutant(TOOLS / "pause_ctl.py", [(" and not older(c, pid)", "")], "pause585")
+    if broken:
+        killed("610 585 every number is taken for a parent", 60 in broken.tree([5], procs, born))
+
+
 def test_610_544_deletes_go_to_the_recycle_folder(tmp):
     """A file of the project: the stop gives the line that moves it, that line runs without a question, and it comes back as it was. What lies outside, is
     named by a work order, is in use by another conversation or is a record of the project is asked about, and so is emptying the recycle folder."""
@@ -97,6 +110,45 @@ def test_610_544_deletes_go_to_the_recycle_folder(tmp):
                 killed(f"610 544 {name}", module.asks_first(names[seen]) is None)
 
 
+def test_610_573_the_folder_the_line_goes_to(tmp):
+    """KI-573: a line that changes its folder still stops, and is given the way to the recycle folder, for the file of the folder it really runs in. Where that
+    is not sure (two changes, a variable, one that may not happen, a script that could move it) nothing is offered: a file of the same name lies in each place."""
+    k = Undo610(tmp / "undo_moves")
+    f502_write(k.repo, {"x.dat": "top", "sub/x.dat": "sub", "sub/in/x.dat": "in", "go.sh": "cd sub\n"})
+    other = k.top / "other"
+    f502_write(other, {"x.dat": "other", "DIRECTOR/DIRECTOR_LOG.md": "# log\n"})
+    subprocess.run(["git", "init", "-q", str(other)], check=True, capture_output=True)
+    files = {"top": k.repo / "x.dat", "sub": k.repo / "sub/x.dat", "in": k.repo / "sub/in/x.dat", "other": other / "x.dat"}
+    for line, takes in (("rm x.dat; cd sub", "top"), ("cd sub; rm x.dat; cd ..", "sub"), ("echo a; cd sub; rm x.dat", "sub"), ("cd sub && rm x.dat && cd in", "sub"), ("echo a && cd sub && rm x.dat", "sub"),
+                        ("cd sub || exit 1; rm x.dat; cd in", "sub"), (f'cd "{other.as_posix()}"; rm x.dat', "other"), (f'cd "{other.as_posix()}"; rm x.dat; cd "{k.repo.as_posix()}"', "other")):
+        code, text = k.line(line)
+        way = given_610(text)
+        check(f"610 573 {line[:30]} ({takes}): stopped with a line to copy", code == 2 and way and "--trash" in way, text)
+        if not way:
+            continue
+        went, moved = k.line(way), k.do(way)
+        check(f"610 573 {line[:30]} ({takes}): that line runs without a question and takes this file alone", went == (0, "") and moved.returncode == 0
+              and [n for n, p in files.items() if not p.exists()] == [takes], (went, moved.stdout, moved.stderr))
+        back = next(iter(re.findall(r"找回：(.+)", moved.stdout)), "python -c 1")
+        check(f"610 573 {line[:30]} ({takes}): it comes back", k.line(back)[0] == 0 and k.do(back).returncode == 0 and files[takes].read_text(encoding="utf-8") == takes, back)
+    calls = {}
+    for line in ("cd sub; cd in; rm x.dat", "D=sub; cd $D; rm x.dat; cd ..", "false && cd sub; rm x.dat", "false || cd sub; rm x.dat", "(cd sub); rm x.dat", "cd sub | cat; rm x.dat", "cd sub & rm x.dat", "{ false && cd sub; }; rm x.dat",
+                 "if false; then\ncd sub\nfi\nrm x.dat", "for f in a; do cd sub; done; rm x.dat", ". ./go.sh; cd sub; rm x.dat; cd ..", "rm x.dat; cd sub; rm x.dat", "cd sub; popd; rm x.dat", "cd gone; rm x.dat; cd .."):
+        code, text = k.line(line)
+        calls[line] = k.call("Bash", {"command": line})
+        check(f"610 573 not sure, stopped, nothing offered: {line!r}", code == 2 and not given_610(text) and "HOOK_ERROR" not in text, text)
+    for name, line, old, new in (("one that may not happen", "false && cd sub; rm x.dat", 'if before and pieces[before[0][0]][0] == "&&" and any(', "if False and any("),
+                                 ("two changes", "cd sub; cd in; rm x.dat", "len(before) > 1 or before and", "before and"), ("a script", ". ./go.sh; cd sub; rm x.dat; cd ..", "elif first in UNSEEN:", "elif False:"),
+                                 ("only in brackets", "(cd sub); rm x.dat", "if os.path.isdir(folder) and goes_there(command, shell) else", "if os.path.isdir(folder) else"),
+                                 ("deletes in two folders", "rm x.dat; cd sub; rm x.dat", " or before[0][0] > took[0][0]", "")):
+        module = mutant(TOOLS / "hook_guard.py", [(old, new)], "f610_moves")
+        if module is not None:
+            module.DELETE_CHECK["skip"] = []
+            with env_patch(dict.fromkeys(("HOME", "USERPROFILE"), str(k.home))):
+                said = module.asks_first(calls[line])
+                killed(f"610 573 {name}", said is not None and given_610(said[2]))
+
+
 def test_610_544_work_is_put_aside_first(tmp):
     """What git would throw away for good: the stop gives the line that puts it aside; then the line as it was goes through and the work can be had back. A force
     push has no such way."""
@@ -120,6 +172,8 @@ def test_610_544_work_is_put_aside_first(tmp):
     check("610 544 only what the line would take is put aside", way.endswith("-- b"), way)
     code, text = k.line("git reset --hard HEAD~1")
     check("610 544 one that takes a commit off the branch too is asked about", code == 2 and not given_610(text), text)
+    said = {c: k.line(c) for c in ("cd $TOP/x; git checkout -q .", "cd $TOP; git reset --hard", "cd $TOP; git clean -fd")}
+    check("610 571 in a folder the line does not write out: stopped with a reason, no failure of the hook", all(code == 2 and "HOOK_ERROR" not in text and not given_610(text) for code, text in said.values()), said)
     code, text = k.line("git push --force origin main")
     check("610 544 a force push has no such way", code == 2 and not given_610(text), text)
     block = Undo610(tmp / "undo_block", "block", "worker")
@@ -129,6 +183,40 @@ def test_610_544_work_is_put_aside_first(tmp):
     with busy() as heavy:  # KI-556: once, on a busy computer, one of these went; in the workflow `repeat` 50 runs are 300
         said = [block.line(c) for _ in range(6 if heavy else 1) for c in ("git reset --hard HEAD~1", "sh -c 'git reset --hard HEAD~1'", "git status; git reset --hard HEAD~1")]
     check("610 544 a guard that blocks still blocks what moves the branch", all(code == 2 for code, _ in said), [one for one in said if one[0] != 2])
+
+
+def test_610_570_both_entries_judge_a_reset_alike(tmp):
+    """KI-570: `git reset --hard` with nothing to lose goes, with uncommitted work it stops, and both entries of the hook (--rules and --hook pre-tool) say
+    the same of each line; what moves the branch, or stands with another command, stops as before."""
+    k, other = Undo610(tmp / "undo_both", "block", "worker"), tmp / "undo_both" / "other"
+    other.mkdir()
+    for argv in (["init", "-q"], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "x"]):
+        k.run("git", "-C", other, *argv)
+    f502_write(other, {"b.txt": "b"})
+    k.run("git", "-C", other, "add", "b.txt")
+    f502_write(k.repo, {"new.txt": "not in git: a reset leaves it"})
+    sides = {"--rules": k.argv, "--hook": ["--hook", "pre-tool"]}
+
+    def both(line, tools=TOOLS):
+        out = {}
+        for side, k.argv in sides.items():
+            for _ in range(4):  # a busy computer says so and asks for the same line again
+                out[side] = k.line(line, tools=tools)
+                if "HOOK_BUSY" not in out[side][1]:
+                    break
+        return [code for code, _ in out.values()], out
+    away = f"git -C {other.as_posix()} reset --hard"
+    for state, lines in (("nothing to lose", {"git reset --hard": 0, "git reset --hard HEAD": 0, "git reset --hard HEAD~1": 2, away: 2, "git status; git reset --hard HEAD~1": 2}),
+                         ("uncommitted work", {"git reset --hard": 2, "git reset --hard HEAD": 2, f"git -C {k.repo.as_posix()} reset --hard": 2})):
+        if state == "uncommitted work":
+            _write_text(k.repo / "a.txt", "mine")
+        for line, want in lines.items():
+            codes, said = both(line)
+            check(f"610 570 {state}: {line.replace(other.as_posix(), 'OTHER').replace(k.repo.as_posix(), 'REPO')}: both {'stop' if want else 'let it go'}", codes == [want] * 2, said)
+    module, dirty = load_tool_240("hook_guard"), k.call("Bash", {"command": "git reset --hard"})
+    check("610 570 the one judgement of both", not module.resets_nothing(dirty), dirty)
+    module.git_loses = lambda rest, folder: ""
+    killed("610 570 it is git that says so", module.resets_nothing(dirty))
 
 
 def test_610_554_a_worktree_of_ones_own(tmp):
@@ -317,6 +405,29 @@ def test_610_540_through_the_guard(tmp):
     ask = {"questions": [{"question": "存檔提醒要哪一種？", "options": [{"label": "每分鐘跳出來"}, {"label": "完全不提醒"}]}]}
     once, again = k.hook("AskUserQuestion", ask, talk=talk), k.hook("AskUserQuestion", ask, talk=talk)
     check("540 guard: a choice for him waits once for a better way", once[0] == 2 and "H-545" in once[1] and again[0] == 0, (once, again))
+    # what the guard stopped and sent to him: that question goes at once, the next one after his answer waits as ever
+    talk = k.talks / "sent.jsonl"
+    push = lambda: {"questions": [{"question": "要推到 origin 的 main 嗎？", "options": [{"label": "推"}, {"label": "先不推"}]}]}  # noqa: E731
+    stop = k.hook("Bash", {"command": "git push origin main"}, talk=talk)
+
+    def says(role, content, **more):
+        with open(talk, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"type": role, "uuid": uuid.uuid4().hex, "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(), "message": {"role": role, "content": content}, **more}, ensure_ascii=False) + "\n")
+    result = lambda text, wrong: [{"type": "tool_result", "tool_use_id": "p1", "is_error": wrong, "content": text}]  # noqa: E731
+    says("assistant", [{"type": "tool_use", "id": "p1", "name": "Bash", "input": {"command": "git push origin main"}}])
+    says("user", result(stop[1], True))
+    sent = k.hook("AskUserQuestion", push(), talk=talk)
+    check("545 guard: a stop that sends him the question does not stop the question", stop[0] == 2 and load_tool_240("rule_hints").ASK_HIM in stop[1] and sent == (0, ""), (stop, sent))
+    says("user", "先不推，存檔提醒加上去", origin={"kind": "human"})
+    later = k.hook("AskUserQuestion", ask, talk=talk), k.hook("AskUserQuestion", ask, talk=talk)
+    check("545 guard: he has spoken since: a question waits once, as ever", later[0][0] == 2 and "H-545" in later[0][1] and later[1][0] == 0, later)
+    for name, text, wrong in (("a command that failed", "error: failed to push", True), ("the words in a file that was read", stop[1], False)):
+        talk = k.talks / f"other-{wrong}.jsonl"
+        k.call("Bash", {}, talk=talk)
+        says("assistant", [{"type": "tool_use", "id": "p1", "name": "Bash", "input": {"command": "cat notes"}}])
+        says("user", result(text, wrong))
+        held = k.hook("AskUserQuestion", push(), talk=talk)
+        check(f"545 guard: {name} is no such stop", held[0] == 2 and "H-545" in held[1], held)
 
 
 def test_610_556_a_branch_by_another_name(tmp):

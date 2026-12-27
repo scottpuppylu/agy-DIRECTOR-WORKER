@@ -38,7 +38,7 @@ import time
 HERE = pathlib.Path(__file__).resolve().parent
 ANSWER_BY = 40  # seconds, under half of the 90 the settings give this hook: a platform that has waited long enough may run the call unchecked
 LONGEST = 100_000  # characters of a command small_check reads: a longer one takes it seconds, and none of those only looks or saves
-READING = {"Read", "Glob", "Grep", "LS", "NotebookRead", "TodoRead", "TodoWrite", "read_file", "list_dir", "grep_search", "file_search", "view",
+READING = {"AskUserQuestion", "Read", "Glob", "Grep", "LS", "NotebookRead", "TodoRead", "TodoWrite", "read_file", "list_dir", "grep_search", "file_search", "view",
            "TaskOutput", "BashOutput"}
 SAVED = re.compile(r"(?:RESUME_STATE|RESUME_HISTORY_|TASK_REPORT)[^/\\]*\.md", re.I)
 LOOKING = {"ls", "dir", "cat", "head", "tail", "wc", "pwd", "grep", "stat", "type", "get-content", "get-childitem", "test-path", "get-item", "echo", "cd"}

@@ -46,6 +46,59 @@ def f610_edit(root):
     return ("Edit", {"file_path": str(root / "app.py"), "old_string": "return 1", "new_string": "return 2", "writes": ["app.py"]}, "ok", False)
 
 
+def test_f610_572_a_file_in_use_is_not_empty(tmp):
+    """KI-572: notices.json that is there and cannot be read now is read again; when it still cannot, nothing is written over it: taken for empty, every
+    reminder that waited was gone. A write that Windows refuses because the old file is open is tried once more; the second time it is an error."""
+    notices, common, state = load_tool_240("notices"), load_tool_240("_common"), tmp / "f610_572" / "DIRECTOR" / ".dw_state"
+    real_read, real_put = pathlib.Path.read_text, os.replace
+    box, left = state / "notices.json", {"read": 0, "put": 0}
+
+    def read(self, *args, **more):
+        if self.name == box.name and left["read"]:
+            left["read"] -= 1
+            raise PermissionError(13, "in use", str(self))
+        return real_read(self, *args, **more)
+
+    def put(old, new, **more):
+        if left["put"]:
+            left["put"] -= 1
+            raise PermissionError(13, "in use", str(new))
+        return real_put(old, new, **more)
+    f502_write(state.parent, {"DIRECTOR_LOG.md": "# log\n"})
+    notices.post(state, "one", "first"), notices.post(state, "two", "second")
+    texts = lambda module=notices: sorted(row["text"] for row in module.read_box(state).values())  # noqa: E731
+    acts = {"given": lambda module: module.given(state, "s", ["one"]), "post": lambda module: module.post(state, "three", "third"), "forget": lambda module: module.forget(state, "s")}
+    pathlib.Path.read_text, os.replace = read, put
+    try:
+        for name, act in acts.items():
+            was = box.read_bytes()
+            left["read"] = 9
+            act(notices)
+            left["read"] = 0
+            check(f"f610 572 {name}: never readable: what waits stays as it was", box.read_bytes() == was, texts())
+            left["read"] = 1
+            act(notices)
+            check(f"f610 572 {name}: readable the second time: done, and all is there", {"first", "second"} <= set(texts()) and box.read_bytes() != was, texts())
+        left["read"] = 9
+        check("f610 572 who only looks gets nothing this time, and no error", notices.take(state, "t") == [])
+        left.update(read=0, put=1)
+        common.write_json_atomic(state / "x.json", {"a": 1})
+        left["put"] = 9
+        try:
+            common.write_json_atomic(state / "x.json", {"a": 2})
+            check("f610 572 a file that stays in use is an error", False)
+        except PermissionError:
+            check("f610 572 a file that stays in use is an error, the old one is whole and nothing is left over", json.loads(real_read(state / "x.json", encoding="utf-8")) == {"a": 1} and not list(state.glob(".dw-*")))
+        left["put"] = 0
+        module = mutant(TOOLS / "notices.py", [("            if last and change:\n                raise\n", "")], "f610_572_empty")
+        left["read"] = 9
+        module.post(state, "four", "fourth")
+        left["read"] = 0
+        killed("f610 572 not read is not empty", texts() == ["fourth"])
+    finally:
+        pathlib.Path.read_text, os.replace = real_read, real_put
+
+
 def test_f610_555_a_stop_is_no_bookkeeping(tmp):
     """KI-555: a missing section is written by the program; a missing file or an item nobody was given is said once in the next round. Work somebody was given
     and work that was not checked still stop, and the last message has to answer the user, not to tell of the list."""
@@ -83,14 +136,39 @@ def test_f610_555_a_stop_is_no_bookkeeping(tmp):
         check(f"f610 555 {name}: not touched", f610_stop(top, F610_READ, "x")[0] == 0 and (top / "DIRECTOR/RS.md").read_text(encoding="utf-8") == text)
     top = f610_project(tmp, "given", "## TODO\n- [ ] 地圖\n- [ ] 音效 owner=WO-2\n")
     check("f610 555 items nobody was given: goes, listed later", f610_stop(top, F610_READ, "x") == (0, "") and "2 件還沒做完的沒寫負責人或期限：地圖" in later(top))
+    for n, (name, item) in enumerate((("no time to look again", "卡住：等圖示"), ("a time to come", "BLOCKED 等圖示 UNBLOCK_AT: 2099-01-01"))):
+        f502_write(top, {"DIRECTOR/RS.md": f"## TODO\n- [ ] 存檔 owner=WO-2 due=2099-12-30 {item}\n"})
+        code, said = f610_stop(top, F610_READ, "第一關可以玩", f"k{n}")[0], later(top, f"k{n}")
+        check(f"f610 stuck ({name}): goes, the agent hears of it in the next round, once", code == 0 and "1 件卡住：存檔" in said and "還差什麼" in said and
+              f610_stop(top, F610_READ, "好", f"k{n}")[0] == 0 and "卡住" not in later(top, f"k{n}"), said)
+    save, icon, bare = "- [ ] 存檔 owner=WO-2 due=2099-12-30 卡住：等圖示\n", "- [ ] 選單 owner=WO-3 due=2099-12-30 卡住：等字型\n", "- [ ] 地圖\n"
+    for name, rounds in (("the list changes elsewhere", ((save, "存檔"), (save, ""), (save + bare, ""), (save + bare + "- [ ] 音效\n", ""), (save, ""))),
+                         ("the item changes", ((save, "存檔"), (save.replace("等圖示", "等音樂"), "等音樂"), (save.replace("等圖示", "等音樂"), ""))),
+                         ("done with, then stuck again", ((save, "存檔"), (save.replace("[ ]", "[x]"), ""), (save, "存檔"), (save, ""))),
+                         ("another one gets stuck, the first is solved", ((save, "存檔"), (save + icon, "選單"), (icon, ""))),
+                         ("a round that stops in between", ((save, "存檔"), (save + "- [ ] 音效 owner=WO-2 due=2020-01-01\n", None), (save, ""))),
+                         ("a round that asks him in between", ((save, "存檔"), (save, "BLOCKED_ON_PO"), (save, ""))),
+                         ("more than three", (("".join(save.replace("存檔", x) for x in "甲乙丙丁"), "甲"), ("".join(save.replace("存檔", x) for x in "甲乙丙丁"), "丁"), ("".join(save.replace("存檔", x) for x in "甲乙丙丁"), "")))):
+        got = []
+        for n, (todo, want) in enumerate(rounds):
+            f502_write(top, {"DIRECTOR/RS.md": "## TODO\n" + todo})
+            code = f610_stop(top, F610_READ, f"第一關可以玩 {n}" if want != "BLOCKED_ON_PO" else "BLOCKED_ON_PO 存檔卡在圖示，請給圖", "o " + name)[0]
+            told = [x for x in later(top, "o " + name).splitlines() if "件卡住" in x]
+            got.append(code == 2 and not told if want is None else code == 0 and (not told if want in ("", "BLOCKED_ON_PO") else len(told) == 1 and want in told[0] and (want != "選單" or "存檔" not in told[0])))
+        check(f"f610 stuck, said once: {name}", all(got), str(got))
+    f610_stop(top, F610_READ, "BLOCKED_ON_PO 存檔卡在圖示，請給圖", "k9")
+    check("f610 stuck: he was told in the last message", "件卡住" not in later(top, "k9"))
+    f502_write(top, {"DIRECTOR/RS.md": "## TODO\n- [ ] 地圖 owner=WO-2 due=2020-01-01\n"})
+    code, out = f610_stop(top, F610_READ, "第一關可以玩", "late")
+    check("f610 late: stopped, named, and what is left has to be said", code == 2 and "地圖 owner=WO-2 due=2020-01-01" in out and "還差什麼" in out, out)
     f502_write(top, {"DIRECTOR/RS.md": "## TODO\n- [ ] 地圖\n- [ ] 音效 owner=WO-2 due=2026-12-30\n"})
     code, out = f610_stop(top, F610_READ, "先做 A 還是 B？", "d")
-    check("f610 555 one somebody was given: stopped, and the answer has to be said again", code == 2 and "接著做：音效" in out and "最後一則仍要完整回答使用者" in out, f"{code} {out}")
+    check("f610 555 one somebody was given: stopped, and what the last message has to hold: the answer in short, what is missing, what he decides; not all of it again (KI-579)", code == 2 and "接著做：音效" in out and all(w in out for w in ("只看最後一則", "結論", "還差什麼", "要他決定的", "細節不重抄")), f"{code} {out}")
     code, out = f610_stop_again(top, top / "talk.jsonl", "補好了", "d", stop_hook_active=True)
     check("f610 555 the stop after it: short", code == 0 and "接著做" not in out and "N16 和上次說的一樣" in out and len(out) < 300, f"{code} {out}")
     f502_write(top, {"DIRECTOR/RS.md": "# x\n"})
     code, out = f610_stop(top, [f610_edit(top)], F610_DONE["zh"], "e")
-    check("f610 555 not checked: stopped as before", code == 2 and "N13" in out and "最後一則仍要完整回答使用者" in out, f"{code} {out}")
+    check("f610 555 not checked: stopped as before", code == 2 and "N13" in out and "只看最後一則" in out, f"{code} {out}")
     rt, bare = load_tool_240("_runtime"), "## TODO\n- [ ] 地圖\n"
     settings, base = rt.load_runtime(str(top / "DIRECTOR/director_work.json"))
     for name, swap, text in (("every item counts", ("[t for t in open_items if is_due(t)]", "open_items"), bare), ("a missing section stops", ("if legal is None and gap:", "if False:"), "# x\n")):

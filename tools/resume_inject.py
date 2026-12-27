@@ -457,6 +457,8 @@ def project_lines_of(path, text, config=None, now=None, stdin_text=""):
                 out += known_now(path.resolve().parent)
         line = None if waiting else load("request_ledger").start_line(path.resolve().parent, config)  # the same findings once, not in two forms
         out[first:first] = [line] if line else []
+        if isinstance(call, dict) and call.get("source") == "compact":  # KI-559: said when the conversation began; it is about the rules, not about the work that goes on
+            out[first:] = [left for text in out[first:] if (left := "\n".join(x for x in text.splitlines() if not x.startswith("~ WARN CORRECTION_NO_CHECK")))]
         if isinstance(call, dict) and state is not None and call.get("source") != "compact" and not call.get("agent_id"):  # KI-394: another one takes over
             out += taken_over(path.resolve().parent, str(call.get("session_id") or ""))
         if isinstance(call, dict) and call.get("source") == "compact" and call.get("transcript_path"):  # KI-360

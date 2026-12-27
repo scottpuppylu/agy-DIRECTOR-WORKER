@@ -53,6 +53,7 @@ for code that used them).
 """
 import argparse
 import datetime
+import functools
 import json
 import os
 import pathlib
@@ -190,15 +191,21 @@ def proc_table(root, tick):
     return out
 
 
-def tree(roots, procs):
-    """The roots and all their descendants that are in procs."""
+def tree(roots, procs, created=None):
+    """The roots and all their descendants that are in procs. KI-585: one that started before its parent is no child of it: the parent's PID was that of
+    a process that ended (Windows gave it away again, and all services of the PC were listed), as proc_tree.grow() has it. A start nobody can read: listed."""
+    created = functools.lru_cache(maxsize=None)(created or runtime().process_created)
     found, todo = set(), [p for p in roots if p in procs]
+
+    def older(child, parent):
+        born, first = created(child), created(parent)
+        return bool(born and first and born + 1.0 < first)
     while todo:
         pid = todo.pop()
         if pid in found:
             continue
         found.add(pid)
-        todo += [c for c, row in procs.items() if row[0] == pid and c != pid]
+        todo += [c for c, row in procs.items() if row[0] == pid and c != pid and not older(c, pid)]
     return found
 
 

@@ -171,20 +171,23 @@ def test_f610_517_setup_writes_the_short_way(tmp):
                ("Stop", "stop_gate.py"): setup.stop_entry(), ("Stop", "lang_check.py"): setup.lang_entry("stop", tmp / "c.json"),
                ("SessionStart", "resume_inject.py"): setup.resume_entry(tmp / "R.md", None), ("SessionStart", "handoff.py"): setup.takeover_entry(tmp)}
     line = lambda entry: entry["hooks"][0]["command"]  # noqa: E731
-    check("f610 setup: every one is started the short way", all(f'"{folder}/fast_start.py" "{folder}/{script}"' in line(e) for (_, script), e in entries.items()), [line(e) for e in entries.values()])
+    wrap = getattr(setup, "HOOK_JSON", None)  # a platform whose turn-end check runs in a program that puts its answer in the host's form: that program starts it the short way (its own test)
+    within = {key for key, e in entries.items() if wrap is not None and f'"{wrap.as_posix()}" ' in line(e)}
+    check("f610 setup: every one is started the short way", within <= {("Stop", "stop_gate.py")} and
+          all(f'"{folder}/fast_start.py" "{folder}/{key[1]}"' in line(e) for key, e in entries.items() if key not in within), [line(e) for e in entries.values()])
     check("f610 setup: the guard by its own starter", "fast_start" not in json.dumps(setup.hook_entry(None, "worker")))
     old = {"hooks": {}}
     for (event, _), entry in entries.items():
         old["hooks"].setdefault(event, []).append(json.loads(json.dumps(entry, ensure_ascii=False).replace(f'\\"{folder}/fast_start.py\\" ', "")))
-    check("f610 setup: the old form is the one of 6.0.1", "fast_start" not in json.dumps(old) and all(f'-X utf8 "{folder}/{s}"' in json.dumps(old, ensure_ascii=False).replace('\\"', '"') for _, s in entries))
+    check("f610 setup: the old form is the one of 6.0.1", "fast_start" not in json.dumps(old) and all(f'{"" if (e, s) in within else "-X utf8 "}"{folder}/{s}"' in json.dumps(old, ensure_ascii=False).replace('\\"', '"') for e, s in entries))
     new = json.loads(json.dumps(old))
     for (event, script), entry in entries.items():
         check(f"f610 setup: {script}: the old command is seen, not taken for somebody's own program", not setup.together(new, event, script)
-              and not any(setup.same_entry(e, entry) for e in setup.script_entries(new, event, script)))
+              and ((event, script) in within or not any(setup.same_entry(e, entry) for e in setup.script_entries(new, event, script))))
         setup.install_script(new, event, entry, script)
     check("f610 setup: each takes the place of the old one", [len(new["hooks"][e]) for e in new["hooks"]] == [len(old["hooks"][e]) for e in old["hooks"]] and
-          setup.hook_scripts(new) == setup.hook_scripts(old) == set(entries), new)
-    check("f610 setup: it says how long each may take", all(setup.seconds_of(line(e)) == setup.SECONDS[s] for (_, s), e in entries.items()))
+          setup.hook_scripts(new) == setup.hook_scripts(old) == set(entries) | {(e, wrap.name) for e, _ in within}, new)
+    check("f610 setup: it says how long each may take", all(setup.seconds_of(line(e)) == setup.SECONDS[wrap.name if key in within else key[1]] for key, e in entries.items()))
     plain, short = json.dumps(old), json.dumps(new)
     check("f610 setup: neither way takes protection away; without the check at the end it does", not guard.looser_settings(plain, short) and not guard.looser_settings(short, plain)
           and "stop_gate.py" in guard.looser_settings(short, json.dumps({"hooks": {k: v for k, v in new["hooks"].items() if k != "Stop"}})))
@@ -196,10 +199,10 @@ def test_f610_517_setup_writes_the_short_way(tmp):
     back = json.loads((tree / ".claude/settings.local.json").read_text(encoding="utf-8"))
     check("f610 setup: back to 6.0.1: the same hooks, started directly", back == old and any("fast_start.py taken out" in x for x in said), (said, back))
     for name, tool, swap, wrong in (
-            ("a starter is no second program", "setup_project_settings", (" - {script, FAST.name})", " - {script})"), lambda m: m.together(new, "Stop", "stop_gate.py")),
+            ("a starter is no second program", "setup_project_settings", (" - {script, FAST.name})", " - {script})"), lambda m: m.together(new, "SessionStart", "handoff.py")),
             ("the guard reads what the starter runs", "hook_guard", ('n != "fast_start.py" and ', ""), lambda m: m.looser_settings(short, plain)),
             ("the way back", "install", ('return next((n for n in found if n != "fast_start.py"), found[0] if found else None)', "return found[0] if found else None"),
-             lambda m: m.script_in(line(entries["Stop", "stop_gate.py"]), TOOLS, tree) != "stop_gate.py")):
+             lambda m: m.script_in(line(entries["SessionStart", "handoff.py"]), TOOLS, tree) != "handoff.py")):
         module = mutant(TOOLS / f"{tool}.py", [swap], f"f610_{tool}")
         if module is not None:
             killed(f"f610 setup: {name}", wrong(module))

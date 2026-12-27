@@ -5921,7 +5921,7 @@
     },
     {
       "name": "test_b20_speed_the_parts_of_a_release",
-      "ki": "KI-499",
+      "ki": ["KI-499", "KI-561"],
       "added": "6.0.1",
       "layer": "base",
       "suite": "tools/selftest.py",
@@ -6097,7 +6097,7 @@
     },
     {
       "name": "test_b20_speed_dealt_to_the_machines",
-      "ki": "KI-513",
+      "ki": ["KI-513", "KI-561"],
       "added": "6.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
@@ -6848,6 +6848,22 @@
       "expect": "ten times the data does not print more; errors and the next step are whole, the rest is in a file that is named"
     },
     {
+      "name": "test_610_529_ways_that_are_named_are_there",
+      "ki": "KI-559",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "before the first new script, table, plan or work that goes out, one short list comes once in a conversation: DW's tools by the need they answer, the project's own commands, scripts, lists and past orders; talk, reading and small changes get nothing; later one line; a line of work gets only what it can use; after a compaction the line says how to see it again, and the warning about corrections without a check is not said anew; a hundred times the tools make it no longer; who asks dw.py have gets each way of working with what it does and its call, not only where it is written"
+    },
+    {
+      "name": "test_610_559_what_can_start_now_is_said_at_a_dispatch",
+      "ki": "KI-559",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a dispatch names the plan's rows that wait for nothing and are not out yet, those that touch one file apart; no depends_on column, no line"
+    },
+    {
       "name": "test_610_545_a_better_way_before_he_is_asked",
       "ki": "KI-545",
       "added": "6.1.0",
@@ -7046,6 +7062,94 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "6.0.1 stopped a review signed Claude 總監 or Director Opus of the coordinator's own work; it still stops, and a person whose title only holds the word goes once the Director kept one line"
+    },
+    {
+      "name": "test_610_570_both_entries_judge_a_reset_alike",
+      "ki": "KI-570",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "git reset --hard with nothing uncommitted goes and with uncommitted work stops, the same through --rules and through --hook pre-tool; one that moves the branch stops in both"
+    },
+    {
+      "name": "test_f610_572_a_file_in_use_is_not_empty",
+      "ki": "KI-572",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a notices.json that cannot be read now is read once more and never written over as if it were empty; a refused write is tried once more"
+    },
+    {
+      "name": "test_610_573_the_folder_the_line_goes_to",
+      "ki": "KI-573",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a delete on a line that changes its folder still stops and is given the way to the recycle folder of the folder it runs in; where that is not sure, nothing is offered; a cd in brackets or in a pipe is not taken for one that stays (KI-575)"
+    },
+    {
+      "name": "test_610_574_its_own_files_outside_every_project",
+      "ki": "KI-574",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a file this conversation made outside every project still stops and is given the way to a recycle folder on the same disk; for anybody else's nothing is offered"
+    },
+    {
+      "name": "test_610_580_the_file_he_named_by_its_way_in_the_project",
+      "ki": "KI-580",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a file he named by its way in the project may be deleted by its whole path; another file of that name, a way out and a bare name two files have are asked about"
+    },
+    {
+      "name": "test_610_586_a_changed_record_is_no_yes",
+      "ki": "KI-586",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a record of a consent whose action, number of times, limit, time, words or lasting was changed is refused, uses and ends taken out of it still count, and as it was recorded it runs"
+    },
+    {
+      "name": "test_610_586_a_record_of_the_version_before",
+      "ki": "KI-586",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a lasting consent recorded by 6.0.1 goes on without a question; changed, or when its run is not in the conversation, the director records it again and the user is not asked"
+    },
+    {
+      "name": "test_610_584_a_yes_in_a_conversation_that_was_packed",
+      "ki": "KI-584",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a lasting yes in a conversation the platform packed counts when its reader can open it and it says the same; not when it cannot be opened, says something else or he said more"
+    },
+    {
+      "name": "test_610_585_a_pid_given_away_again_has_no_old_children",
+      "ki": "KI-585",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the list of what still runs of a tree leaves out what started before its parent: that PID was given away again"
+    },
+    {
+      "name": "test_610_580_the_same_file_spelled_another_way",
+      "ki": "KI-580",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "twelve spellings of the file he named are that file; ten other files, a link that leads out and a name two files have are not"
+    },
+    {
+      "name": "test_610_576_what_cannot_be_read_is_named",
+      "ki": "KI-576",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a conversation the sandbox does not let the program read is named as that, not as a folder nothing can be written in"
     }
   ]
 }

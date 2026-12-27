@@ -19,12 +19,15 @@ optionally item / 項目, evidence / 證據, critical / 關鍵, weight / 權重;
             100 and has a phase needs a recorded owner decision in decision / 決定 (a decision ID or a file); without
             one it gets a WARN: what the player sees is not pushed out unasked. Whether the phase means later is
             read by the Director, not guessed from its words (6.1.0, KI-515)
-  depends_on  (2.4.0) the IDs this item waits for (depends on / 依賴 / 前置; separated by `;`, `,` or spaces; a JSON
+  depends_on  (2.4.0) the IDs this item waits for (depends on / 依賴 / 前置; separated by `;`, `,`, `、` or spaces; a JSON
             list). When any row has one, a depends_on column and a READY_NOW line are added: the items not at 100 whose
             dependencies are all counted 100 (a capped 100 does not unblock), so "what can start now" is read off the
             table instead of guessed. A dependency not in the table or a cycle gets a WARN; an item that waits
             for an ID not in the table is never ready. A table without the column prints exactly what 2.3.0 printed. Idea from steveyegge/beads (MIT),
             concept only: no code copied.
+
+A plan (templates/PLAN.md) has no scores: with a depends_on column only READY_NOW and BLOCKED are printed; a row with a done mark (✅) is done
+(6.1.0, KI-559). `dw.py dispatch` says the same from the project's plan (start_now).
 
 --previous reads a snapshot written by --save (an earlier run, e.g. last week's) and adds a `prev` and `delta` column
 and the total's delta. --save writes this run's snapshot (schema completion-v1: date, counted score per ID, total).
@@ -85,23 +88,31 @@ def column_of(name):
     return None
 
 
-def md_items(text):
-    """The rows of the first table with an ID and a score column, as dicts."""
+def tables(text):
+    """(header cells, [(row, its cells)]) of every Markdown table."""
     split = gate_module().split_cells
     lines = text.splitlines()
     for i, line in enumerate(lines[:-1]):
         if not line.strip().startswith("|") or not re.match(r"^\s*\|?\s*:?-{2,}", lines[i + 1]):
             continue
-        fields = [column_of(c) for c in split(line)]
-        if "id" not in fields or "score" not in fields:
-            continue
         rows = []
         for row in lines[i + 2:]:
             if not row.strip().startswith("|"):
                 break
-            cells = split(row)
-            rows.append({f: cells[n] if n < len(cells) else "" for n, f in enumerate(fields) if f})
-        return rows
+            rows.append((row, split(row)))
+        yield split(line), rows
+
+
+def by_field(fields, cells):
+    return {f: cells[n] if n < len(cells) else "" for n, f in enumerate(fields) if f}
+
+
+def md_items(text):
+    """The rows of the first table with an ID and a score column, as dicts."""
+    for head, rows in tables(text):
+        fields = [column_of(c) for c in head]
+        if "id" in fields and "score" in fields:
+            return [by_field(fields, cells) for _, cells in rows]
     raise ValueError("no Markdown table with an ID column and a score column (ID / 編號, score / 分數)")
 
 
@@ -132,11 +143,11 @@ def evidence_paths(value):
 
 
 def dep_ids(value):
-    """The IDs in a depends_on cell (`;`, `,` or spaces between them) or a JSON list."""
+    """The IDs in a depends_on cell (`;`, `,`, `、` or spaces between them) or a JSON list."""
     if isinstance(value, list):
         parts = [str(v) for v in value]
     else:
-        parts = re.split(r"[;,\s]+", str(value or ""))
+        parts = re.split(r"[;,；，、\s]+", str(value or ""))
     out = []
     for part in parts:
         ident = part.strip().strip("*`").strip()
@@ -254,6 +265,55 @@ def readiness(rows):
     return ready, blocked, warnings
 
 
+PLAN_IDS = ("wo", "工單", "work order", "id", "編號", "項目", "item")  # the first header of a plan's item table, as plan_check reads it
+PLAN_FILES = ("可能動到的檔", "files", "檔案")
+DONE = re.compile(r"[✅✔☑]|\[[xX]\]")  # as plan_rows_check reads it
+
+
+def plan_rows(path):
+    """6.1.0 (KI-559): [{id, score, depends_on, files}] of the tables of a plan that have a depends_on column. A table with scores is counted as
+    ever (100 needs its evidence); one without: a row with a done mark is 100, every other 0."""
+    path, out = pathlib.Path(path), []
+    for head, rows in tables(path.read_text(encoding="utf-8-sig")):
+        names = [c.strip().strip("*`").strip().lower() for c in head]
+        fields = [column_of(c) for c in head]
+        if not names or names[0] not in PLAN_IDS or "depends_on" not in fields:
+            continue
+        fields = ["id", *("files" if name in PLAN_FILES else field for name, field in zip(names[1:], fields[1:]))]
+        items = [by_field(fields, cells) for _, cells in rows]
+        for item, (row, _) in zip(items, rows):
+            item["id"] = " ".join(DONE.sub(" ", str(item["id"])).split()[:1]).strip("*`~")
+        if "score" in fields:
+            found = score_items(items, path.resolve().parent)[0]
+        else:
+            found = [{"id": item["id"], "score": 100 if DONE.search(row) else 0, "depends_on": dep_ids(item["depends_on"])}
+                     for item, (row, _) in zip(items, rows) if item["id"]]
+        touched = {item["id"]: set(re.findall(r"`([^`]+)`", str(item.get("files") or ""))) for item in items}
+        out += [{**r, "files": touched.get(r["id"], set())} for r in found]
+    return out
+
+
+def start_now(path, names):
+    """6.1.0 (KI-559): what a dispatch says from the plan: the rows that wait for nothing any more and are not handed out yet, so that work that
+    can go at the same time does not stand in a queue. NAMES: the orders handed out, the one that goes now among them. Two rows that touch one
+    file are not for the same time (Single Writer). [] for a plan without the column, or with nothing more to start."""
+    rows = plan_rows(path)
+    if not any(r["depends_on"] for r in rows):
+        return []
+    ready, _, wrong = readiness(rows)
+    out = {r["id"] for r in rows if any(re.match(re.escape(r["id"]) + r"(?![0-9A-Za-z]|-\d)", name, re.I) for name in names)}
+    busy = set().union(*(r["files"] for r in rows if r["id"] in out and r["score"] < 100))
+    free, later = [], []
+    for r in ready:
+        if r["id"] not in out:
+            (later if r["files"] & busy else free).append(r["id"])
+            busy |= r["files"]
+    name = pathlib.Path(path).name
+    said = [f"READY_NOW {name}：{'、'.join(free)} 要等的都做完了、還沒派，現在就能同時開工"] if free else []
+    said += [f"READY_NOW {name}：{'、'.join(later)} 也不用等誰，但會動到同一個檔，排在後面"] if later else []
+    return said + [f"~ NOTE {name} {w}" for w in wrong]
+
+
 def total_of(rows):
     weight = sum(r["weight"] for r in rows)
     return round(sum(r["score"] * r["weight"] for r in rows) / weight, 1) if weight else 0.0
@@ -280,6 +340,16 @@ def render(rows, previous):
     return out
 
 
+def say_ready(rows):
+    """Print READY_NOW and BLOCKED; the warnings."""
+    ready, blocked, warnings = readiness(rows)
+    print("READY_NOW: " + (", ".join(f"{r['id']} ({r['score']})" for r in ready) if ready
+                           else "none" if blocked else "all items at 100"))
+    for r, waiting in blocked:
+        print(f"BLOCKED {r['id']} ({r['score']}): waits for {', '.join(waiting)}")
+    return warnings
+
+
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")  # before parse_args: --help prints during parsing
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -291,7 +361,15 @@ def main(argv=None):
     a = ap.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
     try:
-        items = load_items(a.table)
+        try:
+            items = load_items(a.table)
+        except ValueError:
+            plan = plan_rows(a.table) if pathlib.Path(a.table).suffix.lower() == ".md" else []
+            if not plan:
+                raise
+            wrong = say_ready(plan)
+            print("".join(f"WARN {w}\n" for w in wrong), end="")
+            return 1 if a.strict and wrong else 0
         previous = json.loads(pathlib.Path(a.previous).read_text(encoding="utf-8-sig")) if a.previous else None
     except (OSError, ValueError) as error:
         print(f"COMPLETION: NOT_RUN {type(error).__name__}: {str(error)[:200]}")
@@ -315,12 +393,7 @@ def main(argv=None):
     print("CRITICAL_PATH: " + (" -> ".join(f"{r['id']} ({r['score']})" for r in open_critical) if open_critical
                                else "all critical items at 100" if any(r["critical"] for r in rows) else "none marked"))
     if any(r["depends_on"] for r in rows):
-        ready, blocked, dep_warnings = readiness(rows)
-        warnings += dep_warnings
-        print("READY_NOW: " + (", ".join(f"{r['id']} ({r['score']})" for r in ready) if ready
-                               else "none" if blocked else "all items at 100"))
-        for r, waiting in blocked:
-            print(f"BLOCKED {r['id']} ({r['score']}): waits for {', '.join(waiting)}")
+        warnings += say_ready(rows)
     warnings, said = runtime().director_read("score_table", pathlib.Path(a.table).resolve().parent, warnings, r": high player visibility marked ")  # KI-404
     for w in warnings:
         print(f"WARN {w}")

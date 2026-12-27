@@ -44,7 +44,7 @@ def test_b20_words_the_form_of_a_reminder(tmp):
     check("b20 words nothing to quote", hints.ask("現在", "", "問？", "做") == "現在：問？做", hints.ask("現在", "", "問？", "做"))
     # and it reaches the model: what only the user saw when a turn ended waits for the next hook, once, three lines at most
     root, notices = tmp / "b20 send", load_tool_240("notices")
-    f502_write(root, {"DIRECTOR/DIRECTOR_LOG.md": "# log\n", "DIRECTOR/director_work.json": json.dumps({"language": {"user": "zh-TW", "check": "warn"}, "runtime": {"stop_gate": {"todo_file": "RS.md", "wake_file": "RS.md"}}})})
+    f502_write(root, {"DIRECTOR/DIRECTOR_LOG.md": "# log\n", "DIRECTOR/director_work.json": json.dumps({"language": {"user": "zh-TW", "check": "warn"}, "runtime": {"stop_gate": {"todo_file": "RS.md", "wake_file": "RS.md"}, "hints": {"off": ["H-559"]}}})})
     config, state = root / "DIRECTOR" / "director_work.json", notices.home(root)
 
     def hook(tool, args, **more):

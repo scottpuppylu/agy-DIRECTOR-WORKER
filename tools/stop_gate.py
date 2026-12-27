@@ -1303,7 +1303,7 @@ def handed_out(transcript):
 
 
 NOTHING_DUE = "nothing on the to-do list has both an owner and a date, or there is no list"
-LAST_WORD = "最後一則仍要完整回答使用者：先前的答案和要他決定的事再寫一次，不要只說補了什麼。"
+LAST_WORD = "使用者可能只看最後一則：用幾句寫結論、還差什麼、要他決定的，細節不重抄。"
 NEXT_LINE = re.compile(r"^\s*(?:[-*]\s*)?\**(?P<name>DOING|NEXT_STEP)\**[^\S\n]*[:：]\**[^\S\n]*(?P<text>.*?)(?:\s+Before:.*)?$", re.M)
 
 
@@ -1366,6 +1366,7 @@ def closing(message, settings, base, now, transcript=None):
                     "notes": notes}
         return {"state": "BLOCK", "notes": notes, "why": " | ".join([f"TODO_UNKNOWN: the todo list cannot be read ({why}), so open work cannot be ruled out; repair it, then stop again"] + remind)}
     open_items = [t for t, s in items if s == "open"]
+    stuck = [t for t, s in items if s == "blocked"]  # 6.1.0: was a note only the user could see; hook() tells the agent of each one once
     blocked = [t for t, s in items if s in ("blocked", "waiting")]
     waiting = sum(s == "waiting" for _, s in items)
     dropped = sum(s == "cancelled" for _, s in items)  # 5.1.0 (KI-292): not done, said on its own
@@ -1376,14 +1377,14 @@ def closing(message, settings, base, now, transcript=None):
         return {"state": "REMIND" if remind else "PASS", "why": " | ".join(
             ["legal stop: all done" + (f" ({dropped} cancelled)" if dropped else "") if items or TEMPLATE_ITEM not in todo_text else
              "legal stop: nothing is on the todo list yet (it holds only the line of the template; work that is not finished goes there)"] + remind),
-                "notes": notes}
+                "notes": notes, "stuck": []}
     legal = legal_stop(message, settings, base, now, marker, todo_text)
     problems, later, due = [], [], open_items if gate.get("todo_json") else [t for t in open_items if is_due(t)]
     if len(due) < len(open_items):
         bare = [t for t in open_items if t not in due]
         later.append(f"TODO: {len(bare)} 件還沒做完的沒寫負責人或期限：{short_list(bare)}。要接著做的補上 owner=工單 due=日期，不做的改 `- [-]`")
     if not due and not blocked:
-        return {"state": "REMIND" if remind else "PASS", "why": " | ".join([legal or NOTHING_DUE] + remind), "notes": notes, "later": later}
+        return {"state": "REMIND" if remind else "PASS", "why": " | ".join([legal or NOTHING_DUE] + remind), "notes": notes, "later": later, "stuck": []}
     if due and legal is None:
         vague = WAITING.search(due[0])
         if vague and not POINTED.search(vague["who"]):
@@ -1410,11 +1411,11 @@ def closing(message, settings, base, now, transcript=None):
                         "stop_gate.py wake --window W --reset <official reset> --write (unreadable reset: RESET_AT: "
                         "UNKNOWN, poll every 30 min)")
     if problems:
-        return {"state": "BLOCK", "why": " | ".join(problems + remind), "notes": notes, "later": later}
+        return {"state": "BLOCK", "why": " | ".join(problems + remind), "notes": notes, "later": later, "stuck": stuck, "legal": legal is not None}
     held = f"wake recorded; {waiting} item(s) waiting on dispatched work" if waiting else "wake recorded"
     held += f"; {dropped} cancelled" if dropped else ""
     return {"state": "REMIND" if remind else "PASS", "why": " | ".join([legal or held] + remind),
-            "notes": notes, "later": later}
+            "notes": notes, "later": later, "stuck": stuck, "legal": legal is not None}
 
 
 def legal_stop(message, settings, base, now, marker, todo_text):
@@ -1513,7 +1514,7 @@ def hook(call, settings, base, now, fmt, config=None):
         state = {}
     added = add_todo(settings, base)
     result = evaluate(message, settings, base, now, transcript=call.get("transcript_path"), config=config, stopped=state.get("changed"), shown=state.get("shown"))
-    later = "\n".join([*([added] if added else []), *(result.get("later") or [])])  # KI-555: for the start of the next round, once
+    later = [*([added] if added else []), *(result.get("later") or [])]  # KI-555: for the start of the next round, once
     hints = asked_once(call, base, result, message, settings, now) + rule_hint_lines(call, settings, base, now) + still_open(call, base) + handed_in(call, base)  # 5.0.0 C3W hook #1: after the verdict, never part of it
     tail = "".join("\n" + line for line in hints)
     try:
@@ -1535,8 +1536,17 @@ def hook(call, settings, base, now, fmt, config=None):
         fresh = [p.split("。")[0] if rule(p) in told else p for p in fresh if mark(p) not in told]
         result = {**result, "why": " | ".join([*fresh, *([f"{'、'.join(same)} 和上次說的一樣"] if same else [])])}
     lines = fresh[1:] if result["state"] == "REMIND" else fresh if again else []
-    if later and mark(later) != state.get("later") and (again or result["state"] != "BLOCK"):
-        lines, state["later"] = [*lines, *later.split("\n")], mark(later)
+    # each line and each stuck item is said once; one that is gone from the list is forgotten, so it is said again when it comes back
+    stuck, known = result.get("stuck"), state["later"] if isinstance(state.get("later"), list) else []
+    here = {mark(x) for x in [*later, *(stuck or [])]}
+    kept = known if stuck is None else [m for m in known if m in here]  # None: the list was not read
+    if again or result["state"] != "BLOCK":
+        fresh_stuck = [] if result.get("legal") else [x for x in stuck or [] if mark(x) not in kept][:3]  # the others in the next round
+        said = [x for x in later if mark(x) not in kept]
+        lines = [*lines, *([f"TODO: {len(fresh_stuck)} 件卡住：{short_list(fresh_stuck)}。還沒跟他說過就說一句卡在哪、還差什麼"] if fresh_stuck else []), *said]
+        kept = [*kept, *(mark(x) for x in [*fresh_stuck, *said])]
+    if kept != known:
+        state["later"] = kept
         sibling("_common").write_json_atomic(path, state)
     if before and result["state"] == "REMIND":
         result = {**result, "why": " | ".join(fresh), "state": "PASS" if result["state"] == "REMIND" and len(fresh) < 2 else result["state"]}

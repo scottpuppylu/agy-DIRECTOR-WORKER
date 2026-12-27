@@ -1026,10 +1026,10 @@ def shorter(text, where, must=None, most=OUT_MOST):
     return "\n".join([*out, foot]) + "\n"
 
 
-def within(main, name=None, must=None):
+def within(main, name=None, must=None, most=OUT_MOST):
     """Run MAIN and print shorter() of what it printed; what it returns. All of it is in a file of the project's state folder while the program runs, so a killed
     one leaves it there. As it is: --json, --hook and what begins like JSON (programs read it), and a run that another DW program or a test started. The same text
-    a second time in one conversation, with nothing wrong in it, is one line."""
+    a second time in one conversation, with nothing wrong in it, is one line. MOST: a list that has a limit of its own is not cut again."""
     name = name or pathlib.Path(sys.argv[0]).stem
     if os.environ.get(WHOLE_OUT) != str(os.getpid()) or os.environ.get("CI") or any(re.match(r"--?(?:json|hook)", a) or a in ("hook", "event", "-h", "--help") for a in sys.argv[1:]):
         return main()
@@ -1055,7 +1055,7 @@ def within(main, name=None, must=None):
         kept.flush()
         kept.close()
         text = path.read_text(encoding="utf-8", errors="replace")
-        said = text if text[:1] in "{[" else shorter(text, path.as_posix(), must)
+        said = text if text[:1] in "{[" else shorter(text, path.as_posix(), must, most)
         if said is text:
             with contextlib.suppress(OSError):
                 path.unlink()
@@ -1066,9 +1066,14 @@ def within(main, name=None, must=None):
                 print(f"~ {name} 印得太長，縮短了；全文：{path.as_posix()}", file=sys.stderr)
 
 
+def own_session():
+    """The conversation this program runs in, as the platform names it, or ""."""
+    return next((os.environ[k] for k in ("DW_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID") if os.environ.get(k)), "")
+
+
 def once_said(folder, name, text, said, path):
     """One line in place of SAID when this conversation got the very same TEXT from this tool before and nothing in it is wrong or to do."""
-    talk = next((os.environ[k] for k in ("DW_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID") if os.environ.get(k)), "")
+    talk = own_session()
     if not talk or MUST_SAY.search(text):
         return said
     book, mark = folder / "same.json", hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]

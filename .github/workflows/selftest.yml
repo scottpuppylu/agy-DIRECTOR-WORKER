@@ -85,6 +85,23 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      # 6.1.0 (KI-561): the same Python 3.9.13, as the Python Software Foundation publishes it for programs (nuget.org/packages/python): unpacked in some seconds; its
+      # installer took 36 on each of eleven machines. setup-python finds it in its folder. When this step fails, setup-python installs it as before.
+      - name: Python 3.9 without its installer
+        if: ${{ contains(matrix.pythons, '3.9') }}
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $new = Join-Path $env:RUNNER_TEMP 'python39'; $to = Join-Path $env:RUNNER_TOOL_CACHE 'Python\3.9.13'
+          New-Item -ItemType Directory -Force $new, $to | Out-Null
+          Invoke-WebRequest https://api.nuget.org/v3-flatcontainer/python/3.9.13/python.3.9.13.nupkg -OutFile "$new.zip"
+          if ((Get-FileHash "$new.zip" -Algorithm SHA512).Hash -ne 'bf5dfc15afb807fc2d8915fce75e5a20050eea7b592b4430d537df4a1ecc79a06d90381fb9dc7810b7bd1dfde55cd94c6a3e9e36c1e3e63715237800642355c0') { throw 'another file than expected' }
+          tar -xf "$new.zip" -C $new
+          Move-Item (Join-Path $new 'tools') (Join-Path $to 'x64')
+          & (Join-Path $to 'x64\python.exe') -I -c "import sqlite3, ssl, sys; assert sys.version_info[:3] == (3, 9, 13)"
+          if ($LASTEXITCODE) { Remove-Item -Recurse -Force (Join-Path $to 'x64'); throw 'it does not start' }
+          New-Item -ItemType File (Join-Path $to 'x64.complete') | Out-Null
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: ${{ matrix.pythons }}  # those this machine needs; the last one is the one that runs
@@ -99,6 +116,9 @@ jobs:
     if: ${{ !cancelled() && needs.plan.outputs.mode == 'chosen' && needs.plan.outputs.linux != '[]' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read  # 6.1.0 (KI-561): what the previous release did in its own tests, from the log of the newest round
     strategy:
       fail-fast: false
       matrix:
@@ -118,12 +138,14 @@ jobs:
         working-directory: "dw 專案 路徑"
         env:
           PLAN: ${{ matrix.plan }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           command -v strace > /dev/null || sudo apt-get install -y -q strace
           python -I -X utf8 tools/selftest.py --release-part linux ${{ matrix.part }}
 
+  # 6.1.0 (KI-561): `fast` counts too: what it ran on Python 3.12 is not run again. Red as well when two rounds running took longer than ten minutes
   counted:
-    needs: [plan, chosen-windows, chosen-linux]
+    needs: [fast, plan, chosen-windows, chosen-linux]
     if: ${{ !cancelled() && needs.plan.outputs.mode == 'chosen' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
