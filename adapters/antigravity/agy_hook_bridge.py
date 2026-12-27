@@ -621,12 +621,17 @@ def _waiting_notices(args, payload):
     step, new, keep = _new_user_step(args.state_dir, conv_id, log)
     if step is None:
         return [], None
+    first = not (pathlib.Path(args.state_dir) / f"user_{safe_cid(conv_id)}.json").exists()
     texts, pending = _taken_over(args, conv_id), []
     if new and (refused := _ended_by_a_refusal(log, step)):
         texts.append(refused)
     rh = _COMMON.load_base_tool("rule_hints", here=HERE, prefix="_agy_bridge_")
-    home = _COMMON.load_base_tool("notices", here=HERE, prefix="_agy_bridge_").home(repo)
+    notices = _COMMON.load_base_tool("notices", here=HERE, prefix="_agy_bridge_")
+    home = notices.home(repo)
     if new and home is not None:
+        # 6.1.0: what the base's own start and prompt hooks say: what the user decided, whole, then only what is new (KI-511); what a start can see (KI-540)
+        texts += notices.told(home, conv_id)
+        texts += _COMMON.load_base_tool("resume_inject", here=HERE, prefix="_agy_bridge_").known_now(home.parent) if first else []
         said, copy = _hear(home.parent, conv_id, log, repo, skip=True)
         # KI-343, KI-542: he said it before, what he said about it, what is there already; one line, before anything is done
         texts += rh.at_prompt({"prompt": said, "session_id": conv_id, "transcript_path": str(copy), "cwd": str(repo)}, home.parent, home) if said else []
@@ -645,6 +650,19 @@ def _taken_over(args, conv_id):
         return []
     lines = _COMMON.load_base_tool("resume_inject", here=HERE, prefix="_agy_bridge_").taken_over(pathlib.Path(args.resume).resolve().parent, str(conv_id))
     return ["\n".join(lines)] if lines else []
+
+
+def _said_again(args, payload, home):
+    """6.1.0 (KI-511): after a compaction what the user decided once more, and how long ago he said his last word: the summary reads as if it was just now."""
+    conv_id = str(payload.get("conversationId"))
+    has_entry, is_director = _registered(args.sessions, conv_id)
+    if home is None or has_entry and not is_director:
+        return []
+    out = _COMMON.load_base_tool("notices", here=HERE, prefix="_agy_bridge_").told(home, conv_id, True)
+    log = load_sibling("agy_approval").transcript_for(payload, args.brain_root)[0]
+    copy = load_sibling("agy_consent_reader").mirror(conv_id, log) if log is not None else None
+    last = _COMMON.load_base_tool("heard", here=HERE, prefix="_agy_bridge_").last_said({"session_id": conv_id, "transcript_path": str(copy)}) if copy else ""
+    return [*out, *([last] if last else [])]
 
 
 def _registered(sessions, conv_id):
@@ -796,7 +814,9 @@ def cmd_pre_invocation(args):
             messages.insert(0, "[compaction detected] " + render_resume_text(args.resume, args.max_bytes, config=cfg_path))
             try:  # 6.0.0 (KI-405): what was handed out before is gone from the conversation: what is still open goes out again at the next call
                 notices = _COMMON.load_base_tool("notices", here=HERE, prefix="_agy_bridge_")
-                notices.forget(notices.home(_event_repo(payload) or pathlib.Path(args.resume).resolve().parent), str(conv_id))
+                home = notices.home(_event_repo(payload) or pathlib.Path(args.resume).resolve().parent)
+                notices.forget(home, str(conv_id))
+                messages[1:1] = _said_again(args, payload, home)
             except Exception as error:  # noqa: BLE001
                 UNCHECKED.append(("壓縮後重送還沒處理的提醒", error))
         elif new_off != prev_off or cur_head != prev_head or cur_hlen != prev_hlen or not meta_file.is_file():

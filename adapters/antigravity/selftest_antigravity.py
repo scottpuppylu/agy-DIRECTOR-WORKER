@@ -6174,7 +6174,7 @@ SECONDS = {"test_400_adapter_wiring": 74, "test_600_agy_a_mark_before_the_call":
         "test_ki_299_agy_release": 153, "test_ki_359_agy_delivery": 13, "test_ki_369_agy_own_scratch": 160, "test_ki_372_agy_approval_read_first":
         17, "test_ki_372_agy_delete_files": 61, "test_ki_404_agy_reminders_arrive": 7, "test_ki_409_agy_real_pause": 11,
         "test_ki_448_agy_an_agreed_action_waits_for_no_card": 29, "test_ki_449_agy_the_wake_line_runs": 24, "test_ki_536_agy_told_runs_alone": 14, "test_ki_450_agy_the_own_pending_page":
-        9, "test_ki_582_agy_a_turn_the_platform_ended": 10, "test_ki_586_agy_a_record_is_what_its_run_wrote": 40, "test_ki_588_agy_the_guard_knows_the_cleaner_all_the_way": 40, "test_ki_451_agy_a_reading_tool_is_not_asked_about": 14, "test_ki_474_agy_a_fast_reading_tool_reads_no_credentials": 84,
+        9, "test_ki_582_agy_a_turn_the_platform_ended": 10, "test_ki_586_agy_a_record_is_what_its_run_wrote": 40, "test_ki_588_agy_the_guard_knows_the_cleaner_all_the_way": 40, "test_ki_511_agy_what_he_decided_is_given": 30, "test_ki_451_agy_a_reading_tool_is_not_asked_about": 14, "test_ki_474_agy_a_fast_reading_tool_reads_no_credentials": 84,
         "test_b20_agy_language_said_once_and_resume_cap": 4, "test_ki_487_agy_command_in_parts": 17, "test_live_hygiene": 5, "test_remerge2_web_tools": 9, "test_setup_doctor": 50, "test_spec_gate_hook": 86, "test_sync_500_agy_ki080_081_083":
         32, "test_sync_500_agy_pause_one_verdict": 45}
 
@@ -6769,6 +6769,42 @@ def test_ki_588_agy_the_guard_knows_the_cleaner_all_the_way(tmp):
     check("KI-588 agy a list nobody can read lets nothing go", got[0] == "deny", str(got)[:500])
 
 
+def test_ki_511_agy_what_he_decided_is_given(tmp):
+    """6.1.0 (KI-511, KI-540): the base gives a new conversation what the user decided, later only what is new, all of it once more after a compaction with the
+    time of his last word, and what a start can see. The bridge does not run those hooks of the base, and said none of it."""
+    repo, director, brain, env, _ = _b20_repo(tmp, "ki511 repo")
+    register, state = director / "DECISION_REGISTER.md", director / ".bridge_state"
+    head = "# 決定\n\n| ID | PO 原話 | 種類（一次性／原則） | 狀態 |\n|---|---|---|---|\n"
+    register.write_text(head + "| PO-01 | 首頁一定要有搜尋 | 原則 | ACTIVE |\n", encoding="utf-8")
+    (director / "DIRECTOR_LOG.md").write_text("# log\n", encoding="utf-8")
+    resume = director / "RESUME_STATE.md"
+    resume.write_text("PROGRESS: x\nDOING: x\nNEXT_STEP: x\nCOMMS: x\n", encoding="utf-8")
+    listed = tmp / "ki511_sessions.json"
+    listed.write_text(json.dumps({"schema_version": 1, "sessions": {"ki511wrk-conv": "worker"}}), encoding="utf-8")
+
+    def say(cid, *steps):
+        log = _agy_transcript(brain, cid, list(steps))
+        rc, dec, out, err = hook_call(HERE / "agy_hook_bridge.py", ["pre-invocation", "--state-dir", str(state), "--resume", str(resume), "--sessions", str(listed)],
+                                      {"conversationId": cid, "transcriptPath": str(log), "workspacePaths": [str(repo)]}, cwd=repo, env_extra=env)
+        check("KI-511 agy the bridge ends well", rc == 0, out + err)
+        return "".join((s.get("systemMessage") or {}).get("systemMessage") or "" for s in dec.get("injectSteps") or [])
+    one, two = _agy_user(0, "開始做首頁"), _agy_user(1, "繼續")
+    got = say("ki511dir-conv", one)
+    check("KI-511 agy a new conversation gets what he decided", got.count("首頁一定要有搜尋") == 1, got)
+    check("KI-511 agy the next step does not say it again", "首頁一定要有搜尋" not in say("ki511dir-conv", one), "said twice")
+    register.write_text(head + "| PO-01 | 首頁一定要有搜尋 | 原則 | ACTIVE |\n| PO-02 | 結帳要能用現金 | 原則 | ACTIVE |\n", encoding="utf-8")
+    got = say("ki511dir-conv", one, two)
+    check("KI-511 agy at his next message only what is new", "結帳要能用現金" in got and "首頁一定要有搜尋" not in got, got)
+    did = [_agy_step(i, "MODEL", "PLANNER_RESPONSE", "", tool_calls=[{"name": "run_command", "args": {"CommandLine": "git status", "Cwd": str(repo)}}]) for i in range(2, 32)]
+    cut = _agy_step(32, "SYSTEM", "CHECKPOINT", "# Resuming from a compaction")
+    got = say("ki511dir-conv", one, two, *did, cut)
+    check("KI-511 agy after a compaction all of it once more", got.count("首頁一定要有搜尋") == 1 and got.count("結帳要能用現金") == 1, got)
+    check("KI-511 agy after a compaction: how long ago he spoke", "LAST_SAID" in got and "PROGRESS: x" in got, got)
+    check("KI-511 agy once for each compaction", "首頁一定要有搜尋" not in say("ki511dir-conv", one, two, *did, cut), "said twice")
+    got = say("ki511wrk-conv", one)
+    check("KI-511 agy a worker is not given the Director's list", "首頁一定要有搜尋" not in got, got)
+
+
 def test_ki_451_agy_a_reading_tool_is_not_asked_about(tmp):
     """6.0.0 KI-451, a step back from 5.1.0 (T5, T6, T8, T10): the reading tools of the agy-fast plugin were held with `what does this tool do`,
     in the general install through the base's own pre-tool run, and as call_mcp_tool because the server is agy-fast_fast there."""
@@ -6966,6 +7002,7 @@ def main(argv=None):
         _group(test_ki_582_agy_a_turn_the_platform_ended, tmp)
         _group(test_ki_586_agy_a_record_is_what_its_run_wrote, tmp)
         _group(test_ki_588_agy_the_guard_knows_the_cleaner_all_the_way, tmp)
+        _group(test_ki_511_agy_what_he_decided_is_given, tmp)
         _group(test_ki_451_agy_a_reading_tool_is_not_asked_about, tmp)
         _group(test_ki_474_agy_a_fast_reading_tool_reads_no_credentials, tmp)
         _group(test_ki_506_agy_shown_files_are_not_shown_again, tmp)

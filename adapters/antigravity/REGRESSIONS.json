@@ -563,6 +563,22 @@
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py",
       "expect": "what is there already holds a call once and lets the second try go, in every mode; the same stop is short the second time and whole again after a compaction; a program nobody knows that takes something away is named, not stopped; when the time ends a known verdict counts, a read goes on, a push or a delete never does, and a stop for want of time is HOOK_BUSY in the action log"
+    },
+    {
+      "name": "test_ki_588_agy_the_guard_knows_the_cleaner_all_the_way",
+      "ki": "KI-588",
+      "added": "6.1.0",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py",
+      "expect": "with --b7-pre-tool too the cleaner named in the sessions file deletes a folder and publishes nothing; what is on the protected list is neither deleted nor moved, by nobody and in every mode; a sessions file nobody can read lets nothing go"
+    },
+    {
+      "name": "test_ki_511_agy_what_he_decided_is_given",
+      "ki": "KI-511",
+      "added": "6.1.0",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py",
+      "expect": "a new conversation gets what the user decided, his next message only what is new, a compaction all of it once more with the time of his last word; a worker gets none of it"
     }
   ]
 }
