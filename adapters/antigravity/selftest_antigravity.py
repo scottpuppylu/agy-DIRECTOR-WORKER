@@ -2957,7 +2957,7 @@ def test_600_agy_guard_always_answers(tmp):
     # not done in time: the starter's own number of seconds, made small, and a guard that takes longer
     starter, main = folder / "agy_guard.py", folder / "agy_guard_main.py"
     kept = starter.read_text(encoding="utf-8"), main.read_text(encoding="utf-8")
-    starter.write_text(kept[0].replace("ANSWER_BY = 75 ", "ANSWER_BY = 1 ", 1), encoding="utf-8")
+    starter.write_text(kept[0].replace("ANSWER_BY = 40 ", "ANSWER_BY = 1 ", 1), encoding="utf-8")
     main.write_text("import time\n\n\ndef main(argv=None):\n    time.sleep(60)\n", encoding="utf-8")
     begun = time.time()
     rc, dec, out, err = hook_call(starter, options, stopped[0][1], cwd=repo)
@@ -2971,12 +2971,33 @@ def test_600_agy_guard_always_answers(tmp):
     director = repo / "DIRECTOR"
     director.mkdir()
     kept = gate.read_text(encoding="utf-8")
-    gate.write_text(kept.replace("ANSWER_BY = 75 ", "ANSWER_BY = 1 ", 1).replace("def _judged(a, parsed, rules):\n", "def _judged(a, parsed, rules):\n    time.sleep(60)\n", 1), encoding="utf-8")
+    gate.write_text(kept.replace("ANSWER_BY = 40 ", "ANSWER_BY = 1 ", 1).replace("def _judged(a, parsed, rules):\n", "def _judged(a, parsed, rules):\n    time.sleep(60)\n", 1), encoding="utf-8")
     args = ["--brief", str(director / "BRIEF.md"), "--director", str(director), "--tools", str(here / "tools")]
     dec = hook_call(gate, args, stopped[3][1], cwd=repo)[1] or {}
     check("KI-432 agy the brief gate that is not done in time stops the write and says to run it again", dec.get("decision") == "deny" and "電腦忙" in dec["reason"] and "[R6]" in dec["reason"], str(dec))
     check("KI-432 agy the brief gate not done in time, a read goes on", (hook_call(gate, args, goes[0][1], cwd=repo)[1] or {}).get("decision") == "allow")
     gate.write_text(kept, encoding="utf-8")
+
+    # KI-556: the seconds run from the start of the process. Python that comes late (4 s here) takes them from the guard, not from the host
+    if os.name == "nt" or pathlib.Path("/proc/self/stat").is_file():
+        slow = "import time\ntime.sleep(4)\nimport "
+        for path, more, body in ((starter, options, "def main(argv=None):\n    time.sleep(60)\n"), (gate, args, "")):
+            was, was_main = path.read_text(encoding="utf-8"), main.read_text(encoding="utf-8")
+            text = was.replace("ANSWER_BY = 40 ", "ANSWER_BY = 5 ", 1).replace("\nimport ", "\n" + slow, 1)
+            path.write_text(text.replace("def _judged(a, parsed, rules):\n", "def _judged(a, parsed, rules):\n    time.sleep(60)\n", 1), encoding="utf-8")
+            if body:
+                main.write_text("import time\n\n\n" + body, encoding="utf-8")
+            begun = time.time()
+            dec = hook_call(path, more, stopped[3][1], cwd=repo)[1] or {}
+            took = time.time() - begun
+            check(f"KI-556 agy {path.name}: a late start counts, the answer comes 5 s after the process began", dec.get("decision") == "deny" and "電腦忙" in dec["reason"] and 4.5 < took < 8.5, f"{took:.1f} {dec}")
+            path.write_text(was, encoding="utf-8")
+            main.write_text(was_main, encoding="utf-8")
+    text = (ROOT / "adapters" / "antigravity" / "agy_setup.py").read_text(encoding="utf-8")
+    allowed = int(re.search(r"GUARD_SECONDS, OTHER_SECONDS = (\d+)", text)[1])
+    for name in ("agy_guard.py", "spec_gate_hook.py"):  # `python ... || python3 ...` runs a second one in the same time
+        by = int(re.search(r"^ANSWER_BY = (\d+)", (ROOT / "adapters" / "antigravity" / name).read_text(encoding="utf-8"), re.M)[1])
+        check(f"KI-556 agy {name}: two answers fit in the time the host waits", 2 * by < allowed, f"{by} {allowed}")
     rc, dec, out, err = hook_call(gate, args + ["--no-such-option"], stopped[3][1], cwd=repo)
     check("KI-432 agy the brief gate with a wrong option stops the call", rc == 0 and (dec or {}).get("decision") == "deny" and "agy_setup.py" in dec["reason"], f"{rc} {out} {err}")
 
@@ -6114,7 +6135,7 @@ def _group(test, *args):
 
 # 6.0.0 (KI-471): seconds of the groups in the cloud (the slowest system); one that is not here counts as 2
 SECONDS = {"test_400_adapter_wiring": 74, "test_600_agy_a_mark_before_the_call": 17, "test_600_agy_base_parts_used": 11,
-        "test_600_agy_guard_always_answers": 13, "test_600_agy_one_call_one_use": 10, "test_600_agy_upgrade_and_back": 12, "test_agy8_review_fixes":
+        "test_600_agy_guard_always_answers": 23, "test_600_agy_one_call_one_use": 10, "test_600_agy_upgrade_and_back": 12, "test_agy8_review_fixes":
         40, "test_agy_doctor_setup_check_c1b_sync": 51, "test_agy_g43_own_brain_work_writable": 30, "test_agy_guard": 36, "test_apply_user_snippet":
         13, "test_c4s_ag_protect_registered": 8, "test_c4s_ki264_agy_only": 6, "test_c4v_a1_block_rule_modules": 14, "test_c4v_a8_rule_hints": 12,
         "test_c4v_agy1_refines_order": 8, "test_fix11_agy_a_typo_waits_for_no_card": 22, "test_ki_015_brief_always_writable": 35,

@@ -416,7 +416,7 @@
       "name": "test_600_agy_guard_always_answers",
       "ki": "KI-432",
       "added": "6.0.0",
-      "expect": "with agy_guard_main.py or agy_common.py broken or gone, a wrong hook option, or no answer in time, agy_guard.py still prints one decision: push, delete, any other command, a write, a login file, the repair with more on the line and unreadable input are stopped with the way out; a read, a folder list, saving and the exact repair command go on; the time-out message says the PC is busy and to run it again; spec_gate_hook answers in time the same way",
+      "expect": "with agy_guard_main.py or agy_common.py broken or gone, a wrong hook option, or no answer in time, agy_guard.py still prints one decision: push, delete, any other command, a write, a login file, the repair with more on the line and unreadable input are stopped with the way out; a read, a folder list, saving and the exact repair command go on; the time-out message says the PC is busy and to run it again; spec_gate_hook answers in time the same way; the seconds run from the start of the process (6.1.0 KI-556) and twice fit in what the host waits",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
     },

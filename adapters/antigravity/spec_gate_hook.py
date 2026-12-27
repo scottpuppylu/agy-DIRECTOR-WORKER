@@ -141,7 +141,7 @@ def _emit(fmt, allow, reason=""):
     return 0
 
 
-ANSWER_BY = 75  # seconds; agy_setup.py gives this hook 90
+ANSWER_BY = 40  # seconds since this process began, as in agy_guard.py; agy_setup.py gives this hook 90
 
 
 def _load_rules(rules_path):

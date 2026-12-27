@@ -15,9 +15,10 @@ import pathlib
 import re
 import sys
 import threading
+import time
 
 HERE = pathlib.Path(__file__).resolve().parent
-ANSWER_BY = 75  # seconds; agy_setup.py gives this hook 90, and the start of Python on a busy PC counts too
+ANSWER_BY = 40  # seconds since this process began (6.1.0 KI-556); agy_setup.py gives this hook 90: a start on a busy PC and a second try with python3 fit in
 BUSY = "電腦忙，守門在時限內沒查完，這個動作還沒執行。照原樣再跑一次就好，不用問使用者"
 READS = {"read_file", "view_file", "view_file_outline", "view_code_item", "list_dir", "grep_search", "find_by_name"}
 WRITES = {"write_file", "write_to_file", "edit_file", "replace_file_content", "multi_replace_file_content"}
@@ -29,6 +30,26 @@ def _module(name, path):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def under_way():
+    """6.1.0 (KI-556): seconds since the system made this process: the host counts from there, and the first line of Python can come late. The one of
+    the base safe_hook_guard, written here because this file needs no other one to start; 0 where it is not known (Mac)."""
+    try:
+        if os.name == "nt":
+            import ctypes
+            made = [ctypes.c_ulonglong() for _ in range(4)]
+            ctypes.WinDLL("kernel32").GetProcessTimes(ctypes.c_void_p(-1), *map(ctypes.byref, made))  # -1: this process
+            return max(0, time.time() - made[0].value / 1e7 + 11644473600) if made[0].value else 0
+        at = int(pathlib.Path("/proc/self/stat").read_text().rsplit(")", 1)[1].split()[19]) / os.sysconf("SC_CLK_TCK")
+        return max(0, float(pathlib.Path("/proc/uptime").read_text().split()[0]) - at)
+    except Exception:  # noqa: BLE001 - not known here: counted from now
+        return 0
+
+
+def left(seconds):
+    """What is left of these SECONDS, at least one: a call that could be judged at once still is."""
+    return max(min(1, seconds), seconds - under_way())
 
 
 def setup_file():
@@ -128,7 +149,7 @@ def main(argv=None):
             os.write(2, told.encode("utf-8"))
             os._exit(code)
 
-    clock = threading.Timer(ANSWER_BY, late)
+    clock = threading.Timer(left(ANSWER_BY), late)
     clock.daemon = True
     clock.start()
     try:

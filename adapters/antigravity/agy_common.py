@@ -109,11 +109,16 @@ def pause_flag(director):
 
 def answer_in_time(seconds, give):
     """6.0.0 KI-432: a clock that runs GIVE() (the decision, printed) and ends this process after SECONDS; cancel() it when the hook is
-    done. The host lets a call through when its hook runs out of time, so a gate has to answer before that."""
+    done. The host lets a call through when its hook runs out of time, so a gate has to answer before that. 6.1.0 KI-556: SECONDS since this
+    process began (agy_guard.left), as the host counts."""
     def late():
         give()
         sys.stdout.flush()
         os._exit(0)
+    try:
+        seconds = _load_module(HERE / "agy_guard.py", "_agy_clock_").left(seconds)
+    except Exception:  # noqa: BLE001 - no agy_guard.py here: counted from now
+        pass
     clock = threading.Timer(seconds, late)
     clock.daemon = True
     clock.start()
