@@ -966,9 +966,9 @@ The full record: [`CHANGELOG.md`](CHANGELOG.md).
 
 ### 26. Recipes for different people
 
-**Paste one to your director and it sets things up that way.**
+**Say one of these to your director and it sets things up that way.**
 
-| You are | Paste this, and why |
+| You are | Say this, and why |
 |---|---|
 | On your own | “Use beginner mode and the default guard.”<br>What cannot be undone stops; the rest leaves you in peace |
 | A small team | “Use order strength strict; maker and checker are different.”<br>What many people share is worth a second look |
