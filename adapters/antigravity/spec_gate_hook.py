@@ -111,6 +111,8 @@ SORT_SLASH_OUTPUT = "/output"
 # files to the trash). OUTPUT: the value is a file the script writes; before LOCK that may be a DIRECTOR file (not
 # its config or protected folders) or a file outside every git repository, not another repository file.
 READONLY_SCRIPT_DENY_OPTIONS = ("--snapshot", "--trash")
+# An option no help names, with which a reading action starts something else: dw.py --record runs `done`, the project's own checks.
+READONLY_SCRIPT_HIDDEN = {"dw.py": ("--record",)}
 READONLY_SCRIPT_OUTPUT_OPTIONS = ("--out", "--json-out", "--rules-load-record", "--restore")
 # Words that start a changing action of a DIRECTOR/tools script even when its source cannot be read.
 READONLY_SCRIPT_CHANGE_WORDS = {"approve", "hook-append", "build"}
@@ -942,14 +944,15 @@ def _script_output_problem(label, raw, cwd, director_p, rules, hg):
             f"(write it under DIRECTOR/ or outside the repository, or leave the option out to print it)")
 
 
-def _readonly_script_problem(script_p, script_args, req_subs, cwd, director_p, rules, hg):
+def _readonly_script_problem(script_p, script_args, req_subs, cwd, director_p, rules, hg, only=None):
     """Why this call of an allow-listed DIRECTOR/tools check does more than read, else None. Options are read the
     way argparse reads them (abbreviations included, KI-057); the action word is checked so that no reading of the
-    options can make a changing subcommand (`approve`, `append`, `build` ...) pass as an allowed one."""
+    options can make a changing subcommand (`approve`, `append`, `build` ...) pass as an allowed one. only: the options
+    this action may have (each takes one value), where the script has others that do more (rule_hints.py approve --state-dir)."""
     opts, subs = _script_cli(script_p)
     name_s = script_p.name
     own = READONLY_SCRIPT_OWN_CONFIG.get(name_s)
-    denied = READONLY_SCRIPT_DENY_OPTIONS + (own or ())
+    denied = READONLY_SCRIPT_DENY_OPTIONS + (own or ()) + READONLY_SCRIPT_HIDDEN.get(name_s, ())
     watched = denied + READONLY_SCRIPT_OUTPUT_OPTIONS
     raw_pos, words, outs, j = [], [], {}, 0
     config = bool(cwd) and _same_path(director_p.parent, pathlib.Path(cwd))  # the host may give the folder by its short name (RUNNER~1)
@@ -969,6 +972,8 @@ def _readonly_script_problem(script_p, script_args, req_subs, cwd, director_p, r
                 return (f"`{name_s} {tok}` may stand for an option that changes files; write the option name in "
                         f"full (an unknown or ambiguous abbreviation only makes the script stop)")
             n = opts.get(full, 0) if full else 0
+            if only is not None and name in only:
+                full, n = name, 1  # written in a loop in the script, so not found there: each of these takes one value
         elif tok.startswith("-") and len(tok) > 1:
             short = opts.get(tok[:2])
             if isinstance(short, tuple):
@@ -979,6 +984,8 @@ def _readonly_script_problem(script_p, script_args, req_subs, cwd, director_p, r
             words.append(tok.lower())
             j += 1
             continue
+        if only is not None and full not in only:
+            return f"`{name_s} {' '.join(req_subs)}` runs before BRIEF.md is LOCKED only with {', '.join(only)}"
         if full in denied:
             return f"`{name_s} {full}` changes files (it is not a read-only check) and waits until BRIEF.md is LOCKED"
         taken = []
@@ -1092,13 +1099,13 @@ def _readonly_python_problem(rest, cwd, director_p, tools_p, rules, hg, line=Non
     if hg is None:
         hg = _COMMON._load_module(_COMMON.find_base_tools(HERE) / "hook_guard.py", "_agy_sg_ro_hg_")
     entry = allowed_map[script_p.name]
-    ask = lambda words: _readonly_script_problem(script_p, script_args, [s.lower() for s in words], cwd, director_p, rules, hg)  # noqa: E731
+    ask = lambda words, only=None: _readonly_script_problem(script_p, script_args, [s.lower() for s in words], cwd, director_p, rules, hg, only)  # noqa: E731
     if not isinstance(entry, dict):
         return ask(entry)
     problem = ask(entry["any"]) if entry.get("any") else generic
-    if problem and entry.get("alone") and ask(entry["alone"]) is None:
+    if problem and entry.get("alone") and ask(entry["alone"], entry.get("only")) is None:
         return None if _alone_on_line(line, rest) else (
-            f"`{script_p.name} {'|'.join(entry['alone'])}` only reads and runs before BRIEF.md is LOCKED, but only alone on its line: "
+            f"`{script_p.name} {'|'.join(entry['alone'])}` changes nothing of the work and runs before BRIEF.md is LOCKED, but only alone on its line: "
             "no other command, pipe, redirect, variable or bracket; run it by itself")
     return problem
 

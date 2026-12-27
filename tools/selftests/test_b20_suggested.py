@@ -28,6 +28,7 @@ WAITS_BRIEF = {
           ("prior_art_check.py", "add-header"): WORK, ("dwlock.py", ""): WORK, ("waiver.py", ""): WORK, ("delete_guard.py", "--trash"): WORK, ("audit_log.py", "recover"): "changes the record: only after the user has looked",
           ("pause_ctl.py", "off"): "the pause is lifted by who put it there", ("hook_guard.py", ""): HOST, ("agy_hook_bridge.py", ""): HOST},
     "codex": {("audit_log.py", "append"): HOST},
+    "antigravity": {("dw.py", "done"): WORK, ("dw.py", "pretest"): WORK},
     "claude": {("hooks.py", ""): SETUP, ("guard_check.py", "all"): SETUP, ("usage_line.py", "record"): HOST, ("round_check.py", "--hook"): HOST, ("pause_ctl.py", "hook"): HOST},
 }
 WAITS_ALWAYS = {

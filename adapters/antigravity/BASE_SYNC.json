@@ -22,6 +22,10 @@
     "tools/selftests/test_b20_doctor.py": {
       "why": "6.1.0: the test of KI-560 writes Claude Code settings, so doctor.py is asked as Claude Code. Offered to the base",
       "base_sha256": "e0599fe5b4766c80199984e0c08b216a9b28aca9ed29328d2e5ccf2cacc3911c"
+    },
+    "tools/selftests/test_b20_suggested.py": {
+      "why": "6.1.0: dw.py done and dw.py pretest run the project's own checks, so on Antigravity they wait for the approved brief like any other work; the list of what may wait says so. Offered to the base",
+      "base_sha256": "ddbee536b4f4c7503a767b5fb620a51549626faf9cb64779d91a32d57b065499"
     }
   },
   "not_ported": {},

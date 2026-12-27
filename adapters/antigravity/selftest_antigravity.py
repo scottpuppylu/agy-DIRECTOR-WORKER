@@ -6505,6 +6505,16 @@ def test_ki_536_agy_told_runs_alone(tmp):
                        ("Python that stays open", f"python -i {tool} told"), ("compiled files put into the project", f"python -X pycache_prefix=src {tool} told"), ("a module Python loads first", f"python -Wignore::x.Y {tool} told"), ("the action that is for an order", f"python {tool} order DIRECTOR/orders/WO-1.md"), ("an action it does not have", f"python {tool} forget")):
         got = {f: judge(line, f) for f in both}
         check(f"ki536 still stopped: {what}", all(got.values()), str(got)[:400])
+    # 6.1.0: what the base's own words tell the agent to run besides; the two notes only with the words the message has, the project's own checks wait
+    script = lambda name, more: f"python {_q((TOOLS / name).as_posix())} {more}"  # noqa: E731
+    note = script("rule_hints.py", "approve --action publish --message m-1")
+    for line in (script("dw.py", 'have "a page for the release"'), script("dw.py", "have release --repo ."), script("have_it.py", "again U-1"), note, script("rule_hints.py", "approve --action build --message=m-1")):
+        got = {f: judge(line, f) for f in both}
+        check(f"KI-540 agy runs before the brief: {line[-45:]}", not any(got.values()), str(got)[:400])
+    for line in (f"{note} && git status", f"{note} --state-dir src", f"{note} --transcript src/x.jsonl", f"{note} --audit src/a.py", script("rule_hints.py", "approve --action publish --words yes --scope all --source chat"),
+                 script("rule_hints.py", "PreToolUse"), script("dw.py", "have release --record src/app.py"), script("dw.py", "start r.md WO-1.md --record x.json"), script("dw.py", "start r.md WO-1.md --rec x.json"), script("dw.py", "done DIRECTOR/r.md"), script("dw.py", "pretest src/app.py"), script("dw.py", "dispatch DIRECTOR/orders/WO-1.md")):
+        got = {f: judge(line, f) for f in both}
+        check(f"KI-540 agy waits for the brief: {line[-60:]}", all(got.values()), str(got)[:400])
     cid = "ki536aaa-conv"
     _agy_transcript(brain, cid, [_agy_user(0, "先看一下")])
     (director / "ANTI_REPEAT_INDEX.md").write_text("# 索引\n\n| 主題 | 結論 | 來源 |\n|---|---|---|\n| 顏色 | 使用者定：用藍色 | DD-1 |\n", encoding="utf-8")

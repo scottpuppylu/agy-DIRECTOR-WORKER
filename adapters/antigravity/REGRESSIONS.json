@@ -538,7 +538,7 @@
       "added": "6.1.0",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py",
-      "expect": "have_it.py told runs before the brief alone on its line and from DW's folder; a pipe, a redirect, another command, a variable, a bracket or a file of that name elsewhere is stopped; the actions let through write nothing"
+      "expect": "have_it.py told runs before the brief alone on its line and from DW's folder; a pipe, a redirect, another command, a variable, a bracket or a file of that name elsewhere is stopped; the actions let through write nothing; dw.py have, have_it.py again and rule_hints.py approve with action and message run alone too, and dw.py pretest, done and --record, which run the project's own checks, wait"
     },
     {
       "name": "test_610_agy_the_conversation_of_the_base",

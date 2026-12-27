@@ -32,6 +32,7 @@ MAX_BEHIND_MINOR = 1        # 最新基板多出幾個 MINOR 還算可以；超�
 | `VERSION` | 變體版號 `6.1.0+agy.15`（PEP 440 接續 `3.0.0-agy.7`、`4.0.0+agy.8` 不歸 1；基板版號在 `BASE_VERSION`） |
 | `tools/selftests/test_b20_doctor.py` | KI-560：這一組讀的是 Claude Code 的設定，`doctor.py` 要當成 Claude Code 來問；等基板收進去就拿掉 |
 | `tools/selftests/test_b20_consent.py` | KI-538：弄壞的那一份要用它自己的讀法，不能繞去這個平台的 `consent_reader`，不然等於沒測；等基板收進去就拿掉 |
+| `tools/selftests/test_b20_suggested.py` | 交件檢查和測試前檢查會跑專案自己的指令，Antigravity 上要等初衷卡確認；這張清單要寫明它們可以等；等基板收進去就拿掉 |
 
 ## 所屬系列
 
@@ -44,7 +45,7 @@ MAX_BEHIND_MINOR = 1        # 最新基板多出幾個 MINOR 還算可以；超�
 
 ## 沿用上游（和基板逐位元組相同）
 
-覆寫 5 檔（`CHANGELOG.md`、`VERSION`、`START.md` 和兩個測試檔）；其餘全部沿用，理由見 `adapters/antigravity/BASE_SYNC.json`；agy 自己說法的句子登記在 `adapters/antigravity/VARIANT.json` 的 `readme_words`，回歸測試登記在 `adapters/antigravity/REGRESSIONS.json`。
+覆寫 6 檔（`CHANGELOG.md`、`VERSION`、`START.md` 和三個測試檔）；其餘全部沿用，理由見 `adapters/antigravity/BASE_SYNC.json`；agy 自己說法的句子登記在 `adapters/antigravity/VARIANT.json` 的 `readme_words`，回歸測試登記在 `adapters/antigravity/REGRESSIONS.json`。
 
 ## 拿掉（NOT_PORTED）
 
