@@ -97,7 +97,7 @@ python -I -X utf8 "<新版規則包>/adapters/antigravity/agy_setup.py" rollback
 - **代理不能改自己的規則檔和設定（`AG40`，5.0.0 KI-207、KI-217）**：基板 `G40` 保護 Claude Code 的設定和任何一層的 `CLAUDE.md`，`AG40` 是 Antigravity 版：任何一層的 `GEMINI.md` 和 `AGENTS.md`（`~/.gemini/`、工作區、子資料夾、`templates/`；Codex 把 `AGENTS.md` 當常駐規則檔，agy 也會讀）、`~/.gemini/settings.json`（和工作區的 `.gemini/settings.json`）、`~/.gemini/antigravity-cli/settings.json`（裡面的 `statusLine` 每一輪都會執行）。用寫檔工具或 shell 寫入、搬走、刪除都算。強度跟著基板 `G40`：一般工作者在 block 模式擋下、總監跳出確認；ask 模式跳出確認、remind 模式只提醒、新手模式（`--hard-only`）放行，和 `G40` 一樣。出口：工作者把要改的內容回報總監，由總監改，`templates/AGENTS.md` 和 `templates/CLAUDE.md` 也一樣；總監改的時候平台會跳出權限提示，同意或拒絕只能由使用者按：這些檔每次開工都會載入或執行，平台也只收他本人的決定。讀這些檔、`ls ~/.gemini`、搜尋 `GEMINI.md`／`AGENTS.md`、把它複製出去、寫 repo 裡其他 `.md` 照常放行。外掛的 `seatbelt_hook.py`（`agy_guard.py` 不在時的備援）對寫檔工具做一樣的判斷。
 - **宿主與工具已知限制**：
   1. Antigravity `.agents/hooks.json` 沒有 Claude Code 的 `onFailure: "block"` 欄位；若 Python 直譯器未能啟動仍受宿主制約，總監派工時用 worktree 隔離。
-  2. Antigravity `PostToolUse` 雖新版支援 `overwriteResult`，但其設計為「整段取代輸出」而非讀到並原地修改工具原本 stdout（hook stdin 不附帶工具原始輸出），因此無法對已讀出的 `.env`/憑證做局部遮罩；維持 **`PreToolUse` `AG53`（憑證路徑）與基板祕密類規則阻擋讀取＋`audit_log` 寫入遮罩**為主控制。
+  2. Antigravity `PostToolUse` 現在拿得到工具原文（輸入的 `result` 欄），也能用 `overwriteResult` 整段換掉（[官方文件](https://antigravity.google/docs/hooks)；命令列版 1.5.21 起，`result` 欄 1.5.22 修好；App 和 IDE 要哪一版，官方沒寫）。本版還沒接這個做法，也沒在真的 Antigravity 上試過，所以憑證仍靠讀取前擋下：維持 **`PreToolUse` `AG53`（憑證路徑）與基板祕密類規則阻擋讀取＋`audit_log` 寫入遮罩**為主控制。
   3. 透過腳本檔內容執行的副作用與 `send_message` 續用既有子代理仍須透過 `DIRECTOR/INDEX.md`、`RESUME_STATE.md` 與 `gate_check` 核對。
   4. **`AG53` 憑證保護（5.0.0 前叫 G53；基板 5.0.0 把 G53 給了 tag 規則）擋常見讀法，不保證全部**：
      - 擋：讀檔工具；常見 shell 讀取／複製／打包／編輯器指令（含 `iconv`、`git diff --no-index`、`git hash-object`）；`ln`／`mklink`／`New-Item` 建連結；`[IO.File]::` 等 .NET 讀法；萬用字元路徑；`$HOME`、`${HOME}`、`%USERPROFILE%` 寫法；同一行設的變數（`f=~/.gemini/oauth_creds.json; cat $f`）；`find ~/.gemini -exec cat`、`find ~/.gemini | xargs cat`、`ls ~/.gemini/* | xargs cat`；`git add -f`；根目錄是／在／包住 `~/.gemini` 的 `grep_search`、`find_by_name`、`grep -r`、`rg`。檔名：`oauth_creds.json`、`.gemini` 底下的 `credentials*`、`mcp-oauth-tokens*`。
@@ -128,7 +128,7 @@ python -I -X utf8 "<新版規則包>/adapters/antigravity/agy_setup.py" rollback
 ## 四、同步與版本紀律
 
 - `adapters/antigravity/base_sync_check.py --base <BASE_DIR>`（及 `--sync VARIANT_SYNC.md --latest <BASE>`）核對 `BASE_VERSION`、`CHANGELOG-upstream.md`、4 份覆寫 `base_sha256` 與版本同步表 `VARIANT_SYNC.md`。
-- `adapters/antigravity/agy_rules_sync.py --check` 確認 `rules/director-work.md` 與 `templates/AGENTS.md` 同步且 `.agent/rules/director-work.md` + `README.md` + `BOOTSTRAP.md` + 四份必讀（+ 小白 `12a`）維持 `<= 24,576 B`。
+- `adapters/antigravity/agy_rules_sync.py --check` 確認 `rules/director-work.md` 與 `templates/AGENTS.md` 同步且 `.agent/rules/director-work.md` + `START.md` + `BOOTSTRAP.md` + 四份必讀（+ 小白 `12a`）維持 `<= 24,576 B`。
 - `agy_version.py` 強制 PEP 440 `+agy.N` 接續歷史 `-agy.K` 遞增序號（`3.0.0-agy.7` → `4.0.0+agy.8` → **`6.1.0+agy.15`**，不歸 `1`，不退回 `-agy.`）。
 - 完整轉接層測試：`python -B -I -X utf8 adapters/antigravity/selftest_antigravity.py`。
 - 只跑其中幾組（5.0.0 C4S，KI-264）：`python -B -I -X utf8 adapters/antigravity/selftest_antigravity.py --only 組名[,組名]`，跟基板 `tools/selftest.py --only` 一樣；打錯組名或空清單直接 exit 2，不會「跑 0 組也算過」。
@@ -148,7 +148,7 @@ python -I -X utf8 "<新版規則包>/adapters/antigravity/agy_setup.py" rollback
 | **N13 / N16 / N17 / R-05 停工門檻** | `agy_hook_bridge.py stop-check` 依序串接 `--lang-hook`（`lang_check --hook stop`）、`--stop-gate`（`stop_gate --hook stop`）、`--round-guard`（`round_check --hook stop --across <DIRECTOR>`），再加上 `G6` `RESUME_STATE` 新鮮度 | 遇任一阻塞條件回傳 `{"decision": "continue", "reason": ...}`（均受 `continuationActive` / `stop_hook_active` 去重保護，不造成無限迴圈） |
 | **B7 共通 Hook 與 N11 規則載入紀錄** | 全部透過 `tools/_runtime.py` 與 `--hook-format json` 轉接；`agy_hook_bridge.py session-start` 依 `runtime.rules_load` 呼叫 `tools/doctor.py --rules-load-record` 記錄 session 與合規規則檔 | **本平台不支援獨立 `InstructionsLoaded` hook 事件，替代做法是在 `SessionStart` 檢查工作區規則與閉合 YAML `trigger:` 後寫入 `rules_load.jsonl` 與 `sessions.jsonl`（由 `doctor.py --rules-load` 核對）**；子代理實際載入時機標為 `NOT_VERIFIED` |
 | **N18 PERF / FUNC 鎖** | 專案重載測試與建置直接呼叫基板 `tools/dwlock.py acquire --kind perf|func`（含 `legacy_mkdir` 舊鎖相容）並在 `finally` 立刻釋放 | 本平台無內建跨派工硬體獨占鎖，由基板 `dwlock.py` 單一機制承接 |
-| **P-PLAIN / P-RESEARCH / R-09 / N12** | 純規則與閘門／發版工具檢核（`lang_check --plain`、`scope_check`、`gate_check`、`safety_gate`），無需平台專屬轉接；僅規則檔與文件照基板引用 | （無額外轉接程式；`PostToolUse` 僅能 `overwriteResult` 整段覆蓋，無法做局部遮罩） |
+| **P-PLAIN / P-RESEARCH / R-09 / N12** | 純規則與閘門／發版工具檢核（`lang_check --plain`、`scope_check`、`gate_check`、`safety_gate`），無需平台專屬轉接；僅規則檔與文件照基板引用 | （無額外轉接程式；`PostToolUse` 的 `overwriteResult` 遮罩還沒接，見已知限制第 2 點） |
 
 ### `NOT_VERIFIED` 清單（受限離線實機環境）
 
@@ -165,7 +165,7 @@ python -I -X utf8 "<新版規則包>/adapters/antigravity/agy_setup.py" rollback
 不刪基板檔；Antigravity 沒有的功能這樣替代（逐項見第五節）：
 - 無 `UserPromptSubmit`／`InstructionsLoaded`／`autoCompactWindow`：改 `PreInvocation` 提醒、SessionStart 記規則載入、`CHECKPOINT` 重注。
 - App 2.0／IDE 無官方額度檔：CLI 讀 `statusLine`，App 用 `--pacific-fallback` 標 `(推算)`。
-- `PostToolUse` 只能整段覆蓋：改 `PreToolUse` 擋讀＋`audit_log` 遮罩。
+- `PostToolUse` 換掉輸出的做法還沒接：現在用 `PreToolUse` 擋讀＋`audit_log` 遮罩。
 
 ### 檔案地圖各檔內容
 
@@ -173,7 +173,7 @@ python -I -X utf8 "<新版規則包>/adapters/antigravity/agy_setup.py" rollback
 
 | 檔案 | 內容 | 何時讀 |
 |---|---|---|
-| `README.md`、`PURPOSE.md`、`BOOTSTRAP.md` | 入口、初衷（改前必讀）與開局 | 第一次／談需求前 |
+| `START.md`、`PURPOSE.md`、`BOOTSTRAP.md` | 入口、初衷（改前必讀）與開局 | 第一次／談需求前 |
 | `docs/01_roles_authority.md` | 角色邊界與兩次失敗寫原因 | **每輪必讀** |
 | `docs/03_communication.md` | 白話回報、先收集待決再處理 | **每輪必讀** |
 | `docs/06_resume_lossless.md` | `RESUME_STATE`、`INDEX.md`、`handoff.py` | **每輪必讀** |

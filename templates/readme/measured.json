@@ -1,0 +1,13 @@
+{
+ "_about": "numbers that were measured, with where and when; tools/readme_build.py puts them on the page as {{m_<key>}}. Measure again and change them here, never on the page",
+ "how": "100 runs of each command through tools/safe_hook_guard.py, the time from start to end of the process, Windows 11, Python 3.11.9, 16 threads, 2026-12-27; the runs are in templates/readme/check_times.json",
+ "values": {
+  "check": "0.2", "check_push": "0.3",
+  "python": 38,
+  "status_p50": 149, "status_p90": 192, "status_max": 410,
+  "npm_p50": 206, "npm_p90": 308, "npm_max": 432,
+  "push_p50": 281, "push_p90": 333, "push_max": 410,
+  "read_files": 6, "read_bytes": "16,339", "read_tokens": "8,200", "read_beginner": "18,404", "read_limit": "24,576",
+  "date": "2026-12-27", "machine": ["Windows 11、Python 3.11.9、16 執行緒", "Windows 11, Python 3.11.9, 16 threads"]
+ }
+}

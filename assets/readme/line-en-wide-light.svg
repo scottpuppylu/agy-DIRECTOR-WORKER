@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 250" width="1000" height="250" role="img"><style>.bg{fill:#16181b}.mu{fill:#a3a5a9}.ac{fill:#f0794a}.s-ac{stroke:#f0794a}.cdx{fill:#4fb5a8}.dk{fill:#0c0d0f}.lt{fill:#ebeae6}text{font-family:ui-sans-serif,-apple-system,'Segoe UI','PingFang TC','Microsoft JhengHei UI','Noto Sans TC',sans-serif}.n{font-family:ui-monospace,SFMono-Regular,Consolas,'PingFang TC','Microsoft JhengHei UI',monospace}.x{font-weight:700}.w{font-weight:600}.z{fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.go{display:none}@media (prefers-reduced-motion:no-preference){.go{display:inline}}</style>
+<rect class="dk" x="1" y="1" width="998" height="248" rx="18"/>
+<text class="lt x" x="48" y="104" font-size="36">You can start now.</text>
+<text class="lt" x="48" y="150" font-size="22">To see how it does this, read on.</text>
+<path class="z s-ac" d="M62 184v26M52 201l10 10l10 -10" stroke-width="4"/>
+<rect class="ac" x="600.0" y="56" width="350.0" height="38" rx="10"/><text class="bg x" x="775.0" y="81" font-size="17" text-anchor="middle">Rules and consent</text><rect class="cdx" x="617.5" y="102" width="315.0" height="38" rx="10"/><text class="bg x" x="775.0" y="127" font-size="17" text-anchor="middle">Orders and evidence</text><rect class="mu" x="635.0" y="148" width="280.0" height="38" rx="10"/><text class="bg x" x="775.0" y="173" font-size="17" text-anchor="middle">Records and takeover</text>
+</svg>

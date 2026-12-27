@@ -4,7 +4,7 @@
 
 ## 6.1.0+agy.15 — 2026-12-27
 
-還沒發版；日期是開始合併的那天。跟到基板 DIRECTOR-WORK 6.1.0 的工作分支（commit `50ad96ef76a6f2a9a6beb2c64db4a3c268400aa0`），基板發版前還會再跟一次。MINOR：和基板 6.1.0 同一個理由，內容見 `CHANGELOG-upstream.md` 的 6.1.0 段；這裡只寫 Antigravity 版自己的部分。
+還沒發版；日期是開始合併的那天。跟到基板 DIRECTOR-WORK 6.1.0 的工作分支（commit `581215b8b79e9eecc80c7cd00f333815a4a62c5e`），基板發版前還會再跟一次。MINOR：和基板 6.1.0 同一個理由，內容見 `CHANGELOG-upstream.md` 的 6.1.0 段；這裡只寫 Antigravity 版自己的部分。
 
 | 上游項目 | 怎麼處理（沿用／改寫／不做） | 理由 |
 |---|---|---|
@@ -12,7 +12,8 @@
 | KI-527（README 重做、`START.md`） | 改寫 | 版面和圖用基板那一套；Antigravity 的名稱、安裝、實際攔得到什麼寫在 `README_REPO.json` |
 | KI-536（`have_it.py told`） | 改寫 | DW 自己叫總監跑，Antigravity 版的規格關卡在需求卡確認前卻擋下來，是誤擋。它只印出使用者定過的事，不寫檔。現在放行，只限 DW 自己資料夾裡的那一支、整行只有這一個指令；放行只列在一處（`GATE_RULES.json` 的 `readonly_dw_scripts`），以後有別的只讀動作也加在那裡 |
 
-- KI-527：`README.md`（中文）、`README.en.md`（英文）改成給人看的介紹頁，「它做不到的事」有一張表，寫明每一項在 Antigravity 上會不會停、試到哪裡、哪些沒測過。
+- KI-527：`README.md`（中文）、`README.en.md`（英文）改成給人看的介紹頁，先貼提示詞、後看圖，前半給第一次用的人，後半給專業使用者；Antigravity 上誰把關、哪些由程式停下，寫在後半第 4、5 節，每一句都對得到測試。
+- KI-537：`adapters/antigravity/README.md` 的必讀清單從 `README.md` 改成 `START.md`；「拿不到工具原始輸出」已過時，改寫成現在的官方說法（還沒接、沒實跑）。
 - KI-527：給 AI 讀的內容（選版本、這個平台的安裝和讀法、檔案地圖）搬到 `START.md`；維護用的段落搬到 `VARIANT_SYNC.md`。
 - KI-536：接別的指令、管線、重新導向、變數、括號、換成別處的同名檔，都照擋。新測試 `test_ki_536_agy_told_runs_alone` 逐一試過，`have_it.py` 放行的每個動作也跑過，專案裡的檔案沒有變。
 

@@ -1,0 +1,8 @@
+<!-- the end of the part for everyone, the start of the part for professionals (desktop) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 250" width="1000" height="250" role="img" data-dark="1">
+<rect class="dk" x="1" y="1" width="998" height="248" rx="18"/>
+<text class="lt x" x="48" y="104" font-size="36">{{w1}}</text>
+<text class="lt" x="48" y="150" font-size="22">{{w2}}</text>
+<path class="z s-ac" d="M62 184v26M52 201l10 10l10 -10" stroke-width="4"/>
+<rect class="ac" x="600.0" y="56" width="350.0" height="38" rx="10"/><text class="bg x" x="775.0" y="81" font-size="17" text-anchor="middle">{{w3}}</text><rect class="cdx" x="617.5" y="102" width="315.0" height="38" rx="10"/><text class="bg x" x="775.0" y="127" font-size="17" text-anchor="middle">{{w4}}</text><rect class="mu" x="635.0" y="148" width="280.0" height="38" rx="10"/><text class="bg x" x="775.0" y="173" font-size="17" text-anchor="middle">{{w5}}</text>
+</svg>

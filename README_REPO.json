@@ -1,42 +1,33 @@
 {
  "_about": "what the Antigravity pages say in their own words; everything else comes from templates/readme/ (tools/readme_build.py)",
  "address": "https://github.com/scottpuppylu/agy-DIRECTOR-WORKER",
- "title": ["DIRECTOR-WORK · Antigravity 版",
-   "DIRECTOR-WORK · Antigravity"],
- "lede": ["DIRECTOR-WORK 的 Antigravity 版。讓一個 AI 當總監，替你派工、檢查、交付。你只要說想做什麼，最後看成品。",
-   "DIRECTOR-WORK for Antigravity. One AI acts as your director: it hands out the work, checks it and delivers it. You say what you want and look at the result."],
- "tool": [" Antigravity ",
-   "Antigravity"],
- "real_note": ["這段用五版共用的工具錄的，AI 的對話是模擬的，不是在 Antigravity 裡錄下來的。",
-   " It was recorded with the tools all five versions share and a simulated chat, not inside Antigravity."],
- "guide": ["這一版的安裝細節、已知限制和還沒測過的清單在[平台說明](adapters/antigravity/README.md)，通用的防護表在[使用說明](docs/14_user_guide.md)。",
-   "Setup details, known limits and what is still untested are in the [platform guide](adapters/antigravity/README.md); the general table of guards is in the [user guide](docs/14_user_guide.md) (both in Traditional Chinese)."],
- "decisions": ["3. 我同意你先在 DIRECTOR/ 寫最少的狀態檔，要我決定的事記在 DIRECTOR/PO_PENDING.md。\n   我同意你把本套件的 statusLine／Hook 寫進 ~/.gemini/（只限這些，寫前先備份）。",
-   "3. You may write the minimum state files in DIRECTOR/; note what I must decide in DIRECTOR/PO_PENDING.md.\n   You may write this pack's own statusLine and hooks into ~/.gemini/ (only those; back up first)."],
- "install": ["安裝由總監自己做：工具放進 `DIRECTOR/`，規則放進 `.agent/rules/`，hook 寫進 `.agents/hooks.json`。用命令列版時，照你貼的那句同意，把額度顯示寫進 `~/.gemini/`，寫之前先備份。",
-   "The director does the setup: the tools go into `DIRECTOR/`, the rules into `.agent/rules/`, the hooks into `.agents/hooks.json`. With the command-line version it also writes the quota display into `~/.gemini/`, as the prompt you pasted allows, after a backup."],
- "limits": ["| 情況 | 這一版會怎樣 | 試到哪裡 |\n|---|---|---|\n| 沒有你的同意就推送、公開、付費、刪除；讀密碼檔；規格沒談好就寫程式；改完沒驗證就說做好 | 停下來 | 用 Antigravity 的輸入格式在假專案測過；6.0 起的版本沒在真的 App、命令列、IDE 裡測 |\n| 其他有風險的指令 | 一般模式提醒，小白模式不提醒，都照跑 | 同上 |\n| 可疑的網頁文字、一直重看同一份紀錄 | 提醒一行，照跑 | 同上 |\n| 檢查的檔不見、壞掉，或電腦忙到 90 秒內起不來 | 擋不到，平台會照做 | 檔案壞掉那一種在真的 Antigravity 上看過（2026-12-24） |\n| 把指令寫進腳本再跑、用拼字或編碼藏起來 | 擋不到 | 已知限制 |\n",
-   "| When | What this version does | How far it was tried |\n|---|---|---|\n| Pushing, publishing, paying or deleting without your yes; reading password files; coding before the brief is agreed; saying done with no check | Stops | Tried with Antigravity's input format in a made-up project; not yet in the real app, command line or IDE since 6.0 |\n| Other risky commands | General mode: one line; beginner mode: nothing. Both go on | Same |\n| Suspicious text in a page, reading the same log again | One line, goes on | Same |\n| The check's file is missing or broken, or the computer is too busy to start it within 90 seconds | Not caught: the platform goes on | The broken file was seen in a real Antigravity (2026-12-24) |\n| Commands written into a script first, or hidden by joining or encoding | Not caught | Known limit |\n"],
- "files": ["它只加自己的檔：`DIRECTOR/` 資料夾、`.agent/rules/director-work.md` 和 `.agents/hooks.json`。你原本的 `AGENTS.md`、`GEMINI.md` 預設不動。",
-   "It only adds files of its own: a `DIRECTOR/` folder, `.agent/rules/director-work.md` and `.agents/hooks.json`. Your own `AGENTS.md` and `GEMINI.md` are left alone by default."],
- "words": {
-  "hero": {
-   "tag": ["一張工單走完全程 · Antigravity 版",
-   "ONE ORDER, START TO FINISH · ANTIGRAVITY"]
-  },
-  "guard": {
-   "b2": ["一直重看同一份紀錄",
-   "Reading the same log again"]
-  },
-  "faq": {
-   "a3": ["只加它自己的檔",
-   "It adds its own files"],
-   "alt": ["四個最常問的：不會寫程式可以用；流程本身免費；你原本的檔案不動，只多它自己的檔；程式碼不會自己公開。",
-   "The four most asked: you need no code; the process is free; your files stay as they are, it only adds its own; your code is not made public by itself."]
-  }
+ "title": ["DIRECTOR-WORK · Antigravity 版", "DIRECTOR-WORK · Antigravity"],
+ "lede": ["DIRECTOR-WORK 的 Antigravity 版。讓一個 AI 當總監，替你派工、檢查、交付。你只要說想做什麼，最後看成品。", "DIRECTOR-WORK for Antigravity. One AI acts as your director: it hands out the work, checks it and delivers it. You say what you want and look at the result."],
+ "decisions": ["3. 我同意你先在 DIRECTOR/ 寫最少的狀態檔，要我決定的事記在 DIRECTOR/PO_PENDING.md。\n   我同意你把本套件的 statusLine／Hook 寫進 ~/.gemini/（只限這些，寫前先備份）。", "3. You may write the minimum state files in DIRECTOR/; note what I must decide in DIRECTOR/PO_PENDING.md.\n   You may write this pack's own statusLine and hooks into ~/.gemini/ (only those; back up first)."],
+ "install": ["安裝由總監自己做：工具放進 `DIRECTOR/`，規則放進 `.agent/rules/`，hook 寫進 `.agents/hooks.json`。用命令列版時，照你貼的那句同意，把額度顯示寫進 `~/.gemini/`，寫之前先備份。", "The director does the setup: the tools go into `DIRECTOR/`, the rules into `.agent/rules/`, the hooks into `.agents/hooks.json`. With the command-line version it also writes the quota display into `~/.gemini/`, as the prompt you pasted allows, after a backup."],
+ "files": ["它只加自己的檔：`DIRECTOR/` 資料夾、`.agent/rules/director-work.md` 和 `.agents/hooks.json`。你原本的 `AGENTS.md`、`GEMINI.md` 預設不動。", "It only adds files of its own: a `DIRECTOR/` folder, `.agent/rules/director-work.md` and `.agents/hooks.json`. Your own `AGENTS.md` and `GEMINI.md` are left alone by default."],
+ "more": ["[使用說明](docs/14_user_guide.md#防護哪些真的擋哪些只提醒)、[Antigravity 版說明](adapters/antigravity/README.md)", "[user guide](docs/14_user_guide.md#防護哪些真的擋哪些只提醒), [Antigravity guide](adapters/antigravity/README.md) (both in Chinese)"],
+ "p25_row": ["\n| Antigravity 怎麼接上 | [`adapters/antigravity/`](adapters/antigravity/README.md) |", "\n| How it connects to Antigravity | [`adapters/antigravity/`](adapters/antigravity/README.md) |"],
+ "p22_note": ["量的是五個版本共用的守門程式；接上 Antigravity 之後，每次還會多一點時間。", " This is the guard all five versions share; connected to Antigravity, each check takes a little longer."],
+ "faq_third": ["你同意它在資料夾裡開一個 `DIRECTOR` 放紀錄，要你決定的題目也記在裡面，在聊天裡問你。另外同意它把額度顯示和自己的檢查寫進 Antigravity 的使用者設定，寫之前先備份。", "you agree that it makes a folder called `DIRECTOR` for its records. Questions waiting for you are noted there too, and it asks you in the chat. You also let it add its quota display and its own checks to your Antigravity settings, after a backup."],
+ "p27_page": ["| **待決清單**<br>pending list | 等你決定的題目記在 `DIRECTOR/PO_PENDING.md`，在聊天裡問你 |", "| **Pending list**<br>待決清單 | The questions waiting for you, noted in `DIRECTOR/PO_PENDING.md` and asked in the chat |"],
+ "p14_conf": ["| 改語言、工單強度 | `DIRECTOR/director_work.json` 的 `language`、`strength`；[範例](director_work.example.json) |", "| Language, how strict orders are | `language` and `strength` in `DIRECTOR/director_work.json`; [example](director_work.example.json) |"],
+ "p4_setup": ["這些時機接在 Antigravity 的掛鉤上，寫在專案的 `.agents/hooks.json`，由 [`agy_setup.py`](adapters/antigravity/agy_setup.py) 裝好。只提醒的話先存著，下一次模型思考前一起交出去。", "These are hooks of Antigravity, kept in the project's `.agents/hooks.json` and set up by [`agy_setup.py`](adapters/antigravity/agy_setup.py). Reminders wait and are handed over before the model thinks again."],
+ "p5_broken": ["守門的規則程式壞掉或太慢呢？[`agy_guard.py`](adapters/antigravity/agy_guard.py) 是一支小啟動程式，由它自己先回答：只放行讀取、存進度和修復，其他先停。安裝檢查 `agy_doctor.py` 會看這些檔有沒有少掉或被改過。", "What if the rules of the guard break or take too long? [`agy_guard.py`](adapters/antigravity/agy_guard.py) is a small starter that answers by itself: reading, saving progress and repairing go on, the rest stops. The check `agy_doctor.py` sees whether one of these files is missing or changed."],
+ "p14_mode": ["| 換守門模式 | `agy_setup.py --repo 專案 --general --guard-mode remind`（或 `ask`、`block`），加 `--apply` 才寫入 |", "| Another guard mode | `agy_setup.py --repo PROJECT --general --guard-mode remind` (or `ask`, `block`); it writes only with `--apply` |"],
+ "p14_back": ["`agy_setup.py --repo 專案 --apply`；退回是 `agy_setup.py rollback --to 專案/DIRECTOR --version 那一版 --execute`。", "`agy_setup.py --repo PROJECT --apply`; to go back, `agy_setup.py rollback --to PROJECT/DIRECTOR --version THAT_ONE --execute`."],
+ "p14_gone": ["從 `.agents/hooks.json` 拿掉 DW 的掛鉤、刪掉 `.agent/rules/director-work.md`、刪掉 `DIRECTOR/`。", "it takes DW's hooks out of `.agents/hooks.json`, deletes `.agent/rules/director-work.md`, and deletes `DIRECTOR/`."],
+ "measured": {
+  "read_bytes": "17,111",
+  "read_tokens": "8,600"
  },
- "choices_title": ["需求卡和選擇題",
-   "The brief and the choices"],
- "choices": ["- 要看圖才選得出來的事，選項和成品截圖記在 `DIRECTOR/PO_PENDING.md`，在聊天裡問你，每題附總監的建議。這一版沒有網頁可以點。",
-   "- When you need to see something to choose, the options and real screenshots are noted in `DIRECTOR/PO_PENDING.md` and it asks you in the chat, each with the director's advice. This version has no web page for that."]
+ "claims": {
+  "只放行讀取（密碼和金鑰除外）、存檔和修復": ["只放行讀取、存進度和修復，其他先停", "test_600_agy_guard_always_answers"]
+ },
+ "words": {
+  "numbers": {"w5": ["共用的檢查跑一次", "per shared check"]},
+  "budget": {"w5": ["共用的守門程式檢查一次，要多久", "How long the shared guard takes"]},
+  "moments": {"alt": ["在 Antigravity 上，一輪對話有六個時機。開場：讀進度，把前四行和未結的事交給模型，不會停。思考前：看上一則有沒有走樣，把存著的提醒交出去，不會停。動手前：比規則和同意紀錄，沒有同意的危險動作會停。動手後：記帳，讀回來的文字像在下命令就提醒，不會停。壓縮後：重新給一次進度，不會停。收工：看說做好了有沒有證據，會停，補了就放行。", "Six moments of one round on Antigravity. Start: it reads the progress file and gives the model the first four lines and what is still open; it never stops. Before the model thinks: it looks at the last reply and hands over waiting reminders; it never stops. Before an action: rules and recorded consent; a risky action without a yes stops. After an action: it keeps a log and warns when text sounds like an order; it never stops. After compaction: it gives the progress again; it never stops. End of turn: it checks whether “done” has proof; it stops, and goes on once that is supplied."], "w10": ["思考前", "Thinking"], "w11": ["PreInvocation", "PreInvocation"], "w14": ["存著的提醒", "waiting reminders"], "w28": ["壓縮後", "Compacted"], "w29": ["PreInvocation", "PreInvocation"], "w30": ["進度檔和", "the progress file,"], "w31": ["還沒結的事", "what is still open"], "w32": ["進度前四行，", "the first four lines,"], "w33": ["重新給一次", "once more"], "w47": ["進度檔和還沒結的事", "the progress file, what is still open"], "w48": ["進度前四行，重新給一次", "the first four lines, once more"]},
+  "faq": {"a3": ["只加它自己的檔", "It adds its own files"], "alt": ["四個最常問的：不會寫程式可以用；流程本身免費；你原本的檔案不動，只多它自己的檔；你的東西你同意才會公開。", "The four most asked: you need no code; the process is free; your files stay as they are, it only adds its own; nothing goes public without your yes."]}
+ }
 }

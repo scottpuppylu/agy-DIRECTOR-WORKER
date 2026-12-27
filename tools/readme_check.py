@@ -19,7 +19,12 @@ What it checks (a `## ` heading inside a ``` block does not count):
               README.md and README.en.md have the places PLACES (`<a id="...">`), each with something under it, in the same order, and as
               many headings, pictures and code blocks as each other; the first code block is the start prompt: it names one repo of the
               series and START.md; the place `versions` has a row for each repo with its address and its release (a link to releases/latest or a version);
-              every picture and link in the repo is there and a picture has alternative text; pictures keep to PICTURE_KB / PAGE_KB;
+              every picture and link in the repo is there and a picture has alternative text; pictures keep to PICTURE_KB / PAGE_KB (what one reader loads);
+              the start prompt stands before every picture and every folded part; before the place `pro` neither the text nor the words in
+              the pictures use a word of the trade (TRADE; the start prompt may) (KI-537);
+              templates/readme/claims.json: every sentence it lists (or what `claims` of README_REPO.json puts there: a platform that keeps the
+              promise in another way names its own tests) is on the page and its tests are registered, and every benefit and every
+              part for professionals has a line there (KI-537);
               START.md begins with the section of templates/readme/choose.md, word for word (so it is the same in the five repos);
               the pages and pictures are what readme_build.py makes from templates/readme/;
               the sections for people who maintain a repo (HOME: 跨變體借用, 版號規則, for a variant also the base version and commit, 新增,
@@ -34,6 +39,7 @@ checkout with --rev, an unknown --rev). A caller that gets no exit code, or no P
 import argparse
 import importlib.util
 import io
+import json
 import pathlib
 import re
 import subprocess
@@ -41,6 +47,7 @@ import sys
 import tarfile
 
 SERIES = ("DIRECTOR-WORK", "cld-DIRECTOR-WORKER", "dsh-DIRECTOR-WORKER", "cdx-DIRECTOR-WORKER", "agy-DIRECTOR-WORKER")
+ADAPTERS = ("claude", "codex", "deepseek", "antigravity")  # adapters/<name>/REGRESSIONS.json: the tests a platform adds
 SERIES_SECTION = "所屬系列"
 SHARED_SECTIONS = ("跨變體借用", "換手提示詞", "版號規則", "CHANGELOG", "致謝")  # base and variant (audit 300 section 4)
 VARIANT_SECTIONS = ("新增", "沿用上游", "拿掉", "跨變體借用", "安裝", "換手提示詞", "版號規則", "CHANGELOG", "致謝")
@@ -48,10 +55,14 @@ BORROW_HEADER = "| 做法 | 原本出自哪版 | 現在用哪版 | 怎麼處理 
 VERSION_SHAPE = re.compile(r"`\d+\.\d+\.\d+(?:[+-][a-z]+\.\d+)?`")  # 4.0.0 B8a: +<label>.<n>, old -<label>.<n>
 SHA_SHAPE = re.compile(r"`[0-9a-f]{7,40}`")
 # 6.1.0 (KI-527)
-PLACES = ("start", "compare", "how", "ask", "versions", "steps", "real", "why", "handover", "limits", "faq", "credits")
+PLACES = ("start", "work", "benefits", "compare", "who", "versions", "steps", "faq", "pro", "handover", "credits")  # KI-537: people first, professionals after `pro`
 HOME = {"base": ("docs/15_upgrading.md", ("跨變體借用", "版號規則")),
         "variant": ("VARIANT_SYNC.md", (SERIES_SECTION, "新增", "沿用上游", "拿掉", "跨變體借用", "版號規則"))}
-PICTURE_KB, PAGE_KB, PROMPT_LINES = 40, 400, 12
+PICTURE_KB, PAGE_KB, PROMPT_LINES = 40, 200, 12  # PAGE_KB: what one reader loads (one of the four files of each picture)
+# KI-537: words of the trade that do not stand before `pro`, for people who never wrote code. It looks at which words are used, never at what a
+# sentence means. The start prompt, code and addresses are left out
+TRADE = re.compile(r"(?<![A-Za-z])(?:hooks?|repos?|repository|repositories|commits?|committed|git|tokens?|CI|push(?:e[sd])?|branch(?:es)?|worktrees?|"
+                   r"subagents?|sessions?|API|JSON|CLI|SHA)(?![A-Za-z])|掛鉤|版本庫|推送|分支|提交|基板|終端機|子代理|對話階段")
 PLACE = re.compile(r'<a id="([\w-]+)"></a>')
 BLOCK = re.compile(r"(?ms)^```[^\n]*\n(.*?)^```")
 LINK = re.compile(r'(?:\]\(|\b(?:src|srcset|href)=")([^)"\s]+)')
@@ -184,7 +195,10 @@ def page_problems(name, text, get):
                 problems.append(f"BAD {name}: under versions, {repo} has no row with its address and its release")
     if "](START.md)" not in bare:
         problems.append(f"BAD {name}: no link to START.md (an older start prompt sends the AI here)")
-    size = 0
+    at = [m.start() for m in (re.search(r"(?m)^```", text), re.search(r"<img\b|<picture\b|!\[", text), re.search(r"<details\b", text)) if m]
+    if at and at[0] != min(at):  # KI-537: found without scrolling past a picture and without opening anything
+        problems.append(f"BAD {name}: the start prompt is not before every picture and every folded part")
+    size = {}
     for target in sorted({t for t in LINK.findall(bare) if not re.match(r"[a-z]+:|//", t)}):
         path, _, spot = target.partition("#")
         if not path:
@@ -195,13 +209,48 @@ def page_problems(name, text, get):
         if there is None:
             problems.append(f"BAD {name}: {path} is not there")
         elif path.endswith(".svg"):
-            size += len(there.encode("utf-8"))
+            kind = "-".join(path[:-4].rsplit("-", 2)[-2:])
+            size[kind] = size.get(kind, 0) + len(there.encode("utf-8"))
             if len(there.encode("utf-8")) > PICTURE_KB * 1024:
                 problems.append(f"BAD {path}: over {PICTURE_KB} KB")
-    if size > PAGE_KB * 1024:
-        problems.append(f"BAD {name}: its pictures are {size // 1024} KB together, over {PAGE_KB}")
+    if size and max(size.values()) > PAGE_KB * 1024:
+        problems.append(f"BAD {name}: its pictures are {max(size.values()) // 1024} KB together, over {PAGE_KB}")
+    if "pro" in under:
+        front = text[:text.index('<a id="pro"></a>')]
+        drawn = {t: get(t) or "" for t in LINK.findall(BLOCK.sub("", front)) if t.endswith("-wide-light.svg")}
+        shown = {name: re.sub(r"`[^`\n]*`|\]\([^)]*\)|<(?!img)[^>]*>|\b(?:src|srcset|href)=\"[^\"]*\"|\{\{\w+\}\}", " ", BLOCK.sub("", front))}
+        shown.update((path, " ".join(re.findall(r">([^<>]+)<", re.sub(r"(?s)<style>.*?</style>", "", svg)))) for path, svg in drawn.items())
+        for where, words in shown.items():
+            found = sorted({m.group(0) for m in TRADE.finditer(words)})
+            if found:
+                problems.append(f"BAD {where}: before the part for professionals it says {', '.join(found)}: say it in everyday words")
     if re.search(r"!\[\s*\]\(", bare) or any(not re.search(r'\balt="[^"]*[^"\s]', tag) for tag in re.findall(r"<img\b[^>]*>", bare)):
         problems.append(f"BAD {name}: a picture without alternative text")
+    return problems
+
+
+def claim_problems(get):
+    """KI-537: templates/readme/claims.json says for each part of the Chinese page which registered test holds what it promises."""
+    claims, tests, text = get("templates/readme/claims.json"), get("tools/REGRESSIONS.json"), get("README.md") or ""
+    if claims is None or tests is None:
+        return ["MISSING templates/readme/claims.json or tools/REGRESSIONS.json: nothing says which test holds a promise of the page"]
+    claims, known, problems = json.loads(claims), {t["name"] for t in json.loads(tests)["tests"]}, []
+    text = re.sub(r"\]\([^)]*\)|[\[`*]", "", text)
+    own = json.loads(get("README_REPO.json") or "{}").get("claims", {})
+    problems += [f"BAD README_REPO.json claims: claims.json has no {says!r}" for says in own if says not in {one["says"] for one in claims["claims"]}]
+    for adapter in ADAPTERS if own else ():
+        known |= {t["name"] for t in json.loads(get(f"adapters/{adapter}/REGRESSIONS.json") or '{"tests": []}')["tests"]}
+    for one in claims["claims"]:
+        if one["says"] in own:
+            one = {"says": own[one["says"]][0], "tests": own[one["says"]][1:]}
+        if one["says"] not in text:
+            problems.append(f"BAD claims.json: the page does not say {one['says']!r} any more")
+        problems += [f"BAD claims.json: {test} is not a registered test ({one['says'][:20]})" for test in one["tests"] if test not in known]
+        if not one["tests"]:
+            problems.append(f"BAD claims.json: no test for {one['says']!r}")
+    covered = {one["part"] for one in claims["claims"]} | set(claims["no_promise"])
+    parts = [f"benefit {n}" for n in re.findall(r"(?m)^### (\d+)\. ", text.split('<a id="compare">')[0])] + re.findall(r'<a id="(p\d+)">', text)
+    problems += [f"BAD claims.json: {part} has no line: name the test of what it promises, or say under no_promise why there is none" for part in parts if part not in covered]
     return problems
 
 
@@ -219,6 +268,7 @@ def two_page_problems(get, kind, base_version, made=None):
             here, there = (count(text) for text in pages.values())
             if here != there:
                 problems.append(f"BAD README.en.md: not the same {what} as README.md ({there} and {here})")
+    problems += claim_problems(get)
     choose = get("templates/readme/choose.md")
     found = sections(get("START.md") or "")[1]
     first = next(iter(found), "")

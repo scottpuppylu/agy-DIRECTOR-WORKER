@@ -1,0 +1,15 @@
+<!-- the same job with and without it (desktop) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 480" width="1000" height="480" role="img">
+<rect class="bg s-ln" x="1" y="1" width="998" height="478" rx="18"/>
+<text class="ink w" x="34" y="52" font-size="20">{{w1}}</text>
+<rect class="so" x="262" y="24" width="336" height="432" rx="18"/>
+<rect class="wh s-ac sh" x="616" y="16" width="360" height="448" rx="20" stroke-width="3"/>
+<text class="mu x" x="430" y="66" font-size="20" text-anchor="middle">{{w2}}</text>
+<g transform="translate({676|658} 62) scale(0.75)"><path class="z s-ac" d="M0 -19V-26" stroke-width="3"/><circle class="ac" cx="0" cy="-28" r="3.5"/><rect class="ac" x="-20" y="-19" width="40" height="34" rx="12"/><circle class="lt" cx="-7.5" cy="-3" r="3.4"/><circle class="lt" cx="7.5" cy="-3" r="3.4"/><path class="z s-lt" d="M-6 6q6 4.5 12 0" stroke-width="2.4"/></g>
+<text class="ac x" x="{806|800}" y="66" font-size="21" text-anchor="middle">{{w3}}</text>
+<text class="ink x" x="34" y="130" font-size="19">{{w4}}</text><path class="z s-mu" d="M286 118l10 10M296 118l-10 10" stroke-width="3"/><text class="mu" x="312" y="130" font-size="18">{{w5}}</text><path class="z s-cdx" d="M642 124l5 5l9 -11" stroke-width="3.5"/><text class="ink w" x="670" y="130" font-size="19">{{w6}}</text><path class="z s-ln" d="M34 158H246M286 158H574M642 158H950" stroke-width="1.5"/>
+<text class="ink x" x="34" y="202" font-size="19">{{w7}}</text><path class="z s-mu" d="M286 190l10 10M296 190l-10 10" stroke-width="3"/><text class="mu" x="312" y="202" font-size="18">{{w8}}</text><path class="z s-cdx" d="M642 196l5 5l9 -11" stroke-width="3.5"/><text class="ink w" x="670" y="202" font-size="19">{{w9}}</text><path class="z s-ln" d="M34 230H246M286 230H574M642 230H950" stroke-width="1.5"/>
+<text class="ink x" x="34" y="274" font-size="19">{{w10}}</text><path class="z s-mu" d="M286 262l10 10M296 262l-10 10" stroke-width="3"/><text class="mu" x="312" y="274" font-size="18">{{w11}}</text><path class="z s-cdx" d="M642 268l5 5l9 -11" stroke-width="3.5"/><text class="ink w" x="670" y="274" font-size="19">{{w12}}</text><path class="z s-ln" d="M34 302H246M286 302H574M642 302H950" stroke-width="1.5"/>
+<text class="ink x" x="34" y="346" font-size="19">{{w13}}</text><path class="z s-mu" d="M286 334l10 10M296 334l-10 10" stroke-width="3"/><text class="mu" x="312" y="346" font-size="18">{{w14}}</text><path class="z s-cdx" d="M642 340l5 5l9 -11" stroke-width="3.5"/><text class="ink w" x="670" y="346" font-size="19">{{w15}}</text><path class="z s-ln" d="M34 374H246M286 374H574M642 374H950" stroke-width="1.5"/>
+<text class="ink x" x="34" y="418" font-size="19">{{w16}}</text><path class="z s-mu" d="M286 406l10 10M296 406l-10 10" stroke-width="3"/><text class="mu" x="312" y="418" font-size="18">{{w17}}</text><path class="z s-cdx" d="M642 412l5 5l9 -11" stroke-width="3.5"/><text class="ink w" x="670" y="418" font-size="19">{{w18}}</text>
+</svg>
