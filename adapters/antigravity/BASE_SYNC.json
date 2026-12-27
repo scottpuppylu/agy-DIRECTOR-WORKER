@@ -18,6 +18,10 @@
     "tools/selftests/test_b20_suggested.py": {
       "why": "6.1.0: dw.py done and dw.py pretest run the project's own checks, so on Antigravity they wait for the approved brief like any other work; the list of what may wait says so. Offered to the base",
       "base_sha256": "19c5e8bab76150ea9adae1a0a6dae44f23f1cf853beb2fadc89e3c82870b725f"
+    },
+    ".gitleaksignore": {
+      "why": "6 lines more for the agy commits 5d9aa63, dc81e3f (test fixtures, a file's checksum or a field name; no real value), seen when a scan reads the whole history; a line names a commit, and these are only in agy",
+      "base_sha256": "e50da19369b4fe6b6668b3aacb1f9ed92e98fddf040355ecc126aa2a72f0af0f"
     }
   },
   "not_ported": {},
