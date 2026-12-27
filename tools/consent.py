@@ -151,7 +151,7 @@ PIECE = 2000  # characters of his words one answer prints (KI-543): `show` goes 
 SENTENCE = re.compile(r"[^。！？!?；;\n]*[。！？!?；;\n]+|[^。！？!?；;\n]+")
 TOOL_ANSWER = re.compile(rb'"toolUseResult":\s*(?!null|\s)')
 # what a line must hold to be worth parsing: most of a transcript is tool results and copies of requests
-WORTH = (b'"queued_command"', b'"queue-operation"', b'"type":"user"', b'"type": "user"', b'"role":"user"', b'"role": "user"')
+WORTH = (b'"type":"user"', b'"type": "user"', b'"role":"user"', b'"role": "user"', b'"queued_command"', b'"queue-operation"')
 
 
 class NoConsent(Exception):
@@ -575,9 +575,8 @@ def parts(entry):
     return out
 
 
-def calls_in(path, start=0, word=b"", stop=None, asked=None):
-    """The calls and answers of the conversation from byte START on (STOP: not from there on), one at a time; WORD: a call is looked at only when its line holds it;
-    ASKED (filled by the caller, by id): an answer only when it is one to these.
+def calls_in(path, start=0, word=b"", stop=None):
+    """The calls and answers of the conversation from byte START on (STOP: not from there on), one at a time; WORD: a call is looked at only when its line holds it.
     A platform's own reader says what they are (calls_of); without it the lines must be in Claude Code's form, else NotRead."""
     own = getattr(platform_reader(), "calls_of", None) if platform_reader() else None
     if platform_reader() and own is None and not any(
@@ -588,14 +587,27 @@ def calls_in(path, start=0, word=b"", stop=None, asked=None):
             return
         if own is None and (b'"api-request-blob"' in raw[:400] or not (b'"tool_use"' in raw and word in raw or b'"tool_result"' in raw)):
             continue
-        if own is None and asked is not None and not (b'"tool_use"' in raw and word in raw) and not any(str(ident).encode() in raw for ident in asked):
-            continue
         entry = entry_of(raw)
         try:
             found = (own or parts)(entry) if entry else ()
         except Exception as error:  # noqa: BLE001 - a reader that breaks has read nothing
             raise NotRead(f"平台的讀取模組讀不懂對話紀錄（calls_of：{type(error).__name__}）") from None
         yield from (one for one in found or () if isinstance(one, dict))
+
+
+def calls_near(path, start, word, asked):
+    """calls_in(), of the lines that hold WORD only, and behind one of them of each line until ASKED (the calls whose answer the caller still waits for) is empty:
+    a use is looked for on every check, and nearly all of a long conversation has nothing of it (ki425)."""
+    done = start
+    for spot, _ in spots(path, [word], start, length(path)):
+        if spot < done:
+            continue
+        for at, raw in lines_from(path, max(done, line_at(path, spot)[0])):
+            if at > spot and not asked:
+                break
+            done = at + len(raw)
+            if b'"api-request-blob"' not in raw[:400] and (b'"tool_use"' in raw or b'"tool_result"' in raw):
+                yield from (one for one in parts(entry_of(raw) or {}) or () if isinstance(one, dict))
 
 
 def words_of(entry):
@@ -929,8 +941,43 @@ def proved(book, grant):
         return f"這個同意（{grant['id']}）不算：{error}，看不出登記它的那一次執行。這一步請使用者自己執行"
     except (NoConsent, OSError, ValueError, LookupError, TypeError):
         pass
-    return (f"這個同意（{grant['id']}）和對話裡登記它的那一次執行對不上（紀錄被改過，或那次的輸出被截掉），所以不算。總監用同一則訊息重新記錄一次，輸出留完整"
-            f"（{called()} grant --message {shown(str(grant['message'].get('id')), 60)} -- 這個指令）；不用再問使用者")
+    head, words = f"這個同意（{grant['id']}）和對話裡登記它的那一次執行對不上（紀錄被改過，或那次的輸出被截掉），所以不算。", recorded_words(book, grant)
+    if not words:
+        return head + f"找不到那一次執行，看不出當初記的是什麼：總監看使用者的原話（{called()} show {shown(str(grant['message'].get('id')), 60)}），照他同意的那件事重新記錄；不用再問使用者"
+    return head + f"總監照當初那次重新記錄，輸出留完整，不用再問使用者：\n  {run_line()} {_load('_common').shell_words(words)}\n"
+
+
+def recorded_words(book, grant):
+    """The words of the run of `grant` that recorded this one, from the conversation and never from the record, which may name another action now:
+    [] when no such run is there, or two that differ. With --session: the line works from another conversation too."""
+    path, head, guard, asked, found = book["transcript"], f"CONSENT: GRANTED {grant['id']} ", line_reader(), {}, []
+    try:
+        for at, _ in spots(path, [head.encode()], 0, length(path)):
+            for one in calls_in(path, line_at(path, max(0, at - CHUNK // 8))[0], stop=at + 1):
+                given = one.get("input") if isinstance(one.get("input"), dict) else {}
+                if "name" in one:
+                    asked[one.get("id")] = str(given.get("command") or "")
+                elif head in str(one.get("text") or ""):
+                    for shell in ("bash", "powershell"):
+                        runs = [w for name, args in guard.simple_commands(asked.get(one.get("id"), ""), shell) if (w := guard.consent_words(name, args) or [""])[0] == "grant"]
+                        if len(runs) == 1 and not re.search(r"[$`]", " ".join(map(str, runs[0]))):
+                            found.append([str(w) for w in runs[0]])
+                            break
+    except (NoConsent, OSError, ValueError, LookupError, TypeError):
+        return []
+    if not found or any(w != found[0] for w in found):
+        return []
+    words = found[0]
+    return words if "--session" in words or "--transcript" in words else ["grant", "--session", str(book["session"]), *words[1:]]
+
+
+def lasting_yes(folder, line):
+    """Is LINE what an open lasting yes of this project was given for, written in another way (git push -u origin topic, git push origin topic)?"""
+    grants = [g for b in books(places(str(folder))) for g in b["grants"] if g["state"] == "open" and g.get("always")]
+    if not grants:
+        return False
+    now = resolve(shlex.split(line), str(folder))
+    return any(all(now.get(key) == g["action"].get(key) for key in SAME_THING if key != "head") for g in grants)
 
 
 def end_mark(session, grant, state):
@@ -941,20 +988,22 @@ def end_mark(session, grant, state):
 
 def spots(path, words, start, stop):
     """(byte offset, word) of each of WORDS, all of one length, between these bytes of a file."""
-    long, keep = len(next(iter(words))), b""
-    with open(place_of(path), "rb") as fh:
+    keep, buffer = len(next(iter(words))) - 1, bytearray(CHUNK // 8)  # one buffer, filled again and never copied: half the time of a new one each time (ki425)
+    view, held = memoryview(buffer), 0
+    with open(place_of(path), "rb", buffering=0) as fh:
         fh.seek(start)
         while start < stop:
-            block = fh.read(min(CHUNK, stop - start))
-            if not block:
+            got = fh.readinto(view[held:held + min(len(buffer) - held, stop - start)])
+            if not got:
                 return
-            data, base = keep + block, start - len(keep)
+            base, end = start - held, held + got
             for word in words:
-                at = data.find(word)
+                at = buffer.find(word, 0, end)
                 while at >= 0:
                     yield base + at, word
-                    at = data.find(word, at + 1)
-            keep, start = data[1 - long:], start + len(block)
+                    at = buffer.find(word, at + 1, end)
+            held, start = min(keep, end), start + got
+            view[:held] = bytes(view[end - held:end])
 
 
 def ended_there(book, grant, source):
@@ -1001,8 +1050,8 @@ def used_there(book, grant):
     text = re.compile(r"(?<!-- )" + re.escape(" ".join(str(action.get("text") or "").split())))  # after "-- " it is the run that recorded it
     try:
         start = line_at(path, size)[0] if type(size) is int and 0 <= size <= length(path) else 0
-        first = (action["names"][0] if action["kind"] == "mcp" else str(action.get("text") or "").split(" ")[0])
-        for one in calls_in(path, start, first.encode() if re.fullmatch(r"[\w.-]+", first, re.A) else b"", asked=asked):
+        word = max(re.findall(r"[\w.-]+", action["names"][0] if action["kind"] == "mcp" else str(action.get("text") or ""), re.A), key=len, default="").encode()
+        for one in calls_near(path, start, word, asked) if word and not platform_reader() else calls_in(path, start):
             given = one.get("input") if isinstance(one.get("input"), dict) else {}
             if "name" in one:
                 same = one["name"] == action["names"][0] and action.get("args") in (None, call_key(one["name"], given)) if action["kind"] == "mcp" \

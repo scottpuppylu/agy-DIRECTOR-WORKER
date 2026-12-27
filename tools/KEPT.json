@@ -165,54 +165,6 @@
    "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
   },
   {
-   "kind": "tool",
-   "name": "tools/lang_vocab_gen.py",
-   "changed": "字表和詞表拿掉了，產生它的工具跟著拿掉",
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
-  },
-  {
-   "kind": "report",
-   "name": "tools/lang_vocab_gen.py LANG_VOCAB",
-   "changed": "字表和詞表拿掉了，產生它的工具跟著拿掉",
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
-  },
-  {
-   "kind": "exit code",
-   "name": "tools/lang_vocab_gen.py 0",
-   "changed": "字表和詞表拿掉了，產生它的工具跟著拿掉",
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
-  },
-  {
-   "kind": "exit code",
-   "name": "tools/lang_vocab_gen.py 1",
-   "changed": "字表和詞表拿掉了，產生它的工具跟著拿掉",
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
-  },
-  {
-   "kind": "exit code",
-   "name": "tools/lang_vocab_gen.py 2",
-   "changed": "字表和詞表拿掉了，產生它的工具跟著拿掉",
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
-  },
-  {
-   "kind": "option",
-   "name": "tools/lang_vocab_gen.py --check",
-   "changed": "字表和詞表拿掉了，產生它的工具跟著拿掉",
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
-  },
-  {
-   "kind": "option",
-   "name": "tools/lang_vocab_gen.py --opencc",
-   "changed": "字表和詞表拿掉了，產生它的工具跟著拿掉",
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
-  },
-  {
-   "kind": "option",
-   "name": "tools/lang_vocab_gen.py --vocab",
-   "changed": "字表和詞表拿掉了，產生它的工具跟著拿掉",
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
-  },
-  {
    "kind": "report",
    "name": "tools/lang_check.py LANG_SCRIPT",
    "changed": "不再點名簡體字",
@@ -579,6 +531,18 @@
   {"kind": "check", "name": "ki410 what only reads is not asked about", "now": "ki410 what only reads is not held, and asked about once a server", "because": "KI-517：名字開頭是 get、read、list 不能證明那支工具只是讀（同一種名字也可以刪東西），所以比 6.0.1 嚴。沒登記過的外掛工具第一次用會先回來問一次「這個伺服器是做什麼的」，由總監看過、登記一次用途，之後同一個伺服器的讀取照常；規則本身照樣不擋讀取"},
   {"kind": "check", "name": "read-only MCP {}", "changed": "同樣的 11 支工具、同樣兩種角色照樣測：沒登記時只問一次、不套規則，登記後安靜（test_hook_rules 的 harmless）", "because": "KI-517：名字開頭是 get、read、list 不能證明那支工具只是讀（同一種名字也可以刪東西），所以比 6.0.1 嚴。沒登記過的外掛工具第一次用會先回來問一次「這個伺服器是做什麼的」，由總監看過、登記一次用途，之後同一個伺服器的讀取照常；規則本身照樣不擋讀取"},
   {"kind": "check", "name": "{} example_allow {}", "changed": "每條規則的無害例子照樣一個一個測：不是外掛工具的照樣要安靜，外掛工具沒登記時只問一次、登記後安靜（test_hook_rules 的 harmless）", "because": "KI-517：名字開頭是 get、read、list 不能證明那支工具只是讀（同一種名字也可以刪東西），所以比 6.0.1 嚴。沒登記過的外掛工具第一次用會先回來問一次「這個伺服器是做什麼的」，由總監看過、登記一次用途，之後同一個伺服器的讀取照常；規則本身照樣不擋讀取"},
+  {
+   "kind": "rule",
+   "name": "tools/guard_rules.json G01",
+   "changed": "git push 的寫法一個都沒少，多認 git subtree push 後面帶 + 的（強制）",
+   "because": "KI-589：git subtree push 也會送到遠端，以前沒有人問；只有更嚴（test_610_589_a_part_that_is_pushed）"
+  },
+  {
+   "kind": "rule",
+   "name": "tools/guard_rules.json G02",
+   "changed": "原來的寫法一個都沒少，多認 git subtree push 和 git-subtree push",
+   "because": "KI-589：git subtree push 也會送到遠端，以前沒有人問；只有更嚴（test_610_589_a_part_that_is_pushed）"
+  },
   {"kind": "rule", "name": "tools/guard_rules.json G11", "changed": "6.0.1 認得的字全部還在，多認一個 get_rid；例子由一個變兩個", "because": "KI-517：get 開頭不再當成讀取之後，get_rid_of_file 這種名字要由刪除的規則擋；只有更嚴"},
   {"kind": "rule", "name": "tools/guard_rules.json G30", "changed": "6.0.1 認得的字全部還在，多認一個 check_out；例子由一個變兩個", "because": "KI-517：check 開頭不再當成讀取之後，check_out_cart 這種名字要由付款的規則問；只有更嚴"},
   {"kind": "rule", "name": "tools/guard_rules.json G12", "changed": "dd 寫到 /dev/ 底下的磁碟照擋，只有剛好是 /dev/null 的不算", "because": "KI-517、DD-4147：寫到 /dev/null 等於丟掉、不寫任何磁碟，是誤擋；/dev/sda 照擋（test_f610_517_asked_first）"},

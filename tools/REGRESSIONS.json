@@ -7104,6 +7104,54 @@
       "expect": "a file he named by its way in the project may be deleted by its whole path; another file of that name, a way out and a bare name two files have are asked about"
     },
     {
+      "name": "test_610_587_the_director_pushes_what_was_agreed",
+      "ki": "KI-587",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a conversation marked director runs a push whose yes is recorded and open; not recorded, forced, used up, taken back, another branch, more on the same line, a subagent or another conversation is stopped"
+    },
+    {
+      "name": "test_610_588_both_hooks_know_the_cleaner",
+      "ki": "KI-588",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "both hooks before a call take the cleaner from the same file and let it delete; anybody else is stopped, the protected list holds for everybody in remind mode too, and what is not on it is not stopped"
+    },
+    {
+      "name": "test_610_589_a_part_that_is_pushed",
+      "ki": "KI-589",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "git subtree push is asked about as any push in both hooks; a commit message, a file name, a search or another subtree command is not"
+    },
+    {
+      "name": "test_610_592_a_director_outside_the_repository",
+      "ki": "KI-592",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a DIRECTOR outside the repository is found where the setup wrote it down and a kept reminder reaches the agent once; another repository beside it is not taken for the project"
+    },
+    {
+      "name": "test_610_586_the_line_to_record_it_again",
+      "ki": "KI-586",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the line to record a yes again is the one of the run that recorded it, with --always and the conversation, and works when copied; without such a run no line is printed"
+    },
+    {
+      "name": "test_610_535_the_line_says_how_a_lasting_yes_is_recorded",
+      "ki": "KI-535",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the line to record a push says when --always belongs in it and a delete does not; a lasting yes for the same push written another way brings no advice to ask the user"
+    },
+    {
       "name": "test_610_586_a_changed_record_is_no_yes",
       "ki": "KI-586",
       "added": "6.1.0",

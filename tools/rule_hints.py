@@ -516,6 +516,8 @@ def approval_hint(state_dir, command, patterns, repo=None):
             named = f"，項目：{'、'.join(entry['items'])}" if entry.get("items") else "，沒有點名項目"
             return "H-185", (f"這個動作 {entry['at']} 已核准（原話：「{entry['words']}」，範圍：{entry['scope']}{named}，出處 "
                     f"{entry['source']}），範圍內照做、不必重問；使用者之後說過別的，先讀那幾則")
+    if repo and quietly(_load("consent").lasting_yes, repo, action, instead=False):  # the same thing, and he said it needs no asking
+        return None
     for entry in reversed(approvals):
         if isinstance(entry, dict) and _kind(entry.get("action", ""), patterns) == kind:
             return "H-185S", (f"上次核准只到「{entry['scope']}」（{entry['action']}），這次是 {action}：核准一次一件，不推廣，另外問他；他這一輪已經答應這件就不用")

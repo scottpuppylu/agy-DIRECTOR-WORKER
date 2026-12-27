@@ -121,6 +121,11 @@ def test_fix7_a_yes_to_a_folder_is_a_yes_to_what_was_in_it(tmp):
     k.consent.save(book)
     ok, why = go(said, drop)
     check("fix7 later: a record its list was taken out of is refused, and the Director records it again, not the user", not ok and "重新記錄" in why and "不用再問使用者" in why, why)
+    one = book["grants"][0]  # recorded without a list from the start: the run that recorded it says the same
+    k.consent.left_run(k.transcript, k.repo, f"python tools/consent.py grant --message {said[0]['uuid']} -- {drop}",
+                       f"CONSENT: GRANTED {one['id']} {drop}\n  {k.consent.MARKED} {k.consent.seal_of(book['session'], one)}", said[0]["uuid"])
+    ok, why = go(said, drop)
+    check("fix7 later: a record without a list says so and asks the Director, not the user", not ok and "沒有記下資料夾" in why and "不用再問使用者" in why, why)
     k.consent.grant(said[0]["uuid"], shlex.split(drop), **session)
     check("fix7 later: recorded again, it runs", go(said, drop)[0])
     module = mutant(TOOLS / "consent.py", [("                if more:\n                    raise", "                if False:\n                    raise")], "fix7later")

@@ -6174,7 +6174,7 @@ SECONDS = {"test_400_adapter_wiring": 74, "test_600_agy_a_mark_before_the_call":
         "test_ki_299_agy_release": 153, "test_ki_359_agy_delivery": 13, "test_ki_369_agy_own_scratch": 160, "test_ki_372_agy_approval_read_first":
         17, "test_ki_372_agy_delete_files": 61, "test_ki_404_agy_reminders_arrive": 7, "test_ki_409_agy_real_pause": 11,
         "test_ki_448_agy_an_agreed_action_waits_for_no_card": 29, "test_ki_449_agy_the_wake_line_runs": 24, "test_ki_536_agy_told_runs_alone": 14, "test_ki_450_agy_the_own_pending_page":
-        9, "test_ki_582_agy_a_turn_the_platform_ended": 10, "test_ki_586_agy_a_record_is_what_its_run_wrote": 40, "test_ki_451_agy_a_reading_tool_is_not_asked_about": 14, "test_ki_474_agy_a_fast_reading_tool_reads_no_credentials": 84,
+        9, "test_ki_582_agy_a_turn_the_platform_ended": 10, "test_ki_586_agy_a_record_is_what_its_run_wrote": 40, "test_ki_588_agy_the_guard_knows_the_cleaner_all_the_way": 40, "test_ki_451_agy_a_reading_tool_is_not_asked_about": 14, "test_ki_474_agy_a_fast_reading_tool_reads_no_credentials": 84,
         "test_b20_agy_language_said_once_and_resume_cap": 4, "test_ki_487_agy_command_in_parts": 17, "test_live_hygiene": 5, "test_remerge2_web_tools": 9, "test_setup_doctor": 50, "test_spec_gate_hook": 86, "test_sync_500_agy_ki080_081_083":
         32, "test_sync_500_agy_pause_one_verdict": 45}
 
@@ -6731,6 +6731,44 @@ def test_ki_586_agy_a_record_is_what_its_run_wrote(tmp):
             left.unlink()
 
 
+def test_ki_588_agy_the_guard_knows_the_cleaner_all_the_way(tmp):
+    """6.1.0 (KI-588): with --b7-pre-tool the guard asks the base hook too, and did not tell it who the cleaner is; the list of what nobody deletes only
+    gave a reminder in remind mode."""
+    repo, director, brain, env, _ = _b20_repo(tmp, "ki588 repo")
+    for name in ("old_stuff", "keep/deep"):
+        (repo / name).mkdir(parents=True)
+        (repo / name / "x.txt").write_text("x", encoding="utf-8")
+    run_git(repo, "add", "-A"), run_git(repo, "commit", "-m", "all kept")
+    listed, broken = tmp / "ki588_sessions.json", tmp / "ki588_broken.json"
+    listed.write_text(json.dumps({"schema_version": 1, "default": "worker", "sessions": {"ki588cln-conv": "cleaner", "ki588dir-conv": "director"},
+                                  "protected": [f"{repo.resolve().as_posix()}/keep/**"]}), encoding="utf-8")
+    broken.write_text("{", encoding="utf-8")
+    for who in ("ki588cln-conv", "ki588dir-conv", "ki588wrk-conv"):
+        _agy_transcript(brain, who, [_agy_user(0, "清一下")])
+
+    def ask(line, who, *more, sessions=listed):
+        payload = agy_tool_payload("run_command", {"CommandLine": line, "Cwd": str(repo)}, cid=who, cwd=repo)
+        payload.update(workspacePaths=[str(repo)], transcriptPath=str(brain / who / ".system_generated" / "logs" / "transcript.jsonl"))
+        dec = hook_call(HERE / "agy_guard.py", ["--rules", str(TOOLS / "guard_rules.json"), "--sessions", str(sessions), *more], payload, cwd=repo, env_extra=env)[1]
+        return dec.get("decision"), dec.get("reason") or ""
+    for more in (("--mode", "block"), ("--mode", "remind"), ("--mode", "block", "--b7-pre-tool"), ("--mode", "remind", "--b7-pre-tool"), ("--mode", "block", "--hard-only")):
+        mode = " ".join(more)
+        got = ask("rm -rf old_stuff", "ki588cln-conv", *more)
+        check(f"KI-588 agy {mode}: the cleaner deletes a folder", got[0] == "allow", str(got)[:500])
+        for who in ("ki588cln-conv", "ki588dir-conv", "ki588wrk-conv"):
+            for line in ("rm -rf keep/deep", "mv keep/deep ../away"):
+                got = ask(line, who, *more)
+                check(f"KI-588 agy {mode}: {who[5:8]}: what is on the list stays: {line}", got[0] == "deny", str(got)[:500])
+        got = ask("git push --force origin main", "ki588cln-conv", *more)
+        check(f"KI-588 agy {mode}: the cleaner publishes nothing", got[0] == "deny", str(got)[:500])
+    got = ask("rm -rf old_stuff", "ki588wrk-conv", "--mode", "remind", "--b7-pre-tool")
+    check("KI-588 agy a worker is not the cleaner", got[0] == "deny", str(got)[:500])
+    got = ask("cp keep/deep/x.txt a.txt", "ki588wrk-conv", "--mode", "block", "--b7-pre-tool")
+    check("KI-588 agy reading what is on the list is no delete", got[0] == "allow", str(got)[:500])
+    got = ask("rm -rf old_stuff", "ki588cln-conv", "--mode", "remind", "--b7-pre-tool", sessions=broken)
+    check("KI-588 agy a list nobody can read lets nothing go", got[0] == "deny", str(got)[:500])
+
+
 def test_ki_451_agy_a_reading_tool_is_not_asked_about(tmp):
     """6.0.0 KI-451, a step back from 5.1.0 (T5, T6, T8, T10): the reading tools of the agy-fast plugin were held with `what does this tool do`,
     in the general install through the base's own pre-tool run, and as call_mcp_tool because the server is agy-fast_fast there."""
@@ -6927,6 +6965,7 @@ def main(argv=None):
         _group(test_ki_450_agy_the_own_pending_page, tmp)
         _group(test_ki_582_agy_a_turn_the_platform_ended, tmp)
         _group(test_ki_586_agy_a_record_is_what_its_run_wrote, tmp)
+        _group(test_ki_588_agy_the_guard_knows_the_cleaner_all_the_way, tmp)
         _group(test_ki_451_agy_a_reading_tool_is_not_asked_about, tmp)
         _group(test_ki_474_agy_a_fast_reading_tool_reads_no_credentials, tmp)
         _group(test_ki_506_agy_shown_files_are_not_shown_again, tmp)

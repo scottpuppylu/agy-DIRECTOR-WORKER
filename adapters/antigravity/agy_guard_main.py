@@ -1337,10 +1337,11 @@ def _read_answer(script_name, code, stdout, stderr):
     return blocked, reminds
 
 
-def _base_pre_tool(hg, config, sub, director):
+def _base_pre_tool(hg, config, sub, director, sessions=None):
     """(why it is blocked or None, the lines it says): the base hook_guard.py --hook pre-tool on this call, run in this process, so it asks
     the same consent records (_with_talk) and no busy PC makes it time out unasked. Its own answer to a crash is a stop."""
-    argv = ["hook_guard.py", "--hook", "pre-tool", "--hook-format", "json", *(["--config", str(config)] if config else [])]
+    argv = ["hook_guard.py", "--hook", "pre-tool", "--hook-format", "json", *(["--config", str(config)] if config else []),
+            *(["--sessions", str(sessions)] if sessions else [])]  # KI-588: the file this guard reads too, so both know the cleaner
     out, err, kept, role = io.StringIO(), io.StringIO(), (sys.argv, sys.stdin), os.environ.get("DW_SESSION_ROLE")
     looks, hg.BEFORE_WORK = hg.BEFORE_WORK, []  # KI-540: _look_first asks it, when every other check has answered
     try:
@@ -1591,7 +1592,7 @@ def _run_400_b7_checks(a, call, b7_calls, is_director_session, log_decision, hg,
             if FAST_READ.fullmatch(str(sub.get("tool_name"))):
                 continue  # KI-451: as in _main and in 5.1.0: the base would ask what this tool does
             box = _notices_waiting(sub)
-            blk, r_lines = _base_pre_tool(hg, a.config, _scratch_named_for_base(sub) if own is not None and own(sub) else sub, is_director_session)
+            blk, r_lines = _base_pre_tool(hg, a.config, _scratch_named_for_base(sub) if own is not None and own(sub) else sub, is_director_session, a.sessions)
             r_lines = _notices_back(box, r_lines)
             if blk:
                 rid = _b7_rule_id(blk, "B7")
@@ -1907,13 +1908,10 @@ def _main(argv, seen):
     elif isinstance(cmd_str, str):
         why_builtin = hg.reason(cmd_str, "powershell" if call.get("tool_name") == "PowerShell" else "bash")
         if sessions is not None and call.get("tool_name") in hg.SHELL_TOOLS:
-            why_prot = hg.protected_delete(
-                rules_data,
-                [("mv", hg.Args(moved)) if (moved := hg.trash_words(n, r, call.get("cwd"))) else (n, r)  # KI-544: moved to the recycle folder is moved
-                 for n, r in hg.simple_commands(hg.FD_DUP.sub(" ", cmd_str), "powershell" if call.get("tool_name") == "PowerShell" else "bash")],
-                call.get("cwd"),
-                sessions.get("protected", []),
-            )
+            kept = hg.protected_line(rules_data, cmd_str, "powershell" if call.get("tool_name") == "PowerShell" else "bash", call.get("cwd"), sessions)
+            if kept:  # KI-588: what is on the list of the sessions file stays, in every mode and for everybody
+                log_decision("deny", "AG_PROTECT")
+                return _emit(a.format, "deny", f"BLOCKED by agy_guard [AG_PROTECT]: {once('AG_PROTECT', with_allowed(hg, rules_data, 'AG_PROTECT', kept))}")
 
     hits = hg.decide(_scratch_rules(call, rules_data, hg, a.config, made), profile, call, a.rules)
     if why_prot:

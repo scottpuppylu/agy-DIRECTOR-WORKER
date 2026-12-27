@@ -11888,7 +11888,7 @@ ROOM = 20  # jobs GitHub runs at the same moment for one free account, all its r
 OTHERS_LEFT = 240  # seconds a job of another workflow that is running or waiting now still takes, about
 BEFORE = {"windows": 30, "linux": 20}  # seconds from the end of the plan until a machine runs its first phase and from its last to the end of the job
 BEGIN = {"windows": 10, "linux": 8}  # seconds a phase takes beside its groups; measured in round 51985673759, as the next line
-SLOWEST = 1.3  # the same groups took 0.86 to 1.54 times as long on another machine (rounds 51985673759 and 51987945636), and a round ends with its last one
+SLOWEST = 1.6  # the same groups took 0.58 to 1.9 times as long on another machine (rounds 52143750004 and 52154616061), and a round ends with its last one
 OLD_PYTHON = 12  # more on a Windows machine that needs Python 3.9 (with its installer it was 45)
 EACH = 0.15  # seconds of one processor beside what a group says it took; so the four are busy all the time
 UNKNOWN = {"windows": 12, "linux": 6}  # seconds for a group nobody measured
@@ -12023,14 +12023,16 @@ def when_done(count, work, rounds, busy):
     rounds it is the latest it can be, all the work shared by ROOM and then one machine more, for how much they have to do is not known: four versions
     together, each sure that the others do as it does, once opened five machines of thirteen minutes each."""
     before = sum(BEFORE.values()) / 2
-    one = before + SLOWEST * work / count
+    one, slow = before + work / count, (SLOWEST - 1) * work / count  # most take the usual time, and one of the last is slow: with half the machines it has twice as much to do
+    if rounds > 1:  # what the others do is not known: each a little slow
+        one, slow = before + 1.3 * work / count, 0
     if rounds > 1 and count * rounds + busy > ROOM:
         return (rounds * (work + before * count) + busy * OTHERS_LEFT) / ROOM + one
     free, last = [0.0] * ROOM, 0
     for seconds in [OTHERS_LEFT] * busy + [one] * (count * rounds):
         last = free[0] + seconds
         heapq.heapreplace(free, last)
-    return last  # the free ones are taken in the order of time, so the last one that starts ends last
+    return last + slow  # the free ones are taken in the order of time, so the last one that starts ends last
 
 
 def rounds_now(api, here, me):
@@ -44498,7 +44500,7 @@ def test_ki_372_facts_not_words(tmp):
         out += ["not all shown at once"] * (ok or not all(x in text for x in ("順便看一下測試", "還有文件", "read --upto")))
         book = lambda: next(b for b in consent.books(consent.places(str(k.repo))) if b["session"] == "chat")
         consent.mark_read(book(), lines[2]["uuid"], "仍有效")
-        out += [f"stopped after the read: {c}" for c in (push, drop) if not go(lines, c, consent)[0]]
+        out += [f"stopped after the read: {c}: {got[1]}" for c in (push, drop) if not (got := go(lines, c, consent))[0]]
         lines += [a("好"), u("等等，先不要", .2)]
         out += ["a later message"] * go(lines, push, consent)[0]
         consent.mark_read(book(), lines[-1]["uuid"], "取消", ["G-1"])

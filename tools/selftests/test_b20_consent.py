@@ -1560,3 +1560,166 @@ def test_610_586_a_record_of_the_version_before(tmp):
     subprocess.run(["git", "remote", "set-url", "origin", "https://example.invalid/z.git"], cwd=k.repo, check=True)
     went, said = t.changed(act586(url="https://example.invalid/z.git"), TOPIC586)
     check("586 before: the remote and the record were both changed: refused", not went, said)
+
+
+# ---- 6.1.0 KI-586 to KI-592: what a trial installation in a real project found: the two hooks before a call knew the Director and the cleaner in two
+# ways, `git subtree push` was no push, a DIRECTOR outside the repository had no box, and the line to record a yes again could not be copied. ----
+
+def hook_587(k, line, session, *more, rules=False, **call):
+    """(stopped, what was said) of LINE in the conversation SESSION; RULES: the hook with the rules file, else --hook pre-tool."""
+    given = dict(k.call(k.said, line), session_id=session, **call)
+    args = ["--rules", str(TOOLS / "guard_rules.json"), "--mode", "remind"] if rules else ["--hook", "pre-tool"]
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "hook_guard.py"), *args, *map(str, more)], input=json.dumps(given), capture_output=True,
+                          encoding="utf-8", cwd=k.repo)
+    return done.returncode == 2, done.stdout + done.stderr
+
+
+def test_610_587_the_director_pushes_what_was_agreed(tmp):
+    """A conversation marked director could push nothing: DW6 stopped it before the consent was looked at, so the user's recorded yes led nowhere."""
+    t = Tied586(tmp, "p587")
+    k = t.k
+    k.open()
+    cfg = tmp / "p587.json"
+    cfg.write_text(json.dumps({"runtime": {"roles": {"director_sessions": ["chat"]}}}), encoding="utf-8")
+    ask = lambda line, session="chat", **call: hook_587(k, line, session, "--config", cfg, **call)  # noqa: E731
+    k.start_again(k.user("推 topic，以後也一樣"))
+    stopped, said = ask(TOPIC586)
+    check("587: nothing recorded: stopped, and it says how his yes is recorded", stopped and "DW6" in said and "grant --message" in said, said)
+    t.grant(TOPIC586, "--always")
+    stopped, said = ask(TOPIC586)
+    check("587: recorded, still open, the same push: it runs", not stopped, said)
+    for name, line in (("another branch", MAIN586), ("a forced one", "git push --force origin topic"), ("a commit on the same line", f"{TOPIC586} && git commit -am x"),
+                       ("a second push", f"{TOPIC586}; {MAIN586}"), ("a file written on the same line", f"{TOPIC586} && echo x > src.py"), ("a commit", "git commit -am x")):
+        stopped, said = ask(line)
+        check(f"587: {name}: stopped", stopped, said)
+    stopped, said = ask(MAIN586, "chat", agent_id="a1")
+    check("587: a subagent with the Director's number pushes nothing that is not recorded", stopped, said)
+    stopped, said = ask(MAIN586, "somebody")
+    check("587: a conversation that is not the Director's neither", stopped, said)
+    k.say(k.user("先不要推了", .2))
+    stopped, said = ask(TOPIC586)
+    check("587: he said something since: stopped until it is read", stopped, said)
+    t.grant(TOPIC586, said="推 topic")
+    check("587: a yes for one time: it runs", not ask(TOPIC586)[0])
+    k.ran(TOPIC586, "done", hours=2)
+    k.ran("ls", "a")
+    stopped, said = ask(TOPIC586)
+    check("587: used up two hours ago: stopped", stopped, said)
+
+
+def test_610_588_both_hooks_know_the_cleaner(tmp):
+    """The cleaner's conversation was known to the hook with the rules and not to the other one, so with both installed it could delete nothing. The list of what
+    nobody deletes only gave a reminder in remind mode."""
+    k = b20_room(tmp, "p588")[0]
+    k.open()
+    k.start_again(k.user("清一下"))
+    for name in ("old_stuff", "keep/deep", "made"):
+        (k.repo / name).mkdir(parents=True)
+        (k.repo / name / "x.txt").write_text("x", encoding="utf-8")
+    listed = tmp / "sessions588.json"
+    listed.write_text(json.dumps({"schema_version": 1, "default": "worker", "sessions": {"c": {"profile": "cleaner", "name": "cleaner"}, "d": "director"},
+                                  "protected": [f"{k.repo.resolve().as_posix()}/keep/**"]}), encoding="utf-8")
+    for rules in (True, False):
+        which = "the hook with the rules" if rules else "the other hook"
+        ask = lambda line, session, **call: hook_587(k, line, session, "--sessions", listed, rules=rules, **call)  # noqa: B023, E731
+        stopped, said = ask("rm -rf old_stuff", "c")
+        check(f"588 {which}: the cleaner deletes a folder", not stopped, said)
+        for who in ("w", "nobody-listed", "cleaner"):
+            stopped, said = ask("rm -rf old_stuff", who)
+            check(f"588 {which}: {who} is not the cleaner: stopped", stopped, said)
+        for who in ("c", "d", "w"):
+            for line in ("rm -rf keep/deep", "rm -rf keep", "mv keep/deep ../away"):
+                stopped, said = ask(line, who)
+                check(f"588 {which}: {who}: what is on the list stays: {line}", stopped and "protected" in said, said)
+        for line in (MAIN586, "git push --force origin main", "gh release create v9"):
+            stopped, said = ask(line, "c")
+            check(f"588 {which}: the cleaner publishes nothing: {line}", stopped, said)
+        for line in ("mv old_stuff old_too", "ls keep", "cp keep/deep/x.txt a.txt"):
+            stopped, said = ask(line, "w")
+            check(f"588 {which}: beside the list: not stopped: {line}", not stopped, said)
+    broken = tmp / "broken588.json"
+    broken.write_text("{", encoding="utf-8")
+    for rules in (True, False):
+        stopped, said = hook_587(k, "rm -rf old_stuff", "c", "--sessions", broken, rules=rules)
+        check(f"588: a list nobody can read lets nothing go ({'rules' if rules else 'pre-tool'})", stopped, said)
+
+
+def test_610_589_a_part_that_is_pushed(tmp):
+    """`git subtree push` sent commits to a remote and nothing asked; text that names it is no push."""
+    k = b20_room(tmp, "p589")[0]
+    k.open()
+    k.start_again(k.user("看一下"))
+    (k.repo / "subtree push.md").write_text("git subtree push\n", encoding="utf-8")
+    for rules in (True, False):
+        which = "rules" if rules else "pre-tool"
+        for line in ("git subtree push --prefix=a origin main", "git subtree -P a push origin main", "git -C sub subtree push --prefix a origin topic",
+                     "cd sub && git subtree push --prefix=a origin main", "git subtree push --prefix=a origin +x:main"):
+            stopped, said = hook_587(k, line, "chat", rules=rules)
+            check(f"589 {which}: asked about as a push: {line}", stopped and ("[G02]" in said or "[G01]" in said), said)
+        for line in ('git commit --allow-empty -m "git subtree push comes later"', 'cat "subtree push.md"', 'echo "git subtree push --prefix=a origin main"',
+                     "git log --grep='subtree push'", "git subtree split --prefix=a -b part", "git subtree add --prefix=a origin main"):
+            stopped, said = hook_587(k, line, "chat", rules=rules)
+            check(f"589 {which}: no push: {line}", not stopped, said)
+    said = hook_587(k, "git subtree push --prefix=a origin main", "chat", rules=True)[1]
+    check("589: it says how it can go", "git push <遠端> <分支>" in said or "subtree split" in said, said)
+
+
+def test_610_592_a_director_outside_the_repository(tmp):
+    """X/repo with X/DIRECTOR: the setup wrote the place down, and the box for the reminders was not looked for there."""
+    home = (tmp / "p592").resolve()
+    f502_write(home, {"DIRECTOR/director_work.json": "{}", "DIRECTOR/DIRECTOR_LOG.md": "x\n", "repo/src/x.py": "x\n", "stranger/x.py": "x\n"})
+    for repo in ("repo", "stranger"):
+        subprocess.run(["git", "init", "-q", str(home / repo)], check=True, capture_output=True)
+    runtime, notices, box = load_tool_240("_runtime"), load_tool_240("notices"), home / "DIRECTOR" / ".dw_state"
+    check("592: nothing written down: it is nobody's", runtime.project_state(home / "repo") is None)
+    runtime.remember_config(home / "repo", home / "DIRECTOR" / "director_work.json")
+    for place in ("repo", "repo/src"):
+        check(f"592: written down by the setup: found from {place}", runtime.project_state(home / place) == box, runtime.project_state(home / place))
+    check("592: a repository beside it is not this project's", runtime.project_state(home / "stranger") is None)
+    check("592: the box takes a reminder", notices.post(notices.home(home / "repo"), "stop:s1", "還有一件沒做完", session="s1"))
+    given = json.dumps({"hook_event_name": "UserPromptSubmit", "session_id": "s1", "prompt": "好", "cwd": str(home / "repo")})
+    out = [subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "lang_check.py"), "--hook", "prompt"], input=given, capture_output=True, encoding="utf-8").stdout
+           for _ in range(2)]
+    check("592: it reaches the agent, and once", "還有一件沒做完" in out[0] and "還有一件沒做完" not in out[1], out)
+    (home / "DIRECTOR" / "director_work.json").unlink()
+    check("592: the file is gone: nothing is made up", runtime.project_state(home / "repo") is None)
+
+
+def test_610_586_the_line_to_record_it_again(tmp):
+    """The line that was printed lost --always and the conversation, and named the action of the changed record: copied, it recorded what nobody had agreed to."""
+    t = Tied586(tmp, "p586again")
+    k = t.k
+    t.grant(TOPIC586, "--always")
+    went, said = t.changed(act586(names=["main"], text=MAIN586, at={}), MAIN586)
+    line = next((x.strip() for x in said.splitlines() if " grant " in x and "consent.py" in x), "")
+    check("586 again: the line is the one of that run", not went and "--always" in line and "--session chat" in line and line.endswith(TOPIC586) and MAIN586 not in line, said)
+    words = shlex.split(line)
+    code, out = run("consent.py", *words[words.index("grant"):words.index("--")], "--transcript", k.transcript, "--cwd", k.repo, "--", *shlex.split(TOPIC586)) if words else (1, "")
+    check("586 again: copied, it records the lasting yes", code == 0 and "GRANTED" in out and "以後都算" in out, out)
+    t.grant(TOPIC586)
+    went, said = t.changed(act586(names=["main"], text=MAIN586, at={}), MAIN586)
+    check("586 again: a yes for one time stays one", not went and " grant " in said and "--always" not in said.split("對不上")[1], said)
+    t.grant(TOPIC586, "--always")
+    k.said = [row for row in k.said if row.get("type") == "user" and isinstance(row["message"]["content"], str)]
+    went, said = k.push(TOPIC586)
+    check("586 again: no such run is there: no line to copy", not went and "看使用者的原話" in said and "consent.py grant" not in said.split("對不上")[1].split("總監登記")[0], said)
+
+
+def test_610_535_the_line_says_how_a_lasting_yes_is_recorded(tmp):
+    """KI-535: the printed line was copied as it stood, and "from now on without asking" counted for one push. A lasting yes that let a push go was followed by
+    the advice to ask him about it."""
+    k = b20_room(tmp, "p535")[0]
+    k.open()
+    k.start_again(k.user("推 topic，以後都不用問"))
+    good = "加 --always"
+    for line, want in ((TOPIC586, True), ("git push origin topic; git push origin dev", True), ("rm -rf sub", False), ("rm -rf sub; git push origin topic", True)):
+        stopped, said = hook_587(k, line, "chat", rules=True)
+        check(f"535: {'says' if want else 'does not say'} how a lasting one is recorded: {line}", stopped and (good in said) == want, said)
+    hints = load_tool_240("rule_hints")
+    ask = lambda line: hints.approval_hint(tmp / "none", line, [r"git\s+push"], k.repo)  # noqa: E731
+    given = lambda *more: (k.start_again(k.user("推 topic")), k.command("grant", "--message", k.said[0]["uuid"], *more, "--", *shlex.split("git push -u origin topic")))  # noqa: E731
+    code, out = given("--always")[1]
+    check("535: a lasting yes for the same push written another way: no advice to ask him", code == 0 and ask(TOPIC586) is None, (out, ask(TOPIC586)))
+    check("535: another branch is still another question", (ask(MAIN586) or [""])[0] == "H-185S", ask(MAIN586))
+    given()
+    check("535: a yes for one time: the advice stays", (ask(TOPIC586) or [""])[0] == "H-185S", ask(TOPIC586))

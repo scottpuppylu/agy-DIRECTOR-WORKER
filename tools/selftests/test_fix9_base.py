@@ -294,6 +294,12 @@ def test_fix9_what_ran_in_another_form(tmp):
             action, call = consent.resolve(shlex.split(push), str(k.repo)), {"cwd": str(k.repo), "session_id": "chat", "transcript_path": str(k.transcript), "look": True}
             found, why = consent.check(action, call)
             check(f"fix9 form: {kind}: nobody can see how a yes was recorded: it does not count, and it says so (KI-586)", found is None and "看不出登記它的那一次執行" in why, why)
+            consent.proved = lambda book, one: ""  # were it seen how it was recorded: whether it was used cannot be told either, so it goes neither time
+            grant(asked, times=1)
+            first = consent.check(action, call)
+            write([*asked, row(2, "model", ran="sh send.sh")])
+            again = consent.check(action, call)
+            check(f"fix9 form: {kind}: a second look cannot be told from a use", not first[0] and not again[0] and "讀" in first[1] and "calls_of" in first[1], (first, again))
     # the platform keeps each day's conversations in a folder of its own
     for kind, more, want in (("says which are its own", "def same_host(kept, source):\n    return 'days' in kept and 'days' in source\n", True), ("does not say", "", False), ("says something else than yes", "def same_host(kept, source):\n    return 'maybe'\n", False)):
         tools = fix9_pack(tmp / f"h{len(more)}", {"consent_reader": "adapters/other/reader.py"}, **{"adapters/other/reader.py": FIX9_READER.replace("MORE", FIX9_CALLS + more)})

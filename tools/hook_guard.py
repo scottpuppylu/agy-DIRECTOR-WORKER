@@ -120,7 +120,7 @@ A session_id the file does not name gets "default" (else --profile). cleaner is 
 category "delete" off (it may delete files); for every profile a delete or move command (the delete rules' commands,
 mv, Move-Item, ren, Rename-Item) on a path that a protected glob matches, or on a folder above a protected glob's
 fixed part (also a wildcard word such as <WS>/* that matches such a folder), is denied (exit 2, rule "protected"
-in the action log). A **/ glob only matches the named file, so deleting a folder that happens to hold one is not
+in the action log) in every --mode, by --hook pre-tool --sessions FILE too (KI-588). A **/ glob only matches the named file, so deleting a folder that happens to hold one is not
 seen. The worktree, branch and tag checks above hold for the cleaner too. With --sessions the Director's session is
 never held by --pause-flag and never auto-pauses. A sessions file that cannot be read or is malformed gives exit 1.
 Without --rules, --mode block gives the output of 1.3.0 and before, byte for byte.
@@ -1057,9 +1057,15 @@ def only_lists(args):
 NO_DRY = lambda word: len(word) > 5 and "--no-dry-run".startswith(word)  # noqa: E731
 
 
+def subtree_push(sub, args):
+    """KI-589: `git subtree push` sends a part of the repository to a remote: a push like any other."""
+    words = [a for a in args if not a.startswith("-")]
+    return sub == "subtree" and (words[:1] == ["push"] or "push" in words and bool({"-P", "--prefix"} & set(args)))
+
+
 def git_reason(args):
     sub, rest = git_split(args)
-    if sub == "push":
+    if sub == "push" or subtree_push(sub, rest):
         return ours("推送要使用者同意（docs/08）：先問他推到哪個遠端、哪個分支；他同意後登記（tools/consent.py grant），再跑 `git push REMOTE BRANCH`")
     if sub == "reset" and "--hard" in rest:
         return "git reset --hard 會丟掉還沒提交的修改（docs/08）。Allowed: 先做一個暫存提交，或 git restore 寫出檔名"
@@ -1702,6 +1708,7 @@ REMIND_NOTE = "（只是提醒，這一項沒有擋。別的檢查擋下的照�
 # cleaner: a worker whose "delete" rules do not apply; the sessions file's protected list still holds (--sessions)
 SESSION_PROFILES = PROFILES + ("cleaner",)
 CLEANER_OPEN = ("delete",)
+CLEANER_DANGER = ("D04",)  # KI-588: the same in runtime.danger (a recursive delete), which has no categories
 # rule categories whose deny holds in every mode (remind and ask too): an approval does not cover reading a secret
 HARD_DENY = ("secret",)
 # 6.0.0 (KI-410): "look": the first call is given back once with a question, the model judges and calls again
@@ -1844,6 +1851,12 @@ def protected_delete(data, commands, cwd, globs):
                 if folder and (any(norm(target).rstrip("/") == p for p in above) or wild and any(wild.fullmatch(p) for p in above)):
                     return f"{word} holds protected paths ({g}); report it to the Director instead of deleting it"
     return None
+
+
+def protected_line(data, command, shell, cwd, sessions):
+    """protected_delete() for a whole line, with the list of the sessions file: one answer for both hooks (KI-588)."""
+    parts = [(n, r, trash_words(n, r, cwd)) for n, r in simple_commands(FD_DUP.sub(" ", command), shell)]
+    return protected_delete(data, [("mv", Args(moved)) if moved else (n, r) for n, r, moved in parts], cwd, sessions.get("protected", []))
 
 
 def string_list(value, empty=False):
@@ -6927,6 +6940,8 @@ def release_action(words):
         if gone and tags:
             return None, "a published tag is never deleted"
         return {"kind": "push", "folders": folders, "remote": names[0], "names": names[1:], "tags": set(tags), "gone": gone, **({"no_tags": True} if "--no-follow-tags" in rest else {})}, ""
+    if subtree_push(sub, rest):  # which commits it makes and sends is not known before it ran
+        return None, "git subtree push 看不出會送出哪些提交，記不了同意：先 `git subtree split --prefix=資料夾 -b 新分支`，再 `git push 遠端 新分支`"
     if sub == "worktree" and rest[:1] in (["remove"], ["prune"]):
         words = [w for w in rest if w not in ("--force", "-f")]
         if len(words) != 2 or words[0] == "prune" or words[1].startswith("-") or len(rest) > 3:
@@ -7949,6 +7964,7 @@ def needs_yes(command, shell, cwd, data, profile, match=(), home=None):
 
 
 NO_ROW, ROW = "這一行的寫法記不了同意。", "他同意過：總監登記"  # where the two texts of ask_text part
+FOR_GOOD, LASTING = "他說的是以後都不用再問，就在 grant 後面加 --always", ("push", "send", "tag")  # KI-535: the line was copied as printed, and a lasting yes counted once
 
 
 NOT_LET = "（沒放行："
@@ -7989,7 +8005,7 @@ def ask_text(category, why, pieces):
     return (f"還沒執行：{SIX.get(category, SIX['delete'])}要先有使用者的同意，查不到紀錄。{why}。{FIRST.get(category, '')}"
             + ("這種動作同意了也不由 AI 做，要做請使用者自己執行。" if never else
                f"{NO_ROW}他同意過：{WRITTEN.get(category, '一行只寫這一個指令')}，再做一次，就會印出要登記的那一行。{NOT_YET}" if not rows else
-               f"{ROW}再照原樣做（編號用 messages 找）：\n  " + "\n  ".join(rows) + f"\n{NOT_YET}"))
+               f"{ROW}再照原樣做（編號用 messages 找{f'；{FOR_GOOD}' if category in LASTING else ''}）：\n  " + "\n  ".join(rows) + f"\n{NOT_YET}"))
 
 
 # ---- 6.1.0 (KI-517): one stop, everything needed. It took a stop, another way to write the line, a second stop with the row to record, a search
@@ -8042,7 +8058,7 @@ def written_out(text, folder):
 
 
 def lines_to_run(call, line, data, profile, config, now):
-    """[(a line that does one part of LINE, the rows that record his yes to it)], every part that waits for him; [] when one of them is not certain."""
+    """[(a line that does one part of LINE, the rows that record his yes to it, may it be a lasting one)], every part that waits for him; [] when one of them is not certain."""
     values = {} if "'" in line and "$" in line else set_once(line)
     plain, cwd = A_NAME.sub(lambda m: values.get(m[1] or m[2], m[0]), line), call.get("cwd")
     stop = lambda text: asked_about(dict(call, tool_input=dict(call["tool_input"], command=text)), data, profile, config=config, now=now)  # noqa: E731
@@ -8057,7 +8073,7 @@ def lines_to_run(call, line, data, profile, config, now):
         if note and not note.startswith(load_consent().NOTHING):  # there is a record, and something speaks against it: that is what must be read
             return []
         rest += sep + (" git version " + text[length:] if rows else text)
-        out += [(there + one, rows)] if rows else []
+        out += [(there + one, rows, FOR_GOOD in found[2])] if rows else []
     return out if out and not stop(rest) else []
 
 
@@ -8080,8 +8096,9 @@ def all_at_once(call, text, data, profile, config, now):
         found = lines_to_run(call, strip_heredocs(call["tool_input"]["command"]), data, profile, config, now)
     if not found:
         return text.replace(NO_ROW, NO_ROW + words, 1)
-    return (text.partition(NO_ROW)[0] + words + "他同意過這件事才登記，再單獨做印出來的這一行" + ("（每一行各登記、各做一次）" if len(found) > 1 else "") + "：\n"
-            + "\n".join("\n".join(f"  {tool} {row}" for row in rows) + f"\n  {line}" for line, rows in found)
+    return (text.partition(NO_ROW)[0] + words + "他同意過這件事才登記，再單獨做印出來的這一行" + ("（每一行各登記、各做一次）" if len(found) > 1 else "")
+            + (f"；{FOR_GOOD}{'（刪東西的不行）' if not all(good for *_, good in found) else ''}" if any(good for *_, good in found) else "") + "：\n"
+            + "\n".join("\n".join(f"  {tool} {row}" for row in rows) + f"\n  {line}" for line, rows, _ in found)
             + f"\n更早說的用 messages 找。{NOT_YET}")
 
 
@@ -8837,6 +8854,8 @@ def git_change(sub, args):
     words = [a for a in args if not a.startswith("-")]
     first = words[0].lower() if words else ""
     flags = {a.split("=", 1)[0] for a in args if a.startswith("-")}
+    if subtree_push(sub, args):
+        return True
     if sub in ("log", "diff", "show", "whatchanged", "range-diff"):
         return bool(flags & {"--output", "-o"})
     if sub not in GIT_CHANGES:
@@ -9417,8 +9436,21 @@ def small_fix(call, written, gits):
     return left, gits
 
 
-def pre_tool_hook(config, fmt, block_path=None, seen=None):
+def agreed_push(call, gits):
+    """KI-587: GITS without "push" when the user's yes to each push of this line is on record: the Director records it and pushes himself. Any other push
+    stays in it, and so does everything else he may not do."""
+    if "push" not in gits or call.get("tool_name") not in SHELL_TOOLS:
+        return gits
+    shell = "powershell" if call["tool_name"] == "PowerShell" else "bash"
+    sent = strip_heredocs(call["tool_input"]["command"]) if shell == "bash" else call["tool_input"]["command"]
+    left = released(call, sent, shell, data=load_rules(str(pathlib.Path(__file__).with_name("guard_rules.json"))), profile="director")[0]
+    still = call_facts(dict(call, tool_input=dict(call["tool_input"], command=left)), [])[3]
+    return gits if "push" in still else [g for g in gits if g != "push"]
+
+
+def pre_tool_hook(config, fmt, block_path=None, seen=None, sessions=None):
     """--hook pre-tool: block a dangerous command (runtime.danger) and any write by a director session (DW6).
+    sessions (KI-588): the file that says which conversation is the cleaner and what nobody deletes, the one the rules hook reads (--sessions).
     seen: what is known so far (call, director), for hook_error when a check fails (5.0.0 KI-228)."""
     seen = {} if seen is None else seen
     rt = load_runtime()
@@ -9439,35 +9471,45 @@ def pre_tool_hook(config, fmt, block_path=None, seen=None):
     roles = settings.get("roles") or {}
     seen["director"] = is_director(call, roles)
     unseen = []
+    listed = load_sessions(sessions) if sessions else None
+    cleans = listed is not None and session_profile(listed, call, "worker") == "cleaner"
+    profile = "director" if seen["director"] else "cleaner" if cleans else "worker"
     lines, written, cwd, gits = call_facts(call, roles.get("write_tools") or [], unseen)
     home = rule_path(str(pathlib.Path.home()), None)
     if seen["director"]:
-        what = director_write(roles, *small_fix(call, written, gits), cwd, home, unseen)
+        what = director_write(roles, *small_fix(call, written, agreed_push(call, gits)), cwd, home, unseen)
         if what:
             block_log(block_path, call, "deny", "DW6")
             return rt.hook_block(f"DIRECTOR_WRITE_BLOCKED [DW6] {what}: this session is marked director in the config "
                                  "(runtime.roles); the Director dispatches and reviews, a worker changes files. A small fix (a typo, a colour, one number; "
                                  f"no core file) he records and then makes himself: {load_consent().run_line()} "
-                                 "small --why TEXT FILE, then the same call again; save it with git add FILE and git commit -m TEXT -- FILE", fmt)
+                                 "small --why TEXT FILE, then the same call again; save it with git add FILE and git commit -m TEXT -- FILE"
+                                 + (". A push the user agreed to: record his message (the same tool: grant --message ID -- git push REMOTE BRANCH), then the same call again" if what == "git push" else ""), fmt)
     data = load_rules(str(pathlib.Path(__file__).with_name("guard_rules.json")))
     left, notes = call, []
     if isinstance(call.get("tool_input"), dict) and isinstance(call["tool_input"].get("command"), str) and call.get("tool_name") in SHELL_TOOLS:
         shell = "powershell" if call["tool_name"] == "PowerShell" else "bash"
         sent = strip_heredocs(call["tool_input"]["command"]) if shell == "bash" else call["tool_input"]["command"]
-        line, _, notes = released(call, sent, shell, data=data, profile="director" if seen["director"] else "worker")
+        line, _, notes = released(call, sent, shell, data=data, profile=profile)
+        if listed is not None:
+            why = protected_line(data, line, shell, cwd, listed)
+            if why:
+                block_log(block_path, call, "deny", "protected")
+                return rt.hook_block(f"DANGER_BLOCKED [protected] {why}", fmt)
         if line != sent:  # 6.0.0 (KI-418): what the user agreed to is no danger any more
             left = dict(call, tool_input=dict(call["tool_input"], command=line))
             lines = call_facts(left, [])[0]
+    rules = [r for r in rules if not (cleans and r["id"] in CLEANER_DANGER)]
     hit = danger_hit(rules, lines, written, cwd, home, call)
     if not hit and shell_view(call).get("tool_name") in SHELL_TOOLS:  # KI-417: this hook never asked who records the user's yes
         named = roles.get("director_sessions")
-        held_back = consent_writer(call, None, named or None, "director" if seen["director"] else "worker") if named or call.get("agent_id") or call.get("transcript_path") else None
+        held_back = consent_writer(call, None, named or None, profile) if named or call.get("agent_id") or call.get("transcript_path") else None
         if held_back:
             block_log(block_path, call, "deny", "ASK_FIRST")
             return rt.hook_block(f"ASK_FIRST {held_back}", fmt)
     if not hit:
-        stop = asks_first(dict(left, sent=call), data, "director" if seen["director"] else "worker", None if left is call else decide(
-            data, "director" if seen["director"] else "worker", left, str(pathlib.Path(__file__).with_name("guard_rules.json"))), notes, config)
+        stop = asks_first(dict(left, sent=call), data, profile, None if left is call else decide(
+            data, profile, left, str(pathlib.Path(__file__).with_name("guard_rules.json"))), notes, config)
         if stop:
             block_log(block_path, call, "deny", stop[0])
             return rt.hook_block(f"ASK_FIRST [{stop[0]}] {stop[2]}", fmt)
@@ -9678,7 +9720,7 @@ def checked(a, seen):
 def judged(a, seen):
     """main after the options: every check of one call. seen collects what hook_error needs (5.0.0 KI-228)."""
     if a.hook:
-        return pre_tool_hook(a.config, a.hook_format, a.block_log, seen)
+        return pre_tool_hook(a.config, a.hook_format, a.block_log, seen, a.sessions)
     loop = None
     if (a.loop_config or a.loop_mode != "remind") and not a.loop_guard:
         print("hook_guard: --loop-config / --loop-mode need --loop-guard", file=sys.stderr)
@@ -9790,10 +9832,9 @@ def judged(a, seen):
     else:
         why = held_back
     label = "builtin"
-    if not why and sessions is not None and isinstance(command, str) and call.get("tool_name") in SHELL_TOOLS:
-        cwd = call.get("cwd") if isinstance(call.get("cwd"), str) else None
-        why = protected_delete(data, [("mv", Args(moved)) if (moved := trash_words(n, r, cwd)) else (n, r) for n, r in simple_commands(FD_DUP.sub(" ", command), shell)], cwd, sessions.get("protected", []))
-        label = "protected" if why else label
+    if sessions is not None and isinstance(command, str) and call.get("tool_name") in SHELL_TOOLS:
+        kept = protected_line(data, command, shell, call.get("cwd") if isinstance(call.get("cwd"), str) else None, sessions)
+        why, label = (kept, "protected") if kept else (why, label)
     full = original["tool_input"].get("command") if isinstance(original.get("tool_input"), dict) else None
     full = viewed["tool_input"]["command"] if viewed.get("mcp_tool") else full
     seen["held"] = held_by(call, data) if data is not None else None  # 5.1.0 (KI-327)
@@ -9814,6 +9855,11 @@ def judged(a, seen):
     deny, ask = first(hits, "deny"), first(hits, "ask")
     if a.mode == "block" and why and not stop and not a.only and label == "builtin" and not held_back and resets_nothing(original):
         why = None
+    if label == "protected":  # KI-588: in every mode, and before a way to delete it is offered
+        message = said_once(original, data, label, with_allowed(data, label, why))
+        print(f"BLOCKED by hook_guard: {message}", file=sys.stderr)
+        record(a, data, original, "deny", label, message)
+        return 2
     # KI-544: a stop with a way that takes nothing away is as good as the deny of the same rule, which knows no such way
     free = stop and COPY in stop[2] and label != "protected" and not held_back and all(h[1] == stop[0] for h in hits if h[0] == "deny")
     if stop and (free or not (a.mode == "block" and (deny or why))):  # 6.0.0 (KI-418): in every mode, asked or not

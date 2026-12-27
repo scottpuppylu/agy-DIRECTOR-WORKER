@@ -49,8 +49,12 @@
       "allowed": "用 git revert 還原已推的提交；刪遠端分支先拿完整名字問使用者，登記他的回答（tools/consent.py grant），再 `git push REMOTE --delete BRANCH`（標籤、主線不行）",
       "purpose": "keep shared history on the remote as it is: no force push, mirror push or remote ref delete",
       "why_not_remind": "a rewritten remote history is lost for everyone else at once; a reminder after the push cannot bring it back",
-      "match": {"kind": "shell", "cmd": ["git"], "args": [["push"]],
-                "flags": ["--force.*", "--force-with-lease.*", "--force-if-includes", "--mirror", "--delete", "--prune", "-[a-z]*[fd][a-z]*", "\\+.*", ":.*"]},
+      "match": [
+        {"kind": "shell", "cmd": ["git"], "args": [["push"]],
+         "flags": ["--force.*", "--force-with-lease.*", "--force-if-includes", "--mirror", "--delete", "--prune", "-[a-z]*[fd][a-z]*", "\\+.*", ":.*"]},
+        {"kind": "shell", "cmd": ["git"], "args": [["subtree"]], "word_search": ["push"], "flags": ["\\+.*"]},
+        {"kind": "shell", "cmd": ["git-subtree"], "word_search": ["push"], "flags": ["\\+.*"]}
+      ],
       "example_block": {"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}},
       "example_allow": [{"tool_name": "Bash", "tool_input": {"command": "git log --oneline -3"}},
                         {"tool_name": "Bash", "tool_input": {"command": "git fetch --prune origin"}},
@@ -75,6 +79,9 @@
       "match": [
         {"kind": "shell", "cmd": ["git"], "args": [["push", "send-pack", "http-push"]]},
         {"kind": "shell", "cmd": ["git-push", "git-send-pack", "git-http-push"]},
+        {"kind": "shell", "cmd": ["git"], "args": [["subtree"], ["push"]]},
+        {"kind": "shell", "cmd": ["git"], "args": [["subtree"]], "word_search": ["push"], "flags": ["-P", "--prefix"]},
+        {"kind": "shell", "cmd": ["git-subtree"], "args": [["push"]]},
         {"kind": "shell", "cmd": ["git"], "arg_search": ["(?i)^(--config-env=)?alias\\.[^=]*="]},
         {"kind": "shell", "cmd": ["git"], "args": [["config"]], "arg_search": ["(?i)^alias\\."],
          "not_flags": ["--get.*", "-l", "--list", "--unset.*", "--remove-section"]},

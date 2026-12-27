@@ -850,7 +850,8 @@ def project_state(folder, passed=False):
                     return director / STATE_DIR_NAME if far == passed else None
         if (place / ".git").exists():
             break
-    return None
+    kept = None if passed else read_memory(folder).get("config")  # KI-592: the DIRECTOR stands outside the repository, where the setup wrote it down
+    return pathlib.Path(kept).parent / STATE_DIR_NAME if isinstance(kept, str) and kept and pathlib.Path(kept).is_file() else None
 
 
 def project_over(folder, old=False):

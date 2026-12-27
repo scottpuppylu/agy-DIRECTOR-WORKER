@@ -937,6 +937,14 @@ def record(log, suite, args, program=None):
             return getattr(self.to, name)
     load = importlib.machinery.SourceFileLoader.exec_module
 
+    def changed(inner):
+        """The suite's own mutant(): a changed copy of consent.py leaves the run of its grant() too (KI-586), or its mutation would look caught, or die, for want of it."""
+        @functools.wraps(inner)
+        def mutant_(path, *a, **k):
+            module = inner(path, *a, **k)
+            return leaves_a_run(module) if module and pathlib.Path(path).name == "consent.py" else module
+        return mutant_
+
     def load_(self, module):
         load(self, module)
         path, inner = getattr(module, "__file__", None), getattr(module, "main", None)
@@ -971,6 +979,8 @@ def record(log, suite, args, program=None):
         if prefix == "director_work_selftest_" and "LOOKING" in suite_names:  # KI-505: its main() begins; it says itself when a group starts, as with --looks-at
             suite_names["LOOKING"] = lambda name: os.access(f"/dw-selftest-group/{name}", os.F_OK)
             suite_names.get("STARTED", set()).add("safe_hook_guard.py")  # KI-556: it ends its process itself when its time is over, and counts from when that began
+            if callable(suite_names.get("mutant")):
+                suite_names["mutant"] = changed(suite_names["mutant"])
             if callable(suite_names.get("answer")):
                 suite_names["answer"] = answers(suite_names["answer"])
         return make(suffix, prefix, dir)
