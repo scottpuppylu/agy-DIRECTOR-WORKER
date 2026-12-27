@@ -14,6 +14,8 @@ So this module writes a copy in the shape the base reads:
                           A line whose id does not begin with agy- is Claude Code's: the base's own reading judges it (6.0.0)
   calls_of(entry)         base contract: the tool calls and what came back in a line
   transcript_of(session)  base contract: the fresh copy of this conversation, found by its id; None when there is no log
+  same_host(kept, source) base contract: are both files copies of conversations this PC's Antigravity keeps, each built anew just now
+  scope_home(source)      base contract: beside the host's own conversations, so a standing yes is found from every project (6.1.0, KI-535)
   trusted(book, roots)    the guard's question: is the conversation a consent record cites really this copy, rebuilt just now
   has_user(log)           did a person type in this conversation (a subagent's has no such step)
 
@@ -30,6 +32,7 @@ import pathlib
 import re
 import tempfile
 import time
+import urllib.parse
 
 HERE = pathlib.Path(__file__).resolve().parent
 READS_ONLY = {"view_file", "read_file", "view_file_outline", "view_code_item", "list_dir", "grep_search", "find_by_name"}
@@ -41,6 +44,7 @@ ENDED = re.compile(r'content=Task id "(?P<cid>[\w-]+)/task-(?P<step>\d+)" finish
 # base worth(): one of these stands in every line spoken() can read (this copy's lines and Claude Code's); the rest is not parsed
 WORTH = (b'"type": "user"', b'"type":"user"', b'"role": "user"', b'"role":"user"', b'"queued_command"', b'"queue-operation"')
 _MODULES = {}
+ROOTS = []  # brain folders besides the ones in the home of the user: the guard fills in the one the host named
 
 
 def _sibling(name):
@@ -60,6 +64,14 @@ def folder():
         return root / ".dw_state" / "agy" / "projects"
     mark = hashlib.sha256(root.as_posix().lower().encode("utf-8")).hexdigest()[:12]
     return pathlib.Path(tempfile.gettempdir()) / f"dw-agy-{mark}" / "agy" / "projects"
+
+
+def is_copy(path):
+    """Is this the name of a copy, of this DIRECTOR folder or of another project's (6.1.0, KI-565: two repositories in one conversation)?"""
+    path = pathlib.Path(path).resolve()
+    top = path.parents[2] if len(path.parents) > 2 else path
+    return path.parent == folder().resolve() or path.parts[-3:-1] == ("agy", "projects") and (
+        top.name == ".dw_state" or top.parent == pathlib.Path(tempfile.gettempdir()).resolve() and top.name.startswith("dw-agy-"))
 
 
 def step_id(cid, step):
@@ -87,9 +99,9 @@ def lines_of(cid, steps, tools=True):
         text = step.get("content") if isinstance(step.get("content"), str) else ""
         line = {"uuid": step_id(cid, step), "timestamp": step.get("created_at")}
         if (step.get("source"), step.get("type")) == ap.USER_STEP:
-            said = ap.user_text(text).strip()
-            if said:
-                yield dict(line, type="user", origin={"kind": "human"}, message={"role": "user", "content": [{"type": "text", "text": said}]})
+            said, held = ap.user_text(text).strip(), attached(step)
+            if said or held:
+                yield dict(line, type="user", origin={"kind": "human"}, message={"role": "user", "content": [*([{"type": "text", "text": said}] if said else []), *held]})
         elif step.get("type") == "PLANNER_RESPONSE" and step.get("source") == "MODEL":
             calls = [c for c in step.get("tool_calls") or [] if isinstance(c, dict)]
             parts, back = [{"type": "text", "text": text}] if text.strip() else [], []
@@ -129,6 +141,8 @@ def lines_of(cid, steps, tools=True):
             if given and len(given) == len(questions):
                 yield dict(line, type="user", origin={"kind": "human"}, sourceToolAssistantUUID=asked_in, message={"role": "user", "content": []},
                            toolUseResult={"answers": {str(q.get("question") or ""): a for q, (a, _) in zip(questions, given)}})
+        elif (step.get("source"), step.get("type")) == ("SYSTEM", "CHECKPOINT"):  # 6.1.0 (KI-517): the host's compaction; the base says again then what it says once
+            yield dict(line, type="system", subtype="compact_boundary")
         elif tools and step.get("source") == "SYSTEM":
             ended = ENDED.search(text)
             ident = running.pop(ended.group("step"), None) if ended and ended.group("cid") == str(cid) else None
@@ -138,11 +152,21 @@ def lines_of(cid, steps, tools=True):
                            f"<status>{'completed' if code == 0 else 'failed'}</status>exit code {code}</task-notification>")
 
 
-def mirror(cid, log):
-    """Build the copy of conversation CID from the host's LOG, a line at a time; its path."""
+def attached(step):
+    """6.1.0 (KI-538): what the user attached to this message, by the host's own `media` list: a picture, or another file by its name."""
+    out = []
+    for one in step.get("media") if isinstance(step.get("media"), list) else ():
+        if isinstance(one, dict):
+            name = str(one.get("uri") or "").replace("\\", "/").rpartition("/")[2]
+            out.append({"type": "image"} if str(one.get("mime_type")).startswith("image/") else {"type": "document", "title": urllib.parse.unquote(name)[:120]})
+    return out
+
+
+def mirror(cid, log, path=None):
+    """Build the copy of conversation CID from the host's LOG, a line at a time; its path. PATH: a copy another project has (is_copy)."""
     if not CID.fullmatch(str(cid)):
         raise ValueError("no conversation id")
-    path = folder() / f"{cid}.jsonl"
+    path = pathlib.Path(path) if path else folder() / f"{cid}.jsonl"
     _sibling("agy_common").load_base_tool("_runtime", here=HERE, prefix="_agy_consent_").ready_state_dir(path.parents[2])
     path.parent.mkdir(parents=True, exist_ok=True)
     handle, fresh = tempfile.mkstemp(prefix=f"{cid[:40]}.", suffix=".tmp", dir=path.parent)
@@ -186,7 +210,7 @@ def _replace(fresh, path):
 def log_of(cid, roots=()):
     """The host's log of a conversation: under ROOTS (brain folders) or the ones Antigravity uses in the user's home."""
     find = _sibling("agy_approval").transcript_for
-    for given in ([r for r in roots if r], None):
+    for given in ([r for r in (*roots, *ROOTS) if r], None):
         if given or given is None:
             path = find({"conversationId": cid}, given)[0]
             if path is not None:
@@ -220,8 +244,13 @@ def spoken(entry):
     answers = (entry.get("toolUseResult") or {}).get("answers")
     if answers:
         return dict(out, text="\n".join(f"{q} -> {a}" for q, a in answers.items()), card=True)
-    text = "\n".join(p.get("text") or "" for p in entry["message"]["content"]).strip()
-    return dict(out, text=text) if text else None
+    content = entry["message"]["content"]
+    text = "\n".join(p.get("text") or "" for p in content).strip()
+    files = [p["title"] for p in content if p.get("type") == "document"]
+    if files and not text and not _claude_code().pictures(content):
+        text = f"（這一則只有附檔，沒有字：{'、'.join(files)}；請自己打開看）"
+    out = _claude_code().with_pictures(dict(out, text=text), content)  # 6.1.0 (KI-538): a message of pictures alone is his too
+    return out if out["text"] else None
 
 
 def calls_of(entry):
@@ -234,12 +263,31 @@ def transcript_of(session):
     return mirror(session, log) if log else None
 
 
+def rebuilt(path, roots=()):
+    """Is PATH the copy of a conversation this host keeps? It is built anew from the host's log first, so what somebody wrote into it is gone."""
+    path = pathlib.Path(path)
+    if not CID.fullmatch(path.stem) or not is_copy(path) or not path.is_file():
+        return False
+    log = log_of(path.stem, roots)
+    return log is not None and mirror(path.stem, log, path.resolve()).is_file()
+
+
+def same_host(kept, source):
+    try:
+        return all(rebuilt(p) if is_copy(p) else _claude_code().same_host(kept, source) for p in {str(kept), str(source)})
+    except Exception:  # noqa: BLE001 - a conversation that cannot be rebuilt is no evidence
+        return False
+
+
+def scope_home(source):
+    brain = brain_of(log_of(pathlib.Path(source).stem) or "-") if is_copy(source) else None
+    return brain.parent / "dw-scopes" if brain else _claude_code().scope_home(source)
+
+
 def trusted(book, roots=()):
     """True when BOOK (a consent record) cites the copy of its own conversation; the copy is rebuilt from the host's log now."""
     try:
-        cid = str(book.get("session"))
-        log = log_of(cid, roots) if CID.fullmatch(cid) else None
-        return log is not None and mirror(cid, log).resolve() == pathlib.Path(book["transcript"]).resolve()
+        return pathlib.Path(book["transcript"]).stem == str(book.get("session")) and rebuilt(book["transcript"], roots)
     except Exception:  # noqa: BLE001 - a conversation that cannot be rebuilt is no evidence
         return False
 

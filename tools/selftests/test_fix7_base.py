@@ -38,13 +38,8 @@ def test_fix7_a_dot_is_no_name(tmp):
     home = tmp / "fix7dot" / "somebody"  # a home of its own: a real one holds so many files that listing them (120 s at most) decided the answer
     home.mkdir()
     (home / "one.txt").write_text("x", encoding="utf-8")
-    was = {name: os.environ.get(name) for name in ("HOME", "USERPROFILE")}
-    os.environ.update({name: str(home) for name in was})
-    try:
+    with env_patch(dict.fromkeys(("HOME", "USERPROFILE"), str(home))):
         fix7_names(k, go, home)
-    finally:
-        for name, value in was.items():
-            os.environ.pop(name, None) if value is None else os.environ.update({name: value})
 
 
 def fix7_names(k, go, home):

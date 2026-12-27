@@ -115,7 +115,7 @@ def test_b2b2_a_design_changed_and_nobody_asked_outside(tmp):
     """KI-403: a design or a decision changed and nothing was looked up outside: said once; a small repair, a lookup, another file: silence."""
     rules = load_tool_240("rule_hints")
     root = tmp / "design"
-    f502_write(root, {"DIRECTOR/director_work.json": '{"schema_version": 1}', "DIRECTOR/DIRECTOR_LOG.md": "# log\n", "docs/DESIGN_menu.md": "x\n"})
+    f502_write(root, {"DIRECTOR/director_work.json": '{"schema_version": 1, "runtime": {"hints": {"design_files": ["DESIGN_", "DECISION_REGISTER"]}}}', "DIRECTOR/DIRECTOR_LOG.md": "# log\n", "docs/DESIGN_menu.md": "x\n"})
     none = b2b2_talk(tmp / "t" / "none.jsonl", ("Read", {"file_path": "WebSearch.md"}), ("Bash", {"command": "grep -n WebFetch a.md"}))
     big = "新的做法：" + "選單改成三層，先選場地再選球隊。" * 25
 

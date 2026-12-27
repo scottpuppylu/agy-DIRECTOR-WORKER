@@ -217,7 +217,6 @@ def b20_rounds(tmp):
     return base, copy
 
 
-B20_GREEN = {f"test_zz_{name}": "ok" for name in ("alpha", "beta", "red")}
 B20_SAW = {**B20_LOOKS, "test_zz_red": ["adapters", "adapters/x/a.py"]}
 
 

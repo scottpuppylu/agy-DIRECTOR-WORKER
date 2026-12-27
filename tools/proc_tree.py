@@ -36,8 +36,8 @@ PID: `reused`). On Windows the check and the end go through one handle, so the P
 
 5.0.0 KI-177 (B#87): resume finds the in-flight work that was cut off. An IN_FLIGHT line of RESUME_STATE.md written
 with `inflight-line` (or by hand as `PID 1234 started=<ISO or Unix seconds> ... done=<file>`) whose process is gone or
-whose PID now belongs to another start time, while its done file is missing, is interrupted; captures, measurements,
-packs and imports cut off this way are redone, never reused (docs/06b). `interrupted` prints one line per such item and
+whose PID now belongs to another start time, while its done file is missing, is interrupted; work that makes a file or a
+number and is cut off this way is redone, never reused (docs/06b). `interrupted` prints one line per such item and
 `interrupted_hint()` returns the one-line reminder for the hint channel (hook #4). Exit 0 nothing interrupted, 1 some.
 
 Standard library only (psutil used when installed), Python 3.9 or later.
@@ -60,7 +60,6 @@ WATCH_SECONDS = 0.5
 CREATE_SUSPENDED = 0x00000004
 CREATE_NEW_PROCESS_GROUP = 0x00000200
 JOB_KILL_ON_CLOSE = 0x00002000
-REDO_WORDS = r"(?i)(擷取|量測|測量|打包|匯入|capture|measure|benchmark|pack|import|render|export)"
 
 
 def _load(name):
@@ -612,8 +611,8 @@ def inflight_rows(text):
 
 def interrupted(text, base=None, created=None):
     """[(pid, reason, redo, line)] of IN_FLIGHT items that were cut off: the process is gone or its PID now belongs
-    to another start time, and the done file (when named) is missing. redo: the item is a capture / measurement /
-    pack / import, which docs/06b says is redone, never reused."""
+    to another start time, and the done file (when named) is missing. redo: it names the file it makes, so it is redone,
+    never reused (docs/06b); what another item makes is read from its line (6.1.0, KI-515)."""
     created = created or _created
     base = pathlib.Path(base) if base else pathlib.Path.cwd()
     out = []
@@ -642,7 +641,7 @@ def interrupted(text, base=None, created=None):
             reason += f" and {done.group(1)} is missing"
         elif done is None:
             reason += " and no done file is named"
-        out.append((pid, reason, bool(re.search(REDO_WORDS, line)), line))
+        out.append((pid, reason, done is not None, line))
     return out
 
 
@@ -659,7 +658,7 @@ def interrupted_hint(resume_path, created=None):
     redo = [i for i in items if i[2]]
     names = ", ".join(f"PID {pid}" for pid, *_ in items[:4])
     text = (f"IN_FLIGHT 有 {len(items)} 件被打斷（{names}）：程序不在或 PID 已換人，完成檔也不在。"
-            + ("擷取／量測／打包／匯入要重做，不沿用舊產物。" if redo else "確認產物完整再用。")
+            + ("寫了完成檔的要重做，不沿用舊產物。" if redo else "")
             + ("" if len(redo) == len(items) else "其他的讀一下是什麼工作：產生檔案或數字的，也要重做。"))  # KI-404
     return text
 

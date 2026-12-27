@@ -9,14 +9,16 @@ too. It does not guess: what it cannot place is stopped. hook_guard.py asks the 
 
 Usage (the hook command setup_project_settings.py writes; hook_guard.py by itself still works):
   python -I -X utf8 safe_hook_guard.py [the options of hook_guard.py] [--answer-by SECONDS]
-                                                     6.0.0 (KI-475): when the guard has no answer yet after SECONDS (60), small_check answers
-                                                     ([HOOK_BUSY]). Set it below the time the platform gives a hook: a platform that waited
-                                                     long enough runs the call unchecked.
+                                                     6.0.0 (KI-475): when the guard has no answer yet after SECONDS (40, counted from when the
+                                                     system made this process: KI-556), small_check answers ([HOOK_BUSY]). Set it below the time the platform gives a hook: a platform that waited
+                                                     long enough runs the call unchecked. 6.1.0 (KI-528): also while one pattern runs
+                                                     on a long text, when no thread of Python gets its turn.
   python -I -X utf8 safe_hook_guard.py --restore     put this folder back to the last version that works: a damaged file from the project's git
                                                      history or a backup when its content is the installed one; else the newest backup of
                                                      install.py that answers right. The broken folder is kept beside it (.broken-<time>).
 Exit: as hook_guard.py (0 / 2); --restore: 0 it works now, 1 nothing that works was found (nothing changed).
 """
+import contextlib
 import hashlib
 import importlib.util
 import io
@@ -26,6 +28,7 @@ import pathlib
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -33,7 +36,7 @@ import threading
 import time
 
 HERE = pathlib.Path(__file__).resolve().parent
-ANSWER_BY = 60  # seconds; Claude Code stops waiting after the timeout of its settings, Codex after 40 to 60, Copilot after 30, agy after 90
+ANSWER_BY = 40  # seconds, under half of the 90 the settings give this hook: a platform that has waited long enough may run the call unchecked
 LONGEST = 100_000  # characters of a command small_check reads: a longer one takes it seconds, and none of those only looks or saves
 READING = {"Read", "Glob", "Grep", "LS", "NotebookRead", "TodoRead", "TodoWrite", "read_file", "list_dir", "grep_search", "file_search", "view",
            "TaskOutput", "BashOutput"}
@@ -156,17 +159,31 @@ def stand_in(raw, argv, why):
     return code
 
 
+def sooner(folder):
+    """6.1.0 (KI-517): what fast_start.py knows to be in order in this folder, or None: then all is prepared, as before."""
+    try:
+        spec = importlib.util.spec_from_file_location("dw_fast_start", folder / "fast_start.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.Ready(folder)
+    except Exception:  # noqa: BLE001 - it only saves time
+        return None
+
+
 def start(argv, raw, folder=HERE):
     """(exit, stdout, stderr) of hook_guard.py in this process; (None, why, "") when it is broken."""
     old = sys.argv, sys.stdin, sys.stdout, sys.stderr
     out, err = (io.TextIOWrapper(io.BytesIO(), encoding="utf-8", errors="replace", newline="\n") for _ in range(2))
-    path = folder / "hook_guard.py"
+    path, ready = folder / "hook_guard.py", None
     try:
         sys.argv, sys.stdin, sys.stdout, sys.stderr = [str(path), *argv], io.TextIOWrapper(io.BytesIO(raw), encoding="utf-8"), out, err
         spec = importlib.util.spec_from_file_location("dw_hook_guard_main", path)
         module = sys.modules["dw_hook_guard_main"] = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        code = module.main()
+        ready = sooner(folder)
+        with ready.later() if ready else contextlib.nullcontext():
+            spec.loader.exec_module(module)
+            module.READY = ready
+            code = module.main()
         why = f"結束碼 {code}"
     except SystemExit as error:
         code, why = (0 if error.code in (0, None) else None), " ".join(str(error.code).split())[:200]
@@ -177,6 +194,8 @@ def start(argv, raw, folder=HERE):
             stream.flush()
         sys.argv, sys.stdin, sys.stdout, sys.stderr = old
     said = [s.buffer.getvalue().decode("utf-8", "replace") for s in (out, err)]
+    if code is not None and ready:
+        ready.keep()
     if code not in (0, 2):
         return None, why if why != "2" else " ".join(said[1].split())[-200:], ""
     return code, said[0], said[1]
@@ -267,6 +286,62 @@ def restore(folder=HERE):
     return 1, lines + ["RESTORE: FAIL 沒有找到好的版本，什麼都沒改：告訴使用者守門壞了，用原來的安裝檔重裝一次"]
 
 
+@contextlib.contextmanager
+def alarm(seconds, then):
+    """6.1.0 (KI-528): THEN() after SECONDS, also in the middle of one regular expression. That holds the lock every Python thread waits for, so a
+    threading.Timer of 5 seconds came after 57; but it looks for signals as it goes. The system sends the signal, on Windows from a timer whose
+    call is the C library's own raise(): no line of Python is needed for it. Where this cannot be set the timer thread is there as before."""
+    undo = []
+    try:
+        if os.name == "nt":
+            import ctypes
+            if ctypes.sizeof(ctypes.c_void_p) == 8:  # with 32 bits the two sides clear the stack in different ways
+                kernel, timer = ctypes.WinDLL("kernel32"), ctypes.c_void_p()
+                kernel.DeleteTimerQueueTimer.argtypes = [ctypes.c_void_p] * 3
+                old = signal.signal(signal.SIGBREAK, lambda *_: then())
+                undo.append(lambda: signal.signal(signal.SIGBREAK, old))
+                if kernel.CreateTimerQueueTimer(ctypes.byref(timer), None, ctypes.cast(ctypes.CDLL("ucrtbase")["raise"], ctypes.c_void_p),
+                                                ctypes.c_void_p(int(signal.SIGBREAK)), ctypes.c_ulong(int(seconds * 1000)), ctypes.c_ulong(0), ctypes.c_ulong(8)):
+                    undo.append(lambda: kernel.DeleteTimerQueueTimer(None, timer, ctypes.c_void_p(-1)))  # waits when it is just running
+        else:
+            old = signal.signal(signal.SIGALRM, lambda *_: then())
+            undo += [lambda: signal.signal(signal.SIGALRM, old), lambda: signal.setitimer(signal.ITIMER_REAL, 0)]
+            signal.setitimer(signal.ITIMER_REAL, seconds)
+    except (AttributeError, ImportError, OSError, ValueError):  # ValueError: not the main thread
+        pass
+    try:
+        yield
+    finally:
+        for step in reversed(undo):
+            step()
+
+
+def under_way():
+    """6.1.0 (KI-556): seconds since the system made this process. On a busy PC the first line of Python came late, and the platform counts from the start."""
+    try:
+        if os.name == "nt":
+            import ctypes
+            made = [ctypes.c_ulonglong() for _ in range(4)]
+            ctypes.WinDLL("kernel32").GetProcessTimes(ctypes.c_void_p(-1), *map(ctypes.byref, made))  # -1: this process
+            return max(0, time.time() - made[0].value / 1e7 + 11644473600) if made[0].value else 0
+        at = int(pathlib.Path("/proc/self/stat").read_text().rsplit(")", 1)[1].split()[19]) / os.sysconf("SC_CLK_TCK")
+        return max(0, float(pathlib.Path("/proc/uptime").read_text().split()[0]) - at)
+    except Exception:  # noqa: BLE001 - not known here: counted from now, as before
+        return 0
+
+
+def count(argv, raw):
+    """KI-556: a stop for want of time is a line of the action log like any other stop; doctor.py --block-overrides says when they are more than one call in a thousand."""
+    try:
+        spec = importlib.util.spec_from_file_location("dw_audit_log_late", HERE / "audit_log.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.LOCK_WAIT_S = 5
+        module.append_entry(module.expand(argv[argv.index("--audit") + 1]), module.decision_entry(json.loads(raw), "deny", "HOOK_BUSY", "no answer in time"))
+    except Exception:  # noqa: BLE001 - no log, or not now: the answer is given
+        pass
+
+
 def main():
     argv = sys.argv[1:]
     if argv[:1] in (["-h"], ["--help"]):
@@ -284,8 +359,9 @@ def main():
         except ValueError:
             pass  # a number nobody can read: the usual time
         del argv[at:at + 2]
+    answer_by = max(min(1, answer_by), answer_by - under_way())
     raw = sys.stdin.buffer.read()
-    once, streams = threading.Lock(), (sys.stdout, sys.stderr)
+    once, ended, streams = threading.Lock(), threading.Event(), (sys.stdout, sys.stderr)
 
     def answer(code, out, err):
         for stream, text in zip(streams, (out, err)):
@@ -295,13 +371,21 @@ def main():
 
     def late():
         """The guard still works on it: answer now, and end without waiting for it. What it prints later goes nowhere (start gave it streams of its own)."""
-        said = instead(raw, argv, "", late=answer_by)
+        judged = getattr(sys.modules.get("dw_hook_guard_main"), "JUDGED", {})
+        said = judged["said"] if judged.get("whole") else instead(raw, argv, "", late=answer_by)
         if once.acquire(blocking=False):  # else the guard has its answer
-            os._exit(answer(*said))
+            code = answer(*said)
+            if "BLOCKED by hook_guard [HOOK_BUSY]" in said[1] + said[2]:
+                count(argv, raw)
+            os._exit(code)
+        if not ended.is_set():  # the timer and the alarm came together: the other one answers, and going back into the pattern would hold it up
+            threading.Event().wait()
     timer = threading.Timer(answer_by, late)
     timer.daemon = True
     timer.start()
-    code, out, err = start(argv, raw)
+    with alarm(answer_by, late):
+        code, out, err = start(argv, raw)
+        ended.set()
     if not once.acquire(blocking=False):
         threading.Event().wait()  # late() is writing its answer and ends this process
     timer.cancel()

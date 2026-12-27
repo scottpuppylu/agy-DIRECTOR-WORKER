@@ -4,6 +4,7 @@
   {"part": "benefit 1", "says": "檢查程式會叫它接著做", "tests": ["test_ki_288_dispatched_items_are_waiting"]},
   {"part": "benefit 2", "says": "它把這句話寫進需求卡", "tests": ["test_ki_219_brief_history_hashes", "test_i610_511_told_once_and_after_a_compaction"]},
   {"part": "benefit 3", "says": "刪了救不回來，要刪嗎", "tests": ["test_ki_418_six_things_wait_for_a_yes_in_every_mode"]},
+  {"part": "benefit 3", "says": "它會先改搬到回收處", "tests": ["test_610_544_deletes_go_to_the_recycle_folder"]},
   {"part": "benefit 4", "says": "它讀完專案裡的紀錄", "tests": ["test_b3c_a_new_conversation_hears_of_the_handover"]},
   {"part": "benefit 5", "says": "開工前先講好哪張桌子放哪些檔案", "tests": ["test_ki_314_scope_bare_glob_any_folder"]},
   {"part": "benefit 6", "says": "它會被請回去補", "tests": ["test_ki_289_done_claim_means_now", "test_ki_326_done_claim_sentences"]},

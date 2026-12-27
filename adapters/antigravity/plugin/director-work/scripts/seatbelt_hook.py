@@ -194,8 +194,7 @@ def _delegate_in_process(guard_py, rules_json, raw_stdin, mode, hard_only=False)
 # `base_sync_check.py --shared` against tools/hook_guard.py (dw-builtin-allowed), agy_guard.py
 # (agy-allowed-ways, agy-fail-closed) and spec_gate_hook.py (agy-fail-closed)
 # DW-SHARED dw-builtin-allowed
-BUILTIN_ALLOWED = ("report the step and why to the Director; once the PO said yes in the conversation it is run then "
-                   "(the hook stays on)")
+BUILTIN_ALLOWED = "回報總監要做哪一步、為什麼；使用者在對話裡同意後再做（守門照開）"
 # /DW-SHARED dw-builtin-allowed
 # DW-SHARED agy-allowed-ways
 PROTECT_WAY = ("write in your own worktree or report folder and report to the Director; the Director updates the "

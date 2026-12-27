@@ -51,6 +51,7 @@ import re
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 
 TOOLS = pathlib.Path(__file__).resolve().parent
@@ -111,6 +112,17 @@ class Hook:
     def director_stop(self, call):
         lines, written, cwd, gits = self.hg.call_facts(call, self.roles.get("write_tools") or [])
         return bool(self.hg.director_write(self.roles, written, gits, cwd, self.home))
+
+
+def in_no_project(probe, *args):
+    """PROBE run in an empty folder: an example that quotes the user is no question about this project, and leaves no record in it (KI-521)."""
+    here = os.getcwd()
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) if sys.version_info >= (3, 10) else tempfile.TemporaryDirectory() as empty:
+        os.chdir(empty)
+        try:
+            return probe(*args)
+        finally:
+            os.chdir(here)
 
 
 def as_call(item):
@@ -194,7 +206,7 @@ def variant_problems(rules, tools_dir=None):
                 continue
             for item in negatives:
                 try:
-                    stopped = probe(entry.get("id"), item)
+                    stopped = in_no_project(probe, entry.get("id"), item)
                 except Exception as error:  # noqa: BLE001 - a probe that fails cannot show the negative passes
                     problems.append(f"FAIL {rid}: false_block_probe failed ({type(error).__name__})")
                     break
@@ -249,7 +261,7 @@ def check(rules_path, tools_dir=None):
                     else:
                         stopped = hook.stops(call, "worker")
                 else:
-                    stopped = [entry["id"]] if module.false_block_probe(entry["id"], item) else []
+                    stopped = [entry["id"]] if in_no_project(module.false_block_probe, entry["id"], item) else []
                 if stopped:
                     shown = item if isinstance(item, str) else " ".join(map(str, item))
                     problems.append(f"FAIL {rid}: negative {shown[:60]!r} is stopped by {', '.join(stopped)}")
@@ -395,6 +407,7 @@ def overrides(log, block_log):
         else:
             ran = bool(entry.get("tool_use_id")) and any(e.get("tool_use_id") == entry.get("tool_use_id") for e in later)
         over[rule] = over.get(rule, 0) + ran
+    print(f"CALLS {sum(e.get('kind') in ('result', 'failure') for e in entries)}")
     for rule in sorted(stops):
         print(f"OVERRIDES {rule} stops={stops[rule]} overridden={over.get(rule, 0)}")
     return 0

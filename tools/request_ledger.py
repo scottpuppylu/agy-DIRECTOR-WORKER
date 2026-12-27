@@ -31,7 +31,7 @@ What the cells may hold besides words, so that a program can look:
   開關 config/flags.json:newMenu=true   已生效: the delivered version of that file says so
   檢查 `python tools/x.py`              run with --run, and by release.py for a version for the user: exit 0 = seen; only where the folder is the
                                         delivered commit with nothing uncommitted
-  不做 with 開關, 檢查 or 沒有 `舊按鈕` 在 src/   in 證據: it is looked for in the delivered version, and must not be there (KI-466)
+  不做 with 開關, 檢查, `ABSENT: 舊按鈕 in src/` or 沒有 `舊按鈕` 在 src/   in 證據: it is looked for in the delivered version, and must not be there (KI-466)
 
 The delivered version: --rev, else "requests": {"delivered": REF} in director_work.json, else the commit of
 evidence/DELIVERY.json, else the newest version tag, else the trunk. The CHECKED line says which one it was.
@@ -64,8 +64,11 @@ evidence/DELIVERY.json, else the newest version tag, else the trunk. The CHECKED
   SWITCH_PATTERN_BROKEN   a switch_patterns row that cannot be read or finds nothing
   WORK_UNCOMMITTED        KI-373: files changed or added in a worktree, not committed and not touched for results_days
   RESULT_UNDECIDED        KI-342: a branch nobody merged, or a row of the register's 成果 table, more than 7 days old
-                          with no decision (保留, 被取代, 不用 ...), or whose date is past
-  LATER_NOT_READ          KI-342: a registered list of what is put off is not there or has no item, or a file named like one is not registered
+                          with no decision (狀態欄寫 不用, 保留, 不做 or 已放進), or whose date is past
+  REQUEST_NOT_PROVED      release.py, a version for the user (6.1.0, KI-542): 已生效 with words only: nothing that can be looked at again, no paper of somebody who looked
+  REQUEST_NOT_AGREED      the same: 未生效 or 不做, and nothing of his says that it may wait or that he changed his mind (the number of his row, his message, his words)
+  REQUEST_TURNED_BACK     the same: REQUEST_CHANGED_LATER stops that version until somebody looked
+  LATER_NOT_READ          KI-342: a registered list of what is put off is not there or has no item, or a file with open `- [ ]` boxes is not registered
   LATER_NO_END            an item of such a list with no end. Ends, in the table LATER.md (`later` prints the rows to fill in):
                           已修 (what shows it), 不做 (why), 有主 (who, and a wake moment somebody can see: a version, an order or decision ID,
                           a day), 不是項目 (a line that explains)
@@ -119,8 +122,9 @@ SHA = re.compile(r"(?<![\w./#-])(?:(commit|提交|@)\s*[:：]?\s*)?`?([0-9a-f]{7
 SWITCH = re.compile(r"(?:開關|switch|flag)\s*[:：]?\s*`?([^\s`|:]+\.\w+):([\w.-]+)\s*=\s*([\w.+-]+)`?", re.I | re.A)
 COMMAND = re.compile(r"(?:檢查|check)\s*[:：]?\s*`([^`]+)`", re.I)
 DATE = re.compile(r"(?<!\d)(\d{4}-\d{2}-\d{2})(?!\d)")
-# 6.0.0 (KI-404): a decision is a cell of a table that says it, not a sentence that holds the word (「不用急，之後再看」)
-DECIDED = r"保留|備援|被取代|不用|不做|不合|取消|作廢|封存|已放進|已併入|已合併|已打開|keep|kept|backup|archived?|dropped|superseded"
+# 6.0.0 (KI-404): a decision is a cell of a table that says it, not a sentence that holds the word (「不用急，之後再看」). 6.1.0 (KI-515): the
+# values of the 狀態 field and nothing that may mean the same; a project adds its own (project_rules decided_state)
+DECIDED = r"保留|不用|不做|已放進"
 SETTLED = re.compile(rf"[\s*`]*(?:{DECIDED})[\s*`]*(?:[（(:：].*)?", re.I | re.S)
 KEPT = re.compile(r"(?:backups?|archived?|archives|keep|attic)[/_-]", re.I)  # a branch whose name says it stays on purpose
 CHERRY_LIMIT = 8
@@ -129,7 +133,7 @@ SWITCH_TYPES = {".json", ".yaml", ".yml", ".toml", ".ini", ".cfg"}
 OFF_LINE = re.compile(r"^\s*[\"']?([A-Za-z][\w.-]*)[\"']?\s*[:=]\s*[\"']?(?:false|off|disabled)[\"']?\s*,?\s*(?:[#;/].*)?$", re.I)
 # KI-342: what has no result in the version for the user stops that release (release.py, gate_check.py --final)
 NO_RESULT = ("REQUESTS_NONE", "REQUEST_INCOMPLETE", "REQUEST_OVERDUE", "REQUEST_NO_EVIDENCE", "REQUEST_NOT_DELIVERED", "REQUEST_UNSEEN", "REQUEST_SWITCH_OFF",
-             "REQUEST_CHECK_FAILED", "REQUEST_CHECK_UNSEEN", "RESULT_UNDECIDED", "LATER_NOT_READ", "LATER_NO_END", "LATER_WAKE_PASSED", "LATER_WAKE_GONE")
+             "REQUEST_CHECK_FAILED", "REQUEST_CHECK_UNSEEN", "REQUEST_NOT_PROVED", "REQUEST_NOT_AGREED", "REQUEST_TURNED_BACK", "RESULT_UNDECIDED", "LATER_NOT_READ", "LATER_NO_END", "LATER_WAKE_PASSED", "LATER_WAKE_GONE")
 OLD_COPY = "local_checks/request_ledger.py"
 HOOK_SECONDS, ALL_SECONDS, TREE_SECONDS = 4, 120, 30  # KI-373: the time for all worktrees at a hook, by hand, and for one
 TREES_FRESH = 6 * 3600  # at a hook a worktree looked at within this time is not looked at again
@@ -141,6 +145,9 @@ SAYS = {
     "REQUEST_NO_EVIDENCE": "沒有證據：已生效要寫在哪一版看到什麼，不做要寫原因",
     "REQUEST_NOT_DELIVERED": "寫已生效，但內容不在使用者拿到的版本裡：合進去再改狀態，或改回未生效；換了做法就把證據改成版本裡的那個提交；有 k 編號的，總監看過確定沒少，就在證據欄加「看過 k… 一句原因」",
     "REQUEST_CHANGED_LATER": "進了版本，後來又改過，請看一眼還在不在：還在就在證據欄加「看過 k… 一句話」（那一段沒再動就不再問），或把證據改成取代它的提交；不在就改回未生效",
+    "REQUEST_NOT_PROVED": "說做到了，只有一句話：證據加可重跑的檢查（檢查 `指令`）、提交或開關；程式查不了的，給沒參與的人看成品，寫出他的紀錄在哪個檔",
+    "REQUEST_NOT_AGREED": "還沒做或不做，看不到他同意延後、或後來改了主意：證據寫那一條的編號、訊息編號或他的原話「…」；沒有就先問他",
+    "REQUEST_TURNED_BACK": "做到了，後來又被改掉一部分：看還在不在，還在就在證據欄加「看過 k… 一句話」，不在就修好",
     "REQUEST_UNSEEN": "查不出來在不在使用者拿到的版本裡，不能當成在：再跑一次 request_ledger.py check；還是查不出來就自己看成品，在證據欄加「看過 k… 看到什麼」",
     "REQUEST_SWITCH_OFF": "寫已生效，但使用者拿到的版本裡開關沒打開：打開，或改寫不做和原因",
     "REQUEST_CHECK_FAILED": "檢查指令沒過：成品裡看不到這個要求",
@@ -878,6 +885,7 @@ NO_PROGRAM = re.compile(r"is not recognized as an internal or external command|�
 NO_MODULE = re.compile(r"No module named ['\"]?([\w.]+)|Cannot find (?:module|package) ['\"]([^'\"]+)['\"]")
 TEST_PATH = re.compile(r"(?:^|/)(?:tests?|specs?|__tests__|e2e|selftests?)/|(?:^|/)test_[^/]*$|[._-](?:test|spec)\.[^/]+$", re.I)
 ABSENT = re.compile(r"沒有\s*`([^`]+)`\s*(?:在|於)\s*`?([^\s`|，。；]+)`?")
+ABSENT_FIELD = re.compile(r"\bABSENT\s*[:：]\s*(?:`([^`]+)`|(\S(?:[^`|]*?\S)?))\s+in\s+`?([^\s`|，。；]+)`?")  # 6.1.0 (KI-515): the same as a field, in any language
 
 
 def words_in(command):
@@ -1153,7 +1161,7 @@ def mark_of(*parts):
 def check_requests(rows, repo, today, run=False):
     """({code: [ids]}, {what: number}) of the request table. run: False, True, or the Checks to run the commands with."""
     found, seen = {}, {"commits": 0, "switches": 0, "commands": 0, "not_run": 0, "words_only": 0, "later": 0, "read": 0, "minor": [], "empty": [], "other": [], "sampled": [],
-                       "gone": 0, "unknown": [], "untried": []}
+                       "gone": 0, "unknown": [], "untried": [], "held": set()}
     checks = run if isinstance(run, Checks) or not run else Checks(repo)
 
     def say(code, name):
@@ -1190,7 +1198,7 @@ def check_requests(rows, repo, today, run=False):
                     seen["unknown"].append(f"{name}（{'開關' if text is not None else '檔案'} {key if text is not None else path} 不在交付版裡）")
                 elif got != want.lower():
                     say("REQUEST_STILL_THERE", f"{name}（{key}={got}，寫的是 {want}）")
-            for text, where in dict.fromkeys(ABSENT.findall(proof)):
+            for text, where in dict.fromkeys([*ABSENT.findall(proof), *((a or b, c) for a, b, c in ABSENT_FIELD.findall(proof))]):
                 got, why = still_there(repo, text, where)
                 seen["gone"] += got == "absent"
                 if got == "unknown":
@@ -1258,9 +1266,53 @@ def check_requests(rows, repo, today, run=False):
                 say("REQUEST_CHECK_UNKNOWN" if got == "unknown" else "REQUEST_CHECK_NOT_RUN", f"{name}（{why}）")
             elif key not in looked_keys(proof):
                 say("REQUEST_CHECK_UNSEEN", f"{name}（{why}{'；切到要發的提交、把檔提交掉再跑' if got == 'off' else ''}，k{key}）")
+        if holds or any(key in looked_keys(proof) for key, _, _ in dark):
+            seen["held"].add(name)
         if not looked:
             seen["words_only"] += 1
     return found, seen
+
+
+def his_say(proof, director, his=None):
+    """Does this cell point to words of the user: a decision of his on record, a message of his, or words he really said in a conversation of this project?"""
+    his = _load("have_it").told_rows(director)[0] if his is None else his
+    if any(re.search(rf"(?<![\w-]){re.escape(r[0])}(?![\w-])", proof) for r in his):
+        return True
+    heard, consent = _load("heard"), _load("consent")
+    talks = [entry.get("transcript") for entry in heard.load_state(director)["sessions"].values() if isinstance(entry, dict)]
+    words = [w for w in re.findall(r"「([^」]{2,})」", proof)]
+    ids = re.findall(r"\b[0-9a-f]{8}-[0-9a-f-]{27}\b", proof)
+    for path in [t for t in talks if t and pathlib.Path(t).is_file()]:
+        with contextlib.suppress(Exception):
+            if any(consent.find_words(path, w) for w in words):
+                return True
+        for ident in ids:
+            with contextlib.suppress(Exception):
+                said = consent.spoken(consent.place(path, ident)[0])
+                if said and said.get("sure"):
+                    return True
+    return False
+
+
+def no_end(rows, found, seen, director, repo):
+    """6.1.0 (KI-542): {code: [row and his words]} of what has none of the three ends when a version for the user goes out: done, with something that is looked at again
+    each time or the record of somebody who looked; replaced by his later words; put off with his yes. His words stand in it, so the reader sees what is missing."""
+    out, his = {}, _load("have_it").told_rows(director)[0]
+    named = lambda cells: f"{cells[0]}「{cells[1][:60]}」"  # noqa: E731
+    for cells in rows:
+        if len(cells) != 7 or cells[3] not in STATES or blank(cells[1]):
+            continue
+        if cells[3] != "已生效":
+            if not his_say(f"{cells[4]} {cells[6]}", director, his):
+                out.setdefault("REQUEST_NOT_AGREED", []).append(named(cells))
+        elif cells[0] not in seen["held"] and not blank(cells[4]):
+            papers = re.findall(r"[\w./\\~-]+\.(?:md|txt|json|png|jpe?g|webp|mp4|html)\b", COMMAND.sub("", cells[4]))
+            if not any((pathlib.Path(base) / p.replace("\\", "/")).is_file() for p in papers for base in (director, repo)):
+                out.setdefault("REQUEST_NOT_PROVED", []).append(named(cells))
+    if found.get("REQUEST_CHANGED_LATER"):
+        words = {cells[0]: cells[1][:60] for cells in rows if len(cells) == 7}
+        out["REQUEST_TURNED_BACK"] = [f"{x}「{words.get(re.split('（', x)[0], '')}」" for x in found["REQUEST_CHANGED_LATER"]]
+    return out
 
 
 def check_switches(repo, conf, records):
@@ -1517,7 +1569,7 @@ def correction_rows(text):
 
 
 def said_before(director, prompt, least=0.5):
-    """KI-343: one line when the user's new message is much like a row of 使用者糾正過的事, or None. Only the letters are
+    """KI-343: (id, sentence) when the user's new message is much like a row of 使用者糾正過的事 or a decision of his, or None. Only the letters are
     compared (the share of the row's two-letter pieces the message has), no phrase like 講過 is looked for."""
     if not isinstance(prompt, str) or not prompt.strip() or prompt.lstrip().startswith("<"):
         return None
@@ -1525,7 +1577,12 @@ def said_before(director, prompt, least=0.5):
         text = re.sub(r"[\W_]", "", text.lower())
         return {text[n:n + 2] for n in range(len(text) - 1)}
     words, best = pieces(prompt), None
-    for ident, said, times, how in correction_rows(read(pathlib.Path(director) / LESSONS)):
+    known = correction_rows(read(pathlib.Path(director) / LESSONS))
+    try:
+        known += [(r[0], r[6], r[2], "") for r in _load("have_it").told_rows(director)[0] if r[0] not in [k[0] for k in known]]
+    except Exception:  # noqa: BLE001 - the corrections are looked at all the same
+        pass
+    for ident, said, times, how in known:
         row = pieces(said)
         share = len(row & words) / len(row) if len(row) >= 4 else 0
         if share >= least and (best is None or share > best[0]):
@@ -1533,14 +1590,28 @@ def said_before(director, prompt, least=0.5):
     if best is None:
         return None
     _, ident, said, times, how = best
-    return (f"HINT H-343: 這句話和使用者糾正過的 {ident} 很像（「{said[:80]}」，已 {times} 次）。是同一件事嗎？是就把次數加 1，"
-            + (f"並看檢查 {how} 為什麼沒抓到" if not blank(how) else "並改成自動檢查（tools/local_checks/）；不是就不用理"))
+    same, where = [], ident
+    try:  # 6.1.0 (KI-542): where it stands, and what else of his is about the same
+        have = _load("have_it")
+        rows = have.told_rows(director)[0]
+        mine = next((r for r in rows if r[0] == ident), None)
+        where = f"{mine[3]}{'，' + mine[5] if mine[5] else ''}" if mine else f"{LESSONS} {ident}"
+        same = [r[0] for r in have.his_near(said, director, 4) if r[0] != ident][:3]
+    except Exception:  # noqa: BLE001 - the line itself is what counts
+        pass
+    return ident, (f"這句話和他講過的 {ident} 很像（「{said[:60]}」，已 {times} 次，記在 {where}）。是同一件事就說清楚：上次記了，這次為什麼沒用上"
+            + (f"（檢查 {how} 沒抓到）" if not blank(how) else "") + f"；同類的一起改{'：' + '、'.join(same) if same else ''}；再跑 have_it.py again {ident} 記一次。不是就不用理")
 
 
-def check_corrections(director, repo_folder):
-    """KI-343: (rows said twice or more with no check, number of rows)."""
+def check_corrections(director, repo_folder, checks=None):
+    """KI-343: (rows said twice or more with no check, number of rows). CHECKS, for a version for the user: a check written as `command` commit has to fail
+    without that commit (Checks.sees), or the long words about the mistake must stay."""
     rows, left = correction_rows(read(director / LESSONS)), []
     for ident, _, times, how in rows:
+        command, fix = re.search(r"`([^`]+)`", how), re.findall(r"\b[0-9a-f]{7,40}\b", re.sub(r"`[^`]*`", "", how))
+        if checks and command and fix and (got := checks.sees(command[1], fix))[0] != "yes":
+            left.append(f"{ident}（{'把修正拿掉，檢查照樣過，等於沒守住' if got[0] == 'no' else '試不出檢查有沒有用：' + got[1]}；長的說明先不要縮）")
+            continue
         if times < 2:
             continue
         named = re.findall(r"[\w./\\-]+\.(?:py|sh|ps1|js|ts|cs|json|ya?ml)\b", how)
@@ -1555,7 +1626,9 @@ def check_corrections(director, repo_folder):
 
 # ---- KI-342: the lists of what is put off (「之後再做」) ----
 
-LATER, LATER_NAME = "LATER.md", re.compile(r"backlog|待辦|之後再做|延後清單", re.I)
+LATER = "LATER.md"
+OPEN_BOX = re.compile(r"(?m)^[ \t]*[-*+][ \t]+\[ \][ \t]+\S")
+NO_LIST = re.compile(r"RESUME_(?:STATE|HISTORY)[^/]*$|(?:^|/)(?:orders|reports|reviews|templates|tools)/[^/]*$")  # files and folders of DW: read elsewhere
 LATER_ENDS = ("已修", "不做", "有主", "不是項目")
 LATER_COLUMNS = ("代號", "清單", "內容", "結果", "依據", "負責", "叫醒")
 # a moment somebody can see: a work order, a decision or another numbered thing, a version, a day
@@ -1605,7 +1678,7 @@ def later_table(path):
 
 
 def later_paths(director, conf):
-    """(registered lists, the table of results, files that look like such a list and are not registered)."""
+    """(registered lists, the table of results, files with open boxes nobody registered)."""
     named = conf.get("later_lists")
     named = [named] if isinstance(named, str) else [n for n in named or [] if isinstance(n, str)]
     at = lambda name: next((p for p in (director / name, director.parent / name) if p.is_file()), director / name)  # noqa: E731
@@ -1614,8 +1687,9 @@ def later_paths(director, conf):
     lists, fine = [at(n) for n in named], conf["later_ok"] if isinstance(conf.get("later_ok"), dict) else {}
     known = {p.resolve() for p in [*lists, table]}
     loose = [p for home, pattern in ((director.parent, "*.md"), (director.parent, "*/*.md"), (director, "*/*.md")) for p in sorted(home.glob(pattern))
-             if LATER_NAME.search(p.name) and p.resolve() not in known and not any(fnmatch.fnmatchcase(p.name, str(g)) for g in fine)]
-    return lists, table, [p for p in loose if not p.parent.name.startswith(("_", "."))]
+             if not p.parent.name.startswith(("_", ".")) and p.resolve() not in known and not NO_LIST.search(p.as_posix())
+             and not any(fnmatch.fnmatchcase(p.name, str(g)) for g in fine) and OPEN_BOX.search(read(p))]
+    return lists, table, list(dict.fromkeys(loose))
 
 
 def ended(ident, director, checkout):
@@ -1772,7 +1846,7 @@ def check_later(director, conf, register, rows, checkout):
         if not got:
             say("LATER_NOT_READ", f"{file.name}（{'一項都沒讀到' if file.is_file() else '檔案不在'}）")
     for file in loose:
-        say("LATER_NOT_READ", f"{file.name}（沒有登記）")
+        say("LATER_NOT_READ", f"{file.name}（有沒打勾的項目，沒有登記）")
     for where, key, line, _ in items:
         row = (table or {}).get(key)
         end = row["結果"] if row else ""
@@ -2256,6 +2330,21 @@ def ledger_age(path, rows, checkout):
             if days >= OLD_DAYS else None)
 
 
+def said_again_times(director, repo=None, name=None):
+    """6.1.0 (KI-542): (how often he had to say something again since the last version, in the version before): days and numbers only."""
+    try:
+        log = json.loads((pathlib.Path(director) / ".dw_state" / "said_again.json").read_text(encoding="utf-8")).get("log") or []
+    except (OSError, ValueError, AttributeError):
+        log = []
+    done = subprocess.run(["git", "for-each-ref", "--sort=-creatordate", "--format=%(refname:short) %(creatordate:iso-strict)", "refs/tags/v*"], cwd=str(repo or director),
+                          capture_output=True, encoding="utf-8", errors="replace", timeout=20)
+    parse = _load("_runtime").parse_iso
+    days = [parse(line.split(" ", 1)[1]) for line in done.stdout.splitlines() if " " in line and line.split(" ", 1)[0] != name and "-" not in line.split(" ", 1)[0]][:2]
+    at = sorted(t for t in (parse(row[0]) for row in log if isinstance(row, list) and row) if t)
+    last = days[0] if days else None
+    return sum(last is None or t > last for t in at), sum(last is not None and t <= last and (len(days) < 2 or t > days[1]) for t in at), bool(log)
+
+
 def look(director, config=None, repo=None, rev=None, today=None, run=False, quick=False, words=True, prove=False):
     """{"lines": [text], "warnings": n, "rows": n} of the whole check. quick: at a hook (check_worktrees). words: also what the
     user said since; a hook has that in a reminder of its own (heard.py). run: run the checks too; prove: and see whether each of them would
@@ -2272,6 +2361,7 @@ def look(director, config=None, repo=None, rev=None, today=None, run=False, quic
     checks = Checks(checkout, prove, limit if isinstance(limit, (int, float)) and limit > 0 else None) if run else None
     try:
         found, seen = check_requests(rows, checkout, today, checks)
+        corrections, said = check_corrections(director, folder, checks if prove else None)
     finally:
         if checks:
             checks.close()
@@ -2292,7 +2382,8 @@ def look(director, config=None, repo=None, rev=None, today=None, run=False, quic
             part = re.search(rf"(?ms)^##\s+{HANDOVER[2]}[^\n]*\n(.*?)(?=^##\s|\Z)", _load("_common").own_names(read(path), "handover"))
             if part and path.stat().st_mtime >= kept_at and says_nothing(part[1], still):  # what was written down later is not its fault
                 found["HANDOVER_NOT_EMPTY"] = [f"{path.name}（還有 {len(still)} 件，例如 {still[0][2:42]}）"]
-    corrections, said = check_corrections(director, folder)
+    if prove:
+        found.update(no_end(rows, found, seen, director, folder))
     same = [(who, group) for who, group in waits_together(director, conf) if len(group) > 1]
     have = _load("have_it")
     stopped = have.stopped_work(director, have.project_lines(director))
@@ -2371,6 +2462,8 @@ def look(director, config=None, repo=None, rev=None, today=None, run=False, quic
     if failed:
         outside.append(f"{len(failed)} 個工作樹讀不到或逾時：{'、'.join(pathlib.PurePath(t).name for t in failed[:SHOWN])}")
     stops = [code for code in NO_RESULT if code in found or code == "REQUESTS_NONE" and not rows and not new]
+    if prove and rows and len(more) > 1:  # 6.1.0 (KI-542): the last one asked for this very version; the ones before it may hold a request nobody wrote down
+        stops.append("USER_SAID_MORE")
     return {"lines": out, "warnings": warnings, "stops": stops, "rows": len(rows), "looked": bool(rows or checkout.version or said or readable), "scope": scope.lines("REQUESTS", checked, outside, empty_ok=True)}
 
 
@@ -2545,4 +2638,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(_load("_runtime").within(main))

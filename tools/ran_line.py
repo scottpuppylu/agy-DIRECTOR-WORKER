@@ -45,20 +45,6 @@ RAN_ITEM = re.compile(r"^[ \t]*-[ \t]+`")
 CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 
 
-def use_work_temp():
-    """2.2.5 (B9): with WORK_DIR set, temp files go to WORK_DIR/tmp. Git Bash exports TMPDIR (the system temp folder)
-    and Python's tempfile reads TMPDIR before TEMP / TMP, so `export TEMP=...` alone never reached Windows Python."""
-    work = os.environ.get("WORK_DIR", "").strip()
-    if not work:
-        return None
-    folder = os.path.join(work, "tmp")
-    os.makedirs(folder, exist_ok=True)
-    tempfile.tempdir = folder
-    for name in ("TMPDIR", "TEMP", "TMP"):
-        os.environ[name] = folder
-    return folder
-
-
 def clean(text):
     """One line: control characters out, newlines to `; `."""
     return CONTROL.sub("", re.sub(r"\r?\n", "; ", text)).strip()
@@ -132,7 +118,7 @@ def main(argv=None):
     ap.add_argument("--utc-offset", help="offset for HH:MM, e.g. +08:00 (default: the computer's)")
     a = ap.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
-    use_work_temp()
+    dw_common().use_work_temp()
     offset = offset_of(a.utc_offset)
     modes = sum((bool(command), a.exit is not None or a.cmd is not None, a.stamp))
     if modes != 1:

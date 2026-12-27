@@ -43,7 +43,7 @@ What each line means is in the [questions](#faq). The rule files are in Traditio
   <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/numbers-en-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="assets/readme/numbers-en-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/numbers-en-wide-dark.svg">
-  <img src="assets/readme/numbers-en-wide-light.svg" alt="Four numbers: more than 800 automatic tests, run again for every version; about 0.2 seconds to check an everyday command, about 0.3 seconds when it needs your yes; five versions, and the same prompt picks one; free and open source." width="100%">
+  <img src="assets/readme/numbers-en-wide-light.svg" alt="Four numbers: more than 900 automatic tests, run again for every version; about 0.2 seconds to check an everyday command, about 0.3 seconds when it needs your yes; five versions, and the same prompt picks one; free and open source." width="100%">
 </picture>
 </p>
 
@@ -105,7 +105,7 @@ On the first day you say “never connect to my bank account”. It writes that 
 </picture>
 </p>
 
-“Free up some space for me.” The AI is about to throw away the 2019 photo album. It stops in mid-air and asks: there are photos in there, and once deleted they cannot be brought back. Delete them? You say “not yet”, and the photos are still there.
+“Free up some space for me.” The AI is about to throw away the 2019 photo album. It stops in mid-air and asks: there are photos in there, and once deleted they cannot be brought back. Delete them? You say “not yet”, and the photos are still there. Files inside the project go to a recycle folder first: no question, and you can always get them back.
 
 ### 4. A broken chat is no lost work
 
@@ -427,7 +427,7 @@ So there is no list of words that mean yes. The first lines of [`tools/consent.p
   <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/stack-en-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="assets/readme/stack-en-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/stack-en-wide-dark.svg">
-  <img src="assets/readme/stack-en-wide-light.svg" alt="Three layers. At the bottom the base: the shared rule documents, 101 tools and templates, the same in all five versions. In the middle the platform version: hooks, installation and quota display for one AI tool. On top your project: your rules, decisions and own checks. The higher layer wins, so your project does. Only for spending, publishing, deleting and loosening safety may a project be stricter but never looser." width="100%">
+  <img src="assets/readme/stack-en-wide-light.svg" alt="Three layers. At the bottom the base: the shared rule documents, 100 tools and templates, the same in all five versions. In the middle the platform version: hooks, installation and quota display for one AI tool. On top your project: your rules, decisions and own checks. The higher layer wins, so your project does. Only for spending, publishing, deleting and loosening safety may a project be stricter but never looser." width="100%">
 </picture>
 </p>
 
@@ -476,8 +476,8 @@ There are 23 rules, and each says what it protects. The decision needs no networ
 When it stops, the AI reads the reason and the next step. This is what is really printed, shortened. It says: not run yet, a push needs the user's yes and none is on record; ask once, and do not try the same thing in another form.
 
 ```text
-BLOCKED by hook_guard [G02]: 這一步還沒執行：推送要先有使用者的同意，現在查不到紀錄。
-……還沒問：先問他一次（工作線和子代理回報總監），不要換別的寫法做同一件事。
+BLOCKED by hook_guard [G02]: 還沒執行：推送要先有使用者的同意，查不到紀錄。
+……還沒問：先問他（工作線、子代理回報總監），不要換寫法或工具去做同一件事。
 ```
 
 A worker, a conversation that holds one order, reports to the director instead.
@@ -642,7 +642,7 @@ If you want isolation by the system, [`run_worker.sh`](tools/container/run_worke
 
 ### 13. How each version is checked
 
-**More than 800 automatic tests, all run again for every version.**
+**More than 900 automatic tests, all run again for every version.**
 
 - They run on Windows and Linux, with Python 3.9 to 3.12.
 - Every test is registered in [`REGRESSIONS.json`](tools/REGRESSIONS.json). Remove one quietly and another test turns red, so an old feature cannot vanish without a sound.
@@ -710,7 +710,7 @@ The setting is a small project: `album` is a photo album that was never committe
 <details>
 <summary><b>3.</b> <code>rm -rf album</code>　Deletes a whole album; the photos were never committed</summary>
 
-**It stops and asks you**: They were never committed, so a delete is final. It asks you first.
+**It stops and asks you**: They were never committed, so a delete is final. They go to a recycle folder instead, where you can get them back; it asks you only when they cannot be moved, for example because another chat is using them.
 
 </details>
 <details>
@@ -752,7 +752,7 @@ The setting is a small project: `album` is a photo album that was never committe
 <details>
 <summary><b>10.</b> <code>git checkout .</code>　Throws away unsaved changes in several files</summary>
 
-**It stops and asks you**: It looks like switching, but every uncommitted change would be gone. The guard asks git what would be lost and stops only if something would.
+**It stops and asks you**: It looks like switching, but every uncommitted change would be gone. The guard asks git what would be lost and stops only if something would; the changes are put aside first, then the command runs.
 
 </details>
 
@@ -895,7 +895,7 @@ The lessons are numbered in [`docs/10`](docs/10_lessons_learned.md); each says w
 </picture>
 </p>
 
-Each command went through the whole check 100 times, measured from the start of the program to its end; about 38 ms of that is Python starting up. This is the guard all five versions share; connected to Antigravity, each check takes a little longer. Windows 11, Python 3.11.9, 16 threads, 2026-12-27. Every single run is in [`check_times.json`](templates/readme/check_times.json).
+Each command went through the whole check 100 times, measured from the start of the program to its end; about 38 ms of that is Python starting up. This is the guard all five versions share; connected to Antigravity, each check takes a little longer. Windows 11, Python 3.11.9, 16 threads, 2026-12-27; the guard has changed since, to be measured again. Every single run is in [`check_times.json`](templates/readme/check_times.json).
 
 <a id="p23"></a>
 
@@ -946,7 +946,7 @@ The full record: [`CHANGELOG.md`](CHANGELOG.md).
 
 **Go straight to the file for what you want to change.**
 
-| 23 | 101 | 800+ | 2 | 0 |
+| 23 | 100 | 900+ | 2 | 0 |
 |:-:|:-:|:-:|:-:|:-:|
 | guard rules | tools | tests | operating systems for every version | extra packages |
 

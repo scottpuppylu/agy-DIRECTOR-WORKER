@@ -679,8 +679,8 @@ def cmd_append(a):
         if context:
             out["additionalContext"] = "\n".join(context)
         print(json.dumps({"hookSpecificOutput": out}, ensure_ascii=False))
-    elif hints:  # 5.0.0 C3W hook #1: plain stdout only when no JSON answer goes out
-        print("\n".join(hints))
+    elif hints:  # 6.1.0 (KI-530): in the field the model is given; plain words after a tool call are shown to the user alone
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "\n".join(hints)}}, ensure_ascii=False))
     if failed:
         print(f"audit_log: masked={'yes' if updated is not None else 'no'} written=no: {failed}", file=sys.stderr)
         return 0 if updated is not None else 1

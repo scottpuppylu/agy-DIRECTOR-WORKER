@@ -175,7 +175,7 @@ def test_fix8_a_platform_names_its_own_command(tmp):
         shell = lambda c: dict(call, tool_name="Bash", tool_input={"command": c})  # noqa: E731
         mcp = dict(call, tool_name="mcp__shop__pay_order", tool_input={"id": 1})
         rules = guard.load_rules(str(pathlib.Path(guard.__file__).with_name("guard_rules.json")))
-        said = [guard.asks_first(shell(push), profile="director")[2], guard.mcp_question(mcp, rules)[1], guard.git_reason(["push"]), next(r["allowed"] for r in rules["rules"] if "record" in r.get("allowed", "") and "consent" in json.dumps(r) or "other_run" in json.dumps(r)),
+        said = [guard.asks_first(shell(push), profile="director")[2], guard.mcp_question(mcp, rules)[1], guard.git_reason(["push"]), next(r["allowed"] for r in rules["rules"] if "登記" in r.get("allowed", "") and "consent" in json.dumps(r) or "other_run" in json.dumps(r)),
                 guard.lasting_yes("mcp__shop__pay_order", {"use": "off", "source": "AGENTS.md:3"}), consent.unread_text({"seen": {}}, [{"id": "m-1", "text": "好"}]), consent.ask_to_read(str(k.repo), "這句話", "可以")[1]]
         k.forget()
         texts[name] = said

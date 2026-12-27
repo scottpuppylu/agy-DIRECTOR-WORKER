@@ -550,7 +550,8 @@ def prompt_lines(data):
         state = notices.home(data["cwd"])
         if state is None:
             return []
-        said = load("request_ledger").said_before(state.parent, data.get("prompt"))
+        told = notices.told(state, str(data.get("session_id") or "-"))  # KI-511: first, a start begins the list of what was said anew
+        said = load("rule_hints").at_prompt(data, state.parent, state)  # KI-343, KI-542
         load("heard").hear(state.parent, data, skip=data.get("prompt"))  # KI-375
         session = str(data.get("session_id") or "-")
         rows = notices.waiting(state, session)
@@ -558,7 +559,7 @@ def prompt_lines(data):
         shown, left = notices.few(state, session, [text for source, text in rows if not source.startswith("heard:")])  # KI-486
         notices.keep_rest(state, session, left)
         notices.given(state, session, [source for source, _ in rows])
-        return notices.told(state, session) + ([said] if said else []) + whole + shown  # KI-511
+        return told + said + whole + shown
     except Exception:  # noqa: BLE001 - a reminder never fails the hook
         return []
 
@@ -630,7 +631,6 @@ def hook(kind, settings, state, raw):
 
 
 # ------------------------------------------------------------------ plain words (P-PLAIN) ------------------------------
-PLAIN_KINDS = ("CODE", "TERM", "ENGLISH", "LONG")
 CJK = "㐀-䶿一-鿿豈-﫿぀-ヿ가-힯"
 CODE = re.compile(r"(?<![A-Za-z0-9_\-/\\.])([A-Z][A-Z0-9]*-\d+[A-Za-z]?)(?![A-Za-z0-9_\-/\\]|\.[A-Za-z0-9])")
 NOT_CODES = ("UTF", "SHA", "ISO", "IEC", "CP", "MD")  # standards, not project codes (UTF-8, SHA-256, ISO-8601)

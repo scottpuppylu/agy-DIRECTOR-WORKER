@@ -41,7 +41,7 @@ DIRECTOR-WORK 的 Antigravity 版。讓一個 AI 當總監，替你派工、檢�
   <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/numbers-zh-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="assets/readme/numbers-zh-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/numbers-zh-wide-dark.svg">
-  <img src="assets/readme/numbers-zh-wide-light.svg" alt="四個數字：超過 800 項自動檢查，每次改版重跑；平常的指令檢查一次約 0.2 秒，要查同意時約 0.3 秒；五個版本，貼同一段話它自己選；0 元，開放原始碼。" width="100%">
+  <img src="assets/readme/numbers-zh-wide-light.svg" alt="四個數字：超過 900 項自動檢查，每次改版重跑；平常的指令檢查一次約 0.2 秒，要查同意時約 0.3 秒；五個版本，貼同一段話它自己選；0 元，開放原始碼。" width="100%">
 </picture>
 </p>
 
@@ -103,7 +103,7 @@ DIRECTOR-WORK 的 Antigravity 版。讓一個 AI 當總監，替你派工、檢�
 </picture>
 </p>
 
-「幫我清一下空間」，AI 正要丟掉 2019 年的相簿。手停在半空中，畫面跳出來問你：裡面有照片，刪了救不回來，要刪嗎？你說先不要，照片就都還在。
+「幫我清一下空間」，AI 正要丟掉 2019 年的相簿。手停在半空中，畫面跳出來問你：裡面有照片，刪了救不回來，要刪嗎？你說先不要，照片就都還在。專案裡用不到的檔，它會先改搬到回收處，不用問你，隨時找得回來。
 
 ### 4. 斷線也接得上
 
@@ -425,7 +425,7 @@ AI 想打開放密碼的檔案，也會被擋下來。守門範圍和設定細�
   <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/stack-zh-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="assets/readme/stack-zh-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/stack-zh-wide-dark.svg">
-  <img src="assets/readme/stack-zh-wide-light.svg" alt="三層疊在一起。最底下是基板，放共用的規則文件、101 支工具和範本，五個版本都一樣。中間是平台版，放掛鉤、安裝和額度顯示，接上那個 AI 工具。最上面是你的專案，放你的規則、決定和自己加的檢查。愈上面愈大；規則不一樣時，照你的專案。只有花錢、公開、刪除、放寬安全這四件，專案可以管得更嚴，不能放得更鬆。" width="100%">
+  <img src="assets/readme/stack-zh-wide-light.svg" alt="三層疊在一起。最底下是基板，放共用的規則文件、100 支工具和範本，五個版本都一樣。中間是平台版，放掛鉤、安裝和額度顯示，接上那個 AI 工具。最上面是你的專案，放你的規則、決定和自己加的檢查。愈上面愈大；規則不一樣時，照你的專案。只有花錢、公開、刪除、放寬安全這四件，專案可以管得更嚴，不能放得更鬆。" width="100%">
 </picture>
 </p>
 
@@ -474,8 +474,8 @@ AI 想打開放密碼的檔案，也會被擋下來。守門範圍和設定細�
 停下時，AI 會讀到原因和下一步。這是真的印出來的字（節錄）：
 
 ```text
-BLOCKED by hook_guard [G02]: 這一步還沒執行：推送要先有使用者的同意，現在查不到紀錄。
-……還沒問：先問他一次（工作線和子代理回報總監），不要換別的寫法做同一件事。
+BLOCKED by hook_guard [G02]: 還沒執行：推送要先有使用者的同意，查不到紀錄。
+……還沒問：先問他（工作線、子代理回報總監），不要換寫法或工具去做同一件事。
 ```
 
 「工作線」和「子代理」就是拿工單做事的工人對話。
@@ -640,7 +640,7 @@ DW 不取代你的工具，它疊在上面。下表只比「內建有沒有這�
 
 ### 13. 每一版怎麼把關
 
-**超過 800 項自動檢查，每一版全部重跑。**
+**超過 900 項自動檢查，每一版全部重跑。**
 
 - 在 Windows 和 Linux 上跑，Python 3.9 到 3.12。
 - 每項檢查都登記在 [`REGRESSIONS.json`](tools/REGRESSIONS.json)。偷偷拿掉一項，另一項檢查會變紅，舊功能不會無聲消失。
@@ -708,7 +708,7 @@ python -c "import json; print(json.dumps({'tool_name': 'Bash', 'tool_input': {'c
 <details>
 <summary><b>3.</b> <code>rm -rf album</code>　刪掉整本相簿，裡面的照片還沒存過版本</summary>
 
-**會停，先問你**：沒存過版本，刪了就救不回來。先問你。
+**會停，先問你**：沒存過版本，直接刪就救不回來。它會先改搬到回收處，隨時找得回來；搬不了（例如別的對話正在用）才問你。
 
 </details>
 <details>
@@ -750,7 +750,7 @@ python -c "import json; print(json.dumps({'tool_name': 'Bash', 'tool_input': {'c
 <details>
 <summary><b>10.</b> <code>git checkout .</code>　一次丟掉好幾個檔還沒存的修改</summary>
 
-**會停，先問你**：看起來像「切換」，其實會讓沒存的修改全部消失。它先問 git 會丟掉什麼，有東西會不見才停。
+**會停，先問你**：看起來像「切換」，其實會讓沒存的修改全部消失。它先問 git 會丟掉什麼，有東西會不見才停，先把修改收起來，再照做。
 
 </details>
 
@@ -891,7 +891,7 @@ STOP_GATE: BLOCK N13: 改了 app.py 之後（04:37），還沒有跑過、開起
 </picture>
 </p>
 
-每種指令都走完整的檢查跑 100 次，從程式啟動算到結束，其中 Python 自己啟動約 38 毫秒。量的是五個版本共用的守門程式；接上 Antigravity 之後，每次還會多一點時間。Windows 11、Python 3.11.9、16 執行緒，2026-12-27。每一次的數字在 [`check_times.json`](templates/readme/check_times.json)。
+每種指令都走完整的檢查跑 100 次，從程式啟動算到結束，其中 Python 自己啟動約 38 毫秒。量的是五個版本共用的守門程式；接上 Antigravity 之後，每次還會多一點時間。Windows 11、Python 3.11.9、16 執行緒，2026-12-27，守門之後改過，待重量。每一次的數字在 [`check_times.json`](templates/readme/check_times.json)。
 
 <a id="p23"></a>
 
@@ -942,7 +942,7 @@ STOP_GATE: BLOCK N13: 改了 app.py 之後（04:37），還沒有跑過、開起
 
 **想改哪件事，直接翻到那個檔。**
 
-| 23 | 101 | 800+ | 2 | 0 |
+| 23 | 100 | 900+ | 2 | 0 |
 |:-:|:-:|:-:|:-:|:-:|
 | 條守門規則 | 支工具 | 項測試 | 種作業系統每版都跑 | 個額外套件 |
 

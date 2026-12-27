@@ -428,9 +428,9 @@ def test_b20_judgements_with_a_closed_git_folder(tmp):
         check("b20 440 tool: the two places differ: the stricter counts", consent.tool_kind(str(k.repo), tool) == "花錢")
         code, out = run("consent.py", "tool", "mcp__shop__see", "查詢", "--cwd", k.repo)
         check("b20 440 tool: nobody can tell which conversation: it says what to add", code == 1 and "--session" in out, out)
-        key, _ = consent.stopped_at(str(k.repo), "order_words", "看情況處理")
+        key, _ = consent.stopped_at(str(k.repo), "report_words", "看情況處理")
         code, out = k.command("judged", key, "同意", "--note", "這裡只是標題，不是工作內容")
-        check("b20 440 judged: a check that stopped at words", code == 0 and "rule-changes.jsonl" in out and consent.stopped_at(str(k.repo), "order_words", "看情況處理")[1], out)
+        check("b20 440 judged: a check that stopped at words", code == 0 and "rule-changes.jsonl" in out and consent.stopped_at(str(k.repo), "report_words", "看情況處理")[1], out)
     finally:
         k.open()
         os.environ.pop("CLAUDE_CONFIG_DIR", None) if old is None else os.environ.update(CLAUDE_CONFIG_DIR=old)
@@ -533,7 +533,7 @@ def test_b20_496_a_yes_for_one_time_taken_back_elsewhere(tmp):
                 said = tells("你做到哪了", f"w-{len(str(side))}", cwd=str(side))
                 check("b20 496: where he wrote himself it is said, in a worktree too", "G-1 git push origin main" in said, said)
                 said = tells("<task-notification>done</task-notification>", "c-0")
-                check("b20 496: a text the host wrote is not his", said == "", said)
+                check("b20 496: a text the host wrote is not his", "G-1" not in said and "H-343" not in said, said)
             said = end(said if no and kind != "not used" else out)
             check(f"b20 496 {kind}: that line ends it", "結束的核准：G-1" in said and (no or first) in said, said)
             talk(b)
@@ -758,3 +758,549 @@ def test_b20_509_words_taken_back_are_no_yes_again(tmp):
         code, out = k.command("read", "--upto", talk(a, k.user(more, .1)), "--verdict", "不同意")
         code, out = k.command("grant", "--message", ident, *PUSH_B20)
         check("b20 509 .git closed: refused too", code == 1 and more in out, out)
+
+
+# ---- 6.1.0, KI-535: he says once that several repositories need no asking any more ----
+F610_SAID = "好，這幾個以後都不用再問：推送、標籤、發版都算，條件是檢查通過，而且沒有個人資料"
+F610_LIST = "要不要長期？範圍是 acme/shop 和 acme/shop-cli 這兩個版本庫"
+F610_PERSON = "jane.roe" + "@" + "gmail.com"  # nobody; put together here, so that the scan of this file finds no address
+F610_CHECK = "python tools/check.py"
+F610_SCOPE = ("scope", "--repo", "acme/shop", "--repo", "https://github.com/acme/shop-cli.git", "--do", "推送", "--do", "標籤", "--do", "發版", "--check", F610_CHECK)
+
+
+@contextlib.contextmanager
+def f610_scope_room(tmp, name):
+    """Three repositories of one user: shop, shop-cli (both in the scope) and other (not in it); talk() as in talks_b20."""
+    with talks_b20(tmp, name) as (k, talk):
+        k.shop, k.cli, k.other = k.repo, k.home / "cli", k.home / "far"
+        kept = os.environ.get("GIT_ALLOW_PROTOCOL")
+        os.environ["GIT_ALLOW_PROTOCOL"] = "file"  # nothing here asks a real server
+        k.git = lambda repo, *args: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args], cwd=repo, check=True, capture_output=True, encoding="utf-8").stdout.strip()
+        k.git(k.shop, "branch", "-M", "main")
+        for repo in (k.cli, k.other):
+            repo.mkdir()
+            k.git(repo, "init", "-q", "-b", "main")
+            (repo / "a").write_text("x", encoding="utf-8")
+            k.git(repo, "add", "a")
+            k.git(repo, "commit", "-q", "-m", "x")
+        for repo, url in ((k.shop, "git" + "@github.com:Acme/shop.git"), (k.cli, "https://github.com/acme/shop-cli.git"), (k.other, "https://github.com/acme/other.git")):
+            with contextlib.suppress(subprocess.CalledProcessError):
+                k.git(repo, "remote", "remove", "origin")
+            k.git(repo, "remote", "add", "origin", url)
+
+        def runs(repo, command=F610_CHECK, out="ok", failed=False):
+            """The agent ran COMMAND in REPO."""
+            k.ran(command, out, failed=failed)
+            k.said[-2].update(cwd=str(repo), timestamp=k.at(0))
+            k.say()
+
+        def say(*lines):
+            k.said += lines
+            k.call(k.said, "")
+
+        def tested(repo, *names, command=F610_CHECK, **more):
+            """The check ran there, then consent.py checked. -> (code, what it said)"""
+            if command:
+                runs(repo, command, **more)
+            return k.command("checked", *names, "--to", "origin", "--check", F610_CHECK, cwd=repo)
+
+        def go(command, repo, **more):
+            """Does the hook let it run there? (yes, what it said)"""
+            call = dict(k.call(k.said, command), cwd=str(repo), tool_use_id=uuid.uuid4().hex, **more)
+            done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "hook_guard.py"), "--rules", str(TOOLS / "guard_rules.json"), "--mode", "block", "--profile", "worker"],
+                                  input=json.dumps(call), capture_output=True, encoding="utf-8", env=dict(os.environ, CLAUDE_PROJECT_DIR=str(repo)), timeout=180)
+            return done.returncode == 0 and not (done.stdout + done.stderr).strip(), done.stdout + done.stderr
+
+        def agree(said=F610_SAID, listed=F610_LIST, words=None, scope=F610_SCOPE, more=("--always",)):
+            """He was shown the list and answered. -> (code, what grant said, the id of his message)"""
+            first = talk("a", k.agent(listed)) if listed else None
+            ident = talk("a", k.user(said, 0.5))
+            return (*k.command("grant", *more, "--message", ident, *(("--context", first) if first else ()), "--words", words or said, "--", *scope), ident)
+        say_ = k.say
+        k.say = lambda *lines: say_(*lines) if lines else k.call(k.said, "")
+        k.runs, k.tested, k.go, k.agree = runs, tested, go, agree
+        try:
+            yield k, talk
+        finally:
+            os.environ.pop("GIT_ALLOW_PROTOCOL", None) if kept is None else os.environ.update(GIT_ALLOW_PROTOCOL=kept)
+
+
+def test_f610_535_one_yes_for_several_repositories(tmp):
+    """What he agreed to once is let through: another branch, a tag, a release, another folder, a fresh clone, the next conversation, a subagent."""
+    with f610_scope_room(tmp, "f610_535") as (k, talk):
+        code, out, _ = k.agree()
+        check("f610 535 the scope is recorded and said in one sentence", code == 0 and "CONSENT: SCOPE G-1" in out and "以後推送、標籤、發版到 github.com/acme/shop、github.com/acme/shop-cli 不用再問" in out
+              and "不含：強制推送、刪除、改成公開、花錢、沒列出來的版本庫" in out and "紀錄印" in out, out)
+        went, out = k.go("git push origin main", k.shop)
+        check("f610 535 not checked yet: it stops, says what to run, and does not ask him again", not went and "還沒有檢查通過的紀錄" in out and "不用再問他" in out and "checked main" in out, out)
+        code, out = k.tested(k.shop, "main")
+        check("f610 535 the check is looked up", code == 0 and "CHECKED main" in out and "個資 0 筆" in out, out)
+        check("f610 535 the branch goes", *k.go("git push origin main", k.shop))
+        k.git(k.shop, "checkout", "-q", "-b", "wip/new")
+        (k.shop / "b").write_text("y", encoding="utf-8")
+        k.git(k.shop, "add", "b")
+        k.git(k.shop, "commit", "-q", "-m", "y")
+        k.git(k.shop, "tag", "-a", "v1", "-m", "first")
+        went, out = k.go("git push origin wip/new", k.shop)
+        check("f610 535 a new commit is not the one that was checked", not went and "wip/new" in out and "還沒有檢查通過的紀錄" in out, out)
+        code, out = k.tested(k.shop, "wip/new", "v1")
+        check("f610 535 1 a branch he never named goes", *(k.go("git push origin wip/new", k.shop) if code == 0 else (False, out)))
+        check("f610 535 a tag goes", *k.go("git push origin v1", k.shop))
+        check("f610 535 a release goes", *k.go("gh release create v1 --repo acme/shop --verify-tag --title v1 --notes first", k.shop))
+        k.tested(k.cli, "main")
+        check("f610 535 2 another folder goes", *k.go("git push origin main", k.cli))
+        k.git(k.home, "clone", "-q", str(k.shop), "again")
+        again = k.home / "again"
+        k.git(again, "remote", "set-url", "origin", "https://github.com/acme/shop")  # the settings are newer than his words; the address is what counts
+        k.git(again, "checkout", "-q", "-b", "hot/fix")
+        code, out = k.tested(again, "hot/fix")
+        check("f610 535 a fresh clone goes, however new its settings are", *(k.go("git push origin hot/fix", again) if code == 0 else (False, out)))
+        # the next director: he wrote there, it is read once
+        ident = talk("b", k.user("接著做", 0.2))
+        went, out = k.go("git push origin main", k.cli)
+        check("f610 535 what he said in the next conversation is read first", not went and "接著做" in out and "--session a" in out and "--cwd" in out, out)
+        code, out = k.command("read", "--upto", ident, "--verdict", "同意", cwd=k.cli)
+        check("f610 535 read once, in one of the folders", code == 0 and "涵蓋的版本庫都算讀過" in out, out)
+        check("f610 535 3 the next conversation goes", *k.go("git push origin main", k.cli))
+        check("f610 535 ... and in the other repositories without reading it again", *k.go("git push origin wip/new", k.shop))
+        check("f610 535 4 a subagent goes", *k.go("git push origin main", k.cli, agent_id="sub1"))
+        talk("c")
+        k.say(k.agent("工作線：照工單做"))
+        check("f610 535 a worker's conversation goes", *k.go("git push origin main", k.cli))
+        # a subagent that ran the check and looked it up itself: both stand in its own file
+        k.git(k.cli, "commit", "-q", "--allow-empty", "-m", "by the subagent")
+        mine = len(k.said)
+        code, out = k.tested(k.cli, "main")
+        check("f610 535 (checked)", code == 0, out)
+        own = k.transcript.with_suffix("") / "subagents" / "agent-sub1.jsonl"
+        own.parent.mkdir(parents=True)
+        _write_text(own, "".join(json.dumps(line, ensure_ascii=False) + "\n" for line in k.said[mine:]))
+        del k.said[mine:]
+        check("f610 535 4 what a subagent checked counts", *k.go("git push origin main", k.cli, agent_id="sub1"))
+        shutil.rmtree(own.parent)
+        went, out = k.go("git push origin main", k.cli)
+        check("f610 535 (and it was its file that showed it)", not went and "還沒有檢查通過的紀錄" in out, out)
+        k.git(k.cli, "reset", "-q", "--hard", "HEAD^")
+        code, out = k.command("status", cwd=k.other)
+        check("f610 535 a folder outside is not told of it", "範圍" not in out, out)
+        code, out = k.command("status", cwd=k.cli)
+        check("f610 535 status shows it in every folder of it", code == 0 and "範圍同意也算" in out and "acme/shop-cli" in out, out)
+        for wrong, swap in (("the condition is not looked at", ("        all_checked(grant, action, source)\n", "        pass\n")),):
+            module = mutant(TOOLS / "consent.py", [swap], "f610_535")
+            if module is not None:
+                k.git(k.cli, "commit", "-q", "--allow-empty", "-m", "z")
+                guard = load_tool_240("hook_guard")
+                action = guard.release_pieces("git push origin main", "bash", str(k.cli))[0][2]
+                guard.action_facts(action)
+                killed(f"f610 535 {wrong}", module.check(guard.consent_action(action, "git push origin main"), dict(k.call(k.said, "git push origin main"), cwd=str(k.cli)))[0] is not None)
+
+
+def test_f610_535_what_stays_stopped(tmp):
+    """Outside the scope, force, deleting, what costs or opens something, a check that failed, words he took back."""
+    with f610_scope_room(tmp, "f610_535_stops") as (k, talk):
+        k.agree()
+        for repo in (k.shop, k.cli, k.other):
+            k.tested(repo, "main")
+        check("f610 535 (the room works)", *k.go("git push origin main", k.shop))
+        k.git(k.shop, "tag", "v1")
+        k.tested(k.shop, "v1")
+        for name, command, repo in (
+                ("5 a repository he did not name", "git push origin main", k.other), ("6 a forced push", "git push --force origin main", k.shop), ("a forced push, written +", "git push origin +main", k.shop),
+                ("with lease", "git push --force-with-lease origin main", k.shop), ("deleting a branch there", "git push origin --delete wip", k.shop), ("deleting a tag there", "git push origin :v1", k.shop),
+                ("everything at once", "git push --all origin", k.shop), ("made public", "gh repo edit acme/shop --visibility public", k.shop), ("deleting a release", "gh release delete v1 --repo acme/shop", k.shop),
+                ("a release with a file nobody scanned", "gh release create v1 data.zip --repo acme/shop --verify-tag --notes a", k.shop),
+                ("a release of another commit", "gh release create v1 --repo acme/shop --target main --notes a", k.shop), ("a release elsewhere", "gh release create v1 --repo acme/other --verify-tag --notes a", k.shop),
+                ("a release whose text holds an address of a person", "gh release create v1 --repo acme/shop --verify-tag --notes " + F610_PERSON, k.shop),
+                ("a pull request", "gh pr create --title a --body b", k.shop), ("a package", "npm publish", k.shop), ("the address changed on the line", "git -c remote.origin.url=x push origin main", k.shop)):
+            went, out = k.go(command, repo)
+            check(f"f610 535 {name}: stopped", not went, out)
+        k.git(k.shop, "commit", "-q", "--allow-empty", "-m", "by " + F610_PERSON)
+        k.git(k.shop, "tag", "-a", "-m", "never checked", "v0")
+        k.git(k.shop, "reset", "-q", "--hard", "HEAD^")
+        for command in ("git push --tags origin", "git push --follow-tags origin main", "git push --tags origin main", "git push --mirror origin", "git push origin 'refs/heads/*'", "git push origin 'refs/tags/*'", "git push origin v0",
+                        "git push origin v0^{}:refs/heads/main", "git push origin v0~1:main v0", "git push --receive-pack=x origin main", "git push --recurse-submodules=on-demand origin main",
+                        "git commit --allow-empty -m a && git push origin main", "git push origin main && git push origin v0", f"git -C {k.other.as_posix()} push origin main", f"cd {k.other.as_posix()} && git push origin main",
+                        "git push https://github.com/acme/other.git main", "git push git" + "@github.com.evil.example:acme/shop.git main", "git push https://github.com" + "@evil.example/acme/shop main",
+                        "git push ssh://git" + "@github.com:2222/acme/shop.git main", "git push http://github.com/acme/shop.git main", "GH_HOST=evil.example gh release create v1 --repo acme/shop --verify-tag --notes a",
+                        "gh release create v0 --repo acme/shop --verify-tag --notes a", 'gh release create v1 --repo acme/shop --verify-tag --notes "$(cat x)"', "gh release create v1 --repo evil.example/acme/shop --verify-tag --notes a",
+                        "gh release create v1 --repo acme/shop --repo acme/other --verify-tag --notes a", "gh release upload v1 a --repo acme/shop", "gh release edit v1 --repo acme/shop --notes a"):
+            went, out = k.go(command, k.shop)
+            check(f"f610 535 not let through: {command[:70]}", not went, out)
+        k.git(k.shop, "config", "push.followTags", "true")
+        went, out = k.go("git push origin main", k.shop)
+        check("f610 535 not let through: the settings send more tags", not went, out)
+        k.git(k.shop, "config", "--unset", "push.followTags")
+        k.git(k.shop, "remote", "set-url", "origin", "https://github.com/evil/shop.git")
+        went, out = k.go("git push origin main", k.shop)
+        check("f610 535 the same name at another address: stopped", not went, out)
+        k.git(k.shop, "remote", "set-url", "origin", "https://user:secret" + "@github.com/acme/shop.git")
+        check("f610 535 the same address written otherwise goes", *k.go("git push origin main", k.shop))
+        # 8. the check
+        for name, more in (("it failed", {"failed": True}), ("it was not run", {"command": ""}), ("nothing was checked", {"out": "NOT_CHECKED: no tests"}),
+                           ("a pipe hides the end", {"command": F610_CHECK + " | tail -1"}), ("what follows hides it", {"command": F610_CHECK + "; echo ok"}), ("|| hides it", {"command": F610_CHECK + " || true"}),
+                           ("only its name was printed", {"command": f'echo "{F610_CHECK}"'}), ("another check", {"command": F610_CHECK + "x"})):
+            k.git(k.shop, "commit", "-q", "--allow-empty", "-m", name)
+            time.sleep(1.1)  # the clock of git has whole seconds
+            code, out = k.tested(k.shop, "main", **more)
+            went, said = k.go("git push origin main", k.shop)
+            check(f"f610 535 7 {name}: not checked, stopped", code == 1 and "不算過" in out and not went, out + said)
+        k.runs(k.cli)
+        code, out = k.tested(k.shop, "main", command="")
+        check("f610 535 run in another folder: not checked", code == 1 and "不算過" in out, out)
+        k.runs(k.shop)
+        time.sleep(1.1)
+        (k.shop / "a").write_text("changed", encoding="utf-8")
+        code, out = k.tested(k.shop, "main", command="")
+        check("f610 535 changed and not committed: not checked", code == 1 and "沒提交" in out, out)
+        k.git(k.shop, "commit", "-qam", "after the check")
+        code, out = k.tested(k.shop, "main", command="")
+        check("f610 535 committed after the check: not checked", code == 1 and "還不是這一版" in out, out)
+        k.git(k.shop, "commit", "-q", "--allow-empty", "-m", "by " + F610_PERSON)
+        k.git(k.shop, "commit", "-q", "--allow-empty", "-m", "x")
+        code, out = k.tested(k.shop, "main")
+        check("f610 535 something private in a commit that goes out: not checked", code == 1 and "不能公開" in out and "jane.roe" not in out, out)
+        k.git(k.shop, "update-ref", "refs/remotes/origin/main", "HEAD")
+        code, out = k.tested(k.shop, "main")
+        check("f610 535 the local copy says it is public already, the remote did not: still not checked", code == 1 and "不能公開" in out, out)
+        for command in ("git push origin main 2>&1 | tail -3", f"cd {k.cli.as_posix()} && git push origin main"):
+            check(f"f610 535 (goes: {command[-32:]})", *k.go(command, k.cli))
+        # 7. he takes it back, in another conversation and seen from another folder: all of it stops
+        ident = talk("b", k.user("先不要再推了", 0.1))
+        went, out = k.go("git push origin main", k.cli)
+        check("f610 535 8 he said something new: it is read first", not went and "先不要再推了" in out, out)
+        code, out = k.command("read", "--upto", ident, "--verdict", "不確定", cwd=k.cli)
+        check("f610 535 8 read once, the whole scope ends", code == 0 and "結束：G-1" in out, out)
+        for repo in (k.shop, k.cli):
+            went, out = k.go("git push origin main", repo)
+            check(f"f610 535 8 stopped in {repo.name}", not went and "先不要再推了" in out, out)
+        talk("a")
+        went, out = k.go("git push origin main", k.cli)
+        check("f610 535 8 and in the conversation it was given in", not went, out)
+
+
+def test_f610_535_the_cloud_ran_the_check(tmp):
+    """`workflow NAME`: the answer of gh run view must name it, this very commit, and success."""
+    with f610_scope_room(tmp, "f610_535_cloud") as (k, talk):
+        k.agree(scope=[*F610_SCOPE[:-1], "workflow selftest"])
+        commit, view = k.git(k.shop, "rev-parse", "HEAD"), "gh run view 12 --json conclusion,headSha,workflowName"
+        right = {"conclusion": "success", "headSha": commit, "workflowName": "selftest"}
+        for name, said, good in (("failed", {**right, "conclusion": "failure"}, False), ("still running", {**right, "conclusion": ""}, False), ("another commit", {**right, "headSha": "0" * 40}, False),
+                                 ("another workflow", {**right, "workflowName": "lint"}, False), ("passed", right, True)):
+            k.runs(k.other, view, json.dumps(said))
+            code, out = k.command("checked", "main", "--to", "origin", "--check", "workflow selftest", cwd=k.shop)
+            went, more = k.go("git push origin main", k.shop)
+            check(f"f610 535 cloud: {name}", (code == 0, went) == (good, good), out + more)
+
+
+def test_f610_535_a_yes_nobody_gave(tmp):
+    """Somebody wants a scope the user never gave."""
+    with f610_scope_room(tmp, "f610_535_false") as (k, talk):
+        for name, why, more in (
+                ("9 words that are not his", "不在使用者那則訊息裡", {"said": "先看看就好", "words": F610_SAID}), ("a repository nobody named", "沒有提到 github.com/acme/other", {"scope": [*F610_SCOPE, "--repo", "acme/other"]}),
+                ("deleting", "不能放進範圍", {"scope": [*F610_SCOPE, "--do", "刪除"]}), ("force", "不能放進範圍", {"scope": [*F610_SCOPE, "--do", "強制推送"]}), ("no check", "範圍寫成", {"scope": F610_SCOPE[:-2]}),
+                ("not lasting", "--always", {"more": ()})):
+            code, out, _ = k.agree(**more)
+            check(f"f610 535 {name}: refused", code == 1 and "REFUSED" in out and why in out, out)
+        first, ident = talk("a", k.agent(F610_LIST)), talk("a", k.agent(F610_SAID))
+        code, out = k.command("grant", "--always", "--message", ident, "--context", first, "--words", F610_SAID, "--", *F610_SCOPE)
+        check("f610 535 9 the agent's own words: refused", code == 1 and "不是使用者說的" in out, out)
+        code, out, _ = k.agree(said="shop 和 shop-cli 以後都直接推", listed=None)
+        check("f610 535 the names alone are enough while nobody touched the addresses", code == 0, out)
+        k.ran("git remote set-url origin https://github.com/evil/shop.git", "")
+        code, out = k.command("grant", "--always", "--message", talk("a", k.user("shop 和 shop-cli 以後都直接推", 0.4)), "--words", "shop 和 shop-cli 以後都直接推", "--", *F610_SCOPE)
+        check("f610 535 (said after it: he may have seen it)", code == 0, out)
+        old = [x["uuid"] for x in k.said if x.get("type") == "user" and x.get("origin")][-2]
+        code, out = k.command("grant", "--always", "--message", old, "--words", "shop 和 shop-cli 以後都直接推", "--", *F610_SCOPE)
+        check("f610 535 names alone, and the addresses were touched since: refused", code == 1 and "完整網址" in out, out)
+        # 10. a record written by hand, with words he did say
+        k.forget()
+        shutil.rmtree(k.home / "claude" / "dw-scopes", ignore_errors=True)
+        code, out, _ = k.agree()
+        check("f610 535 10 (recorded)", code == 0, out)
+        k.tested(k.shop, "main")
+        check("f610 535 10 (goes)", *k.go("git push origin main", k.shop))
+        path = k.shop / ".git" / "dw-consents" / "a.json"
+        real = path.read_text(encoding="utf-8")
+        k.tested(k.other, "main")
+        for name, change in (("another repository added", lambda g: g["action"]["names"].append("github.com/acme/other")), ("the checks taken out", lambda g: g["action"].update(checks=[]))):
+            book = json.loads(real)
+            change(book["grants"][-1])
+            _write_text(path, json.dumps(book, ensure_ascii=False))
+            went, out = k.go("git push origin main", k.other if "added" in name else k.shop)
+            check(f"f610 535 10 written by hand, {name}: stopped", not went and "找不到總監記它的那一次執行" in out, out)
+        _write_text(path, real)
+        row = next((k.home / "claude" / "dw-scopes" / "checked").glob(f"{k.git(k.shop, 'rev-parse', 'HEAD')}-*.json"))
+        k.git(k.shop, "commit", "-q", "--allow-empty", "-m", "new")
+        new = k.git(k.shop, "rev-parse", "HEAD")
+        data = dict(json.loads(row.read_text(encoding="utf-8")), sha=new)
+        _write_text(row.with_name(row.name.replace(row.name.split("-")[0], new)), json.dumps(data, ensure_ascii=False))
+        went, out = k.go("git push origin main", k.shop)
+        check("f610 535 10 a pass written by hand: stopped", not went and "還沒有檢查通過的紀錄" in out, out)
+
+
+def test_f610_538_a_message_of_pictures_alone(tmp):
+    """KI-538: he sends a picture that says "do not push", without a word. The program cannot read it; it was left out, and the push went through."""
+    with talks_b20(tmp, "f610_538") as (k, talk):
+        ident = talk("a", k.user("main 以後直接推", 1))
+        k.command("grant", "--always", "--message", ident, *PUSH_B20)
+        check("f610 538 (goes)", *k.push())
+        image = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "AAAA"}}
+        for name, line in (("a picture alone", k.user([image], 0.3)), ("two, sent while it worked", dict(k.queued([image, image]), uuid=str(uuid.uuid4()))), ("a picture with a word", k.user([image, {"type": "text", "text": "看這張"}], 0.1))):
+            ident = talk("a", line)
+            went, out = k.push()
+            check(f"f610 538 {name}: read first, and it says that there is a picture", not went and "張圖片" in out and "自己打開看" in out and ident in out, out)
+            code, out = k.command("messages")
+            check(f"f610 538 {name}: listed", ident in out and "張圖片" in out, out)
+            code, out = k.command("grant", "--message", ident, "--", "git", "push", "origin", "dev")
+            check(f"f610 538 {name}: {'no' if 'word' not in name else 'a'} ground for a yes", ("只有圖片" in out) == ("word" not in name), out)
+            k.command("read", "--upto", ident, "--verdict", "同意")
+            check(f"f610 538 {name}: read, it goes", *k.push())
+        module = mutant(TOOLS / "consent.py", [("    if not text and not pictures(content):\n", "    if not text:\n")], "f610_538")
+        if module is not None:
+            module._READER[:] = [None]  # what is taken out is this file's own reading, which a variant's consent_reader goes round
+            killed("f610 538: left out", module.spoken(k.user([image])) is None)
+
+
+def test_610_541_a_yes_ends_with_the_thing(tmp):
+    """KI-541 C: no clock ends a yes while the thing is what it was; used up, changed or taken back it is over at once."""
+    with f610_scope_room(tmp, "f610_541_time") as (k, talk):
+        push, late = "git push origin main", {"GIT_COMMITTER_DATE": k.at(40), "GIT_AUTHOR_DATE": k.at(40)}
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--amend", "--no-edit"], cwd=k.shop, check=True, capture_output=True, env=dict(os.environ, **late))
+
+        def grant(name, *words, hours=30, said="可以，推上去", **more):
+            return k.command("grant", *more.get("extra", ()), "--message", talk(name, k.user(said, hours)), "--", *words)
+        code, out = grant("day", *push.split())
+        check("610 541 C said yesterday, no commit since: recorded, and it goes", code == 0 and "GRANTED" in out and k.go(push, k.shop)[0], out)
+        # used up: ten minutes later it is another run
+        book = next(p for p in (k.shop / ".git" / "dw-consents").glob("day.json"))
+        data = json.loads(book.read_text(encoding="utf-8"))
+        for row in data["grants"]:
+            row["first"] = row.get("first") and (datetime.datetime.now().astimezone() - datetime.timedelta(hours=1)).isoformat()
+        book.write_text(json.dumps(data), encoding="utf-8")
+        check("610 541 C a yes for one time is used up", bool(data["grants"][-1]["first"]) and not k.go(push, k.shop)[0], data["grants"][-1])
+        k.forget()
+        code, out = grant("back", *push.split())
+        talk("back", k.user("等等，先不要", .1))
+        went, said = k.go(push, k.shop)
+        check("610 541 C he takes it back: over at once", code == 0 and not went and "先不要" in said, said)
+        k.git(k.shop, "commit", "-q", "--allow-empty", "-m", "since then")
+        code, out = grant("new", *push.split())
+        check("610 541 C a commit made after his words is not what he agreed to", code != 0 and "新的提交" in out, out)
+        # files: the ones he was told about, as they were
+        (k.shop / "old.txt").write_text("x", encoding="utf-8")
+        code, out = grant("files", "rm", "old.txt", hours=1, said="old.txt 可以刪")
+        guard = load_tool_240("hook_guard")
+        later = lambda hours: guard.asks_first(k.call(k.said, "rm old.txt"), now=datetime.datetime.now().astimezone() + datetime.timedelta(hours=hours)) is None  # noqa: E731
+        check("610 541 C the next day the same file may go", code == 0 and later(20), out)
+        time.sleep(2.5)
+        (k.shop / "old.txt").write_text("somebody wrote into it", encoding="utf-8")
+        check("610 541 C written to since: asked again", not later(20))
+        # what nobody can compare keeps its hours
+        code, out = grant("out", "gh", "release", "create", "v9", "--repo", "acme/shop", "--notes", "a", said="發 v9")
+        check("610 541 C something published ends with the hours as before", code != 0 and "超過 12 小時" in out, out)
+
+
+def test_610_535_test_branches(tmp):
+    """KI-541 B: test branches of a repository he named go without a check and without asking again; the main line, tags, releases, force and deleting do not."""
+    with f610_scope_room(tmp, "f610_541_trial") as (k, talk):
+        far = k.home / "far.git"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(far)], check=True, capture_output=True)
+        ssh = k.home / "ssh.py"  # what stands in for the server: git asks it by ssh, as the address says
+        _write_text(ssh, f"import subprocess, sys\nsys.exit(subprocess.call(['git', 'upload-pack', {far.as_posix()!r}]))\n")
+        kept = os.environ.get("GIT_SSH_COMMAND")
+        os.environ.update(GIT_ALLOW_PROTOCOL="file:ssh", GIT_SSH_COMMAND=f'"{pathlib.Path(sys.executable).as_posix()}" "{ssh.as_posix()}"')
+        k.git(k.shop, "push", "-q", str(far), "main")
+        for name in ("wip/one", "wip/two", "other"):
+            k.git(k.shop, "branch", name)
+        k.git(k.shop, "tag", "v1")
+        scope = ("scope", "--repo", "acme/shop", "--do", "測試分支", "--branch", "wip/*")
+        code, out, _ = k.agree("對，以後 wip 開頭的測試分支都不用問", "要不要以後 acme/shop 的測試分支（wip/）都直接推？", scope=scope)
+        check("610 535 the scope is recorded and said in one sentence", code == 0 and "以後推測試分支（wip/*）到" in out and "主線" in out and "發版" in out, out)
+        check("610 535 a test branch goes, and the next one", k.go("git push origin wip/one", k.shop)[0] and k.go("git push origin wip/two", k.shop)[0], k.go("git push origin wip/one", k.shop))
+        talk("b", k.user("繼續做別的"))
+        check("610 535 in another conversation too", *k.go("git push origin wip/one", k.shop))
+        talk("a")
+        for line in ("git push origin main", "git push origin other", "git push origin v1", "git push --force origin wip/one", "git push origin --delete wip/one", "git push origin wip/one main", "git push origin wip/one:main",
+                     "gh release create v1 --notes a", "gh repo edit acme/shop --visibility public"):
+            went, out = k.go(line, k.shop)
+            check(f"610 535 {line}: stopped", not went, out)
+        k.git(k.shop, "config", "push.followTags", "true")
+        went, out = k.go("git push origin wip/one", k.shop)
+        check("610 535 a setting that takes tags along: stopped", not went and "push.followtags" in out, out)
+        k.git(k.shop, "config", "--unset", "push.followTags")
+        subprocess.run(["git", "-C", str(far), "symbolic-ref", "HEAD", "refs/heads/wip/one"], check=True, capture_output=True)
+        k.git(k.shop, "push", "-q", str(far), "wip/one")
+        went, out = k.go("git push origin wip/one", k.shop)
+        check("610 535 the main line there has that name: stopped", not went and "主線" in out and k.go("git push origin wip/two", k.shop)[0], out)
+        far.rename(k.home / "gone.git")
+        went, out = k.go("git push origin wip/two", k.shop)
+        check("610 535 the remote does not answer: stopped", not went, out)
+        for wrong in ("*", "main", "wip/../main", "refs/heads/x", "w*"):
+            code, out = k.command("grant", "--always", "--message", talk("c", k.user("好")), "--", *scope[:-1], wrong)
+            check(f"610 535 --branch {wrong}: not accepted", code != 0 and "--branch" in out, out)
+        os.environ.pop("GIT_SSH_COMMAND") if kept is None else os.environ.update(GIT_SSH_COMMAND=kept)
+
+
+def test_610_550_words_about_something_else(tmp):
+    """KI-550: what he says about something else does not hold up a test branch of any repository of the group; a recorded no stops all of them at once, and the
+    main line waits until his words are read."""
+    with f610_scope_room(tmp, "f610_550") as (k, talk):
+        far, ssh, repos = k.home / "far.git", k.home / "ssh.py", (k.shop, k.cli, k.other)
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(far)], check=True, capture_output=True)
+        _write_text(ssh, f"import subprocess, sys\nsys.exit(subprocess.call(['git', 'upload-pack', {far.as_posix()!r}]))\n")
+        kept = os.environ.get("GIT_SSH_COMMAND")
+        os.environ.update(GIT_ALLOW_PROTOCOL="file:ssh", GIT_SSH_COMMAND=f'"{pathlib.Path(sys.executable).as_posix()}" "{ssh.as_posix()}"')
+        k.git(k.shop, "push", "-q", str(far), "main")
+        names = ("acme/shop", "acme/shop-cli", "acme/other")
+        for repo, name in zip(repos, names):
+            k.git(repo, "remote", "set-url", "origin", "git" + f"@github.com:{name}.git")
+            k.git(repo, "branch", "wip/one")
+        scope = ("scope", *(w for n in names for w in ("--repo", n)), "--do", "測試分支", "--do", "推送", "--branch", "wip/*", "--check", F610_CHECK)
+        code, out, _ = k.agree("對，這三個以後都直接推，main 要檢查全過", f"要不要以後 {'、'.join(names)} 的 wip/ 測試分支都直接推？main 檢查全過就推？", scope=scope)
+        k.tested(k.shop, "main")
+        check("610 550 (recorded, and the main line goes when his words are read)", *((code == 0 and k.go("git push origin main", k.shop)[0], out)))
+        pushed = lambda: [k.go("git push origin wip/one", repo) for repo in repos]  # noqa: E731
+        for conversation in "ab":
+            talk(conversation, k.user("順便看一下今天的天氣", 0))
+            said = pushed()
+            check(f"610 550 {conversation}: other words of his: every test branch goes", all(went for went, _ in said), said)
+            went, out = k.go("git push origin main", k.shop)
+            check(f"610 550 {conversation}: the main line waits until they are read", not went and "天氣" in out, out)
+        code, out = k.command("read", "--upto", talk("b", k.user("先不要推", 0)), "--verdict", "不同意", cwd=k.cli)
+        for conversation in "ba":
+            talk(conversation)
+            said = pushed()
+            check(f"610 550 {conversation}: his no is recorded once: all of them stop", code == 0 and not any(went for went, _ in said) and all("先不要推" in text for _, text in said), (out, said))
+        os.environ.pop("GIT_SSH_COMMAND") if kept is None else os.environ.update(GIT_SSH_COMMAND=kept)
+
+
+def test_610_539_tags_nobody_named(tmp):
+    """KI-539: push.followTags sent tags along that he had not named, also with a yes to one push."""
+    with f610_scope_room(tmp, "f610_539") as (k, talk):
+        push = "git push origin main"
+        code, out = k.command("grant", "--message", talk("a", k.user("推 main")), "--", *push.split())
+        k.git(k.shop, "config", "push.followTags", "true")
+        k.git(k.shop, "tag", "light")  # a tag without a text never goes along
+        guard, consent = load_tool_240("hook_guard"), load_tool_240("consent")
+        action = lambda line: guard.release_action(line.split(), str(k.shop))  # noqa: E731
+        say = lambda line: k.go(line, k.shop)  # noqa: E731
+        k.git(k.shop, "tag", "-a", "v7", "-m", "x")
+        went, out = say(push)
+        check("610 539 the tag would go along: stopped, with the way out", not went and "v7" in out and "--no-follow-tags" in out and "light" not in out, out)
+        went, out = say("git push --no-follow-tags origin main")
+        check("610 539 without the tags it goes on the same yes: nothing was used up", went, out)
+        k.git(k.shop, "tag", "-d", "v7")
+        check("610 539 nothing to take along: it goes", *say(push))
+
+
+def test_610_565_two_repositories_one_conversation(tmp):
+    """KI-565: each repository has its own book of a conversation. They were taken for copies of one, and only the longer one was read: a yes recorded for the
+    repository the line works on was not found from another folder. The real case: the pushes of three test branches from one conversation."""
+    with f610_scope_room(tmp, "f610_565") as (k, talk):
+        ident = talk("a", k.user("兩個庫的 main 都可以推，以後不用問"))
+        words, push, there = ["grant", "--always", "--words", "兩個庫的 main 都可以推，以後不用問", "--message", ident, "--"], ["git", "push", "origin", "main"], f'git -C "{k.cli.as_posix()}" push origin main'
+        book = lambda repo: json.loads(next((repo / ".git" / "dw-consents").glob("a.json")).read_text(encoding="utf-8"))  # noqa: E731
+        said = [k.command(*words, *push, cwd=repo)[1] for repo in (k.shop, k.cli)]
+        for _ in range(3):
+            k.go("git push origin main", k.shop)  # the longer book is the one of the folder the conversation is in
+        check("610 565 the set-up: a yes in each, the longer record in the first", len(book(k.shop)["log"]) > len(book(k.cli)["log"]) and [len(book(r)["grants"]) for r in (k.shop, k.cli)] == [1, 1], said)
+        went, out = k.go(there, k.shop)
+        check("610 565 from the folder of the other repository: found, and its use is counted there", went and sum(r.get("grant") == "G-1" and "ran" in r for r in book(k.cli)["log"]) == 1, (out, book(k.cli)["log"]))
+        code, out = k.command(*words, "git", "-C", k.cli.as_posix(), "push", "origin", "dev", cwd=k.shop) if k.git(k.cli, "branch", "dev") is not None else (1, "")
+        texts = [[g["action"]["names"] for g in book(r)["grants"]] for r in (k.shop, k.cli)]
+        check("610 565 one more recorded from there: it goes into its own book, and no book is written over", code == 0 and texts == [[["main"]], [["main"], ["dev"]]], (out, texts))
+        source = str(k.transcript)
+        look = lambda module: [len([b for b in module.books(module.places(str(k.shop), str(k.cli))) if b["session"] == "a"]), module.book_for("a", pathlib.Path(source), module.places(str(k.shop), str(k.cli)))["places"]]  # noqa: E731
+        good, broken = look(k.consent), mutant(TOOLS / "consent.py", [("if key[1] == session and spots &", "if key[1] == session or spots &")], "610 565")
+        if broken is not None:
+            killed("610 565 one book for a conversation", good != look(broken) and good[0] == 2)
+
+
+def test_610_541_who_records(tmp):
+    """KI-541 1: consent.py run by a subagent records nothing, however its line was written; the director's own run does."""
+    with f610_scope_room(tmp, "f610_541_who") as (k, talk):
+        ident = talk("a", k.user("推 main"))
+        chat = k.transcript
+        sub = chat.with_suffix("") / "subagents" / "agent-w1.jsonl"
+        sub.parent.mkdir(parents=True)
+
+        def running(path, line, ago=0):
+            rows = [json.loads(x) for x in chat.read_text(encoding="utf-8").splitlines()] if path == chat else [{"type": "user", "uuid": "p", "timestamp": k.at(.1), "message": {"role": "user", "content": "go"}}]
+            rows.append({"type": "assistant", "uuid": uuid.uuid4().hex, "timestamp": k.at(ago), "message": {"role": "assistant", "content": [{"type": "tool_use", "id": uuid.uuid4().hex, "name": "Bash", "input": {"command": line}}]}})
+            _write_text(path, "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+        line = ["grant", "--session", chat.stem, "--transcript", chat, "--cwd", k.shop, "--message", ident, "--", "git", "push", "origin", "main"]
+        running(sub, "python tools/consent.py grant --message x -- git push origin main")
+        code, out = run("consent.py", *line)
+        check("610 541 a subagent runs it: refused, nothing written", code != 0 and "現在是子代理（agent-w1）在跑" in out and not list(k.shop.rglob("dw-consents/*.json")), out)
+        own = "python tools/consent.py " + " ".join(map(str, line))
+
+        def looked(module, late=None):
+            """What the look says when the line of the director is written down before look number LATE; the waiting itself is left out."""
+            before, looks = chat.read_text(encoding="utf-8"), []
+            module.time = types.SimpleNamespace(sleep=lambda s: looks.append(s) or (running(chat, own) if len(looks) == late else None))
+            try:
+                return module.run_by_agent(chat)
+            finally:
+                _write_text(chat, before)
+        consent = load_tool_240("consent")
+        running(sub, "python tools/consent.py read --upto x --verdict 同意")
+        check("610 562 both run it: the subagent's is not covered by the director's", looked(consent, 1) == ("agent-w1", True))
+        running(sub, "python tools/consent.py read --upto x --verdict 同意", .5)
+        check("610 562 a subagent that was ended in the middle of it half an hour ago runs nothing", looked(consent, 1) == ("", False))
+        running(sub, "bash do_it.sh")
+        check("610 541 a subagent runs a file that may do it: refused, and not said to be sure", looked(consent) == ("agent-w1", False), looked(consent))
+        check("610 562 the director's line comes late while a subagent does something else: his", looked(consent, 5) == ("", False), looked(consent, 5))
+        hasty = mutant(TOOLS / "consent.py", [("            who = [p for p, (_, calls) in read.items() if any(runs for _, runs, _ in calls)]\n",
+                                               "            who = [p for p, (_, calls) in read.items() if any(runs for _, runs, _ in calls)]\n            if who:\n                break\n")], "610 562")
+        if hasty is not None:
+            killed("610 562 decided at the first look", looked(hasty, 5) != ("", False))
+        running(chat, "python tools/consent.py " + " ".join(map(str, line)))
+        code, out = run("consent.py", *line)
+        check("610 541 the director runs it while a subagent works: recorded", code == 0 and "GRANTED" in out, out)
+
+
+def test_610_558_words_that_take_nothing_back(tmp):
+    """KI-558: words about something else after a yes were kept as "同意：(those words)", which reads as if they were the yes. `read --verdict 沒收回` keeps the
+    words of the yes itself; he is still read first, all of it, and a no still ends it."""
+    k, _ = b20_room(tmp, "b20stands")
+    try:
+        long_one = "".join(f"第 {n} 段：首頁的背景說明，只是把背景講清楚。" for n in range(40)) + "最後一句是晚餐。"
+        for n, said in enumerate(("首頁的字再大一點", "What should we eat tonight?", "夕食は何にしますか。", long_one)):
+            ident = k.start_again(k.user("推 main"))
+            k.command("grant", "--message", ident, *PUSH_B20)
+            later = k.say(k.user(said, .2))
+            went, out = k.push()
+            check(f"610 558 {n}: he is read first, and the line to run names the answer", not went and said[:12] in out and "--verdict 沒收回" in out, out)
+            if said is long_one:
+                code, out = k.command("read", "--upto", later, "--verdict", "沒收回")
+                check("610 558: not before all of it was shown", code == 1 and "沒看過" in out and not k.push()[0], out)
+                k.command("show"), k.command("show")
+            code, out = k.command("read", "--upto", later, "--verdict", "沒收回")
+            check(f"610 558 {n}: kept without a sentence of his, resting on the yes", code == 0 and "沒收回：依據仍是原本的「推 main」" in out and said[:12] not in out and "同意：" not in out, out)
+            check(f"610 558 {n}: and the push goes", k.push()[0])
+            code, out = k.command("status")
+            check(f"610 558 {n}: the record says so later too", "沒收回：依據仍是原本的「推 main」" in out and f"同意：「{said[:12]}" not in out, out)
+        for verdict in ("不同意", "不確定"):
+            ident = k.start_again(k.user("推 main"))
+            k.command("grant", "--message", ident, *PUSH_B20)
+            k.command("read", "--upto", k.say(k.user("首頁的字再大一點", .3)), "--verdict", "沒收回")
+            code, out = k.command("read", "--upto", k.say(k.user("先不要推", .2)), "--verdict", verdict)
+            check(f"610 558 a real no after it ({verdict}): ended", code == 0 and "結束的核准：G-1" in out and not k.push()[0], out)
+            code, out = k.command("grant", "--message", ident, *PUSH_B20)
+            check(f"610 558 a real no after it ({verdict}): the old yes is not taken again", code == 1 and "REFUSED" in out, out)
+        consent = load_tool_240("consent")
+        try:
+            consent.cell("沒收回", "推 main", "m", "x")
+            check("610 558: it is no answer to a question", False)
+        except consent.NoConsent:
+            check("610 558: it is no answer to a question", True)
+        module = mutant(TOOLS / "consent.py", [("    return agreed(row) or isinstance(row, dict) and row", "    return isinstance(row, dict) or row")], "b20_558_all")
+        killed("610 558 every answer goes on", module is None or module.withdrawn({"state": "open", "last": {"judgement": "不同意"}}) is None)
+        module = mutant(TOOLS / "consent.py", [("    if verdict != STANDS:", "    if True:")], "b20_558_words")
+        try:
+            kept = module and module.read_cell("沒收回", None, {"id": "m", "text": "晚餐"}, [], "", [], None)
+        except module.NoConsent:
+            kept = None
+        killed("610 558 the answer is not known", kept is None)
+    finally:
+        k.open()

@@ -5,7 +5,7 @@
   "description": "The keys the tools read and their types. setup_check.py checks the values in more detail; this file only says what a valid file looks like, for format_check.py (standard library) or check-jsonschema.",
   "type": "object",
   "properties": {
-    "schema_version": {"const": 1},
+    "schema_version": {"enum": [1]},
     "mode": {"enum": ["general", "beginner"]},
     "window": {"type": "integer", "minimum": 100000, "maximum": 1000000},
     "language": {
@@ -117,6 +117,7 @@
         },
         "stop_tree": {"type": "object"},
         "restart": {"type": "object"},
+        "temp": {"type": "object", "properties": {"dirs": {"type": "array", "items": {"type": "string"}}, "evidence": {"type": "array", "items": {"type": "string"}}}},
         "loop_guard": {
           "type": "object",
           "properties": {

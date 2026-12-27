@@ -4,15 +4,15 @@
 
 ### 治理模式（依風險選）
 
-- **小東西**（改錯字、換顏色、調一個數字這類）：不開工單，總監可以自己修，做完看成品，一句話說改了什麼。算不算小由總監判斷；碰到六件先問的事、登記過的核心檔、他說過重要的，都不算小。其他的，一般工作寫 Standard，大事寫 Strict；工單沒寫，派工前補上。（使用者 12-22：「小東西甚至可以讓總監自己修」，6.0.0）
+- **一般工作**一句話就能派：要什麼、怎樣算好；總監也可以自己做，做完看成品，說一句改了什麼。**工單只給大工作**（新設計、換方向、動到登記過的核心檔、要發版、碰到六件先問的事、他說過重要的）**和給使用者看的成品**：Standard，風險高的 Strict，沒寫就派工前補上。（使用者 12-22、12-27，6.1.0）
 - **Direct**：純查詢、文件、沒有風險。
 - **Standard**：一般隔離開發，可以回退。
 - **Strict**：核心邏輯、資料格式、存檔、對外介面、跨分支整合、發布。
-- 流程（小東西不走）：`Baseline → Plan → Isolated Change → Build/Test → 成品檢查 → Evidence → Gate → Checkpoint`。
+- 流程（有工單的才走）：`Baseline → Plan → Isolated Change → Build/Test → 成品檢查 → Evidence → Gate → Checkpoint`。
 
 ### 工單
 
-- 小東西以外一律落檔：`DIRECTOR/orders/WO-<編號>-<短名>.md`，格式見 `templates/WORK_ORDER.md`。訊息只附路徑、一句摘要和必要的決定。
+- 工單落檔：`DIRECTOR/orders/WO-<編號>-<短名>.md`，格式見 `templates/WORK_ORDER.md`。訊息只附路徑、一句摘要和必要的決定。
 - 必填：工單六欄，加上 `PRIMARY_WORKER / MODEL / EFFORT / FALLBACK / GOVERNANCE / BASE_REF / SCOPE / FORBIDDEN / ACCEPTANCE / DELIVERABLES / STOP_RULES`。後面這些缺一樣，`gate_check.py --order` 不過，派不出去；六欄裡純文字的（為什麼做、已經知道什麼、怎麼看成品）空白，總監檢查，不派。表頭每一欄從哪裡來：`templates/work_order/header.md`。
 - BASE_REF 寫 `origin/main @ <commit>`：派工前先 `git fetch`，填 fetch 後遠端分支的最新 commit（2.2.2）。`gate_check.py --order <工單> --repo <專案>` 會自己 fetch 再比：commit 不存在或落後遠端時印 `~ WARN BASE_REF`，加 `--strict-base` 判不過；fetch 失敗或不是 git checkout 會印「not compared with the remote」，不當作通過。故意從舊版開工就在工單寫明理由。開關在 `director_work.json` 的 `"base_ref"`（`check`、`fetch`、`strict`，預設 true／true／false）。
 - 六欄：為什麼做、做成怎樣算好、已經知道什麼、能動和不能動、怎麼看成品、誰做和做到哪先停。目標是接手的人不用猜：為什麼、使用者原話、怎樣算好、不能動什麼、何時停、會影響做法的結論寫在正文；其他細節用資料索引指過去（`templates/work_order/data_index.md`）。已知事實附證據等級（下面「證據等級」那一行）。沒有就寫「沒有，因為…」。索引到的檔案或段落不在、做的人打不開，不派（總監檢查）；工單沒結束前不能清掉那些檔。
@@ -34,7 +34,7 @@
 - 先用 DW 現有的工具（2.3.0）：要檢查、計數、比對、等待、整理狀態之前，先查 `tools/README.md` 有沒有現成的；有就用，沒有才自己寫，並在報告寫為什麼現有工具不夠。工單第 6 欄寫這次要用哪些 DW 工具。
 - 工具分工表（5.0.0）：專案有指定或已付費的工具時，在 `DECISION_REGISTER.md` 或專案規則檔寫一張工具分工表（哪類工作用哪個工具、誰決定的）。找現成候選、核准做法前先看這張表；表上有工具的工作不另寫腳本代替（`docs/10` 第 167 條）。操作軟體時，有程式介面（API、命令列、腳本介面）就先用程式介面，不動使用者的桌面；沒有介面才用畫面點擊，並在報告寫為什麼。
 - 製作類工單的第一步固定是「既有資產盤點」：未合併的分支（`git log --all -- <路徑>`）、需求方提供過的檔案、舊報告。盤點結果寫進 gate 報告。盤點不只看專案內：RESEARCH_CLASS = NEEDS_RESEARCH 的工單另外交 C0 既有做法調查（`templates/WORK_ORDER.md`），交了才准開第 1 輪（4.0.0）。
-- 規格審查：Strict 和 Standard 工單放上待決頁前必做，Direct 不做；做法和紀錄格式照 `templates/SPEC_REVIEW.md`（Desktop 見 `docs/11`）。花費高過它省下的返工時報 PO，要不要降回選用由 PO 決定。
+- 規格審查：有工單的（Strict 和 Standard）開工前必做，一句話派的不用；做法和紀錄格式照 `templates/SPEC_REVIEW.md`（Desktop 見 `docs/11`）。
 - 多個 AI 一起做外部研究（4.0.0，R-10）：開始前凍結一份快照（檔名、行數、sha256 列成清單），寫一張專案身分卡（專案做什麼、限制、已決定的事、不要碰的東西），每個 AI 拿同一份背景和快照（`templates/EXTERNAL_RESEARCH_PROMPT.md`），問的角度可以不同。每個 AI 先各自獨立回答，之後才互相看對方的答案。
   - 彙整（`templates/RESEARCH_CONSOLIDATION.md`）：每一輪列出來源檔和閱讀狀態 `READ_FULL`／`READ_PARTIAL`／`NOT_READ`；還有 `NOT_READ` 就不下結論。
   - 每條結論標 `立即修`、`先建模型` 或 `等資料`；`等資料` 的先補資料，再開實作工單。一般工單的結論也照這三類標（報告的 `CONCLUSION_CLASS:`）。
@@ -55,10 +55,10 @@
   - 沒提交的檔：每個工作樹裡改了沒提交、七天沒動的檔會列出工作樹、檔數和最後修改日。提交；或在成果表寫明處置（資料夾名稱要寫進那一列）。
   - 程式碼裡的開關：總監看一次專案的開關寫在哪裡，把取名稱的樣式填進 `requests.switch_patterns`；沒填時 `NOT_CHECKED` 會一直寫「沒有查」。開發用的開關和參數寫進 `switches_ok`。
   - 使用者後來說的話：表上次更新之後使用者又說了什麼，下一輪開頭會列出來，每則只提一次。總監讀，照 `templates/REQUESTS.md` 記一列或回「無新要求」。程式不判斷哪句是要求。
-- 不用記工具名字：派工前跑 `tools/dw.py dispatch <工單>`，交件跑 `dw.py done <報告> <工單>`，測試前跑 `dw.py pretest`；另有 `start`、`list`、`health`、`usage`（`tools/README.md`）。最後會寫哪些沒查。改版再派會列出放鬆了哪些驗收；連派三次沒回應先查原因，有回應在 DIRECTOR_LOG 補 `ACK <工單>`。
+- 不用記工具名字：派工前跑 `tools/dw.py dispatch <工單>`，寫好報告就自己在背景查，停下時說結果（沒接 hook 跑 `dw.py done <報告> <工單>`），測試前跑 `dw.py pretest`；另有 `start`、`list`、`health`、`usage`（`tools/README.md`）。最後會寫哪些沒查。改版再派會列出放鬆了哪些驗收；三次沒回應先查原因，有回應補 `ACK <工單>`。
 - 派「做新東西」的工單前先查有沒有做過：`dispatch_check.py --order` 會自動跑 `have_it.py`，把找到的檔案、未合併的分支和紀錄寫進工單。要重做，寫一行 `已有的東西: N/A <原因>`。
 - 使用者說不做的，在決策登記寫 `停做：關鍵字`；再出現在工單或待辦時會提醒，是不是同一件事由總監讀了判斷；還在跑的相關工單先列出來再停。使用者說要重新做，寫 `重啟：關鍵字`。
-- 叫別人動手改專案的檔案，就算派工，要先有工單；用聊天、`start_session` 或子代理交辦都一樣。派出去沒寫工單時 `rule_hints.py` 會提醒。工作線或子代理改到專案的檔案、對不到派出去還沒完成的工單，`hook_guard.py` 每個對話停一次（`NO_ORDER`，6.0.0）：正式的工作補工單，小東西或使用者剛交代的寫一句再做一次就執行；總監會收到一行。登記過的核心檔（`director_work.json` 的 `runtime.roles.core_files`，使用者說過重要的也寫進去）沒有工單就一直停，總監也一樣。查資料、寫文件、跑測試、總監自己改小東西不停。
+- 改到工單沒列的檔不停，收尾時說一行多做了什麼，總監會收到。登記過的核心檔（`director_work.json` 的 `runtime.roles.core_files`，使用者說過重要的也寫進去）沒有工單就停，總監也一樣（`hook_guard.py`，`NO_ORDER`）。大工作派出去沒寫工單時 `rule_hints.py` 會提醒。
 
 ### 檢查要說查了什麼（6.0.0，KI-348）
 
@@ -106,7 +106,7 @@
   - `TASTE_OR_PHASE` 品味或階段目標（風格、先後順序、比較範圍）：每個大階段結束時重新檢查一次，`REVIEW_AT` 寫日期或哪個階段結束。沒寫，`gate_check.py --final` 印 `~ WARN RESTRICTION_NO_REVIEW`。
 - 研究和設計因為某條規則排除了選項，報告要列出「被哪條規則擋掉、擋掉什麼、解開會怎樣」，不默默濾掉：`templates/RESEARCH_CONSOLIDATION.md` 的「被規則排除的選項」一節，沒有就寫 `NONE`。
 - PO 放寬或推翻一條規則時，搜尋這條規則在程式、文件、工單、記憶裡的所有副本，一次改完；舊的那列標 `SUPERSEDED_BY <新 ID>`。`tools/rule_copies.py <ID> --root . --root <記憶資料夾> --register DECISION_REGISTER.md --new <新 ID>` 列出所有副本，舊列沒標就 FAIL（5.0.0）。
-- 引用 PO 的限制，照原話的程度寫：「輕微可以」不能寫成「一律擋」。
+- 引用 PO 的限制，照原話的程度寫：「輕微可以」不能寫成「一律擋」。寫進規則、說明和更新紀錄前，先整理成通順的句子，意思和程度不變；原句留在本機紀錄。
 - 重大升級前，盤點一次「被擋掉的好建議」（哪條規則、擋掉什麼、建議解開還是維持），交給 PO 決定。
 - 這幾項只提醒、不擋（原因：`docs/10` 第 152 條）。
 
@@ -115,7 +115,7 @@
 - Worker 在 gate 完成、卡住、需要裁決、要偏離工單時回報，一個 gate 只送**一則完整**的 TASK REPORT（`templates/TASK_REPORT.md`）。
 - 暫存檔放工單的 `WORK_DIR`，不放 scratchpad 或系統暫存資料夾：那裡總監看不到、重跑不到，session 結束可能就沒了（L-053）；RAN 寫的也是 `WORK_DIR` 裡的路徑。設好環境變數 `WORK_DIR`，DW 工具會自己放到 `WORK_DIR/tmp`；自寫的指令在同一個呼叫裡加 `TMPDIR=<WORK_DIR>/tmp`（只 export TEMP 在 Git Bash 沒用）。
 - 交件前 worker 跑三支工具，把結論行貼進 TASK REPORT：`tools/scope_check.py`（改動有沒有超出工單）、`tools/gate_check.py`（欄位和用詞）、`tools/evidence_record.py`（驗收指令留下重跑指令和產物雜湊）。`CHECK_LOOSER` 列出的逐項寫為什麼放寬，總監看過寫 `看過 k… 原因`。AUTO 條件在最後一次 commit 之後記錄，ACCEPTANCE 表的證據欄寫紀錄的 `.json` 檔名；總監用 `gate_check.py --match 報告 工單 --evidence-dir 證據資料夾` 核對紀錄真的 exit 0、HEAD 相同。
-- 總監審查前先 fetch，確認遠端沒有更新的版本（沒網路寫沒查到）；自己重跑 `scope_check.py`、`evidence_record.py verify 紀錄 --rerun --order 工單 --dispatch-log DIRECTOR_LOG.md --repo <候選 commit 的乾淨 worktree> --candidate <40 位>` 和 `gate_check.py --match 報告 工單 --dispatch-log DIRECTOR_LOG.md`，不只看報告怎麼寫。`--rerun` 跑的是工單 `CHECKS:` 裡核准的指令，不是 worker 寫在紀錄裡的；紀錄的指令不同或不是在候選 commit 記的，都算不符。它在候選 commit 的 tree 複製出來的暫存資料夾裡跑，仍會執行候選 commit 的測試碼，不是沙箱；`--repo` 用 `git worktree add --detach` 開的乾淨目錄。worker 記證據時加 `--order 工單`，紀錄就綁住工單版次；工單改版後要沿用舊證據，總監在 DIRECTOR_LOG 寫整行 `EVIDENCE_EQUIVALENT <WO-ID> rev=<舊> sha=<舊雜湊> to rev=<新>`，否則 Strict 失敗。Strict 工單再加 `--evidence-dir 證據資料夾 --candidate <git rev-parse worker 分支>`，少一個就失敗：報告、證據紀錄和裁決的 `CANDIDATE_HEAD` 都要指向同一個 commit。只有 `verify --rerun` 才算重跑驗證；`--match --evidence-dir` 和不加 `--rerun` 的 `verify` 只是讀 worker 自己寫的紀錄，`--rerun-recorded` 跑的也是紀錄裡寫的指令。`--match` 檢查每條驗收條件都有結果、狀態符合類型、PASS 附證據、工單雜湊和派工紀錄相符；不給 `--dispatch-log` 就只能和工單現在的樣子比。工具通過只代表格式、範圍和檔案對得上，不代表做對了；下面四階段照做。
+- 總監審查前自己重跑 `scope_check.py`、`evidence_record.py verify 紀錄 --rerun --order 工單 --dispatch-log DIRECTOR_LOG.md --repo <候選 commit 的乾淨 worktree> --candidate <40 位>` 和 `gate_check.py --match 報告 工單 --dispatch-log DIRECTOR_LOG.md`，不只看報告怎麼寫。`--rerun` 跑的是工單 `CHECKS:` 裡核准的指令，不是 worker 寫在紀錄裡的；紀錄的指令不同或不是在候選 commit 記的，都算不符。它在候選 commit 的 tree 複製出來的暫存資料夾裡跑，仍會執行候選 commit 的測試碼，不是沙箱；`--repo` 用 `git worktree add --detach` 開的乾淨目錄。worker 記證據時加 `--order 工單`，紀錄就綁住工單版次；工單改版後要沿用舊證據，總監在 DIRECTOR_LOG 寫整行 `EVIDENCE_EQUIVALENT <WO-ID> rev=<舊> sha=<舊雜湊> to rev=<新>`，否則 Strict 失敗。Strict 工單再加 `--evidence-dir 證據資料夾 --candidate <git rev-parse worker 分支>`，少一個就失敗：報告、證據紀錄和裁決的 `CANDIDATE_HEAD` 都要指向同一個 commit。只有 `verify --rerun` 才算重跑驗證；`--match --evidence-dir` 和不加 `--rerun` 的 `verify` 只是讀 worker 自己寫的紀錄，`--rerun-recorded` 跑的也是紀錄裡寫的指令。`--match` 檢查每條驗收條件都有結果、狀態符合類型、PASS 附證據、工單雜湊和派工紀錄相符；不給 `--dispatch-log` 就只能和工單現在的樣子比。工具通過只代表格式、範圍和檔案對得上，不代表做對了；下面四階段照做。
 - AC 用 git：`CHECKS:` 的程式寫裸名稱會被 `--rerun` 擋，git 是例外，只准唯讀子指令。只確認鎖定的測試檔沒被改，用 `TESTS_LOCKED` 就好。哪些子指令和選項可以：`tools/README.md`〈驗收條件要用 git 時〉。
 - 總監審查四階段：
   1. 對照原始需求逐項核對，不接受 worker 自行縮減的驗收條件。REVIEW 條件交給獨立審查（`docs/07`），PO 條件放上待決頁。
@@ -149,6 +149,7 @@
 
 ### 發版（2.2.2）
 
+- 更新說明最前面放一段「PO 版」：不懂程式的人看得懂，只寫你會感覺到的改變，不寫編號和檔名。
 - 用 `tools/release.py`：先 dry run，乾淨再加 `--execute`。它從 HEAD 讀 VERSION 和 CHANGELOG，工作樹有沒 commit 的改動就停並印下一步；遠端主線比本機新就停（落後），分岔要 `--merge` 另開 `release/<版本>`；selftest 和公開掃描（金鑰、私人 email、使用者路徑、私人檔案）過了、有 `DIRECTOR/evidence/DELIVERY.json` 時要發的 commit 就是交付驗過的那個（3.0.0），才 push 那個 SHA（遠端在驗證後動了就停）、打 annotated tag、建 GitHub Release（Latest），每步用 ls-remote／`gh release view` 驗。細節見 `tools/README.md`。
 - 有 PR 和 CI 時照順序：PR → CI 全綠 → merge → 在 merge 後的主線 commit（例如 `git switch --detach origin/main`）跑 `release.py`，這時 push 是 SKIP，只打 tag 和建 Release。CI 沒全綠不發版。
 - 有 CI 收據時（`delivery.ci_receipt`，5.0.0 C1C 裁定 2）順序固定：先推分支 → 等 CI 綠 → `delivery.py ci` 取收據 → 打 tag 和建 Release。收據要的是 CI 跑過的 commit，所以 tag 一定在收據之後；不用關掉 `ci_receipt` 來先發（那是繞過）。
@@ -173,8 +174,8 @@
 - 豁免要有期限和觸發條件：`tools/waiver.py add` 寫 `--until` 和 `--watch`；卡在整合的分支用 `block` 記，不要一直等。細節在 `tools/README.md`〈收尾範本和豁免期限〉。
 - 工具：`tools/pause_ctl.py on|off|status` 管暫停旗標，worker 的 `hook_guard.py --pause-flag` 在每個工具呼叫前檢查它；停完用 `pause_ctl.py procs` 依 CPU 增量確認沒有殘留（見 `tools/README.md`）。
 
-- 一個修正要放進好幾個版本時（6.0.0，KI-345、KI-350）：先跑 `series_check.py callers --since <上一版 tag> --repo 名稱=資料夾`，看誰在讀回傳格式變了的函式；再跑 `series_check.py tests` 讓每個版本先過自己的測試，才開始合。
-- 改到使用者會裝到的內容就要有自己的版號（KI-368）：已安裝的專案只比版號，同一個版號的補丁它們收不到。`series_check.py version` 會列出沒換版號的補丁；臨時補丁也給下一個 PATCH 號，不要沿用原版號。
+- 一個修正要放進好幾個版本時（KI-345、KI-350）：先查各版本誰在讀改過的函式，每個版本先過自己的測試，才開始合。
+- 改到使用者會裝到的內容就要有自己的版號（KI-368）：已安裝的專案只比版號，同一個版號的補丁它們收不到。臨時補丁也給下一個 PATCH 號，不要沿用原版號。
 - 動到必讀文件，推送前跑 `python -I -X utf8 tools/selftest.py --docs`（一分鐘內，含必讀大小的餘量；KI-350、KI-362）。量餘量只用這一個指令。
 
 ### 常駐服務（5.0.0）

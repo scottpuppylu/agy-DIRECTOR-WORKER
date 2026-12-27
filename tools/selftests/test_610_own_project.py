@@ -16,18 +16,8 @@ def disk_521(tmp, name):
     return home
 
 
-@contextlib.contextmanager
 def at_home_521(home):
-    kept = {k: os.environ.get(k) for k in ("HOME", "USERPROFILE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR", "CLAUDE_PROJECT_DIR")}
-    try:
-        for key in kept:
-            os.environ.pop(key, None)
-        os.environ.update(HOME=str(home), USERPROFILE=str(home))
-        yield
-    finally:
-        for key, value in kept.items():
-            os.environ.pop(key, None)
-            os.environ.update({} if value is None else {key: value})
+    return env_patch(dict.fromkeys(("HOME", "USERPROFILE"), str(home)), pop=("CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR", "CLAUDE_PROJECT_DIR"))
 
 
 def tool_521(cwd, name, *args, call=None):
@@ -210,3 +200,95 @@ def test_610_a_guard_stops_no_less(tmp):
         (home / "DIRECTOR/PAUSE").write_text("x\n", encoding="utf-8")
         flag = tool_521(home / "loose", "pause_ctl.py", "--hook", "pre-tool", call={"tool_name": "Write", "tool_input": {"file_path": "x.txt", "content": "x"}})
         check("ki521 a pause stops the folders below as before", flag[0] == 2, flag)
+
+
+def test_610_a_run_leaves_nothing_outside(tmp):
+    """A run compares the places outside its temporary folder before and after: one new or changed record there is red."""
+    suite = load_tool_240("selftest")
+    top, kept, tools = tmp / "disk", tempfile.tempdir, suite.TOOLS
+    f502_write(top, {"temp/x.txt": "", "DIRECTOR/DIRECTOR_LOG.md": "x\n", "DIRECTOR/.dw_state/approvals.json": "[]", "repo/tools/x.py": "", "repo/.git/dw-consents/a.json": "{}"})
+
+    def red(module, write):
+        """Is a run red in which a group did WRITE?"""
+        tempfile.tempdir, module.TOOLS, module.failures[:], module.JOBS, module.LOOK = str(top / "temp"), top / "repo" / "tools", [], 1, False
+        module.group_result = lambda test, args: (test(), {"name": "test_x", "total": 1, "failures": [], "skipped": [], "ran": ["test_x"], "seconds": 0, "calls": {}})[1]
+
+        def test_x():
+            write()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            module.run_groups([(test_x, ())])
+        return any("outside the test folder" in line for line in module.failures)
+    writes = {"in its own folder": (lambda: (top / "temp/new.json").write_text("x"), False), "a new record above it": (lambda: (top / "DIRECTOR/.dw_state/new.json").write_text("x"), True),
+              "a record that was there": (lambda: (top / "DIRECTOR/.dw_state/approvals.json").write_text("[1]"), True), "a page beside it": (lambda: (top / "DIRECTOR/KNOWN_ISSUES.md").write_text("x"), True),
+              "records of a loose folder": (lambda: f502_write(top, {".dw_state/deep/a.json": "x"}), True), "a yes in the repository of the tools": (lambda: (top / "repo/.git/dw-consents/b.json").write_text("x"), True)}
+    try:
+        got = {name: red(suite, write) for name, (write, _) in writes.items()}
+        check("ki521 what a run left outside is red", got == {name: want for name, (_, want) in writes.items()}, got)
+        module = mutant(TOOLS / "selftest.py", [("if before.get(p) != info)", "if False)")], "ki521_run")
+        if module is not None:
+            killed("ki521 nobody compares", not red(module, lambda: (top / "DIRECTOR/.dw_state/again.json").write_text("x")))
+    finally:
+        tempfile.tempdir, suite.TOOLS = kept, tools
+
+
+def places_552(suite, top):
+    """What project_over() gets wrong. TOP is the home folder of the tools under test: wide, as the top of a disk is."""
+    far, own, inner = top / "DIRECTOR", top / "shop/DIRECTOR", top / "many/DIRECTOR"
+    cases = {"a disk with a DIRECTOR": ("loose/temp", None, far), "a project": ("shop/temp", own, own), "deep in a project": ("shop/a/b/temp", own, own),
+             "in the DIRECTOR itself": ("shop/DIRECTOR/temp", own, own), "settings alone": ("set/temp", top / "set/DIRECTOR", top / "set/DIRECTOR"), "one of several": ("many/temp", None, inner)}
+    out = []
+    for name, (folder, new, old) in cases.items():
+        got = suite.project_over(top / folder), suite.project_over(top / folder, old=True)
+        out += [] if got == (new, old) else [f"{name}: {got}"]
+    return out
+
+
+def test_610_552_no_old_tests_below_a_project(tmp):
+    """KI-552: the tests of 6.0.1, run in a folder below a real DIRECTOR, deleted the consents of that project. Below one they do not start."""
+    top = disk_552(tmp, "k552a")
+    repo = f502_tier_repo(tmp / "k552a_repo")
+    f502_write(repo, {"VERSION": "1.0.0\n", "tools/_runtime.py": "# takes any DIRECTOR above\n"})
+    for argv in (["add", "-A"], ["-c", "user.name=selftest", "-c", "user.email=selftest@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "old"], ["tag", "v1.0.0"]):
+        subprocess.run(["git", *argv], cwd=repo, check=True, capture_output=True)
+    before = all_521(top)
+    for place in ("loose/temp", "shop/temp"):  # an old tool also takes the one at the top of a disk
+        code, said = below_552(top / place, "regress_all.py", "--kept", "v1.0.0", "--repo", repo, "--old-tests", "--only", "test_zz_alpha")
+        there = top / ("shop/DIRECTOR" if place[0] == "s" else "DIRECTOR")
+        check(f"ki552 {place}: the old tests do not start", code == 2 and "KEPT_BEHAVIOUR: NOT_CHECKED" in said and there.as_posix() in said and "TMP" in said and "雲端" in said, (code, said[-600:]))
+    check("ki552 the project is as it was, nothing is left in the folder", all_521(top) == before and not any((top / "loose/temp").iterdir()), sorted(set(all_521(top)) ^ set(before)))
+    with at_home_521(top):
+        wrong = places_552(load_tool_240("_runtime"), top)
+        check("ki552 which project it is", not wrong, wrong)
+        for name, swaps in (("only the nearest folder is looked at", [("for place in (folder, *folder.parents) for d in", "for place in (folder,) for d in")]),
+                            ("the top of a disk is left out", [("    if not old:\n        found = project_state(folder)", "    if True:\n        found = project_state(folder)")])):
+            module = mutant(TOOLS / "_runtime.py", swaps, "ki552_runtime")
+            if module is not None:
+                killed(f"ki552 {name}", places_552(module, top))
+
+
+def test_610_552_no_run_below_a_project(tmp):
+    """KI-552: this self-test in a temporary folder of a real project does not start either. Below a DIRECTOR at the top of a disk it runs: the tools of
+    this version do not take that one (KI-521), and nothing is written there."""
+    top = disk_552(tmp, "k552b")
+    before = all_521(top / "shop"), all_521(top / "DIRECTOR")
+    code, said = below_552(top / "shop/temp", "selftest.py", "--only", "test_610_a_run_leaves_nothing_outside")
+    check("ki552 it does not start in a project", code == 2 and "selftest: NOT_RUN" in said and (top / "shop/DIRECTOR").as_posix() in said and "passed" not in said, (code, said[-600:]))
+    left = all_521(top / "shop"), all_521(top / "DIRECTOR")
+    check("ki552 nothing is written there", left == before, sorted(set(left[0]) ^ set(before[0])))
+
+
+def disk_552(tmp, name):
+    """A folder that stands for a disk: DIRECTOR in it is an old project with a consent; shop/ is a project; loose/ belongs to nobody."""
+    top = (tmp / name).resolve()
+    f502_write(top, {"DIRECTOR/DIRECTOR_LOG.md": "x\n", "DIRECTOR/.dw_state/dw-consents/chat.json": "{}", "shop/DIRECTOR/DIRECTOR_LOG.md": "x\n",
+                     "shop/DIRECTOR/.dw_state/dw-consents/chat.json": "{}", "set/DIRECTOR/director_work.json": "{}", "many/DIRECTOR/a/director_work.json": "{}"})
+    for folder in ("loose/temp", "shop/temp", "shop/a/b/temp", "shop/DIRECTOR/temp", "set/temp", "many/temp"):
+        (top / folder).mkdir(parents=True)
+    return top
+
+
+def below_552(temp, name, *args):
+    """(exit code, what it printed) of a tool whose temporary folder is TEMP."""
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / name), *map(str, args)], capture_output=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
+                          env=dict(os.environ, TMP=str(temp), TEMP=str(temp), TMPDIR=str(temp)))
+    return done.returncode, done.stdout + done.stderr

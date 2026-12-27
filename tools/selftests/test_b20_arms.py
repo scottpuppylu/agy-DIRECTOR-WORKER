@@ -84,6 +84,9 @@ def test_b20_arms_proof(tmp):
     check("b20 proof: a rule nobody tried is no problem and nothing is said", code == 0 and "RULE_PROOF" not in out, out)
     code, out = checked({"proof": good})
     check("b20 proof: a whole proof passes and is counted", code == 0 and "RULE_PROOF judgment=1 helps=1" in out, out)
+    for model, says in (("a-model", None), ("b-model", "別的模型試過的要重試：X-1")):
+        done = run("rules_registry.py", "check", "--repo", repo, "--ids", TOOLS / "RULE_IDS.json", "--model", model)
+        check(f"610 proof: tried with a-model, now {model}", done[0] == 0 and (says in done[1] if says else "重試" not in done[1]), done)
     for name, proof in (("never used is no result", dict(good, result="unused")), ("no difference needs a next step", dict(good, result="no_difference")),
                         ("a proof names its model", {k: v for k, v in good.items() if k != "model"})):
         code, out = checked({"proof": proof})

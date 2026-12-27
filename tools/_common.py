@@ -21,8 +21,7 @@ Python 3.9 or later; nothing here starts a process.
                  send2trash when it is installed, else <root>/.dw_trash/<stamp>/<name> with a line in
                  <root>/.dw_trash/INDEX.jsonl (time, original path, where it went); restore puts it back.
   formats        schema_problems: a minimal JSON Schema subset (type, required, properties, additionalProperties,
-                 items, enum, pattern, minimum, maximum, minItems, minLength) checked with the standard library;
-                 tools/format_check.py uses check-jsonschema instead when it is on PATH.
+                 items, enum, pattern, minimum, maximum, minItems, minLength) checked with the standard library.
   versions       parse_version / version_key / format_version (4.0.0 B8a): X.Y.Z, X.Y.Z+<label>.N (new variant
                  mark, PEP 440) and X.Y.Z-<label>.N (old mark, still read); anything else is None.
 
@@ -46,13 +45,14 @@ import base64
 import collections
 import contextlib
 import datetime
+import itertools
 import json
 import math
 import os
 import pathlib
 import re
 import stat
-import tempfile
+import sys
 
 TAIL_BYTES = 64 * 1024
 
@@ -82,7 +82,9 @@ def write_bytes_atomic(path, data, exclusive=False):
     if exclusive and target.exists():
         raise FileExistsError(f"{target} exists (exclusive write)")
     target.parent.mkdir(parents=True, exist_ok=True)
-    fd, temp = tempfile.mkstemp(prefix=".dw-", suffix=".tmp", dir=str(target.parent))
+    # not tempfile.mkstemp: on Windows it takes a folder nobody may write in for a name that is taken, and tries for hours (KI-543)
+    temp = str(target.parent / f".dw-{os.urandom(4).hex()}.tmp")
+    fd = os.open(temp, os.O_RDWR | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOINHERIT", 0), 0o600)
     try:
         fh = os.fdopen(fd, "wb")
     except BaseException:
@@ -244,6 +246,8 @@ def trash(path, root, use_system=None, now=None):
             n += 1
         folder = base / f"{stamp:%Y%m%dT%H%M%SZ}-{n}"
         folder.mkdir(parents=True)
+        if not (base / ".gitignore").exists():  # 6.1.0 (KI-544): git add -A must not take what was thrown away
+            (base / ".gitignore").write_text("*\n", encoding="utf-8")
         stored = folder / source.name
         os.replace(str(source), str(stored)) if _same_drive(source, folder) else _move(source, stored)
         entry = {"at": stamp.isoformat(timespec="seconds"), "how": "dw_trash", "original": str(source),
@@ -613,3 +617,90 @@ def main(argv=None):
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+# ------------------------------------------------------------------ what several tools read or say alike ------------
+
+def parse_list(text, key):
+    """Items of a `KEY:` line followed by `- item` lines; None when the key is missing. ` #` starts a comment; an item
+    written in backticks (`- `a #b.txt``) is taken as it is, so a name holding ` #` round-trips (S02)."""
+    lines = text.splitlines()
+    for n, line in enumerate(lines):
+        if re.fullmatch(rf"\s*{key}\s*[:：]\s*", line):
+            items = []
+            for item in lines[n + 1:]:
+                m = re.match(r"\s*-\s+(.*)", item)
+                if not m:
+                    break
+                quoted = re.fullmatch(r"`([^`]+)`(?:\s+#.*)?\s*", m.group(1))
+                items.append(quoted.group(1) if quoted else re.split(r"\s+#", m.group(1))[0].strip())
+            return items
+    return None
+
+
+def split_cells(line):
+    r"""The cells of a table row: `|` splits, except inside a backtick code span or escaped as `\|` (which becomes `|`)."""
+    cells, cell, fence, i = [], [], 0, 0
+    line = line.strip()
+    if line.startswith("|"):
+        line = line[1:]
+    if line.endswith("|") and not line.endswith("\\|"):
+        line = line[:-1]
+    while i < len(line):
+        ch = line[i]
+        if ch == "`":
+            run = len(line[i:]) - len(line[i:].lstrip("`"))
+            fence = 0 if fence == run else (run if fence == 0 else fence)
+            cell.append("`" * run)
+            i += run
+            continue
+        if ch == "\\" and i + 1 < len(line) and line[i + 1] == "|":
+            cell.append("|")
+            i += 2
+            continue
+        if ch == "|" and not fence:
+            cells.append("".join(cell).strip())
+            cell = []
+        else:
+            cell.append(ch)
+        i += 1
+    cells.append("".join(cell).strip())
+    return cells
+
+
+def not_utf8(error, argv=None):
+    """2.2 (v2.1.0 known issue): one line, never a traceback, for an input file that is not UTF-8 text. It names the
+    file when it is on the command line or in a folder there (text files only: .md .json .jsonl .txt .log)."""
+    named = []
+    for arg in (sys.argv[1:] if argv is None else argv):
+        path = pathlib.Path(arg)
+        try:
+            files = [path] if path.is_file() else (list(itertools.islice(
+                (p for p in path.rglob("*") if p.suffix.lower() in (".md", ".json", ".jsonl", ".txt", ".log")
+                 and ".git" not in p.parts), 2000)) if path.is_dir() else [])
+        except (OSError, ValueError):
+            files = []
+        for file in files:
+            try:
+                file.read_bytes().decode("utf-8")
+            except UnicodeDecodeError:
+                named.append(str(file))
+            except OSError:
+                pass
+    where = f" ({', '.join(dict.fromkeys(named[:3]))})" if named else ""
+    return f"a file is not UTF-8 text{where}: {error.reason} at byte {error.start}; save it as UTF-8 and run again"
+
+
+def use_work_temp():
+    """2.2.5 (B9): with WORK_DIR set, temp files go to WORK_DIR/tmp. Git Bash exports TMPDIR (the system temp folder)
+    and Python's tempfile reads TMPDIR before TEMP / TMP, so `export TEMP=...` alone never reached Windows Python."""
+    work = os.environ.get("WORK_DIR", "").strip()
+    if not work:
+        return None
+    folder = os.path.join(work, "tmp")
+    os.makedirs(folder, exist_ok=True)
+    import tempfile  # here only: every hook loads this file
+    tempfile.tempdir = folder
+    for name in ("TMPDIR", "TEMP", "TMP"):
+        os.environ[name] = folder
+    return folder

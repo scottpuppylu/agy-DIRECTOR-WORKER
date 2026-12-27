@@ -58,7 +58,6 @@ HEADER = ("PROGRESS", "DOING", "NEXT_STEP", "COMMS")
 STATE_LINES = ("UPDATED", "PO_PAGE_URL", "PO_PAGE_PINNED")
 STATE_SECTIONS = ("專案概況", "各工作線狀態", "下一步")
 LISTS = ("SCOPE", "FORBIDDEN", "REQUIRED_CHANGES")
-TODO_WORDS = re.compile(r"待辦|待办|to-?do", re.I)
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 STOP_KEY, STOP_CONFIG = "stop_gate", "stop_gate_hook"  # 6.0.0 (KI-405)
 PLAIN = re.compile(r"^[-*] +(?!\[[^\]]?\])(?P<text>\S.*?)\s*$")
@@ -147,7 +146,7 @@ def told_of(names, log, director):
     word = "|".join(map(re.escape, sorted(names, key=len, reverse=True)))
     if not word:
         return ""
-    if re.search(rf"(?mi)(?:\b(?:DONE|CLOSED)[ \t]+(?:{word})|(?<![\w-])(?:{word})[ \t]+(?:PASS|DONE|CLOSED|完成|已完成|結案|已結案))(?![\w-])", log):
+    if re.search(rf"(?mi)(?:\b(?:DONE|CLOSED)[ \t]+(?:{word})|(?<![\w-])(?:{word})[ \t]+(?:PASS|DONE|CLOSED))(?![\w-])", log):
         return "done"
     reviews = (p.name for p in (director / "reviews").rglob("*") if p.is_file()) if (director / "reviews").is_dir() else ()
     return "sent" if any(re.search(rf"(?i)(?<![\w-])(?:{word})(?!\d)", text) for text in (log, *reviews)) else ""
@@ -277,15 +276,12 @@ def todo_items(files, config, gate):
     lines = text.split("\n")
     heads = [n for n, line in enumerate(lines) if line.startswith("#")]
     if not any(heading.lower() in lines[n].lower() for n in heads):
-        near = next((n for n in heads if TODO_WORDS.search(lines[n])), None)
         what = f"no `{heading}` heading: stop_gate.py cannot read the todo list"
-        if near is not None:
-            files.item("TODO_FORMAT", True, path, near + 1, what, f"write `{heading}` into the heading `{lines[near]}`")
-            lines[near] = re.sub(r"^(#+)\s*", lambda m: f"{m[1]} {heading} ", lines[near])
-        else:
-            there = "、".join(lines[n].lstrip("# ").strip()[:24] for n in heads[:12])  # KI-404: whatever the project calls its list
-            files.item("TODO_FORMAT", True, path, None, what, f"add `## {heading}`, one `- [ ] item owner=<order> due=<date>` a line"
-                       + (f"；檔裡有這些段落，待辦在哪一段請自己看：{there}" if there else ""))
+        there = "、".join(lines[n].lstrip("# ").strip()[:24] for n in heads[:20])  # KI-404: whatever the project calls its list
+        boxed = any(gate.CHECKBOX.match(line) for line in lines)
+        files.item("TODO_FORMAT", not boxed, path, None, what, f"add `## {heading}`, one `- [ ] item owner=<order> due=<date>` a line"
+                   + (f"；檔裡有這些段落，待辦在哪一段請自己看：{there}；是哪一段就把 `{heading}` 寫進它的標題" if there else ""))
+        if not boxed:  # a list is there already under a name of its own: whoever reads it says which one
             lines = [*("\n".join(lines).rstrip("\n").split("\n")), "", f"## {heading}",
                      f"- [ ] {MARK} 把還沒做完的事逐件寫成一行 `- [ ] <待辦> owner=<工單> due=<日期>`，再刪掉這一行", ""]
     inside, fence, section = False, False, []

@@ -144,6 +144,42 @@ def test_b20_479_a_settled_reminder_stays_home(tmp):
     check("b20 479 killed: without the look the old text goes out", lazy is None or "2 open" in "\n".join(lazy.take(project("lazy"), "s")))
 
 
+def test_610_560_every_moment_is_named(tmp):
+    """KI-560: a project had every file and only two moments connected, and nothing said so. doctor.py names each moment: connected or not, by what, and
+    when it last ran."""
+    repo = tmp / "shop"
+    f502_write(repo, {"DIRECTOR/director_work.json": json.dumps({"schema_version": 1}), "DIRECTOR/RESUME_STATE.md": "x\n"})
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    hook = lambda name: [{"matcher": "*", "hooks": [{"type": "command", "command": f'python -I "/x/tools/{name}.py" hook'}]}]
+    settings = f502_write(repo, {".claude/settings.json": json.dumps({"hooks": {"PreToolUse": hook("msg_gate"), "PostToolUse": hook("inject_scan"), "Stop": hook("stop_gate")}})}) / ".claude/settings.json"
+    out = run("doctor.py", "--repo", repo, "--director", repo / "DIRECTOR", *AS_CLAUDE_CODE)[1].splitlines()  # the settings below are Claude Code's
+    first = next((n for n, line in enumerate(out) if line.startswith("NOTE") and " hooks: " in line), len(out))
+    got = out[first:first + 7]
+    check("560: how many of the moments are connected", bool(got) and "6 個時機接了 2 個" in got[0], got)
+    check("560: one without a hook says what is missing and what puts it in", any("SessionStart：沒接" in line and "--resume-inject" in line for line in got), got)
+    check("560: a hook of the project's own is not taken for ours", any("PreToolUse：DW 的沒接" in line and "msg_gate" in line for line in got), got)
+    check("560: connected and never run", sum("還沒看到觸發過" in line for line in got) == 2, got)
+    call = {"hook_event_name": "PostToolUse", "tool_name": "WebFetch", "tool_input": {}, "tool_response": "ok", "session_id": "s", "cwd": str(repo)}
+    clean = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "DW_"))}
+    subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "inject_scan.py"), "hook"], input=json.dumps(call), encoding="utf-8", capture_output=True, cwd=repo, env=clean)
+    use, data = load_tool_240("tool_use"), json.loads(settings.read_text(encoding="utf-8"))
+    got = use.moments(repo / "DIRECTOR", [data])
+    check("560: it ran: when", any("PostToolUse：接了（inject_scan），最近一次 " in line for line in got) and sum("還沒看到觸發過" in line for line in got) == 1, got)
+    old = tmp / "old/DIRECTOR"
+    old.mkdir(parents=True)
+    use.record(old, "stop_gate")
+    check("560: a record from before the moments were noted tells it too", any("Stop：接了" in x and "最近一次" in x for x in use.moments(old, [data])), use.moments(old, [data]))
+    check("560: disableAllHooks: none of them runs", "接了 0 個" in use.moments(old, [{**data, "disableAllHooks": True}])[0])
+    named = [{"event": "PreInvocation", "path": "adapters/x/x_hook.py", "repair": "x install"}]
+    check("560: a platform names its own moments", "1 個時機接了 1 個" in use.moments(old, [{"hooks": {"PreInvocation": hook("x_hook")}}], named)[0]
+          and "接上：x install" in use.moments(old, [{}], named)[1])
+    check("560: the project's own program around the guard counts", any("PreToolUse：接了（msg_gate）" in x for x in use.moments(old, [data], (), "tools/msg_gate.py")))
+    silent = mutant(TOOLS / "tool_use.py", [("            record(director, call[\"hook_event_name\"], kind=\".event\")\n", "            pass\n")], "560")
+    if silent is not None:
+        silent.note_call({"hook_event_name": "Stop"}, tmp / "shop/DIRECTOR", "stop_gate")
+        check("560 killed: a moment nobody notes", "Stop" not in (silent.seen(tmp / "shop/DIRECTOR", ".event") or {}))
+
+
 def test_b20_479_guard_table(tmp):
     """KI-479: the table of the guards is made from the code; what it says and what the code does are held against each other."""
     host = {"platform": "x", "answer": "adapters/x/h.py LIMIT", "wait": "adapters/x/s.py WAIT:guard", "late": "stops", "broken": "stops", "asks": False,
@@ -204,7 +240,8 @@ def test_b20_439_a_card_with_gaps(tmp):
 def test_b20_481_the_stop_check_only_reminds(tmp):
     """KI-481: with the user's own yes on record the check before a stop reminds and does not block, in this project alone, until the yes is over. Nothing else gets looser."""
     k, stop, rt, notices = Ki299(tmp), load_tool_240("stop_gate"), load_tool_240("_runtime"), load_tool_240("notices")
-    config = f502_write(k.repo, {"DIRECTOR/director_work.json": "{}", "DIRECTOR/DIRECTOR_LOG.md": "# log\n"}) / "DIRECTOR" / "director_work.json"
+    open_item = {"DIRECTOR/RESUME_STATE.md": "## TODO\n- [ ] a owner=WO-1 due=2026-12-20\n"}
+    config = f502_write(k.repo, {"DIRECTOR/director_work.json": "{}", "DIRECTOR/DIRECTOR_LOG.md": "# log\n", **open_item}) / "DIRECTOR" / "director_work.json"
     settings, base = rt.load_runtime(str(config))
     said = [k.user("收工檢查以後不要擋，提醒就好")]
     now, state, turn = datetime.datetime.now().astimezone(), base / ".dw_state", iter(range(99))
@@ -235,7 +272,7 @@ def test_b20_481_the_stop_check_only_reminds(tmp):
     for command in ("git push origin main", "rm -rf sub"):
         code, out = k.hook(said, command)
         check(f"b20 481 it covers nothing else: {command}", code == 2, out[-300:])
-    other = f502_write(k.home / "other", {"DIRECTOR/director_work.json": "{}", "DIRECTOR/DIRECTOR_LOG.md": "# log\n"}) / "DIRECTOR"
+    other = f502_write(k.home / "other", {"DIRECTOR/director_work.json": "{}", "DIRECTOR/DIRECTOR_LOG.md": "# log\n", **open_item}) / "DIRECTOR"
     check("b20 481 another project blocks", blocks(*end(said, at=other)))
     record = k.repo / ".git" / "dw-consents" / "chat.json"
     kept = record.read_bytes()

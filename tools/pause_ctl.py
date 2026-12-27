@@ -566,7 +566,7 @@ def shared_rules(guard):
 
 def shared_pause_verdict(call):
     """5.0.0 (KI-060, KI-061, KI-213): hook_guard.pause_verdict with the shipped guard_rules.json - the function
-    hook_guard --pause-flag uses, so both paths let through the same calls."""
+    hook_guard --pause-flag uses, so both paths let through the same calls. The Claude version (adapters/claude/hook_json.py) calls it."""
     guard = hook_guard()
     return guard.pause_verdict(call, shared_rules(guard))
 

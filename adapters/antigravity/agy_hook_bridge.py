@@ -59,6 +59,9 @@ safe_cid = _COMMON.safe_cid
 queue_alert = _COMMON.queue_alert
 
 
+MOMENT_OF = {"session-start": "SessionStart", "post-tool": "PostToolUse", "pre-invocation": "PreInvocation", "stop-check": "Stop"}
+
+
 def read_stdin_json():
     """Parse JSON object from stdin, returning {} on empty or malformed input (malformed is said, KI-404)."""
     try:
@@ -71,7 +74,7 @@ def read_stdin_json():
     except Exception as error:  # noqa: BLE001 - no error in here stops a turn
         UNCHECKED.append(("這個 hook 收到的內容（讀不懂，所以這一步沒有檢查也沒有記錄）", error))
         return {}
-    SEEN["cid"] = data.get("conversationId")
+    SEEN["cid"], SEEN["payload"] = data.get("conversationId"), data
     return data
 
 
@@ -594,9 +597,9 @@ def _waiting_notices(args, payload):
     rh = _COMMON.load_base_tool("rule_hints", here=HERE, prefix="_agy_bridge_")
     home = _COMMON.load_base_tool("notices", here=HERE, prefix="_agy_bridge_").home(repo)
     if new and home is not None:
-        said = _hear(home.parent, conv_id, log, repo, skip=True)
-        line = _COMMON.load_base_tool("request_ledger", here=HERE, prefix="_agy_bridge_").said_before(home.parent, said) if said else None
-        texts += [line] if line else []
+        said, copy = _hear(home.parent, conv_id, log, repo, skip=True)
+        # KI-343, KI-542: he said it before, what he said about it, what is there already; one line, before anything is done
+        texts += rh.at_prompt({"prompt": said, "session_id": conv_id, "transcript_path": str(copy), "cwd": str(repo)}, home.parent, home) if said else []
     texts += rh.waiting_notes("PreToolUse", {"session_id": conv_id}, repo, conv_id, pending)
 
     def given():
@@ -624,15 +627,15 @@ def _registered(sessions, conv_id):
 
 
 def _hear(director, conv_id, log, repo, skip=None):
-    """KI-375: what the user said joins the request table's reminder (base heard.py, on the copy of agy_consent_reader). The text
-    of the newest message, or None."""
+    """KI-375: what the user said joins the request table's reminder (base heard.py, on the copy of agy_consent_reader). (The text
+    of the newest message or None, that copy)."""
     reader, said = load_sibling("agy_consent_reader"), None
     copy = reader.mirror(conv_id, log)
     heard = _COMMON.load_base_tool("heard", here=HERE, prefix="_agy_bridge_")
     heard.hear(director, {"session_id": conv_id, "transcript_path": str(copy), "cwd": str(repo)}, skip=skip)
     for entry in reader.entries(conv_id, log, tools=False):
         said = reader.spoken(entry) or said
-    return said and said["text"]
+    return said and said["text"], copy
 
 
 def _event_repo(payload):
@@ -1312,6 +1315,8 @@ def main(argv=None):
         print(json.dumps(answer, ensure_ascii=False), flush=True)
         return 0
     finally:
+        if SEEN.get("payload"):
+            _COMMON.note_moment(MOMENT_OF[a.cmd], "agy_hook_bridge", SEEN["payload"], getattr(a, "config", None))
         _COMMON.tell_unchecked(a.state_dir, SEEN.get("cid"), UNCHECKED)
         UNCHECKED.clear()
 

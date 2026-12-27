@@ -7,7 +7,7 @@
   "status_p50": 149, "status_p90": 192, "status_max": 410,
   "npm_p50": 206, "npm_p90": 308, "npm_max": 432,
   "push_p50": 281, "push_p90": 333, "push_max": 410,
-  "read_files": 6, "read_bytes": "16,339", "read_tokens": "8,200", "read_beginner": "18,404", "read_limit": "24,576",
-  "date": "2026-12-27", "machine": ["Windows 11、Python 3.11.9、16 執行緒", "Windows 11, Python 3.11.9, 16 threads"]
+  "read_files": 6, "read_bytes": "16,341", "read_tokens": "8,200", "read_beginner": "18,258", "read_limit": "24,576",
+  "date": ["2026-12-27，守門之後改過，待重量", "2026-12-27; the guard has changed since, to be measured again"], "machine": ["Windows 11、Python 3.11.9、16 執行緒", "Windows 11, Python 3.11.9, 16 threads"]
  }
 }

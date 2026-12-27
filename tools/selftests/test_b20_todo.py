@@ -6,7 +6,7 @@ LINE_B20 = "- [ ] <待辦> owner=<工單 ID> due=<YYYY-MM-DD>"
 
 def test_b20_the_line_of_the_template_is_no_item(tmp):
     """A new project: RESUME_STATE.md is the template as it came, and every stop was blocked because of `<待辦>`. What still stops: a line with
-    anything filled in, a real item beside it, no TODO section, no file."""
+    an owner and a date, a real item beside it. 6.1.0 (KI-555): half a line, no TODO section and no file are said, they stop nothing."""
     text, gate = (TEMPLATES / "RESUME_STATE.md").read_text(encoding="utf-8"), load_tool_240("stop_gate")
     line = LINE_B20
     check("b20 443: the tool and the template have the same line", text.replace("\r\n", "\n").split("\n").count(line) == 1 and line == f"- [ ] {getattr(gate, 'TEMPLATE_ITEM', None)}", line)
@@ -14,18 +14,15 @@ def test_b20_the_line_of_the_template_is_no_item(tmp):
     for turn in ("a1", "a2"):
         code, out, err = hook(text, {"session_id": turn, "last_assistant_message": "讀完了"})
         check(f"b20 443: the template as it came does not stop the end of a turn ({turn})", code == 0 and "STOP_GATE: PASS" in out and "all done" not in out, out + err)
-    half = [("the work", "- [ ] 做登入頁 owner=<工單 ID> due=<YYYY-MM-DD>"), ("the order", "- [ ] <待辦> owner=WO-1 due=<YYYY-MM-DD>"),
-            ("the date", "- [ ] <待辦> owner=<工單 ID> due=2026-12-31"), ("a real one beside it", f"{line}\n- [ ] 做登入頁 owner=WO-1 due=2026-12-31"),
-            ("a note behind it", line + " 還沒開始")]
-    for name, given in half:
+    for name, given, want in (("the work", "- [ ] 做登入頁 owner=<工單 ID> due=<YYYY-MM-DD>", "PASS"), ("the date", "- [ ] <待辦> owner=<工單 ID> due=2026-12-31", "PASS"),
+                              ("the order and the date", "- [ ] <待辦> owner=WO-1 due=2026-12-31", "BLOCK"), ("a real one beside it", f"{line}\n- [ ] 做登入頁 owner=WO-1 due=2026-12-31", "BLOCK")):
         got = evaluate(gate, text.replace(line, given), "讀完了")
-        check(f"b20 443 still stops: {name} is filled in", got["state"] == "BLOCK" and "N16: 還有事沒做完" in got["why"], str(got))
-    for name, given in (("no TODO section", text.replace("## TODO", "## 之後")), ("the heading and the line are gone", text.split("## TODO")[0])):
+        check(f"b20 443: {name} is filled in", got["state"] == want and ("N16: 還有事沒做完" in got["why"] or "沒寫負責人或期限" in str(got["later"])), str(got))
+    for name, given in (("no TODO section", text.replace("## TODO", "## 之後")), ("the heading and the line are gone", text.split("## TODO")[0]), ("no file", None)):
+        if given is None:
+            (d / "RS.md").unlink()
         got = evaluate(gate, given, "讀完了")
-        check(f"b20 443 still stops: {name}", got["state"] == "BLOCK" and "TODO_UNKNOWN" in got["why"], str(got))
-    (d / "RS.md").unlink()
-    got = evaluate(gate, None, "讀完了")
-    check("b20 443 still stops: no file", got["state"] == "BLOCK" and "TODO_UNKNOWN" in got["why"], str(got))
+        check(f"b20 443 {name}: said, no stop", got["state"] == "PASS" and "TODO_UNKNOWN" in str(got["later"]), str(got))
     got = evaluate(gate, text.replace(line, line.replace("[ ]", "[x]")), "讀完了")
     check("b20 443: ticked, it is done as before", got["state"] == "PASS" and "all done" in got["why"], str(got))
 

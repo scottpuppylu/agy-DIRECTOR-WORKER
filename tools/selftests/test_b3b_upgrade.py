@@ -239,13 +239,8 @@ def test_b3b_copies_of_one_second(tmp):
     home = tmp / "home"
     memory = home / ".claude" / "projects" / "p" / "memory"
     f502_write(memory, {"a/n.md": "one", "b/n.md": "two"})
-    old = {k: os.environ.get(k) for k in ("HOME", "USERPROFILE")}
-    os.environ.update({k: str(home) for k in old})
-    try:
+    with env_patch(dict.fromkeys(("HOME", "USERPROFILE"), str(home))):
         load_tool_240("hook_guard").memory_backup({"tool_name": "Bash", "cwd": str(memory), "tool_input": {"command": "rm a/n.md b/n.md"}}, datetime.datetime(2026, 1, 1))
-    finally:
-        for key, value in old.items():
-            os.environ.pop(key, None) if value is None else os.environ.update({key: value})
     kept = sorted(p.read_text(encoding="utf-8") for p in (memory / "_archive").glob("*")) if (memory / "_archive").is_dir() else []
     check("b3b two memory files of one name are two copies", kept == ["one", "two"], str(kept))
 

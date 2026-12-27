@@ -37,18 +37,10 @@ def test_b3a_words_in_orders_reports_and_plans(tmp):
     b3a_both("6 a task that reads like another", lambda: run("dispatch_check.py", "--dup", "做選單的設定頁", "--strict", "--resume", top / "R/RESUME_STATE.md"),
              lambda c, o: c == 1 and "WARN DUP" in o)
     config = {**safety.STRENGTHS["standard"], "strength": "standard", "stop_after_rounds": 3, "_set": []}
-    for text, go in (("STOP_RULES: 3 輪沒進展就停；量測取 10 輪平均", True), ("STOP_RULES: 同一根因最多 10 輪", False)):
-        problems = safety.order_problems("GOVERNANCE = Standard\n" + text + "\n", top, config, [])
-        problems = [p for p in problems if p.startswith("STOP_RULES")]
-        notes = []
-        gate.rounds_read(problems, notes, top / "WO-1.md")
-        said = " ".join(problems)
-        check(f"b3a 3 rounds stopped: {text}", "allows 10 rounds" in said and ("judged J-" in said) == go, said)
-        if go:
-            b3a_go(said)
-            problems = [p for p in safety.order_problems("GOVERNANCE = Standard\n" + text + "\n", top, config, []) if p.startswith("STOP_RULES")]
-            gate.rounds_read(problems, notes, top / "WO-1.md")
-            check("b3a 3 rounds of measuring, read by the Director", problems == [] and "read by the Director" in " ".join(notes), f"{problems} {notes}")
+    for text, want in (("STOP_RULES: 3 輪沒進展就停；量測取 10 輪平均\nSTOP_AFTER_ROUNDS: 3", ""), ("STOP_RULES: 同一根因最多 10 輪", "is not said"),
+                       ("STOP_RULES: 3 輪沒進展就停\nSTOP_AFTER_ROUNDS: 10", "allows 10 rounds")):  # 6.1.0 (KI-515): the field, never the sentence
+        said = " ".join(p for p in safety.order_problems("GOVERNANCE = Standard\n" + text + "\n", top, config, []) if p.startswith("STOP_RULES"))
+        check(f"b3a 3 rounds: {text}", want in said and bool(want) == bool(said), said)
 
     def sift(name, problems, which, bind):
         left, said = runtime.director_read(name, top, problems, which, bind)
@@ -108,8 +100,6 @@ def test_b3a_words_in_packs_handovers_and_rule_files(tmp):
     git("init", "-q"), git("add", "-A"), git("commit", "-qm", "a")
     (repo / "docs/01_a.md").write_text("# A\n先看畫面。\n一般人不能一次看完十頁。\n請先給總監看過再送。\n", encoding="utf-8")
     look = lambda: run("rule_change.py", "changelog", "--repo", repo, "--since", "HEAD")  # noqa: E731
-    code, out = look()
-    check("b3a 12 a rule without such a word is listed to be read", "RULE_TEXT_UNREAD docs/01_a.md" in out and "第 4 行" in out, out[-400:])
     b3a_both("12 a sentence that is no rule", look, lambda c, o: c == 1 and "\nCHANGELOG_MISSING" in "\n" + o,
              lambda: (repo / "docs/01_a.md").write_text("# A\n先看畫面。\n工作線不得自己推送。\n", encoding="utf-8"))
     log = load_tool_240("audit_log")

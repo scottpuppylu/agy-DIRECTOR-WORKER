@@ -42,12 +42,11 @@ unique (2.6.0, N4; docs/10 lesson 133): coverage counts distinct contents, not f
 
 blind text (5.0.0, KI-172): the pack is the BLIND layer; no text in it may carry a score, a verdict or the author's
               conclusion: every .md / .txt / .json / .csv / .html / .yaml file and every string of manifest.json (but
-              file names and the schema) is scanned for scores (`score 7`, `8/10`, `85 分`), verdict words in capitals
-              (PASS, FAIL, ART_PASS, APPROVED, LGTM) and conclusions (fixed, improved, better than, no defects, new /
-              old version; 通過, 合格, 已修, 修好, 改善, 更好, 沒有缺點, 新版, 舊版, 驗收) -> `blind text: FILE line n
-              holds <kind>` (the words themselves are not printed). Lower-case "pass" (the camera passes behind),
-              "scoreboard", `3 分鐘` and `2/3 張` are not findings. Scores and conclusions go to the TECHNICAL / ANSWER
-              KEY layers, never into the pack.
+              file names and the schema). Two fixed forms are looked for: `8/10`, `85/100`, and verdict values in
+              capitals (PASS, FAIL, ART_PASS, APPROVED, LGTM) -> `blind text: FILE line n holds <kind>`. What the
+              other words mean is read, not guessed (6.1.0, KI-515): every line the reviewer will see is printed,
+              and the pack fails until the Director read them; a changed file is read again. Scores and conclusions
+              go to the TECHNICAL / ANSWER KEY layers, never into the pack.
 size (5.0.0, KI-172): a file over --max-file-mb (default 50) MB is a finding: review files stay at most 50 MB each.
 
 readme: writes PACK/README.md from the objects really in the pack: each file with size and, for PNG, width x height,
@@ -103,25 +102,14 @@ LOSSLESS = {"PNG", "OPEN_EXR", "EXR", "OPEN_EXR_MULTILAYER", "TIFF", "TIF"}
 IMAGE = {".png", ".jpg", ".jpeg", ".exr", ".tif", ".tiff", ".webp"}
 SKIP = {"manifest.json", "README.md"}
 TEXT = {".md", ".txt", ".json", ".csv", ".html", ".htm", ".yaml", ".yml"}
-# 5.0.0 (KI-172): what a blind reviewer must not read; dispatch_check.py --review-request uses the same table
+# 5.0.0 (KI-172): fixed forms a blind reviewer must not read; dispatch_check.py --review-request uses the same table
 CONCLUSION = (
-    ("a score", r"(?i)\b(?:score|rating|grade)d?\s*[:=]?\s*\d|(?<![\d/])\d{1,3}(?:\.\d)?\s*/\s*(?:10|100)(?![\d/])"
-     r"|(?:評分|分數)\s*[:：]?\s*\d|\d+(?:\.\d)?\s*分(?![鐘鍾])"),
+    ("a score", r"(?<![\d/])\d{1,3}(?:\.\d)?\s*/\s*(?:10|100)(?![\d/])"),
     ("a verdict word", r"\b(?:PASS(?:ED)?|FAIL(?:ED)?|ART_PASS|APPROVED|ACCEPTED|LGTM)\b"),
-    ("a conclusion", r"(?i)\b(?:is fixed|was fixed|now fixed|improved|better than|worse than|no (?:visible )?defects?"
-     r"|defect[- ]free|looks good|(?:new|old|previous) version)\b|通過|合格|已修|修好|改善|更好|較好|沒有缺點|無缺陷|新版|舊版|驗收"),
 )
-# 5.0.0 C3W (R-2, KI-172 widened; superpowers task-reviewer-prompt): words that judge for the reviewer before it
-# looks ("do not flag", "at most minor", "that is the plan"). A hint only, never a finding: `~ WARN PREJUDGE`.
-PREJUDGE = (r"(?i)(?:不要|別|不用|不必)標(?![註示題籤準點])"
-            r"|最多(?:只)?(?:算|標)(?:成)?\s*(?:minor|輕微|小問題)|只算\s*(?:minor|輕微)"
-            r"|計畫就是這樣|設計就是這樣|本來就是這樣|預期就是這樣|\bdo(?:n'?t| not) (?:flag|mark|report)\b"
-            r"|\bat most (?:a )?minor\b|\b(?:that'?s|it'?s|this is) (?:by design|the plan|intended|expected)\b")
-
-
-def prejudge_lines(text):
-    """5.0.0 C3W (R-2): [line number] of lines that tell the reviewer what (not) to find. Hint only."""
-    return [n for n, line in enumerate(text.splitlines(), 1) if re.search(PREJUDGE, line)]
+NAMES = ("camera", "part", "view", "file_format")  # manifest keys whose value is a name when it is one plain word
+README_ROW = re.compile(r"\| [^|]+ \| \d+ \| (?:\d+x\d+)? \| [\w.-]* \| \d* \|$", re.A)  # a row `readme` wrote, of a file that changed since
+WORDS_SHOWN = 6000  # characters of the reviewer's text printed for the Director
 
 
 BLOCK_RULES = [
@@ -286,14 +274,34 @@ def blind_text_findings(pack, data, max_mb):
 
 
 def words_in(pack, data):
-    """The words a blind reviewer will read, whatever language they are in: the text files without their tables, and the strings of the manifest that
-    are no names of files."""
-    names, out = set(pack_files(pack)), []
+    """The words a blind reviewer will read, whatever language they are in: every line of the text files that `readme` did not write, and the
+    strings of the manifest that are no names."""
+    names, ours, out = set(pack_files(pack)), set(readme_text(pack, data).splitlines()), []
     for name in sorted(names):
         if name != "manifest.json" and (pack / name).suffix.lower() in TEXT:
             with contextlib.suppress(OSError, UnicodeError):
-                out += [line.strip() for line in (pack / name).read_text(encoding="utf-8-sig").splitlines() if line.strip() and not re.match(r"\s*[|#]", line)]
-    return list(dict.fromkeys(out + [s.strip() for s in manifest_strings(data) if re.search(r"\s|[^\x00-\x7f]", s.strip()) and s not in names]))
+                out += [line.strip() for line in (pack / name).read_text(encoding="utf-8-sig").splitlines()
+                        if re.search(r"\w", line) and not (name == "README.md" and (line in ours or README_ROW.match(line)))]
+
+    def said(value, key=None):
+        if isinstance(value, dict):
+            return [s for k, v in value.items() if k not in ("file", "schema") for s in said(v, k)]
+        if isinstance(value, list):
+            return [s for v in value for s in said(v, key)]
+        plain = isinstance(value, str) and key in NAMES and re.fullmatch(r"[\w.-]+", value.strip(), re.A)
+        return [value.strip()] if isinstance(value, str) and re.search(r"\w", value) and not plain and value not in names else []
+    return list(dict.fromkeys(out + said(data)))
+
+
+def unread_words(words):
+    """6.1.0 (KI-515): the one finding for the words: what they mean is the Director's to read."""
+    if not words:
+        return []
+    text, left = "", list(words)
+    while left and len(text) + len(left[0]) < WORDS_SHOWN:
+        text += (" ⏎ " if text else "") + " ".join(left.pop(0).split())
+    more = f"（還有 {len(left)} 句沒印，打開圖包讀）" if left else ""
+    return [f"blind text: 盲審的人會讀到 {len(words)} 句字，總監還沒讀過：「{text}」{more}。有哪一句說了好壞、新舊或結果，就拿掉再包一次"]
 
 
 def false_block_probe(rule_id, negative):
@@ -499,23 +507,13 @@ def main(argv=None):
     unique, extra = unique_findings(pack, data)
     findings += extra
     # KI-404: names and text that only look like an answer; bound to every file of the pack, kept beside it, not in it
+    findings += unread_words(words_in(pack, data))
     contents = "\n".join(f"{n} {hashlib.sha256((pack / n).read_bytes()).hexdigest()}" for n in pack_files(pack)) if findings else ""
-    findings, said = runtime().director_read("review_pack", pack.parent, findings, r"^(?:names: |blind text: .* holds )", contents)
+    findings, said = runtime().director_read("review_pack", pack.parent, findings, r"^(?:names: |blind text: (?:.* holds |盲審的人會讀到 ))", contents)
     for line in said:
         print(f"~ {line}")
     for f in findings:
         print(f"FAIL {f}")
-    for name in pack_files(pack):  # 5.0.0 C3W (R-2): a hint only; the verdict below does not change
-        if pathlib.PurePosixPath(name).suffix.lower() in TEXT and name != "manifest.json":
-            try:
-                said = (pack / name).read_text(encoding="utf-8-sig", errors="replace")
-            except OSError:
-                continue
-            for n in prejudge_lines(said):
-                print(f"~ WARN PREJUDGE {name} line {n}: tells the reviewer what (not) to find; let it judge (hint only)")
-    words = words_in(pack, data)
-    if words:  # KI-485: the list of words knows Chinese and English only; whoever sends the pack reads what the reviewer will read
-        print("~ NOTE BLIND_WORDS " + runtime().sibling_ask(f"盲審的人會讀到 {len(words)} 句字：", " ⏎ ".join(words), "有哪一句說了好壞、新舊或結果？", "有就拿掉再包一次", "只是說明怎麼看就照送"))
     print(f"PACK_CHECK: {'FAIL' if findings else 'PASS'} images={len(data['images'])} findings={len(findings)} "
           f"unique={unique}")
     return 1 if findings else 0

@@ -1575,7 +1575,10 @@ def main(argv=None):
 
     def late():  # 6.0.0 KI-432: the host would let the call through; reading goes on
         reads = parsed["tool"] in rules.get("read_tools", [])
-        _emit("antigravity", reads, "" if reads else "[R6] 電腦忙，初衷卡的檢查在時限內沒做完，這個動作還沒執行。Allowed: 照原樣再跑一次就好，不用問使用者")
+        _emit("antigravity", reads, "" if reads else "[HOOK_BUSY] 電腦忙，初衷卡的檢查在時限內沒做完，這個動作還沒執行。Allowed: 照原樣再跑一次就好，不用問使用者")
+        sys.stdout.flush()
+        if a.audit and not reads:  # 6.1.0 KI-556: counted like the guard's own
+            _COMMON._load_module(HERE / "agy_guard.py", "_agy_clock_").count(["--audit", a.audit], json.dumps(parsed.get("raw") or {}))
     clock = _COMMON.answer_in_time(ANSWER_BY, late) if a.format == "antigravity" else None
     try:
         return _judged(a, parsed, rules)

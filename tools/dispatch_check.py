@@ -26,13 +26,13 @@ DIRECTOR/tools/): the table above.
                                                          (6.0.0, KI-384: everything that is looked at before an order goes
                                                          out, the fields and the acceptance (gate_check.py --order) too; an
                                                          order for DW 6 with a blank part fails, exit 1)
-  dispatch_check.py --review-request MSG.md ...          (5.0.0: conclusion words in a dispatch / review request)
+  dispatch_check.py --review-request MSG.md ...          (5.0.0: what a dispatch / review request tells the reviewer)
 
 Review request (5.0.0, KI-172): a dispatch or review-request message that tells the reviewer the score, the verdict or
-"this version is fixed / better" steers the review. --review-request scans the files with the blind-text table of
-pack_check.py (scores, PASS / FAIL in capitals, fixed / improved / 已修 / 更好 / 新版 ...) and prints
-`~ WARN REVIEW_REQUEST FILE line n holds <kind>` (the words are not printed), then
-`REVIEW_REQUEST: OK|WARN files=n warnings=n`. Hint only: it never fails the run (exit 1 only with --strict).
+"this version is fixed / better" steers the review. --review-request looks for the two fixed forms of pack_check.py
+(8/10, PASS / FAIL in capitals: `~ WARN REVIEW_REQUEST FILE line n holds <kind>`) and quotes the text for the Director
+to read (6.1.0, KI-515), then `REVIEW_REQUEST: OK|WARN files=n warnings=n`. Hint only; with --strict (exit 1) the text
+counts until the Director read it.
 
 Last line `DISPATCH_CHECK: OK|WARN records=n warnings=n`.
 
@@ -43,8 +43,9 @@ of their repositories (token Jaccard: shared words / all words; CJK text counts 
   dispatch_check.py --dup "<title and scope>" [--resume GLOB ...] [--repo DIR ...] [--since "14 days ago"]
                     [--threshold 0.5]
 
-Prints `~ WARN DUP <score> <source>: <text>` for each line at or above the threshold, best first, and a last line
-`DUP_CHECK: OK|WARN compared=n matches=n threshold=x`. Look before dispatching; it may be a false alarm.
+Prints `~ WARN DUP <score> <source>: <text>` for each line at or above the threshold, best first, `~ NOTE DUP_NEAR` for the
+three nearest below it, and a last line `DUP_CHECK: OK|WARN compared=n matches=n threshold=x`. The score only sorts (the
+same work in other words scores 0): read them before dispatching.
 
 Spec gate (3.0.0, R6 hard line): when --log has a DISPATCH line, tools/spec_gate.py must pass for the brief (--brief,
 default BRIEF.md beside the log): requirements LOCKED with the user's words and time, open items cleared or put off by
@@ -399,10 +400,14 @@ def commit_subjects(repos, since):
     return out
 
 
-def dup_warnings(task, candidates, threshold):
+def dup_warnings(task, candidates, threshold, near=3):
+    """(lines at or above the threshold, the NEAR nearest below it). The number only sorts: how many letters two lines share does not say whether
+    they are the same work, so both kinds are there to be read (6.1.0, KI-515)."""
     mine = tokens(task)
     scored = sorted(((jaccard(mine, tokens(text)), source, text) for source, text in candidates), reverse=True)
-    return [f"~ WARN DUP {score:.2f} {source}: {text[:120]}" for score, source, text in scored if score >= threshold]
+    rest = [row for row in scored if row[0] < threshold]
+    return ([f"~ WARN DUP {score:.2f} {source}: {text[:120]}" for score, source, text in scored if score >= threshold],
+            [f"~ NOTE DUP_NEAR {score:.2f} {source}: {text[:120]}" for score, source, text in rest[:near]])
 
 
 def neighbour(name):
@@ -708,27 +713,28 @@ def same_number(path):
         same = ORDER_NO.match(other.stem)
         if same and same.group(2).lower() == prefix:
             taken.append(int(same.group(3)))
-            if other.name != path.name and (same.group(3), same.group(4)) == number and not REVISION_TAIL.search(other.stem[same.end():]):
+            if other.name != path.name and (same.group(3), same.group(4)) == number and not FILE_TAIL.search(other.stem[same.end():]):
                 others.append(other.name)
     free = f"{found.group(2)}{max(taken) + 1:0{len(found.group(3))}d}"
-    if others and not REVISION_TAIL.search(path.stem[found.end():]):  # a report of the order has its number too
+    if others and not FILE_TAIL.search(path.stem[found.end():]):  # a report of the order has its number too
         out.append(f"WARN ORDER_NUMBER_TAKEN {path.name}: 同號的工單已經有 {'、'.join(others[:3])}；新工作請改用 {free}")
     git = lambda *a: subprocess.run(["git", "-C", str(path.parent), *a], capture_output=True, timeout=20)  # noqa: E731
     old = git("show", f"HEAD:./{path.name}")
     if old.returncode == 0:
         before, now = first(old.stdout.decode("utf-8", "replace")), first(path.read_text(encoding="utf-8-sig", errors="replace"))
         done = git("log", "-1", "--format=%h", "--", path.name).stdout.decode().strip()
-        if before and now and before != now and not shares_words(before, now):
-            out.append(f"WARN ORDER_OVERWRITTEN {path.name}: 已提交的同名工單是另一件事（{before[2:60]}）；先用 "
-                       f"`git show {done}:./{path.name}` 救回，新工作改用 {free}")
+        if before and now and before != now:  # 6.1.0 (KI-515): both titles are shown; only a reader can say whether it is the same job
+            tag = "NOTE ORDER_RETITLED" if shares_words(before, now) else "WARN ORDER_OVERWRITTEN"
+            out.append(f"{tag} {path.name}: 已提交的同名工單標題是「{before[2:60]}」，現在是「{now[2:60]}」。是另一件事就先用 "
+                       f"`git show {done}:./{path.name}` 救回，新工作改用 {free}；同一件事換說法就不用理")
     return out
 
 
-REVISION_TAIL = re.compile(r"(?i)(?:rev|r|v|_?revision)[-_ ]?\d+|report|review|amend|patch|補充|改版|報告|驗收")
+FILE_TAIL = re.compile(r"(?i)[-_. ](?:(?:rev|r|v|revision)[-_ ]?\d+|report|review|amend(?:ment)?|patch)(?=$|[-_. ])")  # how DW names the files that belong to an order
 
 
 def shares_words(one, two):
-    """True when two titles have a two-character piece in common besides their number: a reworded title, not another job."""
+    """True when two titles have a two-character piece in common besides their number. It says nothing about what they mean."""
     def pieces(text):
         text = re.sub(r"[A-Za-z]+-?\d+[a-z]?|[\W\d_]", "", text.lower())
         return {text[n:n + 2] for n in range(len(text) - 1)}
@@ -1002,13 +1008,14 @@ def false_block_probe(rule_id, negative):
     raise KeyError(rule_id)
 
 
-def review_request_warnings(paths):
-    """5.0.0 (KI-172): `~ WARN REVIEW_REQUEST` lines for conclusion words, with pack_check.py's table."""
+def review_request_warnings(paths, strict=False):
+    """5.0.0 (KI-172): (`~ WARN REVIEW_REQUEST` lines for a score or a verdict value, by pack_check.py's table; notes). 6.1.0 (KI-515): what the
+    other words tell the reviewer is read, not guessed: the text is quoted, and with --strict it counts until the Director read it."""
     import importlib.util
     spec = importlib.util.spec_from_file_location("dw_pack_check", pathlib.Path(__file__).with_name("pack_check.py"))
     pack_check = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(pack_check)
-    out = []
+    out, notes = [], []
     for path in paths:
         try:
             text = pathlib.Path(path).read_text(encoding="utf-8-sig")
@@ -1017,10 +1024,14 @@ def review_request_warnings(paths):
             continue
         out += [f"~ WARN REVIEW_REQUEST {path} line {n} holds {kind}; a reviewer must not be told the answer"
                 for n, kind in pack_check.conclusion_kinds(text)]
-        out += [f"~ WARN REVIEW_REQUEST {path} line {n} judges before the review (do not flag / at most minor / that "
-                "is the plan); give the reviewer the work, not the verdict (5.0.0 R-2)"
-                for n in pack_check.prejudge_lines(text)]
-    return out
+        asks = ("有哪一句先說了答案，或叫他不要標、最多算小問題？", "有就拿掉再送", "只是說明看什麼就照送")
+        if strict and text.strip():
+            line = f"~ WARN REVIEW_REQUEST {path}: 審查的人會讀到「{' '.join(text.split())}」。{asks[0]}{asks[1]}"
+            left, said = read_by_director("review_pack", pathlib.Path(path).resolve().parent, [line], text)
+            out, notes = out + left, notes + said
+        elif text.strip():
+            notes.append(f"~ NOTE REVIEW_REQUEST {path} " + neighbour("_runtime").sibling_ask("審查的人會讀到：", text, *asks))
+    return out, notes
 
 
 def counts(line):
@@ -1177,8 +1188,8 @@ def main(argv=None):
         print(f"BORROW_TABLE: {'WARN' if borrow else 'OK'} reports={len(a.report)} warnings={len(borrow)}")
         warned = warned or bool(borrow)
     if a.review_request:  # 5.0.0 (KI-172): hint only
-        hints = review_request_warnings(a.review_request)
-        for w in hints:
+        hints, said = review_request_warnings(a.review_request, a.strict)
+        for w in hints + said:
             print(w)
         print(f"REVIEW_REQUEST: {'WARN' if hints else 'OK'} files={len(a.review_request)} warnings={len(hints)}")
         warned = warned or bool(hints)
@@ -1190,10 +1201,11 @@ def main(argv=None):
             return 2
         if not a.resume and not a.repo:
             print("~ WARN nothing compared: give --resume and/or --repo")
-        dups = dup_warnings(a.dup, pool, a.threshold)
+        dups, near = dup_warnings(a.dup, pool, a.threshold)
+        print("\n".join([*near, "    分數只看字像不像，只用來排序；是不是同一件事，讀過再說"])) if near else None
         if dups:
-            near = pathlib.Path(a.repo[0]) if a.repo else pathlib.Path(pool[0][0].rsplit(":", 1)[0]).resolve().parent
-            dups, said = read_by_director("same_work", near, dups, a.dup)
+            home = pathlib.Path(a.repo[0]) if a.repo else pathlib.Path(pool[0][0].rsplit(":", 1)[0]).resolve().parent
+            dups, said = read_by_director("same_work", home, dups, a.dup)
             print("\n".join(dups + said))
         print(f"DUP_CHECK: {'WARN' if dups else 'OK' if pool else 'NOT_CHECKED'} compared={len(pool)} matches={len(dups)} threshold={a.threshold:g}")
         warned = warned or bool(dups)

@@ -62,7 +62,7 @@ On the first day you say “never connect to my bank account”. It writes that 
 
 ![ben3]
 
-“Free up some space for me.” The AI is about to throw away the 2019 photo album. {{mid_air}} there are photos in there, and once deleted they cannot be brought back. Delete them? You say “not yet”, and the photos are still there.
+“Free up some space for me.” The AI is about to throw away the 2019 photo album. {{mid_air}} there are photos in there, and once deleted they cannot be brought back. Delete them? You say “not yet”, and the photos are still there. Files inside the project go to a recycle folder first: no question, and you can always get them back.
 
 ### 4. A broken chat is no lost work
 

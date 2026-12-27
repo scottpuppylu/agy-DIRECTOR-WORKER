@@ -443,8 +443,7 @@ def project_lines_of(path, text, config=None, now=None, stdin_text=""):
         old = load("check_future_time").stale_header(text, moment)
         if old:
             out.append(f"~ WARN RESUME_HEADER_OLD 開頭四行停在 {old[0]}，下面已經記到 {old[1]}：先看下面最新一段，再把開頭改成現況")
-        line = load("request_ledger").start_line(path.resolve().parent, config)
-        out += [line] if line else []
+        first, waiting = len(out), False
         call = json.loads(stdin_text) if stdin_text.strip() else None
         notices = load("notices")
         state = notices.home(path.resolve().parent)
@@ -453,6 +452,11 @@ def project_lines_of(path, text, config=None, now=None, stdin_text=""):
                 notices.forget(state, str(call.get("session_id") or "-"))
             out += notices.told(state, str(call.get("session_id") or "-"), call.get("source") == "compact")  # KI-511
             out += notices.take(state, str(call.get("session_id") or "-"))
+            waiting = any(re.match(r"~ (?:WARN|NOTE) ", line) for text in out[first:] for line in text.splitlines())
+            if call.get("source") != "compact":  # 6.1.0 (KI-540): known now, and not only when the round is over
+                out += known_now(path.resolve().parent)
+        line = None if waiting else load("request_ledger").start_line(path.resolve().parent, config)  # the same findings once, not in two forms
+        out[first:first] = [line] if line else []
         if isinstance(call, dict) and state is not None and call.get("source") != "compact" and not call.get("agent_id"):  # KI-394: another one takes over
             out += taken_over(path.resolve().parent, str(call.get("session_id") or ""))
         if isinstance(call, dict) and call.get("source") == "compact" and call.get("transcript_path"):  # KI-360
@@ -464,6 +468,18 @@ def project_lines_of(path, text, config=None, now=None, stdin_text=""):
     except Exception:  # noqa: BLE001 - a hook never fails, and the state itself is printed already
         pass
     return out
+
+
+def known_now(director):
+    """6.1.0 (KI-540): what a start can see and the check before a stop used to be the first to say: timers nobody closed, items whose time has come, a
+    setting whose review is due (stop_gate.start_lines)."""
+    try:
+        spec = importlib.util.spec_from_file_location("dw_resume_stop", pathlib.Path(__file__).with_name("stop_gate.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return [f"~ WARN {line if len(line) < 260 else line[:259] + '…'}" for line in module.start_lines(director)[:5]]
+    except Exception:  # noqa: BLE001 - the check before a stop says it all the same
+        return []
 
 
 def taken_over(director, session, seconds=8):

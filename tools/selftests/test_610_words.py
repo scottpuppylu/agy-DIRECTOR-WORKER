@@ -308,6 +308,30 @@ def test_610_words_who_reviews_the_coordinator(tmp):
     check("610 a10 nobody says who it is: not looked at, in so many words", any("NOT_CHECKED COORDINATOR names" in n for n in notes), notes)
 
 
+def test_610_words_a_name_that_holds_the_coordinators(tmp):
+    """KI-515: a name that only holds the coordinator's (Claude 總監, Director Opus) was taken for somebody else, so the coordinator could sign for his own
+    work under it; 6.0.1 stopped that. It counts as the coordinator until the Director kept one line that it is another person (Art Director Chen)."""
+    base = tmp / "w610_holds"
+    f502_write(base, {"orders/WO-001-a.md": "PRIMARY_WORKER = 總監\nDW_RULES = 6.0.0\n", "evidence/DELIVERY.json": json.dumps({"order": "WO-001", "candidate": "a" * 40, "verdict": "V.md"})})
+
+    def look(module, reviewer, managed="PO"):
+        _write_text(base / "V.md", f"# GATE VERDICT\nREVIEWER: {reviewer}\nMANAGED_BY: {managed}\n")
+        notes = []
+        return module.coordinator_review_problems(base, notes), " ".join(notes)
+    gate = load_tool_240("gate_check")
+    signs = {who: bool(look(gate, who)[0]) for who in ("總監", "Claude 總監", "總監本人", "Director Opus", "小王", "PO")}
+    check("610 a10 his own name with something beside it signs nothing", list(signs.values()) == [True] * 4 + [False] * 2, signs)
+    check("610 a10 nor does one who answers to him", bool(look(gate, "小王", "Claude 總監")[0]) and not look(gate, "小王", "PO")[0])
+    found, notes = look(gate, "Art Director Chen")
+    line = re.search(r"judged (J-\w+) 同意", notes)
+    check("610 a10 another person with such a title: stopped once, with the line that says so", bool(found) and line is not None, notes)
+    run("consent.py", "judged", line[1] if line else "J-0", "同意", "--cwd", base, "--note", "客戶的美術總監，不是我")
+    check("610 a10 kept: goes, and the reason is printed", not look(gate, "Art Director Chen")[0] and "客戶的美術總監" in look(gate, "Art Director Chen")[1] and bool(look(gate, "Claude 總監")[0]), look(gate, "Art Director Chen"))
+    broken = mutant(TOOLS / "gate_check.py", [("            read[name] = named_as(name, coordinators)\n", "            read[name] = False\n")], "w610_holds")
+    if broken is not None:
+        killed("610 a10 a name that holds his", not look(broken, "Claude 總監")[0])
+
+
 def test_610_words_times_units_and_reviews(tmp):
     """A12, B4, B13: which time is a record is seen from its place; a unit is asked for in a performance row only; a review that ran is seen from its fields."""
     times, now = load_tool_240("check_future_time"), datetime.datetime.fromisoformat("2026-12-12T15:45:00+08:00")

@@ -1,6 +1,6 @@
 # 變體版本同步表（VARIANT_SYNC）
 
-本變體（`agy-DIRECTOR-WORKER` `6.1.0+agy.15`）跟隨基板 `6.1.0`（commit `e328861`，還沒發版）。合入新的基板凍結版時，`BASE_COMMIT` 和〈覆寫〉表一起改。
+本變體（`agy-DIRECTOR-WORKER` `6.1.0+agy.15`）跟隨基板 `6.1.0`（commit `807fa6d`，還沒發版）。合入新的基板凍結版時，`BASE_COMMIT` 和〈覆寫〉表一起改。
 
 檢查（不寫檔、不花額度）：
 
@@ -12,7 +12,7 @@ python -B -I -X utf8 tools/base_sync_check.py --sync --latest <最新基板版�
 
 ```text
 BASE_VERSION = 6.1.0        # 跟的基板版本，要和 BASE_VERSION 檔一樣
-BASE_COMMIT = e328861   # 合併進來的基板 commit（7～40 位 hex）
+BASE_COMMIT = 807fa6d   # 合併進來的基板 commit（7～40 位 hex）
 <!-- 6.1.0：BASE_COMMIT 是合併時的基板 6.1.0 提交；基板發版前再有提交時，合進來後一起改。 -->
 MAX_BEHIND_MINOR = 1        # 最新基板多出幾個 MINOR 還算可以；超過就 WARN
 ```
@@ -30,10 +30,12 @@ MAX_BEHIND_MINOR = 1        # 最新基板多出幾個 MINOR 還算可以；超�
 | `START.md` | 給 AI 讀的入口：第 1 節選版本和基板一字不差，第 2 節是 Antigravity 的讀法和安裝，檔案地圖多一列平台說明 |
 | `CHANGELOG.md` | 變體自己的版本歷史（基板原檔完整保存於 `CHANGELOG-upstream.md`） |
 | `VERSION` | 變體版號 `6.1.0+agy.15`（PEP 440 接續 `3.0.0-agy.7`、`4.0.0+agy.8` 不歸 1；基板版號在 `BASE_VERSION`） |
+| `tools/selftests/test_b20_doctor.py` | KI-560：這一組讀的是 Claude Code 的設定，`doctor.py` 要當成 Claude Code 來問；等基板收進去就拿掉 |
+| `tools/selftests/test_b20_consent.py` | KI-538：弄壞的那一份要用它自己的讀法，不能繞去這個平台的 `consent_reader`，不然等於沒測；等基板收進去就拿掉 |
 
 ## 所屬系列
 
-本變體＝基板 `6.1.0`（`e328861`）＋`adapters/antigravity/`。五個版本的網址和適合誰用見 `README.md`「選哪一個版本」，版號看各自的發行頁。
+本變體＝基板 `6.1.0`（`807fa6d`）＋`adapters/antigravity/`。五個版本的網址和適合誰用見 `README.md`「選哪一個版本」，版號看各自的發行頁。
 
 ## 新增（只有這個變體有）
 
@@ -42,7 +44,7 @@ MAX_BEHIND_MINOR = 1        # 最新基板多出幾個 MINOR 還算可以；超�
 
 ## 沿用上游（和基板逐位元組相同）
 
-覆寫 3 檔（`CHANGELOG.md`、`VERSION`、`START.md`）；其餘全部沿用，理由見 `adapters/antigravity/BASE_SYNC.json`；agy 自己說法的句子登記在 `adapters/antigravity/VARIANT.json` 的 `readme_words`，回歸測試登記在 `adapters/antigravity/REGRESSIONS.json`。
+覆寫 5 檔（`CHANGELOG.md`、`VERSION`、`START.md` 和兩個測試檔）；其餘全部沿用，理由見 `adapters/antigravity/BASE_SYNC.json`；agy 自己說法的句子登記在 `adapters/antigravity/VARIANT.json` 的 `readme_words`，回歸測試登記在 `adapters/antigravity/REGRESSIONS.json`。
 
 ## 拿掉（NOT_PORTED）
 

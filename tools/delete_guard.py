@@ -3,6 +3,7 @@ still needed.) Never deletes. Without --trash it only reads.
 
   delete_guard.py [PATH ...] [--list FILE] [--repo DIR ...] [--refs GLOB ...] [--no-basename]
   delete_guard.py ... --trash [--root DIR] [--project-trash]      4.0.0 B7 (N7): check, then move to the trash
+  delete_guard.py --trash PATH ...                                 6.1.0 (KI-544): the way hook_guard gives instead of rm
   delete_guard.py --restore PATH [--root DIR]                      put the newest trashed copy of PATH back
   delete_guard.py --trash-list [--root DIR]                        list the project trash
 
@@ -14,6 +15,12 @@ then `TRASH: moved n`. --restore puts the newest copy back and refuses when some
 (`RESTORE: REFUSED`, exit 1); `RESTORE: NOT_FOUND` exit 1 when the trash has no copy. A candidate that is not there
 moves nothing either (`TRASH: NOT_RUN`, exit 1). Copies in the system recycle bin
 are restored from the system's own recycle bin. Emptying .dw_trash is a person's decision, never a tool's.
+
+6.1.0 (KI-544): --trash with no --repo and no --refs moves files of THIS project into its own .dw_trash and asks nobody, for they can be had
+again. It moves nothing (`TRASH: ASK_FIRST`, exit 1) when one lies outside the project, is a link, is on another disk, is a record of the project,
+belongs to another repository, lies in an evidence folder or is named by a work order, a report or a resume file (hook_guard.must_stay; whether
+another conversation uses it is looked at by the hook, which knows whose call it is). The last line says how much the folder holds now.
+--restore and --trash-list find the nearest .dw_trash above the current folder when --root is not given.
 
 Candidates come from the arguments and from --list (one path per line; blank lines and `#` lines skipped). Each
 candidate is looked for as its full text (with / and \\ both tried) and, unless --no-basename, as its file name:
@@ -215,11 +222,38 @@ def dw_common():
     return module
 
 
+def trash_size(root):
+    """`回收處現在 12.3 MB，3 次` of the project trash of ROOT."""
+    base, size = pathlib.Path(root).resolve() / dw_common().TRASH_DIR, 0
+    for folder, _, files in os.walk(base):
+        size += sum(os.lstat(os.path.join(folder, f)).st_size for f in files)
+    return f"回收處現在 {size / 1e6:.1f} MB，丟過 {len(dw_common().trash_entries(root))} 件：{base.as_posix()}（清空要使用者同意）"
+
+
+def move_away(cands):
+    """--trash alone: what hook_guard.must_stay() has nothing against goes to the recycle folder of its project; the exit code."""
+    spec = importlib.util.spec_from_file_location("dw_hook_guard", pathlib.Path(__file__).with_name("hook_guard.py"))
+    guard = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(guard)
+    top, stays = guard.must_stay({"cwd": os.getcwd()}, cands, alone=True)
+    if stays:
+        print(f"TRASH: ASK_FIRST {stays}；什麼都沒搬，先問使用者（工作線、子代理回報總監）")
+        return 1
+    common = dw_common()
+    for cand in cands:
+        entry = common.trash(cand, top, use_system=False)
+        print(f"TRASHED {cand} -> {entry['stored']}")
+        print(f"  找回：python -I -X utf8 \"{pathlib.Path(__file__).as_posix()}\" --restore {common.shell_words([entry['original']])}")
+    print(f"TRASH: moved {len(cands)}。{trash_size(top)}")
+    return 0
+
+
 def trash_only(a):
     """--restore / --trash-list: no reference check; the exit code."""
     common = dw_common()
     if a.trash_list:
         entries = common.trash_entries(a.root)
+        print(trash_size(a.root)) if entries else None
         for e in entries:
             print(f"  {e.get('at')} {e.get('original')} -> {e.get('stored')}")
         print(f"TRASH: {len(entries)} entries in {pathlib.Path(a.root).resolve() / common.TRASH_DIR}")
@@ -249,7 +283,7 @@ def main(argv=None):
     ap.add_argument("--trash", action="store_true", help="4.0.0: when every candidate is CLEAN, move them to the trash")
     ap.add_argument("--restore", metavar="PATH", help="4.0.0: put the newest trashed copy of PATH back")
     ap.add_argument("--trash-list", action="store_true", help="4.0.0: list the project trash")
-    ap.add_argument("--root", default=".", help="folder that holds .dw_trash (default: the current folder)")
+    ap.add_argument("--root", help="folder that holds .dw_trash (default: the current folder)")
     ap.add_argument("--project-trash", action="store_true", help="always .dw_trash, never the system recycle bin")
     ap.add_argument("--keep", metavar="FILE", help="5.0.0: keep list; nothing on it may be a candidate or reclaimed")
     ap.add_argument("--reclaim", metavar="FILE", help="5.0.0: reclaim list; every candidate must be on it")
@@ -261,6 +295,9 @@ def main(argv=None):
     except ValueError as error:
         print(f"FAIL input: --words64: {type(error).__name__}: {error}")
         return 2
+    if a.root is None:
+        here = pathlib.Path.cwd()
+        a.root = next((str(p) for p in (here, *here.parents) if (p / dw_common().TRASH_DIR).is_dir()), ".") if a.restore or a.trash_list else "."
     if a.restore or a.trash_list:
         return trash_only(a)
     try:
@@ -278,6 +315,8 @@ def main(argv=None):
         print(f"FAIL input: --keep/--reclaim: {type(error).__name__}: {error}")
         return 2
     lists = list_problems(cands, keep, reclaim)
+    if a.trash and not (a.repo or a.refs or a.keep or a.reclaim or a.record):
+        return move_away(cands)
     git = shutil.which("git") if a.repo else None
     if a.repo and not git:
         print("FAIL input: --repo needs git on PATH")

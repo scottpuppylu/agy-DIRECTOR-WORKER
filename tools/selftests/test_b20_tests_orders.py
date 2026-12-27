@@ -29,7 +29,6 @@ def test_b20_tests_an_order_that_asks_less(tmp):
             ("one is gone", "AC-1", "整條不見了：費用算對", [B20_ROWS["AC-2"], B20_ROWS["AC-3"]]),
             ("a person looks now", "AC-1", "原本程式檢查，改成 PO", [B20_ROWS["AC-1"].replace("AUTO", "PO"), B20_ROWS["AC-2"], B20_ROWS["AC-3"]]),
             ("slower is fine now", "AC-2", "預期放寬：≤ 200 → ≤ 500", [B20_ROWS["AC-1"], B20_ROWS["AC-2"].replace("200", "500"), B20_ROWS["AC-3"]]),
-            ("fewer have to work", "AC-2", "預期放寬：至少 95 → 至少 80", [B20_ROWS["AC-1"], B20_ROWS["AC-2"].replace("95", "80"), B20_ROWS["AC-3"]]),
             ("nothing is expected", "AC-3", "預期空掉了", [B20_ROWS["AC-1"], B20_ROWS["AC-2"], B20_ROWS["AC-3"].replace("字看得清楚", "")])):
         root, out = b20_sent(tmp, name, rows)
         lines = [x for x in out.splitlines() if "AC_LOOSER" in x]

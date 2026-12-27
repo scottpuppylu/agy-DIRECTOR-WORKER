@@ -15,9 +15,10 @@ optionally item / 項目, evidence / 證據, critical / 關鍵, weight / 權重;
   critical  yes / true / x / ✓ / 是 marks the item as on the critical path; the critical items not at 100 are listed
             after the table, so the next step is the one that unblocks the most
   weight    a number, default 1; the total is the weighted mean of the counted scores
-  visibility  (2.3.0) how much a player sees the item: high / medium / low (高 / 中 / 低). A high item whose phase
-            says it is deferred ("after alpha", 延後, later) needs a recorded owner decision in decision / 決定
-            (a decision ID or a file); without one it gets a WARN: what the player sees is not pushed out unasked
+  visibility  (2.3.0) how much a player sees the item: high / medium / low (高 / 中 / 低). A high item that is not at
+            100 and has a phase needs a recorded owner decision in decision / 決定 (a decision ID or a file); without
+            one it gets a WARN: what the player sees is not pushed out unasked. Whether the phase means later is
+            read by the Director, not guessed from its words (6.1.0, KI-515)
   depends_on  (2.4.0) the IDs this item waits for (depends on / 依賴 / 前置; separated by `;`, `,` or spaces; a JSON
             list). When any row has one, a depends_on column and a READY_NOW line are added: the items not at 100 whose
             dependencies are all counted 100 (a capped 100 does not unblock), so "what can start now" is read off the
@@ -57,8 +58,6 @@ HEADERS = {"id": ("id", "編號", "#"), "item": ("item", "項目", "內容", "na
            "phase": ("phase", "when", "scope", "階段", "時程"), "decision": ("decision", "owner decision", "決定"),
            "depends_on": ("depends_on", "depends on", "depends", "dependencies", "依賴", "前置")}
 VISIBILITY = {"high": "high", "medium": "medium", "low": "low", "高": "high", "中": "medium", "低": "low", "": ""}
-DEFERRED = re.compile(r"after\s*-?\s*alpha|post\s*-?\s*alpha|alpha\s*(?:後|之後)|延後|deferred|later", re.I)
-SEVERITY = re.compile(r"^(?:P[0-4]|S[0-4]|critical|major|minor|blocker|嚴重|重大|輕微)\b", re.I)  # 5.1.0 (KI-333)
 YES = {"yes", "y", "true", "x", "✓", "✔", "是", "1", "critical"}
 SCHEMA = "completion-v1"
 
@@ -194,15 +193,12 @@ def score_items(items, root, base="the table's folder (--root DIR changes it)"):
             warnings.append(f"{ident}: {note}{where}")
         seen_by = VISIBILITY.get(str(item.get("visibility") or "").strip().lower())
         if seen_by is None:
-            wrong = str(item.get("visibility")).strip()
             problems.append(f"{ident}: visibility {item.get('visibility')!r} is not high / medium / low (高 / 中 / 低; "
-                            "leave it empty when it is not known)"  # 5.1.0 (KI-333)
-                            + (f"; {wrong} is a severity (P0 / P1 / P2), not a visibility: this table has no severity "
-                               "column, write `yes` in critical / 關鍵 for the item that blocks the rest" if SEVERITY.match(wrong) else ""))
+                            "leave it empty when it is not known; what blocks the rest is `yes` in critical / 關鍵)")
             continue
-        if seen_by == "high" and DEFERRED.search(str(item.get("phase") or "")) and blank(item.get("decision")):
+        if seen_by == "high" and counted < 100 and not blank(item.get("phase")) and blank(item.get("decision")):
             warnings.append(f"{ident}: high player visibility marked {str(item.get('phase')).strip()!r} without a "
-                            "recorded owner decision (write the decision ID or file in decision / 決定)")
+                            "recorded owner decision (put off? write the decision ID or file in decision / 決定)")
         rows.append({"id": ident, "visibility": seen_by, "item": str(item.get("item") or "").strip(), "written": written, "score": counted,
                      "weight": weight, "critical": flag(item.get("critical")), "evidence": paths, "note": note,
                      "depends_on": dep_ids(item.get("depends_on"))})

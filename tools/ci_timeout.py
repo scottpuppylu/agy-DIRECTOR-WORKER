@@ -19,7 +19,8 @@ Without --apply it only reports. Per job one line:
   CI_TIMEOUT NOTE      ...                       hint, never a failure
 Only the job keys directly under `jobs:` (two spaces in) are read; a job's own `timeout-minutes:` sits four spaces
 in. A step's timeout-minutes (deeper) is left alone. Workflows are tracked files: --apply writes them in the
-worktree given by --repo only; commit them like any other change. setup_project_settings.py --apply runs this too.
+worktree given by --repo only; commit them like any other change. setup_project_settings.py shows these lines too and
+never writes them (6.1.0, KI-504): the workflows are the project's own.
 """
 import argparse
 import json

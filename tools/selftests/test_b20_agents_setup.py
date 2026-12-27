@@ -85,8 +85,9 @@ def b20_as_510(settings, change=lambda data: None):
 
 
 def b20_hooks(settings):
-    """{(event, program): hook}. hook_json.py (the Claude Code version) only gives the answer of the program after it another form."""
-    return {(event, next((n for n in re.findall(r"[\w-]+\.py", h["command"]) if n != "hook_json.py"), "")): h for event, entries in json.loads(settings.read_text(encoding="utf-8"))["hooks"].items()
+    """{(event, program): hook}. hook_json.py (the Claude Code version) only gives the answer of the program after it another form;
+    fast_start.py (KI-517) only starts the program after it."""
+    return {(event, next((n for n in re.findall(r"[\w-]+\.py", h["command"]) if n not in ("hook_json.py", "fast_start.py")), "")): h for event, entries in json.loads(settings.read_text(encoding="utf-8"))["hooks"].items()
             for e in entries for h in e["hooks"]}
 
 
@@ -134,7 +135,7 @@ def test_b20_agents_hooks_say_how_long(tmp):
     setup = load_tool_240("setup_project_settings")
     entry = lambda *a, **k: setup.hook_entry(*a, **k)["hooks"][0].get("onFailure")  # noqa: E731
     check("b20 476 which guards stop", [entry(None), entry(None, mode="ask"), entry(None, mode="block"), entry(tmp), entry(None, "worker")]
-          == [None, "block", "block", "block", "block"])
+          == ["block"] * 5)  # 6.1.0 (KI-556): the remind mode too
     with_profile = {"hooks": [{"command": 'python hook_guard.py --profile worker', "onFailure": "continue"}]}
     check("b20 476 with a profile it is always block, as before", setup.keep_failure(setup.hook_entry(None, "worker"), with_profile)["hooks"][0]["onFailure"] == "block")
 

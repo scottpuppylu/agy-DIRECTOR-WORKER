@@ -25,8 +25,8 @@ or, with `--candidate SHA`, the candidate commit's tree against its merge base w
 hand in). A `REQUIRED_BASIS:` line says which. A file staged and then put back as it was is MISSING.
 
 2.2.5 (B10, shared checkout; ported from the DeepSeek port's 2.2.4-ds.4 B2): when several workers share one checkout
-the four states above hold the other workers' files too. With --shared, or when the order's WORKTREE line says 共用 /
-shared, only this order's work is counted: the commits in merge-base..HEAD (or ..--candidate) whose message names the
+the four states above hold the other workers' files too. With --shared, or when the order's WORKTREE says 共用 / shared
+first or first in the brackets behind the path, only this order's work is counted: the commits in merge-base..HEAD (or ..--candidate) whose message names the
 order ID (`WO-12: ...`; the leading WO-n of the title and of the file name), each commit's own files (one commit at a
 time, not the sum of the branch), plus, without --candidate, uncommitted files inside SCOPE. Anything else changed in
 the checkout prints `OTHER path` and is not checked; an out-of-scope file in this order's own commit is still OUTSIDE.
@@ -82,21 +82,7 @@ safety = importlib.util.module_from_spec(_spec)  # 3.0.0 B4: order_limits / prot
 _spec.loader.exec_module(safety)
 
 
-def parse_list(text, key):
-    """Items of a `KEY:` line followed by `- item` lines; None when the key is missing. ` #` starts a comment; an item
-    written in backticks (`- `a #b.txt``) is taken as it is, so a name holding ` #` round-trips (S02)."""
-    lines = text.splitlines()
-    for n, line in enumerate(lines):
-        if re.fullmatch(rf"\s*{key}\s*[:：]\s*", line):
-            items = []
-            for item in lines[n + 1:]:
-                m = re.match(r"\s*-\s+(.*)", item)
-                if not m:
-                    break
-                quoted = re.fullmatch(r"`([^`]+)`(?:\s+#.*)?\s*", m.group(1))
-                items.append(quoted.group(1) if quoted else re.split(r"\s+#", m.group(1))[0].strip())
-            return items
-    return None
+parse_list, not_utf8 = _common.parse_list, _common.not_utf8
 
 
 def orders_in(director):
@@ -254,12 +240,11 @@ def order_ids(text, path):
 
 
 def shared_mode(text, flag):
-    """2.2.5 (from ds.4 B2): on with --shared, or when the order's WORKTREE field says the workers share one checkout
-    (共用 / shared)."""
+    """2.2.5 (from ds.4 B2): on with --shared, or when the fixed word 共用 / shared stands first in the order's WORKTREE field or first in the
+    brackets behind its path (`<path>（共用；…）`). The word inside a path or a sentence is no such value (6.1.0, KI-515); same_checkout() finds a shared folder by its path."""
     if flag:
         return True
-    m = re.search(r"^[ \t]*WORKTREE[ \t]*=[ \t]*(.*)$", text, re.M)
-    return bool(m and re.search(r"共用|shared", m.group(1), re.I))
+    return bool(re.search(r"^[ \t]*WORKTREE[ \t]*=[ \t]*(?:[^\n（(]*[（(][ \t]*)?[`*]*(?:共用|shared\b(?![\w/\\.-]))", text, re.M | re.I))
 
 
 def same_checkout(order, text):
@@ -662,7 +647,7 @@ def main():
     beside = [] if shared else same_checkout(order, text)
     if beside:
         notes.append(f"the same WORKTREE folder is named by {', '.join(beside[:4])}{' ...' if len(beside) > 4 else ''}; if they still work there, "
-                     "say so with --shared or `共用` in WORKTREE")
+                     "say so with --shared or `WORKTREE = <path>（共用）`")
     config, problems = safety.load_config(order, a.config)  # 3.0.0 B4: size limits and protected tests
     problems = [p for p in problems if "cannot be read" in p or "not a JSON object" in p
                 or p.startswith(("SAFETY order_limits", "SAFETY protected_tests"))]
@@ -809,30 +794,6 @@ def main():
           + ("" if required is None else f" missing={len(missing)}") + (" oversize=1" if oversize else "")
           + (f" shared=1 others={len(others)}" if shared else ""))
     return 1 if hits else 0
-
-
-def not_utf8(error, argv=None):
-    """2.2 (v2.1.0 known issue): one line, never a traceback, for an input file that is not UTF-8 text. It names the
-    file when it is on the command line or in a folder there (text files only: .md .json .jsonl .txt .log)."""
-    import itertools
-    named = []
-    for arg in (sys.argv[1:] if argv is None else argv):
-        path = pathlib.Path(arg)
-        try:
-            files = [path] if path.is_file() else (list(itertools.islice(
-                (p for p in path.rglob("*") if p.suffix.lower() in (".md", ".json", ".jsonl", ".txt", ".log")
-                 and ".git" not in p.parts), 2000)) if path.is_dir() else [])
-        except (OSError, ValueError):
-            files = []
-        for file in files:
-            try:
-                file.read_bytes().decode("utf-8")
-            except UnicodeDecodeError:
-                named.append(str(file))
-            except OSError:
-                pass
-    where = f" ({', '.join(dict.fromkeys(named[:3]))})" if named else ""
-    return f"a file is not UTF-8 text{where}: {error.reason} at byte {error.start}; save it as UTF-8 and run again"
 
 
 if __name__ == "__main__":

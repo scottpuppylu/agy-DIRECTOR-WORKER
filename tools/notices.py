@@ -49,7 +49,7 @@ KEEP_SESSIONS = 20
 KEEP_SOURCES = 40
 LINES, REST, KEEP_REST = 3, "notices_rest.json", 60  # KI-388: lines a time; the ones kept for later, for the last 20 conversations
 TOLD = "told.json"  # KI-511: what each conversation has of what the user decided
-TOLD_TALK, TOLD_FULL, TOLD_LEAST = 4000, 100, 300  # characters of all of it until a compaction; kept for the line that says it is full; no list
+TOLD_TALK, TOLD_FULL, TOLD_LEAST = 1200, 100, 100  # characters of all of it until a compaction; kept for the line that says it is full; no list
 #                                                                  in less room than this; lines at one tool call
 PROBLEMS, IDLE = "problems.json", 5  # KI-395; a check that spoke this often about nothing anybody handled is named in the report
 FIRST = ("heard:", "stop:", "brief")  # what the user said goes before how the last turn ended, then the card, then the project's lists
@@ -220,10 +220,12 @@ def told(state_dir, session, again=False):
             notes["register"] = unread
         news = [line for line in [back, *(said for name, said in notes.items() if name not in asked)] if line]  # a note once to the project
         room = min(have.TOLD_CHARS, TOLD_TALK - TOLD_FULL - used) - sum(len(line) + 1 for line in news)
-        text, over = have.told_pick(his, rest, index, fresh, room) if room >= TOLD_LEAST else (None, [r for r in his if fresh is None or r[0] in fresh])
+        text, over = have.told_pick(his, rest, index, fresh, min(room, 300) if fresh is not None else room) if room >= TOLD_LEAST else (None, [r for r in his if fresh is None or r[0] in fresh])
         text, full = "\n".join(filter(None, [text, *news])), bool(book.get("full"))
         if over and room < TOLD_LEAST and not full:
-            text, full = "\n".join(filter(None, [text, f"~ 使用者定過的事又有 {len(over)} 條新增或改動，這次對話能給的已經滿了：have_it.py told"])), True
+            text, full = "\n".join(filter(None, [text, f"~ 使用者定過的事又有 {len(over)} 條新增或改動，這次對話能給的已經滿了：dw.py have \"要做的事\" 會挑出相關的"])), True
+        if again or before is None:  # what a start says is not said again until the next compaction
+            _load("rule_hints").said_anew(state, session, re.findall(r"(?m)^(\S+?)(?:（講過 \d+ 次）)? ", text or ""))
         data[session] = {"mark": file_marks([*base, *more]), "rows": now, "files": more, "used": used + len(text), "full": full}
         write_json(state, TOLD, {**dict(list(data.items())[-KEEP_SESSIONS:]), "asked": list(notes)})
         return [text] if text else []

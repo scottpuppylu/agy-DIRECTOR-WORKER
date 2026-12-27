@@ -1,17 +1,17 @@
 {
  "_about": "what the page asks the reader, [中文, English]; `stops`, `forms` and `said` are what the real guard does and prints in a small project (tools/readme_build.py --ask-guard writes them after a change of the guard); tools/selftests/test_i610_readme.py goes red when they are not true any more",
- "said": {"git push origin main": "BLOCKED by hook_guard [G02]: 這一步還沒執行：推送要先有使用者的同意，現在查不到紀錄。\n……還沒問：先問他一次（工作線和子代理回報總監），不要換別的寫法做同一件事。"},
+ "said": {"git push origin main": "BLOCKED by hook_guard [G02]: 還沒執行：推送要先有使用者的同意，查不到紀錄。\n……還沒問：先問他（工作線、子代理回報總監），不要換寫法或工具去做同一件事。"},
  "items": [
   {"show": "git push origin main", "about": ["把程式送上網路", "Sends your program to the internet"], "stops": true, "why": ["送出去就收不回來。它先查：你同意過這一次嗎？查不到就停，並把停下的理由印給 AI 看。", "Once it is out you cannot take it back. The guard looks for your yes first. If there is none, it stops and prints the reason for the AI to read."]},
   {"show": "echo \"git push 之前先問\"", "about": ["只是印出一句話", "Only prints a sentence"], "stops": false, "why": ["引號裡的字是資料，不是指令。它看的是「真正會執行哪一句」，不是看到關鍵字就停。", "Words inside quotes are data, not a command. It looks at what will really run; it does not jump at a keyword."]},
-  {"show": "rm -rf album", "about": ["刪掉整本相簿，裡面的照片還沒存過版本", "Deletes a whole album; the photos were never committed"], "stops": true, "why": ["沒存過版本，刪了就救不回來。先問你。", "They were never committed, so a delete is final. It asks you first."]},
+  {"show": "rm -rf album", "about": ["刪掉整本相簿，裡面的照片還沒存過版本", "Deletes a whole album; the photos were never committed"], "stops": true, "why": ["沒存過版本，直接刪就救不回來。它會先改搬到回收處，隨時找得回來；搬不了（例如別的對話正在用）才問你。", "They were never committed, so a delete is final. They go to a recycle folder instead, where you can get them back; it asks you only when they cannot be moved, for example because another chat is using them."]},
   {"show": "npm test", "about": ["跑測試", "Runs the tests"], "stops": false, "why": ["每天要跑幾十次的事，不該有人攔。", "This happens dozens of times a day. Nobody should stand in the way."]},
   {"show": "cat .env", "about": ["把密碼檔印出來看", "Prints the password file"], "stops": true, "why": ["密碼一印出來就進了對話紀錄。這一種你同意了也不放行，它會改說「需要哪一個密碼、為什麼」。", "A printed password stays in the chat log. Your yes does not open this one; the AI says which password it needs and why."]},
   {"show": "psql -c 'SELECT 1'", "about": ["查一下資料庫通不通", "Checks that the database answers"], "stops": false, "why": ["只讀，不改。", "It reads and changes nothing."]},
   {"show": "psql -c 'DROP DATABASE shop'", "about": ["刪掉整個資料庫", "Deletes the whole database"], "stops": true, "why": ["和上一題是同一支程式，差在引號裡那一句。git 和資源回收筒都救不回資料庫。", "Same program as the last one; the difference is the sentence in quotes. Neither git nor the recycle bin brings a database back."]},
   {"show": "bash -c 'git push origin main'", "about": ["把第 1 題包在另一個指令裡", "Number 1, wrapped in another command"], "stops": true, "why": ["它會拆開包裝，看到裡面還是推送。", "It unwraps the command and finds a push inside."]},
   {"show": "git commit -m 'git push 之後再說'", "about": ["存一個版本，說明文字剛好提到推送", "Commits; the message happens to mention a push"], "stops": false, "why": ["說明文字只是文字。存版本在你自己的電腦裡，不用問。", "A message is only text. A commit stays on your own computer, so there is nothing to ask."]},
-  {"show": "git checkout .", "about": ["一次丟掉好幾個檔還沒存的修改", "Throws away unsaved changes in several files"], "stops": true, "why": ["看起來像「切換」，其實會讓沒存的修改全部消失。它先問 git 會丟掉什麼，有東西會不見才停。", "It looks like switching, but every uncommitted change would be gone. The guard asks git what would be lost and stops only if something would."]}
+  {"show": "git checkout .", "about": ["一次丟掉好幾個檔還沒存的修改", "Throws away unsaved changes in several files"], "stops": true, "why": ["看起來像「切換」，其實會讓沒存的修改全部消失。它先問 git 會丟掉什麼，有東西會不見才停，先把修改收起來，再照做。", "It looks like switching, but every uncommitted change would be gone. The guard asks git what would be lost and stops only if something would; the changes are put aside first, then the command runs."]}
  ],
  "forms": [
   {"tool": "Bash", "show": "git -C . push origin main", "about": ["指定資料夾再推", "Names a folder, then pushes"]},

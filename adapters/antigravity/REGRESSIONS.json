@@ -539,6 +539,22 @@
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py",
       "expect": "have_it.py told runs before the brief alone on its line and from DW's folder; a pipe, a redirect, another command, a variable, a bracket or a file of that name elsewhere is stopped; the actions let through write nothing"
+    },
+    {
+      "name": "test_610_agy_the_conversation_of_the_base",
+      "ki": "KI-538",
+      "added": "6.1.0",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py",
+      "expect": "a message of pictures or files alone is the user's and names them; a compaction of the host is seen, so what was said once is said again; a copy of a conversation kept in another project counts only as it is built anew from the host's log; a standing yes is kept beside the host's conversations"
+    },
+    {
+      "name": "test_610_agy_the_flow_of_the_base",
+      "ki": "KI-556",
+      "added": "6.1.0",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py",
+      "expect": "what is there already holds a call once and lets the second try go, in every mode; the same stop is short the second time and whole again after a compaction; a program nobody knows that takes something away is named, not stopped; when the time ends a known verdict counts, a read goes on, a push or a delete never does, and a stop for want of time is HOOK_BUSY in the action log"
     }
   ]
 }

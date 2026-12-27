@@ -5,7 +5,7 @@ def b3b_versions(module, root):
     """{the last word of the line: (is it certain, what it says)} of the lines install.old_versions names."""
     f502_write(root, {"DIRECTOR/INDEX.md": "\n".join([
         "規則包：DIRECTOR-WORK 5.1.0 one", "規則包版本是 v5.1.0 two", "DW_RULES = 5.1.0 three", "DW 5.1.0 needs Python 3.11.0 four",
-        "DW needs Python 3.11.0 five", "the library is 1.2.3 six", "規則包 6.0.0 seven", "the editor add-on 5.0.9 eight"]) + "\n"})
+        "DW needs Python 3.11.0 five", "the library is 1.2.3 six", "規則包 6.0.0 seven", "the editor add-on 5.0.9 eight", "this project follows DIRECTOR-WORK 5.1.0 nine"]) + "\n"})
     lines = (root / "DIRECTOR" / "INDEX.md").read_text(encoding="utf-8").splitlines()
     out = {}
     for said in module.old_versions(root / "DIRECTOR" / "tools", "6.0.0", "5.0.9"):
@@ -15,15 +15,15 @@ def b3b_versions(module, root):
 
 
 def test_b3b_which_line_names_the_pack(tmp):
-    """KI-404 (place 37): only a number right behind the pack's name is the pack's version; a line that only has both words is named as a hint, and --write leaves it alone."""
+    """KI-404 (place 37), KI-515: only a field holds the pack's version for certain; its name in a sentence with another number is a hint, and --write leaves it alone."""
     install = load_tool_240("install")
-    said, want = b3b_versions(install, tmp / "v"), {"one": (True, "5.1.0"), "two": (True, "5.1.0"), "three": (True, "5.1.0"), "four": (True, "5.1.0"), "five": (False, "3.11.0"), "eight": (False, "5.0.9")}
+    said, want = b3b_versions(install, tmp / "v"), {"one": (True, "5.1.0"), "three": (True, "5.1.0"), "eight": (False, "5.0.9"), "nine": (False, "5.1.0")}
     check("b3b 37: what is certain, what is only a hint, and what is neither", said == want, str(said))
     root = tmp / "w"
-    f502_write(root, {"DIRECTOR/DIRECTOR_LOG.md": "# log\n", "DIRECTOR/INDEX.md": "規則包 5.1.0\nDW needs Python 3.11.0\n"})
+    f502_write(root, {"DIRECTOR/DIRECTOR_LOG.md": "# log\n", "DIRECTOR/INDEX.md": "DW_RULES = 5.1.0\nDW needs Python 3.11.0\n"})
     code, out = run("migrate_check.py", "--project", root, "--write")
     text = (root / "DIRECTOR" / "INDEX.md").read_text(encoding="utf-8")
-    check("b3b 37: --write changes the pack's version and not another program's", code == 0 and "3.11.0\n" in text and "規則包 5.1.0" not in text, text + out[-600:])
+    check("b3b 37: --write changes the pack's version and not another program's", code == 0 and "3.11.0\n" in text and "DW_RULES = 5.1.0" not in text, text + out[-600:])
 
 
 def test_b3b_own_checks_are_tried(tmp):

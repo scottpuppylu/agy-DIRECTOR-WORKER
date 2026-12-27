@@ -1,43 +1,43 @@
 {
  "schema": "dw-kept/1",
- "about": "6.0.0 KI-407: where each thing 6.0.1 offered went, when it is not simply still there. Check: python -I -X utf8 tools/regress_all.py --kept previous",
+ "about": "6.0.0 KI-407: where each thing 6.0.1 offered went, when it is not simply still there. Check: python -I -X utf8 tools/regress_all.py --kept previous. This file is public: because and user_words give the reason and the KI or DD number; what the user said is put into a clear sentence first, same meaning and same strength, and his own sentence stays in the local record (KI-553)",
  "from": "6.0.1",
  "rows": [
   {
    "kind": "check",
    "name": "b20 471 release: a shared file is not that of the base: everything",
    "now": "b20 499 a shared file is not that of the base: everything",
-   "because": "KI-499：發版輪改由雲端的計畫逐組決定（使用者 2026-12-26：「測試要減肥，不要做臃腫浪費時間的測試」），計畫的測試跟著改寫"
+   "because": "KI-499：發版輪改由雲端的計畫逐組決定（使用者決定：測試要精簡，證明過的不重跑），計畫的測試跟著改寫"
   },
   {
    "kind": "check",
    "name": "b20 471 release: a tool the platform has its own copy of keeps every Python for who names it",
    "now": "b20 499 a tool the platform has its own copy of: who names it runs on every Python",
-   "because": "KI-499：發版輪改由雲端的計畫逐組決定（使用者 2026-12-26：「測試要減肥，不要做臃腫浪費時間的測試」），計畫的測試跟著改寫"
+   "because": "KI-499：發版輪改由雲端的計畫逐組決定（使用者決定：測試要精簡，證明過的不重跑），計畫的測試跟著改寫"
   },
   {
    "kind": "check",
    "name": "b20 471 release: green with the same files: one Python on each system, and who was seen to need no platform file is not run again",
    "now": "b20 499 the base is green with the same files: who looks at a file of the platform, new tests and old ones too",
-   "because": "KI-499：發版輪改由雲端的計畫逐組決定（使用者 2026-12-26：「測試要減肥，不要做臃腫浪費時間的測試」），計畫的測試跟著改寫"
+   "because": "KI-499：發版輪改由雲端的計畫逐組決定（使用者決定：測試要精簡，證明過的不重跑），計畫的測試跟著改寫"
   },
   {
    "kind": "check",
    "name": "b20 471 release: no base run: everything",
    "now": "b20 499 {}: everything",
-   "because": "KI-499：發版輪改由雲端的計畫逐組決定（使用者 2026-12-26：「測試要減肥，不要做臃腫浪費時間的測試」），計畫的測試跟著改寫"
+   "because": "KI-499：發版輪改由雲端的計畫逐組決定（使用者決定：測試要精簡，證明過的不重跑），計畫的測試跟著改寫"
   },
   {
    "kind": "check",
    "name": "b20 471 release: the base leaves nothing out",
    "now": "b20 499 the same files, but red, cancelled or by a pull request: no proof",
-   "because": "KI-499：發版輪改由雲端的計畫逐組決定（使用者 2026-12-26：「測試要減肥，不要做臃腫浪費時間的測試」），計畫的測試跟著改寫"
+   "because": "KI-499：發版輪改由雲端的計畫逐組決定（使用者決定：測試要精簡，證明過的不重跑），計畫的測試跟著改寫"
   },
   {
    "kind": "check",
    "name": "b20 471 release: the base run is {}: everything",
    "now": "b20 499 {}: everything",
-   "because": "KI-499：發版輪改由雲端的計畫逐組決定（使用者 2026-12-26：「測試要減肥，不要做臃腫浪費時間的測試」），計畫的測試跟著改寫"
+   "because": "KI-499：發版輪改由雲端的計畫逐組決定（使用者決定：測試要精簡，證明過的不重跑），計畫的測試跟著改寫"
   },
   {
    "kind": "check",
@@ -55,7 +55,7 @@
    "kind": "option",
    "name": "tools/regress_all.py --proven",
    "changed": "不再需要：哪些新測試、哪些舊測試、哪一輪證明，都由 selftest.py 的計畫決定，用 --only 傳進來",
-   "because": "KI-499：發版輪改由雲端的計畫逐組決定（使用者 2026-12-26：「測試要減肥，不要做臃腫浪費時間的測試」），計畫的測試跟著改寫"
+   "because": "KI-499：發版輪改由雲端的計畫逐組決定（使用者決定：測試要精簡，證明過的不重跑），計畫的測試跟著改寫"
   },
   {
    "kind": "old test",
@@ -103,7 +103,7 @@
    "checks": [
     "KI-065: selftest.yml has its Windows jobs (and they are covered above):"
    ],
-   "because": "KI-499：發版輪改由雲端的計畫逐組決定（使用者 2026-12-26：「測試要減肥，不要做臃腫浪費時間的測試」），計畫的測試跟著改寫"
+   "because": "KI-499：發版輪改由雲端的計畫逐組決定（使用者決定：測試要精簡，證明過的不重跑），計畫的測試跟著改寫"
   },
   {
    "kind": "old test",
@@ -111,7 +111,7 @@
    "checks": [
     "mutation ki391 CI: no full run:"
    ],
-   "because": "KI-499：發版輪改由雲端的計畫逐組決定（使用者 2026-12-26：「測試要減肥，不要做臃腫浪費時間的測試」），計畫的測試跟著改寫"
+   "because": "KI-499：發版輪改由雲端的計畫逐組決定（使用者決定：測試要精簡，證明過的不重跑），計畫的測試跟著改寫"
   },
   {
    "kind": "old test",
@@ -120,115 +120,115 @@
     "mutation b20 471 workflows: a release leaves out what nobody planned:",
     "b20 471 the workflows:"
    ],
-   "because": "KI-499：發版輪改由雲端的計畫逐組決定（使用者 2026-12-26：「測試要減肥，不要做臃腫浪費時間的測試」），計畫的測試跟著改寫；KI-513：機器和各自的份由計畫一次給，不等 fast 那一台"
+   "because": "KI-499：發版輪改由雲端的計畫逐組決定（使用者決定：測試要精簡，證明過的不重跑），計畫的測試跟著改寫；KI-513：機器和各自的份由計畫一次給，不等 fast 那一台"
   },
   {
    "kind": "check",
    "name": "lang 4.0.0: --po makes a drift an ERROR, exit 1",
    "now": "lang 6.0.1: --po reminds of a drift and stops nothing (KI-514)",
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
   },
   {
    "kind": "check",
    "name": "lang 4.0.0: --po makes simplified characters an ERROR",
    "now": "lang 6.0.1: --po does not judge simplified characters (KI-514)",
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
   },
   {
    "kind": "check",
    "name": "lang 4.0.0: zh-Hant with simplified characters is LANG_SCRIPT",
    "now": "lang 6.0.1: simplified characters are not judged (KI-514)",
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
   },
   {
    "kind": "check",
    "name": "lang 4.0.0: lang_check reads its lists from vocabulary.json",
    "now": "b20 514 no list of characters or words is left",
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
   },
   {
    "kind": "check",
    "name": "lang 4.0.0: mainland terms map to Taiwan terms",
    "now": "b20 514 no list of characters or words is left",
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
   },
   {
    "kind": "check",
    "name": "lang 4.0.0: simplified-only characters hold 这 but not the shared 后 里 面",
    "now": "b20 514 no list of characters or words is left",
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
   },
   {
    "kind": "check",
    "name": "lang 4.0.0: vocabulary.json names the word lists' source (OpenCC, Apache-2.0, three SHA-256)",
    "now": "b20 514 no list of characters or words is left",
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
   },
   {
    "kind": "tool",
    "name": "tools/lang_vocab_gen.py",
    "changed": "字表和詞表拿掉了，產生它的工具跟著拿掉",
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
   },
   {
    "kind": "report",
    "name": "tools/lang_vocab_gen.py LANG_VOCAB",
    "changed": "字表和詞表拿掉了，產生它的工具跟著拿掉",
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
   },
   {
    "kind": "exit code",
    "name": "tools/lang_vocab_gen.py 0",
    "changed": "字表和詞表拿掉了，產生它的工具跟著拿掉",
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
   },
   {
    "kind": "exit code",
    "name": "tools/lang_vocab_gen.py 1",
    "changed": "字表和詞表拿掉了，產生它的工具跟著拿掉",
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
   },
   {
    "kind": "exit code",
    "name": "tools/lang_vocab_gen.py 2",
    "changed": "字表和詞表拿掉了，產生它的工具跟著拿掉",
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
   },
   {
    "kind": "option",
    "name": "tools/lang_vocab_gen.py --check",
    "changed": "字表和詞表拿掉了，產生它的工具跟著拿掉",
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
   },
   {
    "kind": "option",
    "name": "tools/lang_vocab_gen.py --opencc",
    "changed": "字表和詞表拿掉了，產生它的工具跟著拿掉",
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
   },
   {
    "kind": "option",
    "name": "tools/lang_vocab_gen.py --vocab",
    "changed": "字表和詞表拿掉了，產生它的工具跟著拿掉",
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
   },
   {
    "kind": "report",
    "name": "tools/lang_check.py LANG_SCRIPT",
    "changed": "不再點名簡體字",
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
   },
   {
    "kind": "report",
    "name": "tools/lang_check.py LANG_TERMS",
    "changed": "不再點名大陸用語",
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
   },
   {
    "kind": "report",
    "name": "tools/release.py LANG_TERMS",
    "changed": "不再點名大陸用語",
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
   },
   {
    "kind": "old test",
@@ -244,7 +244,7 @@
     "lang 4.0.0: mainland terms map to Taiwan terms:",
     "test_lang_check_400 DIED: AttributeError: module 'lang_check_400_real' has no attribute 'vocabulary'"
    ],
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）",
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）",
    "by": "test_lang_check_400"
   },
   {
@@ -253,7 +253,7 @@
    "checks": [
     "ki334 the sample word is warned about without a list:"
    ],
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）",
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）",
    "by": "test_ki_334_project_word_list"
   },
   {
@@ -262,7 +262,7 @@
    "checks": [
     "b3a 14 a name copied as it is registered:"
    ],
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）",
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）",
    "by": "test_b20_514_language_is_read_not_matched"
   },
   {
@@ -272,7 +272,7 @@
     "n5: every good / bad sample gives its exit and text (format_check.py samples):",
     "n5: a sample pair given the wrong way round fails the runner:"
    ],
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）",
+   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）",
    "by": "test_safety_400"
   },
   {
@@ -280,7 +280,7 @@
    "name": "test_lang_check_400",
    "tool": "lang_check.py",
    "call": "drift.md\", \"--po\"",
-   "user_words": "就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完",
+   "user_words": "原話不放公開檔，見裁決 DD-4129：程式不再靠字詞清單判斷意思",
    "covers": "KI-514：語言檢查不再擋回覆、交件或派工，只在整段換成別種文字時提醒一行"
   },
   {
@@ -288,7 +288,7 @@
    "name": "test_lang_check_400",
    "tool": "lang_check.py",
    "call": "hans.md\", \"--po\"",
-   "user_words": "就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完",
+   "user_words": "原話不放公開檔，見裁決 DD-4129：程式不再靠字詞清單判斷意思",
    "covers": "KI-514：語言檢查不再擋回覆、交件或派工，只在整段換成別種文字時提醒一行"
   },
   {
@@ -296,7 +296,7 @@
    "name": "test_lang_check_400",
    "tool": "lang_check.py",
    "call": "\"--hook\", \"stop\"",
-   "user_words": "就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完",
+   "user_words": "原話不放公開檔，見裁決 DD-4129：程式不再靠字詞清單判斷意思",
    "covers": "KI-514：語言檢查不再擋回覆、交件或派工，只在整段換成別種文字時提醒一行"
   },
   {
@@ -304,7 +304,7 @@
    "name": "test_safety_400",
    "tool": "lang_check.py",
    "call": "lang_bad.md\", \"--po\"",
-   "user_words": "就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完",
+   "user_words": "原話不放公開檔，見裁決 DD-4129：程式不再靠字詞清單判斷意思",
    "covers": "KI-514：語言檢查不再擋回覆、交件或派工，只在整段換成別種文字時提醒一行"
   },
   {
@@ -574,7 +574,361 @@
   {"kind": "check", "name": "b20 499 marks: {}: the run stops", "now": "b20 499 a plan: {}: the run stops", "because": "KI-513：每一組改按實際秒數分給機器，每台收到自己那份的組名，最後核對每一組剛好跑一次；計畫的測試跟著改寫"},
   {"kind": "check", "name": "b20 499 a machine of Windows: first, again, without git", "now": "b20 499 a machine of Windows: first, again, without git, each on its Python", "because": "KI-513：每一組改按實際秒數分給機器，每台收到自己那份的組名，最後核對每一組剛好跑一次；計畫的測試跟著改寫"},
   {"kind": "check", "name": "b20 499 a machine of Linux: it writes down what they look at, the first one does the small checks", "now": "b20 499 a machine of Linux: it writes down what they look at", "because": "KI-513：每一組改按實際秒數分給機器，每台收到自己那份的組名，最後核對每一組剛好跑一次；計畫的測試跟著改寫"},
-  {"kind": "check", "name": "b20 499 the second machine does not repeat them", "now": "b20 499 another machine does not repeat them", "because": "KI-513：每一組改按實際秒數分給機器，每台收到自己那份的組名，最後核對每一組剛好跑一次；計畫的測試跟著改寫"}
+  {"kind": "check", "name": "b20 499 the second machine does not repeat them", "now": "b20 499 another machine does not repeat them", "because": "KI-513：每一組改按實際秒數分給機器，每台收到自己那份的組名，最後核對每一組剛好跑一次；計畫的測試跟著改寫"},
+  {"kind": "check", "name": "c1a19: a reading MCP call passes", "now": "c1a19: a reading MCP call of a registered one passes", "because": "KI-517：名字開頭是 get、read、list 不能證明那支工具只是讀（同一種名字也可以刪東西），所以比 6.0.1 嚴。沒登記過的外掛工具第一次用會先回來問一次「這個伺服器是做什麼的」，由總監看過、登記一次用途，之後同一個伺服器的讀取照常；規則本身照樣不擋讀取"},
+  {"kind": "check", "name": "ki410 what only reads is not asked about", "now": "ki410 what only reads is not held, and asked about once a server", "because": "KI-517：名字開頭是 get、read、list 不能證明那支工具只是讀（同一種名字也可以刪東西），所以比 6.0.1 嚴。沒登記過的外掛工具第一次用會先回來問一次「這個伺服器是做什麼的」，由總監看過、登記一次用途，之後同一個伺服器的讀取照常；規則本身照樣不擋讀取"},
+  {"kind": "check", "name": "read-only MCP {}", "changed": "同樣的 11 支工具、同樣兩種角色照樣測：沒登記時只問一次、不套規則，登記後安靜（test_hook_rules 的 harmless）", "because": "KI-517：名字開頭是 get、read、list 不能證明那支工具只是讀（同一種名字也可以刪東西），所以比 6.0.1 嚴。沒登記過的外掛工具第一次用會先回來問一次「這個伺服器是做什麼的」，由總監看過、登記一次用途，之後同一個伺服器的讀取照常；規則本身照樣不擋讀取"},
+  {"kind": "check", "name": "{} example_allow {}", "changed": "每條規則的無害例子照樣一個一個測：不是外掛工具的照樣要安靜，外掛工具沒登記時只問一次、登記後安靜（test_hook_rules 的 harmless）", "because": "KI-517：名字開頭是 get、read、list 不能證明那支工具只是讀（同一種名字也可以刪東西），所以比 6.0.1 嚴。沒登記過的外掛工具第一次用會先回來問一次「這個伺服器是做什麼的」，由總監看過、登記一次用途，之後同一個伺服器的讀取照常；規則本身照樣不擋讀取"},
+  {"kind": "rule", "name": "tools/guard_rules.json G11", "changed": "6.0.1 認得的字全部還在，多認一個 get_rid；例子由一個變兩個", "because": "KI-517：get 開頭不再當成讀取之後，get_rid_of_file 這種名字要由刪除的規則擋；只有更嚴"},
+  {"kind": "rule", "name": "tools/guard_rules.json G30", "changed": "6.0.1 認得的字全部還在，多認一個 check_out；例子由一個變兩個", "because": "KI-517：check 開頭不再當成讀取之後，check_out_cart 這種名字要由付款的規則問；只有更嚴"},
+  {"kind": "rule", "name": "tools/guard_rules.json G12", "changed": "dd 寫到 /dev/ 底下的磁碟照擋，只有剛好是 /dev/null 的不算", "because": "KI-517、DD-4147：寫到 /dev/null 等於丟掉、不寫任何磁碟，是誤擋；/dev/sda 照擋（test_f610_517_asked_first）"},
+  {"kind": "rule", "name": "tools/guard_rules.json G59", "changed": "6.0.1 會先問的照樣先問，kubectl delete 由「點名的幾種」改成「單一 pod 以外全部」，多了 git reflog expire、git prune、git gc --prune=now、bfg、清空網站資料庫、刪雲端應用程式和磁碟卷", "because": "KI-517、DD-4147：這些做了就救不回來；只有更嚴（test_f610_517_asked_first）"},
+  {"kind": "old test", "name": "test_doctor", "checks": ["doctor one entry per hook event and a backup of the file before"], "because": "KI-517：動作後的兩支檢查（記錄、看有沒有夾帶指示）合成一次啟動，兩支都照跑、時限和擋不擋都一樣，每次動作少等一次程式啟動；舊測試數 PostToolUse 要有兩筆，現在是一筆。備份和其他檢查照樣過；兩支都真的跑由 test_f610_517_after_a_tool_one_start、test_f610_517_setup_joins_the_two 看"},
+  {"kind": "old test", "name": "test_b20_agents_hooks_say_how_long", "checks": ["b20 476 new: each hook has its limit, the guard stops what it cannot check", "test_b20_agents_hooks_say_how_long DIED: KeyError: ('SessionStart', 'resume_inject.py')", "b20 476 which guards stop"], "by": "test_b20_agents_hooks_say_how_long", "because": "KI-517：動作後的兩支檢查（記錄、看有沒有夾帶指示）合成一次啟動，兩支都照跑、時限和擋不擋都一樣，每次動作少等一次程式啟動；舊測試用指令裡第一支程式的名字找掛鉤，現在第一支是起始器 fast_start.py，所以找不到就停了。現在的同名測試跳過起始器的名字，其餘檢查一條沒少：每個掛鉤的時限、守門查不到時照擋；KI-556：比以前嚴：只提醒的守門逾時或壞掉時也停下，以前直接放行"},
+  {"kind": "old test", "name": "test_guard_fixes_400b9a", "checks": ["b9a P2-3: mcp__files__read_file by dir-1 passes (worker mkdir, director MCP read)"], "because": "KI-517：名字開頭是 read 不能證明那支工具只是讀，所以比 6.0.1 嚴：沒登記過的外掛工具第一次用先問一次用途，由總監看過、登記，之後照常。現在的同名測試先登記再讀，照樣要放行"},
+  {"kind": "old test", "name": "test_b1_bad_examples_stop_and_normal_work_goes_on", "checks": ["b1 examples: hook a tool that only reads: "], "because": "KI-517：名字開頭是 get、list、search 不能證明那支工具只是讀，所以比 6.0.1 嚴：沒登記過的外掛工具第一次用先問一次用途，由總監看過、登記，之後照常。現在的同名測試先登記再叫同樣三支，照樣要放行；該擋的例子一條沒動"},
+  {"kind": "check", "name": "KI-172: the words themselves are not printed", "now": "610-2 a7 {}: stopped until it is read, with its words", "because": "KI-515：見 DD-4129；要由總監讀，所以把包裡的句子印出來；印在總監的畫面，不進盲審包"},
+  {"kind": "check", "name": "R-2: pack_check prejudge_lines names the line; its own BLIND_TEXT negatives stay clean", "changed": "拿掉那份字詞表；盲審包裡的每一句都要總監讀過才放行（610-2 a7）", "because": "KI-515：見 DD-4129；「不要標」換一種說法就看不到"},
+  {"kind": "check", "name": "R-2: pack_check prints PREJUDGE as a ~ WARN after its FAIL lines, outside the findings", "changed": "拿掉那份字詞表；盲審包裡的每一句都要總監讀過才放行（610-2 a7）", "because": "KI-515：見 DD-4129；「不要標」換一種說法就看不到"},
+  {"kind": "check", "name": "R-2: {} is hinted, exit 0", "now": "R-2: {} is shown and asked about, exit 0", "because": "KI-515：見 DD-4129；審查請求的原文整段附上問一次，不挑字"},
+  {"kind": "check", "name": "R-2: {} is not hinted", "now": "R-2: {} is shown and asked about, exit 0", "because": "KI-515：見 DD-4129；審查請求的原文整段附上問一次，不挑字"},
+  {"kind": "check", "name": "b3a 12 a rule without such a word is listed to be read", "now": "610-2 a6 {}: listed with its words", "because": "KI-515：見 DD-4129；改過的每一句都列、都要寫進更新說明或讀過，比以前嚴"},
+  {"kind": "check", "name": "b3a 3 rounds stopped: {}", "now": "b3a 3 rounds: {}", "because": "KI-515：見 DD-4129；輪數只看 STOP_AFTER_ROUNDS 欄；最嚴格的設定下沒寫就不過"},
+  {"kind": "check", "name": "b3a 3 rounds of measuring, read by the Director", "now": "b3a 3 rounds: {}", "because": "KI-515：見 DD-4129；句子裡的輪數不再擋，所以不用讀過放行"},
+  {"kind": "check", "name": "b3a 34 a table with other headings is shown, not said to be missing", "now": "b3a 34 a table with other headings is one; an empty one is shown", "because": "KI-515：見 DD-4129；表看有沒有填滿的一列，不看表頭用什麼字"},
+  {"kind": "check", "name": "hook #8: status.py shows the round question the Director decides alone, not the delete question", "now": "hook #8: status.py counts the user's page and sorts no question by its words", "because": "KI-515：見 DD-4129；哪一題該由使用者決定，寫進去的當下就附原文問（H-183）"},
+  {"kind": "check", "name": "ki093: 「沒有任何」「無。目前沒有」 answer NONE", "now": "ki093: 「無」「無。目前沒有」 answer NONE", "because": "KI-515：見 DD-4129；整句話由總監讀，只有單獨的「無」直接算對"},
+  {"kind": "check", "name": "ki161 only code and plain text changed: in order", "now": "ki161 plain text changed: the sentence is shown to be read", "because": "KI-515：見 DD-4129；改過的每一句都列，比以前嚴；只改程式照舊不用寫"},
+  {"kind": "check", "name": "ki182 the language named: quiet", "now": "ki182 a language in a sentence is not the LANG line", "because": "KI-515：見 DD-4129；只看 LANG 行；句子裡提到語言名不算"},
+  {"kind": "check", "name": "ki183 po-pending lists the self-decide line", "changed": "拿掉整檔挑字的指令；新寫的每一行當場附原文問（H-183）", "because": "KI-515：見 DD-4129；用十幾個字猜該由誰決定，猜錯和漏掉都很多"},
+  {"kind": "check", "name": "ki333 a wrong visibility: the words it takes, and that P1 is a severity", "now": "ki333 a wrong visibility: the words it takes", "because": "KI-515：見 DD-4129；照樣不過、照樣說可以填什麼，只是不再猜填錯的字原本是什麼"},
+  {"kind": "command", "name": "tools/rule_hints.py po-pending", "changed": "拿掉；新寫進 PO_PENDING 的每一行當場附原文問（H-183）", "because": "KI-515：見 DD-4129；整檔挑字的提醒，從來不擋"},
+  {"kind": "option", "name": "tools/rule_hints.py --self-decide", "changed": "跟著 po-pending 拿掉", "because": "KI-515：見 DD-4129；那是給 po-pending 的字詞表"},
+  {"kind": "option", "name": "tools/rule_hints.py files", "changed": "跟著 po-pending 拿掉", "because": "KI-515：見 DD-4129；那是 po-pending 的檔名參數"},
+  {"kind": "report", "name": "tools/pack_check.py BLIND_WORDS", "changed": "原本只列出來，現在是 FAIL blind text，總監讀過才放行", "because": "KI-515：見 DD-4129；比以前嚴"},
+  {"kind": "report", "name": "tools/rule_change.py RULE_TEXT_UNREAD", "changed": "併進 CHANGELOG_MISSING：改過的每一句都列", "because": "KI-515：見 DD-4129；比以前嚴"},
+  {"kind": "report", "name": "tools/rule_hints.py PO_PENDING_SELF", "changed": "由 H-183 當場問", "because": "KI-515：見 DD-4129；整檔挑字的提醒，從來不擋"},
+  {"kind": "report", "name": "tools/status_gen.py PO_PENDING", "changed": "狀態頁不再跑那個挑字的指令；待決頁的計數照舊", "because": "KI-515：見 DD-4129；這個字原本只在它的說明裡"},
+  {"kind": "report", "name": "tools/status_gen.py PO_PENDING_SELF", "changed": "由 H-183 當場問", "because": "KI-515：見 DD-4129；整檔挑字的提醒，從來不擋"},
+  {"kind": "rule", "name": "tools/RULES_REGISTRY.json PO_PENDING_SELF", "changed": "由 H-183 當場問", "because": "KI-515：見 DD-4129；這條只提醒，和 H-183 是同一件事"},
+  {"kind": "check", "name": "c4b b2 spawn_agent message naming the language: quiet", "now": "c4b b2 spawn_agent message, a language in a sentence is not the LANG line", "because": "KI-515：見 DD-4129；只看 LANG 行，句子裡提到語言名可能是在說別的事；只提醒一次，不擋"},
+  {"kind": "check", "name": "ki404 ten rounds of measuring are not ten rounds without progress", "now": "ki404 rounds in a sentence are not read as a limit: the sentence is shown, the line asked for", "because": "KI-515：見 DD-4129；輪數只看 STOP_AFTER_ROUNDS 欄，最嚴格的設定下沒寫就不過，附上原句"},
+  {"kind": "check", "name": "ki419 without the line the sentence still counts", "now": "ki419 without the line it is not decided, whatever the sentence says", "because": "KI-515：見 DD-4129；四句都擋，以前只擋三句"},
+  {"kind": "old test", "name": "test_b2a_a_list_nobody_registered_is_not_looked_at", "checks": ["b2a 342 both are said:"], "because": "KI-515：見 DD-4129；看檔裡有沒有沒打勾的項目，不再看檔名像不像；沒有勾選格的檔不列"},
+  {"kind": "old test", "name": "test_b3a_word_lists_in_reports_and_records", "checks": ["b3a 34 a table with other headings is shown, not said to be missing:"], "because": "KI-515：見 DD-4129；改看有沒有兩欄以上、填滿的對照表，不再從表頭的字猜（盤點 B26）；只提醒"},
+  {"kind": "old test", "name": "test_c3w_r1_counts_and_empty", "checks": ["R-1: rules_registry check prints how many rows it read:"], "because": "KI-515：見 DD-4129；舊測試拿舊的工具讀新的登記表，或反過來；登記表和出口一起改了名，新的同名測試照新表驗過"},
+  {"kind": "old test", "name": "test_dispatch_dup_250", "checks": ["dispatch_check --dup finds a commit with the same words:"], "because": "KI-515：見 DD-4129；用詞相近改成附兩邊原文的 NOTE，由派工的人判斷；照舊不擋"},
+  {"kind": "old test", "name": "test_ki_172_blind_text_with_score_fails", "checks": ["blind text: ", "KI-172: score / conclusion in the pack fails:", "KI-172: the words themselves are not printed:"], "because": "KI-515：見 DD-4129；照樣不通過；盲審包的每一句都印給總監讀過才放行，比以前嚴（盤點 A7）"},
+  {"kind": "old test", "name": "test_ki_172_report_review_fields", "checks": ["KI-172: review request with conclusion words is hinted, exit 0:"], "because": "KI-515：見 DD-4129；審查請求改成整段附給總監讀，不再挑字；照舊只提醒"},
+  {"kind": "old test", "name": "test_ki_184_inventory_lists_all", "checks": ["ki184 recorded ones point to file:line:", "ki184 handoff only reports: exit 0, WARN on the last line:"], "because": "KI-515：見 DD-4129；紀錄要有名稱、結果和日期三樣，句子裡提到不算；比以前嚴，照舊只提醒"},
+  {"kind": "old test", "name": "test_ki_187_judgment_rows_verified", "checks": ["ki187 the base registry passes with verify required:", "ki187 guard_check passes on the base (text_only OK):"], "because": "KI-515：見 DD-4129；舊測試拿舊的工具讀新的登記表，或反過來；登記表和出口一起改了名，新的同名測試照新表驗過"},
+  {"kind": "old test", "name": "test_ki_363_orders_that_are_not_there", "checks": ["ki363 numbers: ['the same job reworded:"], "because": "KI-515：見 DD-4129；同編號換標題多一行 NOTE，兩個標題並列；是不是同一件事由人看，不擋"},
+  {"kind": "old test", "name": "test_s6_rule_change_diff", "checks": ["s6 diff lists rules, guards and settings:", "s6 normative sentences:"], "because": "KI-515：見 DD-4129；規則檔的每一句都列，不再用必須、不准這類字挑哪一句是規則；列得比以前多"},
+  {"kind": "old test", "name": "test_s7_rules_registry_rows", "checks": ["s7 the base registry itself is in order:", "s7 library check() of the base is empty:"], "because": "KI-515：見 DD-4129；舊測試拿舊的工具讀新的登記表，或反過來；登記表和出口一起改了名，新的同名測試照新表驗過"},
+  {"kind": "old test", "name": "test_safety_gate_300", "checks": ["D1 strict: STOP_RULES allowing 2 rounds fails:", "D1 strict: 1 round passes --order:", "D1 strict --match with the review and the approved plan passes:", "mutation D1 gate_check skips the plan gate:"], "because": "KI-515：見 DD-4129；最嚴格的設定要寫 STOP_AFTER_ROUNDS，沒寫就不過（比以前嚴）；舊測試的工單沒有這一欄。已派出沒改過的單照樣過，新的同名測試有驗"},
+  {"kind": "old test", "name": "test_b20_tests_an_order_that_asks_less", "checks": ["SPEC_GATE: no DISPATCH line until the spec passes", "NO_BRIEF: ", "b20 477 order: fewer have to work:"], "because": "KI-515：見 DD-4129；兩版都只提醒：用字寫的門檻（至少 95）改過就把前後原文並排，不判斷鬆緊；≤ ≥ < > 照舊說放寬（盤點 B22）"},
+  {"kind": "old test", "name": "test_b20_words_every_stop_says_what_it_goes_by", "checks": ["b20 words the registry passes:"], "because": "KI-515：見 DD-4129；舊測試拿舊的工具讀新的登記表，或反過來；登記表和出口一起改了名，新的同名測試照新表驗過"},
+  {"kind": "old test", "name": "test_c3w_hook2_release_rules_manual", "checks": ["hook #2: a doc that hands a step to the user stops at the manual step:"], "because": "KI-515：見 DD-4129；照樣停；規則檔改過的每一句要先寫進更新說明，所以這份假專案更早一步就停"},
+  {"kind": "old test", "name": "test_c3w_r2_prejudge_hint", "checks": ["R-2: '袖子那條線不要標。' is hinted", "R-2: '手套的問題最多算 minor。' is hinted", "R-2: '鏡頭跳一下，計畫就是這樣。' is hinted", "R-2: 'Do not flag the sleeve seam.' is hinted", "R-2: \"The pause at frame 40 is by design... that's by design.\" is hinted", "test_c3w_r2_prejudge_hint DIED: AttributeError: module 'c3w_r2_pack' has no attribute 'prejudge_lines'"], "because": "KI-515：見 DD-4129；審查請求整段附給總監讀，不再挑「不要標」這類字（盤點 B14）；盲審包沒讀過就不過"},
+  {"kind": "old test", "name": "test_ki_308_old_version_lines", "checks": ["ki308 the lines that name an old version, and no others:"], "because": "KI-515：見 DD-4129；規則包的版本只認欄位，或整行只有名稱和版本；句子裡提到的不算（只提醒）"},
+  {"kind": "old test", "name": "test_s7_unregistered_rule_sentence", "checks": ["s7 a new rule sentence is unregistered:", "s7 a row holding the sentence registers it:"], "because": "KI-515：見 DD-4129；新寫的每一句都要登記或標明是說明，不再用字挑；比以前嚴"},
+  {"kind": "old test", "name": "test_b1_bad_examples_stop_and_normal_work_goes_on", "checks": ["b1 examples: audit 2 the project allows 1 round, the order 1 round: goes on:", "b1 examples: audit 4 a neutral one: goes on:"], "because": "KI-515：見 DD-4129；輪數要寫 STOP_AFTER_ROUNDS（最嚴格的設定）；審查請求多附一行原文提醒，不擋"},
+  {"kind": "old test", "name": "test_b20_judgements_with_a_closed_git_folder", "checks": ["test_b20_judgements_with_a_closed_git_folder DIED: KeyError: 'no check is named order_words (read_and_go)'"], "because": "KI-515：見 DD-4129；order_words 這個出口隨含糊字表拿掉；新的同名測試用現在的出口驗同一件事"},
+  {"kind": "old test", "name": "test_b3a_words_in_packs_handovers_and_rule_files", "checks": ["b3a 12 a rule without such a word is listed to be read:"], "because": "KI-515：見 DD-4129；規則檔改過的每一句都要寫進更新說明或讀過，不再分有沒有必須這類字；比以前嚴"},
+  {"kind": "old test", "name": "test_c3w_hook8_line_requests", "checks": ["hook #8: status.py shows the round question the Director decides alone, not the delete question:"], "because": "KI-515：見 DD-4129；整檔挑字的提醒拿掉，改在寫進去的當下附原文問（H-183）；從來不擋"},
+  {"kind": "old test", "name": "test_fix9_a_platforms_checks_of_words", "checks": ["fix9 words: {\"rounds\": \"什麼都可以\"} lets nothing go:"], "because": "KI-515：見 DD-4129；rounds 這個出口拿掉了，舊測試拿它當例子；照樣什麼都不放行，新的同名測試用現在的出口驗"},
+  {"kind": "old test", "name": "test_handoff_300", "checks": ["handoff: 14 of 15 still passes:", "handoff: 13 of 15 fails:"], "because": "KI-515：見 DD-4129；分數照舊；和紀錄不同字的答案改標 READ，附兩邊原文由總監讀，不直接說錯"},
+  {"kind": "old test", "name": "test_ki_161_rule_file_change_without_changelog_fails", "checks": ["ki161 only code and plain text changed: in order:"], "because": "KI-515：見 DD-4129；規則檔的說明文字改了也列出來讀；比以前嚴"},
+  {"kind": "old test", "name": "test_ki_172_pack_over_50mb_fails", "checks": ["blind text: ", "KI-172: --max-file-mb is honoured and small files pass:"], "because": "KI-515：見 DD-4129；大小照舊過；包裡的句子要總監先讀過，比以前嚴"},
+  {"kind": "old test", "name": "test_ki_183_po_pending_in_self_list_warns", "checks": ["ki183 po-pending lists the self-decide line:"], "because": "KI-515：見 DD-4129；整檔挑字的指令拿掉，寫進去的當下附原文問（H-183）；從來不擋"},
+  {"kind": "old test", "name": "test_ki_184_normal_flow_no_reminder", "checks": ["ki184 all four recorded: OK:"], "because": "KI-515：見 DD-4129；紀錄要有名稱、結果和日期三樣；比以前嚴，照舊只提醒"},
+  {"kind": "old test", "name": "test_ki_260_variant_agent_tools", "checks": ["c4b b2 spawn_agent message naming the language: quiet:", "c4b b2 Agent prompt is still the default:"], "because": "KI-515：見 DD-4129；只看 LANG 行，句子裡提到語言名可能在說別的事；只提醒一次"},
+  {"kind": "old test", "name": "test_ki_333_messages_say_what_to_write", "checks": ["A: visibility 'P1' is not high / medium / low", "B: visibility 'huge' is not high / medium / low", "ki333 a wrong visibility: the words it takes, and that P1 is a severity:"], "because": "KI-515：見 DD-4129；照樣不通過，說明列出可以寫的值；不再多猜他是不是寫成嚴重度"},
+  {"kind": "old test", "name": "test_ki_341_stopped_work", "checks": ["ki341 stopped work: ['taking it out']"], "because": "KI-515：見 DD-4129；停做的東西又出現就附原文，要做還是要拿掉由人看，不再用移除這類字放過；只提醒"},
+  {"kind": "old test", "name": "test_ki_404_nothing_vanishes", "checks": ["ki404 nothing leaves the sight by a word:"], "because": "KI-515：見 DD-4129；做完只認 [x] 和 DONE；其他字寫的留著不搬，不會不見"},
+  {"kind": "old test", "name": "test_ki_408_the_words_go_to_the_model", "checks": ["ki404 ten rounds of measuring are not ten rounds without progress:", "ki419 without the line the sentence still counts:"], "because": "KI-515：見 DD-4129；輪數只看 STOP_AFTER_ROUNDS，沒寫就不過並附原句；比以前嚴"},
+  {"kind": "old test", "name": "test_b20_words_the_blind_reviewer_reads", "checks": ["b20 words for the reviewer, ja:", "b20 words for the reviewer, es:"], "because": "KI-515：見 DD-4129；盲審的人看得到的標題和表格也列給總監讀；列得比以前多"},
+  {"kind": "old test", "name": "test_b2b2_a_design_changed_and_nobody_asked_outside", "checks": ["b2b2 403 a design written with no lookup:", "b2b2 403 a lookup for the question before this one is not one for this:", "b2b2 403 a lookup of yesterday is another matter:", "b2b2 403 the same change by a command:"], "because": "KI-515：見 DD-4129；哪些檔是設計只看設定登記的和決策登記表，不看檔名的字（盤點 B18）；只提醒，新的同名測試有設定照驗"},
+  {"kind": "old test", "name": "test_b3b_which_line_names_the_pack", "checks": ["b3b 37: what is certain, what is only a hint, and what is neither:", "b3b 37: --write changes the pack's version and not another program's:"], "because": "KI-515：見 DD-4129；規則包的版本只認欄位，或整行只有名稱和版本；別的寫法列給人看，不自動改"},
+  {"kind": "old test", "name": "test_fix9_the_words_group_on_a_platform_with_another_default", "checks": ["fix9 default: the group passes where the default is light:"], "because": "KI-515：見 DD-4129；它跑的就是 test_ki_408 那一組，原因同那一列"},
+  {"kind": "old test", "name": "test_ki_093_handoff_status_base_sync_p2_8", "checks": ["ki093: 「沒有任何」「無。目前沒有」 answer NONE:"], "because": "KI-515：見 DD-4129；只認欄位值「無」「none」；用句子答的由總監讀，比以前嚴"},
+  {"kind": "old test", "name": "test_ki_172_clean_pack_passes", "checks": ["blind text: ", "KI-172: a clean pack passes:"], "because": "KI-515：見 DD-4129；包裡的句子要總監先讀過，讀過就過；比以前嚴"},
+  {"kind": "old test", "name": "test_ki_332_migrate_check_lists_then_writes", "checks": ["ki332 an older project: listed, written once, backed up:"], "because": "KI-515：見 DD-4129；待辦段落叫別的名字時列出來由人指定，不照字自動改標題"},
+  {"kind": "old test", "name": "test_ki_383_words_that_stopped_still_stop", "checks": ["blind text: ", "ki383 no reason of the author's lets a conclusion into the blind text:"], "because": "KI-515：見 DD-4129；照樣不通過；改成印原文給總監讀，寫包的人自己的理由照樣沒用"},
+  {"kind": "old test", "name": "test_resume_archive_222", "checks": ["resume_archive 2.2.2: the keep cases come out right:", "resume_archive 2.2.2: dry-run lists the moves:", "resume_archive 2.2.2: --execute moves and verifies:", "resume_archive 2.2.2: the history holds every moved part word for word:", "resume_archive 2.2.2: moved parts left, an index for each:"], "because": "KI-515：見 DD-4129；做完只認 [x] 和 DONE；標題寫完成的那一段留在接續檔，不搬也不會不見"},
+  {"kind": "check", "name": "b8c PO source: the closing check reminds", "now": "f610 515 a relayed word is no reminder by itself", "because": "KI-515：停下時的檢查不再靠字猜，只看事實（裁決 DD-4129：程式不再靠字詞清單判斷意思）；設 po_source_strict 的專案照舊擋"},
+  {"kind": "check", "name": "ki 291: an item that names the weekly quota and is set before its reset is named", "now": "f610 515 only the digits of a reset are looked at", "because": "KI-515：停下時的檢查不再靠字猜，只看事實（裁決 DD-4129：程式不再靠字詞清單判斷意思）"},
+  {"kind": "check", "name": "ki404 it says how to mark", "now": "ki404 an open item that only speaks of being stuck is an open item, with no word about it (6.1.0)", "because": "KI-515：停下時的檢查不再靠字猜，只看事實（裁決 DD-4129：程式不再靠字詞清單判斷意思）"},
+  {"kind": "check", "name": "xl-15: a FAIL item with no owner and due date is listed; one with both is not", "now": "xl-15: an open item with no owner and due date is listed; one with both is not", "because": "KI-515：停下時的檢查不再靠字猜，只看事實（裁決 DD-4129：程式不再靠字詞清單判斷意思）"},
+  {"kind": "report", "name": "tools/stop_gate.py FAIL_NO_OWNER", "changed": "改名 NO_OWNER：沒寫 owner= 和 due= 的待辦都列，合成一行，不挑有寫 FAIL 的", "because": "KI-515：停下時的檢查不再靠字猜，只看事實（裁決 DD-4129：程式不再靠字詞清單判斷意思）"},
+  {"kind": "old test", "name": "test_ki_045_todo_unknown_blocks_once", "checks": ["ki 045 counter: a readable list that is all done passes:", "ki 045 counter: a readable platform task list (todo_json) passes with no heading in the file:", "ki 045: no TODO heading blocks, says why and what to add", "ki 045: the same message again only reminds (blocked once)", "ki 045: stop_hook_active only reminds", "ki 045: a todo file that is not there blocks too", "ki 045 counter: an unreadable list with BLOCKED_ON_PO passes with the warning", "ki 045 counter: an unreadable list with usage at the stop line passes", "ki 045: in process the real module blocks the unreadable list"], "because": "KI-522：沒有要說的就印 0 字；放行沒有變；KI-555：停下時不再為了補登記擋人：真實測試裡這種擋法讓最後一則只剩「已補上」，使用者要的答案被蓋掉。缺標題由程式補，缺檔案、負責人或期限的下一輪開頭講一次；清單壞掉讀不到的照樣擋"},
+  {"kind": "old test", "name": "test_ki_045_wait_for_user_not_valid_stop", "checks": ["ki 045 wait counter: all done passes whatever the message says:"], "because": "KI-522：沒有要說的就印 0 字；放行沒有變"},
+  {"kind": "old test", "name": "test_c3w_hook5_plan_rows_at_stop", "checks": ["c3w #5 the row names its work order: PASS:"], "because": "KI-522：沒有要說的就印 0 字；放行沒有變"},
+  {"kind": "old test", "name": "test_runtime_guards_400", "checks": ["n16 legal stop 3: all done passes with no wake record:", "n2 stop: a dispatch with no next check reminds", "n16: open doable work and no legal stop blocks, naming the next item; n17 asks for the wake time", "n16: an unreadable todo list blocks once (5.0.0 KI-045; was: warns and passes)", "mutation n16_no_marker", "mutation n16_all_done_ignored"], "because": "KI-522：沒有要說的就印 0 字；放行沒有變。派工看真的送出的動作，不看回覆裡的字（KI-515）；KI-555：舊題的待辦沒寫負責人或期限，這種不再擋、下一輪開頭講一次；兩樣都有的照樣擋（題目補上之後照過）"},
+  {"kind": "old test", "name": "test_safety_400", "checks": ["n13 stop: done with the output pasted passes:", "xl-15: a FAIL item with no owner and due date is listed"], "because": "KI-522：沒有要說的就印 0 字；放行沒有變。沒寫負責人的待辦都列，不挑字（KI-515）"},
+  {"kind": "old test", "name": "test_runtime_known_400", "checks": ["b8c PO source: the closing check reminds:"], "because": "KI-515：停下時的檢查不再靠字猜，只看事實（裁決 DD-4129：程式不再靠字詞清單判斷意思）"},
+  {"kind": "old test", "name": "test_ki_383_words_that_stopped_still_stop", "checks": ["ki383 the closing check stops both:"], "because": "KI-515：停下時的檢查不再靠字猜，只看事實（裁決 DD-4129：程式不再靠字詞清單判斷意思）；兩個會擋的照擋，第三個原本只是提醒"},
+  {"kind": "old test", "name": "test_ki_404_nothing_vanishes", "checks": ["ki404 it says how to mark:"], "because": "KI-515：停下時的檢查不再靠字猜，只看事實（裁決 DD-4129：程式不再靠字詞清單判斷意思）"},
+  {"kind": "old test", "name": "test_ki_289_done_claim_means_now", "checks": ["ki 289: the stop hook blocks a claim with no output and says the ways out:"], "because": "KI-515：照擋，擋的那句話改成請模型自己判斷，不是在說做完就照原樣再停一次"},
+  {"kind": "old test", "name": "test_ki_291_reset_times_local_too", "checks": ["ki 291: both windows on record, no window named: set before the nearest reset is named once:", "ki 291: UTC read as local (set hours before the reset) is one merged reminder, not a block:", "ki 291: an item that names the weekly quota and is set before its reset is named:", "ki 291: CHECK_BY is read the same way:"], "because": "KI-515：停下時的檢查不再靠字猜，只看事實（裁決 DD-4129：程式不再靠字詞清單判斷意思）；只比時間的數字，提醒換成中文，從來不擋"},
+  {"kind": "old test", "name": "test_ki_292_blocked_expires_cancelled_inline", "checks": ["ki 292: [-] is counted as cancelled and one with no reason is reminded of", "ki 292 counter: inline code, a comment and a ``` block are not second checkboxes:"], "because": "KI-522：沒有要說的就印 0 字；放行沒有變。取消的原因看最後的括號，不看字（KI-515）"},
+  {"kind": "old test", "name": "test_b20_481_the_stop_check_only_reminds", "checks": ["b20 481 another project blocks:"], "because": "KI-522：那個專案沒有待辦檔，對話什麼都沒做，這種停下放行；有待辦的照擋，新的同名測試照這樣驗"},
+  {"kind": "looser", "name": "test_b20_481_the_stop_check_only_reminds", "tool": "stop_gate.py", "call": "\"--hook\", \"stop\"", "false_stop": "KI-522", "happened": "只放這一種：專案沒有待辦檔，整段對話讀得到、只讀沒改檔、沒派工、沒開背景、對話開始後沒有新提交，六件都成立。以前只是聊天、問問題也被擋一次，叫人補待辦檔", "still_caught": "f610 555 not checked: stopped as before"},
+  {"kind": "check", "name": "ki410 a server is asked about once, a name with such a word for itself", "now": "ki410 each tool of a server is asked about once, a name with such a word until it is registered", "because": "KI-533：6.0.1 問過一支之後，同一個伺服器的其他工具就不問了（create_api_key 停過，apply_migration 直接放行）；現在會做事的工具每支各問一次，只有更嚴"},
+  {"kind": "old test", "name": "test_hook_rules", "checks": ["hook_guard rules G11 example_allow 0 [", "hook_guard rules G11 example_allow 1 [", "hook_guard rules G11 example_allow 2 [", "hook_guard rules G21 example_allow 2 [", "hook_guard rules G30 example_allow 0 [", "hook_guard rules G30 example_allow 1 [", "hook_guard rules G30 example_allow 2 [", "hook_guard rules G30 example_allow 3 [", "hook_guard rules G42 example_allow 0 [", "hook_guard rules G42 example_allow 1 [", "hook_guard rules G58 example_allow 0 [", "hook_guard rules G58 example_allow 1 [", "hook_guard rules G58 example_allow 2 [", "hook_guard rules read-only MCP mcp__", "test_hook_rules leaves nothing of a project on top of the shared folder"], "because": "KI-517：名字開頭是 get、list、read 不能證明那支工具只是讀，所以比 6.0.1 嚴：沒登記過的外掛伺服器在一個對話第一次用會停一次、先看清楚它做什麼，由總監登記過用途的照常。沒過的全是讀取名字的外掛工具，每一支都是停下來問那一次；現在的同名測試先確認會問、再登記、再確認安靜。最後一項是那次提問留下的記錄檔，舊測試沒給自己的資料夾"},
+  {"kind": "old test", "name": "test_ki_410_a_tool_name_only_asks", "checks": ["ki410 what only reads is not asked about", "ki410 the tool inside call_mcp_tool is the one asked about", "ki410 a server is asked about once, a name with such a word for itself"], "because": "KI-517：名字開頭是 get、list、read 不能證明那支工具只是讀，所以比 6.0.1 嚴：沒登記過的外掛伺服器在一個對話第一次用會停一次、先看清楚它做什麼，由總監登記過用途的照常。KI-533：會做事的工具每支各問一次，不再問過一支就整個伺服器放行。現在的同名測試照新的行為驗"},
+  {"kind": "old test", "name": "test_ki_410_a_kind_for_each_tool", "checks": ["ki410 the kinds: ['a whole server']"], "because": "KI-517：登記成花錢的伺服器，讀取名字的工具也各問一次（以前不問），比 6.0.1 嚴；要花錢的照樣每次都要使用者同意。現在的同名測試照新的行為驗"},
+  {"kind": "old test", "name": "test_ki_418_six_things_wait_for_a_yes_in_every_mode", "checks": ["ki418 no yes on record: the six kinds stop, the rest runs: [\"stopped: {'tool_name': 'mcp__shop__get_order', 'tool_input': {}}\"]"], "because": "KI-517：名字開頭是 get、list、read 不能證明那支工具只是讀，所以比 6.0.1 嚴：沒登記過的外掛伺服器在一個對話第一次用會停一次、先看清楚它做什麼，由總監登記過用途的照常。該停的六種一種沒少，多停的只有沒登記過的 get_order 那一支"},
+  {"kind": "old test", "name": "test_pause", "checks": ["pause an MCP read runs while paused ["], "because": "KI-517：名字開頭是 get、list、read 不能證明那支工具只是讀，所以比 6.0.1 嚴：沒登記過的外掛伺服器在一個對話第一次用會停一次、先看清楚它做什麼，由總監登記過用途的照常。暫停時讀取照常這件事沒變：現在的同名測試先登記再讀"},
+  {"kind": "old test", "name": "test_fix10_every_hook_reads_the_same_way", "checks": ["fix10 hooks: none reads stdin by itself: ['fast_start.py', 'selftest.py']"], "because": "KI-517：fast_start.py 是新的起始器，收到的位元組原樣交給後面兩支檢查，和 safe_hook_guard.py 一樣；讀法仍由那兩支自己的共用程式決定。現在的同名測試把它列在交棒的那幾支裡"},
+  {"kind": "looser", "name": "test_b20_speed_every_test_file_by_itself", "tool": "regress_all.py", "call": "\"--part\"", "false_stop": "KI-498", "happened": "三個測試檔裡故意改壞一個，再分兩份跑；壞的那個落在第 1 份還是第 2 份，看當次量到的秒數，所以同一份在兩個版本一次紅、一次綠。兩份加起來一樣是三個檔、一個紅，不是放行", "still_caught": "b20 472 a broken file turns the short run red"},
+  {"kind": "old test", "name": "test_c1a_19_21_delete_guard_binding", "checks": ["c1a19: a reading MCP call passes"], "because": "KI-517：名字開頭是 get 不能證明那支工具只是讀，沒登記過的外掛伺服器在一個對話第一次用會停一次，比 6.0.1 嚴；刪除的檢查沒變。現在的同名測試先確認會問、登記後再確認照常"},
+  {"kind": "old test", "name": "test_b20_resume_hooks_come_and_go_together", "checks": ["test_b20_resume_hooks_come_and_go_together DIED: KeyError: ('SessionStart', 'resume_inject.py')"], "because": "KI-517：每個檢查前面多了起始器 fast_start.py，舊測試把指令裡第一支 .py 當成檢查本身，所以找不到 resume_inject.py 就中斷；接續檔的檢查還在、上限照舊，現在的同名測試認得起始器，整組從頭跑完", "by": "test_b20_resume_hooks_come_and_go_together"},
+  {"kind": "old test", "name": "test_hook_rules", "checks": ["hook_guard rules G55 example_block 0 [", "G10 deny message lacks the next step", "G50 deny message lacks the next step"], "because": "KI-543：停下來的說明改短、改成中文，只講擋了什麼、為什麼、下一步；舊測試找的是原來的英文句子。G55 那一種在擋下模式由問改成擋，比 6.0.1 嚴；擋的範圍沒有變"},
+  {"kind": "old test", "name": "test_session_profiles", "checks": ["sessions the director is stopped until delete_guard passes (5.0.0 KI-165)"], "because": "KI-543：停下來的說明改短、改成中文，只講擋了什麼、為什麼、下一步；照樣要先過 delete_guard 才能刪，舊測試找的是英文 no delete_guard pass"},
+  {"kind": "old test", "name": "test_review", "checks": ["review the review runs claude -p with no hooks and no tools"], "because": "KI-515：複查不再寫死小模型的名字，沒有設定就用目前的模型，所以指令裡少了 --model；沒有掛鉤、沒有工具、不會自己再叫自己，照舊"},
+  {"kind": "old test", "name": "test_guard_modes", "checks": ["guard modes default remind"], "because": "KI-543：停下來的說明改短、改成中文，只講擋了什麼、為什麼、下一步；照樣提醒、不下決定，舊測試找的是原來的句子"},
+  {"kind": "old test", "name": "test_ki_042_deny_audited_with_rule_id", "checks": ["ki042 a rules deny names its rule", "ki042 the deny is on the log with rule and reason", "ki042 a built-in deny with no other way gets", "ki042 a built-in reason that already names the way"], "because": "KI-543：停下來的說明改短、改成中文，只講擋了什麼、為什麼、下一步；規則編號、原因照樣寫進紀錄"},
+  {"kind": "old test", "name": "test_ki_042_result_len_hash", "checks": ["ki042 remind: the logged reason is what the agent was shown", "ki042 ask: the logged reason is what the agent was shown"], "because": "KI-543：停下來的說明改短、改成中文，只講擋了什麼、為什麼、下一步；中文在輸出裡是 \\u 編碼，舊測試直接拿原文比；紀錄和給 AI 看的仍是同一段"},
+  {"kind": "old test", "name": "test_ki_065_project_timeout_into_workflow", "checks": ["KI-065 C2A: setup_project_settings.py --apply writes ci.timeout_minutes into the workflow"], "because": "KI-504：安裝設定不再改專案自己的 .github/workflows，只列出會改哪個檔、改什麼；要改由專案自己改"},
+  {"kind": "old test", "name": "test_c1a_6_indirect_names_resolved", "checks": ["c1a6: the deny names the script-file way out"], "because": "KI-543：停下來的說明改短、改成中文，只講擋了什麼、為什麼、下一步；照樣擋，出路還是先寫成檔案再跑"},
+  {"kind": "old test", "name": "test_c1a_19_21_delete_guard_binding", "checks": ["c1a21: wildcard: deny, expand into an explicit list", "c1a21: `rm -rf \"$DIR\"`: deny", "c1a21: `find . -name '*.tmp' | xargs", "c1a21: `ls build | xargs"], "because": "KI-543：停下來的說明改短、改成中文，只講擋了什麼、為什麼、下一步；四種看不出會刪掉哪些檔的寫法照樣擋，照樣列出對到的檔"},
+  {"kind": "old test", "name": "test_c1a_13_ask_names_allowed_way", "checks": ["c1a13 director: G53 names its Allowed: way", "c1a13 worker: G53 names its Allowed: way"], "because": "KI-543：停下來的說明改短、改成中文，只講擋了什麼、為什麼、下一步；照樣擋，出路改成「他同意過就登記，還沒問就先問」"},
+  {"kind": "old test", "name": "test_ki_211_brief_history_spec_gate_only", "checks": ["ki211: Director write to brief-history stops too (G45)", "ki211: the way the stop names lets it through once he said yes"], "because": "KI-543：停下來的說明改短、改成中文，只講擋了什麼、為什麼、下一步；brief-history 照樣只由 spec_gate.py、gate_check.py 寫；要登記的那一行現在排在前面，舊測試在原來的位置找不到"},
+  {"kind": "old test", "name": "test_ki_212_g50_parse_root_cause", "checks": ["ki212: the G50 stop says what to do instead"], "because": "KI-543：停下來的說明改短、改成中文，只講擋了什麼、為什麼、下一步；照樣說回報要哪一個、為什麼"},
+  {"kind": "old test", "name": "test_ki_220_substitutions_and_unknown_reads", "checks": ["ki220 hidden script denied: echo 'cat .env' | bash"], "because": "KI-543：停下來的說明改短、改成中文，只講擋了什麼、為什麼、下一步；三種看不到內容的寫法照樣擋"},
+  {"kind": "old test", "name": "test_ki_328_approved_delete_and_tag_push", "checks": ["ki328 blocked, with what is missing: git branch -D feature-x"], "because": "KI-543：停下來的說明改短、改成中文，只講擋了什麼、為什麼、下一步；照樣擋、照樣說缺使用者的同意"},
+  {"kind": "old test", "name": "test_ki_312_mcp_terminal_is_a_shell", "checks": ["ki312 hook: git reset --hard is blocked"], "because": "KI-544：沒有還沒提交的修改時，git reset --hard 什麼都丟不掉，不再擋；有修改、或會移動分支的照樣擋"},
+  {"kind": "old test", "name": "test_ki_298_own_files_quiet_others_listed", "checks": ["ki298 own files pass, files of others are reported", "ki298 remind mode: the wildcard is reported", "ki298 ask mode: the wildcard is reported", "ki298 block mode: the wildcard is reported"], "because": "KI-543：停下來的說明改短、改成中文，只講擋了什麼、為什麼、下一步；共用暫存資料夾裡別人的檔照樣擋、照樣列名字"},
+  {"kind": "old test", "name": "test_ki_241_encoded_commands_decoded", "checks": ["ki241: 'pwsh -e ", "ki241: 'powershell -EncodedCommand notbase64!!'", "ki241: 'pwsh -ec "], "because": "KI-543：停下來的說明改短、改成中文，只講擋了什麼、為什麼、下一步；解得開的照內容判，解不開的照樣擋"},
+  {"kind": "old test", "name": "test_ki_254_builtin_allowed_shared_block", "checks": ["c4b b7 hook_guard and the agy copy", "c4b b7 the value is the same"], "because": "KI-543：共用的那一段字改短了，舊測試拿 6.0.1 的 agy 版來比，一定不同；agy 版移植時要換成同一段，現在的同名測試比的是新的"},
+  {"kind": "old test", "name": "test_ki_372_what_changed_and_who_records", "checks": ["ki372 a force push cannot be recorded"], "because": "KI-543：停下來的說明改短、改成中文，只講擋了什麼、為什麼、下一步；強制推送照樣登記不了"},
+  {"kind": "old test", "name": "test_ki_410_a_tool_name_only_asks", "checks": ["ki410 the question"], "because": "KI-533：外掛工具的問法改成先請總監看說明判斷會不會花錢、寄出、刪除、公開或改設定；照樣停一次"},
+  {"kind": "old test", "name": "test_ki_408_one_consent_cell", "checks": ["ki408 the consent cell"], "because": "KI-543：沒讀的話分頁印，每頁有上限，還有幾則、下一頁怎麼看都寫出來；沒看完照樣不能登記"},
+  {"kind": "old test", "name": "test_ki_421_only_the_user_makes_a_rule_a_yes", "checks": ["ki421 once and for good"], "because": "KI-541：使用者 12-27 同意拿掉 12 小時，改成那件事做完、內容變了或他改口才結束；公開、花錢、寄送仍是 12 小時"},
+  {"kind": "old test", "name": "test_ki_418_six_things_wait_for_a_yes_in_every_mode", "checks": ["ki418 it says how the yes is recorded"], "because": "KI-543：停下來的說明改短、改成中文，只講擋了什麼、為什麼、下一步；六種照樣停，登記那一行照樣完整"},
+  {"kind": "old test", "name": "test_ki_418_the_way_named_can_be_gone", "checks": ["ki418 the line a stop names can be recorded, or it says how to write it", "no result: exit 1"], "because": "KI-543：停下來的說明改短、改成中文，只講擋了什麼、為什麼、下一步；舊測試用原來的句子去找登記那一行，找不到就中斷；現在的同名測試從頭跑完", "by": "test_ki_418_the_way_named_can_be_gone"},
+  {"kind": "old test", "name": "test_b20_guard_lost_changes", "checks": ["b20 guard lost: names the files and the way on"], "because": "KI-544：照樣停、照樣列檔名，出路改成先跑一行把修改留底，不用問人"},
+  {"kind": "old test", "name": "test_b2a_purpose_by_the_director", "checks": ["b2b1 406 a sentence or a heading that goes is asked", "b2a 406 purpose"], "because": "KI-504：初衷檔拿掉一句或一個標題，只提醒模式也停（換大方向）；比 6.0.1 嚴"},
+  {"kind": "old test", "name": "test_fix13_a_reminder_does_not_say_the_call_runs", "checks": ["fix13 reminder: names its own check only"], "because": "KI-543：停下來的說明改短、改成中文，只講擋了什麼、為什麼、下一步；照樣只說自己這一項沒有擋"},
+  {"kind": "old test", "name": "test_fix8_a_platform_names_its_own_command", "checks": ["test_fix8_a_platform_names_its_own_command DIED: StopIteration"], "because": "KI-543：停下來的說明改短、改成中文，只講擋了什麼、為什麼、下一步；舊測試在原始碼裡找原來那一行，找不到就中斷；平台換成自己的指令照舊", "by": "test_fix8_a_platform_names_its_own_command"},
+  {"kind": "looser", "name": "test_ki_312_mcp_terminal_is_a_shell", "tool": "hook_guard.py", "call": "git reset --hard", "false_stop": "KI-544", "happened": "只放這一種：一行只有 git reset --hard（或加 HEAD），而且 git 說那裡沒有還沒提交的修改，所以什麼都不會丟。以前照樣擋，叫人先做暫存提交", "still_caught": "610 544 a guard that blocks still blocks what moves the branch"},
+  {"kind": "check", "name": "KI-065 C2A: setup_project_settings.py --apply writes ci.timeout_minutes into the workflow", "now": "KI-504: setup_project_settings.py --apply leaves the project's workflow alone, says which file and what would change, and how", "because": "KI-504：安裝設定不再改專案自己的 .github/workflows，只列出會改哪個檔、改什麼；同一題現在確認檔案沒有被改"},
+  {"kind": "option", "name": "tools/delete_guard.py --root", "changed": "沒寫時照樣是目前的資料夾；只有找回（--restore）和列出（--trash-list）會往上找有回收處的那一層", "because": "KI-544：停下時給的找回指令照抄就能跑，在子資料夾裡也找得到專案的回收處"},
+  {"kind": "report", "name": "tools/hook_guard.py UNIQUE_MARK", "changed": "這是舊說明裡的示範字，不是會印的報告；現在寫 MARK", "because": "KI-543：停下來的說明改短"},
+  {"kind": "rule", "name": "tools/guard_rules.json G20", "changed": "6.0.1 會先問的照樣先問，多了部署到公開網站的指令（vercel、firebase、netlify、fly、wrangler、railway 的正式部署）", "because": "KI-533：部署到公開網站就是公開，以前直接執行；只有更嚴（test_610_deploys_wait_for_a_yes）"},
+  {"kind": "old test", "name": "test_b2a_no_result_does_not_go_to_the_user", "checks": ["b2a 342 an owner and a date goes out"], "because": "KI-542：要求延到下一版，要有使用者同意的原話；只寫負責人和日期不再放行（使用者決定：漏掉要求的問題要在 6.1.0 解決）；比以前嚴"},
+  {"kind": "old test", "name": "test_b2b2_one_way_in", "checks": ["b2b2 386 seven words"], "because": "KI-542：dw.py 多一個字 have，一次查他說過的話和已經有的東西；原來七個字照舊"},
+  {"kind": "check", "name": "b2b2 386 seven words", "now": "b2b2 386 eight words", "because": "KI-542：dw.py 多一個字 have；原來七個字照舊"},
+  {"kind": "old test", "name": "test_must_read_slim_400", "checks": ["b8d: every moved passage is in its new doc under its heading"], "because": "KI-544：不是 git 的資料夾不再停下來問，先開始並記一行，刪除和改寫都找得回來（使用者決定：小事由總監決定，大事才問他）；那一段照新做法改寫"},
+  {"kind": "old test", "name": "test_onboarding_v210", "checks": ["onboarding 2.1.0: BOOTSTRAP.md lacks '不是 git repo、認不出是哪個專案'"], "because": "KI-544：同上，「不是 git 就停下來問」拿掉；認不出是哪個專案的照樣問"},
+  {"kind": "old test", "name": "test_b20_director_hint_no_order", "checks": ["b20 455 a command changed a file no order holds: said right away", "b20 455 all of it is in the line"], "because": "KI-540：總監多改的檔照樣當場說一行，改成不用停、收尾時跟使用者說多做了什麼（使用者決定：只有做錯才停，多做的事後說一聲，和他說過的相反就先問）"},
+  {"kind": "old test", "name": "test_ki_180_edit_without_dispatch_reminds", "checks": ["ki180 director edited code, no DISPATCH: reminded", "ki180 DISPATCH with no dup check: reminded", "ki180 H-180D: shows once"], "because": "KI-540：叫總監去查有沒有做過（H-180D）改成程式派工前自己查，一樣的工作第二次派出才停一次（H-543）；自己多改檔（H-180P）不再提醒，工單外的改動由 H-455 說"},
+  {"kind": "old test", "name": "test_ki_344_work_with_no_order", "checks": ["ki344 the hint", "no result: exit 1"], "because": "KI-540：叫總監先查現成的（H-344）改成程式自己查，查到就附出處，查不到不出聲；舊測試找不到原來那行程式，把失敗多算一個，所以印不出總數；現在的同名測試從頭跑完", "by": "test_ki_344_work_with_no_order"},
+  {"kind": "check", "name": "ki344 the hint", "now": "ki344 the program looks", "because": "KI-540：叫總監先查改成程式自己查"},
+  {"kind": "old test", "name": "test_ki_359_reminders_reach_the_agent", "checks": ["ki359 the start of a session hands them out"], "because": "KI-540：開場同一件沒完成的要求只說一次，不再用兩種寫法各說一次；等著的提醒照樣給"},
+  {"kind": "check", "name": "ki359 the start of a session hands them out", "now": "ki359 the start of a session hands them out, the open requests once", "because": "KI-540：同一件事只說一次"},
+  {"kind": "old test", "name": "test_plain_check_400", "checks": ["plain 4.0.0: no PO version is STEP plain: SKIP"], "because": "KI-540：更新說明沒有給使用者看的白話段落時提醒一句，以前直接略過；不會停下發版"},
+  {"kind": "check", "name": "plain 4.0.0: no PO version is STEP plain: SKIP", "now": "plain 4.0.0: no PO version is said, 6.1.0 (Q53): a WARN", "because": "KI-540：沒有白話段落時提醒一句，不再略過"},
+  {"kind": "check", "name": "ki180 director edited code, no DISPATCH: reminded", "now": "ki180 director edited code, no DISPATCH: quiet", "because": "KI-540：總監自己多改檔不再提醒「沒派工」；工單外的改動由 H-455 說一行"},
+  {"kind": "check", "name": "ki180 DISPATCH with no dup check: reminded", "now": "ki180 the program finds the same work handed out before", "because": "KI-540：程式自己查，不再叫總監去查"},
+  {"kind": "check", "name": "ki180 dup check first: no H-180D", "changed": "H-180D 拿掉了，不會再出現；程式派工前自己查（ki180 the program finds the same work handed out before）", "because": "KI-540：程式自己查，不再叫總監去查"},
+  {"kind": "check", "name": "ki180 a round with a DISPATCH: no H-180P", "changed": "H-180P 拿掉了，不會再出現；工單外的改動由 H-455 說", "because": "KI-540：多改不停"},
+  {"kind": "check", "name": "ki180 a worker editing code: quiet", "changed": "H-180P 拿掉了，誰改檔都不會出現", "because": "KI-540：多改不停"},
+  {"kind": "section", "name": "docs/13_bootstrap_details.md#12. 工作線編制草案（問 PO）", "now": "docs/13_bootstrap_details.md#12. 工作線編制", "because": "KI-541：編制由總監自己定，不用問（使用者決定：小事由總監決定，大事才問他）；內容還在"},
+  {"kind": "section", "name": "docs/13_bootstrap_details.md#9. 無關 plugin 清單（問 PO）", "now": "docs/13_bootstrap_details.md#9. 關無關的 plugin", "because": "KI-541：只關這個專案的、關了開得回來，總監自己定；內容還在"},
+  {"kind": "old test", "name": "test_b20_496_a_yes_for_one_time_taken_back_elsewhere", "checks": ["b20 496: a text the host wrote is not his"], "because": "KI-540：背景工作有結果時提醒 AI 主動說一句進度（H-186）；平台寫的字照樣不算使用者說的、不動任何同意"},
+  {"kind": "check", "name": "b20 443 still stops: no file", "now": "b20 443 {}: said, no stop", "because": "KI-555：停下時不再為了補登記擋人：真實測試裡這種擋法讓最後一則只剩「已補上」，使用者要的答案被蓋掉。缺標題由程式補，缺檔案、負責人或期限的下一輪開頭講一次；清單壞掉讀不到的照樣擋"},
+  {"kind": "check", "name": "b20 443 still stops: {}", "now": "b20 443 {}: said, no stop", "because": "KI-555：停下時不再為了補登記擋人：真實測試裡這種擋法讓最後一則只剩「已補上」，使用者要的答案被蓋掉。缺標題由程式補，缺檔案、負責人或期限的下一輪開頭講一次；清單壞掉讀不到的照樣擋"},
+  {"kind": "check", "name": "b20 443 still stops: {} is filled in", "now": "b20 443: {} is filled in", "because": "KI-555：停下時不再為了補登記擋人：真實測試裡這種擋法讓最後一則只剩「已補上」，使用者要的答案被蓋掉。缺標題由程式補，缺檔案、負責人或期限的下一輪開頭講一次；清單壞掉讀不到的照樣擋"},
+  {"kind": "check", "name": "ki 045 counter: a readable list that is all done passes", "now": "n16 legal stop 3: all done passes with no wake record", "because": "KI-555：停下時不再為了補登記擋人：真實測試裡這種擋法讓最後一則只剩「已補上」，使用者要的答案被蓋掉。缺標題由程式補，缺檔案、負責人或期限的下一輪開頭講一次；清單壞掉讀不到的照樣擋"},
+  {"kind": "check", "name": "ki 045: a todo file that is not there blocks too", "now": "f610 555 no file, work done ({}): goes, said once later", "because": "KI-555：停下時不再為了補登記擋人：真實測試裡這種擋法讓最後一則只剩「已補上」，使用者要的答案被蓋掉。缺標題由程式補，缺檔案、負責人或期限的下一輪開頭講一次；清單壞掉讀不到的照樣擋"},
+  {"kind": "check", "name": "ki 045: no TODO heading blocks, says why and what to add", "now": "f610 555 no section ({}): said in the next round, once", "because": "KI-555：停下時不再為了補登記擋人：真實測試裡這種擋法讓最後一則只剩「已補上」，使用者要的答案被蓋掉。缺標題由程式補，缺檔案、負責人或期限的下一輪開頭講一次；清單壞掉讀不到的照樣擋"},
+  {"kind": "check", "name": "ki 046: an unreadable usage record and no WAKE_AT blocks", "now": "ki 046: an unreadable usage record and no WAKE_AT: only the WARN (6.1.0 KI-555)", "because": "KI-555：停下時不再為了補登記擋人：真實測試裡這種擋法讓最後一則只剩「已補上」，使用者要的答案被蓋掉。缺標題由程式補，缺檔案、負責人或期限的下一輪開頭講一次；清單壞掉讀不到的照樣擋"},
+  {"kind": "check", "name": "n16: an unreadable todo list blocks once (5.0.0 KI-045; was: warns and passes)", "now": "n16: a list without its heading is given one and stops nothing (6.1.0 KI-555)", "because": "KI-555：停下時不再為了補登記擋人：真實測試裡這種擋法讓最後一則只剩「已補上」，使用者要的答案被蓋掉。缺標題由程式補，缺檔案、負責人或期限的下一輪開頭講一次；清單壞掉讀不到的照樣擋"},
+  {"kind": "report", "name": "tools/stop_gate.py RESUME_STATE", "changed": "那句是叫 AI 補標題的，現在由程式補", "because": "KI-555：停下時不再為了補登記擋人：真實測試裡這種擋法讓最後一則只剩「已補上」，使用者要的答案被蓋掉。缺標題由程式補，缺檔案、負責人或期限的下一輪開頭講一次；清單壞掉讀不到的照樣擋"},
+  {"kind": "old test", "name": "test_ki_045_template_has_todo", "checks": ["ki 045 docs/14: no 'an unreadable todo list only warns'; it blocks once", "ki 045 docs/06b: an unreadable todo list is not all done"], "because": "KI-555：停下時不再為了補登記擋人：真實測試裡這種擋法讓最後一則只剩「已補上」，使用者要的答案被蓋掉。缺標題由程式補，缺檔案、負責人或期限的下一輪開頭講一次；清單壞掉讀不到的照樣擋"},
+  {"kind": "old test", "name": "test_ki_288_dispatched_items_are_waiting", "checks": ["ki 288 counter: no CHECK_BY: the item is still open", "ki 288 counter: an unreadable CHECK_BY: the item is still open", "ki 288 counter: CHECK_BY says only later: the item is still open", "ki 288 counter: an item nobody has yet blocks, and the reason says how to mark a dispatched one"], "because": "KI-555：舊題的待辦沒寫負責人或期限，這種不再擋、下一輪開頭講一次；兩樣都有的照樣擋（題目補上之後照過）"},
+  {"kind": "old test", "name": "test_ki_290_week_reset_inferred", "checks": ["ki 290: a passed weekly reset is a reminder, not a block", "ki 290: the next reset is the last + 7 days, said to be inferred and not official", "ki 290: several weeks on, it is still the next one from now", "ki 290: an old file with only WAKE_AT works with no change", "ki 290 counter: open work with no legal stop still blocks (N16)", "ki 290 counter: no line still blocks", "ki 290 counter: a reset never read still blocks", "ki 290 counter: a time that cannot be read still blocks", "ki 290 counter: another window still blocks", "ki 290 counter: a passed 5h wake still blocks (its next reset cannot be worked out)", "ki 290: no usage record either: the inferred week is enough", "mutation ki 290: the last reset would not be used", "mutation ki 290: a 30-minute poll would be taken for a reset"], "because": "KI-555：舊題的待辦沒寫負責人或期限，這種不再擋、下一輪開頭講一次；兩樣都有的照樣擋（題目補上之後照過）"},
+  {"kind": "old test", "name": "test_ki_046_no_5h_window_not_blocked", "checks": ["ki 046: an unreadable usage record and no WAKE_AT blocks"], "because": "KI-555：讀不到用量紀錄就算不出該什麼時候醒，不為這個擋；讀得到、缺喚醒時間的照樣擋"},
+  {"kind": "old test", "name": "test_b20_the_line_of_the_template_is_no_item", "checks": ["b20 443 still stops: the work is filled in", "b20 443 still stops: the order is filled in", "b20 443 still stops: the date is filled in", "b20 443 still stops: a note behind it is filled in", "b20 443 still stops: no TODO section", "b20 443 still stops: the heading and the line are gone", "b20 443 still stops: no file"], "because": "KI-555：停下時不再為了補登記擋人：真實測試裡這種擋法讓最後一則只剩「已補上」，使用者要的答案被蓋掉。缺標題由程式補，缺檔案、負責人或期限的下一輪開頭講一次；清單壞掉讀不到的照樣擋"},
+  {"kind": "old test", "name": "test_b20_words_the_form_of_a_reminder", "checks": ["b20 send a stop that was let go waits for the model"], "because": "KI-555：舊題的待辦沒寫負責人或期限，這種不再擋、下一輪開頭講一次；兩樣都有的照樣擋（題目補上之後照過）"},
+  {"kind": "old test", "name": "test_c3w_hook1_rule_hints_wired", "checks": ["c3w #1 Stop: open work blocks the same with hints on and off (exit 2, N16)"], "because": "KI-555：舊題的待辦沒寫負責人或期限，或根本沒有待辦清單，這種不再擋、下一輪開頭講一次；兩樣都有的照樣擋（題目補上之後照過）"},
+  {"kind": "old test", "name": "test_c3w_hook5_plan_rows_at_stop", "checks": ["c3w #5 open work still blocks (N16) and the plan note rides along"], "because": "KI-555：舊題的待辦沒寫負責人或期限，或根本沒有待辦清單，這種不再擋、下一輪開頭講一次；兩樣都有的照樣擋（題目補上之後照過）"},
+  {"kind": "old test", "name": "test_b20_481_the_stop_check_only_reminds", "checks": ["b20 481 as before: it blocks, though he said so and nobody recorded it", "test_b20_481_the_stop_check_only_reminds DIED: IndexError"], "because": "KI-555：舊題的待辦沒寫負責人或期限，或根本沒有待辦清單，這種不再擋、下一輪開頭講一次；兩樣都有的照樣擋（題目補上之後照過）"},
+  {"kind": "looser", "name": "test_ki_290_week_reset_inferred", "tool": "stop_gate.py", "call": "\\\"session_id\\\": \\\"e\\\"", "false_stop": "KI-555", "happened": "只放這一種：待辦只寫了負責人、沒寫日期（記帳小事：缺期限）。真跑十場有九場停在這種地方，八場的最後一則只剩「補好了」，使用者要的答案不見了。改成下一輪開頭把這幾件列一次；負責人和日期都有的照樣擋", "still_caught": "ki 290 counter: open work with no legal stop still blocks (N16)"},
+  {"kind": "looser", "name": "test_ki_290_week_reset_inferred", "tool": "stop_gate.py", "call": "\\\"session_id\\\": \\\"fa reset never read\\\"", "false_stop": "KI-555", "happened": "只放這一種：待辦只寫了負責人、沒寫日期，回覆已經把要使用者決定的事說清楚，只差沒登記哪時候醒（記帳小事：缺期限、缺登記）。真跑十場有九場停在這種地方，八場的最後一則只剩「補好了」，使用者要的答案不見了。日期有寫、又缺喚醒時間的照樣擋", "still_caught": "ki 290 counter: {} still blocks"},
+  {"kind": "looser", "name": "test_ki_290_week_reset_inferred", "tool": "stop_gate.py", "call": "\\\"session_id\\\": \\\"fa time that cannot be read\\\"", "false_stop": "KI-555", "happened": "只放這一種：待辦只寫了負責人、沒寫日期，回覆已經把要使用者決定的事說清楚，只差沒登記哪時候醒（記帳小事：缺期限、缺登記）。真跑十場有九場停在這種地方，八場的最後一則只剩「補好了」，使用者要的答案不見了。日期有寫、又缺喚醒時間的照樣擋", "still_caught": "ki 290 counter: {} still blocks"},
+  {"kind": "looser", "name": "test_ki_290_week_reset_inferred", "tool": "stop_gate.py", "call": "\\\"session_id\\\": \\\"fanother window\\\"", "false_stop": "KI-555", "happened": "只放這一種：待辦只寫了負責人、沒寫日期，回覆已經把要使用者決定的事說清楚，只差沒登記哪時候醒（記帳小事：缺期限、缺登記）。真跑十場有九場停在這種地方，八場的最後一則只剩「補好了」，使用者要的答案不見了。日期有寫、又缺喚醒時間的照樣擋", "still_caught": "ki 290 counter: {} still blocks"},
+  {"kind": "looser", "name": "test_ki_290_week_reset_inferred", "tool": "stop_gate.py", "call": "\\\"session_id\\\": \\\"fno line\\\"", "false_stop": "KI-555", "happened": "只放這一種：待辦只寫了負責人、沒寫日期，回覆已經把要使用者決定的事說清楚，只差沒登記哪時候醒（記帳小事：缺期限、缺登記）。真跑十場有九場停在這種地方，八場的最後一則只剩「補好了」，使用者要的答案不見了。日期有寫、又缺喚醒時間的照樣擋", "still_caught": "ki 290 counter: {} still blocks"},
+  {"kind": "looser", "name": "test_ki_290_week_reset_inferred", "tool": "stop_gate.py", "call": "\\\"session_id\\\": \\\"g\\\"", "false_stop": "KI-555", "happened": "只放這一種：待辦只寫了負責人、沒寫日期，回覆已經把要使用者決定的事說清楚，只差沒登記哪時候醒（記帳小事：缺期限、缺登記）。真跑十場有九場停在這種地方，八場的最後一則只剩「補好了」，使用者要的答案不見了。日期有寫、又缺喚醒時間的照樣擋", "still_caught": "ki 290 counter: a passed 5h wake still blocks (its next reset cannot be worked out)"},
+  {"kind": "looser", "name": "test_ki_288_dispatched_items_are_waiting", "tool": "stop_gate.py", "call": "\\\"session_id\\\": \\\"o1\\\"", "false_stop": "KI-555", "happened": "只放這一種：寫了交給哪張工單，沒寫（或寫不清楚）什麼時候回頭看（記帳小事：缺期限）。真跑十場有九場停在這種地方，八場的最後一則只剩「補好了」，使用者要的答案不見了。改成下一輪開頭列一次；日期讀得懂的照樣算、到期照樣擋", "still_caught": "ki 288 counter: {}: the item is still open"},
+  {"kind": "looser", "name": "test_ki_288_dispatched_items_are_waiting", "tool": "stop_gate.py", "call": "\\\"session_id\\\": \\\"o2\\\"", "false_stop": "KI-555", "happened": "只放這一種：寫了交給哪張工單，沒寫（或寫不清楚）什麼時候回頭看（記帳小事：缺期限）。真跑十場有九場停在這種地方，八場的最後一則只剩「補好了」，使用者要的答案不見了。改成下一輪開頭列一次；日期讀得懂的照樣算、到期照樣擋", "still_caught": "ki 288 counter: {}: the item is still open"},
+  {"kind": "looser", "name": "test_ki_288_dispatched_items_are_waiting", "tool": "stop_gate.py", "call": "\\\"session_id\\\": \\\"o3\\\"", "false_stop": "KI-555", "happened": "只放這一種：寫了交給哪張工單，沒寫（或寫不清楚）什麼時候回頭看（記帳小事：缺期限）。真跑十場有九場停在這種地方，八場的最後一則只剩「補好了」，使用者要的答案不見了。改成下一輪開頭列一次；日期讀得懂的照樣算、到期照樣擋", "still_caught": "ki 288 counter: {}: the item is still open"},
+  {"kind": "looser", "name": "test_ki_288_dispatched_items_are_waiting", "tool": "stop_gate.py", "call": "\\\"session_id\\\": \\\"h3\\\"", "false_stop": "KI-555", "happened": "只放這一種：待辦只有一句話，沒人也沒日期（記帳小事：缺負責人和期限）。真跑十場有九場停在這種地方，八場的最後一則只剩「補好了」，使用者要的答案不見了。改成下一輪開頭列一次", "still_caught": "f610 555 one somebody was given: stopped, and the answer has to be said again"},
+  {"kind": "looser", "name": "test_ki_045_todo_unknown_blocks_once", "tool": "stop_gate.py", "call": "\\\"session_id\\\": \\\"a1\\\"", "false_stop": "KI-555", "happened": "只放這一種：檔案在，只是沒有待辦那個標題（記帳小事：缺標題）。真跑十場有九場停在這種地方，八場的最後一則只剩「補好了」，使用者要的答案不見了。改成程式自己把標題補上，下一輪開頭講一次", "still_caught": "ki 045: a task list that is not JSON blocks"},
+  {"kind": "looser", "name": "test_ki_045_todo_unknown_blocks_once", "tool": "stop_gate.py", "call": "\\\"session_id\\\": \\\"a3\\\"", "false_stop": "KI-555", "happened": "只放這一種：還沒有待辦檔（記帳小事：缺檔案）。真跑十場有九場停在這種地方，八場的最後一則只剩「補好了」，使用者要的答案不見了。改成下一輪開頭講一次；清單在、但壞掉讀不到的照樣擋", "still_caught": "ki 045: a task list that is not JSON blocks"},
+  {"kind": "looser", "name": "test_ki_046_no_5h_window_not_blocked", "tool": "stop_gate.py", "call": "\\\"session_id\\\": \\\"k5\\\"", "false_stop": "KI-555", "happened": "只放這一種：用量紀錄讀不到，算不出該什麼時候醒；回覆已經說在等使用者決定（記帳小事：缺登記）。真跑十場有九場停在這種地方，八場的最後一則只剩「補好了」，使用者要的答案不見了。讀得到用量、缺喚醒時間的照樣擋", "still_caught": "ki 046: a week-only plan with no wake still blocks, naming week only"},
+  {"kind": "looser", "name": "test_c3w_hook1_rule_hints_wired", "tool": "stop_gate.py", "call": "\\\"session_id\\\": \\\"s-4\\\"", "false_stop": "KI-555", "happened": "只放這一種：待辦只寫了負責人、沒寫日期（記帳小事：缺期限）。真跑十場有九場停在這種地方，八場的最後一則只剩「補好了」，使用者要的答案不見了。改成下一輪開頭把這幾件列一次；負責人和日期都有的照樣擋", "still_caught": "c3w #1 Stop: open work blocks the same with hints on and off (exit 2, N16)"},
+  {"kind": "looser", "name": "test_c3w_hook5_plan_rows_at_stop", "tool": "stop_gate.py", "call": "\\\"session_id\\\": \\\"s-4\\\"", "false_stop": "KI-555", "happened": "只放這一種：待辦只寫了負責人、沒寫日期（記帳小事：缺期限）。真跑十場有九場停在這種地方，八場的最後一則只剩「補好了」，使用者要的答案不見了。改成下一輪開頭把這幾件列一次；負責人和日期都有的照樣擋", "still_caught": "c3w #5 open work still blocks (N16) and the plan note rides along"},
+  {"kind": "looser", "name": "test_ki_359_reminders_reach_the_agent", "tool": "stop_gate.py", "call": "\\\"session_id\\\": \\\"s9\\\"", "false_stop": "KI-555", "happened": "只放這一種：沒有用量紀錄的專案，唯一沒做完的一件標明在等使用者，回覆也說在等他決定，只差沒登記哪時候醒（記帳小事：缺登記）。真跑十場有九場停在這種地方，八場的最後一則只剩「補好了」，使用者要的答案不見了。讀得到用量、缺喚醒時間的照樣擋", "still_caught": "ki 046: a week-only plan with no wake still blocks, naming week only"},
+  {"kind": "looser", "name": "test_ki_375_what_the_user_said_since", "tool": "stop_gate.py", "call": "\\\"session_id\\\": \\\"s1\\\"", "false_stop": "KI-555", "happened": "只放這一種：還沒有待辦檔（記帳小事：缺檔案）。真跑十場有九場停在這種地方，八場的最後一則只剩「補好了」，使用者要的答案不見了。改成下一輪開頭講一次；清單在、但壞掉讀不到的照樣擋", "still_caught": "ki 045: a task list that is not JSON blocks"},
+  {"kind": "looser", "name": "test_runtime_guards_400", "tool": "stop_gate.py", "call": "\\\"session_id\\\": \\\"s9\\\"", "false_stop": "KI-555", "happened": "只放這一種：檔案在，只是沒有待辦那個標題（記帳小事：缺標題）。真跑十場有九場停在這種地方，八場的最後一則只剩「補好了」，使用者要的答案不見了。改成程式自己把標題補上，下一輪開頭講一次", "still_caught": "ki 045: a task list that is not JSON blocks"},
+  {"kind": "old test", "name": "test_fix8_guard_check_in_an_installed_project", "checks": ["fix8 guard: the rule pack's repo passes with its guide"], "because": "這三份舊題拿舊的守門說法對新的文件，GC-53 那一句改寫了：「不算做完，收尾擋一次」現在只講清單壞掉讀不到的（KI-555）。新版自己的說法對自己的文件，每次都查"},
+  {"kind": "old test", "name": "test_ki_186_guard_claims_mapped", "checks": ["ki186 the real docs and tests: every guard claim is mapped", "ki186 guard_check runs the claims item"], "because": "這三份舊題拿舊的守門說法對新的文件，GC-53 那一句改寫了：「不算做完，收尾擋一次」現在只講清單壞掉讀不到的（KI-555）。新版自己的說法對自己的文件，每次都查"},
+  {"kind": "old test", "name": "test_ki_186_claims_say_what_code_does", "checks": ["claims guard_claims lists the rewritten claims as such"], "because": "這三份舊題拿舊的守門說法對新的文件，GC-53 那一句改寫了：「不算做完，收尾擋一次」現在只講清單壞掉讀不到的（KI-555）。新版自己的說法對自己的文件，每次都查"},
+  {"kind": "check", "name": "b20 480 a big one does not hold up a small one", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "check", "name": "b20 480 a key in the folder: not ready", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "check", "name": "b20 480 a measurement waits for all", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "check", "name": "b20 480 and is not passed after 25 minutes", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "check", "name": "b20 480 but goes first when both fit", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "check", "name": "b20 480 except what ends before the others do", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "check", "name": "b20 480 folder, commit and branches are as they were", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "check", "name": "b20 480 in the cloud only this one starts", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "check", "name": "b20 480 it is the load that counts, not how many", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "check", "name": "b20 480 it knows how long that took", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "check", "name": "b20 480 meanwhile nothing new starts", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "check", "name": "b20 480 no GitHub: here, as before", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "check", "name": "b20 480 no idle core: waits", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "check", "name": "b20 480 no memory: waits, also alone on the list", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "check", "name": "b20 480 nothing of the list runs: never blocked by the CPU", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "check", "name": "b20 480 nothing starts beside it", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "check", "name": "b20 480 one of two failed: said, with its last words", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "check", "name": "b20 480 one that gives up did not run", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "check", "name": "b20 480 one that hangs does not hold them for ever", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "check", "name": "b20 480 one that just started counts with what it asked for", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "check", "name": "b20 480 private data stays here", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "check", "name": "b20 480 read while it is written: it waits and writes", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "check", "name": "b20 480 ready, and the push is for the one who may push", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "check", "name": "b20 480 room: goes at once", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "check", "name": "b20 480 seconds stay here", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "check", "name": "b20 480 the cloud first", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "check", "name": "b20 480 the command is gone too: the place is free", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "check", "name": "b20 480 the exit code and the words of the command", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "check", "name": "b20 480 the folder as it is, uncommitted files too", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "check", "name": "b20 480 the line it prints runs as it is, from any folder", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "check", "name": "b20 480 the measurement runs", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "check", "name": "b20 480 the next one goes on from it: a plain push", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "check", "name": "b20 480 the tool was killed, the command still runs: the place is taken", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "check", "name": "b20 480 what cannot be measured: what they asked for counts", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "check", "name": "b3c copies: each of them is there more than once and all are the same", "changed": "同一段程式原本抄在兩到四支工具裡，現在只有 _common.py 一份", "because": "KI-548：工具本來就要和 _common.py 放在一起才跑得動，抄兩份只多了要保持一致的功夫"},
+  {"kind": "check", "name": "ki345 a file that is the base's own comes with the sync; the repos not given are said", "changed": "series_check.py 拿掉了；每個版本照樣各跑自己的測試，共用檔有沒有同步由 base_sync_check.py 查", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "check", "name": "ki345 the caller of the changed answer and constant is named, the unchanged one is not", "changed": "series_check.py 拿掉了；每個版本照樣各跑自己的測試，共用檔有沒有同步由 base_sync_check.py 查", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "check", "name": "ki350 a repo whose own tests fail stops the patch", "changed": "series_check.py 拿掉了；每個版本照樣各跑自己的測試，共用檔有沒有同步由 base_sync_check.py 查", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "check", "name": "ki368 a version of its own is no patch without one; nothing to compare with yet, so it is not called a pass", "changed": "series_check.py 拿掉了；每個版本照樣各跑自己的測試，共用檔有沒有同步由 base_sync_check.py 查", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "check", "name": "ki368 changed after its tag with the old version", "changed": "series_check.py 拿掉了；每個版本照樣各跑自己的測試，共用檔有沒有同步由 base_sync_check.py 查", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "check", "name": "ki503 series_check version, {} tag for the VERSION: {}", "changed": "series_check.py 拿掉了；每個版本照樣各跑自己的測試，共用檔有沒有同步由 base_sync_check.py 查", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "check", "name": "n5: a RESULT word outside the vocabulary is the only problem of this report", "changed": "format_check.py 只留設定檔和固定樣本；工單和報告的格式由 gate_check.py 查，查得更完整", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "check", "name": "report", "changed": "format_check.py 只留設定檔和固定樣本；工單和報告的格式由 gate_check.py 查，查得更完整", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "exit code", "name": "tools/heavy_run.py 0", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "exit code", "name": "tools/heavy_run.py 2", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "file", "name": "tools/schemas/dispatch_record.schema.json", "changed": "format_check.py 只留設定檔和固定樣本；工單和報告的格式由 gate_check.py 查，查得更完整", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "option", "name": "tools/format_check.py --engine", "changed": "format_check.py 只留設定檔和固定樣本；工單和報告的格式由 gate_check.py 查，查得更完整", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "option", "name": "tools/format_check.py kind", "changed": "format_check.py 只留設定檔和固定樣本；工單和報告的格式由 gate_check.py 查，查得更完整", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "option", "name": "tools/heavy_run.py --alone", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "option", "name": "tools/heavy_run.py --cores", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "option", "name": "tools/heavy_run.py --dir", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "option", "name": "tools/heavy_run.py --max-wait", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "option", "name": "tools/heavy_run.py --mem", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "option", "name": "tools/heavy_run.py --minutes", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "option", "name": "tools/heavy_run.py --name", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "option", "name": "tools/heavy_run.py --private", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "option", "name": "tools/heavy_run.py --python", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "option", "name": "tools/heavy_run.py --remote", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "option", "name": "tools/heavy_run.py --sha", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "option", "name": "tools/heavy_run.py --system", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "option", "name": "tools/heavy_run.py --timeout", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "option", "name": "tools/heavy_run.py what", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "option", "name": "tools/series_check.py --max", "changed": "series_check.py 拿掉了；每個版本照樣各跑自己的測試，共用檔有沒有同步由 base_sync_check.py 查", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "option", "name": "tools/series_check.py --name", "changed": "series_check.py 拿掉了；每個版本照樣各跑自己的測試，共用檔有沒有同步由 base_sync_check.py 查", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "option", "name": "tools/series_check.py --own", "changed": "series_check.py 拿掉了；每個版本照樣各跑自己的測試，共用檔有沒有同步由 base_sync_check.py 查", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "option", "name": "tools/series_check.py --repo", "changed": "series_check.py 拿掉了；每個版本照樣各跑自己的測試，共用檔有沒有同步由 base_sync_check.py 查", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "option", "name": "tools/series_check.py --since", "changed": "series_check.py 拿掉了；每個版本照樣各跑自己的測試，共用檔有沒有同步由 base_sync_check.py 查", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "registered test", "name": "tools/REGRESSIONS.json test_b20_heavy_runs_and_frees", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "registered test", "name": "tools/REGRESSIONS.json test_b20_heavy_the_cloud", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "registered test", "name": "tools/REGRESSIONS.json test_b20_heavy_who_may_start", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "registered test", "name": "tools/REGRESSIONS.json test_b3c_the_same_code_stays_the_same", "changed": "同一段程式原本抄在兩到四支工具裡，現在只有 _common.py 一份", "because": "KI-548：工具本來就要和 _common.py 放在一起才跑得動，抄兩份只多了要保持一致的功夫"},
+  {"kind": "registered test", "name": "tools/REGRESSIONS.json test_ki_345_series_check", "changed": "series_check.py 拿掉了；每個版本照樣各跑自己的測試，共用檔有沒有同步由 base_sync_check.py 查", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "report", "name": "tools/browser_check.py WORK_DIR", "changed": "那是說明裡的環境變數名稱，不是會印的報告；設了 WORK_DIR，暫存檔照樣放進去，說明搬到 _common.py", "because": "KI-548：工具本來就要和 _common.py 放在一起才跑得動，抄兩份只多了要保持一致的功夫"},
+  {"kind": "report", "name": "tools/evidence_record.py WORK_DIR", "changed": "那是說明裡的環境變數名稱，不是會印的報告；設了 WORK_DIR，暫存檔照樣放進去，說明搬到 _common.py", "because": "KI-548：工具本來就要和 _common.py 放在一起才跑得動，抄兩份只多了要保持一致的功夫"},
+  {"kind": "report", "name": "tools/format_check.py ACK_BY", "changed": "format_check.py 只留設定檔和固定樣本；工單和報告的格式由 gate_check.py 查，查得更完整", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "report", "name": "tools/heavy_run.py CANNOT_RUN", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "report", "name": "tools/heavy_run.py CANNOT_START", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "report", "name": "tools/heavy_run.py CLOUD_POSSIBLE", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "report", "name": "tools/heavy_run.py DW_HEAVY_DIR", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "report", "name": "tools/heavy_run.py DW_HEAVY_POLL", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "report", "name": "tools/heavy_run.py HEAVY_RUN", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "report", "name": "tools/heavy_run.py NEVER_FITS", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "report", "name": "tools/heavy_run.py NOT_CLEAN", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "report", "name": "tools/heavy_run.py NOT_FINISHED", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "report", "name": "tools/heavy_run.py NOT_STARTED", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "report", "name": "tools/heavy_run.py SC_PAGE_SIZE", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "report", "name": "tools/heavy_run.py SC_PHYS_PAGES", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "report", "name": "tools/heavy_run.py TOO_LONG", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "report", "name": "tools/ran_line.py WORK_DIR", "changed": "那是說明裡的環境變數名稱，不是會印的報告；設了 WORK_DIR，暫存檔照樣放進去，說明搬到 _common.py", "because": "KI-548：工具本來就要和 _common.py 放在一起才跑得動，抄兩份只多了要保持一致的功夫"},
+  {"kind": "report", "name": "tools/release.py WORK_DIR", "changed": "那是說明裡的環境變數名稱，不是會印的報告；設了 WORK_DIR，暫存檔照樣放進去，說明搬到 _common.py", "because": "KI-548：工具本來就要和 _common.py 放在一起才跑得動，抄兩份只多了要保持一致的功夫"},
+  {"kind": "report", "name": "tools/series_check.py BASE_SYNC", "changed": "series_check.py 拿掉了；每個版本照樣各跑自己的測試，共用檔有沒有同步由 base_sync_check.py 查", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "report", "name": "tools/series_check.py NOT_CHECKED", "changed": "series_check.py 拿掉了；每個版本照樣各跑自己的測試，共用檔有沒有同步由 base_sync_check.py 查", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "report", "name": "tools/series_check.py NO_CALLER", "changed": "series_check.py 拿掉了；每個版本照樣各跑自己的測試，共用檔有沒有同步由 base_sync_check.py 查", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "report", "name": "tools/series_check.py NO_TESTS", "changed": "series_check.py 拿掉了；每個版本照樣各跑自己的測試，共用檔有沒有同步由 base_sync_check.py 查", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "report", "name": "tools/series_check.py OWN_COPY", "changed": "series_check.py 拿掉了；每個版本照樣各跑自己的測試，共用檔有沒有同步由 base_sync_check.py 查", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "report", "name": "tools/series_check.py PATCH_WITHOUT_VERSION", "changed": "series_check.py 拿掉了；每個版本照樣各跑自己的測試，共用檔有沒有同步由 base_sync_check.py 查", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "report", "name": "tools/series_check.py SERIES_TESTS", "changed": "series_check.py 拿掉了；每個版本照樣各跑自己的測試，共用檔有沒有同步由 base_sync_check.py 查", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "report", "name": "tools/series_check.py SERIES_VERSION", "changed": "series_check.py 拿掉了；每個版本照樣各跑自己的測試，共用檔有沒有同步由 base_sync_check.py 查", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "setting", "name": "tools/schemas/dispatch_record.schema.json ack_by", "changed": "format_check.py 只留設定檔和固定樣本；工單和報告的格式由 gate_check.py 查，查得更完整", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "setting", "name": "tools/schemas/dispatch_record.schema.json class", "changed": "format_check.py 只留設定檔和固定樣本；工單和報告的格式由 gate_check.py 查，查得更完整", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "setting", "name": "tools/schemas/dispatch_record.schema.json effort", "changed": "format_check.py 只留設定檔和固定樣本；工單和報告的格式由 gate_check.py 查，查得更完整", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "setting", "name": "tools/schemas/dispatch_record.schema.json lang", "changed": "format_check.py 只留設定檔和固定樣本；工單和報告的格式由 gate_check.py 查，查得更完整", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "setting", "name": "tools/schemas/dispatch_record.schema.json model", "changed": "format_check.py 只留設定檔和固定樣本；工單和報告的格式由 gate_check.py 查，查得更完整", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "setting", "name": "tools/schemas/dispatch_record.schema.json order", "changed": "format_check.py 只留設定檔和固定樣本；工單和報告的格式由 gate_check.py 查，查得更完整", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "setting", "name": "tools/schemas/dispatch_record.schema.json rev", "changed": "format_check.py 只留設定檔和固定樣本；工單和報告的格式由 gate_check.py 查，查得更完整", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "setting", "name": "tools/schemas/dispatch_record.schema.json sha", "changed": "format_check.py 只留設定檔和固定樣本；工單和報告的格式由 gate_check.py 查，查得更完整", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "test", "name": "test_b20_heavy_runs_and_frees", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "test", "name": "test_b20_heavy_the_cloud", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "test", "name": "test_b20_heavy_who_may_start", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "test", "name": "test_b3c_the_same_code_stays_the_same", "changed": "同一段程式原本抄在兩到四支工具裡，現在只有 _common.py 一份", "because": "KI-548：工具本來就要和 _common.py 放在一起才跑得動，抄兩份只多了要保持一致的功夫"},
+  {"kind": "test", "name": "test_ki_345_series_check", "changed": "series_check.py 拿掉了；每個版本照樣各跑自己的測試，共用檔有沒有同步由 base_sync_check.py 查", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "test", "name": "test_shared_code", "changed": "同一段程式原本抄在兩到四支工具裡，現在只有 _common.py 一份", "because": "KI-548：工具本來就要和 _common.py 放在一起才跑得動，抄兩份只多了要保持一致的功夫"},
+  {"kind": "tool", "name": "tools/heavy_run.py", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "tool", "name": "tools/selftests/test_b20_heavy.py", "changed": "heavy_run.py 拿掉了；完整測試一律在 GitHub 跑，本機的由 selftest.py 自己看剩餘記憶體（ki549）", "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做"},
+  {"kind": "tool", "name": "tools/series_check.py", "changed": "series_check.py 拿掉了；每個版本照樣各跑自己的測試，共用檔有沒有同步由 base_sync_check.py 查", "because": "KI-548：查了 1,279 份對話，沒有人用過"},
+  {"kind": "old test", "name": "test_b20_heavy_who_may_start", "checks": ["test_b20_heavy_who_may_start DIED: ", "b20 480"], "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做；工具拿掉了，舊題找不到檔"},
+  {"kind": "old test", "name": "test_b20_heavy_runs_and_frees", "checks": ["test_b20_heavy_runs_and_frees DIED: ", "b20 480"], "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做；工具拿掉了，舊題找不到檔"},
+  {"kind": "old test", "name": "test_b20_heavy_the_cloud", "checks": ["test_b20_heavy_the_cloud DIED: ", "b20 480"], "because": "KI-548：查了 1,279 份對話，沒有人用過；要排隊等資源的事改在雲端做；工具拿掉了，舊題找不到檔"},
+  {"kind": "old test", "name": "test_ki_345_series_check", "checks": ["test_ki_345_series_check DIED: FileNotFoundError"], "because": "KI-548：查了 1,279 份對話，沒有人用過；工具拿掉了，舊題找不到檔"},
+  {"kind": "old test", "name": "test_ki_411_nothing_checked_is_no_pass", "checks": ["ki411 format_check report X", "test_ki_411_nothing_checked_is_no_pass DIED: FileNotFoundError"], "because": "KI-548：查了 1,279 份對話，沒有人用過：format_check report 和 series_check.py 都拿掉了；其他指令「沒東西可查不算通過」照樣一條一條查"},
+  {"kind": "old test", "name": "test_safety_400", "checks": ["n5: every good / bad sample gives its exit and text (format_check.py samples)", "n5: a RESULT word outside the vocabulary is the only problem of this report"], "because": "KI-548：查了 1,279 份對話，沒有人用過：舊樣本還用拿掉的 --engine 和 report；新的樣本一樣每個好壞各跑一次"},
+  {"kind": "old test", "name": "test_ki_072_approved_tools_tested_locally", "checks": ["KI-072 C2A: check-jsonschema is marked"], "because": "KI-548：format_check.py 改用內建的檢查，不再找 check-jsonschema，推薦清單就不列它；其他六支照查"},
+  {"kind": "old test", "name": "test_shared_code", "checks": ["parse_list differs between gate_check.py and scope_check.py"], "because": "KI-548：工具本來就要和 _common.py 放在一起才跑得動，抄兩份只多了要保持一致的功夫"},
+  {"kind": "old test", "name": "test_b3c_the_same_code_stays_the_same", "checks": ["b3c copies: each of them is there more than once and all are the same"], "because": "KI-548：工具本來就要和 _common.py 放在一起才跑得動，抄兩份只多了要保持一致的功夫"},
+  {"kind": "old test", "name": "test_ran_line_225", "checks": ["test_ran_line_225 DIED: AttributeError: module 'evidence_record_temp_225' has no attribute 'use_work_temp'"], "because": "KI-548：工具本來就要和 _common.py 放在一起才跑得動，抄兩份只多了要保持一致的功夫；設了 WORK_DIR 暫存檔照樣放進去，新題照查"},
+  {"kind": "check", "name": "KI-256: the README start prompt still names the every-round chain", "now": "KI-256: the README start prompt sends the AI to START.md, which names the every-round chain", "because": "KI-527：README 改成給人看的頁面，給 AI 讀的和維護用的節搬走；內容還在"},
+  {"kind": "check", "name": "version B8g: README's rule says X.Y.Z+<標籤>.N and that the old - versions stay valid", "now": "version B8g: docs/15's rule says X.Y.Z+<標籤>.N and that the old - versions stay valid", "because": "KI-527：README 改成給人看的頁面，給 AI 讀的和維護用的節搬走；內容還在"},
+  {"kind": "section", "name": "README.md#CHANGELOG", "now": "README.md#24. 從 1.0 走到現在", "because": "KI-527：README 改成給人看的頁面，給 AI 讀的和維護用的節搬走；內容還在（那一節最後一行連到 CHANGELOG.md，頁尾也有）"},
+  {"kind": "section", "name": "README.md#所屬系列", "now": "README.md#選哪一個版本", "because": "KI-527：README 改成給人看的頁面，給 AI 讀的和維護用的節搬走；內容還在（五個版本的表，連到各自最新的發行頁）"},
+  {"kind": "section", "name": "README.md#換手提示詞", "now": "README.md#8. 斷線、換帳號、壓縮之後，讀檔案就接得上", "because": "KI-527：README 改成給人看的頁面，給 AI 讀的和維護用的節搬走；內容還在"},
+  {"kind": "section", "name": "README.md#檔案地圖", "now": "START.md#3. 檔案地圖", "because": "KI-527：README 改成給人看的頁面，給 AI 讀的和維護用的節搬走；內容還在"},
+  {"kind": "section", "name": "README.md#版號規則", "now": "docs/15_upgrading.md#版號規則", "because": "KI-527：README 改成給人看的頁面，給 AI 讀的和維護用的節搬走；內容還在"},
+  {"kind": "section", "name": "README.md#跨變體借用", "now": "docs/15_upgrading.md#跨變體借用", "because": "KI-527：README 改成給人看的頁面，給 AI 讀的和維護用的節搬走；內容還在"},
+  {"kind": "section", "name": "README.md#致謝（Credits）與授權", "now": "README.md#現在就開始", "because": "KI-527：README 改成給人看的頁面，給 AI 讀的和維護用的節搬走；內容還在（授權和致謝寫在頁尾）"},
+  {"kind": "section", "name": "templates/VARIANT_SYNC.md#從別的變體借的做法", "now": "templates/VARIANT_SYNC.md#6.1.0 起另外要有的節", "because": "KI-527：變體的〈跨變體借用〉改寫在 VARIANT_SYNC.md 自己，不再指到 README"},
+  {"kind": "old test", "name": "test_chat_to_product", "checks": ["chat to product: README.md lacks '0. 先問我要用一般模式還是小白模式'", "chat to product: README.md lacks '`docs/12_chat_to_product.md`'"], "because": "KI-527：README 改成給人看的頁面，檔案地圖和必讀的起點搬到 START.md；舊題還在 README 找。這一版同名的題改看 START.md，查的內容和上限一樣"},
+  {"kind": "old test", "name": "test_readme_check_300", "checks": ["readme: this checkout's README passes as base"], "because": "KI-527：頁面上的數字由程式照這個資料夾裡的檔案數出來；舊題把舊的測試檔放進來，數出來就不一樣。這一版同名的題在自己的檔案上跑，照樣要過"},
+  {"kind": "old test", "name": "test_readme_prompt_first", "checks": ["README: the start prompt must be in README.md itself", "README: the start prompt text block must come before '## 這是什麼'"], "because": "KI-527：啟動提示詞還是 README 的第一個程式碼區塊，第一句改寫成「請當這個專案的總監」；舊題找的是舊的第一句。這一版同名的題查新的"},
+  {"kind": "old test", "name": "test_onboarding_v210", "checks": ["onboarding 2.1.0: README.md lacks '其他文件照地圖的「何時讀」需要時才讀"], "because": "KI-527：README 改成給人看的頁面，檔案地圖和必讀的起點搬到 START.md；舊題還在 README 找。這一版同名的題改看 START.md，查的內容和上限一樣"},
+  {"kind": "old test", "name": "test_version_mark_docs_400b8g", "checks": ["version B8g: README's rule says"], "because": "KI-527：版號規則搬到 docs/15，字一樣；這一版同名的題看那裡"},
+  {"kind": "old test", "name": "test_must_read_size", "checks": ["must-read docs []"], "because": "KI-527：README 改成給人看的頁面，檔案地圖和必讀的起點搬到 START.md；舊題還在 README 找。這一版同名的題改看 START.md，查的內容和上限一樣"},
+  {"kind": "old test", "name": "test_po_page_docs", "checks": ["po page docs: README.md lacks '建置時就把待決頁做成我的 Claude 私人頁面並置頂'", "po page docs: README.md lacks '選擇題和成品截圖放在同一個待決頁'"], "because": "KI-527：同一件事在新的啟動提示詞裡寫成「我同意你先發布一頁只有我看得到的「待決頁」並置頂」，另一句在 START.md；這一版同名的題查新的"},
+  {"kind": "old test", "name": "test_trace_gaps_400", "checks": ["gaps 4.0.0: the frozen list says frozen is not verified correct, the README map names docs/07 section 5a"], "because": "KI-527：README 改成給人看的頁面，檔案地圖和必讀的起點搬到 START.md；舊題還在 README 找。這一版同名的題改看 START.md，查的內容和上限一樣"},
+  {"kind": "old test", "name": "test_ki_066_must_read_margin_crlf_2k", "checks": ["ki-066: the normal chain keeps 2,048 B free", "ki-066: the beginner chain keeps 2,048 B free", "ki-066: setup_check notes a project chain under 2 KB free"], "because": "KI-527：README 改成給人看的頁面，檔案地圖和必讀的起點搬到 START.md；舊題還在 README 找。這一版同名的題改看 START.md，查的內容和上限一樣；必讀的那幾份比 6.0.1 短"},
+  {"kind": "old test", "name": "test_ki_255_readme_map", "checks": ["KI-255: the README file map names every docs file", "KI-255: the base map has a docs/15 row to mutate"], "because": "KI-527：README 改成給人看的頁面，檔案地圖和必讀的起點搬到 START.md；舊題還在 README 找。這一版同名的題改看 START.md，查的內容和上限一樣"},
+  {"kind": "old test", "name": "test_pb2_must_read_param", "checks": ["pb2 must-read chain: the shipped measure gets every case right"], "because": "KI-527：README 改成給人看的頁面，檔案地圖和必讀的起點搬到 START.md；舊題還在 README 找。這一版同名的題改看 START.md，查的內容和上限一樣"},
+  {"kind": "old test", "name": "test_ki_256_bootstrap_readme_agree", "checks": ["KI-256: the README start prompt still names the every-round chain"], "because": "KI-527：README 改成給人看的頁面，檔案地圖和必讀的起點搬到 START.md；舊題還在 README 找。這一版同名的題改看 START.md，查的內容和上限一樣"},
+  {"kind": "old test", "name": "test_must_read_reasons", "checks": ["must-read reasons: README.md lacks '| `docs/"], "because": "KI-527：README 改成給人看的頁面，檔案地圖和必讀的起點搬到 START.md；舊題還在 README 找。這一版同名的題改看 START.md，查的內容和上限一樣"},
+  {"kind": "old test", "name": "test_safety_400", "checks": ["n10: the chain counts AGENTS.md through the import", "n10: an import that is not there is MISSING"], "because": "KI-527：README 改成給人看的頁面，檔案地圖和必讀的起點搬到 START.md；舊題還在 README 找。這一版同名的題改看 START.md，查的內容和上限一樣"},
+  {"kind": "old test", "name": "test_chain_size_300", "checks": ["g5: four resident docs", "plan 6.9-2: the chain is within 24 KB", "review 5-2: the beginner chain (+ docs/12a) is within 24 KB", "b19: the general chain in a CRLF checkout", "b19: the beginner chain in a CRLF checkout", "b19: the general chain (CRLF) plus the DW section", "b19: the beginner chain (CRLF) plus the DW section", "review 5-2: the beginner reads docs/12a, not the whole docs/12", "g5: every doc is in the README map", "g5: the start prompt reads the chain, not every doc"], "because": "KI-527：README 改成給人看的頁面，檔案地圖和必讀的起點搬到 START.md；舊題還在 README 找。這一版同名的題改看 START.md，查的內容和上限一樣；必讀的那幾份比 6.0.1 短"},
+  {"kind": "old test", "name": "test_govern_docs_400", "checks": ["docs 4.0.0: README.md has '| `docs/15_upgrading.md` |'"], "because": "KI-527：README 改成給人看的頁面，檔案地圖和必讀的起點搬到 START.md；舊題還在 README 找。這一版同名的題改看 START.md，查的內容和上限一樣"},
+  {"kind": "old test", "name": "test_must_read_slim_400", "checks": ["b8d: each slimmed rule keeps its sentence and its pointer in the must-read file: README.md", "b8d: the beginner chain keeps at least 1,024 B free", "mutation b8d pointer: a renamed target heading"], "because": "KI-527：README 改成給人看的頁面，檔案地圖和必讀的起點搬到 START.md；舊題還在 README 找。這一版同名的題改看 START.md，查的內容和上限一樣"}
  ],
  "calls": []
 }

@@ -134,6 +134,13 @@ def test_b20_req_a_check_sees_its_change(tmp):
               "a path into the folder": f"提交 {it}，檢查 `{B20R_PY} {(root / 'checks' / 'nothing.py').as_posix()}`"}
     got = {name: ask(proof) for name, proof in cannot.items()}
     check("b20 req 465 what cannot be tried is said, not told off", all(code == "" and "試不出" in said for code, said, _ in got.values()), got)
+    table = "## 使用者糾正過的事\n| 編號 | 使用者原話 | 規則 | 再犯次數 | 自動檢查 |\n|---|---|---|---|---|\n"
+    told = {}
+    for name, how in (("proves nothing", f"`{B20R_PY} checks/nothing.py` {it}"), ("sees it", f"`{B20R_PY} checks/see.py` {it}"), ("a file name only", "checks/see.py")):
+        f502_write(root, {"DIRECTOR/ANTI_REPEAT_INDEX.md": table + f"| US-01 | 選單少了商店 | 選單要有商店 | 2 | {how} |\n"})
+        told[name] = [line for line in module.look(root / "DIRECTOR", run=True, prove=True)["lines"] if "CORRECTION_NO_CHECK" in line]
+    (root / "DIRECTOR" / "ANTI_REPEAT_INDEX.md").unlink()
+    check("610 a check stands for the long words only when it fails without the fix", "等於沒守住" in str(told["proves nothing"]) and not told["sees it"] and not told["a file name only"], told)
     f502_write(root, {"DIRECTOR/notes.md": "x"})
     check("b20 req 465 the user's folder, branches and stash are as before", state() == before)
     check("b20 req 465 no folder is left behind", not list(pathlib.Path(tempfile.gettempdir()).glob("dw_check_*/version/checks/nothing.py")))

@@ -526,23 +526,9 @@ def version(chrome):
         return "(version unknown: %s)" % exc
 
 
-def use_work_temp():
-    """2.2.5 (B9): with WORK_DIR set, temp files go to WORK_DIR/tmp (tempfile.tempdir and TMPDIR / TEMP / TMP for child
-    processes). Git Bash exports TMPDIR, which Python reads before TEMP / TMP, so `export TEMP=...` alone did nothing."""
-    work = os.environ.get("WORK_DIR", "").strip()
-    if not work:
-        return None
-    folder = os.path.join(work, "tmp")
-    os.makedirs(folder, exist_ok=True)
-    tempfile.tempdir = folder
-    for name in ("TMPDIR", "TEMP", "TMP"):
-        os.environ[name] = folder
-    return folder
-
-
 def main():
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # before parse_args: --help has non-ASCII text (test_help_any_console_230)
-    use_work_temp()
+    sibling("_common").use_work_temp()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--chrome")
     ap.add_argument("--page", default=str(ROOT / "templates" / "choice_page.html"))

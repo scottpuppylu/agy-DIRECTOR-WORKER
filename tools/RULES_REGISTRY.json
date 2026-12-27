@@ -147,6 +147,11 @@
    "basis_on": "指令要執行時才知道內容，或檢查本身讀不懂、出錯",
    "other_languages": "same"
   },
+  "NEW_PROGRAM": {
+   "basis": "fact",
+   "basis_on": "指令名稱和參數的語法；引號、註解裡的字不算",
+   "other_languages": "same"
+  },
   "ASK_FIRST": {
    "basis": "read",
    "basis_on": "指令語法決定要先問；同意要有使用者原話的紀錄，意思由總監讀了記下",
@@ -242,16 +247,15 @@
    "read_exit": "order_examples"
   },
   "BLIND_TEXT": {
-   "basis": "words",
-   "basis_on": "盲審包裡的字",
-   "other_languages": "結論字只認得中文、英文；別的語言不會停，但每次都把盲審看得到的字全部列出來，由總監讀",
+   "basis": "read",
+   "basis_on": "盲審看得到的每一句字，總監讀過才放行；分數（8/10）和大寫的 PASS、FAIL 等固定值照格式找",
+   "other_languages": "same",
    "read_exit": "review_pack"
   },
   "SELF_ACCEPTANCE": {
-   "basis": "words",
-   "basis_on": "PO_ACCEPTANCE 欄指到的檔和行在不在；沒有這一欄時才看 ART_PASS／已驗收 的字",
-   "other_languages": "ART_PASS 是 DW 的標記，每種語言一樣；「已驗收」只認得中文、英文。平常只提醒",
-   "read_exit": "report_words"
+   "basis": "fact",
+   "basis_on": "驗收紀錄在不在、是不是這份成品的：PO_ACCEPTANCE 欄指到的檔和行；沒有這一欄時自己找 PO_ACCEPTANCE.json 和總監日誌。ART_PASS／已驗收 的字只決定要不要找",
+   "other_languages": "ART_PASS 是 DW 的標記，每種語言一樣；「已驗收」只認得中文、英文。平常只提醒"
   },
   "N13": {
    "basis": "fact",
@@ -285,7 +289,7 @@
    "basis": "fact",
    "basis_on": "欄位、結束碼、證據檔在不在、雜湊、測試數字；整格只有空白記號只提醒",
    "other_languages": "same",
-   "field_words": "DW 自己訂的欄位名、標題和狀態值；頁數看 has_more、next_cursor 和 PAGES: n/n",
+   "field_words": "DW 自己訂的欄位名、標題和狀態值；頁數看程式會印的 has_more、next_cursor、page 1 of 3 和 PAGES: n/n；寫在句子裡、說的是別的事，總監讀過放行",
    "code": [
     "tools/gate_check.py:check_match",
     "tools/gate_check.py:unread_pages"
@@ -328,10 +332,9 @@
    ]
   },
   "safety_gate:rounds": {
-   "basis": "words",
-   "basis_on": "STOP_AFTER_ROUNDS 欄的數字；沒有這一欄才看 STOP_RULES 那句話裡的輪數",
-   "other_languages": "「3 輪」「3 rounds」以外的寫法不會停，會提醒去填 STOP_AFTER_ROUNDS",
-   "read_exit": "rounds",
+   "basis": "fact",
+   "basis_on": "STOP_AFTER_ROUNDS 欄的數字；沒有這一欄就請人填，不從句子裡讀",
+   "other_languages": "same",
    "code": [
     "tools/safety_gate.py:order_problems"
    ]
@@ -367,9 +370,9 @@
   },
   "stop_gate:N16_N17": {
    "basis": "fact",
-   "basis_on": "待辦的核取方塊、WAITING_ON／CHECK_BY／UNBLOCK_AT 的時間、喚醒檔",
+   "basis_on": "待辦的核取方塊、有沒有負責人（owner=）和期限（due=）、WAITING_ON／CHECK_BY／UNBLOCK_AT 的時間、喚醒檔",
    "other_languages": "same",
-   "field_words": "卡住： 是 BLOCKED 的中文寫法，專案可以用 blocked_mark 換成自己的；SENT／SCHEDULED 只用在提醒",
+   "field_words": "卡住： 是 BLOCKED 的中文寫法，專案可以用 blocked_mark 換成自己的；等的東西看有沒有編號、檔案、網址或時間，不看字",
    "code": [
     "tools/stop_gate.py:closing",
     "tools/stop_gate.py:item_state",
@@ -441,18 +444,18 @@
    ]
   },
   "completion:score": {
-   "basis": "words",
-   "basis_on": "證據檔、數字、欄位；階段是不是延後由總監讀",
-   "other_languages": "只認得中文、英文；只有 --strict 才擋",
+   "basis": "read",
+   "basis_on": "證據檔、數字、欄位；可見度高、沒做完、階段欄有寫卻沒有決定編號的，是不是延後由總監讀",
+   "other_languages": "same",
    "read_exit": "score_table",
    "code": [
     "tools/completion.py:score_items"
    ]
   },
   "check_inventory:handover": {
-   "basis": "words",
-   "basis_on": "四項盤點有沒有紀錄",
-   "other_languages": "「未查」只認得中文、英文；只有 --strict 才擋",
+   "basis": "read",
+   "basis_on": "四項盤點有沒有照格式寫的一行（項目：看了什麼 結果）；寫法不同的由總監讀",
+   "other_languages": "same",
    "read_exit": "handover_checks",
    "code": [
     "tools/check_inventory.py:handoff_inventory"
@@ -564,9 +567,9 @@
    ]
   },
   "rule_change:changelog": {
-   "basis": "words",
-   "basis_on": "規則檔改過的句子有沒有寫進更新說明；是不是規則由總監讀",
-   "other_languages": "「必須、不得、must」以外的句子不會停，會列出改過的段落",
+   "basis": "read",
+   "basis_on": "規則檔改過的每一句有沒有寫進更新說明；是不是規則由總監讀",
+   "other_languages": "same",
    "read_exit": "rule_text",
    "code": [
     "tools/rule_change.py:changelog_problems",
@@ -731,9 +734,9 @@
    "other_languages": "same"
   },
   "KI-161-CHANGELOG-ALIGN": {
-   "basis": "words",
-   "basis_on": "規則檔改過的句子有沒有寫進更新說明；是不是規則由總監讀",
-   "other_languages": "「必須、不得、must」以外的句子不會停，會列出改過的段落",
+   "basis": "read",
+   "basis_on": "規則檔改過的每一句有沒有寫進更新說明；是不是規則由總監讀",
+   "other_languages": "same",
    "read_exit": "rule_text"
   },
   "C-155a": {
@@ -1384,10 +1387,9 @@
    "sentence": "撤得回的事（docs/06b 自決清單）總監自己決定，不放進 PO 待決。",
    "form": "hint",
    "purpose": "PO 待決塞滿總監能決定的事，真正要 PO 決定的會被淹沒（KI-183，lesson 137）。",
-   "trigger": "PostToolUse 寫 PO_PENDING*.md，新行符合自決清單、且沒提到刪除／公開／付費／使用者層設定",
+   "trigger": "PostToolUse 寫 PO_PENDING*.md，每一行新字都附原文問一次",
    "enforced_by": [
     "tools/rule_hints.py:for_event",
-    "tools/rule_hints.py:po_pending_self_items",
     "test_ki_183_po_pending_in_self_list_warns",
     "test_ki_17x_normal_flow_no_reminder"
    ],
@@ -1488,18 +1490,18 @@
    "added": "5.0.0"
   },
   {
-   "id": "PO_PENDING_SELF",
+   "id": "BLIND_TEXT",
    "layer": "base",
-   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
-   "sentence": "PO 待決清單不放總監可自決的事（status_gen 顯示）。",
-   "form": "check",
-   "severity": "WARN",
-   "purpose": "同 H-183，給狀態頁用的整檔檢查（KI-183）。",
+   "source": "docs/07_quality_gates.md#3. 成品常識閘門（先於任何細部審查）",
+   "sentence": "盲審包不准有分數、PASS；其他的字總監讀過才放行。",
+   "form": "block",
    "enforced_by": [
-    "tools/rule_hints.py:po_pending_self_items",
-    "test_ki_183_po_pending_in_self_list_warns"
+    "tools/pack_check.py:blind_text_findings",
+    "tools/pack_check.py:unread_words",
+    "test_ki_172_blind_text_with_score_fails",
+    "test_610_words2_what_a_blind_reviewer_reads"
    ],
-   "added": "5.0.0"
+   "added": "6.1.0"
   },
   {
    "id": "KI-171-SINGLE-WRITER",
@@ -3570,7 +3572,7 @@
    "id": "G59",
    "layer": "base",
    "source": "tools/hook_guard.py#guard",
-   "sentence": "刪資料庫、磁碟區、叢集或雲端資料前先問使用者，同意只算那一行指令。",
+   "sentence": "刪資料庫、磁碟區、叢集、雲端資料或 git 的救回紀錄前先問使用者，同意只算那一行指令。",
    "form": "ask",
    "purpose": "這些資料刪了救不回來（KI-475）。",
    "enforced_by": [

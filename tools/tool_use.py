@@ -19,6 +19,7 @@ two sessions never overwrite each other's line; a tool noted less than an hour a
   due(director)                       what is due in the project's records: work nobody answered for, reviews, wake times
   unused(...) / lines(...)            what doctor.py, setup and install print. A note: nothing here is a failure.
   ledger_note(director, step)         run known_issues_check on the project's ledger, read only: one note, or None
+  moments(...)                        6.1.0 (KI-560): each moment a hook can run at: is one of ours there, and when it last ran
   wired(settings)                     the tools the hooks of a settings file run; doctor names the ones with no run noted
 
 A project that does not want a tool says so once, with a reason, in director_work.json:
@@ -79,13 +80,13 @@ def state_folder(director):
     return runtime.at(director, name or runtime.STATE_DIR_NAME) / FOLDER
 
 
-def record(director, tool_name, now=None):
-    """Note that tool_name ran in this project. Never raises and never waits: False when it could not be noted."""
+def record(director, tool_name, now=None, kind=".txt"):
+    """Note that tool_name (kind .event: a hook at that moment) ran in this project. Never raises and never waits: False when it could not be noted."""
     try:
         if not re.fullmatch(r"\w+", str(tool_name)) or not pathlib.Path(director).is_dir():
             return False
         folder = state_folder(director)
-        path = folder / f"{tool_name}.txt"
+        path = folder / f"{tool_name}{kind}"
         moment = time.time() if now is None else now
         if path.is_file() and 0 <= moment - path.stat().st_mtime < AGAIN_SECONDS:
             return True
@@ -104,14 +105,14 @@ def record(director, tool_name, now=None):
         return False
 
 
-def seen(director):
+def seen(director, kind=".txt"):
     """{tool: ISO time of the last run noted}, or None when this project has no record yet. Never raises."""
     try:
         folder = state_folder(director)
         if not folder.is_dir():
             return None
         found = {}
-        for path in folder.glob("*.txt"):
+        for path in folder.glob("*" + kind):
             try:
                 found[path.stem] = path.read_text(encoding="utf-8").strip()
             except (OSError, UnicodeDecodeError):
@@ -189,6 +190,8 @@ def note_call(call, director, hook=None):
     """What _runtime.note_tool_use does once it knows the project: the hook itself, and the tools its command runs."""
     if hook:
         record(director, hook)
+        if isinstance(call, dict) and call.get("hook_event_name"):
+            record(director, call["hook_event_name"], kind=".event")
     tool_input = call.get("tool_input") if isinstance(call, dict) else None
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
     if isinstance(command, str) and ".py" in command:
@@ -366,6 +369,42 @@ def wired(settings, rows=None):
                     if name in rows and event not in out.setdefault(name, []):
                         out[name].append(event)
     return out
+
+
+# what a project without a hook there goes without, and the option of setup_project_settings.py that puts it in (Claude Code; a variant names its own)
+MOMENTS = {"SessionStart": ("開場", "不會自動交進度", "--resume-inject 進度檔"), "UserPromptSubmit": ("使用者說話後", "不提醒換了語言", "--lang-hook"),
+           "PreToolUse": ("動手前", "危險動作不會先停", "--hooks"), "PostToolUse": ("動手後", "不記行動紀錄、不查外來內容", "--audit-log 紀錄檔 --inject-scan"),
+           "PreCompact": ("壓縮前", "不提醒摘要要留什麼", "--resume-inject 進度檔"), "Stop": ("收工前", "沒做完也不會被叫回來", "--stop-gate")}
+
+
+def moments(director, settings, listed=(), wrapper=None):
+    """KI-560: files in place say nothing about being called. listed: the "hooks" rows of a variant, which then name the moments; wrapper: the
+    project's own program around the guard. Facts for a reader; nothing here is a failure."""
+    rows, stamps, tools = table(), seen(director, ".event") or {}, seen(director) or {}
+    own = {pathlib.PurePosixPath(str(r.get("path"))).stem for r in listed} | ({pathlib.Path(wrapper).stem} if wrapper else set())
+    off, there = any(isinstance(d, dict) and d.get("disableAllHooks") is True for d in settings), {}
+    for data in settings:
+        events = data.get("hooks") if isinstance(data, dict) else None
+        for event, entries in (events if isinstance(events, dict) else {}).items():
+            names = re.findall(r"([\w-]+)\.py\b", json.dumps(entries, ensure_ascii=False))
+            there[event] = list(dict.fromkeys(there.get(event, []) + names))
+    wanted = {r["event"]: (MOMENTS.get(r["event"], ("", "", ""))[0], "這一版在這時做的事都不會做", r.get("repair") or "") for r in listed if r.get("event")} or MOMENTS
+    out, count = [], 0
+    for event, (when, lost, how) in wanted.items():
+        ours = [] if off else [n for n in there.get(event, []) if n in rows or n in own]
+        others = [n for n in there.get(event, []) if n not in ours]
+        name = f"{when} {event}".strip()
+        if not ours:
+            instead = f"DW 的沒接，那裡是專案自己的 {'、'.join(others)}，有沒有做同樣的事這裡看不出來" if others and not off else f"沒接，{lost}"
+            out.append(f"{name}：{instead}" + (f"；接上：{how}" if how else ""))
+            continue
+        count += 1
+        # a record from before 6.1.0 has no moments: a tool that runs at this one only tells the same
+        last = max([stamps.get(event, "")] + [tools.get(n, "") for n in ours if sum(n in v for v in there.values()) == 1])
+        at = _load("_runtime").parse_iso(last)
+        out.append(f"{name}：接了（{'、'.join(ours)}），" + (f"最近一次 {at.astimezone():%Y-%m-%d %H:%M}" if at else "還沒看到觸發過"))
+    head = f"{len(wanted)} 個時機接了 {count} 個" + ("；設定裡 disableAllHooks 是 true，全部不會跑" if off else "") + "（檔案在不代表有接；時間最多差 1 小時" + ("" if listed else "；接上用 setup_project_settings.py 的選項") + "）"
+    return ["NOTE                     hooks: " + head] + [f"{'':25}{line}" for line in out]
 
 
 # ---- what is printed ----

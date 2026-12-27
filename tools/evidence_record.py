@@ -795,6 +795,24 @@ def cmd_verify(a):
     return report(a, artifacts, lines, test, extra)
 
 
+def newer_at_remote(gate, repo, candidate):
+    """Has the remote more on the candidate's branch than what is under review? One line for a branch that is there (gate_check.py asks the remote as it does
+    for the BASE_REF of an order), and what could not be asked; nothing where there is no remote. Never a stop: the review of this commit is still true."""
+    out, fetched = [], {}
+    remotes = git_trusted(repo, "remote").split()
+    if not remotes:
+        return []
+    for row in git_trusted(repo, "for-each-ref", "--points-at", candidate, "--format=%(refname:short) %(upstream:short)", "refs/heads").splitlines()[:3]:
+        name, _, follows = row.partition(" ")
+        name, notes = follows or f"{'origin' if 'origin' in remotes else remotes[0]}/{name}", []
+        gate.base_ref_problems(f"BASE_REF = {name} @ {candidate}", repo, dict(gate.BASE_DEFAULTS), notes, fetched)
+        said = " ".join(notes)
+        behind = re.search(r"is (\d+) commit\(s\) behind (\S+)", said)
+        out.append(f"WARN CANDIDATE_BEHIND {behind[2]} 比這個候選多 {behind[1]} 個提交：先看多了什麼，再決定審哪一版" if behind else
+                   f"{name} 沒查到：{said.partition('not compared with the remote: ')[2][:200]}" if "not compared" in said else f"{name} 沒有更新的版本（剛問過遠端）")
+    return out or [f"遠端有沒有更新的版本沒查：這裡沒有分支停在 {candidate[:12]}"]
+
+
 def finish_rerun(a, record, ac, approved, candidate, tree, root, count, program, binding):
     """Run the approved check in the materialized folder root, then read REPO again and hash the artifacts in root.
     binding: the order's identity; the record's `order` field is judged by gate_check.check_binding."""
@@ -847,6 +865,8 @@ def finish_rerun(a, record, ac, approved, candidate, tree, root, count, program,
     test = "failed(ran 0 tests)" if empty else "passed" if code == 0 else f"failed(rerun exit {code})"
     result = report(a, record["artifacts"], lines, test, f" check={ac} source=order candidate={candidate[:12]}",
                     root, pathlib.Path(record.get("cwd") or "."))
+    for line in newer_at_remote(gate, a.repo, candidate):
+        print(f"  ~ {line}")
     if result == 0:  # 2.2 (F08): the whole line the Director logs, so trace_report can show 總監重跑過
         key = gate.order_key(binding["ids"]) or "<WO-ID>"
         print(f"LOG_LINE: EVIDENCE_RERUN {key} {ac} candidate={candidate} result=ok record={pathlib.Path(a.record).name}"
@@ -992,22 +1012,8 @@ def report(a, artifacts, lines, test, extra, root=None, base=None):
     return 0 if ok else 1
 
 
-def use_work_temp():
-    """2.2.5 (B9): with WORK_DIR set, temp files go to WORK_DIR/tmp (tempfile.tempdir and TMPDIR / TEMP / TMP for child
-    processes). Git Bash exports TMPDIR, which Python reads before TEMP / TMP, so `export TEMP=...` alone did nothing."""
-    work = os.environ.get("WORK_DIR", "").strip()
-    if not work:
-        return None
-    folder = os.path.join(work, "tmp")
-    os.makedirs(folder, exist_ok=True)
-    tempfile.tempdir = folder
-    for name in ("TMPDIR", "TEMP", "TMP"):
-        os.environ[name] = folder
-    return folder
-
-
 def main():
-    use_work_temp()
+    gate_module().load_common().use_work_temp()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="action", required=True)
     run = sub.add_parser("run", help="run a command and write a record")

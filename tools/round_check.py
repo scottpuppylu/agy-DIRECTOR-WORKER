@@ -14,10 +14,10 @@ RESUME_STATE holds one line per defect that has been fixed more than once:
 From round 4 on, the study file must exist and hold a `## SET n` section (or `## <defect> SET n`) for every finished
 set n, each with filled `WHERE:` (where the problem really is), `ALTERNATIVES:` (ready assets, other methods, a design
 change) and `DECISION:` lines. A defect without a FIX_ROUNDS line is not checked; `FIX_ROUNDS: NONE` is fine.
-2.3.0: each study section starts with a "test conditions vs reference conditions" table (a Markdown table whose header
-names both, e.g. `| item | test conditions | reference conditions |`, with at least one row): a study that never
-compares how the test ran with how the reference ran keeps fixing the wrong thing. A section without it prints
-`~ WARN NO_CONDITIONS_TABLE` (a warning in 2.3.0, not a FAIL).
+2.3.0: each study section starts with a "test conditions vs reference conditions" table (a Markdown table, e.g.
+`| item | test conditions | reference conditions |`, with at least one row filled in): a study that never compares how the
+test ran with how the reference ran keeps fixing the wrong thing. A section without a filled table prints
+`~ WARN NO_CONDITIONS_TABLE` (a warning, not a FAIL); whether the table compares those two is for the reviewer.
 2.5.0: from the 2nd failed set on, the same worker trying again is not enough. The study section for SET 2 (and every
 later set) names an independent diagnosis and its result: `DIAGNOSIS_BY:` (a different reviewer or model, read-only:
 the diagnoser does not implement) and `DIAGNOSIS_RESULT:`. When the section also names `IMPLEMENTER:`, the two must
@@ -122,26 +122,22 @@ def filled_line(section, key):
     return bool(value) and value not in ("...", "…", "NONE") and not PLACEHOLDER.search(value)
 
 
-CONDITIONS_HEAD = re.compile(r"^[ \t]*\|(?=[^\n]*(?:test|測試))(?=[^\n]*(?:reference|參考|基準))[^\n]*\|[ \t]*$",
-                             re.M | re.I)
-
-
 def tables_in(section):
     """KI-404: the heading lines of the tables a section has, for the Director to see whether one is the table that is asked for."""
     return "; ".join(m.group(1).strip()[:80] for m in list(re.finditer(r"(?m)^[ \t]*(\|[^\n]*)\n[ \t]*\|[-:| \t]+$", section))[:3])
 
 
 def has_conditions_table(section):
-    """True when the section holds a test-vs-reference conditions table with at least one data row."""
-    m = CONDITIONS_HEAD.search(section)
-    if not m:
-        return False
-    rows = []
-    for line in section[m.end():].splitlines()[1:]:
-        if not line.strip().startswith("|"):
-            break
-        rows.append(line)
-    return any(not re.fullmatch(r"[\s|:\-]*", r) for r in rows)
+    """True when the section holds a table of two columns or more with at least one row whose cells are all filled. What its headings say is
+    for the reader (6.1.0, KI-515)."""
+    for found in re.finditer(r"(?m)^[ \t]*\|[-:| \t]+\|[ \t]*$", section):
+        for line in section[found.end():].splitlines()[1:]:
+            if not line.strip().startswith("|"):
+                break
+            cells = line.strip().strip("|").split("|")
+            if len(cells) > 1 and all(re.search(r"\w", c) and not PLACEHOLDER.search(c) for c in cells):
+                return True
+    return False
 
 
 def line_value(section, key):
@@ -217,7 +213,7 @@ def check_defect(defect, fields, folder, c0=True):
         if not has_conditions_table(sections[n]):
             problems.append(f"~ WARN NO_CONDITIONS_TABLE {study} SET {n}: start the study with a `| item | test conditions "
                             "| reference conditions |` table (how the test ran vs how the reference ran)"
-                            + (f"; tables found there: {tables_in(sections[n])}. If one of them is it, write 測試 and 參考 in its heading"
+                            + (f"; tables found there: {tables_in(sections[n])}, with no row that is filled in"
                                if tables_in(sections[n]) else ""))
     return problems
 

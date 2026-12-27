@@ -89,7 +89,7 @@ def test_b20_guard_lost_changes(tmp):
     where = f'git -C "{folder.as_posix()}" '
     check("b20 guard lost: from elsewhere, git -C into the changed one", all(asked_b20(module, data, where + c, cwd=other) for c in ("checkout .", "reset --hard")))
     text = module.asks_first({"tool_name": "Bash", "tool_input": {"command": "git checkout ."}, "cwd": str(folder)}, data)[2]
-    check("b20 guard lost: names the files and the way on", all(w in text for w in ("4 個檔案", "a.txt", "git restore 檔名", "存檔點")), text)
+    check("b20 guard lost: names the files and the way on", all(w in text for w in ("4 個檔案", "a.txt", " stash push -m dw-", "git stash apply")), text)
     plain = tmp / "plain"
     plain.mkdir()
     check("b20 guard lost: no repository, nothing to lose", not asked_b20(module, data, "git checkout .", cwd=plain))

@@ -53,7 +53,7 @@
 | 10 | 第一印象：不看任何說明，一般使用者 3 秒內會不會覺得哪裡怪？說出第一個覺得怪的地方。 |
 
 - 證據規格不由作者挑：固定的視角或測試情境、全尺寸（全解析度）的局部、關鍵時刻前後的連續樣本、從啟動開始的完整流程抽樣。縮圖或總覽不算通過。
-- Worker 交件前先填這張表，附在 TASK REPORT；沒附就退回。有 `REVIEW_PACK:` 的報告，`gate_check.py --report` 查 10 題都答了、`KNOWN_DEFECTS` 在 `RESULT` 前、`PO_FOUND_MISSES` 和 `REVIEW_SYSTEM_FAILURES` 都在；`--verdict` 還要 `PACK_CHECK: PASS`（`pack_check.py`：盲審包不准有分數、PASS、結論字樣，單檔 50 MB 以內）和 `BLIND_AUDIT: PASS`（`transcript_audit.py blind`），缺就是 `REVIEW_INVALID`（5.0.0）。請審訊息可先跑 `dispatch_check.py --review-request`（只提示）。
+- Worker 交件前先填這張表，附在 TASK REPORT；沒附就退回。有 `REVIEW_PACK:` 的報告，`gate_check.py --report` 查 10 題都答了、`KNOWN_DEFECTS` 在 `RESULT` 前、`PO_FOUND_MISSES` 和 `REVIEW_SYSTEM_FAILURES` 都在；`--verdict` 還要 `PACK_CHECK: PASS`（`pack_check.py`：盲審包不准有分數、PASS；其他的字總監讀過才放行；單檔 50 MB 以內）和 `BLIND_AUDIT: PASS`（`transcript_audit.py blind`），缺就是 `REVIEW_INVALID`（5.0.0）。請審訊息可先跑 `dispatch_check.py --review-request`（只提示）。
 - **給 PO 之前，總監的責任**：
   1. 大量查看交給短上下文（新的 subagent 或短 session）逐項填表，每格附檔案路徑和位置；總監自己看標 WRONG 或「不確定」的，全部沒疑點時至少抽看 1 個。代看的人不是盲審。
   2. 盲審另外跑一次，和總監的表格對照，兩邊都沒有 WRONG 才給 PO。
@@ -137,7 +137,7 @@
 ### 6. 最終驗收屬於 PO
 
 - 總監和 worker **絕不自稱最終通過**（例如 ART_PASS、OWNER_PASS、RELEASE_READY）。總監最高只寫「建議 PO 驗收」。
-- 報告或裁決裡出現 ART_PASS、已驗收這類字時，要有一行 `PO_ACCEPTANCE: <日期> <PO 原話出處>`（檔名#行、訊息編號或原話），或寫 PO_ACCEPTANCE.json 的路徑（5.0.0）。代理可以記錄 PO 的核准，但不能自己核准。`gate_check.py --report／--verdict` 平常只提醒（WARN SELF_ACCEPTANCE）；加 `--strict` 才擋；6.0.0 起寫了紀錄卻查不到 PO 的話（檔案、那一行或回覆不在）也擋，有 DOWNSTREAMS 卻沒寫 `DOWNSTREAM_SYNC:` 的 P0／P1 報告也一樣。
+- 報告或裁決裡出現 ART_PASS、已驗收這類字時，要有一行 `PO_ACCEPTANCE: <日期> <PO 原話出處>`（檔名#行、訊息編號或原話），或寫 PO_ACCEPTANCE.json 的路徑（5.0.0）。代理可以記錄 PO 的核准，但不能自己核准。`gate_check.py --report／--verdict` 平常只提醒（WARN SELF_ACCEPTANCE）；加 `--strict` 才擋。看的是有沒有那份紀錄，不看字詞：找得到就放行，找不到就說缺哪一份、怎麼補；提到、引用、說「還沒驗收」不算宣告（6.1.0，KI-534）；6.0.0 起寫了紀錄卻查不到 PO 的話（檔案、那一行或回覆不在）也擋，有 DOWNSTREAMS 卻沒寫 `DOWNSTREAM_SYNC:` 的 P0／P1 報告也一樣。
 - 審查系統本身沒驗證、審查失敗、或沒跑，都要照實寫，不可以說檢查通過。
 - PO 的回覆要綁到 PO 看的那個成品：候選 ID、commit、入口檔、manifest SHA-256 和訊息編號，寫成 `PO_PRODUCT_REVIEW` 或 `PO_ACCEPTANCE.json`（`docs/02`）。綁不到的回覆不能拿來說「PO 看過這一版」。初衷卡改過之後，舊版的「看過」不算看過新條件。
 - 「綁到成品」是指成品檔現在還在、內容和紀錄的雜湊相同（2.2）。只寫了雜湊、沒有檔可以核對的回覆是「成品待核對」，不是已驗收。
@@ -240,4 +240,3 @@
 - 接手盤點：
   - `check_inventory.py handoff` 檢查秘密、可見性、部署快取、凍結清單四項（`handoff.py export --inventory` 一起跑）。
   - `check_inventory.py code --plan` 找出程式裡有、計畫裡沒寫的開關（`handoff.py export --code-inventory <計畫>`）。
-- 狀態頁：`status_gen.py` 產生的 status.py 會跑 `rule_hints.py po-pending`，PO_PENDING 裡總監可以自己決定的項目印成 `~ WARN PO_PENDING_SELF`，不影響結果。

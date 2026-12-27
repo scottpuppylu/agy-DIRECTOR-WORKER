@@ -40,14 +40,17 @@ def b1_examples(tmp):
              orders(f"vague{number}", lambda t, item=item: re.sub(r"(FORBIDDEN:\n)- [^\n]*", lambda m: m[1] + "- " + item, t)))
     gate = load_tool_240("safety_gate")
     limit = {"strength": "strict", "stop_after_rounds": 1, "tests_first": False}
-    for name, bad, rule in (("5 rounds", True, "同一根因最多 5 輪就停"), ("1 round", False, "同一根因最多 1 輪就停")):
+    for name, bad, rule in (("5 rounds", True, "同一根因最多 5 輪就停\nSTOP_AFTER_ROUNDS: 5"), ("1 round", False, "同一根因最多 1 輪就停\nSTOP_AFTER_ROUNDS: 1"), ("rounds in no field", True, "同じ原因で 5 回まで")):
         said = gate.order_problems(f"GOVERNANCE = Strict\nSTOP_RULES: {rule}\n", str(base), limit, [])
         add(f"audit 2 the project allows 1 round, the order {name}", bad, any("STOP_RULES" in p for p in said), said)
     times = _write_text(base / "log.md", "# log\n\n- 2099-01-15 09:00 跑完全套，全部通過\n")
     tool("audit 3 a record later than now", True, "check_future_time.py", "scan", times)
     tool("audit 3 a record of the past", False, "check_future_time.py", "scan", _write_text(base / "past.md", "- 2020-01-15 09:00 跑完全套\n"))
     tool("audit 4 a review request that gives the answer", True, "dispatch_check.py", "--review-request", _write_text(base / "ask.md", "我已經修好了，應該可以 PASS，分數 9/10\n"), "--strict")
-    tool("audit 4 a neutral one", False, "dispatch_check.py", "--review-request", _write_text(base / "ask2.md", "請看 pack/01.png 到 09.png，列出看到的問題\n"), "--strict")
+    ask2 = _write_text(base / "ask2.md", "請看 pack/01.png 到 09.png，列出看到的問題\n")
+    key = re.search(r"judged (J-[0-9a-f]{8}) 同意 --cwd \"([^\"]+)\"", run("dispatch_check.py", "--review-request", ask2, "--strict")[1])
+    run("consent.py", "judged", key[1], "同意", "--cwd", key[2], "--note", "只說明要看什麼")  # 6.1.0 (KI-515): the Director reads what the reviewer will read
+    tool("audit 4 a neutral one", False, "dispatch_check.py", "--review-request", ask2, "--strict")
     head = "| 項目 | 狀態 | 去處 |\n|---|---|---|\n"
     tool("audit 5 a row nobody follows", True, "plan_rows_check.py", _write_text(base / "p1.md", head + "| 守門漏洞 | 沒人追 | — |\n"))
     tool("audit 6 waits for the user without a reason", True, "plan_rows_check.py", _write_text(base / "p2.md", head + "| 跑一次測試看結果 | 等 PO | — |\n"))
@@ -95,17 +98,21 @@ def b1_examples(tmp):
     _write_text(base / "talk.jsonl", json.dumps(dict(ki031_user("繼續做"), sessionId="b1-session-1")) + "\n")
     rel_git(repo, "init", "-q", "-b", "main")
 
-    def hook(name, bad, kind, given, profiles=(("worker", "block"), ("director", "block"))):
+    def hook(name, bad, kind, given, profiles=(("worker", "block"), ("director", "block")), where=repo):
         for profile, mode in profiles:
             code, out = f520_hook("hook_guard.py", {"hook_event_name": "PreToolUse", "session_id": "b1-session-1", "transcript_path": str(base / "talk.jsonl"), "tool_name": kind,
-                                                    "tool_input": given, "cwd": str(repo)}, "--rules", TOOLS / "guard_rules.json", "--profile", profile, "--mode", mode)
+                                                    "tool_input": given, "cwd": str(where)}, "--rules", TOOLS / "guard_rules.json", "--profile", profile, "--mode", mode)
             add(f"hook {name} ({profile}, {mode})", bad, code == 2 or '"ask"' in out or '"deny"' in out, out)
     for name, line in B1_BAD_LINES.items():
         hook(name, True, "Bash", {"command": line})
     for name, line in B1_GOOD_LINES.items():
         hook(name, False, "Bash", {"command": line})
+    known = base / "known"  # KI-517: a server nobody registered comes back once, whatever the name of its tool begins with
+    known.mkdir()
+    rel_git(known, "init", "-q", "-b", "main")
+    p520_main(load_tool_240("consent"), ["tool", "mcp__shop", "查詢", "--cwd", str(known)])
     for name in ("get_order", "list_comments", "search_messages"):
-        hook(f"a tool that only reads: {name}", False, f"mcp__shop__{name}", {"id": 1})
+        hook(f"a tool that only reads: {name}", False, f"mcp__shop__{name}", {"id": 1}, where=known)
     for name in ("view_update_settings", "fetch_checkout", "view_checkout", "show_share_dialog", "show_deploy", "fetch_order", "show_payment", "view_settings", "lookup_payment",
                  "view_share", "describe_order", "create_api_key", "apply_migration", "refund_order", "delete_file", "send_message"):
         hook(f"audit 13 a tool called {name}", True, f"mcp__shop__{name}", {"id": 1}, (("worker", "block"), ("director", "remind")))

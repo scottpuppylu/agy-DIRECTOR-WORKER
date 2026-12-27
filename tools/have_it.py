@@ -29,6 +29,11 @@ background of an order and records that only name it.
   python -I -X utf8 tools/have_it.py lessons [ORDER.md ...] [--files PATH ...] [--about WORDS] [--foundation]     what was found out before (KI-420)
   python -I -X utf8 tools/have_it.py decisions FILE ...     each decision a file names, with what was said then
   python -I -X utf8 tools/have_it.py told [--director DIRECTOR]     all the user decided or corrected, whole (6.1.0, KI-511)
+  python -I -X utf8 tools/dw.py have "what you want to do"     everything at once (6.1.0, KI-529): have() here
+
+have looks in what DW itself brings (its documents, registered rules, tools and templates, of the version in use: RULES_TEXT.jsonl), in the
+project's own files where ways of working are kept (practice_places), in what the user said, and with find in the rest. The words only sort. Nobody has to
+start it: first_look() is asked with the user's message, before work goes out and before a rule, a tool or an order is written (rule_hints.py).
 
 lessons reads ANTI_REPEAT_INDEX.md of the DIRECTOR folder ("have_it": {"lessons": "path"} in director_work.json names another file). With files: the
 entries that name one of them or its folder; else, and also, those that share a word with the work. An entry that happened twice comes
@@ -43,10 +48,14 @@ the cells of `who` (without it: the ids) of his rows begin; ended: how the state
 Last line HAVE_IT: FOUND|NONE|BROKEN or STOPPED_WORK: WARN|OK. Exit 0; 1 for BROKEN; 2 when it cannot run.
 """
 import argparse
+import collections
+import contextlib
 import datetime
+import fnmatch
 import difflib
 import importlib.util
 import json
+import math
 import os
 import pathlib
 import re
@@ -77,9 +86,9 @@ STOP_EN = {"the", "and", "for", "with", "from", "into", "that", "this", "new", "
            "please", "should", "will", "page", "app", "code", "feature", "project", "user", "users", "system", "src", "test", "tests", "docs", "tools", "goal", "one"}
 STOP_ROW = re.compile(r"停做[ \t]*[:：][ \t]*([^|。；;（(\n]+)")
 START_ROW = re.compile(r"(?:重啟|恢復做)[ \t]*[:：][ \t]*([^|。；;（(\n]+)")
-REMOVES = re.compile(r"移除|刪除|刪掉|拿掉|清掉|清除|下架|關閉|停用|停做|不做|不含|不包含|排除|禁止|不用|不要|已停|\b(?:remov\w+|delet\w+|drop\w*|disabl\w+|retir\w+|exclud\w+|without|not? longer|forbidden|stopped)\b", re.I)
 CLOSED = re.compile(r"[\s*`✅]*已?(?:取消|被取代|done\b|完成|SUPERSEDED|closed)", re.I)  # KI-404: how a cell begins; 未完成 is not closed
 RECORD_LIMIT = 4_000_000
+SELF = "DW 自己的規則、工具、範本（一次全查：dw.py have \"想做的事\"）"
 
 
 def _load(name):
@@ -215,12 +224,17 @@ def look(asked, director=None, repo=None, most=8, fresh=None, skip=()):
     table = conf.get("synonyms") if isinstance(conf.get("synonyms"), dict) else {}
     want = concepts(asked, table)
     is_git = git(repo, "rev-parse", "--git-dir")[0] == 0
-    files = scope.repo_files(repo)
-    outside, extra = [], []
+    whole = scope.repo_files(repo)
+    outside, extra = [SELF], []
+    if not is_git and len(whole) >= scope.WALK_LIMIT:  # KI-532
+        outside.append(f"第 {scope.WALK_LIMIT} 個以後的檔案（到上限就停了，後面還有沒有不知道；把要查的資料夾寫進 have_it.roots，或用 --repo 指小一點）")
+    files = not_ours(whole, repo)
     for root in conf.get("roots") if isinstance(conf.get("roots"), list) else []:
         place = pathlib.Path(root) if pathlib.Path(root).is_absolute() else (director or repo) / root
         if place.is_dir():
-            extra += [f"{root}/{p}" for p in scope.walk(place)]
+            more = scope.walk(place)
+            outside += [f"{root} 第 {scope.WALK_LIMIT} 個以後的檔案（到上限就停了）"] if len(more) >= scope.WALK_LIMIT else []
+            extra += [f"{root}/{p}" for p in not_ours(more, place)]
         else:
             outside.append(f"{root}（have_it.roots 寫了，但沒有這個資料夾）")
     trunk = _load("request_ledger").Repo(repo).trunk if is_git else None
@@ -235,7 +249,11 @@ def look(asked, director=None, repo=None, most=8, fresh=None, skip=()):
     notes, kept = [], {pathlib.Path(p).resolve() for p in skip}
     records = [p for p in sorted(director.rglob("*.md")) if p.resolve() not in kept
                and not {"tools", "_trash_pending", "worktrees"} & {x.lower() for x in p.relative_to(director).parts[:-1]}] if director else []
-    records = _load("_runtime").not_dw(records, director) if director else []
+    if director:  # neither the installed tools nor an older rule pack that was left lying (KI-532)
+        old = {p.relative_to(director).as_posix() for p in records} | {p.relative_to(director).as_posix() for p in director.glob("**/_runtime.py")} \
+            | {p.relative_to(director).as_posix() for p in director.glob("**/gate_check.py")}
+        kept_names = set(not_ours(sorted(old), director))
+        records = not_dw([p for p in records if p.relative_to(director).as_posix() in kept_names], director)
     for path in records:
         if path.stat().st_size <= RECORD_LIMIT:
             notes += [(path.relative_to(director).as_posix(), n, line.strip()) for n, line in enumerate(read(path).splitlines(), 1)
@@ -264,9 +282,501 @@ def look(asked, director=None, repo=None, most=8, fresh=None, skip=()):
     outside.append("雲端、別台電腦、名字看不出內容的檔")
     new = scope.fresh(director) if fresh is None and director else bool(fresh)
     broken = not plain and not notes and not new
-    return {"lines": out, "found": total, "broken": broken, "words": list(want),
-            "scope": scope.lines("HAVE_IT", [(len(plain), "個檔案"), (len(only), "個未併入分支上的檔案"), (len(names), "條分支"),
-                                             (len(records), "份紀錄")], outside, empty_ok=new)}
+    counted = [(len(plain), "個檔案"), (len(only), "個未併入分支上的檔案"), (len(names), "條分支"), (len(records), "份紀錄")]
+    return {"lines": out, "found": total, "broken": broken, "words": list(want), "counted": counted, "outside": outside,
+            "scope": scope.lines("HAVE_IT", counted, outside, empty_ok=new)}
+
+
+# ---- 6.1.0 (KI-529, KI-532): what DW itself has, and the project's own ways of working ----
+
+TEXTS = HERE / "RULES_TEXT.jsonl"
+RULE_FILES = ("CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "AGENTS.override.md", "GEMINI.md", ".claude/rules/*.md", ".agents/rules/*.md")
+WATCHED = ("PLAN*.md", "DECISION_REGISTER*.md", "ANTI_REPEAT*.md", "*LESSON*.md", "*RULES*.md")
+# files of the DIRECTOR folder that say how things stand, not how they are done: they grow all day
+STATE_FILES = re.compile(r"(?:^|_)(?:LOG|STATE|PENDING|REQUESTS|KNOWN_ISSUES|HANDOFF|COMPLETION|STATUS|BOARD|GUARDS|BASELINE\w*)(?:_|\.|\d|$)", re.I)
+
+
+def dw_rows():
+    """[[where, heading, rule id, words]] of this version of DW, or [] when its text is not beside the tools."""
+    rows = []
+    for line in read(TEXTS).splitlines():
+        with contextlib.suppress(ValueError):
+            rows.append(json.loads(line)[:4])
+    return rows
+
+
+def version():
+    try:
+        return json.loads(read(HERE / "INSTALL_MANIFEST.json"))["version"]
+    except (ValueError, KeyError, TypeError):
+        return read(HERE.parent / "VERSION").strip()
+
+
+def pairs(text):
+    """The pieces a text is compared by: every two characters of Chinese or Japanese that stand together, and every other word."""
+    out = {}
+    for run in re.findall(r"[\u3040-\u30ff\u3400-\u9fff]+|[a-z0-9][a-z0-9_]+", text.lower()):
+        for piece in [run[n:n + 2] for n in range(len(run) - 1)] if run[0] > "\u3000" else [run]:
+            out[piece] = None
+    return list(out)
+
+
+def closest(text, rows, most=5, words=lambda r: r[3]):
+    """The rows whose words share most with TEXT, the rare ones counting more: [(score, row)]. It only sorts."""
+    held = [words(r).lower() for r in rows]
+    weigh = []
+    for piece in pairs(text)[:400]:
+        found = [n for n, body in enumerate(held) if piece in body]
+        if found and len(found) <= max(3, len(held) // 8):  # a word of every eighth row says nothing; 500: among a few rows a word is no less rare
+            weigh.append((math.log(1 + max(len(held), 500) / len(found)), found))
+    score = collections.Counter()
+    for weight, found in weigh:
+        for n in found:
+            score[n] += weight
+    best = sorted(((s / math.sqrt(40 + min(len(held[n]), 160)), -n) for n, s in score.items()), reverse=True)
+    return [(s, rows[-n]) for s, n in best[:most]]
+
+
+def dw_folders(paths):
+    """The folders among PATHS (with /) that are a copy of DW: an installation, an older rule pack left lying. -> a function: is this path DW's?
+    A file the project put among installed tools is the project's, by the list of the installation."""
+    folders = []
+    beside = {p for p in paths if p.endswith(("/_runtime.py", "/gate_check.py"))}
+    for path in beside:
+        folder = path.rpartition("/")[0]
+        if path.endswith("/_runtime.py") and f"{folder}/gate_check.py" in beside:
+            folders.append(folder)
+    return folders
+
+
+def not_ours(paths, root):
+    """PATHS (relative to ROOT, with /) without those of a copy of DW."""
+    out, root = list(paths), pathlib.Path(root)
+    for folder in dw_folders(out):
+        above = folder.rpartition("/")[0]
+        pack = above and (root / above / "PURPOSE.md").is_file() and (root / above / "docs").is_dir()
+        try:
+            listed = {f"{folder}/{f['path']}" for f in json.loads(read(root / folder / "INSTALL_MANIFEST.json"))["files"]}
+        except (ValueError, KeyError, TypeError):
+            listed = None
+        begin = f"{above if pack else folder}/"
+        out = [p for p in out if not (p in listed if listed and not pack else p.startswith(begin))]
+    return out
+
+
+def memory_folders(repo, transcript=None):
+    """Where Claude Code keeps what a model noted about this project: beside the conversation, and that of the main checkout; there or not yet there."""
+    base = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude") / "projects"
+    out = [pathlib.Path(transcript).parent / "memory"] if transcript else []
+    checkout = _load("_common").find_repo(repo)  # read from the files: this runs before each write, and a git takes its time
+    for home in (pathlib.Path(repo), checkout and pathlib.Path(checkout.common_dir).parent):
+        if home:
+            out.append(base / re.sub(r"[^A-Za-z0-9]", "-", str(home.resolve())) / "memory")
+    return list(dict.fromkeys(out))
+
+
+def practice_places(director, repo, transcript=None, watch=False, memory=None):
+    """[(kind, folder, pattern)] of the files where this project writes down how it works: its rules, plan, decisions, lessons and memory.
+    WATCH: only the ones in which something new is asked about (WATCHED), not every note of the DIRECTOR folder.
+    runtime.hints.practice_files of director_work.json adds more (["docs/HOW_WE_WORK.md", ...], from the project folder or the DIRECTOR folder)."""
+    director, repo = pathlib.Path(director), pathlib.Path(repo)
+    out = [("專案規則", repo, name) for name in RULE_FILES] + [("總監的檔", director, name) for name in (WATCHED if watch else ("*.md",))]
+    conf = settings(director)[1]
+    named = [v.get("file") if isinstance(v, dict) else None for v in (conf.get("project_rules") or {}).values()] if isinstance(conf.get("project_rules"), dict) else []
+    hints = ((conf.get("runtime") or {}).get("hints") or {}) if isinstance(conf.get("runtime"), dict) else {}
+    named += hints.get("practice_files") if isinstance(hints.get("practice_files"), list) else []
+    named += [spec["file"] for spec in described(director)]
+    for name in (n for n in named if isinstance(n, str) and n.lower().endswith(".md")):
+        path = pathlib.Path(name)
+        out += [("專案指定的檔", path.parent, path.name)] if path.is_absolute() else [("專案指定的檔", home, name) for home in dict.fromkeys((director, repo))]
+    return out + [("記憶", folder, "*.md") for folder in (memory_folders(repo, transcript) if memory is None else memory)]
+
+
+def practice_files(places):
+    """{path: kind} of the files that are there now; a name that begins with _ or ~ is a copy put aside."""
+    out = {}
+    for kind, folder, pattern in places:
+        try:
+            for path in [pathlib.Path(folder) / pattern] if "*" not in pattern else sorted(pathlib.Path(folder).glob(pattern)):
+                if path.is_file() and path.name[0] not in "_~" and not (kind == "總監的檔" and STATE_FILES.search(path.name)):
+                    out.setdefault(str(path), kind)
+        except (OSError, ValueError):
+            continue
+    return out
+
+
+def practice_rows(files, director=None):
+    """[[where, kind, "", words]] of the lines of these files, and the names of those too big to read."""
+    rows, left = [], []
+    for name, kind in files.items():
+        path = pathlib.Path(name)
+        try:
+            if path.stat().st_size > RECORD_LIMIT:
+                left.append(path.name)
+                continue
+        except OSError:
+            continue
+        for n, line in enumerate(read(path).splitlines(), 1):
+            words = re.sub(r"\s+", " ", line.strip(" |#>*-\t")).strip()
+            if len(words) >= 10:
+                rows.append([f"{path.name}:{n}", kind, "", words])
+    return rows, left
+
+
+def short(text, most):
+    return text if len(text) <= most else text[:most - 1] + "…"
+
+
+def part_like(text, other, most):
+    """The piece of TEXT, at most MOST characters, that shares most with OTHER: a long clause is not shown by its beginning alone."""
+    if len(text) <= most:
+        return text
+    mine = pairs(other)
+    begin = max(range(0, len(text) - most + 1, 4), key=lambda n: (sum(p in text[n:n + most].lower() for p in mine), -n))
+    return ("…" if begin else "") + text[begin:begin + most] + ("…" if begin + most < len(text) else "")
+
+
+def spoken(row, most=200):
+    return f"- {row[0]}{f'（{row[2]}）' if row[2] and row[2] not in row[0] else ''} {short(row[3], most)}"
+
+
+# 6.1.0 (KI-529, ten runs in Codex): what is told when the words of a request are too general to be like any rule ("a way of checking"): the ways of working every project with
+# DW has, each with the call that does it. A table of contents for the reader to judge by, never matched against the request.
+WAYS = (
+    "- 發想：每一步先想有沒有更好的做法，大事先查別人怎麼做再提案（PURPOSE.md、docs/01、docs/06b）",
+    "- 談需求：BRIEF.md 每項寫「怎麼算做到」，使用者確認才開工（docs/12）",
+    "- 派工：工單寫範圍和驗收條件，`dw.py dispatch 工單`（docs/02）",
+    "- 檢查、驗收：`dw.py done 報告 工單` 逐條對；測試前 `dw.py pretest`；成品要真的打開看（docs/07）",
+    "- 記住他說的：要求在 REQUESTS.md、決定在 DECISION_REGISTER.md，`dw.py list` 列出還沒做的（docs/06b）",
+    "- 續接、額度、教訓：docs/06、docs/04、docs/10",
+)
+LIKE = 2.0  # closest(): with less than this in common the words are not alike, and a line shown as like it only misleads
+
+
+def words_alike(text, score):
+    """Whether SCORE of closest() says anything for TEXT; a few words have less to share."""
+    return score >= min(LIKE, 0.3 * len(pairs(text)))
+
+
+def have(asked, director=None, repo=None, most=6, transcript=None):
+    """{"lines", "found"}: everything that may already be what ASKED wants. The words only sort."""
+    out, outside, looked, rows = [], [], [], dw_rows()
+    near = [r for s, r in closest(asked, rows, most) if words_alike(asked, s)]
+    if rows:
+        looked.append((len(rows), f"條 DW {version()} 自己的規則、文件、工具、範本"))
+    else:
+        outside.append("DW 自己的規則和文件（工具旁邊沒有 RULES_TEXT.jsonl：重跑 install.py）")
+    out += ["DW 自己的（字面最像的在前；細節打開那一行）："] + [spoken(r) for r in near] if near else [
+        "DW 自己的：字面上沒有很像的，不代表沒有。這些做法已經裝好、每天在用；要訂的是其中一種就接著用，只補缺的：", *WAYS,
+        *(["docs 沒有裝在這裡：內文在 tools/RULES_TEXT.jsonl，搜檔名"] if rows and not (HERE.parent / "docs").is_dir() else [])]
+    found = len(near)
+    if director or repo:
+        director = pathlib.Path(director) if director else None
+        repo = pathlib.Path(repo) if repo else repo_of(director)
+        if director:
+            files = practice_files(practice_places(director, repo, transcript))
+            own, left = practice_rows({f: k for f, k in files.items() if not_dw([f], director)})
+            looked.append((len(files), "份專案寫做法的檔（規則、計劃、決定、教訓、記憶）"))
+            outside += [f"太大沒讀：{'、'.join(left)}"] if left else []
+            mine = [r for s, r in closest(asked, own, most) if s > 0.5]
+            out += ["專案自己的（和 DW 不同時照專案的）："] + [spoken(r) for r in mine] if mine else []
+            said = [r for s, r in closest(asked, [[f"{r[3]}", "", r[0], r[1]] for r in told_rows(director)[0]], 3) if s > 0.5]
+            out += ["使用者定過、糾正過的："] + [spoken(r) for r in said if spoken(r) not in out] if said else []
+            stopped = stopped_words(read(director / "DECISION_REGISTER.md"))
+            again = [f"- 「{word}」（{row}）" for word, (row, _) in stopped.items() if holds(flat(asked), word)]
+            out += ["使用者叫停過的："] + again if again else []
+            found += len(mine) + len(said) + len(again)
+        if words(asked):
+            result = look(words(asked), director, repo, 4)
+            out += [line for line in result["lines"][1:]] if result["found"] else []
+            found += result["found"]
+            looked += result["counted"]
+            outside += [o for o in result["outside"] if o != SELF]
+        else:
+            outside.append("專案的檔名、分支和紀錄（這句話拿不出能比對檔名的詞，換個說法再查）")
+    else:
+        outside.append("專案的檔案和紀錄（這裡沒有 DIRECTOR 資料夾：用 --repo 指到專案）")
+    return {"lines": out + scope.lines("DW_HAVE", looked, outside), "found": found}
+
+
+
+SAME = 0.7
+
+
+def _seen(state, name):
+    try:
+        data = json.loads((pathlib.Path(state) / name).read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def much_the_same(text, other):
+    mine, held = set(pairs(text)), set(pairs(other))
+    return len(mine & held) >= SAME * len(mine)
+
+
+# ---- 6.1.0 (KI-529): before the writing: a rule, a tool, a check that is there already ----
+
+SCRIPT = re.compile(r"\.(?:py|sh|bash|ps1|bat|cmd|m?js|ts|rb|pl)$", re.I)
+TOOL_FOLDERS = {"tools", "scripts", "bin", "hooks", "checks"}  # where a project keeps its own tools; the code of the product is not asked about
+REDIRECT = re.compile(r"(?<![0-9&>=<-])>{1,2}\s*[\"']?([^\s\"'<>|;&()]+)")
+WRITES = re.compile(r"\btee\b|write_text|write_bytes|\.write(?:lines)?\(|open\([^)\n]*,\s*[\"'][wax]|\bsed\s+(?:-\w+\s+)*-i|(?:Set|Add)-Content|Out-File|"
+                    r"WriteAllText|AppendAllText|(?:write|append)File(?:Sync)?\(", re.I)
+NAMED = re.compile(r"[^\s\"'<>|;&()=,`]+\.\w{1,5}(?![\w.])")
+
+
+def said_first(text, name):
+    """What a program says of itself: its name and the first words of its description or first comment."""
+    found = re.search(r'"""(.+?)(?:\n\s*\n|""")', text, re.S) or re.search(r"(?m)((?:^\s*(?:#(?!!)|//|/?\*+)\s?.*\n?)+)", text)
+    return re.sub(r"\s+", " ", f"{pathlib.PurePath(name).stem.replace('_', ' ').replace('-', ' ')} {re.sub(r'(?m)^[ ]*(?:#|//|/?[*]+)', '', found[1]) if found else ''}")[:300].strip()
+
+
+def here(name):
+    """A path as this system has it: Git Bash writes the letter of a drive as the first folder."""
+    return re.sub(r"^/([A-Za-z])(?=/)", r"\1:", name) if os.name == "nt" else name
+
+
+def very_like(score, mine, other):
+    """The same thing in other words, not only the same matter: SCORE of closest() and how many of the pieces MINE stand in OTHER."""
+    cover = sum(p in other.lower() for p in mine) / max(1, len(mine))
+    return score >= 3 and cover >= 0.2 or score >= 2.3 and cover >= 0.35
+
+
+def share(text, other):
+    """How much of the one stands in the other, the larger side of the two: a long message may hold a short decision whole."""
+    part = lambda a, b: (sum(p in b.lower() for p in a) / len(a)) if len(a) >= 6 else 0  # noqa: E731
+    return max(part(pairs(text), other), part(pairs(other), text)) if len(pairs(text)) >= 6 else (sum(p in other.lower() for p in pairs(text)) / max(1, len(pairs(text))))
+
+
+def first_look(text, director, repo, path="", transcript=None):
+    """6.1.0 (KI-529, KI-540, KI-542): THE one question before work begins, work goes out or something is put to the user: [(reminder id, sentence, key)] of
+    what he said about it and what is there already, each with its place. [] when nothing is near. The words only sort; the reader decides."""
+    his = {r[0]: r for r in [*(his_about_file(director, repo, path, 1) if path else []), *(his_near(text, director) if text else [])]}
+    out = [("H-544", f"他說過「{short(words, 56)}」（{key}{'，' + date if date else ''}{f'，講過 {times} 次' if times > 1 else ''}）", key) for key, words, times, _, date in list(his.values())[:2]]
+    if len(pairs(text)) >= 6:
+        own, _ = practice_rows({f: k for f, k in practice_files(practice_places(director, repo, transcript)).items() if not_dw([f], director)})
+        told = {r[3] for r in told_rows(director)[0]}
+        at = re.sub(r".*/", "", path.replace("\\", "/"))
+        rows = [r for r in dw_rows() + own if r[0] not in told and r[3] not in text and not (at and r[0].startswith(at + ":"))]
+        for score, r in closest(text[:600], rows, 1):
+            if score >= 3 and share(text[:600], r[3]) >= 0.29 or score >= 2.5 and share(text[:600], r[3]) >= 0.35:  # measured on 285 real messages: below it, most lines were about something else
+                out.append(("H-529", f"已經有：{r[0]}「{part_like(r[3], text, 40)}」", r[0]))
+    return out
+
+
+def in_both(one, other, most=3):
+    """The passages that stand in both texts, the longest first: why they are taken for alike."""
+    found = [one[m.a:m.a + m.size].strip(" ，。、：；（）()\"'`.,:;-_") for m in difflib.SequenceMatcher(None, one.lower(), other.lower(), autojunk=False).get_matching_blocks()]
+    return sorted({w for w in found if len(w) >= (2 if re.search(r"[\u3400-\u9fff]", w) else 4)}, key=lambda w: (-len(w), one.find(w)))[:most]
+
+
+def about_to(tool_input, command, cwd, director, repo, transcript=None):
+    """[(path, "rule" | "tool", [text], [what goes])]: what this call is about to put into a file that says how the project works, or the new tool it is about
+    to make. By where the file is and what stands in it, never by what the words may mean. A line that is only changed is no new one, and what the
+    user decided (the decision register) is written down unasked."""
+    cwd = pathlib.Path(cwd or repo)
+    if command:
+        names = [m[1] for m in REDIRECT.finditer(command)] + (NAMED.findall(command) if WRITES.search(command) else [])
+        moved = re.match(r"\s*cd\s+[\"']?([^\s\"';&]+)", command)
+        cwd = cwd / here(moved[1]) if moved else cwd
+        text = "\n".join(command.splitlines()[1:] if "\n" in command.strip() else [a or b for a, b in re.findall(r"\"([^\"]{16,})\"|'([^']{16,})'", command)])
+        gone = []
+    else:
+        names = [next((tool_input[k] for k in ("file_path", "path", "notebook_path", "filename") if isinstance(tool_input.get(k), str)), "")]
+        edits = [e for e in [tool_input, *(tool_input.get("edits") or [])] if isinstance(e, dict)]
+        text = "\n".join(e[k] for e in edits for k in ("content", "new_string", "text") if isinstance(e.get(k), str))
+        gone = [line for e in edits if isinstance(e.get("old_string"), str) for line in e["old_string"].splitlines()]
+    names, out = list(dict.fromkeys(n for n in names if n and not re.search(r"[*?]|://", n))), []
+    places = practice_places(director, repo, transcript, watch=True) if names else []  # most calls write nothing: nothing is looked up for them
+    for name in names:
+        path = pathlib.Path(os.path.normpath(cwd / here(re.sub(r"^\$\{?\w+\}?/", "", name))))
+        there = path.is_file()
+        held = read(path) if there and path.stat().st_size <= RECORD_LIMIT else ""
+        if path.suffix.lower() == ".md":
+            rule = any(path.parent == (pathlib.Path(folder) / pattern).parent and fnmatch.fnmatch(path.name.lower(), pathlib.PurePath(pattern).name.lower())
+                       and not (kind == "總監的檔" and STATE_FILES.search(path.name)) for kind, folder, pattern in places)
+            if not rule or path.name.upper().startswith("DECISION_REGISTER"):
+                continue
+            was = {re.sub(r"\s+", " ", line).strip() for line in held.splitlines()}
+            lost = gone + ([line for line in was if line and line not in text] if not command and "content" in tool_input else [])
+            changed = [set(pairs(line)) for line in lost if len(line) >= 10]
+            if command:  # a program that puts one text for another holds both; the old one is still in the file
+                changed += [set(pairs(piece)) for piece in re.findall(r"[^\n\"']{10,}", text) if held and piece in held]
+            new = []
+            for line in text.splitlines():
+                words, held_by = re.sub(r"\s+", " ", line.strip(" |#>*-\t")).strip(), set(pairs(line))
+                if len(words) >= 16 and re.sub(r"\s+", " ", line).strip() not in was and not any(len(held_by & old) >= 0.5 * min(len(held_by), len(old)) for old in changed):
+                    new.append(line.strip())
+            if new:
+                out.append((str(path), "rule", new, lost))
+        elif SCRIPT.search(path.name) and not there and path.parent.name.lower() in TOOL_FOLDERS and pathlib.Path(repo).resolve() in path.resolve().parents:
+            out.append((str(path), "tool", [said_first(text, path.name)], []))
+    return out
+
+
+def tool_rows(repo, folder):
+    """The project's own tools in FOLDER: [where, "工具", "", what each says of itself, []]."""
+    try:
+        files = sorted(p for p in pathlib.Path(folder).iterdir() if p.is_file() and SCRIPT.search(p.name) and p.stat().st_size < 1 << 20)[:400]
+    except OSError:
+        return []
+    return [[pathlib.Path(os.path.relpath(p, repo)).as_posix(), "工具", "", said_first(read(p)[:4000], p.name)] for p in files]
+
+
+def there_already(found, director, repo, transcript=None):
+    """(the words that are about to be written, [row], sure) when something very like it is there, else None. SURE: enough to hold the work back; what two tools say of
+    themselves in one line is alike sooner than they are, so there half of it has to stand in the other. A row that the new text points to is no find, nor is the line
+    that this one takes the place of, nor what he said himself (against() asks about that)."""
+    own, _ = practice_rows({f: k for f, k in practice_files(practice_places(director, repo, transcript)).items() if not_dw([f], director)})
+    whole = "\n".join(line for _, _, lines, _ in found for line in lines).lower()
+    bare = lambda line: re.sub(r"[*`_\s]+", "", line).strip("|#>-")  # noqa: E731
+    goes, his = {bare(line) for _, _, _, lost in found for line in lost}, {r[3] for r in told_rows(director)[0]}
+    pointed = lambda r: pathlib.PurePath(r[0].rpartition(":")[0] or r[0]).stem.lower() in whole or r[2] and r[2].lower() in whole  # noqa: E731
+    dw, own, best = dw_rows(), [r for r in own if r[0] not in his and "SUPERSEDED" not in r[3]], None
+    for path, kind, lines, _ in found:
+        rows = [r for r in dw + (own if kind == "rule" else tool_rows(repo, pathlib.Path(path).parent)) if not pointed(r) and bare(r[3]) not in goes]
+        for line in sorted(lines, key=len, reverse=True)[:12]:
+            words = re.sub(r"\s+", " ", line.strip(" |#>*-\t")).strip()
+            mine, near = pairs(words), closest(words, rows, 2)
+            if len(mine) < 8 or any(r[0].startswith("templates/") and words.lower() in r[3].lower() for _, r in near):
+                continue  # too little to tell, or the template itself is being used
+            like = [(score, r) for score, r in near if very_like(score, mine, r[3]) and not any(sum(p in line.lower() for p in pairs(r[3])) >= SAME * len(pairs(r[3])) for line in goes)]
+            if like and (best is None or like[0][0] > best[0]):
+                best = like[0][0], words, [r for _, r in like], kind == "rule" or like[0][0] >= 3 and sum(p in like[0][1][3].lower() for p in mine) >= 0.5 * len(mine)
+    return best[1:] if best else None
+
+
+def against(tool, given, command, cwd, director, repo, handed="", recent=()):
+    """(what is about to be written or handed over, where, the user's own words) when both are about the same thing, or a line of his is about to be changed; None. Whether
+    they are opposed is read by the agent, not guessed here. His newest word counts: a decision that another replaced is not looked at, of two about one thing
+    the later one, and what he says in this conversation (RECENT) is no change of his mind behind his back."""
+    his = told_rows(director)[0]
+    stopped = stopped_words(read(pathlib.Path(director) / "DECISION_REGISTER.md"))
+    if not his and not stopped:
+        return None
+    bare = lambda text: re.sub(r"[\s*`_「」]+", "", text)  # noqa: E731
+    share = lambda one, two: sum(p in two.lower() for p in one) / max(1, len(one))  # noqa: E731
+    edits = [e for e in [given, *(given.get("edits") or [])] if isinstance(e, dict)] if not command else []
+    path = str(given.get("file_path") or given.get("path") or "")
+    new = "\n".join(e[k] for e in edits for k in ("content", "new_string") if isinstance(e.get(k), str))
+    old = "\n".join(e["old_string"] for e in edits if isinstance(e.get("old_string"), str))
+    if path.lower().endswith(".md"):
+        place = pathlib.Path(os.path.normpath(pathlib.Path(cwd or ".") / here(path)))
+        if "content" in given and place.is_file() and place.stat().st_size <= RECORD_LIMIT:
+            old = read(place)
+        for key, what, _, where, *_ in his:  # a line of his that is there now and not afterwards
+            if place.name == where.rpartition(":")[0] and bare(what) in bare(old) and bare(what) not in bare(new) and not re.search(rf"\b{re.escape(key)}\b.*SUPERSEDED_BY", new):
+                instead = next((line for line in new.splitlines() if key in line), new.strip() or "拿掉這一條")
+                if not any(share(pairs(instead), text) >= 0.4 for text in recent):
+                    return instead.strip(" |"), f"{key}，{where}", what
+    found = about_to(given, command, cwd, director, repo) if not handed else []
+    lines = [line for _, kind, lines, _ in found if kind == "rule" for line in lines] or re.split(r"[。\n]", handed)
+    if handed or re.search(r"(?:^|/)orders/[^/]+\.md$", path.replace("\\", "/")):
+        subject = "。".join(lines)[:600] if handed else "。".join(head(new))
+        word = next((w for w in stopped if holds(flat(subject), w)), None)
+        if word and not any(holds(flat(text), word) for text in recent):
+            return subject, stopped[word][0], f"停做：{word}"
+    rows = [[where, "使用者", key, what, []] for key, what, _, where, *_ in his]
+    for line in sorted((re.sub(r"\s+", " ", x.strip(" |#>*-\t")).strip() for x in lines), key=len, reverse=True)[:12]:
+        mine = pairs(line)
+        if len(mine) < 8 or any(r[2] in line for r in rows) or any(share(mine, text) >= 0.4 for text in recent):
+            continue
+        for score, row in closest(line, rows, 1):
+            cover = share(mine, row[3])
+            if not (score >= 3 and cover >= 0.35):  # only about the same matter: his_near() shows it, and nothing is held back
+                continue
+            later = [r for r in rows[rows.index(row) + 1:] if share(pairs(r[3]), row[3]) >= 0.35]
+            row = later[-1] if later else row
+            if share(mine, row[3]) < SAME and share(pairs(row[3]), line) < SAME:
+                return line, f"{row[2]}，{row[0]}", row[3]
+    return None
+
+
+def his_near(text, director, most=2):
+    """[(id, his own words, times, where, date)] of what the user decided or asked for that is about what TEXT is about, at most MOST; [] when nothing is. A request that
+    is done stays among them (6.1.0, KI-542): it holds until his later words take its place. The text only sorts, the reader decides."""
+    his = told_rows(director)[0] + asked_for(director)
+    rows = [[r[3], "", r[0], r[1] if r[1] == r[6] else f"{r[6]} {r[1]}", [], r] for r in his]
+    near = [row[5] for score, row in closest(text[:600], rows, most) if score >= LIKE and max(share(text[:600], row[5][1]), share(text[:600], row[5][6])) >= 0.27 and row[2] not in text]
+    return [(r[0], r[6], r[2], r[3], r[5]) for r in near]
+
+
+def asked_for(director):
+    """The rows of REQUESTS.md as told_rows() gives his decisions, without the ones his later words took the place of."""
+    ledger = _load("request_ledger")
+    path = ledger.listed(director)
+    lines, out = read(path).splitlines() if path.is_file() else [], []
+    for cells in ledger.request_rows("\n".join(lines)):
+        if len(cells) == 7 and cells[0] and not ledger.blank(cells[1]) and "SUPERSEDED_BY" not in cells[4] and cells[3] != "不做":
+            at = next((n for n, line in enumerate(lines, 1) if line.lstrip().startswith("|") and cells[0] in line.split("|")[1]), 0)
+            date = re.search(r"\d{4}-\d{2}-\d{2}", cells[1])
+            what = " ".join(cells[1].split())
+            out.append((cells[0], what, 1, f"{path.name}:{at}", (True, 0), date[0] if date else "", what))
+    return out
+
+
+def his_about_file(director, repo, path, most=2):
+    """The same of the rows that are about this FILE: a cell of the request names it, or a commit that the row gives as its proof changed it."""
+    ledger = _load("request_ledger")
+    listed = ledger.listed(director)
+    if not listed.is_file():
+        return []
+    try:
+        name = pathlib.Path(path).resolve().relative_to(pathlib.Path(repo).resolve()).as_posix()
+    except ValueError:
+        return []
+    state, out, known = pathlib.Path(director) / ".dw_state", [], {r[0]: r for r in asked_for(director)}
+    book, looks = _seen(state, "request_files.json") or {}, 0
+    for cells in ledger.request_rows(read(listed)):
+        if len(cells) != 7 or cells[3] != "已生效" or cells[0] not in known:
+            continue
+        named = name in f"{cells[2]} {cells[4]}".replace("\\", "/")
+        for word, sha in ledger.SHA.findall(cells[4]):
+            if named or not (word or re.search(r"[a-f]", sha, re.I) and re.search(r"\d", sha)):
+                continue
+            if sha not in book and looks < 5:
+                looks += 1
+                done = subprocess.run(["git", "show", "--name-only", "--format=", sha], cwd=str(repo), capture_output=True, encoding="utf-8", errors="replace", timeout=5)
+                book[sha] = done.stdout.split("\n")[:60] if done.returncode == 0 else []
+            named = name in book.get(sha, [])
+        out += [known[cells[0]]] if named else []
+    if looks:
+        _load("_runtime").ready_state_dir(state)
+        _load("_common").write_json_atomic(state / "request_files.json", book)
+    return [(r[0], r[6], r[2], r[3], r[5]) for r in out[:most]]
+
+
+def said_again(director, key):
+    """He had to say KEY once more: its count goes up by one, in its table when that has the column 再犯次數, else beside the state. -> the count, or None: no such row."""
+    row = next((r for r in told_rows(director)[0] if r[0] == key), None)
+    if row is None:
+        return None
+    name, _, line = row[3].rpartition(":")
+    path = next((p for p in [lessons_file(director), pathlib.Path(director) / name] if p and p.name == name and p.is_file()), None)
+    lines = path.read_bytes().decode("utf-8-sig").splitlines(keepends=True) if path else []
+    at = int(line) - 1
+    head = next((lines[n] for n in range(at, -1, -1) if n + 1 < len(lines) and re.match(r"\s*\|[\s:|-]+$", lines[n + 1])), "") if lines else ""
+    column = next((n for n, cell_ in enumerate(head.split("|")) if cell_.strip().startswith("再犯次數")), None)
+    state = pathlib.Path(director) / ".dw_state"
+    book = _seen(state, AGAIN) or {}
+    book["log"] = [*(book.get("log") or []), [datetime.datetime.now().astimezone().isoformat(timespec="seconds"), key, row[3]]]
+    if column is None:
+        book.setdefault("times", {})[key] = row[2] + 1
+    _load("_runtime").ready_state_dir(state)
+    _load("_common").write_json_atomic(state / AGAIN, book)
+    if column is None:
+        return row[2] + 1
+    cells = lines[at].split("|")
+    cells[column] = f" {row[2] + 1} "
+    lines[at] = "|".join(cells)
+    mark = b"\xef\xbb\xbf" if path.read_bytes().startswith(b"\xef\xbb\xbf") else b""
+    path.write_bytes(mark + "".join(lines).encode("utf-8"))
+    return row[2] + 1
+
+
+def not_dw(paths, director):
+    return _load("_runtime").not_dw(paths, director)
 
 
 # ---- an order ----
@@ -400,19 +910,15 @@ def project_lines(director):
 
 
 def stopped_work(director, rows, order=False):
-    """WARN lines: rows [(where, line)] that name something the user stopped."""
+    """WARN lines: rows [(where, line)] that name something the user stopped. Whether the line makes it or takes it out is read, not guessed
+    from its words (6.1.0, KI-515): the line itself is shown."""
     stopped, out = stopped_words(read(pathlib.Path(director) / "DECISION_REGISTER.md")), []
     lines, told = [(where, line, flat(line)) for where, line in rows] if stopped else [], []
-    if order:  # an order that takes the stopped thing out names it in its title, and its files in SCOPE
-        gone = [text for _, line, text in lines if REMOVES.search(line)]
-        stopped = {word: v for word, v in stopped.items() if not any(holds(text, w) for text in gone for w in v[1])}
     for where, line, text in lines:
-        if REMOVES.search(line):
-            continue
         for word, (row, group) in stopped.items():
             if group not in told and holds(text, word):
                 told += [group] if order else []
-                out.append(f"WARN STOPPED_WORK {where}「{line.strip()[:50]}」對到使用者停做的「{word}」（{row}）：不要做；"
+                out.append(f"WARN STOPPED_WORK {where}「{line.strip()[:120]}」對到使用者停做的「{word}」（{row}）：要做它就停下；是拿掉它、或說的是別的事就不用理；"
                            f"使用者改主意了就在 DECISION_REGISTER.md 加一列「重啟：{word}」")
                 break
     return out
@@ -540,13 +1046,18 @@ def lesson_lines(found, name="", most=8, foundation=False):
     return out
 
 
-TOLD_MARK, TOLD_CHARS, TOLD_ROW = "【使用者】", 2400, 200  # who said it, as the index marks it; characters of the whole text, its last lines too; of one row
+TOLD_MARK, TOLD_CHARS, TOLD_ROW = "【使用者】", 400, 44  # who said it, as the index marks it; characters of the whole text, its last lines too; of one row
+
+
+AGAIN = "said_again.json"  # {"times": {id: how often he said it}, for a table without the column 再犯次數; "log": [[when, id, where it stood]]}
+OFTEN = 8  # rows of a start
 
 
 def told_rows(director):
     """([(id, what he decided, times, "file:line", (from a file the settings describe, how many rows its table has after it))], [ids of the rest of the index], the index).
     One a newer decision replaced (SUPERSEDED_BY <id>) is not among them. A file the settings describe (have_it.decided) is read by the columns named there."""
     plan, his, rest, seen, index = _load("plan_check"), [], [], set(), lessons_file(director)
+    counted = (_seen(pathlib.Path(director) / ".dw_state", AGAIN) or {}).get("times") or {}
     own = [(place_of(director, spec), spec) for spec in described(director)]
     files = [(path, None) for path in (index, pathlib.Path(director) / "DECISION_REGISTER.md") if path and not any(same_place(path, p) for p, _ in own)]
     for path, spec in [*files, *own]:
@@ -572,12 +1083,14 @@ def told_rows(director):
                     if not mine:
                         rest.append(key)
                 else:
-                    mine = cell("種類") == "原則" or re.match(r"PO|使用者", cell("DECIDED_BY"))
-                    what = cell("規則", "PO 原話", "使用者原話", "總監解讀")
+                    mine = cell("種類") == "原則" or re.match(r"PO|使用者", cell("DECIDED_BY")) or key.startswith("PO-") and not any(n.startswith(("種類", "DECIDED_BY")) for n in names)
+                    what = cell("規則", "PO 原話", "使用者原話", "總監解讀", "決定")
+                orig = exact("words") if spec else cell("使用者原話", "PO 原話")
                 seen.add(key)
                 if mine and what:
                     again = cell("再犯次數")
-                    his.append((key, " ".join(what.split()), int(again) if again.isdigit() else 1, f"{path.name}:{line}", (spec is not None, after)))
+                    his.append((key, " ".join(what.split()), int(again) if again.isdigit() else int(counted.get(key) or 1), f"{path.name}:{line}", (spec is not None, after),
+                                next((found[0] for c in got if (found := re.search(r"\d{4}-\d{2}-\d{2}", c))), ""), " ".join(orig.split()) or " ".join(what.split())))
     return his, rest, index
 
 
@@ -622,8 +1135,9 @@ def told_unread(director, his):
         return f"~ NOTE director_work.json 的 have_it.decided 寫了 {'、'.join(dead)}，但一條使用者的決定都沒讀到：檔在不在、欄名和表頭一不一樣、his 是不是使用者那幾列的開頭"
     tables = [([plan.plain(c) for c in head], [[plan.plain(c) for c in got] for _, got in body]) for head, body in whole_tables(read(path))] if not named else []
     tables = [(head, rows) for head, body in tables if (rows := [got for got in body if re.fullmatch(r"[A-Z]+-\d+", got[0] if got else "")])]
-    if not tables or any(name.startswith(("種類", "DECIDED_BY")) for head, _ in tables for name in head):
-        return None
+    read_now = {r[0] for r in his}
+    if not tables or any(name.startswith(("種類", "DECIDED_BY")) for head, _ in tables for name in head) or any(got[0] in read_now for _, rows in tables for got in rows):
+        return None  # read by its columns, or by the PO- numbers this pack gives his decisions
     longest = [max(range(1, len(head)), key=lambda n: sum(len(r[n]) for r in rows if n < len(r))) for head, rows in tables if len(head) > 1]
     what = list(dict.fromkeys(head[n] for (head, _), n in zip([t for t in tables if len(t[0]) > 1], longest)))
     kinds = list(dict.fromkeys(r[0].split("-")[0] for _, rows in tables for r in rows))
@@ -633,37 +1147,28 @@ def told_unread(director, his):
 
 
 def told_pick(his, rest, index, only=None, chars=TOLD_CHARS, row=TOLD_ROW):
-    """(the list as the model gets it or None, [the rows that did not fit]). ONLY: the ids that are new or changed since. All of the text is within CHARS.
-    What he said twice goes first, then what stands last in its table: a register grows at its end. The rows of a file the settings describe come after: nobody
-    marked there what holds for good and what was for once. The wording is the one that was measured (KI-511)."""
+    """(the list as the model gets it or None, [the rows that did not fit]). ONLY: the ids that are new or changed since. All of the text is within CHARS (6.1.0, KI-542:
+    400, and OFTEN rows: the ones about the work at hand are shown when it is at hand, so a start holds the principles only). What he said twice goes first,
+    then what stands last in its table. The rows of a file the settings describe come after: nobody marked there what holds for good. REST, INDEX: found out, not said by him."""
     rows = [r for r in his if only is None or r[0] in only]
     if not rows:
         return None, []
-    head = "使用者定過、糾正過的事" + ("" if only is None else "（這幾條剛加或剛改）") + "，動手前對一次；有關就照做，要改就引他後來說的哪一句："
-    end = [f"另有 {len(rest)} 條查明過的（不是使用者說的），動到哪一塊就先看 {index.name} 的「範圍」欄"] if rest and only is None else []
-
-    def fit(room):
-        kept = set()
-        for r in sorted(rows, key=lambda r: (r[2] < 2, r[4])):
-            room -= len(told_line(r, row)) + 1
-            if room < 0:  # a short one further down does not go before it
-                break
-            kept.add(r[0])
-        return kept
-    room = chars - len(head) - sum(len(line) + 1 for line in end)
-    kept = fit(room)
-    over = [r for r in rows if r[0] not in kept]
-    if over:
-        run = f'python -I -X utf8 "{pathlib.Path(__file__).resolve().as_posix()}" told'
-        kept = fit(room - 80 - len(run))  # the line that says so
-        over = [r for r in rows if r[0] not in kept]
-        end.insert(0, f"~ 還有 {len(over)} 條放不下，一樣算數：動手前跑 {run}")
-    return "\n".join([head, *(told_line(r, row) for r in sorted(rows, key=lambda r: r[2] < 2) if r[0] in kept), *end]), over
+    head = ("使用者的常用原則" if only is None else "使用者剛定或剛改的") + "（要改就引他後來的話）："
+    room, kept = chars - len(head) - 1, []
+    for r in sorted(rows, key=lambda r: (-r[2] if r[2] >= 2 else 0, r[4])):
+        line = told_line(r, row)
+        if len(kept) == OFTEN and row == TOLD_ROW or len(line) + 1 > room - (62 if len(kept) + 1 < len(rows) else 0):
+            break
+        kept.append((r[0], line))
+        room -= len(line) + 1
+    over = [r for r in rows if r[0] not in [k for k, _ in kept]]
+    end = [f"另有 {len(over)} 條：dw.py have \"要做的事\""] if over else []
+    return "\n".join([head, *(line for _, line in kept), *end]), over
 
 
 def told_line(r, row=TOLD_ROW):
-    key, what, times, where = r[:4]
-    return f"{key}{f'（犯過 {times} 次）' if times >= 2 else ''} {what if len(what) <= row else what[:row] + f'…（沒寫完，全文在 {where}）'}"
+    key, what, times = r[:3]
+    return f"{key}{f'（講過 {times} 次）' if times >= 2 else ''} {what if len(what) <= row else what[:row] + '…'}"
 
 
 def about_of(text):
@@ -731,7 +1236,7 @@ def order_decisions(order):
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("action", choices=("find", "order", "stopped", "siblings", "lessons", "decisions", "told"))
+    ap.add_argument("action", choices=("find", "order", "stopped", "siblings", "lessons", "decisions", "told", "again"))
     ap.add_argument("what", nargs="*", help="words (find) or order files (order, stopped)")
     ap.add_argument("--director", help="the DIRECTOR folder (default: DIRECTOR/ here, when there is one)")
     ap.add_argument("--repo", help="the project folder (default: the folder above DIRECTOR, else the current one)")
@@ -744,6 +1249,10 @@ def main(argv=None):
     if a.director and not director.is_dir():
         print(f"HAVE_IT: NOT_RUN no folder {director}")
         return 2
+    if a.action == "again":  # 6.1.0 (KI-542)
+        times = said_again(director, a.what[0]) if director and a.what else None
+        print(f"SAID_AGAIN {a.what[0]} times={times}" + ("：以後每次開場排最前面" if times >= 2 else "") if times else "SAID_AGAIN: NOT_RUN 要寫他那一條的編號（have_it.py told 列得出來）")
+        return 0 if times else 2
     if a.action == "told":
         his, rest, index = told_rows(director) if director else ([], [], None)
         print(told_pick(his, rest, index, chars=10 ** 9, row=10 ** 9)[0] or f"沒有標明使用者定過的事：索引裡 {len(rest)} 條都沒標是誰說的，他定的在結論前面寫 {TOLD_MARK}")
@@ -785,4 +1294,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(_load("_runtime").within(main))

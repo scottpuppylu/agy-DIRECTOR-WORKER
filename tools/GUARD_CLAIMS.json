@@ -146,8 +146,8 @@
              {"test": "test_runtime_guards_400", "check": "n2 stop: a dispatch with no next check reminds (never blocks)"}]},
   {"id": "GC-52", "file": "docs/14_user_guide.md", "text": "讀不到用量時只警告、不擋",
    "tests": [{"test": "test_runtime_guards_400", "check": "n3 pre-tool: unreadable usage warns and never blocks"}]},
-  {"id": "GC-53", "file": "docs/14_user_guide.md", "text": "不算做完，收尾**擋一次**並說要補這段",
-   "tests": [{"test": "test_ki_045_todo_unknown_blocks_once", "check": "ki 045: no TODO heading blocks, says why and what to add"},
+  {"id": "GC-53", "file": "docs/14_user_guide.md", "text": "待辦清單壞了讀不到不算做完，收尾**擋一次**",
+   "tests": [{"test": "test_ki_045_todo_unknown_blocks_once", "check": "ki 045: a task list that is not JSON blocks"},
              {"test": "test_ki_045_todo_unknown_blocks_once", "check": "ki 045: the same message again only reminds (blocked once)"}]},
   {"id": "GC-55", "file": "docs/14_user_guide.md", "row": "情況|六件先問的事：花錢、公開、刪除、放寬安全、換大方向、動到你明說要的", "tests": [{"test": "test_ki_418_six_things_wait_for_a_yes_in_every_mode", "check": "ki418 no yes on record: the six kinds stop, the rest runs"}, {"test": "test_ki_418_six_things_wait_for_a_yes_in_every_mode", "check": "ki418 what takes protection out of a settings file"}]},
   {"id": "GC-56", "file": "docs/14_user_guide.md", "row": "項目|六件先問的事", "tests": [{"test": "test_ki_418_six_things_wait_for_a_yes_in_every_mode", "check": "ki418 no yes on record: the six kinds stop, the rest runs"}, {"test": "test_ki_418_six_things_wait_for_a_yes_in_every_mode", "check": "ki418 a yes for one file is none for another"}]},
@@ -166,6 +166,7 @@
   {"id": "GA-05", "name": "sql-file", "what": "SQL 寫在檔案裡再執行：psql -f 檔案、mysql < 檔案、npm run db:reset", "why": "守門只看指令，不打開每一個檔案；資料庫的正常更新都走這條路，全部先問會擋到每天的工作", "look_again": "真的有一次這樣刪了資料庫"},
   {"id": "GA-06", "name": "program", "what": "用程式刪：python -c 裡的 client.drop_database()、自己寫的腳本", "why": "看不懂任意程式碼；寫腳本的那一刻有工單和複查把關", "look_again": "真的有一次這樣丟了資料"},
   {"id": "GA-07", "name": "xargs-git", "what": "檔名從管線來的還原：git diff --name-only | xargs git checkout --", "why": "執行前不知道有哪些檔；常用的寫法（git checkout .、-- 資料夾、$(…)）都會先問", "look_again": "真的有一次這樣丟了沒提交的修改"},
-  {"id": "GA-08", "name": "saved-script", "what": "下載存成檔案再執行：curl -o i.sh 網址; bash i.sh", "why": "這正是守門建議的做法：檔案留著，執行前看得到內容", "look_again": "平台開始提供簽章檢查"}
+  {"id": "GA-08", "name": "saved-script", "what": "下載存成檔案再執行：curl -o i.sh 網址; bash i.sh", "why": "這正是守門建議的做法：檔案留著，執行前看得到內容", "look_again": "平台開始提供簽章檢查"},
+  {"id": "GA-09", "name": "sql-where", "what": "有條件的 SQL 刪除：DELETE FROM … WHERE …，條件寫得再寬也一樣", "why": "這是資料庫的日常工作，全部先問會一直打斷（6.0.0 KI-475 定案，6.1.0 再確認）；沒有條件的 DELETE、DROP、TRUNCATE 照樣先問", "look_again": "真的有一次這樣刪掉不該刪的資料"}
  ]
 }

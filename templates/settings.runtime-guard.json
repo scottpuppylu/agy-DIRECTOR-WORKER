@@ -19,17 +19,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"<PYTHON>\" -I -X utf8 \"<DW>/tools/audit_log.py\" append --log \"<AUDIT_LOG>\"",
-            "timeout": 60
-          }
-        ]
-      },
-      {
-        "matcher": "Read|WebFetch|WebSearch|Bash|PowerShell|Grep|mcp__.*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"<PYTHON>\" -I -X utf8 \"<DW>/tools/inject_scan.py\" hook --audit \"<AUDIT_LOG>\"",
+            "command": "\"<PYTHON>\" -I -X utf8 \"<DW>/tools/fast_start.py\" \"<DW>/tools/audit_log.py\" append --log \"<AUDIT_LOG>\" + \"<DW>/tools/inject_scan.py\" hook --audit \"<AUDIT_LOG>\"",
             "timeout": 60
           }
         ]
@@ -41,7 +31,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"<PYTHON>\" -I -X utf8 \"<DW>/tools/audit_log.py\" append --log \"<AUDIT_LOG>\"",
+            "command": "\"<PYTHON>\" -I -X utf8 \"<DW>/tools/fast_start.py\" \"<DW>/tools/audit_log.py\" append --log \"<AUDIT_LOG>\"",
             "timeout": 60
           }
         ]

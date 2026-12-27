@@ -8,11 +8,16 @@ found, and says what was not looked at. The tools keep their names and options; 
   python -I -X utf8 tools/dw.py health                     the set-up: guards, settings, folders, which guards this project has wired and which not;
                                                            what the project has and what could be put together (--map: all of it, KI-390)
   python -I -X utf8 tools/dw.py usage [--days 7]           where the tokens went, looking again at logs, standing still
+  python -I -X utf8 tools/dw.py have "what you want to do"  is it there already (KI-529): DW's own rules, documents, tools and templates, the project's
+                                                           ways of working, what the user said, files and branches
   python -I -X utf8 tools/dw.py pretest [CHANGED ...]      the checks the project set up, before a test on a shared machine
 
   --repo DIR (default: here)   --config director_work.json   --all: everything each tool prints   --dry-run: only name the calls
 
 Every one of them first says what is due by the project's own records (tool_use.py due): work nobody answered for, a review, a wake time.
+A report is checked by itself (KI-522): when a file with an `ORDER:` line that names an order and a `RESULT:` line is written, the hook after the tool
+starts `done` for it in the background (what belongs to that order only, RUN_SECONDS at most, no process left behind) and the check at the end of a turn
+reads what it found. That counts only for the very report, order and commit it looked at; still running or another version is never a pass.
 A tool that breaks or takes longer than --timeout seconds does not stop the others: it is listed as not checked, with the reason. A project
 without hooks gets the checks of the end of a turn in `dispatch` and `done` (KI-405). The last lines are always the same:
 
@@ -26,7 +31,9 @@ nothing changed (evidence_record.py run --reuse, KI-393); --fresh runs it. Not f
 """
 import argparse
 import concurrent.futures
+import contextlib
 import datetime
+import hashlib
 import importlib.util
 import json
 import os
@@ -34,11 +41,18 @@ import pathlib
 import re
 import subprocess
 import sys
+import threading
+import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 SAID = re.compile(r"^(?:~\s*)?(?:FAIL|WARN|MISSING|BLOCK|STOP|INVALID|NOT_|HINT|OVERDUE|DUE_|UNREADABLE|NOTE KNOWN|EMPTY|TODO|LATE|STALE)|\bFAIL\b")
 BAD = re.compile(r"^(?:~\s*)?(?:FAIL|MISSING|BLOCK|STOP|INVALID|OVERDUE)\b|^~?\s*WARN DUE_")
 MOST = 12  # lines of one tool without --all
+RUN_SECONDS, SETTLE, TRIES, KEEP_DAYS = 90, 2, 3, 3  # one check in the background; how long the report must be left alone first; starts for one version; days
+HAND_IN = re.compile(r"(?m)^[ \t]*(?:[-*][ \t]+)?ORDER[ \t]*:[ \t]*`?(?P<order>[^\s`]+)")
+HAND_IN_RESULT = re.compile(r"(?m)^[ \t]*(?:[-*][ \t]+)?RESULT[ \t]*:")
+WHOLE_PROJECT = ("check_inventory", "worktree")  # `done` by hand looks at these too; they say nothing about one order
+RUNNING, FOUND, BEHIND = set(), {}, []  # the tools that run now; what the last main() found; is this the check in the background
 PRETEST = ("pre_tr", "run_plan_check", "flag_check", "sim_check", "ruler_check", "hash_check", "measure_guard")
 
 
@@ -159,6 +173,8 @@ def plan(what, args, repo, director, config, days, fresh=False):
     conf = ["--config", str(config)] if config else []
     index = own("anti_repeat_file", director) or director / "-"
     issues = ("問題總表", "known_issues_check", [str(ledger), "--root", str(director)] if ledger.is_file() else no_ledger)
+    if what == "have":
+        return []  # one question, answered by have_it.have() itself
     if what == "start":
         return [("接續檔", "resume_inject", ["--file", str(resume), *conf] if resume else Skip("沒有 RESUME_STATE.md")),
                 ("要求和到期的事", "request_ledger", ["waits", "--director", str(director), *conf]),
@@ -246,6 +262,143 @@ def pretest(changed, repo, director, config, fresh=False):
     return out
 
 
+def run_whole(call, seconds, repo):
+    """subprocess.run for the check in the background: whatever happens, nothing it started is left behind (proc_tree)."""
+    work = _load("proc_tree").spawn_in_job(call, cwd=repo, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace")
+    RUNNING.add(work)
+    try:
+        out, err = work.process.communicate(timeout=seconds)
+    finally:
+        work.end(settle=2)
+        RUNNING.discard(work)
+    return subprocess.CompletedProcess(call, work.process.returncode, out, err)
+
+
+def order_of(report, text, folders):
+    """The order a report says it answers, as a file that is there; None: no hand-in (no ORDER: and RESULT: line, or no such order)."""
+    named = HAND_IN.search(text) if HAND_IN_RESULT.search(text) else None
+    if not named:
+        return None
+    word = named["order"].replace("\\", "/")
+    names = [word] if word.endswith(".md") else [word, f"{word}.md"]
+    paths = (top / part / name for top in (report.parent, *folders) for part in ("", "orders", "DIRECTOR/orders") for name in names)
+    return next((p.resolve() for p in paths if p.is_file() and p.resolve() != report), None)
+
+
+def version_of(report, order):
+    """What a check was made of: the report, the order and the commit, as they are now."""
+    out = [hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest() for p in (report, order)]
+    top = _load("_runtime").git_folders(pathlib.Path(order).parent)[0]
+    mark = top / ".git" if top else None
+    if mark:
+        own = mark if mark.is_dir() else (top / mark.read_text(encoding="utf-8").split(":", 1)[1].strip())
+        log = own / "logs" / "HEAD"
+        out.append(hashlib.sha256(log.read_bytes()).hexdigest() if log.is_file() else "")
+    return out
+
+
+def read_record(path):
+    try:
+        found = json.loads(path.read_text(encoding="utf-8"))
+        return found if isinstance(found, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def hand_in(names, folder, state, session):
+    """Start the check of each report among the files NAMES (as written in FOLDER). Costs one small read for any other file."""
+    home = state.parent.parent if state.parent.name.upper() == "DIRECTOR" else state.parent  # never the folder above the project: that is somebody else's
+    top = _load("_runtime").git_folders(folder)[0]
+    for name in names:
+        report = pathlib.Path(folder, name).resolve()
+        if report.suffix.lower() != ".md" or not report.is_file() or report.stat().st_size > 1 << 20:
+            continue
+        text = report.read_text(encoding="utf-8-sig", errors="replace")
+        order = order_of(report, text, [p for p in (top, home) if p])
+        if order:
+            start(report, order, state, session)
+
+
+def start(report, order, state, session, repo=None):
+    """`dw.py done` for it as a program of its own; nothing waits for it. False: this version was started TRIES times already."""
+    path = state / "hand_in" / f"{hashlib.sha256(os.path.normcase(str(report)).encode('utf-8')).hexdigest()[:16]}.json"
+    old, version = read_record(path), version_of(report, order)
+    tries = old.get("tries", 0) if old.get("version") == version else 0
+    if old.get("version") == version and (old.get("state") == "done" or time.time() < old.get("ends", 0)):
+        return True
+    if tries >= TRIES:
+        return False
+    common = _load("_common")
+    _load("_runtime").ready_state_dir(state)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    repo = str(repo or _load("_runtime").git_folders(order.parent)[0] or state.parent)
+    run = f"{os.getpid()}-{time.time_ns()}"
+    common.write_json_atomic(path, {"run": run, "state": "running", "report": str(report), "order": str(order), "repo": repo, "session": session, "version": version, "tries": tries + 1,
+                                    "ends": time.time() + RUN_SECONDS + SETTLE + 5})
+    how = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
+    subprocess.Popen([sys.executable, "-I", "-X", "utf8", str(HERE / "dw.py"), "done", str(report), str(order), "--repo", repo, "--record", str(path), "--run", run],
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=str(HERE), **how)
+    return True
+
+
+def behind(a):
+    """The program start() began: wait until the report is left alone, run `done` for this order, keep what it found. It ends itself, with all it started."""
+    path, begun = pathlib.Path(a.record), time.time()
+
+    def stop():
+        for work in list(RUNNING):
+            with contextlib.suppress(Exception):
+                work.end(settle=1)
+        os._exit(3)
+    BEHIND.append(True)
+    last = threading.Timer(RUN_SECONDS + SETTLE, stop)
+    last.daemon = True
+    last.start()
+    time.sleep(SETTLE)
+    mine = read_record(path)
+    if mine.get("run") != a.run:  # the report was written again: the next one looks at it
+        return 0
+    version = version_of(*a.files)
+    try:  # what it prints goes nowhere: what it found is kept
+        code = main(["done", *a.files, "--repo", a.repo, "--of-order", "--timeout", str(max(5, int(RUN_SECONDS - (time.time() - begun)) // 2))])
+    except Exception as error:  # noqa: BLE001 - a check that broke is none
+        code = 2
+        FOUND.update(todo=[], failed=[f"檢查自己壞了（{type(error).__name__}）"])
+    if read_record(path).get("run") == a.run:
+        _load("_common").write_json_atomic(path, {**mine, "version": version, "state": "done", "code": code, "seconds": round(time.time() - begun, 1), **FOUND})
+    return 0
+
+
+def hand_in_lines(state, session):
+    """What to say at the end of a turn about the reports this conversation wrote, each once: what the check found, or that this version is not checked."""
+    out, hints = [], None
+    for path in sorted((state / "hand_in").glob("*.json")):
+        if time.time() - path.stat().st_mtime > KEEP_DAYS * 86400:
+            path.unlink()  # its own record of an old check
+            continue
+        row = read_record(path)
+        report, order = pathlib.Path(row.get("report") or "-"), pathlib.Path(row.get("order") or "-")
+        if row.get("session") != session or not report.is_file() or not order.is_file():
+            continue
+        version = version_of(report, order)
+        same = version == row.get("version")
+        again = f"dw.py done \"{report}\" \"{order}\""
+        if same and row.get("state") == "done":
+            if row.get("code") == 0:
+                continue
+            said = f"交件檢查 {report.name}：" + (f"{len(row['todo'])} 項要處理：{'；'.join(row['todo'])}" + (f"；另有 {len(row['failed'])} 項沒查成" if row.get("failed") else "") if row.get("todo") else f"沒查成，不算通過：{'；'.join(row.get('failed') or ['沒有一項跑成'])}")
+        elif same and time.time() < row.get("ends", 0):
+            said = f"交件檢查 {report.name}：還在背景跑，還不算通過；下次停下會再看，急著要就跑"
+        else:
+            said = f"交件檢查 {report.name}：" + ("還沒查到現在這一版，不算通過；已在背景重查，急著要就跑" if start(report, order, state, session, row.get("repo")) else
+                                              f"背景試了 {TRIES} 次都沒查完，不算通過；自己跑")
+        hints = hints or _load("hints")
+        key = hashlib.sha256("".join([*version, said]).encode("utf-8")).hexdigest()[:12]
+        line = hints.hint("H-522", hints.Ask(f"{said[:300]}（{again}）"), round_key=f"{session}:H-522:{key}", state_dir=state)
+        out += [line] if line else []
+    return out
+
+
 def ask(row, repo, seconds):
     """(what, tool, exit code or None, output or why it was not checked)."""
     what, tool, args = row
@@ -255,7 +408,7 @@ def ask(row, repo, seconds):
         return what, tool, None, "這個專案沒裝這支工具"
     call = [sys.executable, "-I", "-X", "utf8", str(HERE / f"{tool}.py"), *args] if tool else args
     try:
-        done = subprocess.run(call, capture_output=True, encoding="utf-8", errors="replace", timeout=seconds, cwd=repo, stdin=subprocess.DEVNULL)
+        done = run_whole(call, seconds, repo) if BEHIND else subprocess.run(call, capture_output=True, encoding="utf-8", errors="replace", timeout=seconds, cwd=repo, stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         return what, tool, None, f"超過 {seconds} 秒"
     except OSError as error:
@@ -286,8 +439,8 @@ def shown(text, everything=False, whole=False):
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["start", "dispatch", "list", "done", "health", "usage", "pretest"])
-    ap.add_argument("files", nargs="*", help="dispatch: the orders; done: the report and its order; pretest: the changed files")
+    ap.add_argument("what", choices=["start", "dispatch", "list", "done", "health", "usage", "pretest", "have"])
+    ap.add_argument("files", nargs="*", help="dispatch: the orders; done: the report and its order; pretest: the changed files; have: what you want to do")
     ap.add_argument("--repo", default=".", help="a folder of the project (default: here)")
     ap.add_argument("--config", help="its director_work.json (default: found)")
     ap.add_argument("--days", type=int, default=7, help="usage: the last N days (default 7)")
@@ -296,12 +449,19 @@ def main(argv=None):
     ap.add_argument("--dry-run", action="store_true", help="only name the calls")
     ap.add_argument("--fresh", action="store_true", help="pretest: also run the checks that passed on the same content before")
     ap.add_argument("--map", action="store_true", help="health: every rule, tool, test, list and document with its kind, purpose and state")
+    ap.add_argument("--of-order", action="store_true", help="done: only what belongs to this order, without what the hooks of this project look at anyway")
+    ap.add_argument("--record", help=argparse.SUPPRESS)
+    ap.add_argument("--run", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
+    if a.record:
+        return behind(a)
     if a.map and a.what != "health":
         ap.error("--map goes with health")
     if a.what == "dispatch" and not a.files or a.what == "done" and len(a.files) != 2:
         ap.error("dispatch needs the order file(s); done needs REPORT ORDER")
-    if a.files and a.what not in ("dispatch", "done", "pretest"):
+    if a.what == "have" and not " ".join(a.files).strip() and not a.dry_run:
+        ap.error("have needs what you want to do")
+    if a.files and a.what not in ("dispatch", "done", "pretest", "have"):
         ap.error(f"{a.what} takes no file")
     runtime, repo = _load("_runtime"), pathlib.Path(a.repo).resolve()
     try:
@@ -310,6 +470,15 @@ def main(argv=None):
         print(f"DW {a.what}: NOT_CHECKED {error}")
         return 2
     director = runtime.tool_home(repo, config)
+    if a.what == "have":
+        state = None if director else runtime.project_state(repo)  # a DIRECTOR folder in a folder that is no checkout
+        director = director or (state.parent if state else None)
+        if a.dry_run:
+            print(f"已經有的: have_it.py have() {' '.join(a.files)}".rstrip())
+            return 0
+        result = _load("have_it").have(" ".join(a.files), director, repo if director else None)
+        print("\n".join([*result["lines"], f"DW have: {'FOUND' if result['found'] else 'NONE'} found={result['found']}"]))
+        return 0
     if director is None:
         print(f"DW {a.what}: NOT_CHECKED " + (runtime.no_project(repo) or "這裡沒有 director_work.json，也沒有 DIRECTOR 資料夾：用 --repo 指到專案"))
         return 2
@@ -327,12 +496,16 @@ def main(argv=None):
         except Exception as error:  # noqa: BLE001 - the check of the order tries it again and says what it could not do
             skipped.append(f"派工前的準備（{type(error).__name__}）")
     rows = plan(a.what, files, repo, director, config, a.days, a.fresh)
+    if a.of_order:
+        with contextlib.suppress(Exception):  # not known which hooks are wired: everything of the order runs
+            wired = wiring(repo, config)[0]
+            rows = [row for row in rows if row[1] not in WHOLE_PROJECT and not (row[1] in ("lang_check", "round_check") and row[1] in wired)]
     if a.dry_run:
         for what, tool, args in rows:
             print(f"{what}: " + (f"NOT_CHECKED {args}" if isinstance(args, Skip) else " ".join([f"{tool}.py" if tool else "", *args]).strip()))
         return 0
     try:
-        due = _load("tool_use").due(director, config)
+        due = [] if a.of_order else _load("tool_use").due(director, config)
     except Exception as error:  # noqa: BLE001 - what is due is said to be unknown, the rest goes on
         due = []
         skipped.append(f"到期的事（{type(error).__name__}）")
@@ -351,17 +524,21 @@ def main(argv=None):
             skipped.append("沒接自動檢查：工作途中不會有提醒，也擋不到動作；派工和交件的檢查在這裡跑")
     except Exception as error:  # noqa: BLE001
         skipped.append(f"接了哪些防護（{type(error).__name__}）")
+    details, broken = [], []
     with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
         for what, tool, code, text in pool.map(lambda row: ask(row, repo, a.timeout), rows):
             name = f"{tool}.py" if tool else what
             if code is None:
                 skipped.append(f"{what}（{text}）")
-                failed += what == "證據" or text.startswith(("超過 ", "跑不起來", "工具自己壞了", "沒查成"))
+                lost = what == "證據" or text.startswith(("超過 ", "跑不起來", "工具自己壞了", "沒查成"))
+                failed += lost
+                broken += [skipped[-1]] if lost else []
                 continue
             ran.append(what)
             unread = re.search(r"(?m)^\W*(?:NOTE\s+)?NOT_CHECKED EVIDENCE: (.*)", text)  # a PASS nobody read the evidence of is no OK
             if unread and "證據" not in [row[0] for row in rows]:
                 skipped.append(f"證據（{unread[1]}）")
+                broken.append(skipped[-1])
                 failed += 1
             print(f"== {what}（{name}）")
             print("\n".join(shown(text, a.all, a.what == "start" and tool == "resume_inject" or a.what == "dispatch" and tool in ("have_it", "gate_check"))) or "（沒有要說的）")
@@ -371,6 +548,16 @@ def main(argv=None):
                 skipped += [f"工單是不是升級前的（{line.split('ORDER_FIELDS ')[1].split('：')[0]}）" for line in lacks if "NOT_CHECKED ORDER_FIELDS" in line]
             if code or any(BAD.search(line) for line in text.splitlines()):
                 todo.append(what)
+                why = [line.strip(" -~") for line in shown(text) if not line.startswith(("FAIL match", "NOW:"))]
+                details.append(f"{what}：{(why or [''])[0][:110]}" + (f"（共 {len(why) - 1} 行）" if len(why) > 2 else ""))
+    FOUND.update(todo=details, failed=broken)
+    if a.what == "dispatch" and director:  # 6.1.0 (KI-542): before it goes out
+        try:
+            hints, orders = _load("rule_hints"), "\n".join(pathlib.Path(p).read_text(encoding="utf-8-sig", errors="replace") for p in files if pathlib.Path(p).is_file())
+            near = hints.first_look(repo, orders, files[0] if files else "")
+            print("".join(f"{line}\n" for line in [hints.one_text(None, "dw", [*near, ("H-545", hints.BETTER_WORK, "545")] if near else [], orders)] if line), end="")
+        except Exception as error:  # noqa: BLE001 - the checks above stand without it
+            skipped.append(f"他說過的和已經有的（{type(error).__name__}）")
     for line in _load("check_scope").lines(f"dw {a.what}", [(len(ran), "項：" + "、".join(ran) if ran else "項")], skipped):
         print(line)
     if todo:
@@ -381,4 +568,4 @@ def main(argv=None):
 
 if __name__ == "__main__":
     os.environ.setdefault("PYTHONUTF8", "1")
-    sys.exit(main())
+    sys.exit(_load("_runtime").within(main))

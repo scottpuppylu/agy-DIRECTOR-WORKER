@@ -62,9 +62,7 @@ def test_b3b_secret_in_a_folder(tmp):
     like .env gets another name; searches that do not print it, and a move alone, pass."""
     top, path = pathlib.Path(os.path.realpath(tmp)) / "b3bsecret", TOOLS / "hook_guard.py"
     (top / "temp").mkdir(parents=True)
-    kept = {k: os.environ.get(k) for k in ("TMPDIR", "TEMP", "TMP")}
-    try:
-        os.environ.update(dict.fromkeys(kept, str(top / "temp")))
+    with env_patch(dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(top / "temp"))):
         wrong = b3b_secret_wrong(load_tool_240("hook_guard"), top / "cases")
         check("b3b 402 what is stopped and what passes", not wrong, "\n".join(map(str, wrong)))
         for n, (what, swaps) in enumerate((
@@ -74,9 +72,6 @@ def test_b3b_secret_in_a_folder(tmp):
                 ("the name of a secret file", [("if self.named and name in MOVERS else None", "if False else None")]))):
             module = mutant(path, swaps, f"b3b_402_{n}")
             killed(f"b3b 402 {what}", module is None or b3b_secret_wrong(module, top / f"mutant{n}", f"x{n}"))
-    finally:
-        for k, v in kept.items():
-            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
 
 
 def test_b3b_linked_transcript_file(tmp):

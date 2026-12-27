@@ -25,9 +25,10 @@ verify  the same collection again, compared with the manifest: a record, dispatc
 quiz    prints 15 questions for the new director (Q01 ... Q15) and writes their answers, drawn from the records, to the
         key file. The key may not sit inside the director folder (the tested director would read it). Q01 (project),
         Q03 (brief state) and Q10 (NEXT_STEP) must be in the records (`MISSING`); others may be NONE.
-score   reads `Q01: ...` or `1. ...` lines. An answer is right when it holds at least 60% of the key's words (CJK counts
-        in character pairs); a NONE fact is answered by NONE / 無 / 沒有. 6.0.0 (KI-404): an answer with another number
-        than the record is wrong; the same meaning in other words passes once the Director compared them and said why.
+score   reads `Q01: ...` or `1. ...` lines. An answer is right by itself when it is the record's text, the same list of
+        codes, or NONE / 無 / 沒有 for a NONE fact. Another number than the record is `WRONG`. Everything else is `READ`:
+        both texts are shown, and it counts once the Director compared them and said why (6.1.0, KI-515: how many words
+        are the same says nothing about the meaning).
         14 of 15 pass (the baton fact-retention score).
 
 takeover 6.0.0 (KI-394): run at the start of a conversation (resume_inject.py, dw.py start). Another conversation than the last one, and a
@@ -54,16 +55,15 @@ import re
 import shutil
 import subprocess
 import sys
+import unicodedata
 
 FORMAT = "dw-handoff/1"
 MANIFEST = "HANDOFF_MANIFEST.md"
 POINTED = ("BRIEF.md", "DECISION_REGISTER.md", "RESUME_STATE.md", "PO_PENDING.md", "DIRECTOR_LOG.md")
 EXTRA = ("INDEX.md", "DIRECTOR_STATE.md", "GUARDS.md", "ACTIVE_WORKSTREAMS.md")
 DISPATCH = re.compile(r"\bDISPATCH[ \t]+([^\s|`]+?)(?:\.md)?[ \t]+rev=(\d+)[ \t]+sha=([0-9a-fA-F]{64})")
-PASS_SHARE = 0.6
 PASS_COUNT = 14
 NONE_WORDS = ("none", "無", "沒有", "nothing", "n/a")
-NONE_PHRASES = ("沒有任何", "都沒有", "完全沒有", "一個都沒有", "目前沒有", "目前無")  # 5.0.0 KI-093
 ORDER_PREFIX = re.compile(r"([A-Za-z][A-Za-z0-9]*-\d+)(?!\d)")
 QUESTIONS = (
     ("Q01", "這個專案叫什麼？"),
@@ -501,7 +501,8 @@ def takeover_hook(director):
         if not call.get("agent_id") and pathlib.Path(director).is_dir():
             notices, session = load("dw_notices", "notices.py"), str(call.get("session_id") or "")
             said = notices.told(notices.home(director), session) if session and notices.home(director) else []  # KI-511
-            print("\n".join(said + load("dw_resume", "resume_inject.py").taken_over(director, session)), end="")
+            resume = load("dw_resume", "resume_inject.py")
+            print("\n".join(said + resume.taken_over(director, session) + resume.known_now(director)), end="")
     except Exception as error:  # noqa: BLE001 - a hook never fails
         print(f"~ NOTE HANDOFF 換手檢查沒跑成（{type(error).__name__}），還沒查：跑 handoff.py verify")
     return 0
@@ -583,30 +584,29 @@ def cmd_quiz(args, director):
     return 0
 
 
-WORD = re.compile(r"[0-9a-z]+|[぀-ヿ㐀-鿿豈-﫿]+")
+def plain(text):
+    """The letters and digits of TEXT, and the marks that change a code or a path; case, spaces and other marks do not count."""
+    return re.sub(r"[^\w./\\:#@+-]", "", unicodedata.normalize("NFKC", text)).strip(".:").casefold()
 
 
-def words(text):
-    out = set()
-    for w in WORD.findall(text.lower()):
-        if re.match(r"[぀-ヿ㐀-鿿豈-﫿]", w) and len(w) > 1:
-            out.update(w[i:i + 2] for i in range(len(w) - 1))
-        else:
-            out.add(w)
-    return out
+def codes(text):
+    """The set of codes, branches, paths or addresses TEXT is a list of; None when it says anything else."""
+    parts = [p for p in re.split(r"[\s、,，;；]+", unicodedata.normalize("NFKC", text).strip(" 。.「」\"'`")) if p]
+    return {p.strip("`").casefold() for p in parts} if parts and all(re.fullmatch(r"[\w./\\:#@+?=&%~`-]+", p, re.A) for p in parts) else None
 
 
 def right(answer, key):
-    said = answer.strip().strip("「」\"'。.").lower()
+    """True: the same by its letters. False: a fact says it is another one. None: only a reader can tell (6.1.0, KI-515)."""
+    said = plain(answer)
     if key == "NONE":
-        # review P2-13: 「無法確定」 is not 「無」. 5.0.0 (KI-093, review 300 P2-8): the answer's first clause decides,
-        # so 「無。目前沒有」 and 「沒有任何」 are 「無」 while 「無法確定」 and 「不知道」 are not
-        first = re.split(r"[。．.，,；;！!？?：:、\s]", said, maxsplit=1)[0]
-        return said in NONE_WORDS or said in ("0", "-") or first in NONE_WORDS + NONE_PHRASES
-    want, told, known = words(key), numbers(answer), numbers(key)
-    if told - known and known - told:  # KI-404: 版次 2 for 版次 3 is wrong however many words are the same
-        return False
-    return bool(want) and len(want & words(answer)) / len(want) >= PASS_SHARE
+        first = plain(re.split(r"[。．.，,；;！!？?：:、\s]", answer.strip().strip("「」\"'"), maxsplit=1)[0])
+        if said in NONE_WORDS or answer.strip() in ("0", "-") or first in NONE_WORDS:
+            return True
+        return False if codes(answer) else None  # a name where the records have none
+    if said == plain(key) or codes(key) and codes(answer) == codes(key):
+        return True
+    told, known = numbers(answer), numbers(key)
+    return False if told - known and known - told or said in NONE_WORDS else None  # KI-404: 版次 2 for 版次 3
 
 
 def numbers(text):
@@ -632,15 +632,16 @@ def cmd_score(args):
     for q, answer in facts_:
         if q not in given or not given[q].strip():
             print(f"  - NO_ANSWER {q}")
-        elif right(given[q], answer):
+            continue
+        same = right(given[q], answer)
+        if same:
             score += 1
         else:
-            wrong.append(f"WRONG {q}: 答「{given[q][:60]}」，紀錄是「{answer[:60]}」")
-    if wrong:  # KI-404: the same meaning in other words: the Director compares them
-        left, said = load("dw_runtime", "_runtime.py").director_read("handover_answers", pathlib.Path(args.answers).resolve().parent, wrong, None,
-                                                                     "\n".join(f"{q}\n{given.get(q)}\n{answer}" for q, answer in facts_))
-        score += len(wrong) - len(left)
-        print("\n".join([f"  - {line}" for line in left] + [f"  ~ {line}" for line in said]))
+            wrong.append((q, f"{'READ' if same is None else 'WRONG'} {q}: 答「{given[q]}」，紀錄是「{answer}」", answer))
+    for q, line, answer in wrong:  # KI-404: the same meaning in other words: the Director compares them, one question at a time
+        left, said = load("dw_runtime", "_runtime.py").director_read("handover_answers", pathlib.Path(args.answers).resolve().parent, [line], None, answer)
+        score += not left
+        print("\n".join([f"  - {x}" for x in left] + [f"  ~ {x}" for x in said]))
     need = int(key.get("pass", PASS_COUNT))
     state = "PASS" if score >= need else "FAIL"
     print(f"HANDOFF_TEST: {state} score={score}/{len(facts_)} pass>={need}")
@@ -698,4 +699,4 @@ def inventory(a, director):
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(load("dw_runtime_out", "_runtime.py").within(main))

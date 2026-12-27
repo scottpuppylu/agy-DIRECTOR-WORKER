@@ -198,9 +198,9 @@ def test_fix9_a_platforms_checks_of_words(tmp):
     check("fix9 words: with one line why it goes, and the other one does not", code == 0 and runtime.director_read("other_talk", top, ["TALK_X: 這一句"])[0] == [] and runtime.director_read("other_talk", top, ["TALK_Y"])[0] == ["TALK_Y"], out)
     left, said = runtime.director_read("nobody_knows", top, ["Z"])
     check("fix9 words: a name nobody knows stays stopped and says so", left == ["Z"] and "記不了" in "".join(said), said)
-    for field in ({"rounds": "什麼都可以"}, {"Bad Name": "x"}, ["other_talk"], {"other_talk": ""}):
+    for field in ({"survey": "什麼都可以"}, {"Bad Name": "x"}, ["other_talk"], {"other_talk": ""}):
         (tools.parent / "adapters/other/VARIANT.json").write_text(json.dumps({"read_and_go": field}, ensure_ascii=False), encoding="utf-8")
-        left, said = runtime.director_read("rounds", top, ["Q"])
+        left, said = runtime.director_read("survey", top, ["Q"])
         check(f"fix9 words: {json.dumps(field, ensure_ascii=False)} lets nothing go", left == ["Q"] and "READ_AND_GO ValueError" in "".join(said), said)
 
 

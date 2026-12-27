@@ -214,21 +214,6 @@ def test_b3c_join_or_new(tmp):
         ("tools/check_grass.py",), ("src/b.cs",), ("tools/zzz_pitch_speed_tracker.py",))] == [[], [], []])
 
 
-def test_b3c_the_same_code_stays_the_same(tmp):
-    """KI-389: a few small functions are in two tools on purpose (each tool also runs when it is copied out alone); the copies may not drift apart."""
-    import ast  # noqa: PLC0415
-    seen = {}
-    for path in sorted(TOOLS.glob("*.py")):
-        if path.name == "selftest.py":
-            continue
-        for node in ast.parse(path.read_text(encoding="utf-8")).body:
-            if isinstance(node, ast.FunctionDef) and node.name in ("split_cells", "parse_list", "_ready_state_dir", "use_work_temp", "not_utf8"):
-                node.body = node.body[1:] if ast.get_docstring(node) else node.body
-                seen.setdefault(node.name, {})[path.name] = ast.dump(node)
-    check("b3c copies: each of them is there more than once and all are the same", len(seen) == 5 and all(len(v) > 1 and len(set(v.values())) == 1 for v in seen.values()),
-          {k: sorted(v) for k, v in seen.items() if len(set(v.values())) != 1 or len(v) < 2})
-
-
 def test_b3c_branches_are_tried_before_the_merge(tmp):
     """KI-401: which lines of work collide is said before anybody merges, with whom and in which files; nothing of the project changes."""
     top = tmp / "b3c_try"

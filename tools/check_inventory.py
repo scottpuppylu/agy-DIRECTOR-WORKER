@@ -15,12 +15,13 @@ map      6.0.0 (KI-390): every rule, order, template, list, test, tool, document
          --all: the whole map; --look: what came and went, nothing remembered. Other files (source, pictures) are only counted.
 handoff  Taking over a repository starts with four checks (lesson 146). Each needs a record line in the director
          records (default: INDEX.md, RESUME_STATE.md, HANDOFF_MANIFEST.md, DECISION_REGISTER.md, DIRECTOR_LOG.md of
-         --director, default DIRECTOR/; --record replaces them):
-           secrets      秘密 / secret / privacy_scan / 金鑰              check with tools/privacy_scan.py
-           visibility   可見性 / visibility / 公開 / 私人 / private / public  check the repository settings
-           deploy_cache 部署快取 / deploy cache / CDN / gh-pages / 快取     check the deployed site and its cache
-           frozen       凍結 / frozen / frozen_check                      check with tools/frozen_check.py
-         A line that says it is not done yet (未查 待查 TODO TBD 還沒) is not a record. Per item one line
+         --director, default DIRECTOR/; --record replaces them), written as a field: the name, then what was looked at
+         (a file, address or command) and its result (PASS, CLEAN, OK, DONE, exit 0) or date:
+           secrets: / 秘密：          `secrets: privacy_scan CLEAN`
+           visibility: / 可見性：     `visibility: example.com/a/b private 2026-12-01`
+           deploy_cache: / 部署快取： `deploy_cache: https://example.com 2026-12-01`
+           frozen: / 凍結清單：       `frozen: frozen_check PASS`
+         Written in another way: the Director reads it and says so (6.1.0, KI-515). Per item one line
          `INVENTORY <item> recorded <file>:<line>` or `~ WARN INVENTORY_MISSING <item>: no record (<how to check>)`,
          last line `INVENTORY: OK|WARN items=4 recorded=n missing=n`.
 code     A decision that lives in the code but not in the plan is lost on a change of plan (lesson 154). Lists the
@@ -51,13 +52,17 @@ import re
 import subprocess
 import sys
 
-ITEMS = (
-    ("secrets", r"秘密|機密|\bsecrets?\b|privacy_scan|金鑰|\bAPI key", "tools/privacy_scan.py"),
-    ("visibility", r"可見性|\bvisibility\b|公開|私人|\bprivate\b|\bpublic\b", "the repository's visibility setting"),
-    ("deploy_cache", r"部署快取|deploy(?:ment)? cache|\bCDN\b|gh-pages|快取", "the deployed site and its cache"),
-    ("frozen", r"凍結|\bfrozen\b|frozen_check", "tools/frozen_check.py"),
+ITEMS = (  # the item, the names its field has, how to check
+    ("secrets", "secrets?|秘密", "tools/privacy_scan.py; write `secrets: privacy_scan CLEAN`"),
+    ("visibility", "visibility|可見性", "the repository's visibility setting; write `visibility: <host>/<owner>/<repo> private <date>`"),
+    ("deploy_cache", "deploy[_ ]cache|部署快取", "the deployed site and its cache; write `deploy_cache: <address> <date>`"),
+    ("frozen", "frozen(?: list)?|凍結清單", "tools/frozen_check.py; write `frozen: frozen_check PASS`"),
 )
-NOT_YET = re.compile(r"未查|待查|還沒|尚未|\bTODO\b|\bTBD\b", re.I)
+# a command, file or address that was looked at, then its result or date
+# and nothing else but a second result or date: a sentence beside it may say that it was not done, and that is read
+RESULT = r"(?:(?:PASS|CLEAN|OK|DONE)\b|exit[ =:]?0\b|\d{4}-\d{2}-\d{2}\b)"
+LOOKED = re.compile(rf"(?=[^\n]*(?:`[^`\n]+`|(?<![\w-])[A-Za-z][A-Za-z0-9]*[_./:-][\w./:-]*\w))(?:[!-~]+[ \t]+){{1,9}}?{RESULT}(?:[ \t,;，；（(]*{RESULT})*[\s*`.。)）]*$", re.A)
+OPEN = re.compile(r"\b(?:TODO|TBD)\b")
 RECORDS = ("INDEX.md", "RESUME_STATE.md", "HANDOFF_MANIFEST.md", "DECISION_REGISTER.md", "DIRECTOR_LOG.md")
 ENV = re.compile(r"os\.environ\.get\(\s*['\"]([A-Za-z_][A-Za-z0-9_]*)|os\.getenv\(\s*['\"]([A-Za-z_][A-Za-z0-9_]*)|"
                  r"os\.environ\[\s*['\"]([A-Za-z_][A-Za-z0-9_]*)|process\.env\.([A-Za-z_][A-Za-z0-9_]*)|"
@@ -80,11 +85,13 @@ def handoff_inventory(paths):
         except OSError:
             continue
     out = []
-    for item, pattern, how in ITEMS:
+    for item, names, how in ITEMS:
+        field = re.compile(rf"\s*(?:[-*+]\s+)?(?:\[[xX]\]\s+)?[*`]*(?:{names})[*`]*\s*[:：]\s*(.*)", re.I)
         where = None
         for path, text in texts:
             for n, line in enumerate(text.splitlines(), 1):
-                if re.search(pattern, line, re.I) and not NOT_YET.search(line):
+                got = field.match(line)
+                if got and LOOKED.match(got[1]) and not OPEN.search(line):
                     where = f"{path.as_posix()}:{n}"
                     break
             if where:

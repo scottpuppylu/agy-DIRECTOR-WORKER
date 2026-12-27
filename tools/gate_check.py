@@ -40,7 +40,7 @@ evidence and the product is still the Director's job (docs/02, docs/07).
              command output (a block holding the report's own RESULT line does not count). Neither: ERROR
              `RESULT PASS with no real output`. Paged content (L-400-02): a PASS report that shows a page that is not
              the last (`has_more: true`, a non-empty `next_cursor` / `next_offset` / `next_page`, `page 1 of 3`,
-             `第 1 頁／共 3 頁`) and no `PAGES: n/n` line or "last page" / 最後一頁 is an ERROR too.
+             `第 1 頁／共 3 頁`) and no `PAGES: n/n` line is an ERROR too.
   --test-request
              every field of templates/TEST_REQUEST.md filled; BUILD_GB, CACHE_GB and WRITE_GB in GiB, not GB;
              CAPTURE `<sets> x <images> x <MiB> = <GiB>` (or NONE) adds up; WRITE_GB covers BUILD_GB + CAPTURE +
@@ -282,12 +282,18 @@ The fixed words come from vocabulary.json next to this file.
 import argparse
 import datetime
 import hashlib
+import importlib.util
 import json
 import os
 import pathlib
 import re
 import sys
 
+_SPEC = importlib.util.spec_from_file_location("dw_common", pathlib.Path(__file__).with_name("_common.py"))
+_COMMON = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(_COMMON)
+load_common = lambda: _COMMON  # noqa: E731 - atomic writes, trash (4.0.0 N6, N7)
+parse_list, split_cells, not_utf8 = _COMMON.parse_list, _COMMON.split_cells, _COMMON.not_utf8
 VOCAB = json.loads((pathlib.Path(__file__).resolve().parent / "vocabulary.json").read_text(encoding="utf-8"))
 RESUME_HEADER = tuple(VOCAB["resume_header"])
 ORDER_FIELDS = ("ISSUED_BY", "PRIMARY_WORKER", "MODEL / EFFORT", "FALLBACK", "GOVERNANCE", "BASE_REF")
@@ -355,22 +361,6 @@ prior_art_table, prior_art_notes, _StrictNotes = PRIOR_ART.prior_art_table, PRIO
 
 def blank(value):
     return value.strip() in ("", "...", "…")
-
-
-def rounds_read(problems, notes, path):
-    """6.0.0 (KI-404): a number of rounds in a sentence that names no root cause may be about something else: the Director reads that very
-    sentence and keeps one line why (consent.py judged --note); then it is a note. Other words fail again."""
-    left, stem = [], pathlib.Path(path).stem
-    for problem in problems:
-        if not (problem.startswith("STOP_RULES: allows ") and problem.endswith(safety_module().UNNAMED_ROUNDS)):
-            left.append(problem)
-            continue
-        still, said = RUNTIME.director_read("rounds", pathlib.Path(path).resolve().parent, [f"{stem} {problem}"])
-        if still:
-            left.append(f"{problem}（說的是別的輪數，總監讀過記一句：{said[0].partition('一句就放行：')[2] or said[0]}）")
-        else:
-            notes.append(said[0].removeprefix(f"{stem} "))
-    problems[:] = left
 
 
 UNFILLED = re.compile(r"(?i)\s*(?:TBD|TODO)\s*")  # the whole cell: a marker for "not written yet", like `...`
@@ -498,23 +488,6 @@ def filled(name, value, problems):
     return False
 
 
-def parse_list(text, key):
-    """Items of a `KEY:` line followed by `- item` lines; None when the key is missing. ` #` starts a comment; an item
-    written in backticks (`- `a #b.txt``) is taken as it is, so a name holding ` #` round-trips (S02)."""
-    lines = text.splitlines()
-    for n, line in enumerate(lines):
-        if re.fullmatch(rf"\s*{key}\s*[:：]\s*", line):
-            items = []
-            for item in lines[n + 1:]:
-                m = re.match(r"\s*-\s+(.*)", item)
-                if not m:
-                    break
-                quoted = re.fullmatch(r"`([^`]+)`(?:\s+#.*)?\s*", m.group(1))
-                items.append(quoted.group(1) if quoted else re.split(r"\s+#", m.group(1))[0].strip())
-            return items
-    return None
-
-
 def comment_notes(text, notes):
     """An item cut at ` #` may be a name that holds ` #` (S02): say what was kept, and how to keep the rest. Only when a
     character follows the `#` (`a #1.txt`); `# text`, with a space, is read as an ordinary comment."""
@@ -547,36 +520,6 @@ def check_paths(key, text, problems, notes, roots=()):
                 problems.append(f"{key}: too broad: {item}")
             elif item.startswith(("/", "..")) or re.match(r"[A-Za-z]:", item):
                 problems.append(f"{key}: must be relative to the repo root: {item}")
-
-
-def split_cells(line):
-    r"""The cells of a table row: `|` splits, except inside a backtick code span or escaped as `\|` (which becomes `|`)."""
-    cells, cell, fence, i = [], [], 0, 0
-    line = line.strip()
-    if line.startswith("|"):
-        line = line[1:]
-    if line.endswith("|") and not line.endswith("\\|"):
-        line = line[:-1]
-    while i < len(line):
-        ch = line[i]
-        if ch == "`":
-            run = len(line[i:]) - len(line[i:].lstrip("`"))
-            fence = 0 if fence == run else (run if fence == 0 else fence)
-            cell.append("`" * run)
-            i += run
-            continue
-        if ch == "\\" and i + 1 < len(line) and line[i + 1] == "|":
-            cell.append("|")
-            i += 2
-            continue
-        if ch == "|" and not fence:
-            cells.append("".join(cell).strip())
-            cell = []
-        else:
-            cell.append(ch)
-        i += 1
-    cells.append("".join(cell).strip())
-    return cells
 
 
 def ac_table(text, problems=None):
@@ -952,15 +895,6 @@ def carried_notes(ac, name, bound, binding, notes):
                          f"condition of {b} and carried over by EVIDENCE_EQUIVALENT: 舊條件驗過，新條件待重驗")
 
 
-def load_common():
-    """tools/_common.py loaded by path: atomic writes, trash (4.0.0 N6, N7)."""
-    import importlib.util  # noqa: PLC0415
-    spec = importlib.util.spec_from_file_location("dw_common", pathlib.Path(__file__).with_name("_common.py"))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
 def write_snapshot(data, folder, name):
     """(path, written) of folder/name holding data, written atomically: a temp file in the same folder, fsync, then a
     rename over the name. A file already there with the same hash is kept, so a retry writes nothing."""
@@ -977,19 +911,16 @@ def write_snapshot(data, folder, name):
 # ---- 6.0.0 (KI-477): what a new revision of an order asks less of ----
 # Ideas: OpenSpec src/core/specs-apply.ts @ 4f1cfc7b (MIT, Copyright (c) 2025 FISSION AI INC), a rewrite names the cases it drops; SpecGuard, a
 # requirement that is proven in a weaker way is a finding of its own. The program is our own.
-BOUND = re.compile(r"(?P<le><=|≤|<|不超過|不大於|不多於|最多|小於|低於|at most|no more than|under)[ \t]*(?P<a>\d[\d,]*(?:\.\d+)?)|"
-                   r"(?P<ge>>=|≥|(?<![-=])>|不少於|不低於|不小於|至少|大於|高於|at least|no less than|over)[ \t]*(?P<b>\d[\d,]*(?:\.\d+)?)|"
-                   r"(?P<c>\d[\d,]*(?:\.\d+)?)[ \t]*[^\s\d|，。；、,;]{0,6}?(?P<word>以下|以內|以上)", re.I)
+BOUND = re.compile(r"(?P<le><=|≤|<|＜)[ \t]*(?P<a>\d[\d,]*(?:\.\d+)?)|(?P<ge>>=|≥|(?<![-=])>|＞)[ \t]*(?P<b>\d[\d,]*(?:\.\d+)?)")
 
 
 def looser_bounds(old, new):
-    """[(old words, new words)] of the limits in a cell that let more through now. Only when both have the same limits in the same order; else
-    nothing says which belongs to which, and the cell is only called rewritten."""
+    """[(old limit, new limit)] of the comparisons in a cell (≤ ≥ < >) that let more through now. Only when both have the same limits in the same
+    order; else, and for a limit written in words, the cell is shown old beside new and nothing says which is looser (6.1.0, KI-515)."""
     def read(text):
         rows = []
         for m in BOUND.finditer(text or ""):
-            up = bool(m["le"]) or m["word"] in ("以下", "以內")
-            rows.append((up, float((m["a"] or m["b"] or m["c"]).replace(",", "")), m[0].strip()))
+            rows.append((bool(m["le"]), float((m["a"] or m["b"]).replace(",", "")), m[0].strip()))
         return rows
     before, after = read(old), read(new)
     if [row[0] for row in before] != [row[0] for row in after]:
@@ -998,7 +929,7 @@ def looser_bounds(old, new):
 
 
 def ac_loosened(old, new):
-    """([(AC, what it asks less)], [AC that is only worded differently]) of two revisions of an order. It reads columns, kinds and limits, never
+    """([(AC, what it asks less)], [AC that is only worded differently, with each cell old → new]) of two revisions of an order. It reads columns, kinds and limits, never
     what a sentence means. An AC that only got another number is there."""
     before, after = ac_table(old), ac_table(new)
     checks, now = order_checks(old) or {}, order_checks(new) or {}
@@ -1021,7 +952,9 @@ def ac_loosened(old, new):
                 less.append((name, f"{word}空掉了（原本：{a[:40]}）"))
             less += [(name, f"{word}放寬：{x} → {y}") for x, y in looser_bounds(a, b)]
         if len(less) == found and (core(got) != core(row) or checks.get(name) != now.get(name) and name in now):
-            words.append(name)
+            cells = [f"「{(row.get(k) or '').strip()[:60]}」→「{(got.get(k) or '').strip()[:60]}」" for k in ("requirement", "how verified", "expected")
+                     if " ".join((row.get(k) or "").split()) != " ".join((got.get(k) or "").split())]
+            words.append(f"{name} {'，'.join(cells)}".strip())
     return less, words
 
 
@@ -1609,13 +1542,14 @@ SHOT = re.compile(r"\.(png|jpe?g|gif|webp|bmp)$", re.I)
 PAGED = re.compile(r"\bhas_more\W{0,3}\s*[:=]\s*true\b|\bnext_(?:cursor|offset|page)\W{0,3}\s*[:=]\s*"
                    r"(?!null\b|none\b|nil\b|\"\"|''|0\b|-\s*$)[\"']?\w|"
                    r"\bpage\s+1\s+of\s+(?:[2-9]|\d{2,})\b|第\s*1\s*頁\s*[／/]\s*共\s*(?:[2-9]|\d{2,})\s*頁", re.I | re.M)
-ALL_PAGES = re.compile(r"\bPAGES:\s*(\d+)\s*/\s*\1\b|\blast page\b|最後一頁", re.I)
+ALL_PAGES = re.compile(r"\bPAGES:\s*(\d+)\s*/\s*\1\b", re.I)
 
 
 def unread_pages(text):
-    """4.0.0 B7 (L-400-02): the first sign of paged content read only part way, or None when every page was read."""
-    hit = PAGED.search(text)
-    return None if hit is None or ALL_PAGES.search(text) else hit.group(0).strip()
+    """4.0.0 B7 (L-400-02): the line with the first sign of paged content read only part way, or None when `PAGES: n/n` says every page was read.
+    The signs are what programs print; a sentence about something else that holds one goes once the Director read it (`report_words`)."""
+    hit = None if ALL_PAGES.search(text) else PAGED.search(text)
+    return hit and text[text.rfind("\n", 0, hit.start()) + 1:].partition("\n")[0].strip()
 
 
 def real_output(text, folder=None):
@@ -2814,10 +2748,43 @@ def po_acceptance_named(value):
     return bool(PO_DATE.search(value)) and len("".join(rest.split())) >= 3
 
 
+def says_accepted(record):
+    return not acceptance_problems(record) and PO_OUTCOMES.get(record.get("outcome")) == "accepted"
+
+
+def of_this_product(record, text, unsaid=False):
+    """An acceptance RECORD is of the product report TEXT hands over: the same CANDIDATE_ID, else the same commit. A report that names neither: UNSAID."""
+    ident, head = field_value(text, "CANDIDATE_ID"), report_head(text)
+    if not unset(ident):
+        return record.get("candidate_id") == ident.split()[0]
+    return unsaid if head is None else str(record.get("commit")).lower().startswith(head)
+
+
+def lacks_record(text, line, folder):
+    """6.1.0 (KI-534): what is missing for LINE, which says something is accepted, or None: its record is there. Another order named in the line: an accepted
+    PO_PRODUCT_REVIEW line of it in the Director's log. Else the product of this report: an accepted record of it in a PO_ACCEPTANCE*.json."""
+    own = re.search(r"\bTASK_ID\b.*?:\s*(\S+)", text)
+    others = {i for i in ORDER_ID.findall(line) if not i.startswith("AC-")} - ({own.group(1)} if own else set())
+    folders, place = [], None if folder is None else pathlib.Path(folder).resolve()
+    while place is not None and not (folders and RUNTIME.wide(place)):  # this project's: up to its top, and not what lies on the whole disk (KI-521)
+        folders += [place / extra for extra in ("", "DIRECTOR", "evidence", "DIRECTOR/evidence")]
+        place = None if (place / ".git").exists() else place.parent
+    if others:
+        logs = [p / "DIRECTOR_LOG.md" for p in folders if (p / "DIRECTOR_LOG.md").is_file()]
+        done = {r["order"] for p in logs[:1] for r in po_reviews(p.read_text(encoding="utf-8-sig", errors="replace")) if r["outcome"] == "accepted" and not r["problem"]}
+        left = sorted(others - done)
+        return f"no accepted `PO_PRODUCT_REVIEW {left[0]} ...` line in DIRECTOR_LOG.md（缺 {'、'.join(left)} 的驗收紀錄）" if left else None
+    for path in (p for f in folders if f.is_dir() for p in sorted(f.glob("*.json")) if p.name.upper().startswith("PO_ACCEPTANCE")):
+        if any(says_accepted(r) and of_this_product(r, text) for r in acceptance_records(path.read_text(encoding="utf-8-sig", errors="replace"))[0]):
+            return None
+    which = field_value(text, "CANDIDATE_ID") or (report_head(text) or "")[:12] or (own.group(1) if own else "這份成品")
+    return f"no accepted record of {which} in a PO_ACCEPTANCE.json（缺這一份的驗收紀錄）"
+
+
 SOURCE_FILE = re.compile(r"([\w./\\~-]+\.(?:md|txt|jsonl?|log))(?:\s*(?:#\s*L?|:|第)\s*(\d+))?")
 
 
-def acceptance_gap(value, folder):
+def acceptance_gap(value, folder, report=""):
     """6.0.0 (KI-383): why the record a `PO_ACCEPTANCE:` value names does not show the PO's acceptance, or None. Read from
     the record itself: a json holds an accepted record bound to a product and to the PO's reply; a file (and its line) is
     there. No claim (empty, NONE, pending, a placeholder) is no gap; without FOLDER the files are not looked up."""
@@ -2838,8 +2805,10 @@ def acceptance_gap(value, folder):
         records, problem = acceptance_records(said)
         lacks = [acceptance_problems(r) or ([] if PO_OUTCOMES.get(r.get("outcome")) == "accepted" else ["outcome is not accepted"])
                  for r in records]
-        return None if any(not gaps for gaps in lacks) else \
-            f"names {named.group(1)}, which holds no accepted record ({problem or '; '.join(lacks[0] if lacks else ['no record'])})"
+        if all(lacks):
+            return f"names {named.group(1)}, which holds no accepted record ({problem or '; '.join(lacks[0] if lacks else ['no record'])})"
+        return None if any(not gaps and of_this_product(r, report, True) for r, gaps in zip(records, lacks)) else \
+            f"names {named.group(1)}, whose accepted record is of another product than this report's CANDIDATE_ID / HEAD"
     lines, number = said.splitlines(), int(named.group(2) or 0)
     if number and not (number <= len(lines) and lines[number - 1].strip()):
         return f"names line {number} of {named.group(1)}, where nothing is written"
@@ -2876,11 +2845,12 @@ def review_flow_problems(kind, text, folder, notes, strict=False):
             problems.append("REVIEW_SYSTEM_FAILURES: the report shows a failed review check but says NONE; say what "
                             "failed (KI-172)")
     accept = field_value(text, "PO_ACCEPTANCE")
-    gap = acceptance_gap(accept, folder)
-    worded = not gap and not po_acceptance_named(accept) and any(not_negated(text, m) for m in SELF_ACCEPT.finditer(text))
+    gap = acceptance_gap(accept, folder, text)
+    lines = [] if gap or po_acceptance_named(accept) else [text[text.rfind("\n", 0, m.start()) + 1:].partition("\n")[0] for m in SELF_ACCEPT.finditer(text) if not_negated(text, m)]
+    worded = next(filter(None, (lacks_record(text, line, folder) for line in lines)), None)  # 6.1.0 (KI-534): the record decides, the words only start the look
     if gap or worded:  # 6.0.0 (KI-383): the words with no record as before, and a record that leads nowhere
         said = f"`PO_ACCEPTANCE: {accept[:60]}` {gap}" if gap else \
-            "ART_PASS / 已驗收 written with no PO's words on record in `PO_ACCEPTANCE:`"
+            f"ART_PASS / 已驗收 written with no `PO_ACCEPTANCE:` line and {worded}"
         out.append(f"{tag}SELF_ACCEPTANCE {said}; final acceptance is the PO's (KI-173)."
                    " Allowed: `PO_ACCEPTANCE: <date> <where the PO's words are>` (e.g. "
                    "`PO_ACCEPTANCE: 2026-12-11 DIRECTOR_LOG.md#L120 「可以，收」`) or the PO_ACCEPTANCE.json path; "
@@ -3657,7 +3627,20 @@ def coordinator_review_problems(folder, notes, config=None):
     order, delivered = str(data.get("order") or ""), str(data.get("candidate") or "").lower()
     coordinators = coordinator_aliases(base, config, notes)
     owners = list(OWNER_NAMES)
-    is_coordinator = lambda name: same_name(name, coordinators) and not named_as(whole_name(name), owners)  # noqa: E731
+    read = {}
+
+    def is_coordinator(name):
+        """A name that only holds the coordinator's (`Claude 總監`, `Art Director Chen`) may be either: it counts as the coordinator, as before 6.1.0, until
+        the Director kept one line that it is somebody else."""
+        if not name or named_as(whole_name(name), owners):
+            return False
+        if not same_name(name, coordinators) and name not in read:
+            read[name] = named_as(name, coordinators)
+            if read[name]:
+                left, said = RUNTIME.director_read("who_it_is", base, [f"{name} 不是總監，是另一個人"])
+                read[name] = bool(left)
+                notes.append(f"COORDINATOR name {name}: 名字裡有總監的名字，當成總監。是別人的話：{said[0].partition('一句就放行：')[2] or said[0]}" if left else said[0])
+        return read.get(name, True)
     if len(coordinators) == len(COORDINATOR_NAMES):
         notes.append("NOT_CHECKED COORDINATOR names: no order says ISSUED_BY and director_work.json has no runtime.roles.director_names, so only "
                      f"{' / '.join(COORDINATOR_NAMES)} count as the coordinator")
@@ -4488,8 +4471,9 @@ def main():
             problems += safety_problems(kind, text if kind == "order" else files[1].read_text(encoding="utf-8-sig"),
                                         files[-1], pathlib.Path(a.repo or "."), a.config, log_text, a.dispatch_log,
                                         candidate, notes)
-            if kind == "order":
-                rounds_read(problems, notes, files[0])
+            late, sent = [p for p in problems if p.startswith(safety_module().NO_ROUNDS)], files[0 if kind == "order" else 1]
+            if late and was_sent(sent, sent.read_text(encoding="utf-8-sig"), sent.read_bytes()):  # 6.1.0 (KI-515): it went out before the line was asked for
+                problems, notes = [p for p in problems if p not in late], notes + late
         if text is not None and kind == "match" and (a.candidate or a.repo):
             notes += trap_notes(files[1], a.repo or ".", a.candidate)
         if text is not None and kind == "match":  # 3.0.0 B4: PROTECTED_CHANGED against git
@@ -4516,30 +4500,6 @@ def main():
 # 6.0.0 (KI-411): what was not looked at has its own mark `?`: `~` is something seen that needs a look
 NOT_LOOKED_AT = ("NOT_CHECKED GOVERNANCE", "NOT_CHECKED EVIDENCE", "NOT_CHECKED DW_RULES", "NOT_CHECKED PLAN",
                  "NOT_CHECKED KNOWN_ISSUES", "NOT_CHECKED ANTI_REPEAT")
-
-
-def not_utf8(error, argv=None):
-    """2.2 (v2.1.0 known issue): one line, never a traceback, for an input file that is not UTF-8 text. It names the
-    file when it is on the command line or in a folder there (text files only: .md .json .jsonl .txt .log)."""
-    import itertools
-    named = []
-    for arg in (sys.argv[1:] if argv is None else argv):
-        path = pathlib.Path(arg)
-        try:
-            files = [path] if path.is_file() else (list(itertools.islice(
-                (p for p in path.rglob("*") if p.suffix.lower() in (".md", ".json", ".jsonl", ".txt", ".log")
-                 and ".git" not in p.parts), 2000)) if path.is_dir() else [])
-        except (OSError, ValueError):
-            files = []
-        for file in files:
-            try:
-                file.read_bytes().decode("utf-8")
-            except UnicodeDecodeError:
-                named.append(str(file))
-            except OSError:
-                pass
-    where = f" ({', '.join(dict.fromkeys(named[:3]))})" if named else ""
-    return f"a file is not UTF-8 text{where}: {error.reason} at byte {error.start}; save it as UTF-8 and run again"
 
 
 DECISION_ID = re.compile(r"\**((?:PO|DD|OD|TODO|RULE|CARRY)-\d+)\**$")
@@ -4828,7 +4788,7 @@ def research_notes_400(base, notes):
 
 if __name__ == "__main__":
     try:
-        sys.exit(main())
+        sys.exit(RUNTIME.within(main, must=re.compile(RUNTIME.MUST_SAY.pattern + r"|^(?:DISPATCH|BRIEF_LOCKED) ")))
     except UnicodeDecodeError as error:  # 2.2: one line and NOT_RUN (exit 2), never a traceback
         print(f"GATE_CHECK: NOT_RUN {not_utf8(error)}")
         sys.exit(2)

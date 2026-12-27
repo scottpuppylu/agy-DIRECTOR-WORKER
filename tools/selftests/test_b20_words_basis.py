@@ -19,13 +19,13 @@ def test_b20_words_every_stop_says_what_it_goes_by(tmp):
         stops = data["stops"]
         stops.pop("N13")
         stops["PO"].pop("basis")
-        stops["BLIND_TEXT"].pop("read_exit")
-        stops["safety_gate:rounds"].update(read_exit="mark:沒有這個記號")
-        stops["completion:score"].update(other_languages="same")
+        stops["FB_MISSING"].pop("read_exit")
+        stops["check_future_time:future"].update(read_exit="mark:沒有這個記號")
+        stops["manual_step_scan:steps"].update(other_languages="same")
     check("b20 words the registry passes", (left := wrong(lambda d: None)) == [], left[:5])
     found = wrong(spoil)
-    for what, code, key in (("a stop nobody entered", "RULE_NO_BASIS", "N13"), ("a stop with no basis", "RULE_NO_BASIS", "PO"), ("words and no way out", "RULE_WORDS_NO_EXIT", "BLIND_TEXT"),
-                            ("a mark its code does not read is no way out", "RULE_WORDS_NO_EXIT", "safety_gate:rounds"), ("words cannot be the same in every language", "RULE_", "completion:score")):
+    for what, code, key in (("a stop nobody entered", "RULE_NO_BASIS", "N13"), ("a stop with no basis", "RULE_NO_BASIS", "PO"), ("words and no way out", "RULE_WORDS_NO_EXIT", "FB_MISSING"),
+                            ("a mark its code does not read is no way out", "RULE_WORDS_NO_EXIT", "check_future_time:future"), ("words cannot be the same in every language", "RULE_", "manual_step_scan:steps")):
         check(f"b20 words {what}", any(p.startswith(code) and re.search(rf"\b{key}\b", p) for p in found), found[:8])
     check("b20 words an older registry is left alone", (left := wrong(lambda d: (d.pop("stops"), d.update(rules=[r for r in d["rules"] if r.get("added", "") < "6"])))) == [], left[:5])
     words = {k: v for k, v in source["stops"].items() if v["basis"] == "words"}
@@ -63,7 +63,7 @@ def test_b20_words_the_form_of_a_reminder(tmp):
     stop(late.format(1))
     check("b20 send given once", not any("TIME:" in text for text in notices.take(state, "s", 9)))
     check("b20 send the line was changed: said again", "TIME:" in stop(late.format(2)) and any("TIME:" in text for text in notices.take(state, "s", 9)))
-    out = stop("- [ ] 做登入頁", "讀完了", stop_hook_active=True)
+    out = stop("- [ ] 做登入頁 owner=WO-1 due=2099-12-31", "讀完了", stop_hook_active=True)
     check("b20 send a stop that was let go waits for the model", "already blocked once" in out and any("N16" in text for text in notices.take(state, "s", 9)), out)
     stop("- [x] a", "ok")
     said = "The page is ready and every button works now, please open it and have a look at the new layout when you have time."

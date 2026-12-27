@@ -224,7 +224,8 @@ def ledger_tables(text):
 
 
 def status_kind(cell):
-    """open / done / reset / closed / None (unknown) for a status cell; a bracketed note after it is ignored."""
+    """open / done / reset / closed / None (unknown) for a status cell: exactly one of the words, a note only in brackets after it. A word
+    somewhere in a sentence is no status: 不做會出事，要先修 is not closed (6.1.0, KI-515)."""
     word = re.sub(r"[（(][^）)]*[）)]", "", cell).strip().lower().strip("`*")
     if word in OPEN_WORDS:
         return "open"
@@ -232,7 +233,7 @@ def status_kind(cell):
         return "done"
     if word in RESET_WORDS:
         return "reset"
-    if any(w in word for w in CLOSE_WORDS):
+    if word in CLOSE_WORDS:
         return "closed"
     return None
 

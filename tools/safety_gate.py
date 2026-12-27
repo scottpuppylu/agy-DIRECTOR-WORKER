@@ -235,7 +235,6 @@ def on(config, key):
 
 
 _LEVEL = None
-UNNAMED_ROUNDS = " (the sentence names no root cause)"  # KI-404: only then may the Director read it as another number; the rest is a looser limit
 
 
 def governance(text, path=None):
@@ -495,6 +494,9 @@ def check_tests(text, repo, problems, notes, candidate=None):
                             "tests (report BLOCKED instead)")
 
 
+NO_ROUNDS = "STOP_RULES: how many rounds without progress on one root cause is not said"
+
+
 def order_problems(text, repo, config, notes, candidate=None, path=None):
     """The safety gates of one Standard / Strict work order (gate_check.py --order and --match): loosening, locked
     tests, the round limit and the AUTO hint. Direct orders: none."""
@@ -507,18 +509,12 @@ def order_problems(text, repo, config, notes, candidate=None, path=None):
     limit = config.get("stop_after_rounds")
     stop = re.search(r"STOP_RULES\s*[:：=]\s*(.*)", text)
     if on(config, "stop_after_rounds") and stop:
-        # 6.0.0 (KI-404): the number has its own line; the sentence may name other rounds (of measuring, of review)
+        # 6.0.0 (KI-404): the number has its own line. 6.1.0 (KI-515): nothing is read out of the sentence, in any language: no line, not decided
         rounds = re.search(r"^[ \t]*(?:-[ \t]+)?STOP_AFTER_ROUNDS[ \t]*[:：=][ \t]*(\d+)[ \t]*(?:#.*)?$", text, re.M)
-        parts = re.split(r"[；;。\n]", stop.group(1))  # ten rounds of measuring in another part are not about the root cause
-        named = [p for p in parts if re.search(r"根因|root cause", p, re.I) and re.search(r"\d+\s*(?:輪|rounds?)", p)]
-        parts = named or parts
-        said = [int(n) for p in parts for n in re.findall(r"(\d+)\s*(?:輪|rounds?)", p)]
-        if not rounds and said and max(said) > limit:  # KI-419: without the line the sentence is read as before
-            problems.append(f"STOP_RULES: allows {max(said)} rounds on one root cause; at most {limit} (safety.stop_after_rounds, strength "
-                            f"{config.get('strength')}). Is that number about something else, write `- STOP_AFTER_ROUNDS: {limit}` on its own line" + ("" if named else UNNAMED_ROUNDS))
-        elif not rounds:
-            notes.append(f"STOP_RULES: how many rounds without progress on one root cause is not checked; write "
-                         f"`- STOP_AFTER_ROUNDS: {limit}` (at most {limit}). The sentence says: {stop.group(1).strip()[:200]}")
+        if not rounds:  # an order that is out already is not stopped for a line nobody asked of it
+            (notes if candidate else problems).append(
+                f"{NO_ROUNDS}; write `- STOP_AFTER_ROUNDS: {limit}` (at most {limit}; safety.stop_after_rounds, strength {config.get('strength')}). "
+                f"The sentence says: {stop.group(1).strip()[:200]}")
         elif int(rounds.group(1)) > limit:
             problems.append(f"STOP_RULES: allows {rounds.group(1)} rounds on one root cause; at most {limit} "
                             f"(safety.stop_after_rounds, strength {config.get('strength')})")

@@ -78,6 +78,7 @@ def child(repo, groups):
     s = importlib.util.module_from_spec(spec)
     sys.path.insert(0, str(tools))
     spec.loader.exec_module(s)
+    getattr(s, "away_from_home", lambda: None)()  # as the suite's own main(): two runs at a time wrote into the home folder of the user, and one took the other's row away
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="dw_repeat_")).resolve()
     try:
         for name in groups:
@@ -109,6 +110,8 @@ def one_run(argv, timeout):
         shutil.rmtree(own, ignore_errors=True)
     fails = []
     for line in (done.stdout or "").splitlines():
+        if line.startswith("MEASURED "):  # 6.1.0 (KI-556): what a group measured, not part of the result
+            print(line, flush=True)
         if line.startswith("FAIL"):
             fails.append(line.strip())
         elif fails and line.startswith("  - ") and len(fails[-1]) < WHY:  # 6.0.0: what regress_all.py says below it, numbers and all; after ": ", so it is no part of the result

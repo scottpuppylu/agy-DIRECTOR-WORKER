@@ -13,7 +13,7 @@ Body sections (a block between blank lines or headings; a block of list items is
   - the block holding `UPDATED:` (the current state), headings, blank lines and earlier index lines;
   - a section whose heading, first line, or any line's leading word holds a word of resume.protect_headings
     (default 現況 未結 OPEN BLOCKED TODO 待辦 IN_FLIGHT DO_NOT_REPEAT; case does not matter);
-  - 6.0.0 (KI-404): a section nobody marked as done. Marks: `[x]`, `DONE`, `完成` or `已完成` first on its first line (after
+  - 6.0.0 (KI-404): a section nobody marked as done. Marks: `[x]` or `DONE` first on its first line (after
     the bullet and the date) or alone in its heading. The others are listed as `ASK`: the Director reads them and moves the
     finished ones with --done 14-16 (their line numbers; more than once for more);
   - a section with no full date (YYYY-MM-DD, YYYY/MM/DD or YYYYMMDD) in it: its place in the order is unclear, so it
@@ -65,7 +65,7 @@ LEAD = re.compile(r"^[\s>*_`#+-]*(?:\d{1,3}[.)]\s*)?")
 HEADER_KEY = re.compile(r"([A-Z][A-Z_]*):")
 CHAIN = re.compile(r"(?<=\s)Before:")
 DONE = re.compile(r"[\s>*_`#+-]*(?:\d{1,3}[.)]\s*)?(?:[(（\[]?20\d\d[-/.]?\d\d?[-/.]?\d\d?(?:[ T]\d\d:\d\d)?[)）\]]?[\s:：*_-]*)?"
-                  r"(?:\[[xX]\]|(?:DONE|已?完成)(?=$|[\s:：,，;；.。、|*_`）)\]]))")
+                  r"(?:\[[xX]\]|DONE(?=$|[\s:：,，;；.。、|*_`）)\]]))")
 ENTRY_DATE = re.compile(r"\s*\(?\s*(?:(20\d\d)-)?(\d{1,2})-(\d{1,2})[ T]\d{1,2}:\d")
 
 

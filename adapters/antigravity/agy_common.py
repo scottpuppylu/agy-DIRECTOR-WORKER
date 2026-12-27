@@ -72,6 +72,19 @@ def command_text(given, powershell=False):
     return (line if isinstance(line, str) else ""), what
 
 
+def note_moment(event, hook, payload, config=None):
+    """KI-560: the host really called this hook at this moment (base tool_use.py; doctor.py says when each moment last came). At most once an
+    hour, and nothing for a sample run. A record is never worth a broken hook."""
+    try:
+        folder = payload.get("cwd") or (payload.get("workspacePaths") or [None])[0]
+        if not isinstance(folder, str) or not os.path.isdir(folder):
+            return
+        runtime = load_base_tool("_runtime", here=HERE)
+        runtime.note_tool_use({"hook_event_name": event, "cwd": folder}, hook, config)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def load_sibling(here, name, prefix="_agy_"):
     """Load a sibling module in `here/<name>.py`, falling back to base `tools/<name>.py`."""
     local = pathlib.Path(here).resolve() / f"{name}.py"

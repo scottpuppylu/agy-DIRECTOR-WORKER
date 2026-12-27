@@ -8,7 +8,7 @@ def b2b2_dw(root, *args):
 
 
 def test_b2b2_one_way_in(tmp):
-    """KI-386: seven words, each runs the tools of its moment, says first what is due, ends the same way and names what it did not look at."""
+    """KI-386: eight words, each runs the tools of its moment, says first what is due, ends the same way and names what it did not look at."""
     root = tmp / "way_in"
     day = (datetime.date.today() - datetime.timedelta(days=30)).isoformat()
     f502_write(root, {"DIRECTOR/director_work.json": '{"schema_version": 1}', "DIRECTOR/RESUME_STATE.md": "# R\n做到哪：做到第三步\n",
@@ -17,7 +17,7 @@ def test_b2b2_one_way_in(tmp):
     entry = load_tool_240("dw")
     text = (TOOLS / "dw.py").read_text(encoding="utf-8")
     words = re.search(r'choices=\[(.*?)\]', text).group(1).replace('"', "").split(", ")
-    check("b2b2 386 seven words", words == ["start", "dispatch", "list", "done", "health", "usage", "pretest"], str(words))
+    check("b2b2 386 eight words", words == ["start", "dispatch", "list", "done", "health", "usage", "pretest", "have"], str(words))
     for word in words:
         files = {"dispatch": [root / "DIRECTOR/orders/WO-1.md"], "done": [root / "r.md", root / "DIRECTOR/orders/WO-1.md"]}.get(word, [])
         code, out = b2b2_dw(root, word, *files, "--dry-run")

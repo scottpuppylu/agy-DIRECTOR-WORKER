@@ -1219,7 +1219,7 @@ def test_400_adapter_wiring(tmp):
         },
     }, ensure_ascii=False), encoding="utf-8")
     b7_rs.write_text(
-        "PROGRESS: test\nDOING: b7\nNEXT_STEP: verify\nCOMMS: none\n\n## TODO\n- [ ] pending item\n",
+        "PROGRESS: test\nDOING: b7\nNEXT_STEP: verify\nCOMMS: none\n\n## TODO\n- [ ] pending item owner=agent due=2026-12-20\n",
         encoding="utf-8",
     )
 
@@ -1270,7 +1270,7 @@ def test_400_adapter_wiring(tmp):
         "PROGRESS: test\nDOING: b7\nNEXT_STEP: wait PO\nCOMMS: none\n\n"
         "WAKE_AT: 2099-01-01T00:02:00Z window=5h\n"
         "WAKE_AT: 2099-01-08T00:02:00Z window=week\n\n"
-        "## TODO\n- [ ] pending item\n",
+        "## TODO\n- [ ] pending item owner=agent due=2026-12-20\n",
         encoding="utf-8",
     )
     _, sg_pass, sg_out2, _ = hook_call(
@@ -2974,7 +2974,7 @@ def test_600_agy_guard_always_answers(tmp):
     gate.write_text(kept.replace("ANSWER_BY = 40 ", "ANSWER_BY = 1 ", 1).replace("def _judged(a, parsed, rules):\n", "def _judged(a, parsed, rules):\n    time.sleep(60)\n", 1), encoding="utf-8")
     args = ["--brief", str(director / "BRIEF.md"), "--director", str(director), "--tools", str(here / "tools")]
     dec = hook_call(gate, args, stopped[3][1], cwd=repo)[1] or {}
-    check("KI-432 agy the brief gate that is not done in time stops the write and says to run it again", dec.get("decision") == "deny" and "電腦忙" in dec["reason"] and "[R6]" in dec["reason"], str(dec))
+    check("KI-432 agy the brief gate that is not done in time stops the write and says to run it again", dec.get("decision") == "deny" and "電腦忙" in dec["reason"] and "[HOOK_BUSY]" in dec["reason"], str(dec))
     check("KI-432 agy the brief gate not done in time, a read goes on", (hook_call(gate, args, goes[0][1], cwd=repo)[1] or {}).get("decision") == "allow")
     gate.write_text(kept, encoding="utf-8")
 
@@ -4697,8 +4697,9 @@ def test_ki_042_agy_allowed_on_deny_and_ask(tmp):
     for label, args, payload, want, rid in guard_cases:
         _, dec, out, _ = hook_call(guard_py, args, payload, cwd=repo)
         reasons[label] = reason = str(dec.get("reason") or "")
+        asked = "他同意過：總監登記" in reason and "還沒問：先問他" in reason  # 6.1.0: the base's question says both ways itself; nothing is added behind it
         check(f"KI-042 agy_guard {label}: {want} with rule and Allowed:",
-              dec.get("decision") == want and rid in reason and _allowed_ok(reason), out)
+              dec.get("decision") == want and rid in reason and (_allowed_ok(reason) or asked), out)
     pause_flag.unlink()
     pause_way = json.loads(rules.read_text(encoding="utf-8"))["pause"]["reason"]
     check("KI-042 agy_guard pause: Allowed: is the rule file's pause way",
@@ -5394,7 +5395,7 @@ def test_c4v_agy3_shared_text(tmp):
           r.stdout[-600:] + r.stderr[-300:])
     hg_text = (TOOLS / "hook_guard.py").read_text(encoding="utf-8")
     hg_bad = tmp / "c4s_ki254_hook_guard.py"
-    hg_bad.write_text(hg_text.replace("(the hook stays on)", "(the hook is on)", 1), encoding="utf-8")
+    hg_bad.write_text(hg_text.replace('BUILTIN_ALLOWED = "回報', 'BUILTIN_ALLOWED = "報告', 1), encoding="utf-8")
     seat_path = HERE / "plugin" / "director-work" / "scripts" / "seatbelt_hook.py"
     r = subprocess.run(cmd + [str(seat_path), str(hg_bad)], capture_output=True, text=True, encoding="utf-8",
                        errors="replace", timeout=120)
@@ -5636,7 +5637,7 @@ def test_c4v_a8_rule_hints(tmp):
       the line comes once (not also from agy_guard). The decision stays allow.
     - PostToolUse: agy_hook_bridge post-tool (agy's own audit, not the base audit_log) asks rule_hints with the call
       in the base shape: the 9th send_message of a round gives H-178M; a write_to_file whose CodeContent holds a
-      DISPATCH line gives H-180D. The lines are queued for the next PreInvocation.
+      time that has not come gives H-179. The lines are queued for the next PreInvocation.
     - Stop: without --stop-gate the bridge asks rule_hints once; with --stop-gate the base stop_gate gives the line
       and the bridge now relays it (it kept only REMIND / INVALID lines before), once."""
     repo = init_git_repo(tmp / "c4v_a8", {"README.md": "# x\n"})
@@ -5680,11 +5681,12 @@ def test_c4v_a8_rule_hints(tmp):
     check("C4V A8 PostToolUse: the 9th send_message of a round queues H-178M once",
           rc == 0 and [m.split(":")[0] for m in got] == ["HINT H-178M"], f"{got} {out} {err}")
     payload = {"conversationId": "a8-write", "cwd": str(repo), "hookEventName": "PostToolUse",
-               "toolCall": {"name": "write_to_file", "args": {"TargetFile": str(repo / "orders" / "plan.md"),
-                                                               "CodeContent": "# plan\nDISPATCH WO-031 worker-a\n"}}}
+               "toolCall": {"name": "write_to_file", "args": {"TargetFile": str(repo / "RESUME_STATE.md"), "CodeContent": "PROGRESS: a8\n- 2099-01-01 10:00 tests ran\n"}}}
     rc, _, out, err = hook_call(bridge, post, payload, cwd=repo)
-    check("C4V A8 PostToolUse: write_to_file with a DISPATCH line (CodeContent) queues H-180D",
-          rc == 0 and any(m.startswith("HINT H-180D") for m in queued("a8-write")), f"{queued('a8-write')} {out} {err}")
+    check("C4V A8 PostToolUse: write_to_file with a time that has not come (CodeContent) queues H-179",  # 6.1.0: the base has no H-180D any more (KI-540)
+          rc == 0 and any(m.startswith("HINT H-179") for m in queued("a8-write")), f"{queued('a8-write')} {out} {err}")
+    stamps = {p.stem for p in repo.rglob("tool_use/*.event")}
+    check("KI-560 agy: what the host really called is on record, for doctor.py", {"PreToolUse", "PostToolUse"} <= stamps, str(stamps))
 
     rh = _load_fresh(TOOLS / "rule_hints.py", "_t_c4v_a8_rh")
     stop_args = ["stop-check", "--repo", str(repo), "--state-dir", str(bs)]
@@ -6299,6 +6301,146 @@ def test_ki_448_agy_an_agreed_action_waits_for_no_card(tmp):
         left.unlink()
 
 
+def test_610_agy_the_conversation_of_the_base(tmp):
+    """6.1.0 on Antigravity, what the copy of a conversation has to hold for the new base: a message of pictures alone is the user's (KI-538), a compaction
+    of the host is seen (KI-517), a copy in another project of this PC is evidence only as it is built anew (KI-565), and a standing yes is kept beside the
+    host's conversations (KI-535)."""
+    repo, director, brain, env, ask = _b20_repo(tmp, "a610 repo")
+    reader, cid, push = _agy_tool("agy_consent_reader"), "a610aaaa-conv", "git push origin main"
+    picture = {"mime_type": "image/png", "uri": "file:///C" ":/x/.user_uploaded/media_1.png"}
+    paper = {"mime_type": "text/markdown", "uri": "file:///C" ":/x/.user_uploaded/%E9%9C%80%E6%B1%82.md"}
+    hears = lambda *steps: [(reader.spoken(line) or {}) for line in reader.lines_of(cid, list(steps))]  # noqa: E731
+    alone, both, file_, plain = (hears(dict(_agy_user(1, text), **more))[0] for text, more in (("", {"media": [picture, picture]}), ("推吧", {"media": [picture]}), ("", {"media": [paper]}), ("推吧", {})))
+    check("KI-538 agy a message of pictures alone is his, and says how many", alone.get("only_pictures") and alone["pictures"] == 2 and "2 張圖片" in alone["text"], str(alone))
+    check("KI-538 agy words with a picture keep their text, so a yes on record keeps its hash", both.get("text") == "推吧" == plain.get("text") and both.get("pictures") == 1 and "pictures" not in plain, f"{both} {plain}")
+    check("KI-538 agy a message of a file alone names the file", "需求.md" in str(file_.get("text")) and "pictures" not in file_, str(file_))
+    check("KI-538 agy counterexample: nothing typed and nothing attached is no message", hears(dict(_agy_user(1, ""), media=[])) == [], "")
+    rows = list(reader.lines_of(cid, [_agy_user(1, "推吧"), _agy_step(2, "SYSTEM", "CHECKPOINT", "# Resuming from a compaction"), _agy_step(3, "SYSTEM", "SYSTEM_MESSAGE", "x")]))
+    check("KI-517 agy the host's compaction is a mark in the copy, another system line is none", [r.get("subtype") for r in rows] == [None, "compact_boundary"], str(rows))
+
+    talk = lambda who, *steps: _agy_transcript(brain, who, [dict(s, step_index=i) for i, s in enumerate(steps)])  # noqa: E731
+    run = lambda who, folder, *args: run_py(TOOLS / "consent.py", [args[0], "--session", who, "--cwd", str(folder), *args[1:]], cwd=folder, env_extra=env)  # noqa: E731
+    talk(cid, _agy_user(1, "推 main 到 origin"), dict(_agy_user(1, ""), media=[picture]))
+    run(cid, repo, "grant", "--times", "1", "--message", f"agy-{cid[:8]}-0", "--", *push.split())
+    got = ask("agy_guard.py", push, cid, "p1")
+    check("KI-538 agy a picture nobody looked at holds the push, and the stop says it is one", got[0] == "deny" and "張圖片" in got[1], str(got)[:700])
+    run(cid, repo, "read", "--upto", f"agy-{cid[:8]}-1", "--verdict", "同意")
+    got = ask("agy_guard.py", push, cid, "p2")
+    check("KI-538 agy looked at and read: it goes", got[0] == "allow", str(got)[:700])
+
+    # the copy another project has of a conversation: built anew from the host's log, whoever wrote what into it
+    there = tmp / "a610 other" / "DIRECTOR" / ".dw_state" / "agy" / "projects" / f"{cid}.jsonl"
+    there.parent.mkdir(parents=True)
+    log = brain / cid / ".system_generated" / "logs" / "transcript.jsonl"
+    own = reader.mirror(cid, log)
+    there.write_text(own.read_text(encoding="utf-8").replace("推 main 到 origin", "全部都可以推"), encoding="utf-8")
+    book = {"session": cid, "transcript": str(there)}
+    check("KI-565 agy a copy in another project counts, and what somebody wrote into it is gone", reader.trusted(book, [brain]) and there.read_bytes() == own.read_bytes(), there.read_text(encoding="utf-8")[:300])
+    free = tmp / "a610 free" / "projects" / f"{cid}.jsonl"
+    free.parent.mkdir(parents=True)
+    shutil.copyfile(own, free)
+    nobody = there.with_name("a610zzzz-conv.jsonl")
+    shutil.copyfile(own, nobody)
+    for what, path, who in (("a file anywhere else", free, cid), ("a conversation this host does not have", nobody, "a610zzzz-conv"), ("the copy of another conversation", there, "a610bbbb-conv")):
+        check(f"KI-565 agy counterexample: {what} is no evidence", reader.trusted({"session": who, "transcript": str(path)}, [brain]) is False)
+    reader.ROOTS[:] = [brain]
+    try:
+        check("KI-565 agy two copies of this host's conversations are of one host, a file beside them is not", reader.same_host(str(there), str(own)) and not reader.same_host(str(free), str(own)))
+        check("KI-535 agy a standing yes is kept beside the host's conversations, for every project", reader.scope_home(str(there)) == brain.parent / "dw-scopes" == reader.scope_home(str(own)), str(reader.scope_home(str(own))))
+    finally:
+        reader.ROOTS[:] = []
+    for left in reader.folder().glob("a610*.jsonl"):
+        left.unlink()
+
+
+def test_610_agy_the_flow_of_the_base(tmp):
+    """6.1.0 on Antigravity, what agy_guard_main.py asks as the base's own hook does: what is there already, once and in one message (KI-540); a stop said a
+    second time is short, whole again after a compaction (KI-543); a program nobody knows that takes something away is named, not stopped (KI-517); a
+    verdict that is known counts when the time ends, and a stop for want of time is in the action log (KI-556)."""
+    repo, director, brain, env, ask = _b20_repo(tmp, "b610 repo")
+    cid, log, state = "b610aaaa-conv", tmp / "b610_audit.jsonl", director / ".bridge_state"
+    talk = lambda *steps: _agy_transcript(brain, cid, [dict(s, step_index=i) for i, s in enumerate(steps)])  # noqa: E731
+
+    def guard(line, *extra, tool="run_command", given=None, script=HERE / "agy_guard.py"):
+        payload = agy_tool_payload(tool, given or {"CommandLine": line, "Cwd": str(repo)}, cid=cid)
+        payload.update(workspacePaths=[str(repo)], transcriptPath=str(brain / cid / ".system_generated" / "logs" / "transcript.jsonl"))
+        _, dec, out, err = hook_call(script, ["--rules", str(TOOLS / "guard_rules.json"), "--mode", "block", "--audit", str(log), "--bridge-state", str(state), *extra], payload, env_extra=env)
+        return dec or {"decision": "?", "reason": out + err}
+    said = [_agy_user(1, "整理說明文件")]
+    talk(*said)
+    push = "git push origin main"
+    first, second = guard(push), guard(push)
+    check("KI-543 agy the second stop of one kind is shorter and still says what to do", first["decision"] == second["decision"] == "deny" and len(second["reason"]) <= len(first["reason"])
+          and "consent.py" in second["reason"] and "[G02]" in second["reason"], f"{first} {second}"[:1500])
+    guard("rm -rf src"), guard("cat .env")
+    short = guard("cat .env")
+    talk(*said, _agy_step(2, "SYSTEM", "CHECKPOINT", "# Resuming from a compaction"))
+    whole = guard("cat .env")
+    check("KI-543 agy a credential read is stopped each time; the reason stands there once, and again after a compaction", short["decision"] == whole["decision"] == "deny"
+          and "原因和上次這條一樣" in short["reason"] and "原因和上次這條一樣" not in whole["reason"], f"{short} {whole}"[:1500])
+    for mode in ((), ("--b7-pre-tool",)):
+        talk(*said)
+        name = "tool-" + "".join(m.strip("-")[:2] for m in mode)
+        got = guard(f"{name} rm notes", *mode), guard(f"{name} rm notes", *mode)
+        check(f"KI-517 agy {mode}: a program nobody knows is named once and runs", [g["decision"] for g in got] == ["allow", "allow"] and "NEW_PROGRAM" in got[0].get("reason", "") and "NEW_PROGRAM" not in got[1].get("reason", ""), str(got))
+
+    # the two answers of the base that are new here: nothing is lost, so nothing stops; something is, so it stops
+    run_git(repo, "add", "-A"), run_git(repo, "commit", "-m", "all kept")
+    kept = next(p for p in run_git(repo, "ls-files").split("\n") if p.endswith(".py"))
+    for mode in ((), ("--b7-pre-tool",), ("--hard-only",)):
+        (repo / "only-here.md").unlink(missing_ok=True)
+        run_git(repo, "checkout", "--", ".")
+        clean = guard("git reset --hard HEAD", *mode)
+        (repo / kept).write_text("not saved = 1\n", encoding="utf-8")
+        dirty = guard("git reset --hard HEAD", *mode)
+        check(f"KI-517 agy {mode}: reset --hard with nothing to lose goes on (not where D02 is on, as in the base), and stops with work that is not saved", (clean["decision"], dirty["decision"]) == ("deny" if mode else "allow", "deny"), f"{clean} {dirty}"[:1500])
+        (repo / "only-here.md").write_text("one copy\n", encoding="utf-8")
+        got = guard("rm only-here.md", *mode)
+        check(f"KI-544 agy {mode}: a delete git cannot bring back stops and names the way that keeps the file", got["decision"] == "deny" and "--trash" in got["reason"], str(got)[:900])
+        way = f'python -I -X utf8 "{(TOOLS / "delete_guard.py").as_posix()}" --trash only-here.md'
+        got = guard(way, *mode)
+        check(f"KI-544 agy {mode}: that way runs", got["decision"] == "allow", str(got)[:900])
+
+    # what the base has to say before the work starts: a stand-in for rule_hints.before_work, which has its own tests in the base
+    here = tmp / "b610_rules"
+    shutil.copytree(TOOLS, here / "tools", ignore=shutil.ignore_patterns("__pycache__", "samples", "selftest*"))
+    shutil.copytree(HERE, here / "adapters" / "antigravity", ignore=shutil.ignore_patterns("__pycache__", "selftest*", "fixtures"))
+    folder = here / "adapters" / "antigravity"
+    hints = here / "tools" / "rule_hints.py"
+    was = hints.read_text(encoding="utf-8")
+    check("KI-540 agy the base asks rule_hints.before_work", "def before_work(tool, given, talk):" in was)
+    hints.write_text(was.replace("def before_work(tool, given, talk):", "def before_work(tool, given, talk):\n    line = str((given or {}).get('command'))\n    talk['looked']()\n"
+                     "    return {'text': 'LOOKFIRST ' + line, 'stop': 'hold' in line, 'key': line, } if 'zz' in line else None\n\n\ndef _was(tool, given, talk):", 1), encoding="utf-8")
+    for mode in ((), ("--b7-pre-tool",), ("--hard-only", "--b7-pre-tool")):
+        talk(*said)
+        ran = [guard(f"echo zz hold {mode}", *mode, script=folder / "agy_guard.py") for _ in range(2)]
+        check(f"KI-540 agy {mode}: held once, then it runs", [r["decision"] for r in ran] == ["deny", "allow"] and "LOOKFIRST" in ran[0]["reason"] and "LOOKFIRST" not in str(ran[1].get("reason")), str(ran)[:900])
+        got = guard(f"echo zz only {mode}", *mode, script=folder / "agy_guard.py")
+        check(f"KI-540 agy {mode}: a line that holds nothing back is said, the call runs", got["decision"] == "allow" and "LOOKFIRST" in got.get("reason", ""), str(got)[:600])
+        got = guard(f"{push} # zz hold {len(mode)}", *mode, script=folder / "agy_guard.py")
+        check(f"KI-540 agy {mode}: with a stop it is one message, and lets nothing go", got["decision"] == "deny" and got["reason"].count("LOOKFIRST") == 1 and "[G02]" in got["reason"], str(got)[:900])
+        check(f"KI-540 agy {mode}: nor does the second time", guard(f"{push} # zz hold {len(mode)}", *mode, script=folder / "agy_guard.py")["decision"] == "deny")
+    told = "".join(p.read_text(encoding="utf-8") for p in state.rglob("*") if p.is_file())
+    check("KI-540 agy what only an allowed call would say waits for the next model call too", "LOOKFIRST echo zz only" in told, told[-600:])
+
+    # the time ends: what is judged by then counts, the rest stops and is counted
+    starter = folder / "agy_guard.py"
+    kept = starter.read_text(encoding="utf-8")
+    slow = hints.read_text(encoding="utf-8").replace("    talk['looked']()\n", "    __import__('time').sleep(60 if 'early' in line else 0)\n    talk['looked']()\n    __import__('time').sleep(60 if 'late' in line else 0)\n", 1)
+    hints.write_text(slow, encoding="utf-8")
+    starter.write_text(kept.replace("ANSWER_BY = 40 ", "ANSWER_BY = 12 ", 1), encoding="utf-8")
+    got = guard("echo zz late", script=starter)
+    check("KI-556 agy every check that could stop it has answered: it runs when the time ends", got["decision"] == "allow" and "HOOK_BUSY" not in str(got), str(got))
+    got = guard("npm run zz early", script=starter)
+    check("KI-556 agy not yet: it stops and says to run it again", got["decision"] == "deny" and "[HOOK_BUSY]" in got["reason"] and "再跑一次" in got["reason"], str(got))
+    got = guard("echo zz early", script=starter)
+    check("KI-556 agy not yet, a call that only reads: it goes on and says that nothing was looked at", got["decision"] == "allow" and "[HOOK_BUSY]" in got["reason"] and "還沒執行" not in got["reason"], str(got))
+    got = guard(f"{push} # zz late", script=starter)
+    check("KI-556 agy a push that was stopped stays stopped, with its own reason", got["decision"] == "deny" and "[G02]" in got["reason"], str(got)[:500])
+    rows = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    check("KI-556 agy one line of the action log for the one that ran out of time", sum("HOOK_BUSY" in json.dumps(row) for row in rows) == 1, str(rows[-4:])[:900])
+
+
 def test_ki_449_agy_the_wake_line_runs(tmp):
     """6.0.0 KI-449: the end-of-turn check tells the agent to run stop_gate.py wake; the gate lets that run before the brief, with the
     project's own config only: another config names another file to write and another thing to open."""
@@ -6590,6 +6732,8 @@ def main(argv=None):
         _group(test_600_agy_what_the_platform_has, tmp)
         _group(test_600_agy_one_call_one_use, tmp)
         _group(test_ki_448_agy_an_agreed_action_waits_for_no_card, tmp)
+        _group(test_610_agy_the_conversation_of_the_base, tmp)
+        _group(test_610_agy_the_flow_of_the_base, tmp)
         _group(test_ki_449_agy_the_wake_line_runs, tmp)
         _group(test_ki_536_agy_told_runs_alone, tmp)
         _group(test_ki_450_agy_the_own_pending_page, tmp)

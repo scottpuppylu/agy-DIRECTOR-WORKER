@@ -37,8 +37,8 @@ def test_b3a_word_lists_in_reports_and_records(tmp):
     top.mkdir(parents=True, exist_ok=True)
     rounds, scope, tree, report = (load_tool_240(n) for n in ("round_check", "scope_check", "proc_tree", "report_vs_audit"))
     body = "WHERE: x\n\n| 項目 | 這次怎麼跑 | 對照組怎麼跑 |\n|---|---|---|\n| a | b | c |\n"
-    check("b3a 34 a table with other headings is shown, not said to be missing", "這次怎麼跑" in rounds.tables_in(body) and rounds.tables_in("no table") == ""
-          and not rounds.has_conditions_table(body))
+    check("b3a 34 a table with other headings is one; an empty one is shown", "這次怎麼跑" in rounds.tables_in(body) and rounds.tables_in("no table") == ""
+          and rounds.has_conditions_table(body) and not rounds.has_conditions_table(body.replace("| a | b | c |", "| a | b |  |")))  # 6.1.0 (KI-515)
     f502_write(top, {"WO-1.md": "WORKTREE = work/line-a\n", "WO-2.md": "WORKTREE = `work/line-a/`（和甲線同一個資料夾）\n", "WO-3.md": "WORKTREE = work/line-c\n"})
     seen = lambda n: scope.same_checkout(top / n, (top / n).read_text(encoding="utf-8"))  # noqa: E731
     check("b3a 38 one folder in two orders, whatever words are used", seen("WO-2.md") == ["WO-1"] and seen("WO-3.md") == [], f"{seen('WO-2.md')} {seen('WO-3.md')}")
@@ -70,5 +70,5 @@ def test_b3a_word_lists_in_reports_and_records(tmp):
     check("b3a 24 the user's own words are shown, and the list of what was corrected is named", "字還是太小" in line and "ANTI_REPEAT_INDEX.md" in line, line)
     f502_write(top, {"old/DIRECTOR/director_work.json": '{"runtime":{"stop_gate":{"todo_file":"RESUME_STATE.md"}}}', "old/DIRECTOR/RESUME_STATE.md": "# 狀態\n## 還沒處理的事\n- 甲\n"})
     out = run("migrate_check.py", "--project", top / "old")[1]
-    check("b3a 33 the sections there are, to choose from", "待辦在哪一段請自己看：狀態、還沒處理的事" in out, out[-600:])
+    check("b3a 33 the sections there are, to choose from", "待辦在哪一段請自己看：狀態、還沒處理的事；是哪一段就把" in out, out)
     check("b3a 39 the groups are called an estimate", "估計" in (TOOLS / "quota_report.py").read_text(encoding="utf-8") and "groups=estimate" in (TOOLS / "usage_mix.py").read_text(encoding="utf-8"))

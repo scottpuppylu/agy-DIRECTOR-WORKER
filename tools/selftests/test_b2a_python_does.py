@@ -94,3 +94,46 @@ def test_b2a_python_deletes_its_own_file_and_what_was_agreed(tmp):
     p520_git(root, "remote", "add", "origin", str(tmp / "nowhere.git"))
     got = ask(push)
     check("b2a 430 the recorded yes of the plain command is looked for", bool(seen), (got, seen))
+
+
+# KI-563: one line for each way to name the file. `cat .env` was stopped (G50), and the same file read by code in the line was not
+K563_READS = (
+    "print(open('.env').read())", "print(open('config/.env.local', encoding='utf-8').read())", "print(open('server.pem', 'rb').read())", "print(open(file='deploy.key').read())",
+    "from pathlib import Path; print(Path('.env').read_text())", "from pathlib import Path; print(Path('certs', 'id_rsa').read_bytes())", "from pathlib import Path; p=Path('sub')/'.env'; print(p.read_text())",
+    "from pathlib import Path; print((Path.home()/'.ssh'/'id_ed25519').read_text())", "from pathlib import Path; print(Path('~/.aws/credentials').expanduser().read_text())",
+    "from pathlib import Path; [print(Path(p).read_text()) for p in ['a.md', '.env']]", "from pathlib import Path; [print(p.read_text()) for p in Path('.').glob('.en*')]",
+    "p='.e'+'nv'; print(open(p).read())", "n='env'; print(open(f'.{n}').read())", "import os; print(open(os.path.join('x', '.npmrc')).read())", "import shutil; shutil.copy('.env', 'a.txt')",
+    "f=lambda p: open(p).read(); print(f('.env'))", "print(open('docs/../.env').read())")
+K563_RUNS = (
+    "print('.env' in open('.gitignore').read())", "print(open('.env.example').read())", "print(open('id_rsa.pub').read())", "from pathlib import Path; print(Path('.env').exists())", "print('.env')",
+    "open('.env', 'w').write('A=1')", "from pathlib import Path; [print(p.read_text()) for p in Path('docs').glob('*.md') if p.name not in ('.env', 'a.key')]", "print(open('environment.md').read())",
+    "print({'a': 1}.copy())", "print(")
+
+
+def test_610_563_python_that_reads_a_key_file(tmp):
+    """KI-563: in every form the code can come in, for both roles and in both modes, with each file name of G50 itself."""
+    guard, folder = load_tool_240("hook_guard"), b2a_guard_repo(tmp, "k563")
+    data = guard.load_rules(str(TOOLS / "guard_rules.json"))
+
+    def stopped(line, tool="Bash", module=guard, role="director", cwd=folder):
+        full = guard.strip_heredocs(line) if tool == "Bash" else line
+        got = module.decide(data, role, {"tool_name": tool, "tool_input": {"command": full}, "cwd": str(cwd)}, str(TOOLS / "guard_rules.json"), line)
+        return [h for h in got if h[1] == "G50" and h[0] == "deny"]
+    forms = {"-c": lambda c: f'python -I -X utf8 -c "{c}"', "behind another": lambda c: f'git status; python3 -c "{c}"', "uv": lambda c: f'uv run python -c "{c}"', "here-document": lambda c: f"python - <<'EOF'\n{c}\nEOF"}
+    wrong = lambda module: [(how, code) for bad, codes in ((True, K563_READS), (False, K563_RUNS)) for code in codes for how, form in forms.items() if bool(stopped(form(code), module=module)) != bad]  # noqa: E731
+    left = wrong(guard)
+    check("563: code that reads a key file is stopped, code that only names one runs", not left, left[:6])
+    more = [("PowerShell", "python -c \"print(open('.env').read())\""), ("Bash", 'python -c "import sys; print(open(sys.argv[1]).read())" .env'), ("Bash", "echo \"print(open('.env').read())\" | python")]
+    check("563: PowerShell, a name given to the code, code from a pipe; the worker too", all(stopped(line, tool) and stopped(line, tool, role="worker") for tool, line in more))
+    globs = sorted({g for r in data["rules"] if r["id"] == "G50" for m in r["match"] for g in m.get("path_args", [])})
+    names = [g.replace("**/", "", 1).replace("**", "x").replace("*", "x") for g in globs]
+    missed = [n for n in names if not stopped(f"python -c \"print(open('{n}').read())\"")]
+    check("563: each file name of G50 counts, none is written down twice", len(names) > 15 and not missed, (len(names), missed))
+    line = forms["here-document"](K563_READS[0])
+    for mode in ("remind", "block"):
+        run = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "hook_guard.py"), "--rules", str(TOOLS / "guard_rules.json"), "--mode", mode], timeout=180, capture_output=True, encoding="utf-8", cwd=folder,
+                             input=json.dumps({"hook_event_name": "PreToolUse", "session_id": "k563", "tool_name": "Bash", "tool_input": {"command": line}, "cwd": str(folder)}))
+        check(f"563: the hook itself, {mode}", "G50" in run.stdout + run.stderr and (run.returncode == 2 or '"deny"' in run.stdout) and "Python" in run.stdout + run.stderr, run.stdout + run.stderr)
+    broken = mutant(TOOLS / "hook_guard.py", [('        if name == "open":', "        if False:"), ('        elif name in ("read_text", "read_bytes") and owner is not None:', "        elif False:")], "k563")
+    if broken:
+        killed("563: the code is not looked at", len(wrong(broken)) > 40)

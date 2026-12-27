@@ -1,21 +1,85 @@
 {
  "schema": "dw-kept/1",
- "about": "6.0.1+agy.14: where each thing 6.0.0+agy.13 offered went, when it is not simply still there. Check: python -I -X utf8 tools/regress_all.py --kept v6.0.0+agy.13",
- "from": "6.0.0+agy.13",
+ "about": "6.1.0+agy.15: where each thing 6.0.1+agy.14 offered went, when it is not simply still there: the rows of this adapter only; those of the base are in tools/KEPT.json, which counts from 6.0.1 too. Check: python -I -X utf8 tools/regress_all.py --kept v6.0.1+agy.14",
+ "from": "6.0.1+agy.14",
  "rows": [
   {
+   "kind": "check",
+   "name": "C4V AGY2: README says 3 overridden files",
+   "now": "C4V AGY2: VARIANT_SYNC.md says how many files are overridden",
+   "because": "KI-527：README 改成給人看的頁面，給 AI 讀的和維護用的節搬走；內容還在"
+  },
+  {
+   "kind": "check",
+   "name": "C4V AGY2: README.md says each agy sentence",
+   "now": "C4V AGY2: README.md or START.md says each agy sentence",
+   "because": "KI-527：README 改成給人看的頁面，給 AI 讀的和維護用的節搬走；內容還在"
+  },
+  {
+   "kind": "check",
+   "name": "KI-066 agy: start prompt point 1 names README, BOOTSTRAP, the 每輪必讀 docs and 12a",
+   "now": "KI-066 agy: START.md section 2 point 1 names itself, BOOTSTRAP, the 每輪必讀 docs and 12a",
+   "because": "KI-527：README 改成給人看的頁面，給 AI 讀的和維護用的節搬走；內容還在"
+  },
+  {
+   "kind": "check",
+   "name": "KI-066 agy: the README map marks four 每輪必讀 docs",
+   "now": "KI-066 agy: the START.md map marks four 每輪必讀 docs",
+   "because": "KI-527：README 改成給人看的頁面，給 AI 讀的和維護用的節搬走；內容還在"
+  },
+  {
    "kind": "section",
-   "name": "adapters/antigravity/plugin/director-work/rules/AGENTS.md#Core Layout (6.0.0+agy.13)",
+   "name": "README.md#agydw：DIRECTOR-WORK 的 Antigravity 版",
+   "now": "README.md#DIRECTOR-WORK · Antigravity 版",
+   "because": "KI-527：README 改成給人看的頁面，給 AI 讀的和維護用的節搬走；內容還在（頁面標題改成這個版本的名字）"
+  },
+  {
+   "kind": "section",
+   "name": "README.md#安裝",
+   "now": "START.md#在 Antigravity 上",
+   "because": "KI-527：README 改成給人看的頁面，給 AI 讀的和維護用的節搬走；內容還在（安裝由代理照著做；細節在 adapters/antigravity/README.md）"
+  },
+  {
+   "kind": "section",
+   "name": "README.md#拿掉（NOT_PORTED）",
+   "now": "VARIANT_SYNC.md#拿掉（NOT_PORTED）",
+   "because": "KI-527：README 改成給人看的頁面，給 AI 讀的和維護用的節搬走；內容還在"
+  },
+  {
+   "kind": "section",
+   "name": "README.md#新增（只有這個變體有）",
+   "now": "VARIANT_SYNC.md#新增（只有這個變體有）",
+   "because": "KI-527：README 改成給人看的頁面，給 AI 讀的和維護用的節搬走；內容還在"
+  },
+  {
+   "kind": "section",
+   "name": "README.md#沿用上游（和基板逐位元組相同）",
+   "now": "VARIANT_SYNC.md#沿用上游（和基板逐位元組相同）",
+   "because": "KI-527：README 改成給人看的頁面，給 AI 讀的和維護用的節搬走；內容還在"
+  },
+  {
+   "kind": "section",
+   "name": "VARIANT_SYNC.md#從別的變體借的做法",
+   "now": "VARIANT_SYNC.md#跨變體借用",
+   "because": "這一節本來只寫「見 README 的〈跨變體借用〉」；那一節搬來這裡，指路的就不用了"
+  },
+  {
+   "kind": "section",
+   "name": "adapters/antigravity/plugin/director-work/rules/AGENTS.md#Core Layout (6.0.1+agy.14)",
    "now": "adapters/antigravity/plugin/director-work/rules/AGENTS.md#Core Layout (6.1.0+agy.15)",
    "because": "版號換了，每次發版都會換"
   },
   {
    "kind": "section",
-   "name": "adapters/antigravity/plugin/director-work/rules/AGENTS.md#agy-DIRECTOR-WORKER (`agydw`) Plugin Rules (6.0.0+agy.13)",
+   "name": "adapters/antigravity/plugin/director-work/rules/AGENTS.md#agy-DIRECTOR-WORKER (`agydw`) Plugin Rules (6.0.1+agy.14)",
    "now": "adapters/antigravity/plugin/director-work/rules/AGENTS.md#agy-DIRECTOR-WORKER (`agydw`) Plugin Rules (6.1.0+agy.15)",
    "because": "版號換了，每次發版都會換"
   },
-  {"kind": "check", "name": "P-LANG stop-check blocks first drifted reply", "now": "P-LANG stop-check does not stop a drifted reply (6.0.1 KI-514: reminded, never blocked)", "because": "KI-514：語言檢查只提醒、不擋（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"},
-  {"kind": "report", "name": "adapters/antigravity/agy_hook_bridge.py LANG_TERMS", "changed": "不再點名大陸用語", "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）"}
+  {
+   "kind": "check",
+   "name": "C4V A8 PostToolUse: write_to_file with a DISPATCH line (CodeContent) queues H-180D",
+   "now": "C4V A8 PostToolUse: write_to_file with a time that has not come (CodeContent) queues H-179",
+   "because": "KI-540：基板拿掉 H-180D（程式派工前自己查，不再叫總監去查）；這一題要看的是「寫檔工具的內容讀得到」，改用基板還有的提醒"
+  }
  ]
 }

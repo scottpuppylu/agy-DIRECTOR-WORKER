@@ -1122,6 +1122,15 @@ def _b7_subcalls(call):
     return calls
 
 
+def _typed_in(raw_payload):
+    """Did a person type in this conversation (a subagent's: nobody did)? True when that cannot be seen."""
+    try:
+        log = _host_log(raw_payload)
+        return log is None or _consent_reader().has_user(log)
+    except Exception:  # noqa: BLE001
+        return True
+
+
 def _consent_reader():
     return _COMMON.load_sibling(HERE, "agy_consent_reader", prefix="_agy_gd_")
 
@@ -1148,6 +1157,7 @@ def _with_talk(call, raw_payload, hg):
 
     def trusted_books():
         module = load()
+        module.platform_reader().ROOTS[:] = [brain] if brain else []  # 6.1.0: its same_host looks where the host said this conversation is
         books = module.books
         module.books = lambda folders: [b for b in books(folders) if known(str(b.get("session")), str(b.get("transcript")))]
         return module
@@ -1313,6 +1323,7 @@ def _base_pre_tool(hg, config, sub, director):
     the same consent records (_with_talk) and no busy PC makes it time out unasked. Its own answer to a crash is a stop."""
     argv = ["hook_guard.py", "--hook", "pre-tool", "--hook-format", "json", *(["--config", str(config)] if config else [])]
     out, err, kept, role = io.StringIO(), io.StringIO(), (sys.argv, sys.stdin), os.environ.get("DW_SESSION_ROLE")
+    looks, hg.BEFORE_WORK = hg.BEFORE_WORK, []  # KI-540: _look_first asks it, when every other check has answered
     try:
         sys.argv, sys.stdin = argv, io.StringIO(json.dumps(sub, ensure_ascii=False))
         if director and not role:
@@ -1320,6 +1331,7 @@ def _base_pre_tool(hg, config, sub, director):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = hg.main()
     finally:
+        hg.BEFORE_WORK = looks
         sys.argv, sys.stdin = kept
         if director and not role:
             os.environ.pop("DW_SESSION_ROLE", None)
@@ -1635,6 +1647,7 @@ def _crash_answer(argv, raw_text, error):
     fmt = "claude" if "claude" in argv else "antigravity"
     where = f"{type(error).__name__}: {' '.join(str(error).split())[:160]}"
     print(f"agy_guard error {where}", file=sys.stderr)
+    busy = _no_answer(error)
     names, small, way = False, False, f"Allowed: {ALLOWED_FAIL_CLOSED}"
     try:
         payload = json.loads(raw_text)
@@ -1648,7 +1661,46 @@ def _crash_answer(argv, raw_text, error):
         pass
     if names or small:
         return _emit(fmt, "allow", f"agy_guard could not check this call in full ({where}); it only reads, saves or repairs, so it goes on")
+    if busy:  # 6.1.0 (KI-556): nothing is broken, one step of the checks did not answer
+        return _emit(fmt, "deny", f"[HOOK_BUSY] {starter.BUSY}。Allowed: 照原樣再跑一次；連續三次都這樣，回報總監")
     return _emit(fmt, "deny", f"[HOOK_ERROR] agy_guard could not check this call ({where}), so no rule looked at it. {way}")
+
+
+def _no_answer(error):
+    """Is this ERROR a program (git, a base step) that did not answer in time? GitSilent: the base consent.py."""
+    return isinstance(error, subprocess.TimeoutExpired) or type(error).__name__ == "GitSilent"
+
+
+JUDGED = {}  # 6.1.0 (KI-556): "said": (exit code, stdout, stderr) of this call; "whole": what the base says when nothing is left that could stop it for good.
+# agy_guard.py gives this answer when the time ends
+
+
+def _look_first(seen, code, out, err):
+    """6.1.0 (KI-540): the answer of this guard with what the base has to say before the work starts (hook_guard.BEFORE_WORK: is it there already, did the user say something
+    else), as one message: with a stop it stands behind it, else it holds the call once. Said once in a conversation; it lets nothing go that was stopped."""
+    hg, call = seen.get("look") or (None, None)
+    said = hg.before_work(call) if hg is not None else []
+    if not said:
+        return code, out, err
+    for key, _, _ in said:
+        hg.now_told(call, key)
+    text, claude = "\n".join(t for _, t, _ in said), seen.get("format") == "claude"
+    answer = json.loads(out.strip().splitlines()[-1]) if out.strip() else {}
+    place = answer.get("hookSpecificOutput") or {} if claude else answer
+    if code == 2:
+        return code, out, err.rstrip("\n") + f"\n另外：{text}\n"
+    if (place.get("permissionDecision") or place.get("decision") or "allow") != "allow":
+        field = "permissionDecisionReason" if claude else "reason"
+        place[field] = f"{place.get(field) or ''}\n另外：{text}"
+        return code, json.dumps(answer, ensure_ascii=False) + "\n", err
+    hold = any(may and hg.told_already(call, key) for key, _, may in said)  # a stop nobody can remember would come back at every call: then it is only said
+    seen["log"]("look" if hold else "remind", "BEFORE_WORK")
+    had = "" if hold else str((place.get("additionalContext") if claude else place.get("reason")) or "")
+    if not hold:  # what an allowed call prints does not reach the model
+        _queue_bridge_alert(seen.get("bridge"), seen.get("cid"), text)
+    with contextlib.redirect_stdout(io.StringIO()) as fresh, contextlib.redirect_stderr(io.StringIO()) as told:
+        code = _emit(seen.get("format"), "deny" if hold else "allow", f"agy_guard [BEFORE_WORK]: {text}" if hold else "\n".join(x for x in (had, text) if x), place.get("overwrite"))
+    return code, fresh.getvalue(), err + told.getvalue()
 
 
 def _rules_stop(argv, call):
@@ -1668,15 +1720,31 @@ def main(argv=None):
         sys.stdout.reconfigure(encoding="utf-8")
     seen = {}
     UNCHECKED.clear()
+    JUDGED.clear()
     try:
-        return _main(given, seen)
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            code = _main(given, seen)
+        said = (code, out.getvalue(), err.getvalue())
+        JUDGED.update(said=said, whole=code == 2 or '"decision": "deny"' in said[1][:40], base=seen["look"][0].JUDGED if seen.get("look") else {})
+        try:
+            code, *said = _look_first(seen, *said)
+        except Exception as error:  # noqa: BLE001 - a question more, never a reason to stop everything
+            UNCHECKED.append(("動手前先看一眼（hook_guard.before_work）", error))
+            code, *said = said
+        sys.stdout.write(said[0])
+        sys.stderr.write(said[1])
+        return code
     except Exception as error:  # noqa: BLE001 - base KI-228: a crash is never a silent yes
         UNCHECKED.append(("agy_guard", error))
+        if _no_answer(error) and seen.get("log"):
+            seen["log"]("deny", "HOOK_BUSY")
         return _crash_answer(given, seen.get("raw", ""), error)
     finally:
         if UNCHECKED:
             _COMMON.tell_unchecked(seen.get("bridge"), seen.get("cid"), UNCHECKED)
         UNCHECKED.clear()
+        with contextlib.suppress(ValueError, AttributeError):
+            _COMMON.note_moment("PreToolUse", "agy_guard", json.loads(seen.get("raw") or "{}"), given[given.index("--config") + 1] if "--config" in given[:-1] else None)
 
 
 def _main(argv, seen):
@@ -1704,7 +1772,7 @@ def _main(argv, seen):
         a = ap.parse_args(argv)
     except SystemExit as stop:
         return 0 if stop.code in (0, None) else 2
-    seen["bridge"] = a.bridge_state
+    seen["bridge"], seen["format"] = a.bridge_state, a.format
 
     try:
         hg = _COMMON.load_base_tool("hook_guard", here=HERE, prefix="_agy_gd_")
@@ -1742,6 +1810,7 @@ def _main(argv, seen):
     if sessions is not None:
         profile = hg.session_profile(sessions, call, profile)
 
+    whole = call
     real_command = None if call.get("joined") else (call.get("tool_input") or {}).get("command")  # 5.1.0: --overwrite-utf8 sends this one back
     # Strip heredocs before inspection cleanly
     if call.get("tool_name") in ("Bash", "Monitor") and isinstance((call.get("tool_input") or {}).get("command"), str):
@@ -1769,6 +1838,7 @@ def _main(argv, seen):
             audit_mod.append_entry(target, audit_mod.decision_entry(original, dec, rule_id))
         except Exception as error:  # noqa: BLE001 - the decision stands
             UNCHECKED.append(("守門紀錄（這個決定沒有記進 audit）", error))
+    seen["log"] = log_decision
 
     # 6.0.0 KI-487: a command no check can read stops once in a conversation (base HOOK_UNREAD), after that it is said
     told_unread = []
@@ -1795,6 +1865,9 @@ def _main(argv, seen):
     except Exception as error:  # noqa: BLE001 - the base then says that it cannot read the user's words; other work goes on
         UNCHECKED.append(("這個對話的紀錄（agy_consent_reader）", error))
     sent = call
+    hg.JUDGED.clear()
+    seen["look"] = hg, {**whole, **{k: sent[k] for k in ("transcript_path", "tool_use_id") if k in sent}, **({} if _typed_in(raw_payload) else {"agent_id": str(call.get("session_id"))})}
+    once = lambda rid, text: hg.said_once(sent, rules_data, rid, text)  # noqa: E731 - KI-543: from the second time on only what is new
     try:
         call, approved, release_notes = _released(call, hg, rules_data, profile)
     except Exception as error:  # noqa: BLE001 - no release then; the rules judge the line as it is, other work goes on
@@ -1817,7 +1890,8 @@ def _main(argv, seen):
         if sessions is not None and call.get("tool_name") in hg.SHELL_TOOLS:
             why_prot = hg.protected_delete(
                 rules_data,
-                list(hg.simple_commands(hg.FD_DUP.sub(" ", cmd_str), "powershell" if call.get("tool_name") == "PowerShell" else "bash")),
+                [("mv", hg.Args(moved)) if (moved := hg.trash_words(n, r, call.get("cwd"))) else (n, r)  # KI-544: moved to the recycle folder is moved
+                 for n, r in hg.simple_commands(hg.FD_DUP.sub(" ", cmd_str), "powershell" if call.get("tool_name") == "PowerShell" else "bash")],
                 call.get("cwd"),
                 sessions.get("protected", []),
             )
@@ -1863,7 +1937,7 @@ def _main(argv, seen):
     if hard_hit:
         rid, rmsg = hard_hit[1], hard_hit[2]
         log_decision("deny", rid)
-        return _emit(a.format, "deny", f"BLOCKED by agy_guard [{rid}]: {with_allowed(hg, rules_data, rid, rmsg)}")
+        return _emit(a.format, "deny", f"BLOCKED by agy_guard [{rid}]: {once(rid, with_allowed(hg, rules_data, rid, rmsg))}")
 
     if a.hard_only:
         try:
@@ -1886,7 +1960,7 @@ def _main(argv, seen):
     b7_reminds = [*told_unread, *b7_reminds]
     if b7_blk:
         _queue_bridge_alert(a.bridge_state, call.get("session_id"), " | ".join(b7_reminds))
-        text = with_allowed(hg, rules_data, _b7_rule_id(b7_blk, "B7"), b7_blk)
+        text = b7_blk if hg.NOT_YET in b7_blk or hg.COPY in b7_blk else with_allowed(hg, rules_data, _b7_rule_id(b7_blk, "B7"), b7_blk)
         if release_notes and "not released" not in text:  # why the user's words do not cover it, or how they are recorded
             text += f" (not released: {'; '.join(dict.fromkeys(release_notes))})"
         return _emit(a.format, "deny", text + _consent_way(text, call))
@@ -1903,12 +1977,17 @@ def _main(argv, seen):
             break
     if not stop and not a.hard_only:
         stop = _no_order(sent, hg, a.config, sessions, profile)
-    if stop and not (a.mode == "block" and not a.hard_only and (why_builtin or any(h[0] == "deny" for h in hits))):
+    if a.mode == "block" and why_builtin and not stop and not why_prot and isinstance(cmd_str, str) and re.fullmatch(
+            r"\s*git(?:\s+-C\s+[^\s;&|]+)?\s+reset\s+--hard(?:\s+HEAD)?\s*", cmd_str):
+        why_builtin = None  # git was asked (git_loses): nothing uncommitted is there to lose, and the branch stays where it is
+    # KI-544: a stop with a way that takes nothing away is as good as the deny of the same rule, which knows no such way
+    free = stop and hg.COPY in stop[2] and not why_prot and not held_back and all(h[1] == stop[0] for h in hits if h[0] == "deny")
+    if stop and (free or not (a.mode == "block" and not a.hard_only and (why_builtin or any(h[0] == "deny" for h in hits)))):
         log_decision("deny", stop[0])
         _queue_bridge_alert(a.bridge_state, call.get("session_id"), " | ".join(b7_reminds))
-        text = with_allowed(hg, rules_data, stop[0], stop[2]) if stop[1] else stop[2]
+        text = once(stop[0], with_allowed(hg, rules_data, stop[0], stop[2]) if stop[1] and hg.NOT_YET not in stop[2] and hg.COPY not in stop[2] else stop[2])
         return _emit(a.format, "deny", f"{'BLOCKED by agy_guard' if stop[1] else 'agy_guard'} [{stop[0]}]: {text}{_consent_way(text, call)}")
-    if call.get("tool_name", "").startswith("mcp__"):  # the Director has said what this MCP tool does, or it is a yes on record
+    if call.get("tool_name", "").startswith("mcp__") and not call.get("extra_shell_cmds"):  # a terminal is judged by its lines; the Director has said what this MCP tool does, or it is a yes on record
         gone = hg.settled(rules_data, hg.load_consent().tool_kind(call["cwd"], call["tool_name"], "__".join(call["tool_name"].split("__")[:2])))
         hits = [h for h in hits if h[1] not in gone]
 
@@ -1961,11 +2040,25 @@ def _main(argv, seen):
             paused_now = hg.auto_pause(a.pause_flag, conf, rid)
             if paused_now:
                 log_decision("pause", "AUTO")
-        return _emit(a.format, "deny", f"BLOCKED by agy_guard [{rid}]: {with_allowed(hg, rules_data, rid, rmsg)}")
+        return _emit(a.format, "deny", f"BLOCKED by agy_guard [{rid}]: {once(rid, with_allowed(hg, rules_data, rid, rmsg))}")
 
     if ask:
         log_decision("ask", ask[1])
         return _emit(a.format, "ask", f"[{ask[1]}] {with_allowed(hg, rules_data, ask[1], ask[2])}")
+
+    # 6.1.0 (KI-517): a program nobody knows, with a word that takes away: not stopped, the model looks first; once for each program
+    for sub in _b7_subcalls(call):
+        try:
+            line = sub["tool_input"].get("command") if sub["tool_name"] in hg.SHELL_TOOLS else None
+            unseen = hg.unseen_delete(line, "powershell" if sub["tool_name"] == "PowerShell" else "bash", rules_data) if isinstance(line, str) else None
+        except Exception:  # noqa: BLE001 - only a reminder
+            unseen = None
+        if unseen and not hg.told_already(sent, f"unseen:{unseen[0]}"):
+            b7_reminds = [*b7_reminds, f"agy_guard [NEW_PROGRAM]: `{unseen[1]}`：這是沒看過的程式，先看它會刪什麼、救不救得回來（它的說明、--help、列出來的指令）。"
+                          "會刪掉使用者的資料或別人也在用的東西、而且救不回來：先問使用者。不是：照做。同一個程式在這個對話只講這一次"]
+            hg.now_told(sent, f"unseen:{unseen[0]}")
+            log_decision("remind", "NEW_PROGRAM")
+            break
 
     # Optional --loop-guard
     if loop is not None:

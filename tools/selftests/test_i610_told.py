@@ -46,13 +46,13 @@ def test_i610_511_who_said_it_decides_what_is_told(tmp):
         got = {key: what for key, what, *_ in his}
         want = {"AR-001": "故事模式不做", "AR-003": "字要大", "AR-005": "按鈕用藍色", "US-01": "手套用現成的", "PO-01": "測試不用排隊", "RULE-01": "不付費"}
         text = have.told_pick(his, rest, index)[0] or ""
-        return [w for w in (got != want and f"rows {got}", rest != ["AR-002"] and f"rest {rest}", not text.splitlines()[1].startswith("US-01（犯過 2 次）") and text,
-                            "另有 1 條" not in text and "the others are not counted") if w]
+        return [w for w in (got != want and f"rows {got}", rest != ["AR-002"] and f"rest {rest}", not text.splitlines()[1].startswith("US-01（講過 2 次）") and text,
+                            len(text) > 400 and "longer than a start may be") if w]
     check("i610 511 who said it decides", not (left := wrong(load_tool_240("have_it"))), left)
     for what, old, new in (("a replaced one", ' or re.search(r"SUPERSEDED_BY\\s+[A-Z]+-\\d", " ".join(cells))', ""),
                            ("what was found out counts as his", "mine = words or TOLD_MARK in said", "mine = True"),
                            ("once counts for ever", 'mine = cell("種類") == "原則" or', 'mine = cell("種類") or'),
-                           ("what he said again is not first", "key=lambda r: r[2] < 2)", "key=lambda r: 0)")):
+                           ("what he said again is not first", "-r[2] if r[2] >= 2 else 0, r[4]", "0, r[4]")):
         module = mutant(TOOLS / "have_it.py", [(old, new)], "i610rows")
         if module:
             killed(f"i610 511 {what}", wrong(module))
@@ -77,13 +77,18 @@ def test_i610_511_nothing_is_dropped_in_silence(tmp):
             text, over = have.told_pick(his, [f"AR-{n}" for n in range(5000, 5400)], index)
             shown = re.findall(r"^((?:AR|US|PO|RULE)-\d+)", text, re.M)
             cut = next((line for line in text.splitlines() if line.startswith(f"AR-{count - 3:03d}")), "")
-            out += [w for w in (len(text) > 2400 and f"{count}: {len(text)} long", len(shown) + len(over) != count + 93 and f"{count}: {len(shown)} and {len(over)}",
+            out += [w for w in (len(text) > 400 and f"{count}: {len(text)} long", len(shown) > 8 and "more than eight", len(shown) + len(over) != count + 93 and f"{count}: {len(shown)} and {len(over)}",
                                 (shown[0] != "US-09" or f"AR-{count:03d}" not in shown or "AR-001" in shown) and f"{count}: not the last ones {shown}",
-                                f"還有 {len(over)} 條放不下" not in text and "not counted", "另有 400 條" not in text and "the others", "ANTI_REPEAT_INDEX.md:" not in cut and f"cut: {cut}") if w]
+                                f"另有 {len(over)} 條" not in text and "not counted", len(cut) > 60 and f"cut: {cut}") if w]
+        for size in range(1, 46):  # short rows and long ones
+            text, over = have.told_pick([(f"AR-{n:03d}", "字" * size, 1, "a.md:1", (False, 100 - n)) for n in range(1, 101)], [], None)
+            shown = len(re.findall(r"(?m)^AR-", text))
+            out += [f"{size}: {len(text)} characters, {shown} rows"] if len(text) > 400 or shown > 8 or shown + len(over) != 100 else []
         return out
     check("i610 511 all are there or counted, within the limit", not (left := wrong(load_tool_240("have_it"))), left)
-    for what, old, new in (("left out in silence", 'end.insert(0, f"~ 還有 {len(over)} 條放不下', 'end.insert(0, f"~'), ("the last lines are not counted", "room = chars - len(head) - sum(len(line) + 1 for line in end)", "room = chars"),
-                           ("the old ones stay", "key=lambda r: (r[2] < 2, r[4])", "key=lambda r: (r[2] < 2, r[4][0], -r[4][1])"), ("what he said twice is an old one", "key=lambda r: (r[2] < 2, r[4])", "key=lambda r: r[4] or 1")):
+    for what, old, new in (("left out in silence", 'end = [f"另有 {len(over)} 條', 'end = [f"'), ("the last line is not counted", " - (62 if len(kept) + 1 < len(rows) else 0)", ""),
+                           ("no eight", "if len(kept) == OFTEN and row == TOLD_ROW or len(line)", "if len(line)"),
+                           ("the old ones stay", "-r[2] if r[2] >= 2 else 0, r[4]", "-r[2] if r[2] >= 2 else 0, r[4][0], -r[4][1]"), ("what he said twice is an old one", "-r[2] if r[2] >= 2 else 0, r[4]", "r[4], 0")):
         module = mutant(TOOLS / "have_it.py", [(old, new)], "i610long")
         if module:
             killed(f"i610 511 {what}", wrong(module))
@@ -105,7 +110,7 @@ def test_i610_511_one_conversation_has_a_limit(tmp):
             index.write_text(index.read_text(encoding="utf-8") + "".join(f"| AR-{1000 + n * 40 + k} | 【使用者】後來又說的第 {n} {k} 件 | a.md:1 | x |\n" for k in range(40)), encoding="utf-8")
             said.append("".join(notices.told(state, "s1")))
         total = sum(map(len, said))
-        return [w for w in (not 2000 < total <= 4000 and f"{total} letters", sum("已經滿了" in s for s in said) != 1 and f"full: {said}",
+        return [w for w in (not 400 < total <= 1200 and f"{total} letters", sum("已經滿了" in s for s in said) != 1 and f"full: {said}",
                             "AR-1479" not in "".join(notices.told(state, "s1", again=True)) and "not again after a compaction") if w]
     check("i610 511 a conversation has a limit", not (left := wrong(load_tool_240("notices"))), left)
     for what, old, new in (("no limit", "TOLD_TALK - TOLD_FULL - used)", "10 ** 9)"), ("full, at every change", " and not full:", ":")):
@@ -133,7 +138,7 @@ def test_i610_511_a_register_with_other_columns(tmp):
     root = i610_project(tmp, "i610 both", i610_long(30), "| ID | 決定 |\n|---|---|\n" + "".join(f"| PO-{n} | 這一次先這樣做的第 {n} 件事，下一次再看 |\n" for n in range(1, 90)),
                         json.dumps({"have_it": {"decided": [{"file": "DECISION_REGISTER.md", "id": "ID", "what": "決定", "his": "PO"}]}}))
     over = [r[0] for r in have.told_pick(*have.told_rows(root / "DIRECTOR"))[1]]
-    check("i610 511 what is marked as his for good goes before such a register", over and all(key.startswith("PO-") for key in over) and "PO-89" not in over, over[:5])
+    check("i610 511 what is marked as his for good goes before such a register", "AR-030" not in over and all(f"PO-{n}" in over for n in range(1, 90)), over[:5])
     check("i610 511 columns by name", not (left := wrong(load_tool_240("have_it"))), left)
     for what, old, new in (("who said it", '.startswith(tuple(several(spec.get("his")) or ["\\0"]))', " != ''"), ("one that is over", 'mine = mine and not exact("state")', 'mine = mine and not ""'),
                            ("the column", 'what = exact("what")', "what = cells[-1]"),
@@ -142,12 +147,15 @@ def test_i610_511_a_register_with_other_columns(tmp):
         if module:
             killed(f"i610 511 {what}", wrong(module))
     notices = load_tool_240("notices")
+    root = i610_project(tmp, "i610 plain", "", register)
+    check("i610 511 PO- numbers in a table with a column for the decision need no settings", [r[0] for r in have.told_rows(root / "DIRECTOR")[0]] == ["PO-01", "PO-02"], have.told_rows(root / "DIRECTOR")[0])
+    register = register.replace("PO-", "HE-")
     root = i610_project(tmp, "i610 nosettings", "", register)
     state = root / "DIRECTOR/.dw_state"
     said = ["".join(notices.told(state, s)) for s in ("a", "a", "b")]
     check("i610 511 columns nobody knows: once", "看不出哪些是使用者定的" in said[0] and said[1:] == ["", ""], said)
     paste = json.JSONDecoder().raw_decode(said[0][said[0].index("{"):])[0]
-    paste["have_it"]["decided"][0]["his"] = ["PO"]
+    paste["have_it"]["decided"][0]["his"] = ["HE"]
     f502_write(root, {"DIRECTOR/director_work.json": json.dumps(paste)})
     text = "".join(notices.told(state, "b"))
     check("i610 511 what it gives to paste works", all(w in text for w in ("首頁放大張的照片", "不付費", "直接跑就好")) and "先用舊圖" not in text, (paste, text))

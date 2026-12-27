@@ -56,8 +56,8 @@ def test_fix10_every_hook_reads_the_same_way(tmp):
     loads = place / "loads.jsonl"
     code, out = fix10_hook(place, "doctor.py", "--rules-load-record", loads, raw=mark('{"file_path": "CLAUDE.md"}'))
     check("fix10 hooks: the rule file that was loaded", code == 0 and loads.is_file() and "CLAUDE.md" in loads.read_text(encoding="utf-8"), (code, out[-300:]))
-    # secret_mask.py takes any text, safe_hook_guard.py hands the bytes on, lang_check.py gives the bytes to json
-    alone = {"_runtime.py", "secret_mask.py", "safe_hook_guard.py", "lang_check.py"}
+    # secret_mask.py takes any text, safe_hook_guard.py and fast_start.py hand the bytes on, lang_check.py gives the bytes to json
+    alone = {"_runtime.py", "secret_mask.py", "safe_hook_guard.py", "fast_start.py", "lang_check.py"}
     found = [p.name for p in sorted(TOOLS.glob("*.py")) if p.name not in alone and re.search(r"stdin(?:\.buffer)?\.read\(|json\.load\(sys\.stdin", p.read_text(encoding="utf-8"))]
     check("fix10 hooks: none reads stdin by itself", [f for f in found if f != "selftest.py"] == [], found)
 

@@ -1,7 +1,7 @@
 """Which rules and settings changed (5.0.0 S6), and the two early principles that were only text (KI-161).
 
   python -I -X utf8 rule_change.py diff [--repo DIR] --since REV [--until REV] [--json]
-      One line per added / changed / removed normative sentence of a rule file (`RULE <status> <file>#<anchor>: ...`),
+      One line per added / changed / removed sentence of a rule file (`RULE <status> <file>#<anchor>: ...`),
       per changed rule of guard_rules.json (`GUARD <status> <file>#<id>`) and per changed result-affecting setting
       file (`SETTING <status> <file>`). Without --until the working tree (untracked files too) is compared. Exit 0
       (also when nothing changed: a report, not a check), 2 cannot run.
@@ -9,7 +9,8 @@
       KI-161 ③: when DW's own rules changed since REV (guard_rules.json, docs/, PURPOSE.md, the rule-file templates,
       adapters/*/*.md), the CHANGELOG.md section of the version (default: the top `## ` section) must name each changed
       file (path, file name or `docs/NN`) or the rule id, and hold the 對齊初衷 line (the PURPOSE five questions).
-      `CHANGELOG_MISSING <file>#<anchor>` / `CHANGELOG_NO_PURPOSE <version>`, exit 1; exit 0 when it is in order.
+      `CHANGELOG_MISSING <file>#<anchor>` (one line a heading, with the sentences) / `CHANGELOG_NO_PURPOSE <version>`,
+      exit 1; exit 0 when it is in order.
       release.py runs it as one step (hook #2, B3W).
   python -I -X utf8 rule_change.py project-rule --project DIR --topic REGEX [--dw-rule ID --audit LOG]
       KI-161 ①②: the project's own rule for a topic (a heading or a line of CLAUDE.md / AGENTS.md / GEMINI.md /
@@ -22,7 +23,7 @@
 Library (other tools call these):
   changes(repo, since, until=None) -> [{"kind": rule|guard|setting, "status": added|changed|removed, "file", "anchor",
                                         "sentence"}]
-  normative(text) -> [(anchor, sentence)]           the rule sentences of a Markdown text
+  normative(text) -> [(anchor, sentence)]           the sentences of a Markdown text
   changelog_problems(repo, since, version=None) -> [str]
   project_rule(project, topic) -> (file, line, text) | None
   prefer_project(project, topic, dw_rule, audit=None, session_id=None, scope=None) -> ("project", hit) | ("dw", None)
@@ -42,10 +43,9 @@ is read from the project root, and since a tool call names an absolute path, a p
 the whole pattern (`.agent/rules/*.md` covers `/work/p/.agent/rules/x.md`). A pattern starting with `~/` is the
 user's home folder: the whole path must match it.
 
-A normative sentence holds 必須 / 不准 / 不得 / 不能 / 不可 / 禁止 / 一律 / 永遠 / 務必 / 只能 / 只准 / 一定要 /
-must / never / shall / always / do not / required. Code blocks are skipped, and a sentence ending in 「（說明）」
-is an explanation, not a rule (the legal exit of rules_registry.py RULE_UNREGISTERED). Its anchor is the Markdown
-heading above it. A new sentence with an old one under the same anchor that is at least 60 % alike is "changed".
+Every sentence of a rule file counts: no list of words says which one is a rule (6.1.0, KI-515). Code blocks are
+skipped, and a sentence ending in 「（說明）」 is an explanation, not a rule (the legal exit of rules_registry.py
+RULE_UNREGISTERED). Its anchor is the Markdown heading above it. A new sentence with an old one under the same anchor that is at least 60 % alike is "changed".
 Only records and reports: nothing here blocks a tool call.
 """
 import argparse
@@ -59,8 +59,6 @@ import subprocess
 import sys
 
 TOOLS = pathlib.Path(__file__).resolve().parent
-NORMATIVE = re.compile(r"必須|必需|不准|不得|不能|不可|禁止|一律|永遠|務必|只能|只准|一定要|"
-                       r"\b(must|never|shall|always|required)\b|\bdo not\b|\bdon't\b", re.I)
 EXPLAINED = re.compile(r"（說明）\s*$|\(note\)\s*$", re.I)
 SPLIT = re.compile(r"(?<=[。！？；!?])|(?<=\.)\s+(?=[A-Z`*(])")
 HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$")
@@ -165,10 +163,10 @@ def is_project_rule_file(path):
     return any(rule_file_match(path, pattern) for pattern in rule_files())
 
 
-# ---- normative sentences ----
+# ---- the sentences of a rule file ----
 
 def normative(text):
-    """[(anchor, sentence)] of every rule sentence in a Markdown text (code blocks skipped)."""
+    """[(anchor, sentence)] of every sentence in a Markdown text (code blocks skipped); whether it is a rule is read, not guessed."""
     out, anchor, fence = [], "", None
     for raw in str(text).splitlines():
         stripped = raw.strip()
@@ -188,9 +186,7 @@ def normative(text):
         cells = [c for c in body.strip("|").split("|")] if stripped.startswith("|") else [body]
         for sentence in (piece for cell in cells for piece in SPLIT.split(cell)):
             sentence = sentence.strip().strip("|").strip()
-            if not sentence or EXPLAINED.search(sentence):
-                continue
-            if NORMATIVE.search(re.sub(r"`[^`]*`", "", sentence)):
+            if re.search(r"\w", sentence) and not EXPLAINED.search(sentence):
                 out.append((anchor, sentence))
     return out
 
@@ -273,7 +269,7 @@ def changed_files(repo, since, until=None):
 
 
 def changes(repo, since, until=None, settings_extra=()):
-    """Every added / changed / removed rule sentence, guard rule and setting file between SINCE and UNTIL."""
+    """Every added / changed / removed sentence of a rule file, guard rule and setting file between SINCE and UNTIL."""
     repo = pathlib.Path(repo)
     old_rev, new_rev = _rev(repo, since), (_rev(repo, until) if until else None)
     out = []
@@ -313,22 +309,6 @@ def changelog_section(text, version=None):
     return version, None
 
 
-def other_text(repo, since, most=8):
-    """6.0.0 (KI-404): changed lines of the rule files without one of the words of NORMATIVE: a rule can be written without them (「請先給總監
-    看過再送」), so they are listed for the Director to read; never a problem."""
-    out = []
-    for letter, path in changed_files(repo, since):
-        if not (path.lower().endswith(".md") and is_dw_rule_file(path)) or letter == "D":
-            continue
-        old = {" ".join(x.split()) for x in (_show(repo, _rev(repo, since), path) or "").splitlines()} if letter != "A" else set()
-        fresh = [n for n, x in enumerate((_show(repo, None, path) or "").splitlines(), 1)
-                 if re.search(r"\w", x) and " ".join(x.split()) not in old and not NORMATIVE.search(x) and not HEADING.match(x)]
-        if fresh:
-            out.append(f"RULE_TEXT_UNREAD {path}: 改了 {len(fresh)} 行沒有「必須、不得」這類字的句子（第 {'、'.join(map(str, fresh[:6]))} 行{'…' if len(fresh) > 6 else ''}）；"
-                       "程式認不出是不是規則，總監讀一遍，是規則就寫進 CHANGELOG")
-    return out[:most] + ([f"RULE_TEXT_UNREAD 還有 {len(out) - most} 個檔"] if len(out) > most else [])
-
-
 def _named(body, path, anchor):
     path = str(path)
     name = pathlib.PurePath(path).name
@@ -356,11 +336,12 @@ def changelog_problems(repo, since, version=None):
     if "對齊初衷" not in body:
         problems.append(f"CHANGELOG_NO_PURPOSE {ver}: DW rules changed, but the section has no 對齊初衷 line "
                         "(the PURPOSE five questions)")
+    left = {}
     for item in found:
         if not _named(body, item["file"], item["anchor"]):
-            problems.append(f"CHANGELOG_MISSING {item['file']}#{item['anchor'] or '-'}: {item['status']} "
-                            f"\"{item['sentence'][:60]}\" is not named in the {ver} section")
-    return list(dict.fromkeys(problems))
+            left.setdefault((item["file"], item["anchor"] or "-"), []).append(f"{item['status']} \"{item['sentence'][:60]}\"")
+    return problems + [f"CHANGELOG_MISSING {file}#{anchor}: {' / '.join(texts[:3])}{f' and {len(texts) - 3} more' if len(texts) > 3 else ''}"
+                       f" is not named in the {ver} section" for (file, anchor), texts in left.items()]
 
 
 # ---- KI-161 ①②: the project's own rule wins; the override is on the audit chain ----
@@ -502,8 +483,9 @@ def main(argv=None):
             return 0
         if a.cmd == "changelog":
             problems, said = _load("_runtime").director_read("rule_text", pathlib.Path(a.repo).resolve(), changelog_problems(a.repo, a.since, a.version),
-                                                             r"^CHANGELOG_MISSING [^#]*#")  # KI-404: the sentence holds such a word and is no rule
-            for line in problems + [f"~ {x}" for x in said + other_text(a.repo, a.since)]:
+                                                             r"^CHANGELOG_MISSING [^#]*#",  # KI-404: a sentence that is no rule
+                                                             bind="\n".join(c["sentence"] for c in changes(a.repo, a.since)))
+            for line in problems + [f"~ {x}" for x in said]:
                 print(line)
             return 1 if problems else 0
         if a.cmd == "overrides":

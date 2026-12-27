@@ -78,11 +78,14 @@ name whose number is not one of its ki entries is `~ WARN REG_KI_NAME`.
           "calls": [{"args": ["tools/a.py", "--x"], "files": {"in.txt": "..."}}]}    run in both; same exit code and reports
        A row of what used to stop something and only reminds now: "as": "reminder" and "seen": where the agent sees it. While
        nobody has shown that it gets there: "not_proven": "..." - it passes here, and release.py stops on it.
+       The file is public: give the reason and the KI number; put what the user said into a clear sentence first, same
+       meaning and same strength; his own sentence stays in the local record (KI-553).
        First line `KEPT: PASS|FAIL ... lost_or_not_explained=n not_proven=n`; exit 0 / 1, and 2 when it could not look.
   regress_all.py --kept OLD --old-tests [--part K/N] [--jobs N] [--only GROUP ... [--dealt]] [--looks-at]
        OLD's own self-test on the tools of this version: what it caught before it still catches. A group that differs needs a
        row of kind "old test" ("by": our own test that shows the same for certain, run when the old one fails by chance). Last lines
        `KEPT_BEHAVIOUR: PASS|FAIL`, then the groups.
+       KI-552: OLD's tools can write into a real project above the temporary folder, so there nothing starts: `KEPT_BEHAVIOUR: NOT_CHECKED`, exit 2.
        KI-419: that self-test also runs on OLD's own tools, and every call it makes of a tool is written down for both: the bad
        examples are the calls OLD stopped (a failing exit code, a hook answer deny / block / ask). `FOUNDATION: PASS|FAIL
        stopped_by_old=n stopped_by_new=n let_through=n allowed=n not_compared=n; passed_by_old=n stopped_now=n not_seen=n`: one call
@@ -90,7 +93,7 @@ name whose number is not one of its ki entries is `~ WARN REG_KI_NAME`.
        KI-525: when not one call was compared the line is `FOUNDATION: NOT_COMPARED 沒有比到`, exit 2: no pass. Each group without a compared call is
        named with the reason in `NOTHING_TO_COMPARE`; with --dealt (one machine's share of a round) that is no failure. Only a row of kind "looser" allows one, for two reasons:
          {"kind": "looser", "name": GROUP, "tool": "x.py", "call": "a piece of its arguments",
-          "user_words": "his own sentence", "covers": "what it covers"}
+          "user_words": "where his words are on record", "covers": "what it covers"}
          {... "false_stop": "KI-n", "happened": "the real case", "still_caught": "a check: the bad one of that kind is stopped"}
        A row that lacks these fails. The work orders of tools/samples/orders (real ones, names taken out) and every broken form of
        them (each field, row, cell and section taken out, blank or filled with words that say nothing) are checked by both too:
@@ -883,6 +886,7 @@ def record(log, suite, args, program=None):
         suite_names = sys._getframe(1).f_globals
         if prefix == "director_work_selftest_" and "LOOKING" in suite_names:  # KI-505: its main() begins; it says itself when a group starts, as with --looks-at
             suite_names["LOOKING"] = lambda name: os.access(f"/dw-selftest-group/{name}", os.F_OK)
+            suite_names.get("STARTED", set()).add("safe_hook_guard.py")  # KI-556: it ends its process itself when its time is over, and counts from when that began
             if callable(suite_names.get("answer")):
                 suite_names["answer"] = answers(suite_names["answer"])
         return make(suffix, prefix, dir)
@@ -948,7 +952,7 @@ FALSE_STOP = ("false_stop", "happened", "still_caught")
 
 def looser_problems(rows, new_tree):
     """What is wrong with the rows that let something through the earlier version stopped (kind "looser"). Only two reasons count: the
-    user said so (`user_words`, his own sentence, and `covers`, what it covers), or it was stopped by mistake (`false_stop`, the issue;
+    user said so (`user_words`, where his words are on record, and `covers`, what it covers), or it was stopped by mistake (`false_stop`, the issue;
     `happened`, the real case; `still_caught`, the check that shows the bad one of the same kind is stopped)."""
     checks = None
     for r in (r for r in rows if r.get("kind") == "looser"):
@@ -958,7 +962,7 @@ def looser_problems(rows, new_tree):
         elif all(str(r.get(k) or "").strip() for k in ("user_words", "covers")):
             continue
         elif not all(str(r.get(k) or "").strip() for k in FALSE_STOP):
-            yield f"{name}: neither the user's own words (user_words + covers) nor a false stop ({' + '.join(FALSE_STOP)})"
+            yield f"{name}: neither the user's own words on record (user_words + covers) nor a false stop ({' + '.join(FALSE_STOP)})"
         else:
             checks = checks if checks is not None else {n for k, n in offered(new_tree) if k == "check"}
             if r["still_caught"] not in checks:
@@ -1081,6 +1085,16 @@ def order_examples(tmp, new_tree, was, note, jobs=1, sides=("old", "dw")):
         (names[n], ' / '.join(old[n][1])[:300]) for n in stops if not new[n][0]]
 
 
+def failed_checks(text):
+    """What a self-test says failed, one line each. A check may print what a tool said, whole, and those lines can begin with "- " too: they are
+    read only from a suite that has no FAIL lines."""
+    for mark in ("FAIL ", "- "):
+        found = [line.strip()[len(mark):] for line in text.splitlines() if line.strip().startswith(mark)]
+        if found:
+            return found
+    return []
+
+
 def suite_code(tree):
     """[the self-test of that version, and the files of selftests/ it runs too]."""
     return [tree.get(DEFAULT_SUITE, b"")] + [tree[file] for file in sorted(tree) if re.fullmatch(re.escape(EXTRA_SUITES) + r"test_\w+\.py", file)]
@@ -1190,13 +1204,21 @@ def old_tests(a, repo):
     of the old code finds none in the new code: that says nothing about what the tool does, and is counted as old_code. A check that passes
     or fails by chance names our own test of the same thing in `by`: it counts as explained only when that test passes here and now (KI-498).
     With --looks-at a line `OLD_SEEN {name, state, from, looks}` says which files of both versions the group looked at. A group that looked at
-    nothing that differs between the versions, and not into git, makes the same calls of the old tools: they are not run a second time (KI-513)."""
+    nothing that differs between the versions, and not into git, makes the same calls of the old tools: they are not run a second time (KI-513).
+    KI-552: below a real project nothing is run."""
+    tools = SUITE
     try:
         old_tree, new_tree = tree_of(a.kept, repo), tree_of(repo, repo)
         rows = explained_rows(old_tree, new_tree)[0]
         wrong_rows = list(looser_problems(rows, new_tree))
     except (OSError, ValueError, tarfile.TarError) as error:
         print(f"KEPT_BEHAVIOUR: NOT_CHECKED {error}")
+        return 2
+    old = b"def wide(" not in old_tree.get("tools/_runtime.py", b"")  # before KI-521 its tools took any DIRECTOR above the folder they ran in
+    runtime = load_suite(HERE / "_runtime.py")
+    there = runtime.project_over(tempfile.gettempdir(), old)
+    if there:
+        print(f"KEPT_BEHAVIOUR: NOT_CHECKED {runtime.not_below(there, old)}")
         return 2
     said = {}
     for r in rows:
@@ -1207,7 +1229,6 @@ def old_tests(a, repo):
     if a.looks_at and (not program or os.name == "nt"):
         print("KEPT_BEHAVIOUR: NOT_CHECKED --looks-at needs Linux and strace")
         return 2
-    tools = SUITE
 
     def left_of(name, fails):
         """(the failed checks nothing explains, how many mutations look for old code)."""
@@ -1253,7 +1274,7 @@ def old_tests(a, repo):
                                   env=env, timeout=a.timeout,
                                   stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace")
             last = ([None] + list(re.finditer(r"^selftest: (\d+)/(\d+) passed", done.stdout or "", re.M)))[-1]  # its own line; a failed check may quote that of another run
-            fails = [re.sub(r"^\s*(?:- |FAIL )", "", l) for l in (done.stdout or "").splitlines() if re.match(r"\s*(?:- |FAIL )", l)]
+            fails = failed_checks(done.stdout or "")
             if not last:
                 fails.append("no result: " + ((done.stderr or "").strip().splitlines() or [f"exit {done.returncode}"])[-1][:300])
             calls = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
@@ -1750,6 +1771,7 @@ def main(argv=None):
             if suite_path not in suites:
                 try:
                     suites[suite_path] = load_suite(suite_path)
+                    getattr(suites[suite_path], "away_from_home", lambda: None)()  # as its own main()
                 except Exception as error:  # noqa: BLE001 - the suite itself is broken
                     print(f"FAIL {suite_path.name}: cannot be loaded ({type(error).__name__}: {error})")
                     print("REGRESS: FAIL tests=0 run=0 failed=0 skipped=0 other_layer=0")

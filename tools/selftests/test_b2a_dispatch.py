@@ -237,7 +237,7 @@ def test_b2a_purpose_by_the_director(tmp):
     more, other, gone = edit("品質。\n", "品質。\n3. 先查再做。\n"), edit("一條連結就能開工。", "一條連結就能開工，不用裝東西。"), edit("2. 省額度，不犧牲品質。\n", "")
     f502_write(root / "long", {"PURPOSE.md": "# 初衷\n\n不可以花使用者的錢，要花先問他。\n\n1. 一條連結就能開工。\n2. 一條連結就能開工了。\n"})
     wide = lambda old, new: ki67_hook(root / "long", {"tool_name": "Edit", "tool_input": {"file_path": str(root / "long/PURPOSE.md"), "old_string": old, "new_string": new}})  # noqa: E731
-    check("b2b1 406 a sentence or a heading that goes is asked", [wide(old, new)[0] for old, new in (("不可以花使用者的錢，要花先問他。\n", ""), ("# 初衷\n", ""), ("2. 一條連結就能開工了。\n", ""), ("沒有這一句", "x"))] == ["ask"] * 4)
+    check("b2b1 406 a sentence or a heading that goes is asked", (seen := [wide(old, new)[0] for old, new in (("不可以花使用者的錢，要花先問他。\n", ""), ("# 初衷\n", ""), ("2. 一條連結就能開工了。\n", ""), ("沒有這一句", "x"))]) == ["deny"] * 4, seen)
     log = root / "audit.jsonl"
     code, out, err = rg_hook_400("hook_guard.py", ["--mode", "block", "--rules", TOOLS / "guard_rules.json", "--profile", "director", "--audit", log], {
         "tool_name": "Edit", "session_id": "s", "cwd": str(root / "long"), "tool_input": {"file_path": str(root / "long/PURPOSE.md"), "old_string": "不可以花", "new_string": "可以花"}}, cwd=root / "long")
@@ -249,4 +249,4 @@ def test_b2a_purpose_by_the_director(tmp):
         ("more", more, "director"), ("other words", other, "director"), ("gone", gone, "director"), ("a worker", more, "worker"), ("shell", ki67_sh("echo goal >> PURPOSE.md"), "director"))}
     (root / "PURPOSE.md").unlink()
     got["the first one"] = ki67_hook(root, {"tool_name": "Write", "tool_input": {"file_path": str(root / "PURPOSE.md"), "content": "1. 新的\n"}}, "director")[0]
-    check("b2a 406 purpose", got.pop("the first one") == "ask" and got == {"more": "allow", "other words": "allow", "gone": "ask", "a worker": "ask", "shell": "ask"}, got)
+    check("b2a 406 purpose", got.pop("the first one") == "ask" and got == {"more": "allow", "other words": "allow", "gone": "deny", "a worker": "ask", "shell": "ask"}, got)

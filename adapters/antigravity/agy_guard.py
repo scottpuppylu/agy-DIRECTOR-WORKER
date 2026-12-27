@@ -19,6 +19,7 @@ import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 ANSWER_BY = 40  # seconds since this process began (6.1.0 KI-556); agy_setup.py gives this hook 90: a start on a busy PC and a second try with python3 fit in
+LOADED = []  # agy_guard_main.py, once it is there: what it has judged already counts when the time ends
 BUSY = "電腦忙，守門在時限內沒查完，這個動作還沒執行。照原樣再跑一次就好，不用問使用者"
 READS = {"read_file", "view_file", "view_file_outline", "view_code_item", "list_dir", "grep_search", "find_by_name"}
 WRITES = {"write_file", "write_to_file", "edit_file", "replace_file_content", "multi_replace_file_content"}
@@ -102,9 +103,9 @@ def stand_in(argv, raw, why):
     """(exit, stdout, stderr) in place of the guard."""
     allow, claude = goes_on(raw), "claude" in argv
     if allow:
-        text = f"[HOOK_ERROR] {why}：這次沒有查到；只是讀取、存進度或修復，所以照做"
+        text = f"{'[HOOK_BUSY] 電腦忙，守門在時限內沒查完' if why == BUSY else f'[HOOK_ERROR] {why}'}：這次沒有查到；只是讀取、存進度或修復，所以照做"
     elif why == BUSY:
-        text = f"[HOOK_ERROR] {BUSY}。Allowed: 照原樣再跑一次；連續三次都這樣，回報總監"
+        text = f"[HOOK_BUSY] {BUSY}。Allowed: 照原樣再跑一次；連續三次都這樣，回報總監"
     else:
         text = (f"[HOOK_ERROR] 守門壞了（{why}），這個動作沒有檢查過，所以先停。Allowed: 讀檔、git add、git commit、寫 RESUME_STATE.md 照常；"
                 f"由總監修好再照原樣做一次：python -B -I -X utf8 \"{setup_file().as_posix()}\" --repo 專案資料夾 --apply")
@@ -119,7 +120,8 @@ def checked(argv, raw):
     try:
         sys.stdin = io.TextIOWrapper(io.BytesIO(raw), encoding="utf-8") if isinstance(raw, bytes) else io.StringIO(raw)
         sys.stdout, sys.stderr = out, err
-        code = _module("_agy_guard_main", HERE / "agy_guard_main.py").main(argv)
+        LOADED[:] = [_module("_agy_guard_main", HERE / "agy_guard_main.py")]
+        code = LOADED[0].main(argv)
     except SystemExit as stop:
         code = stop.code
     finally:
@@ -133,6 +135,26 @@ def checked(argv, raw):
     return code, said, told
 
 
+def judged():
+    """6.1.0 (KI-556): (exit, stdout, stderr) the guard has already found for this call, when no check is left that could stop it for good; else None."""
+    known = getattr(LOADED[0], "JUDGED", {}) if LOADED else {}
+    return known["said"] if known.get("said") and (known.get("whole") or (known.get("base") or {}).get("whole")) else None
+
+
+def count(argv, raw):
+    """A stop for want of time is a line of the action log like any other stop: doctor.py --block-overrides says when they are more than one call in a thousand."""
+    try:
+        call = json.loads(raw)
+        tool = call.get("toolCall") if isinstance(call.get("toolCall"), dict) else {}
+        args = tool.get("args") if isinstance(tool.get("args"), dict) else {}
+        audit = _module("_agy_start_audit", next(p for p in (HERE.parents[1] / "tools" / "audit_log.py", HERE / "audit_log.py") if p.is_file()))
+        audit.LOCK_WAIT_S = 5
+        path = _module("_agy_start_paths", HERE / "agy_audit.py").resolve_worktree_audit_path(argv[argv.index("--audit") + 1], call, audit, tool_cwd=args.get("Cwd"))
+        audit.append_entry(path, audit.decision_entry({"tool_name": tool.get("name") or call.get("tool_name"), "tool_input": args, "session_id": call.get("conversationId")}, "deny", "HOOK_BUSY", "no answer in time"))
+    except Exception:  # noqa: BLE001 - no log, or not now: the answer is given
+        pass
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if "-h" in argv or "--help" in argv:
@@ -144,9 +166,11 @@ def main(argv=None):
         with one:  # the guard is not done: say so, before the host stops waiting and lets the call through
             if done:
                 return
-            code, said, told = stand_in(argv, raw, BUSY)
+            code, said, told = judged() or stand_in(argv, raw, BUSY)
             os.write(1, said.encode("utf-8"))
             os.write(2, told.encode("utf-8"))
+            if "[HOOK_BUSY]" in said + told and '"allow"' not in said:
+                count(argv, raw)
             os._exit(code)
 
     clock = threading.Timer(left(ANSWER_BY), late)

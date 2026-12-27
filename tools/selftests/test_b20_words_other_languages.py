@@ -172,13 +172,13 @@ def test_b20_words_nothing_is_open(tmp):
 
 
 def test_b20_words_the_blind_reviewer_reads(tmp):
-    """pack_check: the list of words knows Chinese and English; what a reviewer will read in any other language is shown to whoever sends it."""
+    """pack_check: every line a reviewer will read is shown to whoever sends it, whatever language it is in."""
     pack = load_tool_240("pack_check")
     for name, words in {"ja": "新しい方が良い", "es": "la nueva es mejor"}.items():
         folder = tmp / "b20w_pack" / name
         b20w_put(folder / "how.md", "# t\n| file | x |\n" + words + "\n")
         said = pack.words_in(folder, {"title": words + " 2", "images": [{"file": "a.png"}]})
-        check(f"b20 words for the reviewer, {name}", said == [words, words + " 2"], said)
+        check(f"b20 words for the reviewer, {name}", said == ["# t", "| file | x |", words, words + " 2"], said)
 
 
 def test_b20_words_from_outside(tmp):

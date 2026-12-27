@@ -67,7 +67,7 @@ def unfilled(value):
 
 def split_cells(line):
     r"""The cells of a table row: `|` splits, except inside a backtick code span or escaped as `\|` (which becomes `|`).
-    The same rule as gate_check.split_cells; kept here so this tool runs on its own in a user's project."""
+    The same rule as _common.split_cells; kept here so this tool runs on its own in a user's project."""
     cells, cell, fence, i = [], [], 0, 0
     line = line.strip()
     if line.startswith("|"):
