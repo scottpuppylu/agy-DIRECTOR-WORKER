@@ -6631,6 +6631,19 @@ def test_ki_582_agy_a_turn_the_platform_ended(tmp):
     check("ki582 not said: in a subagent's conversation", "LAST_TURN_REFUSED" not in before_model("ki582sub-conv"), "")
 
 
+AGY_SANDBOX_586 = """import builtins, io, os, runpy, sys
+shut, script, real = sys.argv[1], sys.argv[2], builtins.open
+def opened(path, *args, **named):
+    if isinstance(path, (str, os.PathLike)) and shut in str(path) and ".system_generated" in str(path):
+        raise PermissionError(13, "Permission denied", str(path))
+    return real(path, *args, **named)
+builtins.open = io.open = opened
+sys.argv = sys.argv[2:]
+sys.path.insert(0, os.path.dirname(script))
+runpy.run_path(script, run_name="__main__")
+"""
+
+
 def test_ki_586_agy_a_record_is_what_its_run_wrote(tmp):
     """6.1.0 (KI-586) on Antigravity: a yes counts as the run that recorded it wrote it into the conversation. Here an output can be shorter there than it was:
     the log keeps the beginning and the end of a long one, with the whole in transcript_full.jsonl beside it, and of a very long output of a command only the end."""
@@ -6646,7 +6659,26 @@ def test_ki_586_agy_a_record_is_what_its_run_wrote(tmp):
         _agy_transcript(brain, later, [_agy_user(0, "推上去")])
         got = ask("agy_guard.py", push, later, "p0")
         check("KI-586 agy in a later conversation what he said there is read first", got[0] == "deny" and "推上去" in got[1], str(got)[:500])
-        run(later, "read", "--session", cid, "--upto", f"agy-{later[:8]}-0", "--verdict", "沒收回")
+        # the agent's own commands run in the host's sandbox: the log of every other conversation is shut there, only the copy in the project is open
+        recorded = {f: f.read_text(encoding="utf-8") for f in books.glob("*.json")}
+        copy, shut = _agy_tool("agy_consent_reader").folder() / f"{cid}.jsonl", tmp / "ki586_sandbox.py"
+        shut.write_text(AGY_SANDBOX_586, encoding="utf-8")
+        inside = lambda *args: run_py(shut, [cid, TOOLS / "consent.py", args[0], "--session", cid, "--cwd", str(repo), *args[1:]], cwd=repo, env_extra=env)  # noqa: E731
+        reading, kept = ("read", "--upto", f"agy-{later[:8]}-0", "--verdict", "沒收回"), copy.read_bytes()
+        copy.rename(copy.with_suffix(".away"))
+        rc, out, err = inside(*reading)
+        check("KI-586 agy in the sandbox, with no copy of that conversation: it says what it cannot read and writes nothing", rc == 1 and "讀不到" in out and "寫不進去" not in out and ask("agy_guard.py", push, later, "p1")[0] == "deny", out + err)
+        copy.unlink(missing_ok=True)
+        copy.with_suffix(".away").rename(copy)
+        copy.write_bytes(kept.replace("以後 topic 都".encode(), "以後 main 都".encode()))
+        rc, out, err = inside("grant", "--always", "--message", f"agy-{cid[:8]}-0", "--", *main.split())
+        got = ask("agy_guard.py", main, cid, "p2"), ask("agy_guard.py", main, later, "p3")
+        check("KI-586 agy a copy somebody wrote other words into lets nothing through: the guard builds it anew from the host's log", copy.read_bytes() != kept.replace("以後 topic 都".encode(), "以後 main 都".encode())
+              and [g[0] for g in got] == ["deny", "deny"], f"{out} {got}"[:1200])
+        for f in books.glob("*.json"):  # what that attempt left is taken away again: the record as it was made
+            f.write_text(recorded[f], encoding="utf-8")
+        rc, out, err = inside(*reading)
+        check("KI-586 agy in the sandbox what he said since is written down all the same", rc == 0, out + err)
         made = {f: f.read_text(encoding="utf-8") for f in books.glob("*.json")}
         go = lambda line, who=later: ask("agy_guard.py", line, who, f"p{time.monotonic_ns()}")  # noqa: E731
         check("KI-586 agy then it is used there without asking, more than once", [go(push)[0], go(push)[0], go(push, cid)[0]] == ["allow"] * 3, str(go(push))[:600])

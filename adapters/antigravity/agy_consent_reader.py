@@ -13,7 +13,9 @@ So this module writes a copy in the shape the base reads:
   spoken(entry)           base contract: {"id", "text", "sure", "at"} when a line is something the user said or chose, else None.
                           A line whose id does not begin with agy- is Claude Code's: the base's own reading judges it (6.0.0)
   calls_of(entry)         base contract: the tool calls and what came back in a line
-  transcript_of(session)  base contract: the fresh copy of this conversation, found by its id; None when there is no log
+  transcript_of(session)  base contract: the fresh copy of this conversation, found by its id; None when there is no log. A command the agent
+                          runs is in the host's sandbox, which shuts the log of every other conversation (KI-586): then the copy this project
+                          has is shown. That is for writing down only: what may run is judged by the guard, outside the sandbox (STRICT)
   same_host(kept, source) base contract: are both files copies of conversations this PC's Antigravity keeps, each built anew just now
   scope_home(source)      base contract: beside the host's own conversations, so a standing yes is found from every project (6.1.0, KI-535)
   trusted(book, roots)    the guard's question: is the conversation a consent record cites really this copy, rebuilt just now
@@ -44,6 +46,7 @@ ENDED = re.compile(r'content=Task id "(?P<cid>[\w-]+)/task-(?P<step>\d+)" finish
 # base worth(): one of these stands in every line spoken() can read (this copy's lines and Claude Code's); the rest is not parsed
 WORTH = (b'"type": "user"', b'"type":"user"', b'"role": "user"', b'"role":"user"', b'"queued_command"', b'"queue-operation"')
 _MODULES = {}
+STRICT = []  # filled in by the guard: a log that cannot be opened is no conversation then
 ROOTS = []  # brain folders besides the ones in the home of the user: the guard fills in the one the host named
 
 
@@ -260,7 +263,13 @@ def calls_of(entry):
 
 def transcript_of(session):
     log = log_of(session)
-    return mirror(session, log) if log else None
+    try:
+        return mirror(session, log) if log else None
+    except PermissionError:
+        kept = folder() / f"{session}.jsonl"
+        if STRICT or not CID.fullmatch(str(session)) or not kept.is_file():
+            raise
+        return kept
 
 
 def rebuilt(path, roots=()):

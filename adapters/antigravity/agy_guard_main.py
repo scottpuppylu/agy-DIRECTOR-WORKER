@@ -1175,6 +1175,7 @@ def _with_talk(call, raw_payload, hg):
 
     def trusted_books():
         module = load()
+        module.platform_reader().STRICT[:] = [True]
         module.platform_reader().ROOTS[:] = [brain] if brain else []  # 6.1.0: its same_host looks where the host said this conversation is
         books = module.books
         module.books = lambda folders: [b for b in books(folders) if known(str(b.get("session")), str(b.get("transcript")))]
