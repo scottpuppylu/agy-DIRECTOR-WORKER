@@ -6174,7 +6174,7 @@ SECONDS = {"test_400_adapter_wiring": 74, "test_600_agy_a_mark_before_the_call":
         "test_ki_299_agy_release": 153, "test_ki_359_agy_delivery": 13, "test_ki_369_agy_own_scratch": 160, "test_ki_372_agy_approval_read_first":
         17, "test_ki_372_agy_delete_files": 61, "test_ki_404_agy_reminders_arrive": 7, "test_ki_409_agy_real_pause": 11,
         "test_ki_448_agy_an_agreed_action_waits_for_no_card": 29, "test_ki_449_agy_the_wake_line_runs": 24, "test_ki_536_agy_told_runs_alone": 14, "test_ki_450_agy_the_own_pending_page":
-        9, "test_ki_582_agy_a_turn_the_platform_ended": 10, "test_ki_586_agy_a_record_is_what_its_run_wrote": 40, "test_ki_588_agy_the_guard_knows_the_cleaner_all_the_way": 40, "test_ki_511_agy_what_he_decided_is_given": 30, "test_ki_451_agy_a_reading_tool_is_not_asked_about": 14, "test_ki_474_agy_a_fast_reading_tool_reads_no_credentials": 84,
+        9, "test_ki_582_agy_a_turn_the_platform_ended": 10, "test_ki_586_agy_a_record_is_what_its_run_wrote": 40, "test_ki_588_agy_the_guard_knows_the_cleaner_all_the_way": 40, "test_ki_511_agy_what_he_decided_is_given": 30, "test_ki_405_agy_every_reminder_has_a_row": 2, "test_ki_451_agy_a_reading_tool_is_not_asked_about": 14, "test_ki_474_agy_a_fast_reading_tool_reads_no_credentials": 84,
         "test_b20_agy_language_said_once_and_resume_cap": 4, "test_ki_487_agy_command_in_parts": 17, "test_live_hygiene": 5, "test_remerge2_web_tools": 9, "test_setup_doctor": 50, "test_spec_gate_hook": 86, "test_sync_500_agy_ki080_081_083":
         32, "test_sync_500_agy_pause_one_verdict": 45}
 
@@ -6805,6 +6805,15 @@ def test_ki_511_agy_what_he_decided_is_given(tmp):
     check("KI-511 agy a worker is not given the Director's list", "首頁一定要有搜尋" not in got, got)
 
 
+def test_ki_405_agy_every_reminder_has_a_row(tmp):
+    """KI-405: the README says for every reminder of the base how it reaches the model here. A new one without a row fails."""
+    table = (HERE / "README.md").read_text(encoding="utf-8").split("### 基板的提醒怎麼送到", 1)[-1].split("\n## ", 1)[0]
+    found = {got for name in ("rule_hints.py", "stop_gate.py", "audit_log.py", "lang_check.py")
+             for got in re.findall(r"""["'](H-\d+[A-Z]?)["']""", (TOOLS / name).read_text(encoding="utf-8"))}
+    left = sorted(found - set(re.findall(r"H-\d+[A-Z]?", table)))
+    check("KI-405 agy table: every reminder of the base has a row", len(found) > 12 and not left, str(left))
+
+
 def test_ki_451_agy_a_reading_tool_is_not_asked_about(tmp):
     """6.0.0 KI-451, a step back from 5.1.0 (T5, T6, T8, T10): the reading tools of the agy-fast plugin were held with `what does this tool do`,
     in the general install through the base's own pre-tool run, and as call_mcp_tool because the server is agy-fast_fast there."""
@@ -7003,6 +7012,7 @@ def main(argv=None):
         _group(test_ki_586_agy_a_record_is_what_its_run_wrote, tmp)
         _group(test_ki_588_agy_the_guard_knows_the_cleaner_all_the_way, tmp)
         _group(test_ki_511_agy_what_he_decided_is_given, tmp)
+        _group(test_ki_405_agy_every_reminder_has_a_row, tmp)
         _group(test_ki_451_agy_a_reading_tool_is_not_asked_about, tmp)
         _group(test_ki_474_agy_a_fast_reading_tool_reads_no_credentials, tmp)
         _group(test_ki_506_agy_shown_files_are_not_shown_again, tmp)

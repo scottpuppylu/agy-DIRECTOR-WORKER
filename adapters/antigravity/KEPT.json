@@ -80,6 +80,39 @@
    "name": "C4V A8 PostToolUse: write_to_file with a DISPATCH line (CodeContent) queues H-180D",
    "now": "C4V A8 PostToolUse: write_to_file with a time that has not come (CodeContent) queues H-179",
    "because": "KI-540：基板拿掉 H-180D（程式派工前自己查，不再叫總監去查）；這一題要看的是「寫檔工具的內容讀得到」，改用基板還有的提醒"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_449_a_suggested_command_is_not_stopped",
+   "checks": [
+    "b20 antigravity, before the brief: `dw.py done` is told in dw.py",
+    "b20 antigravity, before the brief: `dw.py pretest` is told in have_it.py"
+   ],
+   "because": "KI-522、KI-559：6.1.0 的提醒新提到 dw.py done（交件檢查）和 dw.py pretest（送測前檢查），舊題沒見過就當成誤擋。這兩個會跑專案自己寫的檢查，初衷卡核准前停下是本來就有的規則，6.0.1 也停；核准後照跑。這一版同名的題把它們列在等初衷卡的清單，其他建議的指令照樣一個都不能停"
+  },
+  {
+   "kind": "old test",
+   "name": "test_must_read_reasons",
+   "checks": [
+    "must-read reasons: README.md lacks '`docs/"
+   ],
+   "because": "KI-527：6.1.0 把 README.md 改成給人看的介紹頁，檔案地圖（必讀的四份 docs 和 docs/10）搬到給 AI 讀的 START.md；舊題還在 README.md 找。這一版同名的題在 START.md 找同樣五個檔名，缺一個照樣不過"
+  },
+  {
+   "kind": "old test",
+   "name": "test_po_page_docs",
+   "checks": [
+    "po page docs: README.md lacks '選擇題和成品截圖都記在 `DIRECTOR/PO_PENDING.md`'"
+   ],
+   "because": "KI-527：6.1.0 把總監要照做的句子從 README.md 搬到 START.md，這一句一字不差在 START.md 第 4 點；舊題還在 README.md 找。這一版同名的題在 START.md 找，拿掉那一句照樣不過"
+  },
+  {
+   "kind": "old test",
+   "name": "test_readme_check_300",
+   "checks": [
+    "readme: this checkout's README passes as variant"
+   ],
+   "because": "KI-527：6.1.0 起介紹頁由程式產生並核對：頁面和圖上的檢查項數照資料夾裡的測試數，頁面上的說法各自登記一題證明它的測試。跑舊題時資料夾換成 6.0.1 的測試檔和登記表，數出來不一樣、新測試也找不到，readme_check.py 照規矩不過。這一版同名的題用自己的測試檔，照樣要過"
   }
  ]
 }

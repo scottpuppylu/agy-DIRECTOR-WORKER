@@ -118,9 +118,12 @@ python -I -X utf8 "<新版規則包>/adapters/antigravity/agy_setup.py" rollback
 | 換手清單對不起來（B14） | 開新對話 | 使用者說第一句話時由 `PreInvocation` 說一次（`SessionStart` 分不出子代理） | 只用模擬輸入 |
 | 保管的提醒（要求清單、專案檢查、額度等，`notices.py`） | 工具呼叫前後 | `PreInvocation`，只給登記過的總監對話；壓縮後還沒處理的再送一次 | 只用模擬輸入 |
 | 使用者說過、要求清單沒記到的話 | 回合結束 | 使用者說新的話時由 `PreInvocation` 說 | 只用模擬輸入 |
-| 派工前、寄訊息、子代理提示、重工作的提醒（H-178M、H-181、H-182、H-186、H-344、H-403） | 工具呼叫前 | `agy_guard.py` 排進提醒，下一次 `PreInvocation` 送出 | 只用模擬輸入 |
-| 寫檔後的提醒（H-179、H-180D、H-183、H-420）、重複看 log（`poll_hint.py`）、外來文字像指令（`inject_scan.py`） | 工具呼叫後 | `agy_hook_bridge.py post-tool` 排進提醒，下一次 `PreInvocation` 送出；看背景工作是 `manage_task` | 只用模擬輸入 |
-| 回合結束的提醒（H-176、H-177、H-180P、H-386、H-405、`stop_gate.py`、`round_check.py`、`lang_check.py`） | 回合結束 | 要擋的當場擋；只提醒的排到下一次 `PreInvocation`，也就是使用者下次說話或背景工作叫醒時 | 只用模擬輸入 |
+| 派工前、寄訊息、子代理提示、重工作的提醒、引用以前的同意（H-178M、H-181、H-182、H-185、H-185S、H-186、H-344、H-403） | 工具呼叫前 | `agy_guard.py` 排進提醒，下一次 `PreInvocation` 送出 | 只用模擬輸入 |
+| 寫檔後的提醒、工作中途語言跑掉、日期沒依據、總監自己改了專案的檔（H-179、H-180D、H-183、H-355、H-400、H-420、H-455）、重複看 log（`poll_hint.py`）、外來文字像指令（`inject_scan.py`） | 工具呼叫後 | `agy_hook_bridge.py post-tool` 排進提醒，下一次 `PreInvocation` 送出；看背景工作是 `manage_task` | 只用模擬輸入 |
+| 回合結束的提醒（H-176、H-177、H-180P、H-386、H-405、H-522、`stop_gate.py`、`round_check.py`、`lang_check.py`） | 回合結束 | 要擋的當場擋；只提醒的排到下一次 `PreInvocation`，也就是使用者下次說話或背景工作叫醒時 | 只用模擬輸入 |
+| 使用者定過的事、他以前怎麼說這件事、像糾正過的事（`notices.told`、H-343、H-544，6.1.0） | 開新對話、使用者說話、壓縮後 | 使用者說話時和壓縮後由 `PreInvocation` 說；已經有什麼（H-544）動作前也會說，下一次 `PreInvocation` 送出 | 只用模擬輸入 |
+| 動手前先看一眼：他說過同一件事、已經有很像的、一樣的工作交辦過、有沒有更好的做法（H-540、H-542、H-543、H-545，6.1.0） | 工具呼叫前 | `agy_guard.py` 第一次停下，理由就是要看的東西；同一件事再做一次就照跑 | 只用模擬輸入 |
+| 開始做新東西前先看「現成的」清單（H-559，6.1.0） | 工具呼叫前 | `agy_guard.py` 排進提醒，下一次 `PreInvocation` 送出，所以會在那個檔寫好之後才到 | CLI 1.6.4 真機看過：整份送到，在寫檔的下一步 |
 | 額度和暫停的提醒（`usage_line.py`、`pause_ctl.py`） | 工具呼叫前 | 同上，`agy_guard.py` 排進提醒 | 只用模擬輸入 |
 | 只有總監才能開新對話（H-178S） | 開新對話前 | 沒有開新對話的工具 | 不適用 |
 | 壓縮太頻繁（`COMPACT_TOO_OFTEN`） | 壓縮後 | 宿主的紀錄只有 `CHECKPOINT`，沒有壓縮前後的 token 數，算不出來 | 做不到 |
