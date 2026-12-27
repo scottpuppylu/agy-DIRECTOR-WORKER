@@ -496,7 +496,15 @@
       "name": "test_ki_450_agy_the_own_pending_page",
       "ki": "KI-450",
       "added": "6.0.0",
-      "expect": "with no registered Director the user's own conversation writes PO_PENDING.md",
+      "expect": "with no registered Director the user's own conversation writes PO_PENDING.md, DIRECTOR_STATE.md and DIRECTOR_LOG.md; a stop tells it how to register (KI-581)",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py"
+    },
+    {
+      "name": "test_ki_582_agy_a_turn_the_platform_ended",
+      "ki": "KI-582",
+      "added": "6.1.0",
+      "expect": "after a turn Antigravity ended at a step nobody agreed to, the next message of the user is told which step, once",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py"
     },

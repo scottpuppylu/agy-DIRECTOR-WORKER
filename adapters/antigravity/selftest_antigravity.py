@@ -6151,7 +6151,7 @@ SECONDS = {"test_400_adapter_wiring": 74, "test_600_agy_a_mark_before_the_call":
         "test_ki_299_agy_release": 153, "test_ki_359_agy_delivery": 13, "test_ki_369_agy_own_scratch": 160, "test_ki_372_agy_approval_read_first":
         17, "test_ki_372_agy_delete_files": 61, "test_ki_404_agy_reminders_arrive": 7, "test_ki_409_agy_real_pause": 11,
         "test_ki_448_agy_an_agreed_action_waits_for_no_card": 29, "test_ki_449_agy_the_wake_line_runs": 24, "test_ki_536_agy_told_runs_alone": 14, "test_ki_450_agy_the_own_pending_page":
-        10, "test_ki_451_agy_a_reading_tool_is_not_asked_about": 14, "test_ki_474_agy_a_fast_reading_tool_reads_no_credentials": 84,
+        9, "test_ki_582_agy_a_turn_the_platform_ended": 10, "test_ki_451_agy_a_reading_tool_is_not_asked_about": 14, "test_ki_474_agy_a_fast_reading_tool_reads_no_credentials": 84,
         "test_b20_agy_language_said_once_and_resume_cap": 4, "test_ki_487_agy_command_in_parts": 17, "test_live_hygiene": 5, "test_remerge2_web_tools": 9, "test_setup_doctor": 50, "test_spec_gate_hook": 86, "test_sync_500_agy_ki080_081_083":
         32, "test_sync_500_agy_pause_one_verdict": 45}
 
@@ -6539,7 +6539,11 @@ def test_ki_450_agy_the_own_pending_page(tmp):
     for more in ((), ("--hard-only",)):
         got = write(page, cid, *more)
         check(f"ki450: the user's own conversation writes the page {more}", got[0] == "allow", str(got)[:300])
-    for name in ("DIRECTOR_LOG.md", "DIRECTOR_STATE.md", "director_work.json", ".sessions.json", "orders/WO-1.md", "tools/x.py", "brief-history/x.md"):
+        for own in ("DIRECTOR_STATE.md", "DIRECTOR_LOG.md"):  # the others of the Director's own records were held as `a worker`
+            got = write(director / own, cid, *more)
+            check(f"ki581: the user's own conversation writes {own} {more}", got[0] == "allow", str(got)[:300])
+            check(f"ki581 still stopped: a subagent, {own} {more}", write(director / own, "ki450sub-conv", *more)[0] == "deny")
+    for name in ("director_work.json", ".sessions.json", "orders/WO-1.md", "tools/x.py", "brief-history/x.md"):
         got = write(director / name)
         check(f"ki450 still stopped: {name}", got[0] == "deny" and "AG_PROTECT" in got[1], str(got)[:300])
     check("ki450 still stopped: a subagent", write(page, "ki450sub-conv")[0] == "deny")
@@ -6549,8 +6553,59 @@ def test_ki_450_agy_the_own_pending_page(tmp):
     for who, sessions in (("a registered worker", {cid: "worker"}), ("beside a registered Director", {"other": {"profile": "director", "name": "Director"}})):
         books.write_text(json.dumps({"schema_version": 1, "default": "worker", "sessions": sessions}), encoding="utf-8")
         check(f"ki450 still stopped: {who}", write(page, cid, "--sessions", str(books))[0] == "deny")
+        for own in (page, director / "DIRECTOR_STATE.md"):
+            got = write(own, cid, "--sessions", str(books))
+            # KI-581: his own conversation hears how it is registered; a registered worker does not
+            check(f"ki581 stopped, how to register is said to {who} only when it may be the Director: {own.name}", got[0] == "deny" and ("--register-director ki450aaa-conv --apply" in got[1]) == (who != "a registered worker"), str(got)[:600])
+    got = write(director / "orders/WO-1.md")
+    check("ki581: the stop names the file as the Director's and the way", "--register-director ki450aaa-conv --apply" in got[1] and "Allowed:" in got[1] and "modified by a worker" not in got[1], str(got)[:600])
+    got = write(director / "orders/WO-1.md", "ki450sub-conv")
+    check("ki581: a subagent is not told to register", got[0] == "deny" and "--register-director" not in got[1], str(got)[:400])
     os.link(director / "BRIEF.md", page)
     check("ki450 still stopped: a page that is another file's second name", write(page)[0] == "deny")
+
+
+def test_ki_582_agy_a_turn_the_platform_ended(tmp):
+    """6.1.0 KI-582, two real turns of 12-27: a step Antigravity asks about when nobody is there ends the turn, without an answer and without a Stop hook. The next
+    message of the user is the first moment a hook can say so; once, and only for a turn that really ended there."""
+    bridge, brain = HERE / "agy_hook_bridge.py", tmp / "ki582_brain"
+    env = {"USERPROFILE": str(tmp / "ki582_home"), "HOME": str(tmp / "ki582_home"), "CLAUDE_CODE_SESSION_ID": "", "DW_SESSION_ROLE": ""}
+    repo = init_git_repo(tmp / "ki582_repo", {"DIRECTOR/REQUESTS.md": (ROOT / "templates" / "REQUESTS.md").read_text(encoding="utf-8")})
+    director = repo / "DIRECTOR"
+    config, state, books = director / "director_work.json", director / ".bridge_state", director / ".sessions.json"
+    config.write_text("{}", encoding="utf-8")
+
+    def before_model(who, *more):
+        _, dec, _, err = hook_call(bridge, ["pre-invocation", "--state-dir", str(state), "--config", str(config), "--tools", str(TOOLS), "--brain-root", str(brain), *more],
+                                   {"conversationId": who, "workspacePaths": [str(repo)]}, cwd=repo, env_extra=env)
+        return _inject_text(dec) + (f" ERR {err}" if err.strip() else "")
+    failed = lambda i, error, **more: _agy_step(i, "MODEL", "GENERIC", "Encountered error in step execution", status="ERROR", error=error, **more)  # noqa: E731
+    words = 'permission check failed for unsandboxed "git push origin main": user denied permission'
+    first, refused, after = _agy_user(0, "推上去"), failed(5, words), _agy_user(6, "好了嗎？")
+    turn = lambda *rows: _agy_transcript(brain, rows[0], list(rows[1:]))  # noqa: E731
+    cid = "ki582aaa-conv"
+    turn(cid, first, refused, after)
+    text = before_model(cid)
+    check("ki582: the next message hears which step was not done", text.count("LAST_TURN_REFUSED") == 1 and "git push origin main" in text and "他可以怎麼做" in text, text[:600])
+    check("ki582: said once", "LAST_TURN_REFUSED" not in before_model(cid), "")
+    turn(cid, first, refused, after, _agy_step(7, "MODEL", "PLANNER_RESPONSE", "推送沒有完成。"), _agy_user(8, "那先不要"))
+    check("ki582: not said again a message later", "LAST_TURN_REFUSED" not in before_model(cid), "")
+    system = _agy_step(6, "SYSTEM", "SYSTEM_MESSAGE", "x")
+    turn("ki582bbb-conv", first, refused, system, _agy_user(7, "好了嗎？"))
+    check("ki582: a line of the system in between changes nothing", "LAST_TURN_REFUSED" in before_model("ki582bbb-conv"), "")
+    for n, (what, rows) in enumerate((("the agent answered after it", (refused, _agy_step(6, "MODEL", "PLANNER_RESPONSE", "這一步沒做。"), _agy_user(7, "好"))),
+                       ("the step failed for another reason", (failed(5, "command exited: permission denied"), after)),
+                       ("a file that only has these words", (_agy_step(5, "MODEL", "GENERIC", words), after)),
+                       ("the user wrote these words", (_agy_user(5, words), after)), ("the first message", ()))):
+        who = f"ki582cc{n}-conv"
+        turn(who, first, *rows)
+        text = before_model(who)
+        check(f"ki582 not said: {what}", "LAST_TURN_REFUSED" not in text and " ERR " not in text, text[:400])
+    books.write_text(json.dumps({"schema_version": 1, "default": "worker", "sessions": {"ki582www-conv": "worker"}}), encoding="utf-8")
+    turn("ki582www-conv", first, refused, after)
+    check("ki582 not said: to a registered worker", "LAST_TURN_REFUSED" not in before_model("ki582www-conv", "--sessions", str(books)), "")
+    turn("ki582sub-conv", _agy_step(0, "MODEL", "PLANNER_RESPONSE", "x"), refused)
+    check("ki582 not said: in a subagent's conversation", "LAST_TURN_REFUSED" not in before_model("ki582sub-conv"), "")
 
 
 def test_ki_451_agy_a_reading_tool_is_not_asked_about(tmp):
@@ -6747,6 +6802,7 @@ def main(argv=None):
         _group(test_ki_449_agy_the_wake_line_runs, tmp)
         _group(test_ki_536_agy_told_runs_alone, tmp)
         _group(test_ki_450_agy_the_own_pending_page, tmp)
+        _group(test_ki_582_agy_a_turn_the_platform_ended, tmp)
         _group(test_ki_451_agy_a_reading_tool_is_not_asked_about, tmp)
         _group(test_ki_474_agy_a_fast_reading_tool_reads_no_credentials, tmp)
         _group(test_ki_506_agy_shown_files_are_not_shown_again, tmp)

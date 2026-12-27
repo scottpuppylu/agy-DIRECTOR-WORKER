@@ -194,7 +194,7 @@ BLOCK_RULES = [
      "purpose": "a worker does not change the Director's governance files in a protected DIRECTOR folder (--protect): "
                 "DIRECTOR_LOG.md, DIRECTOR_STATE.md, PO_PENDING.md, director_work.json, .sessions.json, the setup "
                 "state, orders/, tools/, adapters/ and brief-history/, by a file tool or a shell write; in a project without "
-                "a registered Director the user's own conversation writes PO_PENDING.md (6.0.0 KI-450)",
+                "a registered Director the user's own conversation writes PO_PENDING.md, DIRECTOR_STATE.md and DIRECTOR_LOG.md (KI-450, KI-581)",
      "why_not_remind": "these files are the orders, the record and the checks every other line runs on; a worker that "
                        "rewrites its own order or the tools that check it has already changed what the others see, "
                        "and a reminder after the write cannot undo that",
@@ -338,8 +338,11 @@ def agy_pause_verdict(call, hg, rules_data, profile):
 UNCHECKED = []  # 6.0.0 KI-404: (what, error) of this call: checks that could not look; main() queues them for PreInvocation
 
 
+OWN_PAGES = ("PO_PENDING.md", "DIRECTOR_STATE.md", "DIRECTOR_LOG.md")  # what a Director keeps by hand; the orders, the tools, the settings and the roles are not here
+
+
 def _writes_own_page(call, raw_payload, sessions, protect_dirs, hg):
-    """6.0.0 KI-450: does this call write DIRECTOR/PO_PENDING.md, the list of what waits for the user, and nothing else, by a file tool, in
+    """6.0.0 KI-450: does this call write a record the Director keeps (OWN_PAGES; until KI-581 only PO_PENDING.md) and nothing else, by a file tool, in
     the user's own conversation of a project where no Director is registered? Then the one writing is the Director. A subagent, a
     registered worker, and any conversation beside a registered Director are held as before, and so is every other file of the folder."""
     if call.get("tool_name") not in hg.WRITE_TOOLS or call.get("extra_shell_cmds"):
@@ -347,13 +350,28 @@ def _writes_own_page(call, raw_payload, sessions, protect_dirs, hg):
     known = ((sessions or {}).get("sessions") or {}).values()
     if any((e.get("profile") if isinstance(e, dict) else e) == "director" for e in known) or not _user_here(call, raw_payload, sessions, hg):
         return False
-    pages = [pathlib.Path(p) / "PO_PENDING.md" for p in protect_dirs]
+    pages = [pathlib.Path(p) / name for p in protect_dirs for name in OWN_PAGES]
     if any(p.is_symlink() or p.is_file() and p.stat().st_nlink > 1 for p in pages):  # another name of some other file
         return False
     pages = {hg.canonical(p) for p in pages}
     asked = [(call.get("tool_input") or {}).get(f) for f in hg.PATH_FIELDS] + list(call.get("extra_write_paths") or [])
     asked = [p for p in asked if isinstance(p, str) and p]
     return bool(asked) and all(hg.canonical(p, call.get("cwd")) in pages for p in asked)
+
+
+def _register_way(call, raw_payload, sessions, protect_dirs, hg):
+    """KI-581: "" or what to do about a file only the Director writes, in a conversation the user himself types in that is not registered: `cannot be modified
+    by a worker, report to the Director` left it guessing, for there it is often the Director."""
+    if not _user_here(call, raw_payload, sessions, hg):
+        return ""
+    words = _q_words([(pathlib.Path(__file__).resolve().parent / "agy_setup.py").as_posix(), "--repo", pathlib.Path(protect_dirs[0]).resolve().parent.as_posix(),
+                      "--register-director", str(call.get("session_id") or ""), "--apply"])
+    return (f"這個檔只有總監能寫，這個對話還沒登記成總監。Allowed: 使用者說要在這個對話當總監，才跑 `python -B -I -X utf8 {words}`，再寫一次；"
+            "這個對話只是工作線，就寫進自己的報告交給總監，不要自己登記")
+
+
+def _q_words(words):
+    return " ".join(w if re.fullmatch(r"[\w./:=+-]+", w) else f'"{w}"' for w in words)
 
 
 def _user_here(call, raw_payload, sessions, hg):
@@ -1915,6 +1933,8 @@ def _main(argv, seen):
 
     if any(h[1] == "AG_PROTECT" for h in hits) and _writes_own_page(original, raw_payload, sessions, protect_dirs, hg):
         hits = [h for h in hits if h[1] != "AG_PROTECT"]  # KI-450
+    if protect_dirs and any(h[1] == "AG_PROTECT" for h in hits) and (way := _register_way(original, raw_payload, sessions, protect_dirs, hg)):
+        hits = [(h[0], h[1], way) if h[1] == "AG_PROTECT" else h for h in hits]
 
     # 5.0.0: AG53 is the narrower credential rule; like the base `overrides` field, its message replaces G50's
     # (both deny: `cat ~/.gemini/*.json` is stopped either way, the agent sees the Gemini-specific reason)

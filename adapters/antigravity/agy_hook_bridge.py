@@ -578,6 +578,34 @@ def _new_user_step(state_dir, conv_id, log):
     return newest, newest != last, (path, json.dumps({"offset": offset, "step": newest}))
 
 
+REFUSED = re.compile(r"permission check failed for (.+?): user denied", re.S)  # Antigravity's own words, in the `error` field of the step
+
+
+def _ended_by_a_refusal(log, step):
+    """KI-582: "" or a line about the turn before the user's message STEP. When nobody can say yes to a step Antigravity asks about, it ends the turn there: no
+    answer, and no Stop hook (tried with 1.6.4), so he saw an empty reply. The next message is the first moment a hook can say so."""
+    size = os.path.getsize(log)
+    with open(log, "rb") as fh:
+        fh.seek(max(0, size - (4 << 20)))
+        lines = fh.read().splitlines()
+    last = None
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(row, dict) or row.get("step_index") is None or row["step_index"] >= step:
+            continue
+        if row.get("source") in ("MODEL", "USER_EXPLICIT"):
+            last = row
+    found = REFUSED.match(str(last.get("error") or "")) if last and last.get("status") == "ERROR" else None
+    if not found:
+        return ""
+    what = " ".join(found[1].split())
+    return (f"~ NOTE LAST_TURN_REFUSED 上一輪停在這一步，Antigravity 要人同意才做而沒有得到同意（沒人在場，或他按了不同意），使用者可能只看到空白：{what[:200]}{'…' if len(what) > 200 else ''}。"
+            "這次先用一句話告訴他哪一步沒做、他可以怎麼做（自己執行，或在 Antigravity 允許這一步），再回他這次說的；不要換寫法硬做")
+
+
 def _waiting_notices(args, payload):
     """(texts, what marks them as given after the answer is printed). 6.0.0 (KI-359, KI-375, KI-343): the reminders kept in
     notices.py, for the director's conversation. At a new message of the user the conversation is read first."""
@@ -594,6 +622,8 @@ def _waiting_notices(args, payload):
     if step is None:
         return [], None
     texts, pending = _taken_over(args, conv_id), []
+    if new and (refused := _ended_by_a_refusal(log, step)):
+        texts.append(refused)
     rh = _COMMON.load_base_tool("rule_hints", here=HERE, prefix="_agy_bridge_")
     home = _COMMON.load_base_tool("notices", here=HERE, prefix="_agy_bridge_").home(repo)
     if new and home is not None:
