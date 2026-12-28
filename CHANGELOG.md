@@ -22,6 +22,9 @@
 ### 規則檔改動
 
 - `AGENTS.md`（Antigravity 外掛的規則）：只更新標題裡的版本號，規則文字沒有改。
+- `adapters/antigravity/README.md`〈Antigravity 轉接層（`adapters/antigravity/`）〉、〈一、與基底 `tools/` 的分工（新增／沿用上游／被取代）〉、〈四、同步與版本紀律〉：只更新版本號。
+- `adapters/antigravity/README.md`〈五、4.0.0 轉接層對照（SPEC_VARIANTS_400 §1 第 3 點逐項）〉：加一句，改完東西、只在背景開始驗證就收工，照樣停一次（KI-638）。這是原本就有的做法，寫清楚而已。
+- `adapters/antigravity/plugin/director-work/agents/dw-worker.md`、`adapters/antigravity/plugin/director-work/skills/dw-bootstrap/SKILL.md`：只更新版本號。
 
 對齊初衷：使用者不用多做事（同樣的提醒不重複）；初衷 5（成品要真的對：還沒驗證完的不當成做完）。
 
