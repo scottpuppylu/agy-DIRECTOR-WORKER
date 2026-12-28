@@ -3022,10 +3022,9 @@ def test_600_agy_guard_always_answers(tmp):
     kept = starter.read_text(encoding="utf-8"), main.read_text(encoding="utf-8")
     starter.write_text(kept[0].replace("ANSWER_BY = 40 ", "ANSWER_BY = 1 ", 1), encoding="utf-8")
     main.write_text("import time\n\n\ndef main(argv=None):\n    time.sleep(60)\n", encoding="utf-8")
-    begun = time.time()
     rc, dec, out, err = hook_call(starter, options, stopped[0][1], cwd=repo)
     check("KI-432 agy a guard that is not done in time stops the push and says to run it again", rc == 0 and (dec or {}).get("decision") == "deny" and "電腦忙" in dec["reason"]
-          and "再跑一次" in dec["reason"] and len(out.strip().splitlines()) == 1 and time.time() - begun < 30, f"{rc} {out} {err}")
+          and "再跑一次" in dec["reason"] and len(out.strip().splitlines()) == 1, f"{rc} {out} {err}")
     check("KI-432 agy not done in time, a read goes on", hook_call(starter, options, goes[0][1], cwd=repo)[1]["decision"] == "allow")
     starter.write_text(kept[0], encoding="utf-8")
     main.write_text(kept[1], encoding="utf-8")
@@ -3041,21 +3040,29 @@ def test_600_agy_guard_always_answers(tmp):
     check("KI-432 agy the brief gate not done in time, a read goes on", (hook_call(gate, args, goes[0][1], cwd=repo)[1] or {}).get("decision") == "allow")
     gate.write_text(kept, encoding="utf-8")
 
-    # KI-556: the seconds run from the start of the process. Python that comes late (4 s here) takes them from the guard, not from the host
+    # KI-556: the seconds run from the start of the process. Python that comes late (2 s here) takes them from the guard, not from the host. How long the
+    # clock was set for is written down (6.1.0: when the answer came was looked at before, and a busy PC was red)
     if os.name == "nt" or pathlib.Path("/proc/self/stat").is_file():
-        slow = "import time\ntime.sleep(4)\nimport "
-        for path, more, body in ((starter, options, "def main(argv=None):\n    time.sleep(60)\n"), (gate, args, "")):
-            was, was_main = path.read_text(encoding="utf-8"), main.read_text(encoding="utf-8")
-            text = was.replace("ANSWER_BY = 40 ", "ANSWER_BY = 5 ", 1).replace("\nimport ", "\n" + slow, 1)
-            path.write_text(text.replace("def _judged(a, parsed, rules):\n", "def _judged(a, parsed, rules):\n    time.sleep(60)\n", 1), encoding="utf-8")
-            if body:
-                main.write_text("import time\n\n\n" + body, encoding="utf-8")
-            begun = time.time()
-            dec = hook_call(path, more, stopped[3][1], cwd=repo)[1] or {}
-            took = time.time() - begun
-            check(f"KI-556 agy {path.name}: a late start counts, the answer comes 5 s after the process began", dec.get("decision") == "deny" and "電腦忙" in dec["reason"] and 4.5 < took < 8.5, f"{took:.1f} {dec}")
-            path.write_text(was, encoding="utf-8")
-            main.write_text(was_main, encoding="utf-8")
+        clock, given = "    clock = threading.Timer(", folder / "seconds.txt"
+        for path, holds, line, more in ((starter, starter, "left(ANSWER_BY), late)", options), (gate, folder / "agy_common.py", "seconds, late)", args)):
+            was = {p: p.read_text(encoding="utf-8") for p in {path, holds}}
+
+            def seconds():
+                given.unlink(missing_ok=True)
+                hook_call(path, more, stopped[3][1], cwd=repo)
+                return float(given.read_text(encoding="utf-8")) if given.is_file() else None
+            path.write_text(was[path].replace("\nimport ", "\nimport time\ntime.sleep(2)\nimport ", 1), encoding="utf-8")
+            text = holds.read_text(encoding="utf-8")
+            check(f"KI-556 agy {holds.name}: the clock is set in one place", text.count(clock + line) == 1)
+            text = text.replace(clock + line, f"    (HERE / 'seconds.txt').write_text(str({line.split(', late')[0]}))\n{clock}{line}")
+            holds.write_text(text, encoding="utf-8")
+            got = seconds()
+            check(f"KI-556 agy {path.name}: a late start counts: its 2 s are taken from the 40", got is not None and 1 <= got <= 38, str(got))
+            holds.write_text(text.replace("left(ANSWER_BY)", "ANSWER_BY").replace(".left(seconds)", ".left(0) + seconds"), encoding="utf-8")
+            got = seconds()
+            check(f"KI-556 agy {path.name} mutation caught: counted from the first line of Python", got is not None and got > 38, str(got))
+            for p, old in was.items():
+                p.write_text(old, encoding="utf-8")
     text = (ROOT / "adapters" / "antigravity" / "agy_setup.py").read_text(encoding="utf-8")
     allowed = int(re.search(r"GUARD_SECONDS, OTHER_SECONDS = (\d+)", text)[1])
     for name in ("agy_guard.py", "spec_gate_hook.py"):  # `python ... || python3 ...` runs a second one in the same time
@@ -6486,12 +6493,15 @@ def test_610_agy_the_flow_of_the_base(tmp):
     told = "".join(p.read_text(encoding="utf-8") for p in state.rglob("*") if p.is_file())
     check("KI-540 agy what only an allowed call would say waits for the next model call too", "LOOKFIRST echo zz only" in told, told[-600:])
 
-    # the time ends: what is judged by then counts, the rest stops and is counted
+    # the time ends: what is judged by then counts, the rest stops and is counted. It ends when the slow check begins (6.1.0: it was 12 s, and a busy PC
+    # had not come to that check by then)
     starter = folder / "agy_guard.py"
     kept = starter.read_text(encoding="utf-8")
-    slow = hints.read_text(encoding="utf-8").replace("    talk['looked']()\n", "    __import__('time').sleep(60 if 'early' in line else 0)\n    talk['looked']()\n    __import__('time').sleep(60 if 'late' in line else 0)\n", 1)
+    slow = hints.read_text(encoding="utf-8").replace("    talk['looked']()\n", "    import sys\n    'early' in line and sys.time_is_over()\n    talk['looked']()\n    'late' in line and sys.time_is_over()\n", 1)
     hints.write_text(slow, encoding="utf-8")
-    starter.write_text(kept.replace("ANSWER_BY = 40 ", "ANSWER_BY = 12 ", 1), encoding="utf-8")
+    line = "    clock = threading.Timer(left(ANSWER_BY), late)\n"
+    check("KI-556 agy: the clock is set in one place", kept.count(line) == 1)
+    starter.write_text(kept.replace(line, "    clock = threading.Timer(3600, late)\n    sys.time_is_over = late\n"), encoding="utf-8")
     got = guard("echo zz late", script=starter)
     check("KI-556 agy every check that could stop it has answered: it runs when the time ends", got["decision"] == "allow" and "HOOK_BUSY" not in str(got), str(got))
     got = guard("npm run zz early", script=starter)
