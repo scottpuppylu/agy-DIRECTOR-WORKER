@@ -1,7 +1,7 @@
 {
   "schema": "dw-base-sync/1",
   "adapter": "adapters/antigravity/",
-  "base_commit": "2f78b330bbd6ffdaa30761744f5a84c79d50e2d4",
+  "base_commit": "7de7a5d81b2616bc2f6372aa675acf4a56949f1d",
   "overrides": {
     "START.md": {
       "why": "the page an AI reads: section 1 (which version) is templates/readme/choose.md word for word, section 2 says how to read and set up on Antigravity, the file map has one more row (6.1.0, KI-527). README.md, README.en.md and assets/readme are made from the shared template and README_REPO.json, so they need no entry",

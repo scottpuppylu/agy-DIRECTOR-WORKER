@@ -435,6 +435,8 @@ LOOKING = {"ls", "dir", "cat", "head", "tail", "grep", "egrep", "rg", "find", "e
 NOT_TESTED = re.compile(r"^[\s>*_`-]*(?:沒測|未測|UNVERIFIED|NOT TESTED)[*_`]*\s*[:：]\s*(?P<why>\S.*?)[*_`\s]*$", re.I | re.M)
 NO_REASON = re.compile(r"[-—–.。?？\s]*|無|沒有|待確認|待補|未定|x+|n/?a|none|tbd|todo", re.I)
 SEEN_BYTES, MOST_BYTES = 8 << 20, 96 << 20
+STOPS_TASK = ("TaskStop", "KillShell", "KillBash")
+RUNS_AT_MOST = datetime.timedelta(hours=3)  # KI-638: a program whose end nobody saw for this long (the computer was off) is waited for no more; of 800 real ones 8 in 1000 took longer than 2.2 hours
 SHOWS = re.compile(r"(?:^|[\s;&|(])(?:cat|head|tail|sed|awk|e?grep|rg|diff|cmp|nl|less|more|type|get-content|gc|select-string|git(?:\s+-\S+(?:\s+\S+)?)*\s+(?:diff|show))(?=\s)", re.I)  # shows what stands in a file
 
 
@@ -506,6 +508,11 @@ def calls_of(path, limit=SEEN_BYTES):
                 did.end, did.failed, did.image = at or did.at, c.get("is_error") is True, any(b.get("type") == "image" for b in blocks)
                 did.text = inner if isinstance(inner, str) else "\n".join(str(b.get("text") or "") for b in blocks)
                 did.later = did.given.get("run_in_background") is True or None
+                if did.name in STOPS_TASK and not did.failed:  # KI-638: no notice comes for a program that was stopped: it has ended, and said nothing
+                    task = str(did.given.get("task_id") or did.given.get("shell_id") or "")
+                    for one in calls.values():
+                        if task and one.later and re.search(rf"(?<!\w){re.escape(task)}(?!\w)", one.text):
+                            one.later, one.failed, one.end = None, True, did.end
     return (list(calls.values()), start, ended) if known else None
 
 
@@ -663,10 +670,11 @@ class Work:
         return out
 
 
-def last_change(calls, work):
+def last_change(calls, work, now=None):
     """(the call, the files) of the last change of the work nothing was run or looked at after, or (None, []). From the end back, so a
-    long conversation costs what its last piece of work costs."""
-    looked = []
+    long conversation costs what its last piece of work costs. KI-638: a program started in the background after the change that has not ended is the check
+    under way: (None, []) until it ends, then it is judged like any other. One started before the change is none, nor one whose end the platform does not tell (end_unknown)."""
+    looked, waits, oldest = [], False, (now or rt.now_utc()) - RUNS_AT_MOST
     for at in range(len(calls) - 1, -1, -1):
         did = calls[at]
         if did.end is None or did.failed and did.name in WRITERS:
@@ -674,6 +682,7 @@ def last_change(calls, work):
         files, runs, folders, before = work.files(did)
         files = [f for f in files if not work.small(did, f)]
         if did.given.get("run_in_background") is True and did.later:
+            waits = waits or bool(runs) and not files and not did.failed and did.at >= oldest and did.given.get("end_unknown") is not True
             runs = 0  # still running: it has not said anything yet
         elif runs and not files and not did.failed:
             files = work.changed_since(did, folders)
@@ -691,7 +700,7 @@ def last_change(calls, work):
                 return None, []  # wrote it, then ran it, in one line
             shown = [f for f in files if any(f.name in text for text in looked)]
             small = all(f.name.lower().endswith(DOC_FILES) for f in files) or did.name == "Edit" and len(str(did.given.get("new_string") or "")) < DOC_BIG
-            return (None, []) if small and len(shown) == len(files) else (did, files)
+            return (None, []) if waits or small and len(shown) == len(files) else (did, files)
         if did.image and not did.failed or did.name.startswith("mcp__") and not NO_LOOK.search(did.name) and not did.failed:
             return None, []  # a picture, a page or an outside tool was looked at after the change
         if not did.failed and (did.name not in ("Bash", "PowerShell", "Glob") or SHOWS.search(str(did.given.get("command") or ""))):
@@ -699,21 +708,21 @@ def last_change(calls, work):
     return None, []
 
 
-def unverified(message, settings, base, transcript):
+def unverified(message, settings, base, transcript, now=None):
     """6.0.0 (N13): None when the conversation cannot be read; else {} or {"id", "files", "at"}: work of this conversation, or of an agent it
     started that has ended, changed with nothing run or looked at since, and this message does not say so or show it."""
     main = calls_of(transcript)
     if main is None:
         return None
     work, calls = Work(settings, base, main[0]), main[0]
-    found = [last_change(calls, work)]
+    found = [last_change(calls, work, now)]
     agents = pathlib.Path(transcript).with_suffix("") / "subagents"
     since = (calls[0].at if calls else main[1] or rt.now_utc()).timestamp()
     newest = sorted((p for p in agents.glob("agent-*.jsonl") if p.stat().st_mtime >= since), key=lambda p: -p.stat().st_mtime)[:8] if agents.is_dir() else []
     for path in newest:
         theirs = calls_of(path, SEEN_BYTES // 4)
-        did, files = last_change(theirs[0], work) if theirs and theirs[2] else (None, [])
-        if did and last_change([did, *(c for c in calls if c.at > did.at)], work)[0] is did:
+        did, files = last_change(theirs[0], work, now) if theirs and theirs[2] else (None, [])
+        if did and last_change([did, *(c for c in calls if c.at > did.at)], work, now)[0] is did:
             found.append((did, files))
     did, files = max((f for f in found if f[0]), key=lambda f: f[0].at, default=(None, []))
     if did is None:
@@ -1208,11 +1217,16 @@ def false_block_probe(rule_id, negative):
     raise KeyError(rule_id)
 
 
-def with_local(result, message, base, config=None):
-    """5.1.0 (KI-303): the verdict with what the project's own checks say about this closing."""
+def with_local(result, message, base, config=None, heard=()):
+    """5.1.0 (KI-303): the verdict with what the project's own checks say about this closing. KI-639: a WARN of HEARD, the marks of what this conversation was
+    told at its last stop, is left out while it is the same word for word; with a BLOCK beside it everything is said, every time. "local": the marks of now."""
     base = pathlib.Path(base)  # the config's folder: DIRECTOR/ in most projects, and a check is told the repository
     repo = base.parent if base.name.upper() == "DIRECTOR" else base
     rows = rt.local_checks("stop_gate", {"repo": str(repo), "config": config, "text": message or ""})
+    marks = [hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:12] for level, text in rows if level != "BLOCK"]
+    result = {**result, "local": marks, "unsaid": [f"LOCAL_CHECKS: {level} {text}" for level, text in rows if level != "BLOCK"]}
+    if len(marks) == len(rows):
+        rows = [row for row, mark in zip(rows, marks) if mark not in heard]
     if not rows:
         return result
     state = "BLOCK" if any(level == "BLOCK" for level, _ in rows) else \
@@ -1221,12 +1235,12 @@ def with_local(result, message, base, config=None):
     return {**result, "state": state, "why": f"{result['why']} | LOCAL_CHECKS: {said}"}
 
 
-def evaluate(message, settings, base, now, strict=False, transcript=None, config=None, stopped=None, shown=None):
+def evaluate(message, settings, base, now, strict=False, transcript=None, config=None, stopped=None, shown=None, heard=()):
     """{"state": PASS|BLOCK|REMIND, "why": text, "notes": [lines]} for one closing (no state kept here).
     5.0.0 C3W hook #5 (KI-152): with config, the plan table(s) it names in `plan_table` are read too; their problems
     turn PASS into REMIND and ride along on any other state, never a BLOCK of their own.
     5.1.0 (KI-303): then the project's own checks, tools/local_checks/: their BLOCK blocks, their WARN reminds."""
-    result = only_reminds(with_local(verdict(message, settings, base, now, strict, transcript, stopped, shown), message, base, config), base, transcript)
+    result = only_reminds(with_local(verdict(message, settings, base, now, strict, transcript, stopped, shown), message, base, config, heard), base, transcript)
     plan = plan_lines(config)
     if not plan:
         return result
@@ -1298,7 +1312,7 @@ def verdict(message, settings, base, now, strict=False, transcript=None, stopped
             result = {**result, "state": "BLOCK",
                       "why": (result["why"] + " | " + po) if result["state"] == "BLOCK" else po + " | " + result["why"]}
     try:
-        fact = None if settings["stop_gate"].get("done_needs_output") is False else unverified(message, settings, base, transcript)
+        fact = None if settings["stop_gate"].get("done_needs_output") is False else unverified(message, settings, base, transcript, now)
     except Exception as error:  # noqa: BLE001 - facts nobody can read: the check by words still stands
         fact, result = None, {**result, "notes": [*result["notes"], f"~ WARN N13 the conversation could not be read ({type(error).__name__}: {error}); judged by the words of the message"]}
     if fact is not None:
@@ -1562,7 +1576,8 @@ def hook(call, settings, base, now, fmt, config=None):
     except (OSError, ValueError):
         state = {}
     added = add_todo(settings, base)
-    result = evaluate(message, settings, base, now, transcript=call.get("transcript_path"), config=config, stopped=state.get("changed"), shown=state.get("shown"))
+    result = evaluate(message, settings, base, now, transcript=call.get("transcript_path"), config=config, stopped=state.get("changed"), shown=state.get("shown"),
+                      heard=state["local"] if isinstance(state.get("local"), list) else [])
     later = [*([added] if added else []), *(result.get("later") or [])]  # KI-555: for the start of the next round, once
     digest = hashlib.sha256(message.encode("utf-8", "replace")).hexdigest()[:16]
     again = state.get("hash") == digest and state.get("blocks", 0) >= settings["stop_gate"]["max_blocks"] and not result.get("changed") and not result.get("shown")  # another one: asked about again
@@ -1578,6 +1593,9 @@ def hook(call, settings, base, now, fmt, config=None):
     # KI-486: what a block says reaches the model by itself; why the turn may end is for the user only; a time that came is said once
     fresh, before, keys = rt.times_once(result["why"], rt.at(base, settings["stop_gate"].get("todo_file")), state.get("times") or [])
     before_all = json.dumps(state)
+    local = [m for m in result.get("local") or [] if result["state"] != "BLOCK" or m in (state.get("local") or [])]  # KI-639: said now, or before; one that is gone is forgotten
+    if local != (state.get("local") or []):
+        state["local"] = local
     if keys != (state.get("times") or []):
         state["times"] = keys
     mark, rule = lambda p: hashlib.sha256(p.encode("utf-8")).hexdigest()[:12], lambda p: p.split(":")[0]  # noqa: E731
@@ -1601,7 +1619,7 @@ def hook(call, settings, base, now, fmt, config=None):
     if before and result["state"] == "REMIND":
         result = {**result, "why": " | ".join(fresh), "state": "PASS" if result["state"] == "REMIND" and len(fresh) < 2 else result["state"]}
     if not held:
-        keep_for_agent(call, base, [*lines, *hints], now, before)
+        keep_for_agent(call, base, [*lines, *hints], now, [*before, *(x for x in result.get("unsaid") or [] if x.split(" ", 2)[-1] not in result["why"])])  # what he has read may still wait for the model
     if note and result["state"] == "PASS":
         result = {**result, "state": "REMIND", "why": f"{result['why']} | {note}"}
     elif note:
@@ -1622,7 +1640,7 @@ def hook(call, settings, base, now, fmt, config=None):
     if again:
         return rt.hook_remind(f"STOP_GATE: REMIND (already blocked once) {result['why']}{tail}")
     state = {"hash": digest, "blocks": (state.get("blocks", 0) + 1) if state.get("hash") == digest else 1,
-             "consecutive": state.get("consecutive", 0) + 1, "at": rt.iso(now), "times": keys, "told": [m(p) for p in fresh for m in (mark, rule)], "later": state.get("later"), "changed": result.get("changed") or state.get("changed"), "shown": result.get("shown") or state.get("shown")}
+             "consecutive": state.get("consecutive", 0) + 1, "at": rt.iso(now), "times": keys, "told": [m(p) for p in fresh for m in (mark, rule)], "later": state.get("later"), "local": local, "changed": result.get("changed") or state.get("changed"), "shown": result.get("shown") or state.get("shown")}
     lost = kept_state(path, state)
     if lost and not isinstance(call.get("stop_hook_active"), bool):  # neither this file nor the host counts the stops: it would hold for ever
         return rt.hook_remind(f"STOP_GATE: REMIND（本來要停下來，但{lost.partition('NOT_KEPT ')[2]}，這個平台也沒有說是第幾次收工；怕停不完，這次只提醒）{result['why']}")

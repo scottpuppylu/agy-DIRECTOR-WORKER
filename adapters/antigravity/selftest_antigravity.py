@@ -2623,6 +2623,51 @@ def test_ki_359_agy_delivery(tmp):
     check("KI-359 agy a broken box: the hook still answers", "測試四" in before_model(), "")
 
 
+def test_ki_638_639_agy_the_stop_hook(tmp):
+    """6.1.1 KI-638, KI-639, through the installed Stop hook: a command the host moved to the background after the change is waited for, and the turn is held once it
+    failed; begun before the change: held. A WARN of the project's own check goes to the queue once. A mutant of each."""
+    repo, cid, brain, state = init_git_repo(tmp / "ki638_repo", {"src/app.py": "x = 1\n"}), "ki638-conv", tmp / "ki638_brain", tmp / "ki638_state"
+    director, package = repo / "DIRECTOR", tmp / "ki638_pack"
+    shutil.copytree(TOOLS, package / "tools", ignore=shutil.ignore_patterns("__pycache__", "samples", "selftest*"))
+    shutil.copytree(HERE, package / "adapters" / "antigravity", ignore=shutil.ignore_patterns("__pycache__", "selftest*", "fixtures"))
+    shutil.copy2(ROOT / "VERSION", package)
+    director.mkdir(exist_ok=True)
+    (director / "director_work.json").write_text(json.dumps({"schema_version": 1}), encoding="utf-8")
+    (director / "RESUME_STATE.md").write_text("PROGRESS: x\nDOING: y\nNEXT_STEP: z\nCOMMS: none\n\n## TODO\n- [x] all done\n", encoding="utf-8")
+    (package / "tools" / "local_checks").mkdir(exist_ok=True)
+
+    def stop(who, *steps):
+        """(is the turn held for N13, what waits in the queue now)."""
+        now = datetime.datetime.now(datetime.timezone.utc)
+        rows = [dict(step, step_index=n, created_at=(now - datetime.timedelta(minutes=20 - n)).strftime("%Y-%m-%dT%H:%M:%SZ")) for n, step in enumerate((_agy_user(0, "改一下"), *steps, _agy_step(9, "MODEL", "PLANNER_RESPONSE", "測試在背景跑。")))]
+        log = _agy_transcript(brain, who, rows)
+        for old in state.glob("*"):
+            old.unlink() if old.is_file() and "alert" in old.name else None
+        before = {p: p.read_text(encoding="utf-8") for p in state.rglob("*") if p.is_file()}
+        _, answer, out, err = hook_call(package / "adapters" / "antigravity" / "agy_hook_bridge.py", ["stop-check", "--repo", str(repo), "--state-dir", str(state), "--stop-gate", "--config", str(director / "director_work.json")],
+                                        {"conversationId": who, "cwd": str(repo), "transcriptPath": str(log), "terminationReason": "NO_TOOL_CALL", "fullyIdle": True, "continuationActive": False}, cwd=repo)
+        said = "".join(p.read_text(encoding="utf-8").replace(before.get(p, ""), "", 1) for p in state.rglob("*") if p.is_file()) if state.is_dir() else ""
+        return answer.get("decision") == "continue" and "N13" in str(answer.get("reason")), said, out + err
+    state.mkdir()
+    edit = (_agy_step(1, "MODEL", "PLANNER_RESPONSE", "好", tool_calls=[{"name": "write_to_file", "args": {"TargetFile": str(repo / "src" / "app.py"), "CodeContent": "x = 2\n"}}]), _agy_step(2, "MODEL", "GENERIC", "Created file."))
+    test = (_agy_step(3, "MODEL", "PLANNER_RESPONSE", "跑", tool_calls=[{"name": "run_command", "args": {"CommandLine": "python -m pytest -q", "Cwd": str(repo)}}]),
+            _agy_step(4, "MODEL", "GENERIC", "Tool is running as a background task with task id: 1", status="RUNNING"))
+    end = lambda step: _agy_step(5, "SYSTEM", "SYSTEM_MESSAGE", f'content=Task id "{cid}/task-{step}" finished with result: Command exited with code 1.')  # noqa: E731
+    held, _, seen = stop(cid, *edit, *test)
+    check("KI-638 agy: a test begun after the change still runs: not held", not held, seen)
+    check("KI-638 agy: it failed: the turn is held", stop(cid, *edit, *test, end(4))[0])
+    check("KI-638 agy: begun before the change: held", stop("ki638-two", *test, *edit)[0])
+    (package / "tools" / "local_checks" / "lamp.py").write_text("def check(gate, context):\n    return [('WARN', 'the lamp is old')]\n", encoding="utf-8")
+    shown = ["the lamp is old" in stop("ki639-conv")[1] for _ in range(2)]
+    check("KI-639 agy: the same warning of a project check is queued once", shown == [True, False], str(shown))
+    gate = package / "tools" / "stop_gate.py"
+    whole = gate.read_text(encoding="utf-8")
+    for name, old, new, wrong in (("KI-638", "return (None, []) if waits or small", "return (None, []) if small", lambda: stop("ki638-three", *edit, *test)[0]),
+                                  ("KI-639", "if mark not in heard]", "]", lambda: "the lamp is old" in [stop("ki639-two") for _ in range(2)][1][1])):
+        gate.write_text(whole.replace(old, new), encoding="utf-8")
+        check(f"{name} agy mutant killed", whole.count(old) == 1 and wrong())
+
+
 def test_610_622_agy_a_stop_is_held_whatever_happens_to_its_notes(tmp):
     """6.1.0 KI-622, KI-627: the queue of reminders or the mark that the turn was held before cannot be written (a folder stands in its place, on Windows and
     Linux): the turn with open work, or with an old RESUME_STATE.md, is held all the same. It ends when the host says that it was held before."""
@@ -7072,6 +7117,7 @@ def main(argv=None):
         _group(test_ki_372_agy_approval_read_first, tmp)
         _group(test_ki_372_agy_two_shapes, tmp)
         _group(test_ki_359_agy_delivery, tmp)
+        _group(test_ki_638_639_agy_the_stop_hook, tmp)
         _group(test_ki_383_agy_git_silent, tmp)
         _group(test_610_622_agy_a_stop_is_held_whatever_happens_to_its_notes, tmp)
         _group(test_ki_369_agy_own_scratch, tmp)

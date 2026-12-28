@@ -95,6 +95,14 @@
   },
   {
    "kind": "old test",
+   "name": "test_b2a_done_is_read_from_what_was_done",
+   "checks": [
+    "b2a n13 changed and not checked stops, checked or not changed does not"
+   ],
+   "because": "KI-638（總監決定 2026-12-28）：改動之後才開、還在背景跑的測試，以前收工照擋，使用者因此多收到一次重複的回覆；現在等它結束再判。舊題的「the tests still run」要求擋下，所以會紅；它的其他例子和新的「改動之前就開的」「只有等待的」都在新的同名題，結束後失敗、被停掉、超過三小時沒看到結束照擋，由 test_ki_638_a_check_under_way_is_waited_for 查"
+  },
+  {
+   "kind": "old test",
    "name": "test_release_222",
    "checks": [
     "release 2.2.2: push and tag verified by ls-remote",

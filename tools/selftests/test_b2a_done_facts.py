@@ -54,7 +54,7 @@ def b2a_done_cases(root):
     copy = ("Bash", {"command": f"mkdir -p {(loose / 'kept').as_posix()}; cp {(draft / 'p.py').as_posix()} {(loose / 'kept').as_posix()}/"}, "", False)
     bad = {"an edit": [edit], "a new file": [write], "a page": [page], "tests before the edit": [run_ok, edit], "the tests failed": [edit, run_bad], "only listed": [edit, status],
            "looked at another file": [write, look], "committed, not run": [edit, commit], "written by a here-document": [here], "written by inline code": [inline], "written by a script": [script],
-           "the tests still run": [edit, later], "two pieces, the last not run": [edit, run_ok, page], "sed -i": [("Bash", {"command": "sed -i 's/1/2/' app.py"}, "", False)],
+           "the tests began before it and still run": [later, edit], "nothing but a wait in the background": [edit, ("Bash", {"command": "sleep 600", "run_in_background": True}, "ID: b2", False)], "two pieces, the last not run": [edit, run_ok, page], "sed -i": [("Bash", {"command": "sed -i 's/1/2/' app.py"}, "", False)],
            "a document written anew": [("Write", {"file_path": str(root / "docs/guide.md"), "content": "x" * 900}, "ok", False)],
            "PowerShell": [("PowerShell", {"command": "Set-Content -Path app.py -Value 'x = 4'"}, "", False)],
            "a file git ignores": [("Write", {"file_path": str(root / "out/a.py"), "content": "x"}, "ok", False)],
@@ -65,7 +65,7 @@ def b2a_done_cases(root):
            "a draft changed after it was run, copied": [draft_run, ("Write", {"file_path": str(draft / "p.py"), "content": "y"}, "ok", False), copy],
            "a program in DIRECTOR": [("Write", {"file_path": str(root / "DIRECTOR/tools/board.py"), "content": "x"}, "ok", False)],
            "changed by one program, another ran": [("Bash", {"command": "sed -i 's/1/2/' app.py; python fix.py", "writes": ["new2.py"]}, "", False)]}
-    good = {"nothing done": [], "only read": [look, status], "the tests ran after it": [edit, run_ok], "failed, mended, ran": [edit, run_bad, edit, run_ok],
+    good = {"nothing done": [], "only read": [look, status], "the tests ran after it": [edit, run_ok], "the tests still run": [edit, later], "failed, mended, ran": [edit, run_bad, edit, run_ok],
             "written and run in one line": [("Bash", {"command": "cat > app.py <<'EOF'\nx = 2\nEOF\npython app.py"}, "2", False)],
             "a picture of it was opened": [page, ("Read", {"file_path": str(root / "out/shot.png")}, [{"type": "image", "source": {}}], False)],
             "a page was opened in the browser": [page, ("mcp__browser__navigate", {"url": "http://localhost"}, "ok", False)],
@@ -153,6 +153,96 @@ def test_b2a_done_by_an_agent(tmp):
     check("b2a n13 the agent ran the tests", not stops(cases["the tests ran after it"][0]))
     check("b2a n13 the tests ran here afterwards", not stops(cases["an edit"][0], (ask, cases["the tests ran after it"][0][1])))
     check("b2a n13 an agent still at work is not judged", not stops(cases["an edit"][0], ended=False))
+
+
+def ki638_wrong(module, root):
+    """What stop_gate.py gets wrong about a check that goes on in the background: {who made the change} x {how it stands}."""
+    edit = ("Edit", {"file_path": str(root / "app.py"), "old_string": "return 1", "new_string": "return 2"}, "updated", False)
+    test = ("Bash", {"command": "python -m pytest -q", "run_in_background": True}, "Command running in background with ID: b1x", False)
+    stop, wait = ("TaskStop", {"task_id": "b1x"}, "stopped", False), ("Bash", {"command": "sleep 900", "run_in_background": True}, "ID: b2x", False)
+    blind = ("Bash", {**test[1], "end_unknown": True}, *test[2:])
+    settings, base = module.rt.load_runtime(str(root / "DIRECTOR/director_work.json"))
+    now = datetime.datetime.now(datetime.timezone.utc)
+    cases = (("still running", [edit, test], None, False), ("ended, all passed", [edit, test], "completed</status> exit code 0", False), ("ended, failed", [edit, test], "failed</status> exit code 1", True),
+             ("begun before the change", [test, edit], None, True), ("no check at all", [edit], None, True), ("only a wait", [edit, wait], None, True), ("stopped by the agent", [edit, test, stop], None, True),
+             ("a second change after it", [edit, test, edit], None, True), ("failed, the next one runs", [edit, ("Bash", {"command": "pytest -q"}, "1 failed", True), test], None, False),
+             ("the platform does not tell the end", [edit, blind], None, True), ("nobody saw it end for a day", [edit, test], "day", True))
+    left, agents = [], root / "talk" / "subagents"
+    agents.mkdir(parents=True, exist_ok=True)
+    for who in ("the conversation", "an agent"):
+        for name, calls, end, bad in cases:
+            f502_write(root, {"app.py": B2A_CODE})
+            minutes = 1500 if end == "day" else 20
+            path = b2a_talk(root, [("Agent", {"prompt": "x"}, "done", False)] if who == "an agent" else calls, minutes=minutes + 1)
+            theirs = b2a_talk(root, calls if who == "an agent" else [], minutes=minutes, name="talk/subagents/agent-1.jsonl")
+            if end and end != "day":
+                note = json.dumps({"type": "user", "timestamp": now.isoformat(), "message": {"role": "user", "content": f"<task-notification><tool-use-id>{{}}</tool-use-id><status>{end}</task-notification>"}}, ensure_ascii=False)
+                log, n = (theirs, "talk/subagents/agent-1.jsonl1") if who == "an agent" else (path, "talk.jsonl1")
+                rows = log.read_text(encoding="utf-8").splitlines()
+                log.write_text("\n".join([*rows, note.replace("{}", n), rows[-1]]) + "\n", encoding="utf-8")
+            said = module.verdict("測試跑完我再說。", settings, base, now, transcript=str(path))
+            if ("N13" in said["why"]) != bad:
+                left.append((who, name, said["why"][:120]))
+    return left
+
+
+def test_ki_638_a_check_under_way_is_waited_for(tmp):
+    """6.1.1 KI-638: the change was made and its tests go on in the background, and the turn was stopped as if nobody had looked. It is not stopped while they
+    run. Ended and failed, begun before the change, stopped, only a wait, none at all: stopped as before, and a stop that let it pass is not kept as said."""
+    sg, root = load_tool_240("stop_gate"), b2a_done_project(tmp, "ki638")
+    check("ki638 only a check that was begun after the change and still runs is waited for", not (left := ki638_wrong(sg, root)), left)
+    for name, *swaps in (("nothing is waited for", "return (None, []) if waits or small", "return (None, []) if small"), ("one that failed is waited for too", 'if did.given.get("run_in_background") is True and did.later:', 'if did.given.get("run_in_background") is True:', "and not files and not did.failed and", "and not files and"),
+                           ("one from before the change", "    looked, waits, oldest = [], False,", '    looked, waits, oldest = [], any(c.later for c in calls),'), ("any wait is a check", "waits = waits or bool(runs) and", "waits = waits or"),
+                           ("one that was stopped", "if did.name in STOPS_TASK and", "if False and"), ("for ever", "did.at >= oldest and ", ""), ("the end is not told", ' and did.given.get("end_unknown") is not True', "")):
+        broken = mutant(TOOLS / "stop_gate.py", list(zip(swaps[::2], swaps[1::2])), f"ki638-{len(name)}")
+        if broken:
+            killed(f"ki638 {name}", bool(ki638_wrong(broken, root)))
+    path = b2a_talk(root, [("Edit", {"file_path": str(root / "app.py"), "old_string": "return 1", "new_string": "return 2"}, "updated", False),
+                           ("Bash", {"command": "python -m pytest -q", "run_in_background": True}, "Command running in background with ID: b1x", False)], minutes=5)
+    call = {"hook_event_name": "Stop", "session_id": "ki638", "transcript_path": str(path), "cwd": str(root), "last_assistant_message": "測試在背景跑，跑完我再說。"}
+    got = [sf_hook_400("stop_gate.py", ["--hook", "stop", "--config", root / "DIRECTOR/director_work.json"], call, root)]
+    note = {"type": "user", "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(), "message": {"role": "user", "content": "<task-notification><tool-use-id>talk.jsonl1</tool-use-id><status>failed</status> exit code 1</task-notification>"}}
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(note) + "\n")
+    got.append(sf_hook_400("stop_gate.py", ["--hook", "stop", "--config", root / "DIRECTOR/director_work.json"], call, root))
+    check("ki638 the hook: goes while they run, the very same message is stopped once they failed", [c for c, _ in got] == [0, 2] and "N13" not in got[0][1] and "N13" in got[1][1], got)
+
+
+def ki639_wrong(module, repo, session):
+    """What the closing hook shows of a check of the project, over one conversation, that is not as it should be."""
+    warn, block = lambda text: ("WARN", text), ("BLOCK", "name the lamp")  # noqa: E731
+    says = [[warn("the lamp is old")]] * 2 + [[warn("the lamp is broken")], [], [warn("the lamp is broken")]] + [[block, warn("the lamp is broken")]] * 2 + [[warn("the lamp is broken")]]
+    settings, base = module.rt.load_runtime(str(repo / "DIRECTOR" / "director_work.json"))
+    module.rule_hint_lines = lambda *a: []
+    shown, held = [], []
+    for n, rows in enumerate(says):
+        module.rt.local_checks = lambda *a, rows=rows: list(rows)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = module.hook({"session_id": session, "cwd": str(repo), "hook_event_name": "Stop", "last_assistant_message": f"The lamp, {n}."}, settings, base, module.rt.now_utc(), "text")
+        shown.append("old" if "lamp is old" in out.getvalue() else "broken" if "lamp is broken" in out.getvalue() else "")
+        held.append(code == 2 and "name the lamp" in out.getvalue())
+    return [] if (shown, held) == (["old", "", "broken", "", "broken", "broken", "broken", ""], [False] * 5 + [True, True, False]) else [shown, held]
+
+
+def test_ki_639_a_warning_of_the_project_is_said_once(tmp):
+    """6.1.1 KI-639: a WARN of tools/local_checks/ was shown to the user at every stop. Word for word the same it is said once in a conversation; other words, or
+    gone and back: again. A BLOCK stops every time. What the model has not been given yet still waits for it. That the hook reads the folder: ki303."""
+    repo = b2a_done_project(tmp, "ki639")
+    gate = load_tool_240("stop_gate")
+    check("ki639 once, again when it changed or came back, a block every time", not (left := ki639_wrong(gate, repo, "lamp")), left)
+    waits = (load_tool_240("notices").read_box(repo / "DIRECTOR" / ".dw_state").get("stop:lamp") or {}).get("text", "")
+    check("ki639 what the model was not given yet still waits, once", waits.count("the lamp is broken") == 1, waits)
+    for name, old, new in (("said at every stop", 'if mark not in heard]', "]"), ("another wording is taken for the same", 'marks = [hashlib.sha256(text.encode("utf-8", "replace"))', 'marks = [hashlib.sha256(b"x")'),
+                           ("a block is said once too", "    if len(marks) == len(rows):\n        rows = [row for row, mark in zip(rows, marks) if mark not in heard]", "    rows = [row for row in rows if not heard]"),
+                           ("one that was gone is not said again", 'local = [m for m in result.get("local") or []', 'local = [m for m in [*(state.get("local") or []), *(result.get("local") or [])]')):
+        broken = mutant(TOOLS / "stop_gate.py", [(old, new)], f"ki639-{len(name)}")
+        if broken:
+            killed(f"ki639 {name}", bool(ki639_wrong(broken, repo, f"lamp-{len(name)}")))
+    broken = mutant(TOOLS / "stop_gate.py", [("[*before, *(x for x in result.get(\"unsaid\") or [] if x.split(\" \", 2)[-1] not in result[\"why\"])]", "before")], "ki639-box")
+    if broken:
+        ki639_wrong(broken, repo, "box")
+        killed("ki639 what waits for the model is thrown away", "the lamp is broken" not in (load_tool_240("notices").read_box(repo / "DIRECTOR" / ".dw_state").get("stop:box") or {}).get("text", ""))
 
 
 def test_b2a_done_in_a_very_long_turn(tmp):
