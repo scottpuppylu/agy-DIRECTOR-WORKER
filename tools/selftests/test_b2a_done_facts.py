@@ -181,22 +181,63 @@ def ki638_wrong(module, root):
                 rows = log.read_text(encoding="utf-8").splitlines()
                 log.write_text("\n".join([*rows, note.replace("{}", n), rows[-1]]) + "\n", encoding="utf-8")
             said = module.verdict("測試跑完我再說。", settings, base, now, transcript=str(path))
-            if ("N13" in said["why"]) != bad:
-                left.append((who, name, said["why"][:120]))
+            line = (said.get("runs") or ("", ""))[1]
+            if ("N13" in said["why"]) != bad or bool(line) != (name in ("still running", "failed, the next one runs")) or line and line != "背景的 python -m pytest -q 還在跑，app.py 的修改還沒驗證完":
+                left.append((who, name, said["why"][:120], line))
     return left
+
+
+def ki638_said_wrong(module, root, session):
+    """What the closing hook does wrong over one conversation: a server was started after the change and stays open, then ends."""
+    edit = ("Edit", {"file_path": str(root / "app.py"), "old_string": "return 1", "new_string": "return 2"}, "updated", False)
+    word = "Ab3" * 6
+    serve = ("Bash", {"command": f"python serve.py --token {word} --port 8000 --folder web --reload --log-level warning", "run_in_background": True}, "Command running in background with ID: s1x", False)
+    settings, base = module.rt.load_runtime(str(root / "DIRECTOR/director_work.json"))
+    module.rule_hint_lines = lambda *a: []
+    seen = []
+    for who, calls, end in ((session, [edit, serve], None), (session, [edit, serve], None), (session, [edit, serve, edit, serve], None), (session, [edit, serve], "failed</status> exit code 1"),
+                            (f"{session}2", [edit, serve], "completed</status> exit code 0"), (f"{session}3", [serve, edit], None)):
+        f502_write(root, {"app.py": B2A_CODE})
+        path = b2a_talk(root, calls, minutes=20)
+        if seen and calls == [edit, serve]:  # the very same times, as in one conversation
+            path.write_text(first, encoding="utf-8")
+        first = path.read_text(encoding="utf-8") if not seen else first
+        if end:
+            with open(path, "a", encoding="utf-8") as handle:
+                handle.write(json.dumps({"type": "user", "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(), "message": {"role": "user", "content": f"<task-notification><tool-use-id>talk.jsonl1</tool-use-id><status>{end}</task-notification>"}}) + "\n")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = module.hook({"session_id": who, "cwd": str(root), "hook_event_name": "Stop", "transcript_path": str(path), "last_assistant_message": f"網站開著，{len(seen)}。"}, settings, base, module.rt.now_utc(), "text")
+        text = "\n".join(line for line in out.getvalue().splitlines() if line.startswith("STOP_GATE: "))
+        seen.append("held" if code == 2 and "N13" in text else "said" if "STOP_GATE: RUNNING 背景的 python serve.py --token " in text and "… 還在跑，app.py 的修改還沒驗證完" in text else text.strip())
+        if word[:6] in out.getvalue():
+            seen[-1] = "a secret is shown"
+    box = (load_tool_240("notices").read_box(root / "DIRECTOR" / "state") or {}) | (load_tool_240("notices").read_box(root / "DIRECTOR" / ".dw_state") or {})
+    return [] if seen == ["said", "", "said", "held", "", "held"] and "還在跑" not in json.dumps(box, ensure_ascii=False) else [seen, box]
 
 
 def test_ki_638_a_check_under_way_is_waited_for(tmp):
     """6.1.1 KI-638: the change was made and its tests go on in the background, and the turn was stopped as if nobody had looked. It is not stopped while they
-    run. Ended and failed, begun before the change, stopped, only a wait, none at all: stopped as before, and a stop that let it pass is not kept as said."""
+    run; the user reads one line about it, once for one program and one change, and the model does not. Ended and failed, begun before the change, stopped, only a wait,
+    none at all: stopped as before, and a stop that let it pass is not kept as said."""
     sg, root = load_tool_240("stop_gate"), b2a_done_project(tmp, "ki638")
     check("ki638 only a check that was begun after the change and still runs is waited for", not (left := ki638_wrong(sg, root)), left)
-    for name, *swaps in (("nothing is waited for", "return (None, []) if waits or small", "return (None, []) if small"), ("one that failed is waited for too", 'if did.given.get("run_in_background") is True and did.later:', 'if did.given.get("run_in_background") is True:', "and not files and not did.failed and", "and not files and"),
-                           ("one from before the change", "    looked, waits, oldest = [], False,", '    looked, waits, oldest = [], any(c.later for c in calls),'), ("any wait is a check", "waits = waits or bool(runs) and", "waits = waits or"),
+    for name, *swaps in (("nothing is waited for", "(did, files, waits)", "(did, files, None)"), ("nobody is told", "        under_way.append(", "        list("),
+                           ("one that failed is waited for too", 'if did.given.get("run_in_background") is True and did.later:', 'if did.given.get("run_in_background") is True:', "if runs and not files and not did.failed and", "if runs and not files and"),
+                           ("one from before the change", "    looked, waits, oldest = [], None,", "    looked, waits, oldest = [], next((c for c in calls if c.later), None),"), ("any wait is a check", "            if runs and not files and", "            if not files and"),
                            ("one that was stopped", "if did.name in STOPS_TASK and", "if False and"), ("for ever", "did.at >= oldest and ", ""), ("the end is not told", ' and did.given.get("end_unknown") is not True', "")):
         broken = mutant(TOOLS / "stop_gate.py", list(zip(swaps[::2], swaps[1::2])), f"ki638-{len(name)}")
         if broken:
             killed(f"ki638 {name}", bool(ki638_wrong(broken, root)))
+    check("ki638 a server that stays open: said once for one change, nothing in the box of the model", not (left := ki638_said_wrong(sg, root, "serve")), left)
+    for name, *swaps in (("the user is not told", "(did, files, waits)", "(did, files, None)"), ("said at every stop", 'result["runs"][0] not in ran', "True"), ("said once for all changes", 'result["runs"][0] not in ran', "not ran"),
+                         ("the secret is shown", 'sibling("secret_mask").mask(str(text or ""))[0]', 'str(text or "")'),
+                         ("an end is not seen", "            did.later, did.end = None,", "            did.end ="), ("a run that went well is none", "        elif runs and not files and not did.failed:", "        elif False:"),
+                         ("a server from before the change", "    looked, waits, oldest = [], None,", "    looked, waits, oldest = [], next((c for c in calls if c.later), None),"),
+                         ("the model is told too", "        keep_for_agent(call, base, [*lines, *hints], now,", '        keep_for_agent(call, base, [*lines, *hints, *(result.get("runs") or [])], now,')):
+        broken = mutant(TOOLS / "stop_gate.py", list(zip(swaps[::2], swaps[1::2])), f"ki638s-{len(name)}")
+        if broken:
+            killed(f"ki638 {name}", bool(ki638_said_wrong(broken, root, f"serve{len(name)}-")))
     path = b2a_talk(root, [("Edit", {"file_path": str(root / "app.py"), "old_string": "return 1", "new_string": "return 2"}, "updated", False),
                            ("Bash", {"command": "python -m pytest -q", "run_in_background": True}, "Command running in background with ID: b1x", False)], minutes=5)
     call = {"hook_event_name": "Stop", "session_id": "ki638", "transcript_path": str(path), "cwd": str(root), "last_assistant_message": "測試在背景跑，跑完我再說。"}
@@ -205,7 +246,7 @@ def test_ki_638_a_check_under_way_is_waited_for(tmp):
     with open(path, "a", encoding="utf-8") as handle:
         handle.write(json.dumps(note) + "\n")
     got.append(sf_hook_400("stop_gate.py", ["--hook", "stop", "--config", root / "DIRECTOR/director_work.json"], call, root))
-    check("ki638 the hook: goes while they run, the very same message is stopped once they failed", [c for c, _ in got] == [0, 2] and "N13" not in got[0][1] and "N13" in got[1][1], got)
+    check("ki638 the hook: goes while they run, the very same message is stopped once they failed", [c for c, _ in got] == [0, 2] and "N13" not in got[0][1] and "STOP_GATE: RUNNING" in got[0][1] and "N13" in got[1][1], got)
 
 
 def ki639_wrong(module, repo, session):

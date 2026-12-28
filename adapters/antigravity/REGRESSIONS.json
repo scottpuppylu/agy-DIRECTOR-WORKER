@@ -587,6 +587,14 @@
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py",
       "expect": "the queue of reminders or the mark of the stop cannot be written: a turn with open work, a fourth fix round without a study or an old RESUME_STATE.md is held all the same, and ends at the second stop"
+    },
+    {
+      "name": "test_ki_638_639_agy_the_stop_hook",
+      "ki": "KI-638",
+      "added": "6.1.1",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py",
+      "expect": "a program begun in the background after the change still runs: the turn is not held and one line says so; it failed, or was begun before the change: held. A warning of the project's own check is shown once"
     }
   ]
 }

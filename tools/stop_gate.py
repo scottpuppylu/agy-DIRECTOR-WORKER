@@ -67,7 +67,7 @@ Rules, in order:
        config's folder, and from the current folder only when that is in the workspace (output_roots).
 Block once: with stop_hook_active true in the input, or when this session was already blocked for the same last
 message (state file in state_dir: session id + message hash), or after max_consecutive blocks in a row, a BLOCK
-becomes a REMIND. Output: `STOP_GATE: PASS|BLOCK|REMIND <why>`; hook exit codes as in _runtime.py.
+becomes a REMIND. Output: `STOP_GATE: PASS|BLOCK|REMIND <why>`, and `STOP_GATE: RUNNING <what>` for the user alone (KI-638); hook exit codes as in _runtime.py.
 
 leftovers (4.0.0 B7, N6 closing check; L-400-01, L-400-23, L-400-14, L-400-06): lists what this piece of work has not cleaned up,
 read only (it never deletes, frees or stops anything):
@@ -671,10 +671,10 @@ class Work:
 
 
 def last_change(calls, work, now=None):
-    """(the call, the files) of the last change of the work nothing was run or looked at after, or (None, []). From the end back, so a
-    long conversation costs what its last piece of work costs. KI-638: a program started in the background after the change that has not ended is the check
-    under way: (None, []) until it ends, then it is judged like any other. One started before the change is none, nor one whose end the platform does not tell (end_unknown)."""
-    looked, waits, oldest = [], False, (now or rt.now_utc()) - RUNS_AT_MOST
+    """(the call, the files, None) of the last change of the work nothing was run or looked at after, or (None, [], None). From the end back, so a
+    long conversation costs what its last piece of work costs. KI-638: a program started in the background after the change that has not ended may be the check
+    under way: it is the third part until it ends, then it is judged like any other. One started before the change is none, nor one whose end the platform does not tell (end_unknown)."""
+    looked, waits, oldest = [], None, (now or rt.now_utc()) - RUNS_AT_MOST
     for at in range(len(calls) - 1, -1, -1):
         did = calls[at]
         if did.end is None or did.failed and did.name in WRITERS:
@@ -682,35 +682,37 @@ def last_change(calls, work, now=None):
         files, runs, folders, before = work.files(did)
         files = [f for f in files if not work.small(did, f)]
         if did.given.get("run_in_background") is True and did.later:
-            waits = waits or bool(runs) and not files and not did.failed and did.at >= oldest and did.given.get("end_unknown") is not True
+            if runs and not files and not did.failed and did.at >= oldest and did.given.get("end_unknown") is not True:
+                waits = waits or did
             runs = 0  # still running: it has not said anything yet
         elif runs and not files and not did.failed:
             files = work.changed_since(did, folders)
             runs = 1 + (runs > 1) if files else runs
             if not files:
-                return None, []
+                return None, [], None
         if files and work.copied(did, files):  # a draft that was run or opened, now put in its place
             files = [f for f in files if not work.seen_before(calls[:at], f.name)]
         if files and before and not did.failed and not did.later and set(files) <= set(before):  # sed -i x.py, then python x.py, in one line
             files = [f for f in work.changed_since(did, folders) if f not in before]
             if not files:
-                return None, []
+                return None, [], None
         if files:
             if not did.failed and (runs > 1 or runs and "<<" in str(did.given.get("command")) and not re.search(r"(?:^|[\s;&|/])py(?:thon)?[\d.]*(?:\.exe)?\s[^\n|;&]*<<", str(did.given.get("command")))):
-                return None, []  # wrote it, then ran it, in one line
+                return None, [], None  # wrote it, then ran it, in one line
             shown = [f for f in files if any(f.name in text for text in looked)]
             small = all(f.name.lower().endswith(DOC_FILES) for f in files) or did.name == "Edit" and len(str(did.given.get("new_string") or "")) < DOC_BIG
-            return (None, []) if waits or small and len(shown) == len(files) else (did, files)
+            return (None, [], None) if small and len(shown) == len(files) else (did, files, waits)
         if did.image and not did.failed or did.name.startswith("mcp__") and not NO_LOOK.search(did.name) and not did.failed:
-            return None, []  # a picture, a page or an outside tool was looked at after the change
+            return None, [], None  # a picture, a page or an outside tool was looked at after the change
         if not did.failed and (did.name not in ("Bash", "PowerShell", "Glob") or SHOWS.search(str(did.given.get("command") or ""))):
             looked.append(json.dumps(did.given, ensure_ascii=False) + did.text[:20000])
-    return None, []
+    return None, [], None
 
 
-def unverified(message, settings, base, transcript, now=None):
+def unverified(message, settings, base, transcript, now=None, under_way=None):
     """6.0.0 (N13): None when the conversation cannot be read; else {} or {"id", "files", "at"}: work of this conversation, or of an agent it
-    started that has ended, changed with nothing run or looked at since, and this message does not say so or show it."""
+    started that has ended, changed with nothing run or looked at since, and this message does not say so or show it. KI-638: a change whose check may still
+    run is not among them; the last one is added to the list UNDER_WAY, with that call as "runs", when it would have been one."""
     main = calls_of(transcript)
     if main is None:
         return None
@@ -721,12 +723,18 @@ def unverified(message, settings, base, transcript, now=None):
     newest = sorted((p for p in agents.glob("agent-*.jsonl") if p.stat().st_mtime >= since), key=lambda p: -p.stat().st_mtime)[:8] if agents.is_dir() else []
     for path in newest:
         theirs = calls_of(path, SEEN_BYTES // 4)
-        did, files = last_change(theirs[0], work, now) if theirs and theirs[2] else (None, [])
-        if did and last_change([did, *(c for c in calls if c.at > did.at)], work, now)[0] is did:
-            found.append((did, files))
-    did, files = max((f for f in found if f[0]), key=lambda f: f[0].at, default=(None, []))
-    if did is None:
-        return {}
+        did, files, runs = last_change(theirs[0], work, now) if theirs and theirs[2] else (None, [], None)
+        since_then = last_change([did, *(c for c in calls if c.at > did.at)], work, now) if did else (None,)
+        if did and since_then[0] is did:
+            found.append((did, files, runs or since_then[2]))
+    last = [max((f for f in found if f[0] and bool(f[2]) is waits), key=lambda f: f[0].at, default=None) for waits in (False, True)]
+    if last[1] and under_way is not None and (fact := unshown(message, base, calls, *last[1][:2])):
+        under_way.append({**fact, "runs": last[1][2]})
+    return unshown(message, base, calls, *last[0][:2]) if last[0] else {}
+
+
+def unshown(message, base, calls, did, files):
+    """The change DID made to FILES as a fact of unverified(), or {} when MESSAGE says why nothing was run, or shows what came out."""
     said = NOT_TESTED.search(message or "")
     if said and not NO_REASON.fullmatch(said["why"]):
         return {}
@@ -746,6 +754,26 @@ def unverified(message, settings, base, transcript, now=None):
             except (OSError, ValueError):
                 pass
     return {"id": f"{rt.iso(did.at)} {files[0].as_posix()}", "files": [f.name for f in files], "at": did.at}
+
+
+def on_screen(text):
+    """TEXT in one line, with what secret_mask.py finds in it taken out: before it is cut, so no half of a key is left (KI-638)."""
+    return " ".join(sibling("secret_mask").mask(str(text or ""))[0].split())
+
+
+def runs_line(fact):
+    """KI-638: (which program and which change, the line for the user) of a change that is not stopped because its check may still run. Only what
+    secret_mask.py leaves of the command, or the number of the job when that cannot be read."""
+    runs, names = fact["runs"], "、".join(fact["files"][:3]) + (f" 等 {len(fact['files'])} 個檔案" if len(fact["files"]) > 3 else "")
+    try:
+        name = on_screen(runs.given.get("command"))
+    except Exception:  # noqa: BLE001 - a command nobody could look through is not shown
+        name = ""
+    if not name:
+        job = re.search(r"\bID:\s*([\w-]+)", runs.text)
+        name = f"工作 {job[1]}" if job else "工作"
+    return (hashlib.sha256(f"{rt.iso(runs.at)} {runs.given.get('command')} {fact['id']}".encode("utf-8", "replace")).hexdigest()[:12],
+            f"背景的 {name[:60]}{'…' if len(name) > 60 else ''} 還在跑，{names} 的修改還沒驗證完")
 
 
 FENCED = re.compile(r"^[ \t]*(`{3,})[ \t]*([\w+#.-]*)[^\n`]*\n(.*?)^[ \t]*\1", re.M | re.S)
@@ -1295,7 +1323,7 @@ def rule_hint_lines(call, settings, base, now):
 def verdict(message, settings, base, now, strict=False, transcript=None, stopped=None, shown=None):
     """evaluate() without the plan tables: N16 / N17 / N2, the PO source check and N13. stopped: the change this conversation was already
     stopped for; it is not stopped for the same one again. "changed": the change N13 stops for now. shown,
-    "shown": the same for a proof this conversation never saw."""
+    "shown": the same for a proof this conversation never saw. "runs": the line for the user about a change whose check still runs (KI-638)."""
     try:
         result = closing(message, settings, base, now, transcript)
     except Exception as error:  # noqa: BLE001 - KI-624: work nobody could look for is not work that is done
@@ -1311,10 +1339,13 @@ def verdict(message, settings, base, now, strict=False, transcript=None, stopped
         if po is not None:
             result = {**result, "state": "BLOCK",
                       "why": (result["why"] + " | " + po) if result["state"] == "BLOCK" else po + " | " + result["why"]}
+    under_way = []
     try:
-        fact = None if settings["stop_gate"].get("done_needs_output") is False else unverified(message, settings, base, transcript, now)
+        fact = None if settings["stop_gate"].get("done_needs_output") is False else unverified(message, settings, base, transcript, now, under_way)
     except Exception as error:  # noqa: BLE001 - facts nobody can read: the check by words still stands
         fact, result = None, {**result, "notes": [*result["notes"], f"~ WARN N13 the conversation could not be read ({type(error).__name__}: {error}); judged by the words of the message"]}
+    if under_way and under_way[0]["id"] != stopped:
+        result = {**result, "runs": runs_line(under_way[0])}
     if fact is not None:
         if not fact or fact["id"] == stopped:
             try:
@@ -1534,11 +1565,11 @@ def still_open(call, base):
         found = calls_of(call.get("transcript_path"))
         if not found or call.get("agent_id"):
             return []
-        names = {id(d): " ".join(str(d.given.get("description") or d.given.get("command") or d.given.get("name") or d.name).split())[:60] for d in found[0]}
-        left = [names[id(d)] for d in found[0] if d.later and not d.failed]
+        left = [d for d in found[0] if d.later and not d.failed]
         servers = [d for d in found[0] if d.name.endswith("preview_start") and d.given.get("name") and not d.failed]
         stopped = max((n for n, d in enumerate(found[0]) if d.name.endswith("preview_stop")), default=-1)
-        left += [names[id(d)] for d in servers if found[0].index(d) > stopped]
+        left += [d for d in servers if found[0].index(d) > stopped]
+        left = [on_screen(d.given.get("description") or d.given.get("command") or d.given.get("name") or d.name)[:60] for d in left]
         if not left:
             return []
         text = f"這次開的程式還有 {len(left)} 個沒看到結束：{'、'.join(left[:4])}{'…' if len(left) > 4 else ''}。還要用就留著，不用的關掉"
@@ -1593,6 +1624,10 @@ def hook(call, settings, base, now, fmt, config=None):
     # KI-486: what a block says reaches the model by itself; why the turn may end is for the user only; a time that came is said once
     fresh, before, keys = rt.times_once(result["why"], rt.at(base, settings["stop_gate"].get("todo_file")), state.get("times") or [])
     before_all = json.dumps(state)
+    ran = state["runs"] if isinstance(state.get("runs"), list) else []
+    if result.get("runs") and not held and result["runs"][0] not in ran:  # KI-638: once for one program and one change. For the user alone: a platform that hands the lines of a stop to the model leaves this one out
+        print(f"STOP_GATE: RUNNING {result['runs'][1]}")
+        state["runs"] = [*ran, result["runs"][0]][-20:]
     local = [m for m in result.get("local") or [] if result["state"] != "BLOCK" or m in (state.get("local") or [])]  # KI-639: said now, or before; one that is gone is forgotten
     if local != (state.get("local") or []):
         state["local"] = local
@@ -1640,7 +1675,7 @@ def hook(call, settings, base, now, fmt, config=None):
     if again:
         return rt.hook_remind(f"STOP_GATE: REMIND (already blocked once) {result['why']}{tail}")
     state = {"hash": digest, "blocks": (state.get("blocks", 0) + 1) if state.get("hash") == digest else 1,
-             "consecutive": state.get("consecutive", 0) + 1, "at": rt.iso(now), "times": keys, "told": [m(p) for p in fresh for m in (mark, rule)], "later": state.get("later"), "local": local, "changed": result.get("changed") or state.get("changed"), "shown": result.get("shown") or state.get("shown")}
+             "consecutive": state.get("consecutive", 0) + 1, "at": rt.iso(now), "times": keys, "told": [m(p) for p in fresh for m in (mark, rule)], "later": state.get("later"), "local": local, "runs": state.get("runs"), "changed": result.get("changed") or state.get("changed"), "shown": result.get("shown") or state.get("shown")}
     lost = kept_state(path, state)
     if lost and not isinstance(call.get("stop_hook_active"), bool):  # neither this file nor the host counts the stops: it would hold for ever
         return rt.hook_remind(f"STOP_GATE: REMIND（本來要停下來，但{lost.partition('NOT_KEPT ')[2]}，這個平台也沒有說是第幾次收工；怕停不完，這次只提醒）{result['why']}")

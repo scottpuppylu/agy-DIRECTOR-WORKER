@@ -1,118 +1,25 @@
 {
  "schema": "dw-kept/1",
- "about": "6.1.0+agy.15: where each thing 6.0.1+agy.14 offered went, when it is not simply still there: the rows of this adapter only; those of the base are in tools/KEPT.json, which counts from 6.0.1 too. Check: python -I -X utf8 tools/regress_all.py --kept v6.0.1+agy.14",
- "from": "6.0.1+agy.14",
+ "about": "6.1.1+agy.16: where each thing 6.1.0+agy.15 offered went, when it is not simply still there: the rows of this adapter only; those of the base are in tools/KEPT.json, which counts from 6.1.0 too. Check: python -I -X utf8 tools/regress_all.py --kept v6.1.0+agy.15",
+ "from": "6.1.0+agy.15",
  "rows": [
   {
-   "kind": "check",
-   "name": "C4V AGY2: README says 3 overridden files",
-   "now": "C4V AGY2: VARIANT_SYNC.md says how many files are overridden",
-   "because": "KI-527：README 改成給人看的頁面，給 AI 讀的和維護用的節搬走；內容還在"
-  },
-  {
-   "kind": "check",
-   "name": "C4V AGY2: README.md says each agy sentence",
-   "now": "C4V AGY2: README.md or START.md says each agy sentence",
-   "because": "KI-527：README 改成給人看的頁面，給 AI 讀的和維護用的節搬走；內容還在"
-  },
-  {
-   "kind": "check",
-   "name": "KI-066 agy: start prompt point 1 names README, BOOTSTRAP, the 每輪必讀 docs and 12a",
-   "now": "KI-066 agy: START.md section 2 point 1 names itself, BOOTSTRAP, the 每輪必讀 docs and 12a",
-   "because": "KI-527：README 改成給人看的頁面，給 AI 讀的和維護用的節搬走；內容還在"
-  },
-  {
-   "kind": "check",
-   "name": "KI-066 agy: the README map marks four 每輪必讀 docs",
-   "now": "KI-066 agy: the START.md map marks four 每輪必讀 docs",
-   "because": "KI-527：README 改成給人看的頁面，給 AI 讀的和維護用的節搬走；內容還在"
-  },
-  {
    "kind": "section",
-   "name": "README.md#agydw：DIRECTOR-WORK 的 Antigravity 版",
-   "now": "README.md#DIRECTOR-WORK · Antigravity 版",
-   "because": "KI-527：README 改成給人看的頁面，給 AI 讀的和維護用的節搬走；內容還在（頁面標題改成這個版本的名字）"
-  },
-  {
-   "kind": "section",
-   "name": "README.md#安裝",
-   "now": "START.md#在 Antigravity 上",
-   "because": "KI-527：README 改成給人看的頁面，給 AI 讀的和維護用的節搬走；內容還在（安裝由代理照著做；細節在 adapters/antigravity/README.md）"
-  },
-  {
-   "kind": "section",
-   "name": "README.md#拿掉（NOT_PORTED）",
-   "now": "VARIANT_SYNC.md#拿掉（NOT_PORTED）",
-   "because": "KI-527：README 改成給人看的頁面，給 AI 讀的和維護用的節搬走；內容還在"
-  },
-  {
-   "kind": "section",
-   "name": "README.md#新增（只有這個變體有）",
-   "now": "VARIANT_SYNC.md#新增（只有這個變體有）",
-   "because": "KI-527：README 改成給人看的頁面，給 AI 讀的和維護用的節搬走；內容還在"
-  },
-  {
-   "kind": "section",
-   "name": "README.md#沿用上游（和基板逐位元組相同）",
-   "now": "VARIANT_SYNC.md#沿用上游（和基板逐位元組相同）",
-   "because": "KI-527：README 改成給人看的頁面，給 AI 讀的和維護用的節搬走；內容還在"
-  },
-  {
-   "kind": "section",
-   "name": "VARIANT_SYNC.md#從別的變體借的做法",
-   "now": "VARIANT_SYNC.md#跨變體借用",
-   "because": "這一節本來只寫「見 README 的〈跨變體借用〉」；那一節搬來這裡，指路的就不用了"
-  },
-  {
-   "kind": "section",
-   "name": "adapters/antigravity/plugin/director-work/rules/AGENTS.md#Core Layout (6.0.1+agy.14)",
-   "now": "adapters/antigravity/plugin/director-work/rules/AGENTS.md#Core Layout (6.1.0+agy.15)",
+   "name": "adapters/antigravity/plugin/director-work/rules/AGENTS.md#Core Layout (6.1.0+agy.15)",
+   "now": "adapters/antigravity/plugin/director-work/rules/AGENTS.md#Core Layout (6.1.1+agy.16)",
    "because": "版號換了，每次發版都會換"
   },
   {
    "kind": "section",
-   "name": "adapters/antigravity/plugin/director-work/rules/AGENTS.md#agy-DIRECTOR-WORKER (`agydw`) Plugin Rules (6.0.1+agy.14)",
-   "now": "adapters/antigravity/plugin/director-work/rules/AGENTS.md#agy-DIRECTOR-WORKER (`agydw`) Plugin Rules (6.1.0+agy.15)",
+   "name": "adapters/antigravity/plugin/director-work/rules/AGENTS.md#agy-DIRECTOR-WORKER (`agydw`) Plugin Rules (6.1.0+agy.15)",
+   "now": "adapters/antigravity/plugin/director-work/rules/AGENTS.md#agy-DIRECTOR-WORKER (`agydw`) Plugin Rules (6.1.1+agy.16)",
    "because": "版號換了，每次發版都會換"
   },
   {
    "kind": "check",
-   "name": "C4V A8 PostToolUse: write_to_file with a DISPATCH line (CodeContent) queues H-180D",
-   "now": "C4V A8 PostToolUse: write_to_file with a time that has not come (CodeContent) queues H-179",
-   "because": "KI-540：基板拿掉 H-180D（程式派工前自己查，不再叫總監去查）；這一題要看的是「寫檔工具的內容讀得到」，改用基板還有的提醒"
-  },
-  {
-   "kind": "old test",
-   "name": "test_ki_449_a_suggested_command_is_not_stopped",
-   "checks": [
-    "b20 antigravity, before the brief: `dw.py done` is told in dw.py",
-    "b20 antigravity, before the brief: `dw.py pretest` is told in have_it.py"
-   ],
-   "because": "KI-522、KI-559：6.1.0 的提醒新提到 dw.py done（交件檢查）和 dw.py pretest（送測前檢查），舊題沒見過就當成誤擋。這兩個會跑專案自己寫的檢查，初衷卡核准前停下是本來就有的規則，6.0.1 也停；核准後照跑。這一版同名的題把它們列在等初衷卡的清單，其他建議的指令照樣一個都不能停"
-  },
-  {
-   "kind": "old test",
-   "name": "test_must_read_reasons",
-   "checks": [
-    "must-read reasons: README.md lacks '`docs/"
-   ],
-   "because": "KI-527：6.1.0 把 README.md 改成給人看的介紹頁，檔案地圖（必讀的四份 docs 和 docs/10）搬到給 AI 讀的 START.md；舊題還在 README.md 找。這一版同名的題在 START.md 找同樣五個檔名，缺一個照樣不過"
-  },
-  {
-   "kind": "old test",
-   "name": "test_po_page_docs",
-   "checks": [
-    "po page docs: README.md lacks '選擇題和成品截圖都記在 `DIRECTOR/PO_PENDING.md`'"
-   ],
-   "because": "KI-527：6.1.0 把總監要照做的句子從 README.md 搬到 START.md，這一句一字不差在 START.md 第 4 點；舊題還在 README.md 找。這一版同名的題在 START.md 找，拿掉那一句照樣不過"
-  },
-  {
-   "kind": "old test",
-   "name": "test_readme_check_300",
-   "checks": [
-    "readme: this checkout's README passes as variant"
-   ],
-   "because": "KI-527：6.1.0 起介紹頁由程式產生並核對：頁面和圖上的檢查項數照資料夾裡的測試數，頁面上的說法各自登記一題證明它的測試。跑舊題時資料夾換成 6.0.1 的測試檔和登記表，數出來不一樣、新測試也找不到，readme_check.py 照規矩不過。這一版同名的題用自己的測試檔，照樣要過"
+   "name": "KI-556 agy {}: a late start counts, the answer comes 5 s after the process began",
+   "now": "KI-556 agy {}: a late start counts: its 2 s are taken from the 40",
+   "because": "KI-634：看秒數，電腦忙時會紅；改看剩下的時間有沒有扣掉啟動用掉的 2 秒，弄壞會紅"
   }
  ]
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-test suite for adapters/antigravity (agy-DIRECTOR-WORKER 6.1.0+agy.15).
+"""Self-test suite for adapters/antigravity (agy-DIRECTOR-WORKER 6.1.1+agy.16).
 
 Exercises R6 (`spec_gate_hook.py`), `agy_guard.py` (fail-closed, G00/G01/G02/AG43/G50/AG53,
 PowerShell `-Path:`, `find_by_name`, `--protect`, MCP mapping, `--pause-flag`, `--overwrite-utf8`),
@@ -2624,7 +2624,7 @@ def test_ki_359_agy_delivery(tmp):
 
 
 def test_ki_638_639_agy_the_stop_hook(tmp):
-    """6.1.1 KI-638, KI-639, through the installed Stop hook: a command the host moved to the background after the change is waited for, and the turn is held once it
+    """6.1.1 KI-638, KI-639, through the installed Stop hook: a command the host moved to the background after the change is waited for, with one line in the queue, once; the turn is held once it
     failed; begun before the change: held. A WARN of the project's own check goes to the queue once. A mutant of each."""
     repo, cid, brain, state = init_git_repo(tmp / "ki638_repo", {"src/app.py": "x = 1\n"}), "ki638-conv", tmp / "ki638_brain", tmp / "ki638_state"
     director, package = repo / "DIRECTOR", tmp / "ki638_pack"
@@ -2653,8 +2653,9 @@ def test_ki_638_639_agy_the_stop_hook(tmp):
     test = (_agy_step(3, "MODEL", "PLANNER_RESPONSE", "跑", tool_calls=[{"name": "run_command", "args": {"CommandLine": "python -m pytest -q", "Cwd": str(repo)}}]),
             _agy_step(4, "MODEL", "GENERIC", "Tool is running as a background task with task id: 1", status="RUNNING"))
     end = lambda step: _agy_step(5, "SYSTEM", "SYSTEM_MESSAGE", f'content=Task id "{cid}/task-{step}" finished with result: Command exited with code 1.')  # noqa: E731
-    held, _, seen = stop(cid, *edit, *test)
-    check("KI-638 agy: a test begun after the change still runs: not held", not held, seen)
+    line = "背景的 python -m pytest -q 還在跑，app.py 的修改還沒驗證完"
+    held, said, seen = stop(cid, *edit, *test)
+    check("KI-638 agy: a test begun after the change still runs: not held, and one line says so", not held and line in said, seen + said)
     check("KI-638 agy: it failed: the turn is held", stop(cid, *edit, *test, end(4))[0])
     check("KI-638 agy: begun before the change: held", stop("ki638-two", *test, *edit)[0])
     (package / "tools" / "local_checks" / "lamp.py").write_text("def check(gate, context):\n    return [('WARN', 'the lamp is old')]\n", encoding="utf-8")
@@ -2662,7 +2663,7 @@ def test_ki_638_639_agy_the_stop_hook(tmp):
     check("KI-639 agy: the same warning of a project check is queued once", shown == [True, False], str(shown))
     gate = package / "tools" / "stop_gate.py"
     whole = gate.read_text(encoding="utf-8")
-    for name, old, new, wrong in (("KI-638", "return (None, []) if waits or small", "return (None, []) if small", lambda: stop("ki638-three", *edit, *test)[0]),
+    for name, old, new, wrong in (("KI-638", "(did, files, waits)", "(did, files, None)", lambda: stop("ki638-three", *edit, *test)[0]),
                                   ("KI-639", "if mark not in heard]", "]", lambda: "the lamp is old" in [stop("ki639-two") for _ in range(2)][1][1])):
         gate.write_text(whole.replace(old, new), encoding="utf-8")
         check(f"{name} agy mutant killed", whole.count(old) == 1 and wrong())

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Antigravity hash-chained action audit & loop/injection scanner (6.1.0+agy.15).
+"""Antigravity hash-chained action audit & loop/injection scanner (6.1.1+agy.16).
 
 Reuses frozen base `tools/_common.py` (`exit_code_from`, `gate_status`, `find_repo`),
 `tools/audit_log.py`, `tools/loop_guard.py`, `tools/inject_scan.py`, and
@@ -28,7 +28,7 @@ def _load_common():
 
 _COMMON = _load_common()
 
-FALLBACK_VERSION = "6.1.0+agy.15"
+FALLBACK_VERSION = "6.1.1+agy.16"
 
 
 def read_rebuild_version(here=HERE):

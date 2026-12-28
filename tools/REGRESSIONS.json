@@ -7348,6 +7348,22 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a tool of a plug-in nobody has read about is given back every time when the question cannot be noted; the repair of the file is named first, turning the question off last and only with the yes of the user"
+    },
+    {
+      "name": "test_ki_638_a_check_under_way_is_waited_for",
+      "ki": "KI-638",
+      "added": "6.1.1",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a change whose check was begun after it and still runs is not stopped: the user reads one line, once for one program and one change, without a key in it, and the model does not; ended and failed, stopped, begun before the change or not seen to end for three hours: stopped"
+    },
+    {
+      "name": "test_ki_639_a_warning_of_the_project_is_said_once",
+      "ki": "KI-639",
+      "added": "6.1.1",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the same warning of a check in tools/local_checks/ is shown once in a conversation, again when it changed or came back; a block stops every time"
     }
   ]
 }
