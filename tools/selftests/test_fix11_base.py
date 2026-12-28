@@ -225,10 +225,11 @@ def test_fix11_a_secret_in_plain_words_is_masked(tmp):
     subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "audit_log.py"), "append", "--log", str(log)], input=json.dumps(call).encode("utf-8"), capture_output=True, cwd=tmp)
     said = log.read_text(encoding="utf-8")
     check("fix11 mask: the action log does not hold it", "MASKED:assignment" in said and "synthtail" not in said, said[-300:])
-    start = time.monotonic()
-    for text in ("token = f(" + "(" * 20000, "token = " + "a." * 20000, "token = f(x), " * 20000, '{"token":"' + "password=a(" * 9000):
-        mask.mask(text)
-    check("fix11 mask: a long line does not hold it up", time.monotonic() - start < 20, time.monotonic() - start)
+    long = ("token = f(" + "(" * 20000, "token = " + "a." * 5000, "token = f(x), " * 12000, '{"token":"' + "password=a(" * 9000)
+    cost = [round(effort(lambda: mask.mask(text)), 1) for text in long]  # noqa: B023 - called at once
+    check("fix11 mask: a long line does not hold it up", max(cost) < 10, cost)
+    module = mutant(TOOLS / "secret_mask.py", [('start) + 1, start - 2000)', 'start) + 1, 0)')], "fix11mask_whole_line")
+    killed("fix11 mask: the whole line is looked through at every name", module and effort(lambda: module.mask(long[2])) > 10)
     for what, swap in (("a line NAME=value", ("if joined and not inside:", "if False:")), ("a name in capitals", ("called = not capitals and", "called ="))):
         module = mutant(TOOLS / "secret_mask.py", [swap], "fix11mask")
         killed(f"fix11 mask {what}", module and wrong(module))

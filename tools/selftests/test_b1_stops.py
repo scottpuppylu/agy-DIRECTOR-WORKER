@@ -27,24 +27,34 @@ def test_b1_error_action_is_no_file(tmp):
 
 
 def test_b1_what_goes_with_a_repo(tmp):
-    """KI-376: a folder that holds a .git folder. Two worktrees stood on one of those once, and its commits were nowhere else."""
+    """KI-376: a folder that holds a .git folder. Two worktrees stood on one of those once, and its commits were nowhere else. 6.1.0 (KI-632): on a busy computer git was
+    not done in the 2 seconds a hook has for this; here it takes as long as it takes."""
     scope, guard = load_tool_240("check_scope"), load_tool_240("hook_guard")
     origin, base, _ = rel_origin(tmp, "b1_376")
     (base / "all").mkdir()
     clean = rel_clone(origin, base / "all" / "clean")
     plain = base / "plain"
     plain.mkdir()
-    check("b1 376: a clean pushed clone and a plain folder bring no line", scope.repo_note(clean) is None and scope.repo_note(plain) is None, scope.repo_note(clean))
+
+    def note_of(folder):
+        with own_clock():
+            return scope.repo_note(folder)
+    check("b1 376: a clean pushed clone and a plain folder bring no line", note_of(clean) is None and note_of(plain) is None, note_of(clean))
     rel_git(clean, "worktree", "add", "-q", "-b", "inside", str(base / "all" / "inside"))
-    check("b1 376: a worktree that goes with it is no loss elsewhere", "工作夾" not in str(scope.repo_note(base / "all")), scope.repo_note(base / "all"))
+    check("b1 376: a worktree that goes with it is no loss elsewhere", "工作夾" not in str(note_of(base / "all")), note_of(base / "all"))
     rel_git(clean, "worktree", "add", "-q", "-b", "side", str(base / "side"))
     rel_commit(clean, "1.1.0")
     rel_write(clean / "a.txt", "changed\n")
-    note = str(scope.repo_note(base / "all"))
+    note = str(note_of(base / "all"))
     check("b1 376: worktrees elsewhere, commits and changes are named", all(w in note for w in ("1 個工作夾", "side", "1 個提交沒推", "release 1.1.0", "沒提交的修改")), note)
     call = {"session_id": "s1", "cwd": str(base), "tool_name": "Bash", "tool_input": {}}
-    notes = " ".join(guard.released(call, "rm -r all", "bash", data=guard.load_rules(str(TOOLS / "guard_rules.json")))[2])
+    def first_try(takes):
+        with own_clock(lambda argv: takes):
+            return " ".join(guard.released(call, "rm -r all", "bash", data=guard.load_rules(str(TOOLS / "guard_rules.json")))[2])
+    notes = first_try(0)
     check("b1 376: the first try says it", "1 個提交沒推" in notes, notes)
+    notes = first_try(1.5)  # a second and a half for each question, and there are two seconds for all of them
+    check("b1 376: git is slow: the first try says that not all was looked at", "沒有查完" in notes, notes)
 
 
 def test_b1_the_talk_is_kept(tmp):

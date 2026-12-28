@@ -1,7 +1,7 @@
 {
   "schema": "dw-base-sync/1",
   "adapter": "adapters/antigravity/",
-  "base_commit": "42a1b531a9e2fe7a384b33717fd4da26b5190e25",
+  "base_commit": "2f78b330bbd6ffdaa30761744f5a84c79d50e2d4",
   "overrides": {
     "START.md": {
       "why": "the page an AI reads: section 1 (which version) is templates/readme/choose.md word for word, section 2 says how to read and set up on Antigravity, the file map has one more row (6.1.0, KI-527). README.md, README.en.md and assets/readme are made from the shared template and README_REPO.json, so they need no entry",
@@ -17,7 +17,7 @@
     },
     "tools/selftests/test_b20_suggested.py": {
       "why": "6.1.0: dw.py done and dw.py pretest run the project's own checks, so on Antigravity they wait for the approved brief like any other work; the list of what may wait says so. Offered to the base",
-      "base_sha256": "19c5e8bab76150ea9adae1a0a6dae44f23f1cf853beb2fadc89e3c82870b725f"
+      "base_sha256": "cfc687e034dea25ff7a13841140a4c8fb86f396e4cd5060bb68df2528770142d"
     },
     ".gitleaksignore": {
       "why": "6 lines more for the agy commits 5d9aa63, dc81e3f (test fixtures, a file's checksum or a field name; no real value), seen when a scan reads the whole history; a line names a commit, and these are only in agy",

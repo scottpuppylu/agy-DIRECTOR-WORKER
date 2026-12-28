@@ -110,10 +110,11 @@ def room_541(top):
 
 @contextlib.contextmanager
 def far_temp_541(top):
-    """The temporary folder of the system is another one: only what the project registered counts."""
+    """The temporary folder of the system is another one: only what the project registered counts. The 8 seconds the hook looks at most stand still."""
     kept, tempfile.tempdir = tempfile.tempdir, str(top)
     try:
-        yield
+        with own_clock():
+            yield
     finally:
         tempfile.tempdir = kept
 
@@ -153,7 +154,10 @@ def test_610_574_its_own_files_outside_every_project(tmp):
         check("610 574 the line that was given: goes", guard.asks_first(k.call(seen["its own folder"][1])) is None, seen["its own folder"][1])
         check("610 574 and in another conversation it does not", guard.asks_first({**k.call(seen["its own folder"][1]), "transcript_path": "gone.jsonl"}) is not None)
     env = dict(os.environ, TEMP=pad, TMP=pad, TMPDIR=pad)
-    do = lambda line: subprocess.run([sys.executable, *shlex.split(line)[1:]], cwd=k.repo, env=env, capture_output=True, encoding="utf-8", timeout=120)  # noqa: E731
+
+    def do(line):
+        with own_clock():
+            return subprocess.run([sys.executable, *shlex.split(line)[1:]], cwd=k.repo, env=env, capture_output=True, encoding="utf-8", timeout=120)
     was = {p.relative_to(k.pad).as_posix(): p.read_bytes() for p in (k.pad / "run1").rglob("*") if p.is_file()}
     moved = do(seen["its own folder"][1])
     back = do(next(iter(re.findall(r"找回：(.+)", moved.stdout)), "python -c 1"))
@@ -186,8 +190,9 @@ def test_610_541_its_own_temporary_files(tmp):
             return [f"{name}: {'asked' if may else 'let through'}" for name, (call, may) in cases.items() if (not only or name in only) and (module.asks_first(call) is None) != may]
     left = wrong(load_tool_240("hook_guard"))
     check(f"610 541 its own, and all others ({len(cases)})", not left, left)
-    code = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "hook_guard.py"), "--rules", str(TOOLS / "guard_rules.json"), "--mode", "block"], capture_output=True, encoding="utf-8",
-                          input=json.dumps(cases["its own folder"][0]), env=dict(os.environ, TEMP=str(tmp / "far"), TMP=str(tmp / "far"), TMPDIR=str(tmp / "far")), timeout=120)
+    with own_clock():
+        code = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "hook_guard.py"), "--rules", str(TOOLS / "guard_rules.json"), "--mode", "block"], capture_output=True, encoding="utf-8",
+                              input=json.dumps(cases["its own folder"][0]), env=dict(os.environ, TEMP=str(tmp / "far"), TMP=str(tmp / "far"), TMPDIR=str(tmp / "far")), timeout=120)
     check("610 541 the hook lets it go in every mode", code.returncode == 0 and "G10" not in code.stdout + code.stderr, code.stdout + code.stderr)
     settings = k.repo / "DIRECTOR" / "director_work.json"
     kept, guard = settings.read_text(encoding="utf-8"), load_tool_240("hook_guard")

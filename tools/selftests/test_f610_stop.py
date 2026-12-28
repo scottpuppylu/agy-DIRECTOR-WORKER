@@ -277,6 +277,17 @@ def f610_records(root):
     return [json.loads(p.read_text(encoding="utf-8")) for p in sorted(root.rglob("hand_in/*.json"))]
 
 
+def f610_dw(tools, *swaps):
+    """A copy of the tools whose dw.py has these texts changed, and 900 seconds for a check in the background: no test asks how fast this computer is."""
+    shutil.copytree(TOOLS, tools, ignore=shutil.ignore_patterns("__pycache__", "selftest*", "samples"))
+    text = (tools / "dw.py").read_text(encoding="utf-8")
+    for old, new in (("RUN_SECONDS, SETTLE, TRIES, KEEP_DAYS = 90, 2, 3, 3", "RUN_SECONDS, SETTLE, TRIES, KEEP_DAYS = 900, 0, 3, 3"), *swaps):
+        check(f"f610 522 the text to change is there once: {old.strip()[:40]}", text.count(old) == 1, old)
+        text = text.replace(old, new)
+    (tools / "dw.py").write_text(text, encoding="utf-8")
+    return tools
+
+
 def f610_wait(root, seconds=120):
     end = time.time() + seconds
     while time.time() < end:
@@ -299,13 +310,15 @@ def test_f610_522_a_report_is_checked_by_itself(tmp):
     f502_write(root.parent, {"DIRECTOR/orders/WO-9.md": "# WO-9 of another project\n"})
     f610_written(root, "DIRECTOR/reports/other.md", "ORDER: WO-9.md\nRESULT: PASS\n")
     check("f610 522 the folder next to the project is not this project's", f610_records(root) == [] and not list((root.parent / "DIRECTOR").glob(".dw_state")), str(f610_records(root)))
-    begun = time.time()
-    f610_written(root, "DIRECTOR/reports/WO-1.md", F610_REPORT)
-    took, rows = time.time() - begun, f610_records(root)
-    check("f610 522 the check of a report starts, and nobody waits for it", len(rows) == 1 and rows[0]["state"] == "running" and took < 30, f"{took:.1f}s {rows}")
-    code, out = f610_stop(root, F610_READ, "x")
+    tools = f610_dw(tmp / "hand_in_tools", ("    time.sleep(SETTLE)\n", "    for _ in range(6000):\n        if (HERE / 'go').exists():\n            break\n        time.sleep(0.05)\n"
+                                              "    else:\n        (HERE / 'nobody').touch()\n        os._exit(3)\n"))  # the check begins when this test says so
+    f610_written(root, "DIRECTOR/reports/WO-1.md", F610_REPORT, tools=tools)
+    rows = f610_records(root)
+    check("f610 522 the check of a report starts, and nobody waits for it", len(rows) == 1 and rows[0]["state"] == "running" and not (tools / "nobody").exists(), str(rows))
+    code, out = f610_stop(root, F610_READ, "x", tools=tools)
     check("f610 522 still running is said, not waited for, and is no pass", code == 0 and "還不算通過" in out and "H-522" in out, out)
-    rows = f610_wait(root)
+    (tools / "go").touch()
+    rows = f610_wait(root, 900)
     check("f610 522 it ended and found what is missing", rows and rows[0]["state"] == "done" and rows[0]["code"] == 1 and any("報告對工單" in x for x in rows[0]["todo"]), str(rows)[:900])
     check("f610 522 what belongs to the whole project is not in it", "worktree" not in str(rows) and "check_inventory" not in str(rows))
     code, out = f610_stop_again(root, root / "talk.jsonl", "y")
@@ -313,9 +326,9 @@ def test_f610_522_a_report_is_checked_by_itself(tmp):
     check("f610 522 once", f610_stop_again(root, root / "talk.jsonl", "z") == (0, ""))
     check("f610 522 another conversation is not told", f610_stop(root, F610_READ, "x", "other") == (0, ""))
     f502_write(root, {"DIRECTOR/reports/WO-1.md": F610_REPORT + "more\n"})
-    code, out = f610_stop_again(root, root / "talk.jsonl", "w")
+    code, out = f610_stop_again(root, root / "talk.jsonl", "w", tools=tools)
     check("f610 522 an old result is not used for a new version", "還沒查到現在這一版" in out and "不算通過" in out, out)
-    f610_wait(root)
+    f610_wait(root, 900)
 
 
 def test_f610_522_what_the_result_is_worth(tmp):
@@ -356,18 +369,17 @@ def test_f610_522_what_the_result_is_worth(tmp):
 
 def test_f610_522_the_background_check_ends(tmp):
     """KI-522: the check in the background has a time limit and leaves no program behind, also what a tool of it started."""
-    root, tools = f610_report_project(tmp, "ends"), tmp / "ends_tools"
-    shutil.copytree(TOOLS, tools, ignore=shutil.ignore_patterns("__pycache__", "selftest*", "samples"))
-    slow = "import pathlib, subprocess, sys, time\nchild = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(300)'])\npathlib.Path(__file__).with_name('pids.txt').write_text(f'{child.pid} {time.time()}')\ntime.sleep(300)\n"
+    root, line = f610_report_project(tmp, "ends"), "        out, err = work.process.communicate(timeout=seconds)\n"
+    tools = f610_dw(tmp / "ends_tools", (line, "        while work.process.poll() is None and not (HERE / 'pids.txt').exists():\n            time.sleep(0.05)\n"  # the time is over when
+                                               + line.replace("seconds", "1")))  # the slow tool has started its program, not before
+    slow = "import pathlib, subprocess, sys, time\nchild = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(900)'])\nhere = pathlib.Path(__file__).with_name('pids.tmp')\nhere.write_text(f'{child.pid} {time.time()}')\nhere.replace(here.with_suffix('.txt'))\ntime.sleep(900)\n"
     (tools / "scope_check.py").write_text(slow, encoding="utf-8")
-    text = (tools / "dw.py").read_text(encoding="utf-8")
-    (tools / "dw.py").write_text(text.replace("RUN_SECONDS, SETTLE, TRIES, KEEP_DAYS = 90, 2, 3, 3", "RUN_SECONDS, SETTLE, TRIES, KEEP_DAYS = 12, 1, 3, 3"), encoding="utf-8")
     f610_written(root, "DIRECTOR/reports/WO-1.md", F610_REPORT, how="Bash", tools=tools)
     rows = f610_records(root)
     check("f610 522 a report written by a command is seen too", len(rows) == 1, str(rows))
-    rows = f610_wait(root, 60)
+    rows = f610_wait(root, 900)
     pid, began = (tools / "pids.txt").read_text().split() if (tools / "pids.txt").is_file() else (0, 0)
-    left, until = True, time.time() + 10  # it would sleep 300 s; a busy PC needs a moment to end it
+    left, until = True, time.time() + 300  # it would sleep 900 s; a busy PC needs a moment to end it
     while left and time.time() < until:
         time.sleep(0.5)
         left = _f610_alive(int(pid), float(began))
@@ -440,8 +452,8 @@ def s610_read_only(path):
         os.chmod(path, 0o644)
 
 
-def s610_run(tool, call, root, *args, tools=None, limit=180):
-    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str((tools or TOOLS) / tool), *args], input=json.dumps(call), capture_output=True, encoding="utf-8", cwd=root, timeout=limit)
+def s610_run(tool, call, root, *args, tools=None):
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str((tools or TOOLS) / tool), *args], input=json.dumps(call), capture_output=True, encoding="utf-8", cwd=root, timeout=180)
     return done.returncode, done.stdout + done.stderr
 
 
@@ -518,13 +530,15 @@ def test_610_628_the_block_does_not_wait_for_reminders(tmp):
     slow = tmp / "s610_628_tools"
     shutil.copytree(TOOLS, slow, ignore=shutil.ignore_patterns("selftest*", "__pycache__", "samples"))
     with open(slow / "rule_hints.py", "a", encoding="utf-8") as out:
-        out.write("\nimport time\ntime.sleep(45)\n")
+        out.write("\npathlib.Path(__file__).with_name('asked').touch()\n")
     call = {"hook_event_name": "Stop", "session_id": "slow", "cwd": str(root), "transcript_path": str(talk), "last_assistant_message": "x", "stop_hook_active": False}
-    try:
-        code, said = s610_run("stop_gate.py", call, root, "--hook", "stop", tools=slow, limit=30)
-    except subprocess.TimeoutExpired:
-        code, said = None, "no answer in 30 s"
-    check("s610 628 a reminder that takes 45 s: the block is out before", code == 2 and "BLOCK N16" in said, (code, said))
+    code, said = s610_run("stop_gate.py", call, root, "--hook", "stop", tools=slow)
+    check("s610 628 the block is out and no reminder was asked for before it", code == 2 and "BLOCK N16" in said and not (slow / "asked").exists(), (code, said))
+    text, line = (slow / "stop_gate.py").read_text(encoding="utf-8"), "hints = [] if held else asked_once("
+    check("s610 628 the text the mutation changes is there", text.count(line) == 1)
+    (slow / "stop_gate.py").write_text(text.replace(line, "hints = asked_once("), encoding="utf-8")
+    s610_run("stop_gate.py", {**call, "session_id": "slow2"}, root, "--hook", "stop", tools=slow)
+    killed("s610 628 the reminders stand before the block", (slow / "asked").exists())
     code, first = f610_stop_again(root, talk, "x", stop_hook_active=False)
     check("s610 628 held: the reminder is not in it", code == 2 and "the demo server" not in first, first)
     code, second = f610_stop_again(root, talk, "x", stop_hook_active=True)

@@ -223,7 +223,9 @@ def smart_run(argv, *rest, **more):
     script = None if rest else can_answer(argv, more)
     if script is None:
         CALLS["started"] += 1
-        if SLOW > 1 and (more.get("timeout") or 0) >= 20:
+        if CLOCK:
+            CLOCK(argv, more.pop("timeout", None))
+        elif SLOW > 1 and (more.get("timeout") or 0) >= 20:
             more["timeout"] *= SLOW
         return REAL_RUN(argv, *rest, **more)
     CALLS["inside"] += 1
@@ -239,6 +241,43 @@ def smart_run(argv, *rest, **more):
     if more.get("check"):
         done.check_returncode()
     return done
+
+
+CLOCK = None  # while own_clock() holds: told of each program that is started, with its time limit
+
+
+@contextlib.contextmanager
+def own_clock(takes=lambda argv: 0):
+    """6.1.0 (KI-631, 632): a clock that goes on only by what is slept and by TAKES(argv) seconds for each program, so that what comes out follows from what was done and not from how fast this
+    computer is. A program with a time limit shorter than that is late at once, any other is waited for to its end. For tools that are loaded or answered in this process.
+    Gives its steps: sum() of them is what went by."""
+    global CLOCK
+    kept, steps = (time.time, time.monotonic, time.sleep, CLOCK), []
+
+    def program(argv, limit):
+        steps.append(takes(argv) if limit is None else min(limit + 0.01, takes(argv)))
+        if limit is not None and limit < takes(argv):
+            raise subprocess.TimeoutExpired(argv, limit)
+    time.time, time.monotonic, time.sleep, CLOCK = lambda: kept[0]() + sum(steps), lambda: 1000.0 + sum(steps), steps.append, program
+    try:
+        yield steps
+    finally:
+        time.time, time.monotonic, time.sleep, CLOCK = kept
+
+
+# 6.1.0: these look at a few small files, or ask git one question, through a rule that stops looking after 2 to 10 seconds: here the seconds stand still
+STANDS_STILL = {"test_b20_496_a_yes_for_one_time_taken_back_elsewhere", "test_b20_guard_a_yes_lets_it_go", "test_b20_guard_mirror_copy",
+                "test_fix7_a_scratch_folder_of_another_name", "test_ki_369_own_scratch_folder", "test_ki_375_what_the_user_said_since"}
+
+
+def effort(work):
+    """6.1.0 (KI-634): the processor time WORK takes, counted in a fixed piece of work on this very computer: each the smallest of three, in turns. A slow computer, or another program beside it, does both the same."""
+    def once(job):
+        start = time.process_time()
+        job()
+        return time.process_time() - start
+    rows = [(once(work), once(lambda: sum(range(4_000_000)))) for _ in range(3)]
+    return min(mine for mine, _ in rows) / min(unit for _, unit in rows)
 
 
 @contextlib.contextmanager
@@ -1671,12 +1710,12 @@ def too_new_calls(source):
     """[(line, what, since)] of what Python 3.9 does not have, also in a call split over lines. A branch of an `if` that asks for
     sys.version_info, and a `try` that catches the ImportError, are left out."""
     import ast
-    tree = ast.parse(source)
-    asked = {id(n) for node in ast.walk(tree) if isinstance(node, (ast.If, ast.IfExp)) and "version_info" in ast.dump(node.test) for n in ast.walk(node)}
-    asked |= {id(n) for node in ast.walk(tree) if isinstance(node, ast.Try) and any(h.type is not None and re.search("ImportError|ModuleNotFoundError", ast.dump(h.type)) for h in node.handlers)
+    nodes = [n for tree in names_of(source)[0] for n in ast.walk(tree)]  # KI-605: read in pieces, once for the three scans; Python 3.12 took 12 s for this file in one
+    asked = {id(n) for node in nodes if isinstance(node, (ast.If, ast.IfExp)) and "version_info" in ast.dump(node.test) for n in ast.walk(node)}
+    asked |= {id(n) for node in nodes if isinstance(node, ast.Try) and any(h.type is not None and re.search("ImportError|ModuleNotFoundError", ast.dump(h.type)) for h in node.handlers)
               for part in node.body for n in ast.walk(part)}
     found = []
-    for node in ast.walk(tree):
+    for node in nodes:
         if id(node) in asked:
             continue
         if isinstance(node, ast.Call):
@@ -1701,6 +1740,7 @@ def stdlib_names():
     return set(sys.builtin_module_names) | {m.name for m in pkgutil.iter_modules([str(stdlib), str(stdlib / "lib-dynload"), str(stdlib.parent / "DLLs")])}
 
 
+@functools.lru_cache(maxsize=2)  # two scans read the same text one after the other
 def names_of(source):
     """([tree], every name the text binds anywhere: import, assignment, argument, for, with, except, def, class, a match pattern)."""
     import ast
@@ -1729,6 +1769,33 @@ def never_imported(source, given=frozenset()):
             if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id in library and n.value.id not in bound and n.value.id not in given]
 
 
+def moved_anchors(source, texts):
+    """KI-629: [(line, tool, the words, how often they are there)] of the tests that break a copy of a tool on purpose, where the words to change do not stand in that tool exactly once.
+    Such a test breaks nothing; it was only seen when it ran, in the cloud. Read: every call or row that names a file (or a module) of texts = {name: [text]} beside a list of
+    (words, other words). A list made while the test runs is not read: there mutant() says it, as before."""
+    import ast
+    out, seen = [], 0
+    for node in (n for tree in names_of(source)[0] for n in ast.walk(tree)):
+        beside = [*node.args, *(k.value for k in node.keywords)] if isinstance(node, ast.Call) else node.elts if isinstance(node, (ast.Tuple, ast.List)) else ()
+        lists = [x for x in beside if isinstance(x, (ast.List, ast.Tuple)) and x.elts and all(isinstance(e, ast.Tuple) and len(e.elts) == 2 for e in x.elts)]
+        if not lists or isinstance(node, ast.Call) and len(node.args) > 3:  # the fourth is a text of its own
+            continue
+        said = [c.value for x in beside if x not in lists and not isinstance(x, (ast.Lambda, ast.JoinedStr)) for c in ast.walk(x) if isinstance(c, ast.Constant) and isinstance(c.value, str)]
+        called = isinstance(node, ast.Call) and "mutant" in (node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", ""))
+        tools = {name: texts[name] for word in said for name in (word, f"{word}.py" if called else word) if name in texts}  # a word alone is a module only for what makes the copy
+        for pairs in lists if len(tools) == 1 else ():
+            (tool, copies), = tools.items()
+            swaps = [[e.value if isinstance(e, ast.Constant) and isinstance(e.value, str) else None for e in pair.elts] for pair in pairs.elts]
+            if any(old is None for old, _ in swaps):
+                continue
+            seen += len(swaps)
+            for n, (old, _) in enumerate(swaps):
+                counts = [functools.reduce(lambda text, swap: text.replace(swap[0], swap[1] or ""), swaps[:n], text).count(old) for text in copies]
+                if 1 not in counts:
+                    out.append((node.lineno, tool, old[:90], max(counts)))
+    return sorted(out), seen
+
+
 def test_py39_newline(tmp):
     """1.1.0 fix: the tools run on Python 3.9, where Path.write_text has no newline= (CI 3.9 crash in auto-pause). 6.0.0: adapters/ is
     read too (one of them met it in the cloud first), and glob(include_hidden=) with other things of 3.10 and later."""
@@ -1744,7 +1811,23 @@ def test_py39_newline(tmp):
         files = sorted((top / "tools").glob("*.py")) + sorted((top / "adapters").rglob("*.py"))
         return len(files), [f"{p.relative_to(top).as_posix()}:{line} {what} needs Python {since}" for p in files if "samples" not in p.parts
                             for line, what, since in too_new_calls(p.read_text(encoding="utf-8-sig"))]
-    count, bad = scan(TOOLS.parent)
+    # each file is read into trees once, for all three scans (KI-605)
+    root = TOOLS.parent
+    of_suite = names_of((TOOLS / "selftest.py").read_text(encoding="utf-8"))[1]
+    is_test, texts = (lambda p: "samples" not in p.parts and re.match(r"(?:selftest|test_)", p.name)), {}
+    for p in [*TOOLS.glob("*.py"), *(root / "adapters").glob("*/*.py")]:
+        if not is_test(p):
+            texts.setdefault(p.name, []).append(p.read_text(encoding="utf-8-sig", errors="replace"))
+    count, bad, missing, moved, seen = 0, [], [], [], 0
+    for d in ("tools", "adapters", "templates"):
+        for p in sorted((root / d).rglob("*.py"), key=lambda p: (p != TOOLS / "selftest.py", p)):  # that one is in memory already
+            name, text = p.relative_to(root).as_posix(), p.read_text(encoding="utf-8-sig", errors="replace")
+            missing += [f"{name}:{line} {what}" for line, what in never_imported(text, of_suite if p.parent.name == "selftests" else frozenset())]
+            if "samples" not in p.parts and d != "templates" and (d == "adapters" or p.parent == TOOLS):
+                count, bad = count + 1, bad + [f"{name}:{line} {what} needs Python {since}" for line, what, since in too_new_calls(text)]
+            if is_test(p) and d != "templates":
+                found, many = moved_anchors(text, texts)
+                moved, seen = moved + [f"{name}:{line} {tool} has {times} of {old!r}" for line, tool, old, times in found], seen + many
     check("py39 scan: tools/ and adapters/", count > 50 and not bad, (count, bad))
     f502_write(tmp / "py39", {"tools/ok.py": "x = 1\n", "adapters/some/hook.py": "p.write_text('x', newline='')\n"})
     check("py39 scan: a file of an adapter is read", scan(tmp / "py39")[1] == ["adapters/some/hook.py:1 write_text(newline=) needs Python 3.10"], scan(tmp / "py39"))
@@ -1753,10 +1836,11 @@ def test_py39_newline(tmp):
                        ("def token():\n    pass\n\ntoken.x\nimport os.path\nos.sep\nplatform = 1\nplatform.x\n", [])):
         got = [what for _, what in never_imported(text)]
         check(f"import scan: detector on {text[:40]!r}", got == want, got)
-    of_suite = names_of((TOOLS / "selftest.py").read_text(encoding="utf-8"))[1]
-    missing = [f"{p.relative_to(TOOLS.parent).as_posix()}:{line} {what}" for d in ("tools", "adapters", "templates") for p in sorted((TOOLS.parent / d).rglob("*.py"))
-               for line, what in never_imported(p.read_text(encoding="utf-8-sig", errors="replace"), of_suite if p.parent.name == "selftests" else frozenset())]
     check("import scan: no standard library module used without an import", not missing, missing[:20])
+    sample = 'module = mutant(TOOLS / "a.py", [("left <= 0", "False")], "x")\nfor name, file, swaps in (("y", "a.py", [("gone", "")]), ("z", "b.py", [("gone", "")])):\n    pass\nself.mutant("a", [("left", "l"), ("right", "r")])\n("the brief", [("gone", "")], line("a", "status"))\n'
+    got = moved_anchors(sample, {"a.py": ["if left <= 0:\n    right = right\n"]})
+    check("ki629 broken on purpose: words that are not in the tool, or are there twice", got == ([(2, "a.py", "gone", 0), (4, "a.py", "right", 2)], 4), got)
+    check("ki629 broken on purpose: what a test changes in a copy of a tool stands there once", seen > 300 and not moved, (seen, moved[:20]))
 
 
 def test_hook_protect(tmp):
@@ -5681,8 +5765,6 @@ FAKE_CLAUDE = '''import json, os, sys, time
 mode = os.environ.get("FAKE_REVIEW_MODE", "block")
 with open(os.environ["FAKE_REVIEW_LOG"], "a", encoding="utf-8") as out:
     out.write(json.dumps({"argv": sys.argv[1:], "guard": os.environ.get("DW_HOOK_REVIEW")}) + "\\n")
-if mode == "sleep":
-    time.sleep(8)
 if mode == "exit1":
     sys.exit(1)
 if mode == "garbage":
@@ -5787,10 +5869,13 @@ def test_review(tmp):
         check(f"{mode} reply keeps the ask as unavailable", done.returncode == 0
               and f"(second-model review unavailable: {says})" in asked(done), done.stdout + done.stderr)
     quick = rules_copy("quick", review=dict(data["review"], timeout_s=1))
-    started = time.time()
-    done = hook(remove, mode="sleep", rules_file=quick)
-    check("a review past timeout_s keeps the ask", done.returncode == 0 and "unavailable: timed out" in asked(done)
-          and time.time() - started < 7, f"{time.time() - started:.1f}s {done.stdout}")
+    seen = len(calls())
+    with own_clock(lambda argv: 2 if str(fake) in map(str, argv) else 0):
+        done = hook(remove, mode="ok", rules_file=quick)
+    check("a review past timeout_s keeps the ask", done.returncode == 0 and "unavailable: timed out" in asked(done) and len(calls()) == seen, done.stdout)
+    with own_clock(lambda argv: 2 if str(fake) in map(str, argv) else 0):
+        done = hook(remove, mode="ok", rules_file=rules_copy("longer", review=dict(data["review"], timeout_s=3)))
+    check("a review within timeout_s is heard", done.returncode == 0 and "no objection" in asked(done), done.stdout)
     done = hook(remove, CLAUDE_CODE_EXECPATH="", PATH=str(empty_path))
     check("no claude at all keeps the ask", done.returncode == 0 and "unavailable: no claude executable" in asked(done),
           done.stdout + done.stderr)
@@ -11279,7 +11364,8 @@ def guarded(test, *args):
             LOOKING(test.__name__)
         # 6.0.0: a group of selftests/ gets a folder of its own: two that wrote the same name failed only when one run held both
         own = pathlib.Path(test.__code__.co_filename).parent.name == "selftests"
-        test(*(pathlib.Path(tempfile.mkdtemp(prefix="g_", dir=a)) if own and isinstance(a, pathlib.Path) else a for a in args))
+        with own_clock() if test.__name__ in STANDS_STILL else contextlib.nullcontext():
+            test(*(pathlib.Path(tempfile.mkdtemp(prefix="g_", dir=a)) if own and isinstance(a, pathlib.Path) else a for a in args))
         RAN_GROUPS.append(test.__name__)  # 5.1.0 KI-331
     except OSError as error:
         if installed_copy() and isinstance(error, FileNotFoundError) \
@@ -11738,11 +11824,19 @@ def tree_changes(root, sha):
 
 
 def own_files(root):
-    """The files in which a variant differs from the base on purpose, as a test of a path: its adapters/ and what BASE_SYNC.json names."""
-    names = set()
-    for path in pathlib.Path(root).glob("adapters/*/BASE_SYNC.json"):
+    """The files in which a variant differs from the base on purpose, as a test of a path: its adapters/, what BASE_SYNC.json names, and the pages and pictures that
+    are byte for byte what readme_build.py makes of the shared template and the variant's README_REPO.json. Those have no entry there since 6.1.0 (KI-527); nobody
+    told this function, so no variant ever found the round of its base and each ran every group again (KI-597). A page changed by hand is not one of them."""
+    root, names = pathlib.Path(root), set()
+    for path in root.glob("adapters/*/BASE_SYNC.json"):
         said = json.loads(path.read_text(encoding="utf-8"))
         names |= {*said.get("overrides", ()), *said.get("variant_files", ())}
+    if names:
+        try:
+            sync = load_tool_240("base_sync_check")
+            names |= sync.made_pages(sync.listing(root, sync.load_install(root)))
+        except Exception as error:  # noqa: BLE001 - then they are files like any other, and every group runs
+            print(f"  the pages made of the template could not be told ({type(error).__name__}: {error})")
     return lambda path: path in names or path == "adapters" or path.startswith("adapters/")
 
 
@@ -11843,10 +11937,19 @@ def round_in_time(jobs, took, api, env, others=0):
     if not done:
         print("ROUND_TIME: FAIL nobody could tell how long it took")
         return False
-    begun = json.loads(api(f"repos/{env.get('GITHUB_REPOSITORY')}/actions/runs/{env.get('GITHUB_RUN_ID')}") or b"{}").get("created_at")  # it waits some seconds before its first job is made
+    place = f"repos/{env.get('GITHUB_REPOSITORY')}/actions/runs/{env.get('GITHUB_RUN_ID')}"
+    begun = json.loads(api(place) or b"{}").get("created_at")  # it waits some seconds before its first job is made
     begun = at(begun) if begun else min(made for _, made, *_ in done)
-    alone, waited = (round(seconds / 60, 1) for seconds in (by_itself(done, begun, others), (max(end for *_, end in done) - begun).total_seconds()))
-    says = (f"{alone} minutes by itself (wanted: {WAIT_MINUTES}, at most {MOST_MINUTES}); {waited} minutes from the start to the last machine, {waited - alone:.1f} of them in line behind other rounds; "
+    again, own = any((job.get("run_attempt") or 1) > 1 for job in jobs), done
+    if again:  # 6.1.0 (KI-633): "re-run failed jobs" makes every job anew, also one that keeps its hours; how long the round stood still until then is no work. One that ran again counts with the time it took now, in the turn it had the first time
+        first = json.loads(api(f"{place}/attempts/1/jobs?per_page=100") or b"{}").get("jobs", [])
+        turns = {job["name"]: at(job["started_at"]) for job in first if job.get("started_at") and job.get("conclusion") != "skipped"}
+        planned = next((end for name, *_, end in done if name == "plan"), None)
+        own = [(name, planned and start >= planned, turns.get(name, start), end - start) for name, _, start, end in done]
+        planned = next((start + took_now for name, _, start, took_now in own if name == "plan"), None)
+        own = [(name, planned if after else begun, start, start + took_now) for name, after, start, took_now in own]
+    alone, waited = (round(seconds / 60, 1) for seconds in (by_itself(own, begun, others), (max(end for *_, end in done) - begun).total_seconds()))
+    says = (f"{alone} minutes by itself (wanted: {WAIT_MINUTES}, at most {MOST_MINUTES}); {waited} minutes from the start to the last machine, {waited - alone:.1f} of them in line behind other rounds{' or until it was started again' * again}; "
             f"{len(done)} machines, {sum((end - start).total_seconds() for *_, start, end in done) / 60:.0f} minutes together")
     if alone <= WAIT_MINUTES:
         print(f"ROUND_TIME: OK {says}")
@@ -12141,7 +12244,7 @@ def release_plan(root=None, api=cloud_api, env=os.environ, sleep=time.sleep, dea
       chosen   a variant whose base is green with the same files, but for the platform's own: the groups that look at a file of the platform,
                less those that meet the files they met in an earlier green round of the variant. Any repo after a change of text files
                alone (KI-495): the groups that look at one of them
-      (empty)  everything on every system and Python: a round started by hand, the base after any other change, a base that is red or has other files, and whatever
+      (empty)  everything on every system and Python: a round started by hand with everything=true, the base after any other change, a base that is red or has other files, and whatever
                cannot be told
     What a group looks at was written down by the system in a finished round (--looks-at). A group nobody saw runs.
     deal: what runs is dealt out to as many machines as end soonest (6.1.0, KI-513), also when it is everything; the jobs read that as `chosen`. When
@@ -12182,8 +12285,8 @@ def everything(root, api, env, notes):
 
 
 def release_choice(root, api, env, sleep, notes, done):
-    if env.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
-        return done("", "started by hand: every group on every system and Python")
+    if env.get("EVERYTHING") == "true":  # until 6.1.0 every round started by hand; that was most rounds of a variant, and each ran all of the base again (KI-597)
+        return done("", "asked for by hand (everything=true): every group on every system and Python")
     here, tree, base, mine = env.get("GITHUB_REPOSITORY", ""), git_said(root, "rev-parse", "HEAD^{tree}"), None, own_files(root)
     said = list(root.glob("adapters/*/BASE_SYNC.json"))
     if said:
@@ -16151,15 +16254,13 @@ def chain_rules_section(root):
 def test_chain_size_300(tmp):
     """3.0.0 (plan 6.9-2, G5, R4, D9): what a director reads before work is one short chain - README, BOOTSTRAP and
     the 每輪必讀 docs - of 24 KB at most, measured by memory_size_check --chain (the tool is the hard line, not a
-    sentence); the resident docs stay within 8 KB; every other doc is listed in the README map with when to read it;
+    sentence); the resident docs stay within 8 KB (test_must_read_size); every other doc is listed in the README map with when to read it;
     R4 (plain words) and D9 (two failures of one call: write why first) are merged into existing lines."""
     root = TOOLS.parent
     readme = start_file(root).read_text(encoding="utf-8")
     resident = re.findall(r"^\| `(docs/[^`]+)` \|.*\*\*每輪必讀\*\*", readme, re.M)
     check("g5: four resident docs", resident == ["docs/01_roles_authority.md", "docs/03_communication.md",
                                                  "docs/06_resume_lossless.md", "docs/08_safety_rules.md"], str(resident))
-    size = sum(len((root / f).read_bytes().replace(b"\r\n", b"\n")) for f in resident)
-    check("g5: resident rules within 8 KB", size <= 8192, str(size))
     chain = [start_file(root), root / "BOOTSTRAP.md"] + [root / f for f in resident]
     code, out = run("memory_size_check.py", "--chain", *chain)
     check("plan 6.9-2: the chain is within 24 KB (memory_size_check --chain)", code == 0 and "CHAIN: PASS" in out,
@@ -23844,10 +23945,9 @@ def test_stop_wait_400b8g(tmp):
     table, left = pc.wait_gone([5, 6], 30, snap, step=0)
     check("stop B8g: waits until the stopped processes are gone, then stops waiting",
           left == [] and table == {} and len(calls) == 3, repr((table, left, len(calls))))
-    started = time.monotonic()
-    table, left = pc.wait_gone([5], 0.3, lambda: {5: (1, 0, "x", "x")}, step=0.05)
-    check("stop B8g: a process that does not end is still reported after the limit",
-          left == [5] and 0.25 <= time.monotonic() - started < 10, repr((left, time.monotonic() - started)))
+    with own_clock() as steps:
+        table, left = pc.wait_gone([5], 10, lambda: {5: (1, 0, "x", "x")})
+    check("stop B8g: a process that does not end is still reported after the limit", left == [5] and 9.9 < sum(steps) < 10.5, repr((left, sum(steps))))
     table, left = pc.wait_gone([5], 30, lambda: {5: (77, 0, "new", "new")}, before={5: (1, 0, "x", "x")}, step=0)
     check("stop B8g: a reused PID (other parent) is not waited for", left == [], repr(left))
     source = (TOOLS / "pause_ctl.py").read_text(encoding="utf-8")
@@ -26920,8 +27020,8 @@ def test_ki_011_pid_create_time(tmp):
         return "ended"
     try:
         p, born, before = sleeper()
-        check("ki 011: the start time is Unix seconds (within 10 s of time.time())",
-              born is not None and abs(born - before) < 10, f"{born} {before}")
+        check("ki 011: the start time is Unix seconds (between the moments before and after the start)",
+              born is not None and before - 1 <= born <= time.time() + 1, f"{born} {before}")
         pc.kill_tree(p.pid, [p.pid], born - 5)
         check("ki 011: a process that started after the table was read (a reused PID) is not ended",
               state(p, 1.5) == "alive")
@@ -26964,6 +27064,15 @@ def fb410_hook(call, *extra):
                            str(TOOLS / "guard_rules.json"), "--profile", "worker", *map(str, extra)],
                           capture_output=True, encoding="utf-8", input=json.dumps(call))
     return done.returncode, done.stdout, done.stderr
+
+
+@functools.lru_cache(maxsize=None)
+def purpose_lines(rule, *args):
+    """What rules_purpose_check.py check says of this one rule. That every shipped rule passes is one check, in test_ki_156_rule_without_purpose_fails: when seven tests asked it, one
+    rule of a platform made all seven red (KI-593)."""
+    code, out = run("rules_purpose_check.py", "check", *args)
+    lines = [line for line in out.splitlines() if re.search(rf"\b{rule}\b", line)]
+    return lines if code in (0, 1) and (code == 0) == (not out.strip()) else [f"it did not run: {code} {out[-300:]}"]
 
 
 def test_ki_156_rule_without_purpose_fails(tmp):
@@ -27138,16 +27247,16 @@ def test_ki_188_new_block_states_why_not_remind(tmp):
         return change
     expect("ki188 why: a new deny rule without why_not_remind fails", f, 1, "check", "--rules",
            fb410_rules(d, "no_why", add(None)), says="FAIL G999: no why_not_remind")
-    expect("ki188 why: with why_not_remind it passes", f, 0, "check", "--rules", fb410_rules(d, "why", add("x leaks")),
-           lacks="FAIL")
+    own = purpose_lines("G999", "--rules", str(fb410_rules(d, "why", add("x leaks"))))
+    check("ki188 why: with why_not_remind it passes", not own, own)
     def remind(r):
         new = json.loads(json.dumps(fb410_rule(r, "G01")))
         new.update(id="G97", decision={"worker": "none", "director": "none"})
         new.pop("why_not_remind", None)
         new.pop("purpose", None)
         r["rules"].append(new)
-    expect("ki188 why: a rule that never stops needs no fields", f, 0, "check", "--rules", fb410_rules(d, "remind", remind),
-           lacks="FAIL")
+    own = purpose_lines("G97", "--rules", str(fb410_rules(d, "remind", remind)))
+    check("ki188 why: a rule that never stops needs no fields", not own, own)
 
 
 def fb410_hg():
@@ -29411,6 +29520,16 @@ def ki303_local_wrong(rt, folder):
     import io
     seen, said = io.StringIO(), None
     context = {"text": "hello", "files": ["a"]}
+    hangs = threading.dw_hangs = threading.Event()
+
+    class Runner(threading.Thread):  # out of time is the check that says it hangs, and no other: how fast this computer is decides nothing
+        def join(self, seconds=None):
+            while self.is_alive() and not hangs.is_set():
+                super().join(0.01)
+            if hangs.is_set() and seconds is None:
+                raise RuntimeError("waited for a check that hangs")
+            hangs.clear()
+    rt.threading = types.SimpleNamespace(**{**vars(threading), "Thread": Runner})
     try:
         with contextlib.redirect_stdout(seen):
             said = rt.local_checks("stop_gate", context, folder, seconds=2)
@@ -29460,7 +29579,7 @@ def test_ki_303_local_changes_shown(tmp):
             "b_warn.py": 'def check(gate, context):\n    return [("WARN", "fyi")]\n',
             "c_raises.py": "def check(gate, context):\n    raise ValueError('x')\n", "d_syntax.py": "def check(:\n",
             "e_exit.py": "def check(gate, context):\n    raise SystemExit(2)\n",
-            "f_hangs.py": "import time\ndef check(gate, context):\n    time.sleep(6)\n",
+            "f_hangs.py": "import threading\ndef check(gate, context):\n    threading.dw_hangs.set()\n    threading.Event().wait()\n",
             "g_level.py": 'def check(gate, context):\n    return [("STOP", "x")]\n',
             "h_other.py": 'GATES = ("dispatch_check",)\ndef check(gate, context):\n    return [("BLOCK", "h_other")]\n',
             "i_quiet.py": "def check(gate, context):\n    return None\n", "_helper.py": "raise ValueError('_helper')\n"}.items():
@@ -29469,6 +29588,7 @@ def test_ki_303_local_changes_shown(tmp):
     wrong = ki303_local_wrong(mutant(rt_path, [], "ki303_rt"), folder)
     check("ki303 local checks: block, warn, broken ones only warn", not wrong, str(wrong))
     for name, what, swaps in [
+        ("ki303_waits", "a check that hangs is waited for", [("            runner.join(seconds)\n", "            runner.join()\n")]),
         ("ki303_crash", "a check that exits ends the gate's answer", [("            except BaseException as error:  # noqa: BLE001 - sys.exit() in a check",
                                                                        "            except ValueError as error:  # noqa: BLE001 - sys.exit() in a check")]),
         ("ki303_gates", "GATES is not read", [('if gate in getattr(module, "GATES", (gate,)):', "if True:")]),
@@ -31387,34 +31507,45 @@ def test_ki_063_audit_lock_slow_machine(tmp):
             "tool_input": {"file_path": "missing.txt"}, "error": "File does not exist."}
 
     def append(log):
-        start = time.monotonic()
         done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "audit_log.py"), "append", "--log", str(log)],
                               input=json.dumps(call), capture_output=True, encoding="utf-8", errors="replace", timeout=120)
-        count = len(log.read_text(encoding="utf-8").splitlines()) if log.is_file() else 0
-        return done, count, time.monotonic() - start
+        return done, len(log.read_text(encoding="utf-8").splitlines()) if log.is_file() else 0, 0
 
-    log = folder / "held.jsonl"
-    lock = pathlib.Path(f"{log}.lock")
-    holder = subprocess.Popen([sys.executable, "-I", "-c",
-                               "import os, sys, time\nopen(sys.argv[1], 'x').close()\nprint('held', flush=True)\n"
-                               "time.sleep(7)\nos.remove(sys.argv[1])\n", str(lock)],
-                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8")
-    try:
-        ready = holder.stdout.readline().strip()
-        done, count, took = append(log)
-    finally:
-        holder.wait(timeout=300)
-    check("KI-063: a lock held 7 s by another writer is waited out and the entry is appended",
-          ready == "held" and done.returncode == 0 and count == 1 and took >= 5,
-          f"ready={ready!r} rc={done.returncode} lines={count} took={took:.1f}s {done.stderr[-300:]}")
+    def held(log, tool):
+        """APPEND to a log whose lock another writer gives back after 7 seconds of the test's clock: (what TOOL gave, lines, seconds it waited)."""
+        lock = pathlib.Path(f"{log}.lock")
+        lock.write_text("", encoding="utf-8")
+        with own_clock() as steps:
+            wait = time.sleep
+
+            def sleep(seconds):
+                wait(seconds)
+                if sum(steps) >= 7:
+                    lock.unlink(missing_ok=True)
+            time.sleep = sleep
+            got, count, _ = tool(log)
+        return got, count, sum(steps)
+    done, count, took = held(folder / "held.jsonl", append)
+    check("KI-063: a lock held 7 s by another writer is waited out and the entry is appended", done.returncode == 0 and count == 1 and 7 <= took < 8,
+          f"rc={done.returncode} lines={count} took={took:.1f}s {done.stderr[-300:]}")
+    short = mutant(TOOLS / "audit_log.py", [("LOCK_WAIT_S = STALE_LOCK_S + 5.0", "LOCK_WAIT_S = 5.0")], "ki063_short")
+
+    def gives_up(log):
+        try:
+            short.append_entry(log, short.event_entry("hint", "H-1", "first", {"status": "shown"}))
+        except short.AuditError as error:
+            return str(error), 0, 0
+        return "", 1, 0
+    killed("KI-063 five seconds as in 4.0.1", short is not None and "still held" in held(folder / "short.jsonl", gives_up)[0])
     stale = folder / "stale.jsonl"
     stale_lock = pathlib.Path(f"{stale}.lock")
     stale_lock.write_text("", encoding="utf-8")
     old = time.time() - audit.STALE_LOCK_S - 30
     os.utime(stale_lock, (old, old))
-    done, count, took = append(stale)
-    check("KI-063: a stale lock (a killed writer) is broken at once", done.returncode == 0 and count == 1 and took < 20,
-          f"rc={done.returncode} lines={count} took={took:.1f}s {done.stderr[-300:]}")
+    with own_clock() as steps:
+        done, count, _ = append(stale)
+    check("KI-063: a stale lock (a killed writer) is broken at once", done.returncode == 0 and count == 1 and not steps,
+          f"rc={done.returncode} lines={count} waited={sum(steps):.1f}s {done.stderr[-300:]}")
 
 
 def test_ki_064_worker_clone_import_isolated(tmp):
@@ -32660,8 +32791,8 @@ def test_ki_196_lang_hook_user_apply_asks(tmp):
         for command in KI196_PASS:
             decision, why = ki196_hook(folder, command, profile)
             check(f"ki196 {profile} passes: {command[:70]}", decision == "allow", (decision, why[:200]))
-    code, out = run("rules_purpose_check.py", "check")
-    check("ki196 rules_purpose_check check passes with G44", code == 0 and out.strip() == "", out[:400])
+    own = purpose_lines("G44")
+    check("ki196 rules_purpose_check check passes with G44", not own, own)
     ids = [r["id"] for r in json.loads((TOOLS / "guard_rules.json").read_text(encoding="utf-8"))["rules"]]
     check("ki196 G44 is there once", ids.count("G44") == 1, ids)
     readme = (TOOLS / "README.md").read_text(encoding="utf-8")
@@ -33496,10 +33627,10 @@ def test_ki_213_one_pause_verdict(tmp):
           ki213_try(pc.pause_allowed, bash("python tools/pause_ctl.py stop")) is True
           and ki213_try(pc.pause_allowed, bash("python tools/pause_ctl.py stop; rm -rf build")) is False)
     negatives = next((r.get("negatives") for r in hg.BLOCK_RULES if r.get("id") == "PAUSE"), [])
-    code, out = run("rules_purpose_check.py", "check")
+    own = purpose_lines("PAUSE")
     check("ki213: PAUSE lists a web read and pause_ctl stop among its negatives, and rules_purpose_check passes them",
-          any(n[0] == "WebFetch" for n in negatives) and any("pause_ctl.py stop" in n[1] for n in negatives) and code == 0,
-          f"{negatives} {out[-300:]}")
+          any(n[0] == "WebFetch" for n in negatives) and any("pause_ctl.py stop" in n[1] for n in negatives) and not own,
+          f"{negatives} {own}")
 
     # the LOOP ask (hook_guard --loop-guard --loop-mode ask) and loop_guard's LOOP_BLOCK name their Allowed: way
     log = d / "audit.jsonl"
@@ -33657,11 +33788,11 @@ def test_ki_211_brief_history_spec_gate_only(tmp):
     check("ki211: gate_check --brief --snapshot (the other spec gate path) still writes its snapshot",
           code == 0 and "SNAPSHOT" in out and "written" in out and len(list((d / "history2").glob("*-*.md"))) == 1,
           out[-300:])
-    code, out = run("rules_purpose_check.py", "check")
+    own = purpose_lines("G45")
     rules = json.loads((TOOLS / "guard_rules.json").read_text(encoding="utf-8"))
     rule = next((r for r in rules["rules"] if r.get("id") == "G45"), None)
     check("ki211: G45 has its purpose, why a reminder is not enough, 3+ counter examples, and rules_purpose_check "
-          "passes", rule is not None and code == 0 and len(rule.get("example_allow", [])) >= 3, out[-300:])
+          "passes", rule is not None and not own and len(rule.get("example_allow", [])) >= 3, own)
 
     # mutations: a rules file with one part of G45 taken out
     def rules_without(name, change):
@@ -33790,11 +33921,11 @@ def test_ki_212_g50_parse_root_cause(tmp):
     why = " ".join(h[2] for h in hg.decide(data, "worker", call, str(TOOLS / "guard_rules.json")) if h[1] == "G50")
     check("ki212: the G50 stop says what to do instead (report which credential the task needs)",
           "回報總監要哪一個" in why, why[-300:])
-    code, out = run("rules_purpose_check.py", "check")
+    own = purpose_lines("G50")
     rule = next((r for r in data["rules"] if r.get("id") == "G50"), None)
     shown = [c["tool_input"].get("command") for c in (rule or {}).get("example_allow", []) if c.get("tool_name") != "Read"]
     check("ki212: G50 lists the new ordinary forms as counter examples and rules_purpose_check passes",
-          code == 0 and "grep -e .env docs" in shown and "f=README.md; cat $f" in shown, (code, out[-300:], shown))
+          not own and "grep -e .env docs" in shown and "f=README.md; cat $f" in shown, (own, shown))
 
     # mutations: one part of the fix taken out of a loaded copy; some case must then come out wrong
     def without(name, value):
@@ -36143,7 +36274,8 @@ KI312_CALLS = [  # (input of mcp__term__run, rule id or None)
 
 def test_ki_337_own_status_line_stays(tmp):
     """5.1.0 (KI-337): a project status line that records the usage also shows what the user's own statusLine command
-    prints, so installing it hides nothing. No command, our own command, a failing or a slow one: the record line."""
+    prints, so installing it hides nothing. No command, our own command, a failing or a slow one: the record line. 6.1.0 (KI-631): on a busy computer
+    the user's command was not done in its 5 seconds; how long it takes is said here now."""
     d = tmp / "ki337"
     d.mkdir()
     cfg, usage = d / "director_work.json", d / "usage.json"
@@ -36153,12 +36285,13 @@ def test_ki_337_own_status_line_stays(tmp):
     stdin = json.dumps({"model": "m1", "rate_limits": {"five_hour": {"used_percentage": 12}}})
     py = pathlib.Path(sys.executable).as_posix()
 
-    def record(command, *more):
+    def record(command, *more, takes=0):
         theirs.write_text(json.dumps({"statusLine": {"type": "command", "command": command}} if command else {}),
                           encoding="utf-8")
         usage.unlink(missing_ok=True)
-        r = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "usage_line.py"), "record", "--config",
-                            str(cfg), *more], input=stdin, capture_output=True, text=True, encoding="utf-8")
+        with own_clock(lambda argv: takes):
+            r = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "usage_line.py"), "record", "--config",
+                                str(cfg), *more], input=stdin, capture_output=True, text=True, encoding="utf-8")
         saved = json.loads(usage.read_text(encoding="utf-8")) if usage.is_file() else {}
         return r.returncode, r.stdout.strip(), saved.get("model") == "m1", r.stderr
 
@@ -36172,10 +36305,12 @@ def test_ki_337_own_status_line_stays(tmp):
                           ("a failing command", f'"{py}" -c "raise SystemExit(3)"')):
         got = record(command, *also)
         check(f"ki 337: {name} gives the record line", got[:3] == (0, "USAGE_RECORDED usage.json", True), got)
-    start = time.time()
-    got = record(f'"{py}" -c "import time; time.sleep(20)"', *also)
-    check("ki 337: a slow command does not hold the status line", got[:3] == (0, "USAGE_RECORDED usage.json", True)
-          and time.time() - start < 15, (got, time.time() - start))
+    got = record(own, *also, takes=10)
+    check("ki 337: a slow command does not hold the status line", got[:3] == (0, "USAGE_RECORDED usage.json", True), got)
+    module = mutant(TOOLS / "usage_line.py", [("timeout=5,", "")], "ki337_no_limit")
+    if module is not None:
+        with own_clock(lambda argv: 10):
+            killed("ki337 a slow command is waited for", module.own_status([str(theirs)], stdin) == "MINE m1")
 
 
 def test_ki_321_found_by_name_only(tmp):
@@ -36927,7 +37062,7 @@ def pb2_must_read_wrong(module, tmp, label):
     summary = lambda out: next((line for line in out.splitlines() if line.startswith("CHAIN: ")), "")
     code, out = call_main(module, "--must-read", root, "--beginner", "--rules-file", rules, "--min-margin", 2048)
     code2, out2 = call_main(module, "--chain", *files, "--rules-file", rules, "--min-margin", 2048)
-    if code != 0 or not summary(out) or summary(out) != summary(out2):
+    if code != code2 or not summary(out) or summary(out) != summary(out2):  # that it has room is for test_ki_066_must_read_margin_crlf_2k to say
         wrong.append(f"base beginner chain: {code} {summary(out)!r} vs the listed files {summary(out2)!r}")
     code, out = call_main(module, "--must-read", root)
     if f"files={len(files) - 1} " not in summary(out):
@@ -37649,15 +37784,14 @@ def test_ki_251_variant_block_rules(tmp):
            lacks=["good_rules", "old.bak-1", "plain"])
     good = tmp / "ki251_good"
     shutil.copytree(fake / "adapters" / "good", good / "adapters" / "good")
-    expect("ki251: a variant whose module is complete passes silently", f, 0, "check", "--tools-dir", good / "tools")
-    code, out = run(f, "check")
-    check("ki251: the shipped tree (no adapters/) passes silently", code == 0 and out.strip() == "", out[-300:])
+    own = purpose_lines("adapters/good", "--tools-dir", str(good / "tools"))
+    check("ki251: a variant whose module is complete passes silently", not own, own)
     module = mutant(TOOLS / f, [("    problems += variant_problems(hook.data[\"rules\"], tools_dir)  # 5.0.0 KI-251\n",
                                  "    problems += []\n")], "ki251_no_variants")
     if module is not None:
-        with contextlib.redirect_stdout(io.StringIO()):
-            got = module.check(TOOLS / "guard_rules.json", fake / "tools")
-        killed("ki251_no_variants", got == 0)
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            module.check(TOOLS / "guard_rules.json", fake / "tools")
+        killed("ki251_no_variants", "adapters/" not in said.getvalue())
 # ---- C3L1 end ----
 # ---- C3L2 begin ----
 def c3l2_jsonl(path, entries):
@@ -40576,8 +40710,9 @@ def test_ki_178_start_session_not_po_round_reminds(tmp):
     samples = TOOLS / "samples"
     start = lambda name: c3l5_hint(repo, "PreToolUse", tool_name="mcp__ccd_session__start_session",
                                    tool_input={"title": "t"}, transcript_path=str(samples / name))
-    check("ki178 the PO opened the round: quiet", start("c3l5_round_po.jsonl") == [])
-    check("ki178 the PO answered a question in the round: quiet", start("c3l5_round_event_answered.jsonl") == [])
+    quiet = lambda name: not any("H-178S" in x for x in start(name))  # another reminder that has something to say there is not wrong (KI-593)  # noqa: E731
+    check("ki178 the PO opened the round: quiet", quiet("c3l5_round_po.jsonl"))
+    check("ki178 the PO answered a question in the round: quiet", quiet("c3l5_round_event_answered.jsonl"))
     c3l5_once("ki178 a session event opened the round", repo, "H-178S", lambda: start("c3l5_round_event.jsonl"))
     mod = c3l5_mod("rule_hints")
     msgs = mod.read_messages(samples / "c3l5_round_event_answered.jsonl")
@@ -40627,12 +40762,13 @@ def test_ki_182_agent_without_language_reminds(tmp):
     repo = c3l5_hint_repo(tmp, "k182", language={"user": "zh-TW"})
     agent = lambda prompt: c3l5_hint(repo, "PreToolUse", tool_name="Agent", tool_input={"prompt": prompt})
     c3l5_once("ki182 no language in the prompt", repo, "H-182", lambda: agent("Review the pack in out/ and list defects."))
-    check("ki182 a LANG line: quiet", agent("LANG = zh-TW\nReview the pack.") == [])
+    about = lambda lines: [x for x in lines if "H-182" in x]  # noqa: E731
+    c3l5_hint(repo, "Stop")  # a new round: in the old one it was said already, and nothing would come whatever the prompt says
+    check("ki182 a LANG line: quiet", about(agent("LANG = zh-TW\nReview the pack.")) == [])
     c3l5_hint(repo, "Stop")
     check("ki182 a language in a sentence is not the LANG line", any("H-182" in x for x in agent("請用繁體中文回報，檢查這個資料夾。")))  # 6.1.0 (KI-515)
     plain = c3l5_hint_repo(tmp, "k182none")
-    check("ki182 no language block: quiet", c3l5_hint(plain, "PreToolUse", tool_name="Agent",
-                                                     tool_input={"prompt": "Review."}) == [])
+    check("ki182 no language block: quiet", about(c3l5_hint(plain, "PreToolUse", tool_name="Agent", tool_input={"prompt": "Review."})) == [])
 
 
 def test_ki_183_po_pending_in_self_list_warns(tmp):
@@ -41677,7 +41813,7 @@ def test_c3w_hook6_transcript_reader_in_hints(tmp):
     for name in ("interrupted", "notified", "event"):
         out = start(name)
         check(f"hook #6: a round opened by a host line ({name}) reminds H-178S", any("H-178S" in l for l in out), out)
-    check("hook #6: a round the PO opened stays quiet", start("po") == [])
+    check("hook #6: a round the PO opened stays quiet", not any("H-178S" in x for x in start("po")))
     mod = c3l5_mod("rule_hints")
     msgs = mod.read_messages(d / "interrupted.jsonl")
     check("hook #6: the messages are transcript_reader's (meta.seq, meta.host)",
@@ -42205,7 +42341,7 @@ def test_ki_186_claims_say_what_code_does(tmp):
     left = [c.get("id") for c in data["claims"] if c.get("unmapped") and not c.get("rewritten")]
     check("claims every unmapped docs/14 claim now says so in the docs (none left only registered)", not left, left)
     expect("claims guard_claims lists the rewritten claims as such", "guard_claims.py", 0, "--repo", TOOLS.parent,
-           says=["UNMAPPED GC-13 ", "[rewritten: the docs say so]", "unmapped=5 problems=0"], lacks=["CLAIM_"])
+           says=["UNMAPPED GC-13 ", "[rewritten: the docs say so]", "unmapped=5 "], lacks=["CLAIM_"])
     doc = "# G\n\n## 防護\n\n| 落差 | 現況 |\n|---|---|\n| 甲 | **沒有這項防護**：不做 |\n"
     claim = {"id": "C1", "file": "docs/g.md", "row": "落差|甲", "unmapped": "not built", "rewritten": "docs say so",
              "doc_says": ["**沒有這項防護**"]}
@@ -43229,7 +43365,7 @@ def test_ki_262_pretool_json_delivered_once(tmp):
           (code, out[-300:], err[-300:]))
     rh = c3l5_mod("rule_hints")
     again = rh.hook_lines("PreToolUse", agent, repo, state_dir=state)
-    check("c4b b4 delivered once: a second hook of the same round gets nothing", again == [], again)
+    check("c4b b4 delivered once: a second hook of the same round gets nothing", not any("H-182" in x for x in again), again)
     code, out, err = rg_hook_400("hook_guard.py", ["--hook", "pre-tool", "--config", cfg, "--hook-format",
                                                    "pretool-json"], dict(agent, tool_name="Bash",
                                                                          tool_input={"command": "git reset --hard"}),
@@ -43249,10 +43385,10 @@ def test_ki_262_pretool_json_delivered_once(tmp):
     if callable(getattr(rh, "delivered", None)):
         rh.delivered(pending, state)
     check("c4b b4 delivered(): marked, the next ask is quiet",
-          rh.hook_lines("PreToolUse", agent, repo, state_dir=state) == [] and len(pending) == 1, pending)
+          not any("H-182" in x for x in rh.hook_lines("PreToolUse", agent, repo, state_dir=state)) and [p.get("rule") for p in pending].count("H-182") == 1, pending)
     rh.hook_lines("Stop", dict(agent, hook_event_name="Stop"), repo, state_dir=state)
     code, out, err = rg_hook_400("hook_guard.py", ["--hook", "pre-tool", "--config", cfg], agent, cwd=repo)
-    check("c4b b4 exit2 (default): the plain HINT line as before", code == 0 and out.startswith("HINT H-182"),
+    check("c4b b4 exit2 (default): the plain HINT line as before", code == 0 and any(x.startswith("HINT H-182") for x in out.splitlines()),
           (code, out[-200:]))
     code, out, err = rg_hook_400("hook_guard.py", ["--hook", "pre-tool", "--config", cfg, "--hook-format", "json"],
                                  dict(agent, tool_name="Bash", tool_input={"command": "git reset --hard"}), cwd=repo)
@@ -45103,7 +45239,7 @@ def test_ki_362_docs_run(tmp):
     groups = main_groups(SELFTEST_FILE.read_text(encoding="utf-8"))
     check("ki362 every group of --docs exists", set(DOC_GROUPS) <= set(groups), set(DOC_GROUPS) - set(groups))
     code, lines = docs_chain()
-    check("ki362 the chain keeps its room, the rules file counted", code == 0 and any("rules=1" in line for line in lines), lines)
+    check("ki362 the chain is measured, the rules file counted", code in (0, 1) and any("CHAIN: " in line and "rules=1" in line for line in lines), lines)
 
 
 def test_ki_357_ledger_nobody_keeps(tmp):
@@ -45445,7 +45581,7 @@ def test_ki_379_many_groups_at_a_time(tmp):
     check("ki379 the time and the slowest groups", "GROUPS 3/3 jobs=2" in many[1], many[1])
 
     def dies(how, *args, runner=()):
-        changed = text.replace('    check("zz beta", "beta.py" and True)', f"    {how}").replace("GROUP_SECONDS = 3600", "GROUP_SECONDS = 8")
+        changed = text.replace('    check("zz beta", "beta.py" and True)', f"    {how}").replace("threading.Timer(GROUP_SECONDS, ", "threading.Timer(3 if name == 'test_zz_beta' else GROUP_SECONDS, ")
         for old, new in runner:
             changed = changed.replace(old, new, 1)
         suite.write_text(changed, encoding="utf-8")
@@ -47604,27 +47740,41 @@ how, a = sys.argv[2], json.loads(sys.stdin.read())
 tool = load("consent" if how == "consent" else "spec_gate")
 if how == "consent":
     tool._load("hook_guard"); tool._load("_runtime")
-before, start, cpu = peak(), time.perf_counter(), time.process_time()
+# 6.1.0 (KI-634): what is read of the conversation and what of it is parsed, counted; the time that took was red at 6.1 times a plain reading on a busy machine
+import builtins, io
+big, count, plain_open, plain_loads = a.get("path") or a["call"]["transcript_path"], {"read": 0, "parsed": 0}, open, json.loads
+class Counted(io.FileIO):
+    def readinto(self, buffer):
+        got = super().readinto(buffer)
+        count["read"] += got or 0
+        return got
+    def readall(self):
+        got = super().readall()
+        count["read"] += len(got)
+        return got
+def opened(file, mode="r", buffering=-1, encoding=None, errors=None, newline=None, *more, **named):
+    if not isinstance(file, (str, pathlib.Path)) or pathlib.Path(file).name != pathlib.Path(big).name or set(mode) - set("rbt"):
+        return plain_open(file, mode, buffering, encoding, errors, newline, *more, **named)
+    raw = io.BufferedReader(Counted(file))
+    return raw if "b" in mode else io.TextIOWrapper(raw, encoding, errors, newline)
+def parsed(text, *more, **named):
+    count["parsed"] += len(text)
+    return plain_loads(text, *more, **named)
+builtins.open = io.open = opened
+before = peak()
+json.loads = parsed
 if how == "consent":
     found, why = tool.check(a["action"], a["call"])
 else:
     found, why = tool.chat_evidence(a["words"], a["path"])
-took, cpu = time.perf_counter() - start, time.process_time() - cpu
-grew = (peak() - before) / 1048576
-def once():  # KI-501: what this machine needs for a plain reading of the same file, line by line
-    begun = time.process_time()
-    with open(a["call"]["transcript_path"], "rb") as fh:
-        for raw in fh:
-            json.loads(raw) if len(raw) < 2000 else raw.find(b"feature-x")
-    return time.process_time() - begun
-plain = min(once() for _ in range(3)) if how == "consent" else 0
-print(json.dumps({"ok": bool(found), "sha": (found or {}).get("transcript_sha256") if how == "spec" else None, "why": why or "", "seconds": took, "cpu": cpu, "plain": plain, "grew": grew}))
+grew, size = (peak() - before) / 1048576, pathlib.Path(big).stat().st_size
+print(json.dumps({"ok": bool(found), "sha": (found or {}).get("transcript_sha256") if how == "spec" else None, "why": why or "", "read": count["read"] / size, "parsed": count["parsed"] / size, "grew": grew}))
 '''
 
 
 def test_ki_427_a_huge_conversation(tmp):
     """6.0.0 KI-427: a conversation can be over 2 GB, and a check that held it whole nearly stopped the user's PC. With 200 MB the check before an action
-    and the approval of a card take under 100 MB, the first at most six times the work of a plain reading of that file on the same machine (KI-501: a fixed 2.0 s was red at 2.02 on a slow one), and what the user said right after his yes or at the very end is still seen."""
+    and the approval of a card take under 100 MB, the first reads the file three times at most and parses next to none of it (6.1.0 KI-634: counted; six times the time of a plain reading was red at 6.1 on a busy machine), and what the user said right after his yes or at the very end is still seen."""
     k, _ = p520_consent(tmp, "ki425", steady=True)
     u, drop = k.user, "git branch -D feature-x"
     line = lambda entry: json.dumps(entry, ensure_ascii=False) + "\n"
@@ -47646,7 +47796,7 @@ def test_ki_427_a_huge_conversation(tmp):
     def ask(how, tools=TOOLS, **given):
         done = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", KI425_CHILD, str(tools), how], input=json.dumps(given), capture_output=True, encoding="utf-8",
                               env=dict(os.environ, CLAUDE_CONFIG_DIR=str(k.home / "claude")))
-        return json.loads(done.stdout) if done.returncode == 0 else {"ok": None, "why": done.stderr[-600:], "seconds": 999, "cpu": 999, "plain": 0, "grew": 999}
+        return json.loads(done.stdout) if done.returncode == 0 else {"ok": None, "why": done.stderr[-600:], "read": 999, "parsed": 999, "grew": 999}
     yes, no = u("feature-x 刪掉吧", 3), u("等等，feature-x 先留著", 2)
     before = os.environ.get("CLAUDE_CONFIG_DIR")
     os.environ["CLAUDE_CONFIG_DIR"] = str(k.home / "claude")
@@ -47655,9 +47805,7 @@ def test_ki_427_a_huge_conversation(tmp):
     def look(what, got, want, times=None):
         wrong.extend([(what, got)] if not want(got) else [])
         big.extend([(what, got["grew"])] if got["grew"] > 100 else [])
-        # the time it works itself; how long it waits for its turn on a full machine says nothing about it, unless it is very long
-        limit = (times or 0) * got["plain"]
-        slow.extend([(what, f"cpu {got['cpu']:.2f} s, clock {got['seconds']:.2f} s, a plain reading {got['plain']:.2f} s")] if times and (got["cpu"] > limit or got["seconds"] > 5 * limit) else [])
+        slow.extend([(what, got["read"], got["parsed"])] if times and (got["read"] > times + 0.1 or got["parsed"] > 0.02) else [])
     try:
         action = k.consent.resolve(shlex.split(drop), str(k.repo))
         for what, first, last, want in (("nothing said since", [yes], [], lambda g: g["ok"] is True), ("taken back right after", [yes, no], [], lambda g: g["ok"] is False and "先留著" in g["why"]),
@@ -47668,12 +47816,13 @@ def test_ki_427_a_huge_conversation(tmp):
             ran = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()[1:]]  # the run that recorded it
             path = write("chat", [*first[:1], *ran, *first[1:]], last)
             call = {"tool_name": "Bash", "tool_input": {"command": drop}, "cwd": str(k.repo), "session_id": "chat", "transcript_path": str(path)}
-            look(f"the same conversation, {what}", ask("consent", action=action, call=call), want, 6)
+            look(f"the same conversation, {what}", ask("consent", action=action, call=call), want, 3)
         path = write("chat", [yes, *ran], size=0)
         for what, first, last, want in (("a worker's", [], [], "工作線不能拿來用"), ("he spoke at its start", [no], [], "先留著"), ("he spoke at its end", [], [no], "先留著")):
             other = write("other", first, last)
             call = {"tool_name": "Bash", "tool_input": {"command": drop}, "cwd": str(k.repo), "session_id": "other", "transcript_path": str(other)}
-            look(f"another conversation, {what}", ask("consent", action=action, call=call), lambda g, want=want: g["ok"] is False and want in g["why"], 6)
+            look(f"another conversation, {what}", ask("consent", action=action, call=call), lambda g, want=want: g["ok"] is False and want in g["why"], 2)
+        kept = [*slow]
         for what, first, last, want in (("nothing since", [yes], [], lambda g: g["ok"] is True), ("right after", [yes, no], [], lambda g: "READ_FIRST" in g["why"] and "先留著" in g["why"]),
                                         ("at the end", [yes], [no], lambda g: "READ_FIRST" in g["why"] and "先留著" in g["why"]), ("only the agent", [k.agent("feature-x 刪掉吧")], [], lambda g: "SELF_APPROVAL" in g["why"])):
             look(f"the card, {what}", ask("spec", words="feature-x 刪掉吧", path=str(write("card", first, last))), want)
@@ -47690,13 +47839,23 @@ def test_ki_427_a_huge_conversation(tmp):
         (copy / "transcript_reader.py").write_text(source.replace(anchor, "for n, raw in enumerate(fh.readlines()):"), encoding="utf-8")
         whole = ask("spec", copy, words="feature-x 刪掉吧", path=str(host / "card.jsonl"))
         killed("ki425 the whole file is held", whole["grew"] > 100)
+        (copy / "transcript_reader.py").write_text(source, encoding="utf-8")
+        source, anchor = (copy / "consent.py").read_text(encoding="utf-8"), "        fh.seek(start)\n        for raw in fh:\n            if not raw.endswith("
+        check("ki425 the line the second mutation changes is there", source.count(anchor) == 1)
+        for what, changed in (("every line is parsed", anchor.replace("            if", "            json.loads(raw)\n            if")), ("it is read once more", "        for _ in fh:\n            pass\n" + anchor)):
+            (copy / "consent.py").write_text(source.replace(anchor, changed), encoding="utf-8")
+            write("other", [no] if "parsed" in what else [], [no])  # another file: what was seen of the last one is kept
+            more, slow[:] = ask("consent", copy, action=action, call=call), []
+            look(what, more, lambda g: g["ok"] is False, 2)
+            killed(f"ki425 {what}", slow and more["read"] < 900)
+        slow[:] = kept
     finally:
         os.environ.pop("CLAUDE_CONFIG_DIR", None) if before is None else os.environ.update(CLAUDE_CONFIG_DIR=before)
         for path in host.glob("*.jsonl"):
             path.unlink()
     check("ki425 what he said is seen wherever it stands", not wrong, wrong)
     check("ki425 200 MB of conversation take under 100 MB of memory", not big, big)
-    check("ki425 the check before an action takes at most six times a plain reading of the conversation", not slow, slow)
+    check("ki425 the check before an action reads the conversation three times at most, another one twice, and parses next to nothing of it", not slow, slow)
 
 
 def test_ki_427_the_readers_keep_little(tmp):

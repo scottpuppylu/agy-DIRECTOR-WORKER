@@ -7,6 +7,7 @@ command to every PreToolUse check that install put there, before and after the b
 is asked through its own self-check, and the base through hook_guard.py. A command that is stopped is a contradiction unless WAITS names it
 with the reason. A new message, a new rule or a new variant is covered without a change here."""
 import ast
+import compileall
 import concurrent.futures
 import json
 import os
@@ -205,6 +206,8 @@ def b20_project(tmp, adapter, root):
                 commands(json.loads((folder / file).read_text(encoding="utf-8")))
     if not lines and kind == "base":
         lines = [[*map(str, python), str(director / "tools" / "hook_guard.py"), "--hook", "pre-tool"]]
+    compileall.compile_dir(str(director), quiet=2)  # the checks start with -B: each of the hundred calls below made them ready anew, half of its time (KI-605)
+
     def says(text):
         """The user writes one more message."""
         rows.append(json.loads(json.dumps(rows[-1]).replace(json.dumps(said)[1:-1], json.dumps(text)[1:-1]).replace("b20user1", "b20user2").replace("message-0", "message-1").replace('"step_index": 0', '"step_index": 1')))
@@ -212,13 +215,15 @@ def b20_project(tmp, adapter, root):
     return repo, env, lines, more, says
 
 
-def b20_stopped(repo, env, lines, more, adapter, command):
-    """Which checks stop this command: [their own words]."""
+def b20_stopped(repo, env, lines, more, adapter, command, direct=False):
+    """Which checks stop this command: [their own words]. direct: without PowerShell, which is half of a call where a platform names it in the line of its hook."""
     call = {**more, "tool_name": "Bash", "tool_input": {"command": command}, "tool_use_id": "b20", "toolCall": {"id": "b20", "name": "run_command", "args": {"CommandLine": command, "Cwd": str(repo)}}}
     out = []
     if not lines:  # no hook on this platform: its self-check is asked, as its rules tell the agent to
         lines = [[sys.executable, "-I", "-B", "-X", "utf8", str(repo / "DIRECTOR" / "adapters" / adapter.name / "dsh_guard.py"), "--mode", "block", "--command", command]]
     for line in lines:
+        if direct and isinstance(line, str) and re.fullmatch(r"&(?: '[^']*')+", line.strip()):  # the same program without the shell around it
+            line = re.findall(r"'([^']*)'", line)
         if isinstance(line, str) and line.lstrip().startswith("&"):
             line = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "$OutputEncoding = [Text.UTF8Encoding]::new($false); $input | " + line]
         done = subprocess.run(line, shell=isinstance(line, str), input=json.dumps(call), cwd=repo, env={**env, "CLAUDE_PROJECT_DIR": str(repo)},
@@ -233,6 +238,17 @@ def b20_stopped(repo, env, lines, more, adapter, command):
     return out
 
 
+def b20_which_stop(ask, rows, together, also=""):
+    """The rows whose command is stopped: [(row, the words)]. One answer takes up to five seconds on a busy Windows machine and there were 166 to ask for on some
+    platforms, seven minutes for this test alone (KI-605). So some commands go in one line, as an agent writes them: a line runs only when nothing in it is
+    stopped. The commands of a line that is stopped are asked about one by one. together: how many; also: a command to put into every line."""
+    lines = [rows[at:at + together] for at in range(0, len(rows), together)]
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+        stopped = list(pool.map(lambda line: ask(" && ".join([command for _, command in line[:4]] + [also] * bool(also) + [command for _, command in line[4:]])), lines))
+        one = [row for line, why in zip(lines, stopped) for row in line if why]
+        return [(row, why) for row, why in zip(one, [["the line was stopped"]] * len(one) if also else pool.map(lambda row: ask(row[1]), one)) if why]
+
+
 def test_ki_449_a_suggested_command_is_not_stopped(tmp):
     root = b20_root()
     adapter = b20_adapter(root)
@@ -243,8 +259,11 @@ def test_ki_449_a_suggested_command_is_not_stopped(tmp):
     rows = [(k, f'python -I -X utf8 "{here[k[0]].as_posix()}" ' + " ".join(k[1:]).replace("--transcript x", f'--transcript "{pathlib.Path(more["transcript_path"]).as_posix()}"')) for k in sorted(asked) if k[0] in here]
     check("b20: most of them are in the project", len(rows) > 30, len(rows))
     ask = lambda command: b20_stopped(repo, env, lines, more, adapter, command)  # noqa: E731
-    check("b20: the checks are there and work: looking runs, a push nobody asked for does not", not ask("git status") and ask("git push origin main"), f"{ask('git status')} {lines}"[:900])
-    found = {}
+    seen = [ask("git status"), ask("git push origin main")]  # as the platform starts them
+    check("b20: the checks are there and work: looking runs, a push nobody asked for does not", not seen[0] and seen[1], f"{seen} {lines}"[:900])
+    ask = lambda command: b20_stopped(repo, env, lines, more, adapter, command, direct=True)  # noqa: E731
+    together = 1 if kind == "codex" else 8  # it takes no line of several commands (CDX_COMPOUND)
+    found, later = {}, []
     for state, waits in (("before the brief", (WAITS_BRIEF, WAITS_ALWAYS)), ("after the brief", (WAITS_ALWAYS,))):
         waits = {k for part in waits for who in ("*", kind) for k in part.get(who, {})}
         if state == "after the brief":
@@ -255,17 +274,20 @@ def test_ki_449_a_suggested_command_is_not_stopped(tmp):
             done = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", str(root / "tools" / "spec_gate.py"), "approve", "--brief", str(card),
                                    *(["--from-chat", "--transcript", more["transcript_path"]] if kind == "claude" else [])], cwd=repo, env=env, capture_output=True, encoding="utf-8", errors="replace")
             check("b20: the brief is approved, a program of the project runs", done.returncode == 0 and not ask("python product.py"), f"{(done.stdout + done.stderr)[-500:]} {ask('python product.py')}")
-        with concurrent.futures.ThreadPoolExecutor(2) as pool:
-            stopped = [row for row, why in zip(rows, pool.map(lambda row: ask(row[1]), rows)) if why]
-        for key, command in stopped:
-            why = not {(key[0], w) for w in ("", *key[1:])} & waits and ask(command)
+        # a command that waits is no contradiction when it is stopped, so nobody asks for it yet
+        later = [row for row in rows if {(row[0][0], w) for w in ("", *row[0][1:])} & waits]
+        stopped = b20_which_stop(ask, [row for row in rows if row not in later], together)
+        for (key, command), why in stopped:
             for pause in (5, 20, 60):  # a check of a busy PC says `again`, which is no verdict; after the last try it is a stop as any other
                 if why and re.search("CANNOT_CHECK|HOOK_BUSY", why[0]):
                     time.sleep(pause)
                     why = ask(command)
             if why:
                 found[(state, *key)] = (asked[key], why[0])
-        rows = stopped  # an approval stops nothing that ran before it
+        if state == "before the brief":
+            few = [row for row in rows if row not in later][:together]
+            check("b20: a line is stopped for one command in it", b20_which_stop(ask, few, together, "git push origin main") == [(row, ["the line was stopped"]) for row in few] and len(few) == together, few)
+        rows = later + [row for row, _ in stopped]  # an approval stops nothing that ran before it
     if os.environ.get("B20_LIST"):  # the whole list, for the one who looks through it
         pathlib.Path(os.environ["B20_LIST"]).write_text("".join(f"{k[0]} | {' '.join(k[1:])} | {v[0]} | {v[1][:400]}\n" for k, v in found.items()), encoding="utf-8")
     for key, (where, why) in found.items():

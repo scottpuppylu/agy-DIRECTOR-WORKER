@@ -431,7 +431,7 @@ def test_f610_533_each_tool_is_asked_about(tmp):
     for tool, given, code in (("mcp__shop__create_api_key", {}, 2), ("mcp__shop__apply_migration", {}, 2), ("Bash", {"command": "git push origin main"}, 2),
                               ("Bash", {"command": "git status"}, 0), ("Read", {"file_path": "a.txt"}, 0), ("Write", {"file_path": "RESUME_STATE.md", "content": "x"}, 0)):
         done = REAL_RUN([sys.executable, "-I", "-X", "utf8", str(slow / "safe_hook_guard.py"), "--mode", "remind", "--answer-by", "0.5"], input=json.dumps({"tool_name": tool, "tool_input": given}),
-                        capture_output=True, encoding="utf-8", timeout=50)
+                        capture_output=True, encoding="utf-8")  # the guard itself would let all of them go, after a minute
         check(f"f610 533 not done in time: {tool} {given.get('command', '')}: {'stops' if code else 'goes on'}", done.returncode == code and "HOOK_BUSY" in done.stdout + done.stderr, done)
 
 
@@ -449,30 +449,48 @@ def test_f610_556_a_busy_pc_opens_nothing(tmp):
     log = tmp / "f610_556_log.jsonl"
     shutil.copy(TOOLS / "audit_log.py", folder)
 
-    def late(starter, line, by="6", before="time.sleep(5)", mode="remind"):
-        code, began = f"import runpy, sys, time; {before}; sys.argv = [{str(starter)!r}, '--mode', {mode!r}, '--profile', 'worker', '--answer-by', {by!r}, '--audit', {str(log)!r}]; runpy.run_path(sys.argv[0], run_name='__main__')", time.monotonic()
-        done = REAL_RUN([sys.executable, "-I", "-X", "utf8", "-c", code], input=json.dumps({"tool_name": "Bash", "tool_input": {"command": line}, "cwd": str(repo), "session_id": "s"}), capture_output=True, encoding="utf-8", timeout=120)
-        return done.returncode, "HOOK_BUSY" in done.stdout + done.stderr, time.monotonic() - began
+    def late(starter, line, by="600"):
+        done = REAL_RUN([sys.executable, "-I", "-X", "utf8", str(starter), "--mode", "remind", "--profile", "worker", "--answer-by", by, "--audit", str(log)],
+                        input=json.dumps({"tool_name": "Bash", "tool_input": {"command": line}, "cwd": str(repo), "session_id": "s"}), capture_output=True, encoding="utf-8")
+        return done.returncode, "HOOK_BUSY" in done.stdout + done.stderr
     repo = f610_repo(tmp / "f610_556_repo")
     _write_text(repo / "a.txt", "not saved")
     f502_write(repo, {"new.txt": "n"})
-    old = f556_copy(folder / "old", {"safe_hook_guard.py": ("answer_by - under_way())", "answer_by)")}, folder)
-    # the whole guard, with one thing that never answers
-    git = {"hook_guard.py": ("    left = min(GIT_WAIT, ", "    time.sleep(60)\n    left = min(GIT_WAIT, ")}
-    hints = {"rule_hints.py": ("    off, book = set(settings(repo)", "    import time\n    time.sleep(60)\n    off, book = set(settings(repo)")}
-    first = {"rule_hints.py": ('    looked = talk.pop("looked", None)\n', '    looked = talk.pop("looked", None)\n    import time\n    time.sleep(60)\n')}
+    # the whole guard, with one thing that never answers: the time is over just there (the system's own signal for it, sent by hand), however fast this computer is
+    hang = "    __import__('pathlib').Path(__file__).with_name('hung').touch()\n    __import__('signal').raise_signal(getattr(__import__('signal'), 'SIGBREAK' if __import__('os').name == 'nt' else 'SIGALRM'))\n"
+    git = {"hook_guard.py": ("    left = min(GIT_WAIT, ", hang + "    left = min(GIT_WAIT, ")}
+    hints = {"rule_hints.py": ("    off, book = set(settings(repo)", hang + "    off, book = set(settings(repo)")}
+    first = {"rule_hints.py": ('    looked = talk.pop("looked", None)\n', '    looked = talk.pop("looked", None)\n' + hang)}
     rows, bad = [], ("git reset --hard HEAD~1", "git clean -fd")
     for name, change, want in (("git", git, (2, 0)), ("the other reminders", hints, (2, 0)), ("the user's yes", first, (2, 2))):
         tools = f556_copy(tmp / ("f610_556_" + name.split()[-1]), change)
         rows += [(name, line, code, tools / "safe_hook_guard.py") for lines, code in zip((bad, ("npm test",)), want) for line in lines]
     with concurrent.futures.ThreadPoolExecutor(6) as pool:
-        started = [pool.submit(late, where / "safe_hook_guard.py", bad[0]) for where in (folder, old)]
-        for (name, line, code, _), got in zip(rows, pool.map(lambda row: late(row[3], row[1], "9", "pass"), rows)):
-            check(f"f610 556 {name} hangs: {line}: {'stops' if code else 'goes'}", got[0] == code and got[2] < 40, got)
-        (code, busy, took), before = started[0].result(), started[1].result()
+        started = pool.submit(late, folder / "safe_hook_guard.py", bad[0], "0.5")
+        for (name, line, code, _), got in zip(rows, pool.map(lambda row: late(row[3], row[1]), rows)):
+            check(f"f610 556 {name} hangs: {line}: {'stops' if code else 'goes'}", got[0] == code and (got[1] or not code or name != "git"), got)
+        check("f610 556 each of the three was waited for", all((where.parent / "hung").is_file() for *_, where in rows), [str(where) for *_, where in rows])
+        check("f610 556 the time is over: the starter ends the guard itself", started.result() == (2, True), started.result())
     said = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
     check("f610 556 a stop for want of time is in the action log", any(x.get("rule") == "HOOK_BUSY" and x["result"]["status"] == "deny" for x in said), said)
-    check("f610 556 five seconds of a slow start are part of the six", (code, busy) == (2, True) and took < 10.5 < before[2], (code, busy, took, before))
+
+    def waits(starter):
+        """How long the starter waits for the guard when it is to answer after 6 seconds and 5 of them went by before its first line."""
+        given = []
+        starter.under_way, starter.start = lambda: 5, lambda *_: (0, "", "")
+        starter.alarm = lambda seconds, then: given.append(seconds) or contextlib.nullcontext()
+        starter.threading = types.SimpleNamespace(**{**vars(threading), "Timer": lambda seconds, then: given.append(seconds) or threading.Timer(600, then)})
+        keep = sys.argv, sys.stdin
+        sys.argv, sys.stdin = ["safe_hook_guard.py", "--answer-by", "6"], io.TextIOWrapper(io.BytesIO(b"{}"))
+        try:
+            starter.main()
+        finally:
+            sys.argv, sys.stdin = keep
+        return given
+    check("f610 556 five seconds of a slow start are part of the six", waits(safe) == [1, 1], waits(safe))
+    module = mutant(TOOLS / "safe_hook_guard.py", [("answer_by - under_way())", "answer_by)")], "f610_556_from_here")
+    if module is not None:
+        killed("f610 556 the six seconds begin with the first line of Python", waits(module) != [1, 1])
     guard, real = load_tool_240("hook_guard"), subprocess.run
     guard.ROUND.update(asked={}, until=time.monotonic() - 1)
     try:
@@ -874,17 +892,13 @@ def test_f610_517_a_long_text_in_code():
     code = "t = '''" + "\n".join("some words of a long text that is no code" for _ in range(60)) + "'''\nopen('notes.md', 'w').write(t)\n"
     line = f"python - <<'E'\n{code}E"
 
-    def seconds():
-        start = time.perf_counter()
-        wrote = guard.inline_writes(line, "bash")
-        return time.perf_counter() - start, wrote
-
-    took, wrote = seconds()
-    check("f610 517 a long text is read in no time, and what is written is still seen", took < 2 and "notes.md" in str(wrote), f"{took:.1f}s {wrote}")
+    cost = lambda: effort(lambda: guard.inline_writes(line, "bash"))  # noqa: E731
+    took, wrote = cost(), guard.inline_writes(line, "bash")
+    check("f610 517 a long text is read in no time, and what is written is still seen", took < 2 and "notes.md" in str(wrote), f"{took:.1f} {wrote}")
     kept, guard.OTHER_BINDINGS = guard.OTHER_BINDINGS, tuple(before if p == lists else p for p in guard.OTHER_BINDINGS)
-    slow, _ = seconds()
+    slow = cost()
     guard.OTHER_BINDINGS = kept
-    check("f610 517 broken (the blanks can be shared out in many ways again): it is slow", before != lists and slow > 5 * took, f"{slow:.1f}s {took:.2f}s")
+    check("f610 517 broken (the blanks can be shared out in many ways again): it is slow", before != lists and slow > 4, f"{slow:.1f} {took:.2f}")
     names = ("a, b = 1, 2", "x = 1;  [ a , $b ] = f()", "const {a, b} = require('x')", "\n\n  let ( a, *b )  = c", "a, b == c", "{ a, b } => 1", "f(a, b)", "@x, $y  =~ 1")
     found = lambda pattern: [re.findall(pattern, text) for text in names]  # noqa: E731
     check("f610 517 it finds the same names as before", found(lists) == found(before) and sum(map(len, found(lists))) >= 4, found(lists))

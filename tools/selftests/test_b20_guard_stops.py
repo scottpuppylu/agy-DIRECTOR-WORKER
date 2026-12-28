@@ -244,21 +244,25 @@ def test_b20_guard_answers_in_time(tmp):
     (folder / "hook_guard.py").write_text("import sys, time\n\ndef main():\n    print('half an answer')\n    time.sleep(60)\n    return 0\n", encoding="utf-8")
 
     def answer(command, *how, tool="Bash"):
-        began = time.monotonic()  # REAL_RUN: a process of its own, which the starter ends itself
-        done = REAL_RUN([sys.executable, "-I", "-X", "utf8", str(folder / "safe_hook_guard.py"), *how], input=json.dumps({"tool_name": tool, "tool_input": {"command": command}}),
-                              capture_output=True, encoding="utf-8", timeout=50)
-        return done.returncode, done.stdout, done.stderr, time.monotonic() - began
-    code, out, err, took = answer("rm -rf x", "--answer-by", "0.5")
-    check("b20 guard late: stops, in time, says why and what to do", code == 2 and "HOOK_BUSY" in err and "照原樣再做一次" in err and took < 40, (code, out, err, took))
+        done = REAL_RUN(  # a process of its own, which the starter ends itself; the guard would answer 0 after a minute
+            [sys.executable, "-I", "-X", "utf8", str(folder / "safe_hook_guard.py"), *how], input=json.dumps({"tool_name": tool, "tool_input": {"command": command}}),
+            capture_output=True, encoding="utf-8")
+        return done.returncode, done.stdout, done.stderr
+    code, out, err = answer("rm -rf x", "--answer-by", "0.5")
+    check("b20 guard late: stops, in time, says why and what to do", code == 2 and "HOOK_BUSY" in err and "照原樣再做一次" in err, (code, out, err))
     check("b20 guard late: nothing of the guard's half answer", "half" not in out + err, out + err)
-    code, out, err, _ = answer("git status", "--answer-by", "0.5")
+    code, out, err = answer("git status", "--answer-by", "0.5")
     check("b20 guard late: looking and saving go on", code == 0 and "HOOK_BUSY" in out, (code, out, err))
-    code, out, err, _ = answer("rm -rf x", "--hook", "pre-tool", "--hook-format", "pretool-json", "--answer-by", "0.5")
+    code, out, err = answer("rm -rf x", "--hook", "pre-tool", "--hook-format", "pretool-json", "--answer-by", "0.5")
     check("b20 guard late: in the platform's form", code == 0 and out.count("\n") == 1 and '"permissionDecision": "deny"' in out, (code, out, err))
-    code, out, err, took = answer("echo " + "a" * 300_000, "--answer-by", "0.5")
-    check("b20 guard late: a very long line is not read for seconds", code == 2 and took < 40, (code, took))
+    code, out, err = answer("echo " + "a" * 300_000, "--answer-by", "0.5")
+    starter, line = load_tool_240("safe_hook_guard"), json.dumps({"tool_name": "Bash", "tool_input": {"command": "echo " + "'a b' " * 50_000}}).encode()
+    late = lambda: effort(lambda: starter.instead(line, [], "", late=0.5))  # noqa: E731
+    check("b20 guard late: a very long line is not read for seconds", code == 2 and "HOOK_BUSY" in err and late() < 1, (code, late()))
+    starter.LONGEST = 10 ** 9
+    killed("b20 guard late: a very long line is read", late() > 1)
     (folder / "hook_guard.py").write_text("import sys\n\ndef main():\n    sys.stderr.write(' '.join(sys.argv[1:]))\n    return 2\n", encoding="utf-8")
-    code, out, err, _ = answer("ls", "--mode", "block", "--answer-by", "30")
+    code, out, err = answer("ls", "--mode", "block", "--answer-by", "600")
     check("b20 guard late: a guard in time answers itself and never sees the option", code == 2 and err.strip() == "--mode block", (code, err))
 
 
@@ -270,17 +274,18 @@ def test_b20_guard_the_note_on_repos_ends_in_time(tmp):
     for name in ("one", "two", "three"):
         repo_b20(tmp / "all" / name)
         (tmp / "all" / name / "a.txt").write_text("two", encoding="utf-8")
-    note = scope.repo_note(tmp / "all", seconds=60)
+    with own_clock():
+        note = scope.repo_note(tmp / "all")
     check("b20 guard note: all of them in time", note.count("沒提交的修改") == 3 and "沒有查" not in note, note)
-    plain = scope.git
 
-    def slow(repo, *args, timeout=60):
-        time.sleep(0.4)
-        return plain(repo, *args, timeout=30)
-    scope.git = slow
-    began = time.monotonic()
-    note = scope.repo_note(tmp / "all", seconds=0.3)
-    check("b20 guard note: it ends, and says what was not looked at", time.monotonic() - began < 20 and "共有 3 個 git 專案" in note and "沒有查" in note, note)
+    def slow(tool):
+        with own_clock(lambda argv: 0.45) as steps:  # four questions for each repository, and two seconds for all
+            return tool.repo_note(tmp / "all"), sum(steps)
+    note, took = slow(scope)
+    check("b20 guard note: it ends, and says what was not looked at", took <= scope.NOTE_SECONDS + 0.1 and "共有 3 個 git 專案" in note and "只查了前 2 個" in note, (took, note))
+    module = mutant(TOOLS / "check_scope.py", [("return git(repo, *args, timeout=max(left, 0.1)) if left > 0 else (-1, \"\")", "return git(repo, *args)"), ("        if time.monotonic() > until:\n", "        if False:\n")], "b20_note_no_end")
+    if module is not None:
+        killed("b20 guard note: no time for all of them together", slow(module)[1] > scope.NOTE_SECONDS + 0.1)
 
 
 def test_b20_491_a_whole_drive_does_not_hold_the_guard(tmp):

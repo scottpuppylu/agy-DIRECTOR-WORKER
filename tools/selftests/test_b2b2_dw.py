@@ -53,12 +53,19 @@ def test_b2b2_one_broken_tool_does_not_stop_the_rest(tmp):
         "DIRECTOR/DIRECTOR_LOG.md": "# log\n", "DIRECTOR/RESUME_STATE.md": "# R\n做到哪：x\n"})
     shutil.copytree(TOOLS, tools, ignore=shutil.ignore_patterns("__pycache__", "selftest*", "samples"))
     (tools / "request_ledger.py").write_text("raise ValueError('broken')\n", encoding="utf-8")
-    (tools / "stop_gate.py").write_text((TOOLS / "stop_gate.py").read_text(encoding="utf-8").replace("\nif __name__ ==", "\nif __name__ == '__main__':\n    __import__('time').sleep(60)\nif __name__ =="), encoding="utf-8")
     ask = lambda *args: subprocess.run([sys.executable, "-I", "-X", "utf8", str(tools / "dw.py"), *args, "--repo", str(root)], capture_output=True, encoding="utf-8")  # noqa: E731
-    done = ask("start", "--timeout", "8")
+    slow = lambda argv: 9 if "stop_gate.py" in str(argv) else 0  # noqa: E731 - seconds this tool takes; the others are waited for, however busy the computer is
+    with own_clock(slow):
+        done = ask("start", "--timeout", "8")
     end = done.stdout.strip().splitlines()[-1]
     check("b2b2 386 a broken one and a slow one are named, the third ran", "做到哪：x" in done.stdout and "要求和到期的事（" in done.stdout
           and "沒收尾的工作（超過 8 秒）" in done.stdout and "NOT_CHECKED ran=2" in end and "2 項：接續檔、換手\n" in done.stdout and done.returncode == 2, done.stdout[-900:] + done.stderr[-300:])
+    text = (tools / "dw.py").read_text(encoding="utf-8")
+    check("b2b2 386 the line the mutation changes is there", text.count("timeout=seconds, cwd=repo") == 1)
+    (tools / "dw.py").write_text(text.replace("timeout=seconds, cwd=repo", "cwd=repo"), encoding="utf-8")
+    with own_clock(slow):
+        killed("b2b2 386 a slow tool is waited for", "超過 8 秒" not in ask("start", "--timeout", "8").stdout)
+    (tools / "dw.py").write_text(text, encoding="utf-8")
     done = ask("pretest")
     check("b2b2 386 pretest: what is set up runs, the rest is not checked", "== own ok" in done.stdout and "TODO dw pretest: 1 own bad" in done.stdout
           and "hash_check（專案沒有設定）" in done.stdout and done.returncode == 1, done.stdout[-900:])

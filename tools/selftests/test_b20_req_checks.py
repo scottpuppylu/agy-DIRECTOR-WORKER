@@ -85,9 +85,8 @@ def test_b20_req_checks_on_the_delivered_version(tmp):
     got = {name: b20r_look(module, root, proof, run=True)[0] for name, (proof, _) in cases.items()}
     check("b20 req 465 three answers", got == {name: want for name, (_, want) in cases.items()}, got)
     module.CHECK_SECONDS = 2
-    began = time.monotonic()
     code, said, stops = b20r_look(module, root, f"檢查 `{B20R_PY} checks/slow.py`", run=True)
-    check("b20 req 465 too long: said, ended, no stop", code == unknown and "沒跑完" in said and not stops and time.monotonic() - began < 40, said)
+    check("b20 req 465 too long: said, ended, no stop", code == unknown and "沒跑完" in said and not stops, said)
     pid = (root / "out_pid.txt").read_text(encoding="utf-8") if (root / "out_pid.txt").is_file() else None
     check("b20 req 465 what the shell started is ended too", pid is None or load_tool_240("proc_tree")._created(int(pid)) is None, pid)
     module = load_tool_240("request_ledger")

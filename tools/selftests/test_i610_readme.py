@@ -226,6 +226,23 @@ def test_610_a_platform_changes_words_only(tmp):
     spoiled = mutant(TOOLS / "base_sync_check.py", [("if files.get(path) == text.encode(\"utf-8\")}", "}")], "i610_made_any")
     if spoiled is not None:
         killed("readme platform: taken as made without looking at the bytes", "README.md" in spoiled.made_pages(files))
+    # KI-597: a round of a platform leaves out what its base showed when all that differs is the platform's own; these pages were not known as that, and nothing was left out
+    import inspect
+    (folder / "adapters" / "x").mkdir(parents=True)
+    (folder / "adapters" / "x" / "BASE_SYNC.json").write_text('{"overrides": {"START.md": "why"}}', encoding="utf-8")
+    for name in ("install.py", "_runtime.py", "_common.py"):
+        shutil.copy2(TOOLS / name, folder / "tools" / name)
+    pages, source, space = ("README.md", "README.en.md", "assets/readme/end-zh-wide-dark.svg"), inspect.getsource(own_files), dict(own_files.__globals__)
+    mine = own_files(folder)
+    check("ki597 the pages made of the template are the platform's own, a document is not", all(map(mine, (*pages, "START.md", "adapters/x/a.py"))) and not mine("docs/15_upgrading.md") and not mine("tools/dw.py"), [x for x in pages if not mine(x)])
+    exec(source.replace("names |= sync.made_pages(", "sync.made_pages("), space)
+    killed("ki597 the plan does not know the pages that are made", not space["own_files"](folder)("README.md"))
+    kept_page = (folder / "README.md").read_bytes()
+    (folder / "README.md").write_bytes(kept_page + b"x\n")
+    check("ki597 a page edited by hand is a file like any other: everything runs", not own_files(folder)("README.md") and own_files(folder)("README.en.md"))
+    (folder / "README.md").write_bytes(kept_page)
+    if (TOOLS.parent / "README_REPO.json").is_file():
+        check("ki597 this platform: its own page is known as its own", own_files(TOOLS.parent)("README.md") and own_files(TOOLS.parent)("README.en.md"))
     (folder / "README_REPO.json").write_text(json.dumps({"measured": {"read_files": 77}}), encoding="utf-8")
     check("readme platform: its own measured number", "開場固定讀 77 份文件" in load_tool_240("readme_build").of_folder(folder)[1]["README.md"])
     module, says = load_tool_240("readme_check"), json.loads((folder / "templates/readme/claims.json").read_text(encoding="utf-8"))["claims"][0]["says"]

@@ -15,7 +15,12 @@ on:
   push:
     branches: [main, "candidate/**"]
   pull_request:
-  workflow_dispatch:
+  workflow_dispatch:  # by hand: the same as a push, or everything:  gh workflow run selftest.yml --ref <branch> -f everything=true
+    inputs:
+      everything:
+        description: "every group on every system and Python, also what an earlier green round showed on the same files"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -62,6 +67,7 @@ jobs:
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
+          EVERYTHING: ${{ inputs.everything }}
         run: python3 -I -X utf8 tools/selftest.py --release-plan
       # release.py looks for a green step with this name in the round of its commit (KI-492)
       - name: new tests, shown by round ${{ steps.plan.outputs.shown }}

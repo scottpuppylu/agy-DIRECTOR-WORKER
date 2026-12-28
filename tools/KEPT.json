@@ -41,9 +41,45 @@
   },
   {
    "kind": "check",
+   "name": "b20 499 started by hand: everything",
+   "now": "ki597 started by hand: as after a push, and everything when that is asked for",
+   "because": "KI-597：手動開的一輪以前一律全跑，平台版多半是手動開，等於每次都把基板整套再跑一遍；改成和推送一樣照計畫，要全跑時加 everything=true"
+  },
+  {
+   "kind": "check",
+   "name": "g5: resident rules within 8 KB",
+   "changed": "由 test_must_read_size 查：同四份文件、同一個 8,192 上限",
+   "because": "KI-593：同一個上限兩題都查，文件長一點就紅兩題"
+  },
+  {
+   "kind": "check",
+   "name": "ki251: the shipped tree (no adapters/) passes silently",
+   "now": "ki156 purpose: shipped rules and BLOCK_RULES pass silently",
+   "because": "KI-593：同一個指令、同一份規則，七題都要它整套通過，平台一條規則寫漏就紅七題；整套由 ki156 查，其他六題只看自己那條規則"
+  },
+  {
+   "kind": "check",
+   "name": "ki362 the chain keeps its room, the rules file counted",
+   "now": "ki362 the chain is measured, the rules file counted",
+   "because": "KI-593：留多少空間由 test_ki_066_must_read_margin_crlf_2k 查（同一個 2,048）；這題只查有沒有把規則檔算進去"
+  },
+  {
+   "kind": "check",
    "name": "ki425 the check before an action takes two seconds at most",
-   "now": "ki425 the check before an action takes at most six times a plain reading of the conversation",
-   "because": "KI-501：固定 2.0 秒在慢的機器上 2.02 秒就紅；改和同一台機器讀同一份檔的時間比，上限沒有放寬"
+   "now": "ki425 the check before an action reads the conversation three times at most, another one twice, and parses next to nothing of it",
+   "because": "KI-501、KI-634：看秒數、看倍數在慢的機器上都會紅；改數對話檔讀了幾遍、解析了多少，和現在做的一樣多，多讀一遍就紅"
+  },
+  {
+   "kind": "check",
+   "name": "ki425 the check before an action takes at most six times a plain reading of the conversation",
+   "now": "ki425 the check before an action reads the conversation three times at most, another one twice, and parses next to nothing of it",
+   "because": "KI-634：電腦忙時量到 6.1 倍就紅；改數對話檔讀了幾遍、解析了多少，多讀一遍就紅"
+  },
+  {
+   "kind": "check",
+   "name": "ki 011: the start time is Unix seconds (within 10 s of time.time())",
+   "now": "ki 011: the start time is Unix seconds (between the moments before and after the start)",
+   "because": "KI-631：電腦忙時晚 10 秒才讀到就紅；改看它落在啟動前後兩個時刻之間，比原來準"
   },
   {
    "kind": "check",
