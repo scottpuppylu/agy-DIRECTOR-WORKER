@@ -1822,7 +1822,7 @@
 ["templates/guard_sessions.json","範本","","{ \"schema_version\": 1, \"about\": \"hook_guard --sessions: the profile per session_id for sessions that start in one folder. Session IDs are in the hook input"]
 ["templates/pre-commit-gitleaks.yaml","範本","","# 4.0.0 B7 (N7): gitleaks as a pre-commit hook, so a token or key is caught before it is committed. # Text only: DW installs nothing. Copy this into the project"]
 ["templates/pre_tr.json","範本","","{ \"schema\": \"pre-tr-v1\", \"_note\": \"Example for tools/pre_tr.py. Map each defect class to the paths that can cause it and the CPU checks that catch it. Paths"]
-["templates/readme/check_times.json","範本","","{\"_about\": \"milliseconds of each run behind measured.json, sorted\", \"python alone\": [33, 34, 34, 34, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 36,"]
+["templates/readme/check_times.json","範本","","{\"_about\": \"milliseconds of each run behind measured.json, sorted\", \"python alone\": [30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 31, 31, 31, 31, 31, 31"]
 ["templates/readme/choose.md","範本","","先選版本（只選一次）"]
 ["templates/readme/claims.json","範本","","{ \"_about\": \"KI-537: what the Chinese page promises and the registered tests that hold it. readme_check.py goes red when the page does not say it any more, a t"]
 ["templates/readme/figures/ask-narrow.svg","範本","","<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 566\" width=\"400\" height=\"566\" role=\"img\"> <rect class=\"bg s"]

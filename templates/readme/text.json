@@ -50,7 +50,7 @@
   "s3": ["最後由你驗收", "You accept the result"]
  },
  "faq": {
-  "alt": ["四個最常問的：不會寫程式可以用；流程本身免費；原本的檔案不改內容；你的東西你同意才會公開。", "The four most asked: you need no code; the process is free; your files keep their content, with one added section; your code is not made public by itself."],
+  "alt": ["四個最常問的：不會寫程式可以用；流程本身免費；原本的檔案不改內容；你的東西你同意才會公開。", "The four most asked: you need no code; the process is free; your files keep their content; your things go public only if you say yes."],
   "q1": ["不會寫程式？", "Never written code?"],
   "a1": ["可以，選小白模式", "Pick beginner mode"],
   "q2": ["要花錢嗎？", "Does it cost money?"],

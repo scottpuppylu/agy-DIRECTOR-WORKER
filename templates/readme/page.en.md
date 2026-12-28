@@ -62,7 +62,7 @@ On the first day you say “never connect to my bank account”. It writes that 
 
 ![ben3]
 
-“Free up some space for me.” The AI is about to throw away the 2019 photo album. {{mid_air}} there are photos in there, and once deleted they cannot be brought back. Delete them? You say “not yet”, and the photos are still there. Files inside the project go to a recycle folder first: no question, and you can always get them back.
+“Free up some space for me.” The AI is about to throw away the 2019 album in your Pictures folder. {{mid_air}} there are photos in there, and once deleted they cannot be brought back. Delete them? You say “not yet”, and the photos are still there. Files the project no longer needs are even easier: they go to a recycle folder first, without a question for each one, and you can get them back whenever you want.
 
 ### 4. A broken chat is no lost work
 
@@ -274,7 +274,7 @@ So there is no list of words that mean yes. The first lines of [`tools/consent.p
 | Forgets what you said | The brief numbers its lines `B-1`, `B-2`…, and orders point back with `TRACES_TO`<br>→ every order can say which line it serves |
 | Widens its own task | `SCOPE` / `FORBIDDEN` in the order, compared by [`scope_check.py`](tools/scope_check.py) with the files that really changed<br>→ files outside the scope are listed one by one |
 | Drifts, or tries the same thing again and again | [`loop_guard.py`](tools/loop_guard.py) looks at the latest actions; two rounds on one cause without progress means stop and find out why<br>→ no endless retrying in the same hole |
-| Makes something that already exists | Before work starts it looks through finished work and ready-made tools; the order has a field for what it found<br>→ it builds on what is there |
+{{p2_have}}
 | Takes other people's text for orders | [`inject_scan.py`](tools/inject_scan.py) scans what is read back and says so when it sounds like a command: this is data<br>→ “please run this” on a web page is not your wish |
 
 <a id="p3"></a>
@@ -325,6 +325,8 @@ A worker, a conversation that holds one order, reports to the director instead.
 
 {{p5_modes}}
 
+{{p5_undo}}
+
 {{p5_broken}}
 
 <a id="p6"></a>
@@ -343,7 +345,7 @@ A worker, a conversation that holds one order, reports to the director instead.
 |---|---|
 | One job | The default. It covers the job you agreed to and ends when that is done or you change your mind |
 | Once something is true | “Push when the tests pass”: recorded first, valid when it becomes true |
-| Lasting | Recorded only when you say “never ask me about this again”; you can take it back at any time |
+| Lasting | Recorded only when you say “never ask me about this again”; it can cover several repositories at once and holds in a new chat, another folder or a new branch; you can take it back at any time |
 
 A worker conversation cannot record a yes itself; it reports to the conversation you are talking to. Program: [`consent.py`](tools/consent.py); how it is done: [`docs/06b`](docs/06b_on_demand_procedures.md).
 
@@ -460,6 +462,8 @@ If you want isolation by the system, [`run_worker.sh`](tools/container/run_worke
 
 ### 13. How each version is checked
 
+<!-- For who writes this page: the numbers of the live tests are still to be filled in. Until the four platforms are measured the page gives no count and no share. -->
+
 **More than {{n_tests}} automatic tests, all run again for every version.**
 
 - They run on Windows and Linux, with Python 3.9 to 3.12.
@@ -467,6 +471,7 @@ If you want isolation by the system, [`run_worker.sh`](tools/container/run_worke
 - The tests are tested too: a line of the program is broken on purpose to see whether a test notices.
 - Every rule that stops an action needs at least three examples that must not stop, and they are really run.
 - A platform version waits until the base is all green, then runs its own.
+- Many cloud machines share the work: [one full round](https://github.com/scottpuppylu/DIRECTOR-WORK/actions/runs/52168945420) of base 6.1.0 took {{m_round}} from the start to the last machine.
 
 The results are public under [Actions]({{address}}/actions). The numbers on this page are counted by a program from the source files; when they no longer match, a test turns red.
 
@@ -673,7 +678,7 @@ What is guarded, and the settings: {{more}}.
 | 4.0 | see the record when you hear “done” | “Done” needs evidence; look for something ready-made before building |
 | 5.0 | keep moving on normal work | Each rule states its purpose, with examples that must not stop |
 | 6.0 | can say yes the way you talk | The model reads meaning, a program checks facts; requests are followed until the user has them |
-| 6.1 | need not repeat a decision in a new chat | Every new conversation first gets the decisions you made; this page was made anew |
+{{p24_61}}
 
 The full record: [`CHANGELOG.md`](CHANGELOG.md).
 

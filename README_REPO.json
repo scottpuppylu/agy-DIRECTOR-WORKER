@@ -17,12 +17,16 @@
  "p14_mode": ["| 換守門模式 | `agy_setup.py --repo 專案 --general --guard-mode remind`（或 `ask`、`block`），加 `--apply` 才寫入 |", "| Another guard mode | `agy_setup.py --repo PROJECT --general --guard-mode remind` (or `ask`, `block`); it writes only with `--apply` |"],
  "p14_back": ["`agy_setup.py --repo 專案 --apply`；退回是 `agy_setup.py rollback --to 專案/DIRECTOR --version 那一版 --execute`。", "`agy_setup.py --repo PROJECT --apply`; to go back, `agy_setup.py rollback --to PROJECT/DIRECTOR --version THAT_ONE --execute`."],
  "p14_gone": ["從 `.agents/hooks.json` 拿掉 DW 的掛鉤、刪掉 `.agent/rules/director-work.md`、刪掉 `DIRECTOR/`。", "it takes DW's hooks out of `.agents/hooks.json`, deletes `.agent/rules/director-work.md`, and deletes `DIRECTOR/`."],
+ "secrets": ["AI 想打開放密碼的檔案，也會被擋下來。", "An AI that tries to open a file with passwords is stopped too."],
+ "p5_modes": ["| 模式 | 花錢、公開、救不回來的刪除、放寬安全、讀金鑰 | 其他有風險的指令 |\n|---|---|---|\n| `remind`（預設） | 停 | 照跑，附一行提醒 |\n| `ask` | 停 | 停下，由你當場決定 |\n| `block` | 停 | 停 |", "| Mode | Paying, publishing, deletes that cannot be undone, loosening safety, reading keys | Other risky commands |\n|---|---|---|\n| `remind` (default) | stops | runs, with a one-line reminder |\n| `ask` | stops | stops, and you decide on the spot |\n| `block` | stops | stops |"],
+ "p2_have": ["| 重做已經有的東西 | 開工前先查做過的成品和現成工具。寫了新檔，下一步就會提醒它：現成的已經有了<br>→ 早一步發現，改用現成的 |", "| Makes something that already exists | Before work starts it looks through finished work and ready-made tools. After a new file is written, the very next step reminds it that something like it is already there<br>→ it notices early and uses what is there |"],
  "measured": {
-  "read_bytes": "17,111",
+  "read_bytes": "17,118",
   "read_tokens": "8,600"
  },
  "claims": {
-  "只放行讀取（密碼和金鑰除外）、存檔和修復": ["只放行讀取、存進度和修復，其他先停", "test_600_agy_guard_always_answers"]
+  "只放行讀取（密碼和金鑰除外）、存檔和修復": ["只放行讀取、存進度和修復，其他先停", "test_600_agy_guard_always_answers"],
+  "要寫的新規則、新工具和現有的幾乎一樣，就先停一次": ["寫了新檔，下一步就會提醒它：現成的已經有了", "test_610_agy_the_flow_of_the_base"]
  },
  "words": {
   "numbers": {"w5": ["共用的檢查跑一次", "per shared check"]},
