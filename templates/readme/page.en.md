@@ -462,7 +462,7 @@ If you want isolation by the system, [`run_worker.sh`](tools/container/run_worke
 
 ### 13. How each version is checked
 
-<!-- For who writes this page: the numbers of the live tests are still to be filled in. Until the four platforms are measured the page gives no count and no share. -->
+<!-- For who writes this page: the live tests are few, so the page gives no count and no share, only the link to the release page. -->
 
 **More than {{n_tests}} automatic tests, all run again for every version.**
 
@@ -470,6 +470,7 @@ If you want isolation by the system, [`run_worker.sh`](tools/container/run_worke
 - Every test is registered in [`REGRESSIONS.json`](tools/REGRESSIONS.json). Remove one quietly and another test turns red, so an old feature cannot vanish without a sound.
 - The tests are tested too: a line of the program is broken on purpose to see whether a test notices.
 - Every rule that stops an action needs at least three examples that must not stop, and they are really run.
+- Before 6.1.0 went out, two small jobs were also tried in the real tool on all four platforms. So few jobs show that it can be done, not which version is better; the results and what was not tested are on the [release page]({{address}}/releases).
 - A platform version waits until the base is all green, then runs its own.
 - Many cloud machines share the work: [one full round](https://github.com/scottpuppylu/DIRECTOR-WORK/actions/runs/52168945420) of base 6.1.0 took {{m_round}} from the start to the last machine.
 

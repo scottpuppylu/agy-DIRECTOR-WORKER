@@ -648,6 +648,7 @@ DW 不取代你的工具，它疊在上面。下表只比「內建有沒有這�
 - 每項檢查都登記在 [`REGRESSIONS.json`](tools/REGRESSIONS.json)。偷偷拿掉一項，另一項檢查會變紅，舊功能不會無聲消失。
 - 檢查自己也被檢查：故意把程式改壞一行，看測試抓不抓得到。
 - 會停下動作的規則，每條都要附至少三個「不該停」的例子，而且真的跑過都不停。
+- 6.1.0 發出去前，也在四個平台的真工具裡試了兩件小事。題目很少，只能說做得到，比不出哪一版比較好；結果和沒測到的寫在[發行頁](https://github.com/scottpuppylu/agy-DIRECTOR-WORKER/releases)。
 - 平台版先等基板全綠，再跑自己的。
 - 分給很多台雲端機器同時跑：基板 6.1.0 的[完整一輪](https://github.com/scottpuppylu/DIRECTOR-WORK/actions/runs/52168945420)，從開始到最後一台結束是 9 分 31 秒。
 
