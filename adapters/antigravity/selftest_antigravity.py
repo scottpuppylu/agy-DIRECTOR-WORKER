@@ -2581,6 +2581,37 @@ def test_ki_359_agy_delivery(tmp):
     mod._after_stop_gate(ns, payload, ["HINT x"])
     check("KI-359 agy a Stop reminder in the queue is not said twice", given(f"stop:{cid}"), "")
 
+    # KI-637: the conversation stands in a folder of no project, or of another one: what waits reaches it all the same, and a Stop reminder is said once
+    away, other = tmp / "ki637_away", init_git_repo(tmp / "ki637_other", {"DIRECTOR/DIRECTOR_LOG.md": "# log\n"})
+    away.mkdir()
+
+    def from_there(folder, script=bridge):
+        """(what the next model call says when a Stop in FOLDER left open work, what it says back in the project)."""
+        from_there.count = getattr(from_there, "count", 0) + 1
+        who = f"ki637-{from_there.count}-conv"
+        config.write_text(json.dumps({"runtime": {"roles": {"director_sessions": [cid, who]}, "stop_gate": {"todo_file": "RESUME_STATE.md"}}}), encoding="utf-8")
+        (director / "RESUME_STATE.md").write_text("PROGRESS: x\nDOING: y\nNEXT_STEP: z\nCOMMS: none\n\nWAKE_AT: 2099-01-01T00:00:00+00:00 window=5h\n\n## TODO\n- [ ] KI637_OPEN owner=me due=2020-01-02\n", encoding="utf-8")
+        talk(who, _agy_user(1, "先做首頁"), _agy_step(2, "MODEL", "PLANNER_RESPONSE", "好"))
+        call = {"conversationId": who, "cwd": str(folder), "workspacePaths": [str(folder)], "terminationReason": "NO_TOOL_CALL", "fullyIdle": True, "continuationActive": True,
+                "transcriptPath": str(brain / who / ".system_generated" / "logs" / "transcript.jsonl")}
+        flags = ["--state-dir", str(state), "--config", str(config)]
+        _, answer, out, err = hook_call(script, ["stop-check", "--repo", str(repo), "--stop-gate", *flags], call, cwd=folder, env_extra=env)
+        texts = [_inject_text(hook_call(script, ["pre-invocation", *flags, "--tools", str(TOOLS), "--brain-root", str(brain)], dict(call, cwd=str(place), workspacePaths=[str(place)]),
+                                        cwd=place, env_extra=env)[1]) for place in (folder, repo)]
+        return answer.get("decision"), texts, out + err
+
+    for folder in (away, other):
+        decision, (there, back), seen = from_there(folder)
+        check(f"KI-637 agy a stop in {folder.name[6:]}: the open work is said there, once", decision == "allow" and "KI637_OPEN" in there and (there + back).count("KI637_OPEN") == 1, there + "\n||| " + back + seen)
+        check(f"KI-637 agy a stop in {folder.name[6:]}: what waits in the box of the project comes, once", (there + back).count("CORRECTION_NO_CHECK") == 1
+              and (folder == other or "CORRECTION_NO_CHECK" in there), there + "\n||| " + back)
+    for label, old, new, wrong in (("the box looked up by the folder", b"home = _box_of_stop(args, payload, notices)", b"home = notices.home(repo)", lambda there, back: (there + back).count("KI637_OPEN") == 2),
+                                   ("nothing handed out away from the project", b"(repo is None or _COMMON.", b"(repo is None or False and _COMMON.", lambda there, back: "CORRECTION_NO_CHECK" not in there)):
+        dead.write_bytes(body.replace(old, new))
+        _, texts, seen = from_there(away, dead)
+        check(f"KI-637 agy mutant killed: {label}", body.count(old) == 1 and wrong(*texts), str(texts) + seen)
+        (box / "notices.json").unlink()
+
     # a queue file of a hook that is still running is left to it
     held = state / f"draining_{cid}_{os.getpid()}.jsonl"
     held.write_text(json.dumps({"message": "別人的"}) + "\n", encoding="utf-8")

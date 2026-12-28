@@ -610,8 +610,8 @@ def _waiting_notices(args, payload):
     """(texts, what marks them as given after the answer is printed). 6.0.0 (KI-359, KI-375, KI-343): the reminders kept in
     notices.py, for the director's conversation. At a new message of the user the conversation is read first."""
     conv_id, repo = payload.get("conversationId"), _event_repo(payload)
-    if repo is None and getattr(args, "config", None):
-        repo = pathlib.Path(args.config).resolve().parent
+    if getattr(args, "config", None) and (repo is None or _COMMON.load_base_tool("notices", here=HERE, prefix="_agy_bridge_").home(repo) is None):
+        repo = pathlib.Path(args.config).resolve().parent  # KI-637: also when the conversation stands in a folder of no project
     has_entry, is_director = _registered(args.sessions, conv_id)
     if not conv_id or repo is None or (has_entry and not is_director):
         return [], None
@@ -814,7 +814,8 @@ def cmd_pre_invocation(args):
             messages.insert(0, "[compaction detected] " + render_resume_text(args.resume, args.max_bytes, config=cfg_path))
             try:  # 6.0.0 (KI-405): what was handed out before is gone from the conversation: what is still open goes out again at the next call
                 notices = _COMMON.load_base_tool("notices", here=HERE, prefix="_agy_bridge_")
-                home = notices.home(_event_repo(payload) or pathlib.Path(args.resume).resolve().parent)
+                resume_home = pathlib.Path(args.resume).resolve().parent
+                home = notices.home(_event_repo(payload) or resume_home) or notices.home(resume_home)
                 notices.forget(home, str(conv_id))
                 messages[1:1] = _said_again(args, payload, home)
             except Exception as error:  # noqa: BLE001
@@ -1157,6 +1158,15 @@ def _talk_copy(payload):
         return payload.get("transcriptPath") or ""
 
 
+def _box_of_stop(args, payload, notices):
+    """KI-637: the state folder stop_gate.py keeps its reminder in: that of --config, whatever folder the conversation stands in at the moment. Looked up by
+    that folder, the reminder was not marked as said and came a second time once the conversation was back in its project."""
+    config = getattr(args, "config", None)
+    if config and pathlib.Path(config).is_file():
+        return _COMMON.load_base_tool("_runtime", here=HERE, prefix="_agy_bridge_").state_home(pathlib.Path(config).resolve().parent)
+    return notices.home(payload.get("cwd") or resolve_stop_repo(args.repo, payload))
+
+
 def _after_stop_gate(args, payload, rems):
     """6.0.0: stop_gate keeps its reminder in notices.py too. The queue has it (REMS), so that one is not said twice; and the
     conversation is read through the copy, the only shape the base knows."""
@@ -1164,7 +1174,7 @@ def _after_stop_gate(args, payload, rems):
     try:
         notices = _COMMON.load_base_tool("notices", here=HERE, prefix="_agy_bridge_")
         repo = payload.get("cwd") or resolve_stop_repo(args.repo, payload)
-        home = notices.home(repo)
+        home = _box_of_stop(args, payload, notices)
         if home is None or not conv_id:
             return
         if rems and args.state_dir:
