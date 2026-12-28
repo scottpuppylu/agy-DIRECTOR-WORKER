@@ -362,6 +362,7 @@ def main():
     answer_by = max(min(1, answer_by), answer_by - under_way())
     raw = sys.stdin.buffer.read()
     once, ended, streams = threading.Lock(), threading.Event(), (sys.stdout, sys.stderr)
+    told, codes = threading.Event(), []  # of late(): its answer is out, and the exit code of it
 
     def answer(code, out, err):
         for stream, text in zip(streams, (out, err)):
@@ -374,12 +375,23 @@ def main():
         judged = getattr(sys.modules.get("dw_hook_guard_main"), "JUDGED", {})
         said = judged["said"] if judged.get("whole") else instead(raw, argv, "", late=answer_by)
         if once.acquire(blocking=False):  # else the guard has its answer
-            code = answer(*said)
+            codes.append(said[0])
+            try:
+                answer(*said)
+            finally:
+                told.set()
             if "BLOCKED by hook_guard [HOOK_BUSY]" in said[1] + said[2]:
                 count(argv, raw)
-            os._exit(code)
+            os._exit(said[0])
         if not ended.is_set():  # the timer and the alarm came together: the other one answers, and going back into the pattern would hold it up
-            threading.Event().wait()
+            leave()
+
+    def leave():
+        """6.1.1 (KI-643): the other one answers and ends this process. Its line in the log may need a module this thread was just loading; then each
+        waited for the other for ever, and the platform for both. So once the answer is out it has 8 seconds (count() takes 5), and the code is the same."""
+        told.wait()
+        time.sleep(8)
+        os._exit(codes[0])
     timer = threading.Timer(answer_by, late)
     timer.daemon = True
     timer.start()
@@ -387,7 +399,7 @@ def main():
         code, out, err = start(argv, raw)
         ended.set()
     if not once.acquire(blocking=False):
-        threading.Event().wait()  # late() is writing its answer and ends this process
+        leave()  # late() is writing its answer and ends this process
     timer.cancel()
     return answer(*(instead(raw, argv, out) if code is None else (code, out, err)))
 

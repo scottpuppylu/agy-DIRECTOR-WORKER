@@ -7364,6 +7364,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "the same warning of a check in tools/local_checks/ is shown once in a conversation, again when it changed or came back; a block stops every time"
+    },
+    {
+      "name": "test_ki_643_it_ends_after_its_answer",
+      "ki": "KI-643",
+      "added": "6.1.1",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "over time while a module is just being loaded: the answer is out, whole, and the process ends with its exit code; the timer and the main thread do not wait for each other for ever"
     }
   ]
 }

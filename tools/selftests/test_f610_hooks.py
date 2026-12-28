@@ -568,6 +568,31 @@ def main():
         (check if name == "own" else killed)("f610 556 the time is over: a push is stopped" if name == "own" else "f610 556 over time, and it goes", fine if name == "own" else not fine and who == "time", *([said] if name == "own" else []))
 
 
+def test_ki_643_it_ends_after_its_answer(tmp):
+    """6.1.1: over time, the timer thread answers and writes its line in the log, and for that it loads a module; the main thread was just loading the same one and
+    waited for the timer thread to end the process. Once in 1,500 runs on Linux both waited for ever. Here it is so every time: the timer comes first, the module is slow."""
+    whole = tmp / "ki643"
+    whole.mkdir()
+    shutil.copy(TOOLS / "safe_hook_guard.py", whole)
+    (whole / "slow643.py").write_text("import time\nfor _ in range(1200):\n    time.sleep(0.05)\n", encoding="utf-8")
+    (whole / "hook_guard.py").write_text("import pathlib, sys\nJUDGED = {}\n\ndef main():\n    sys.path.insert(0, str(pathlib.Path(__file__).parent))\n    import slow643\n    return 0\n", encoding="utf-8")
+    (whole / "audit_log.py").write_text("import slow643\n", encoding="utf-8")
+    f610_swap(whole / "safe_hook_guard.py", "with alarm(answer_by, late):", "with alarm(answer_by + 0.5, late):")
+    old = f556_copy(tmp / "ki643_old", {"safe_hook_guard.py": ("        time.sleep(8)\n", "        threading.Event().wait()\n")}, whole)
+
+    def asked(folder, wait):
+        try:
+            done = REAL_RUN([sys.executable, "-I", "-X", "utf8", str(folder / "safe_hook_guard.py"), "--answer-by", "1", "--audit", str(folder / "log.jsonl")], capture_output=True,
+                            encoding="utf-8", timeout=wait, input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "git push origin main"}}))
+        except subprocess.TimeoutExpired:
+            return None
+        return done.returncode, done.stdout, done.stderr.count("BLOCKED by hook_guard [HOOK_BUSY]")
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+        now, before = pool.map(lambda x: asked(*x), ((whole, 45), (old, 25)))
+    check("ki643 the answer is out and the process ends, with the code of the answer", now == (2, "", 1), now)
+    killed("ki643 each waits for the other", before is None)
+
+
 def f556_copy(folder, changes, source=None):
     """The tools in FOLDER with {file: (old, new)} changed."""
     folder.mkdir()
