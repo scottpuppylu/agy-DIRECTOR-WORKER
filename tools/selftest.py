@@ -47867,7 +47867,7 @@ def test_ki_427_a_huge_conversation(tmp):
             path.unlink()
     check("ki425 what he said is seen wherever it stands", not wrong, wrong)
     check("ki425 200 MB of conversation take under 100 MB of memory", not big, big)
-    check("ki425 the check before an action reads the conversation three times at most, another one twice, and parses no more of it than its reader needs", not slow, slow)
+    check("ki425 the check before an action reads the conversation three times at most, another one twice, and parses next to nothing of it", not slow, slow)
 
 
 def test_ki_427_the_readers_keep_little(tmp):
