@@ -4,7 +4,7 @@
 
 ## 6.1.0+agy.15 — 2026-12-28
 
-跟到基板 DIRECTOR-WORK 6.1.0（commit `679e4050203c6494449f8dc0e27941dff5eb2aa2`）。MINOR：和基板 6.1.0 同一個理由，內容見 `CHANGELOG-upstream.md` 的 6.1.0 段；這裡只寫 Antigravity 版自己的部分。
+跟到基板 DIRECTOR-WORK 6.1.0（commit `42a1b531a9e2fe7a384b33717fd4da26b5190e25`）。MINOR：和基板 6.1.0 同一個理由，內容見 `CHANGELOG-upstream.md` 的 6.1.0 段；這裡只寫 Antigravity 版自己的部分。
 
 | 上游項目 | 怎麼處理（沿用／改寫／不做） | 理由 |
 |---|---|---|

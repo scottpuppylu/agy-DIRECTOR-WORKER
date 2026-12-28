@@ -667,6 +667,8 @@
   {"kind": "old test", "name": "test_ki_241_encoded_commands_decoded", "checks": ["ki241: 'pwsh -e ", "ki241: 'powershell -EncodedCommand notbase64!!'", "ki241: 'pwsh -ec "], "because": "KI-543：停下來的說明改短、改成中文，只講擋了什麼、為什麼、下一步；解得開的照內容判，解不開的照樣擋"},
   {"kind": "old test", "name": "test_ki_254_builtin_allowed_shared_block", "checks": ["c4b b7 hook_guard and the agy copy", "c4b b7 the value is the same"], "because": "KI-543：共用的那一段字改短了，舊測試拿 6.0.1 的 agy 版來比，一定不同；agy 版移植時要換成同一段，現在的同名測試比的是新的"},
   {"kind": "old test", "name": "test_ki_372_what_changed_and_who_records", "checks": ["ki372 a force push cannot be recorded"], "because": "KI-543：停下來的說明改短、改成中文，只講擋了什麼、為什麼、下一步；強制推送照樣登記不了"},
+  {"kind": "check", "name": "ki410 no place to remember it: the tool is not held", "now": "ki410 no place to remember it: the tool is still held", "because": "KI-626：「問過了」記不下來時，6.0.1 直接放行、也沒說；這類工具可能花錢、寄出或刪除，所以現在照樣停，並說出要修哪個寫不進去的檔；比 6.0.1 嚴"},
+  {"kind": "old test", "name": "test_ki_410_a_tool_name_only_asks", "checks": ["ki410 no place to remember it: the tool is not held"], "because": "KI-626：「問過了」記不下來時，6.0.1 直接放行、也沒說；這類工具可能花錢、寄出或刪除，所以現在照樣停，並說出要修哪個寫不進去的檔；比 6.0.1 嚴。現在的同名測試照新的行為驗"},
   {"kind": "old test", "name": "test_ki_410_a_tool_name_only_asks", "checks": ["ki410 the question"], "because": "KI-533：外掛工具的問法改成先請總監看說明判斷會不會花錢、寄出、刪除、公開或改設定；照樣停一次"},
   {"kind": "old test", "name": "test_ki_408_one_consent_cell", "checks": ["ki408 the consent cell"], "because": "KI-543：沒讀的話分頁印，每頁有上限，還有幾則、下一頁怎麼看都寫出來；沒看完照樣不能登記"},
   {"kind": "old test", "name": "test_ki_421_only_the_user_makes_a_rule_a_yes", "checks": ["ki421 once and for good"], "because": "KI-541：使用者 12-27 同意拿掉 12 小時，改成那件事做完、內容變了或他改口才結束；公開、花錢、寄送仍是 12 小時"},
