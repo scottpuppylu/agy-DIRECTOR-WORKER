@@ -594,7 +594,7 @@
       "added": "6.1.1",
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py",
-      "expect": "a program begun in the background after the change still runs: the turn is not held and one line says so; it failed, or was begun before the change: held. A warning of the project's own check is shown once"
+      "expect": "a program begun in the background after the change still runs: the turn is held, because no line at a stop reaches the user; it ended well: not held; it failed, or was begun before the change: held. A warning of the project's own check is shown once"
     }
   ]
 }

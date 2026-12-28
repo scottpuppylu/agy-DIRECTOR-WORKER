@@ -1,7 +1,7 @@
 {
   "schema": "dw-base-sync/1",
   "adapter": "adapters/antigravity/",
-  "base_commit": "9fe5f9716a0d59f90c7dc06e8595bd2396ad6d41",
+  "base_commit": "7bcf122b83bfcc9207038d116db4fce11232a787",
   "overrides": {
     "START.md": {
       "why": "the page an AI reads: section 1 (which version) is templates/readme/choose.md word for word, section 2 says how to read and set up on Antigravity, the file map has one more row (6.1.0, KI-527). README.md, README.en.md and assets/readme are made from the shared template and README_REPO.json, so they need no entry",
@@ -9,7 +9,7 @@
     },
     "CHANGELOG.md": {
       "why": "Variant release history (4.0.1+agy.9; the 5.0.0 section is written by the Director at merge time), upstream handling tables, SPEC_VARIANTS_400 mapping, NOT_PORTED/NOT_VERIFIED, and preserved 3.0.0-agy.7 & 2.6.0-agy.* history; base CHANGELOG.md (v410-b3w a9fb599) kept byte-for-byte in CHANGELOG-upstream.md; 6.0.1: the base file has a new 6.0.1 section, kept byte for byte in CHANGELOG-upstream.md",
-      "base_sha256": "933298c8aeb63166889a9dd0bbeab1ea477e346125c4e2ab946864c9b51eac5f"
+      "base_sha256": "e00494a371c4a325fb4907ef25a00c295898c753058349b373b8378b620483e2"
     },
     "VERSION": {
       "why": "Antigravity variant version identifier in PEP 440 +agy.N continuing monotonic serial from 3.0.0-agy.7 (6.1.1+agy.16)",

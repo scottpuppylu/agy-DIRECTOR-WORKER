@@ -2624,8 +2624,8 @@ def test_ki_359_agy_delivery(tmp):
 
 
 def test_ki_638_639_agy_the_stop_hook(tmp):
-    """6.1.1 KI-638, KI-639, through the installed Stop hook: a command the host moved to the background after the change is waited for, with one line in the queue, once; the turn is held once it
-    failed; begun before the change: held. A WARN of the project's own check goes to the queue once. A mutant of each."""
+    """6.1.1 KI-638, KI-639, through the installed Stop hook: a command the host moved to the background after the change still runs: held, because
+    no line at a stop reaches the user here. It ended well: not held; it failed, or was begun before the change: held. A WARN of the project's own check goes to the queue once. A mutant of each."""
     repo, cid, brain, state = init_git_repo(tmp / "ki638_repo", {"src/app.py": "x = 1\n"}), "ki638-conv", tmp / "ki638_brain", tmp / "ki638_state"
     director, package = repo / "DIRECTOR", tmp / "ki638_pack"
     shutil.copytree(TOOLS, package / "tools", ignore=shutil.ignore_patterns("__pycache__", "samples", "selftest*"))
@@ -2652,21 +2652,23 @@ def test_ki_638_639_agy_the_stop_hook(tmp):
     edit = (_agy_step(1, "MODEL", "PLANNER_RESPONSE", "好", tool_calls=[{"name": "write_to_file", "args": {"TargetFile": str(repo / "src" / "app.py"), "CodeContent": "x = 2\n"}}]), _agy_step(2, "MODEL", "GENERIC", "Created file."))
     test = (_agy_step(3, "MODEL", "PLANNER_RESPONSE", "跑", tool_calls=[{"name": "run_command", "args": {"CommandLine": "python -m pytest -q", "Cwd": str(repo)}}]),
             _agy_step(4, "MODEL", "GENERIC", "Tool is running as a background task with task id: 1", status="RUNNING"))
-    end = lambda step: _agy_step(5, "SYSTEM", "SYSTEM_MESSAGE", f'content=Task id "{cid}/task-{step}" finished with result: Command exited with code 1.')  # noqa: E731
-    line = "背景的 python -m pytest -q 還在跑，app.py 的修改還沒驗證完"
+    end = lambda who, code: _agy_step(5, "SYSTEM", "SYSTEM_MESSAGE", f'content=Task id "{who}/task-4" finished with result: Command exited with code {code}.')  # noqa: E731
     held, said, seen = stop(cid, *edit, *test)
-    check("KI-638 agy: a test begun after the change still runs: not held, and one line says so", not held and line in said, seen + said)
-    check("KI-638 agy: it failed: the turn is held", stop(cid, *edit, *test, end(4))[0])
+    check("KI-638 agy: a test begun after the change still runs: held, not let go in silence", held and "RUNNING" not in said, seen + said)
+    check("KI-638 agy: it ended well: not held", not stop("ki638-well", *edit, *test, end("ki638-well", 0))[0])
+    check("KI-638 agy: it failed: the turn is held", stop("ki638-bad", *edit, *test, end("ki638-bad", 1))[0])
     check("KI-638 agy: begun before the change: held", stop("ki638-two", *test, *edit)[0])
     (package / "tools" / "local_checks" / "lamp.py").write_text("def check(gate, context):\n    return [('WARN', 'the lamp is old')]\n", encoding="utf-8")
     shown = ["the lamp is old" in stop("ki639-conv")[1] for _ in range(2)]
     check("KI-639 agy: the same warning of a project check is queued once", shown == [True, False], str(shown))
-    gate = package / "tools" / "stop_gate.py"
-    whole = gate.read_text(encoding="utf-8")
-    for name, old, new, wrong in (("KI-638", "(did, files, waits)", "(did, files, None)", lambda: stop("ki638-three", *edit, *test)[0]),
-                                  ("KI-639", "if mark not in heard]", "]", lambda: "the lamp is old" in [stop("ki639-two") for _ in range(2)][1][1])):
-        gate.write_text(whole.replace(old, new), encoding="utf-8")
+    gate, reader = package / "tools" / "stop_gate.py", package / "adapters" / "antigravity" / "agy_consent_reader.py"
+    for name, path, old, new, wrong in (("KI-638 let go while it runs", reader, "run_in_background=True, end_unknown=True", "run_in_background=True", lambda: not stop("ki638-three", *edit, *test)[0]),
+                                  ("KI-638 the end is not read", reader, 'elif tools and step.get("source") == "SYSTEM":', "elif False:", lambda: stop("ki638-four", *edit, *test, end("ki638-four", 0))[0]),
+                                  ("KI-639", gate, "if mark not in heard]", "]", lambda: "the lamp is old" in [stop("ki639-two") for _ in range(2)][1][1])):
+        whole = path.read_text(encoding="utf-8")
+        path.write_text(whole.replace(old, new), encoding="utf-8")
         check(f"{name} agy mutant killed", whole.count(old) == 1 and wrong())
+        path.write_text(whole, encoding="utf-8")
 
 
 def test_610_622_agy_a_stop_is_held_whatever_happens_to_its_notes(tmp):

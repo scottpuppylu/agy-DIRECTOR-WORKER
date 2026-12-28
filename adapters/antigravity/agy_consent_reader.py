@@ -128,7 +128,9 @@ def lines_of(cid, steps, tools=True):
                 told = result.get("content") if isinstance(result.get("content"), str) else ""
                 outcome = audit.classify_step_outcome(result.get("status"), told, is_shell=shell)
                 if outcome == ("result", "running"):
-                    given["run_in_background"] = True
+                    # end_unknown (KI-638): the host does say when it ends, but at a stop nothing here can show the user that it still runs: work that was
+                    # only begun to be checked is held as before, not let go in silence
+                    given.update(run_in_background=True, end_unknown=True)
                     running[str(result.get("step_index"))] = ident
                 bad = outcome[0] == "failure" or outcome[1] == "unverified" and shell
                 more = {"type": "create"} if past["tool_name"] == "Write" and MADE.search(told[:600]) else {}
