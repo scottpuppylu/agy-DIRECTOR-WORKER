@@ -19,9 +19,11 @@ passes.
 import argparse
 import ast
 import asyncio
+import contextlib
 import datetime
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import pathlib
@@ -32,6 +34,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -6274,12 +6277,13 @@ def test_b20_agy_language_said_once_and_resume_cap(tmp):
 
 
 def _group(test, *args):
-    """5.0.0 C4S KI-264: run one test group of main(), or nothing when --only names other groups."""
+    """5.0.0 C4S KI-264: run one test group of main(), or nothing when --only names other groups. Each in a folder of its own (KI-642): what one leaves there,
+    a director_work.json, made the folders of the next ones part of a project, and which one is next comes from the shares."""
     if ONLY is not None and test.__name__ not in ONLY:
         return None
     began, bad = time.monotonic(), len(FAILURES)
     try:
-        return test(*args)
+        return test(*(pathlib.Path(tempfile.mkdtemp(prefix="g", dir=folder)) for folder in args))
     finally:
         print(f"GROUP {test.__name__} {time.monotonic() - began:.0f}s failures={len(FAILURES) - bad}", flush=True)
 
@@ -6358,6 +6362,20 @@ def test_c4s_ki264_agy_only(tmp):
         except subprocess.TimeoutExpired:
             return None, "no end within 300s (the whole suite ran?)"
         return done.returncode, done.stdout + done.stderr
+
+    # KI-642: what one group leaves in its folder is not there for the next, whichever that is
+    notices = _load_fresh(TOOLS / "notices.py", "_t_ki642_notices")
+    away = lambda own: (own / "away").mkdir() or notices.home(own / "away")  # noqa: E731
+    for what, swap in (("own folders", None), ("one folder for all", ('*(pathlib.Path(tempfile.mkdtemp(prefix="g", dir=folder)) for folder in args)', "*args"))):
+        text, shared, found = me.read_text(encoding="utf-8"), tmp / f"ki642_{'one' if swap else 'own'}", []
+        shared.mkdir()
+        copy = types.ModuleType("_t_ki642_suite")
+        copy.__file__ = str(me)
+        exec(compile(text.replace(f"test({swap[0]})", f"test({swap[1]})", 1) if swap else text, str(me), "exec"), copy.__dict__)  # noqa: S102 - this very file
+        with contextlib.redirect_stdout(io.StringIO()):
+            copy._group(lambda own: (own / "director_work.json").write_text("{}", encoding="utf-8"), shared)
+            copy._group(lambda own: found.append(away(own)), shared)
+        check(f"KI-642 agy {what}: " + ("the next group is in no project" if swap is None else "mutant killed"), (found[0] is None) is (swap is None), str(found))
 
     code, out = run("--only", "test_c4s_only_probe")
     check("C4S KI-264 one group runs alone", code == 0 and out.strip().splitlines()[-1:] == [
@@ -7019,7 +7037,7 @@ at = lambda days: (now - datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M
 good = {"id": 7, "conclusion": "success", "status": "completed", "event": "push", "created_at": at(1), "head_branch": "candidate/9.9.9", "head_sha": "a" * 40, "html_url": "u7", "head_commit": {"tree_id": "t1"}}
 rounds = {"candidate": good, "main": dict(good, head_branch="main"), "a part of the matrix on another branch": dict(good, head_branch="wip/x"), "a tag": dict(good, head_branch="v9.9.9"),
           "red": dict(good, conclusion="failure"), "not ended": dict(good, conclusion=None, status="in_progress"), "other files": dict(good, head_commit={"tree_id": "t2"}),
-          "old": dict(good, created_at=at(20)), "a pull request": dict(good, event="pull_request"), "none": None, "no answer": "no answer", "by hand": good, "this round itself": dict(good, id=9)}
+          "old": dict(good, created_at=at(20)), "a pull request": dict(good, event="pull_request"), "none": None, "no answer": "no answer", "by hand": good, "by hand, everything": good, "this round itself": dict(good, id=9)}
 selftest.git_said, out = (lambda root, *args: "t1"), {}
 for what, run in rounds.items():
     def api(path):
@@ -7030,7 +7048,10 @@ for what, run in rounds.items():
     with tempfile.TemporaryDirectory() as folder:
         said = pathlib.Path(folder, "out")
         said.write_text("", encoding="utf-8")
-        os.environ.update(GITHUB_REPOSITORY="o/x", GITHUB_RUN_ID="9", GITHUB_EVENT_NAME="workflow_dispatch" if what == "by hand" else "push", GITHUB_OUTPUT=str(said))
+        os.environ.update(GITHUB_REPOSITORY="o/x", GITHUB_RUN_ID="9", GITHUB_EVENT_NAME="workflow_dispatch" if what.startswith("by hand") else "push", GITHUB_OUTPUT=str(said))
+        os.environ.pop("EVERYTHING", None)
+        if len(sys.argv) > 3:  # the workflow hands the option on
+            os.environ["EVERYTHING"] = {"by hand": "false", "by hand, everything": "true"}.get(what, "")
         with contextlib.redirect_stdout(io.StringIO()):
             exec(compile(code, "plan", "exec"), {"__name__": "__main__"})
         out[what] = dict(line.split("=", 1) for line in said.read_text(encoding="utf-8").splitlines())["shown"]
@@ -7043,13 +7064,16 @@ def shown_wrong(flow, name, suite):
     jobs = dict(re.findall(r"^  ([\w-]+):[ \t]*\n((?:(?:    .*|[ \t]*|  #.*)\n)+)", flow.split("\njobs:\n", 1)[1] + "\n", re.M))
     plan, wrong = jobs.pop("plan", ""), []
     code = re.search(r"<<'EOF'\n(.*?)\n +EOF\n", plan, re.S)
-    done = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", SHOWN_ASK, str(HERE.parent.parent / "tools"), name], input=re.sub(r"^ {10}", "", code.group(1), flags=re.M) if code else "",
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", SHOWN_ASK, str(HERE.parent.parent / "tools"), name,
+                           *(["handed on"] if re.search(r"^          EVERYTHING: \$\{\{ inputs\.everything \}\}$", plan, re.M) else [])], input=re.sub(r"^ {10}", "", code.group(1), flags=re.M) if code else "",
                           capture_output=True, encoding="utf-8", errors="replace", timeout=120)
     try:
         said = json.loads(done.stdout)
     except ValueError:
         return [f"the program of the job plan does not run: {done.stderr[-300:]}"]
-    wrong += [f"{what}: shown={shown!r}" for what, shown in said.items() if shown != ("7" if what in ("candidate", "main") else "")]
+    wrong += [f"{what}: shown={shown!r}" for what, shown in said.items() if shown != ("7" if what in ("candidate", "main", "by hand") else "")]
+    wrong += [] if re.search(r"^  workflow_dispatch:.*\n    inputs:\n      everything:\n(?:        .*\n)*?        type: boolean\n        default: false\n", flow, re.M) else ["nobody can ask for everything by hand"]
+    wrong += [] if re.search(r"^    if: .*github\.event_name == 'workflow_dispatch' \|\| ", plan, re.M) else ["by hand the plan is not asked"]
     wrong += [] if re.search(r"^on:\n  push:\n    branches-ignore: \[gh-pages\]", flow, re.M) else ["a push of a tag starts it"]
     wrong += [] if "shown: ${{ steps.plan.outputs.shown }}" in plan and re.search(r"if: \$\{\{ steps\.plan\.outputs\.shown != '' \}\}\n(?: .*\n)*? +run: echo .*\$ROUND.*GITHUB_STEP_SUMMARY", plan) else ["no link to the round"]
     wrong += [] if jobs else ["no job"]
@@ -7067,7 +7091,8 @@ def shown_wrong(flow, name, suite):
     return wrong
 
 
-SHOWN_MUTANTS = (("a round that ran a part of the matrix counts", ' if str(run.get("head_branch")) == "main" or str(run.get("head_branch")).startswith("candidate/")]', "]"),
+SHOWN_MUTANTS = (("the option is not handed on", "          EVERYTHING: ${{ inputs.everything }}\n", ""), ("nobody can ask for everything", "      everything:\n", "      all_of_it:\n"),
+                 ("by hand the plan is not asked", "github.event_name == 'workflow_dispatch' || ", ""), ("a round that ran a part of the matrix counts", ' if str(run.get("head_branch")) == "main" or str(run.get("head_branch")).startswith("candidate/")]', "]"),
                  ("the round of another workflow counts", 'path.replace("/selftest.yml/", "/FLOW/")', "path"), ("tags start it", "    branches-ignore: [gh-pages]", "    branches-ignore_: [gh-pages]"),
                  ("no answer means nothing runs", "if: ${{ !cancelled() ", "if: ${{ success() "), ("the self-test runs again", "        if: ${{ needs.plan.outputs.shown == '' }}\n", ""),
                  ("the tags are not looked at", "if: ${{ !cancelled() }}", "if: ${{ !cancelled() && needs.plan.outputs.shown == '' }}"), ("no link", ' | tee -a "$GITHUB_STEP_SUMMARY"', ""), ("every machine again", "needs.plan.outputs.shown != '' && '[", "needs.plan.outputs.none != '' && '["))

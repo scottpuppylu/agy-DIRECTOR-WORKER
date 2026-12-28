@@ -4,6 +4,12 @@ on:
   push:
     branches-ignore: [gh-pages]
   pull_request:
+  workflow_dispatch:  # 6.1.1 (KI-642): by hand, as selftest.yml: the same as a push, or everything:  gh workflow run antigravity-adapter.yml --ref <branch> -f everything=true
+    inputs:
+      everything:
+        description: "the self-test on every machine, also when an earlier green round showed it on the same files"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -17,7 +23,7 @@ jobs:
   # The rule is the one of selftest.yml (tools/selftest.py --release-plan), asked about this workflow. A push to another branch runs a part of the
   # matrix, so its round shows nothing here. When this job fails or nothing can be told, the answer is empty and everything runs.
   plan:
-    if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/candidate/')) }}
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/candidate/')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -35,6 +41,7 @@ jobs:
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
+          EVERYTHING: ${{ inputs.everything }}
         run: |
           python -I -X utf8 - <<'EOF'
           import json, os, sys
