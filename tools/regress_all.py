@@ -745,6 +745,36 @@ def kept(a, repo):
 STOPPED = {0: "放行", 1: "問", 2: "擋／不過"}
 
 
+def shares_together(pairs):
+    """6.1.1 (KI-642): PAIRS, with the K of N shares of one `--each` as one answer: stopped when any share is. Which file is in which share comes from the seconds
+    measured just before, so the broken one changes its share from run to run, on the same version too. All N must be there on both sides, one after another in one
+    round; everything else is compared one by one, as it was."""
+    def share(call):
+        try:
+            args, given = json.loads(call[2])
+            at = args.index("--part") if "--each" in args else -1
+            k, n = map(int, re.fullmatch(r"([0-9]+)/([0-9]+)", args[at + 1]).groups())
+        except (ValueError, TypeError, AttributeError, IndexError):
+            return None
+        return (json.dumps([args[:at] + args[at + 2:], given]), k, n) if at >= 0 and call[1] == "regress_all.py" else None
+    pairs, rounds = list(pairs), {}
+    for at, (old, new) in enumerate(pairs):
+        mine = share(old)
+        if not mine or mine != share(new):
+            continue
+        what, k, n = mine
+        held = rounds.setdefault((what, n), {})
+        if k in held:
+            held.clear()  # begun again: the round before was not whole
+        held[k] = at
+        if set(held) == set(range(1, n + 1)):
+            levels = [max(pairs[i][side][3] for i in held.values()) for side in (0, 1)]
+            for i in held.values():
+                pairs[i] = tuple([*call[:3], level] for call, level in zip(pairs[i], levels))
+            held.clear()
+    return pairs
+
+
 def strength(code, out):
     """What an answer of a tool does to the caller: 0 let through, 1 asked, 2 stopped or not passed. An answer is JSON that begins a line; an
     example of one in a help text is none (KI-518). What begins like JSON and is none is searched as text: nothing is missed."""
@@ -1428,7 +1458,7 @@ def old_tests(a, repo):
             seen = sorted(seen | seen_old) if seen and seen_old else None
             pairs, lost = same_calls(was, calls)
             again = {c[2]: replayed(c, (tmp / "a", tmp / "b"), home, env, a.timeout) for c in lost if c[3]}
-            pairs, lost = pairs + [again[c[2]] for c in lost if again.get(c[2])], [c for c in lost if not again.get(c[2])]
+            pairs, lost = shares_together(pairs) + [again[c[2]] for c in lost if again.get(c[2])], [c for c in lost if not again.get(c[2])]
             if not pairs:
                 nothing[name] = f"{a.kept} calls tools, and none of the calls is one of this version" if lost else "only this version makes a call" if calls \
                     else "it calls only changed copies of a tool" if noted else "it calls no tool of that version"

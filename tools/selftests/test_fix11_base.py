@@ -225,11 +225,32 @@ def test_fix11_a_secret_in_plain_words_is_masked(tmp):
     subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "audit_log.py"), "append", "--log", str(log)], input=json.dumps(call).encode("utf-8"), capture_output=True, cwd=tmp)
     said = log.read_text(encoding="utf-8")
     check("fix11 mask: the action log does not hold it", "MASKED:assignment" in said and "synthtail" not in said, said[-300:])
-    long = ("token = f(" + "(" * 20000, "token = " + "a." * 5000, "token = f(x), " * 12000, '{"token":"' + "password=a(" * 9000)
+    long = ("token = f(" + "(" * 20000, "token = " + "a." * 2500, "token = f(x), " * 3000, '{"token":"' + "password=a(" * 9000)
     cost = [round(effort(lambda: mask.mask(text)), 1) for text in long]  # noqa: B023 - called at once
-    check("fix11 mask: a long line does not hold it up", max(cost) < 10, cost)
+    check("fix11 mask: a long line does not hold it up", max(cost) < 10, cost)  # Windows, 2026-12-28: 0.6 at most, broken 73; in the cloud all takes about twice that
+    source = (TOOLS / "secret_mask.py").read_text(encoding="utf-8")
+    call = next(row for row in source.splitlines() if row.startswith("CALL = "))
+    module = mutant(TOOLS / "secret_mask.py", [(call, call.replace(r"(?:[^()\n]|", r"(?:[^\n]|"))], "fix11mask_no_end")
+    killed("fix11 mask: a call without an end is looked for", module and effort(lambda: module.mask(long[2]), 1) > 10)
+
+    def read(module):
+        """KI-642: how many characters are read before a name to tell what it is, for one of the text. Counted, not timed: the same on every computer."""
+        class Text(str):
+            def __getitem__(self, key):
+                got = str.__getitem__(self, key)
+                taken.append(len(got))
+                return got
+        real, text, taken = module.program_text, Text(long[2]), []
+        module.program_text = lambda given, *a, **k: real(text if given == long[2] else given, *a, **k)
+        try:
+            module.mask(long[2])
+        finally:
+            module.program_text = real
+        return sum(taken) / len(text)
+    much = read(mask)
+    check("fix11 mask: only what stands near a name is read", 0 < much < 400, much)
     module = mutant(TOOLS / "secret_mask.py", [('start) + 1, start - 2000)', 'start) + 1, 0)')], "fix11mask_whole_line")
-    killed("fix11 mask: the whole line is looked through at every name", module and effort(lambda: module.mask(long[2])) > 10)
+    killed("fix11 mask: the whole line is looked through at every name", module and read(module) > 400)
     for what, swap in (("a line NAME=value", ("if joined and not inside:", "if False:")), ("a name in capitals", ("called = not capitals and", "called ="))):
         module = mutant(TOOLS / "secret_mask.py", [swap], "fix11mask")
         killed(f"fix11 mask {what}", module and wrong(module))

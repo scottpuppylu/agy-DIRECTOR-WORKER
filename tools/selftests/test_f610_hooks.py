@@ -893,16 +893,16 @@ def test_f610_517_a_long_text_in_code():
     guard = load_tool_240("hook_guard")
     lists = next(p for p in guard.OTHER_BINDINGS if "const|let|var" in p and p.startswith("(?:^|"))
     before = lists.replace(r"(?:[\[{(]\s*)?", r"[\[{(]?\s*").replace(r"(?:[\]})]\s*)?=", r"[\]})]?\s*=")
-    code = "t = '''" + "\n".join("some words of a long text that is no code" for _ in range(60)) + "'''\nopen('notes.md', 'w').write(t)\n"
+    code = "t = '''" + "\n".join("some words of a long text that is no code" for _ in range(90)) + "'''\nopen('notes.md', 'w').write(t)\n"
     line = f"python - <<'E'\n{code}E"
 
-    cost = lambda: effort(lambda: guard.inline_writes(line, "bash"))  # noqa: E731
+    cost = lambda times=3: effort(lambda: guard.inline_writes(line, "bash"), times)  # noqa: E731
     took, wrote = cost(), guard.inline_writes(line, "bash")
-    check("f610 517 a long text is read in no time, and what is written is still seen", took < 2 and "notes.md" in str(wrote), f"{took:.1f} {wrote}")
+    check("f610 517 a long text is read in no time, and what is written is still seen", took < 3 and "notes.md" in str(wrote), f"{took:.1f} {wrote}")
     kept, guard.OTHER_BINDINGS = guard.OTHER_BINDINGS, tuple(before if p == lists else p for p in guard.OTHER_BINDINGS)
-    slow = cost()
+    slow = cost(1)
     guard.OTHER_BINDINGS = kept
-    check("f610 517 broken (the blanks can be shared out in many ways again): it is slow", before != lists and slow > 4, f"{slow:.1f} {took:.2f}")
+    check("f610 517 broken (the blanks can be shared out in many ways again): it is slow", before != lists and slow > 3, f"{slow:.1f} {took:.2f}")
     names = ("a, b = 1, 2", "x = 1;  [ a , $b ] = f()", "const {a, b} = require('x')", "\n\n  let ( a, *b )  = c", "a, b == c", "{ a, b } => 1", "f(a, b)", "@x, $y  =~ 1")
     found = lambda pattern: [re.findall(pattern, text) for text in names]  # noqa: E731
     check("f610 517 it finds the same names as before", found(lists) == found(before) and sum(map(len, found(lists))) >= 4, found(lists))

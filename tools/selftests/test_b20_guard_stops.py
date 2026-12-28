@@ -256,11 +256,11 @@ def test_b20_guard_answers_in_time(tmp):
     code, out, err = answer("rm -rf x", "--hook", "pre-tool", "--hook-format", "pretool-json", "--answer-by", "0.5")
     check("b20 guard late: in the platform's form", code == 0 and out.count("\n") == 1 and '"permissionDecision": "deny"' in out, (code, out, err))
     code, out, err = answer("echo " + "a" * 300_000, "--answer-by", "0.5")
-    starter, line = load_tool_240("safe_hook_guard"), json.dumps({"tool_name": "Bash", "tool_input": {"command": "echo " + "'a b' " * 50_000}}).encode()
-    late = lambda: effort(lambda: starter.instead(line, [], "", late=0.5))  # noqa: E731
-    check("b20 guard late: a very long line is not read for seconds", code == 2 and "HOOK_BUSY" in err and late() < 1, (code, late()))
+    starter, line = load_tool_240("safe_hook_guard"), json.dumps({"tool_name": "Bash", "tool_input": {"command": "echo " + "'a b' " * 100_000}}).encode()
+    late = lambda times=3: effort(lambda: starter.instead(line, [], "", late=0.5), times)  # noqa: E731
+    check("b20 guard late: a very long line is not read for seconds", code == 2 and "HOOK_BUSY" in err and late() < 2, (code, late()))  # Windows, 2026-12-28: 0, and 21 when it is read
     starter.LONGEST = 10 ** 9
-    killed("b20 guard late: a very long line is read", late() > 1)
+    killed("b20 guard late: a very long line is read", late(1) > 2)
     (folder / "hook_guard.py").write_text("import sys\n\ndef main():\n    sys.stderr.write(' '.join(sys.argv[1:]))\n    return 2\n", encoding="utf-8")
     code, out, err = answer("ls", "--mode", "block", "--answer-by", "600")
     check("b20 guard late: a guard in time answers itself and never sees the option", code == 2 and err.strip() == "--mode block", (code, err))

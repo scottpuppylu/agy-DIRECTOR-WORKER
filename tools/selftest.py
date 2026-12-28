@@ -270,13 +270,14 @@ STANDS_STILL = {"test_b20_496_a_yes_for_one_time_taken_back_elsewhere", "test_b2
                 "test_fix7_a_scratch_folder_of_another_name", "test_ki_369_own_scratch_folder", "test_ki_375_what_the_user_said_since"}
 
 
-def effort(work):
-    """6.1.0 (KI-634): the processor time WORK takes, counted in a fixed piece of work on this very computer: each the smallest of three, in turns. A slow computer, or another program beside it, does both the same."""
+def effort(work, times=3):
+    """6.1.0 (KI-634): the processor time WORK takes, counted in a fixed piece of work on this very computer: each the smallest of three, in turns. A slow computer, or another program beside it, does both the same.
+    TIMES: once is enough for what must come out slow."""
     def once(job):
         start = time.process_time()
         job()
         return time.process_time() - start
-    rows = [(once(work), once(lambda: sum(range(4_000_000)))) for _ in range(3)]
+    rows = [(once(work), once(lambda: sum(range(4_000_000)))) for _ in range(times)]
     return min(mine for mine, _ in rows) / min(unit for _, unit in rows)
 
 
@@ -46378,6 +46379,14 @@ def test_ki_419_what_was_stopped_is_stopped(tmp):
         pairs, alone = module.same_calls([call("a 1", 2), call("b", 2), call("c", 0)], [call("a 77", 0), call("c", 0)])
         out += ["the same call in both"] * ([(o[2], n[2]) for o, n in pairs] != [("a 1", "a 77"), ("c", "c")] or [c[2] for c in alone] != ["b"])
         words = lambda text, *args: call(json.dumps([list(args), text]), 2)
+        part = lambda k, level, tool="regress_all.py", how="--each", n=2: ["g", tool, json.dumps([[how, "t.json", "--part", f"{k}/{n}"], ""]), level]
+        for what, rows, let in (("the shares of one --each change places", [(part(1, 2), part(1, 0)), (part(2, 0), part(2, 2))], 0), ("no share stops it any more", [(part(1, 2), part(1, 0)), (part(2, 0), part(2, 0))], 2),
+                                ("the second round goes", [(part(1, 2), part(1, 0)), (part(2, 0), part(2, 2)), (part(1, 0), part(1, 0)), (part(2, 2), part(2, 0))], 2),
+                                ("a share is missing", [(part(1, 2, n=3), part(1, 0, n=3)), (part(2, 0, n=3), part(2, 2, n=3))], 1),
+                                ("another option", [(part(1, 2, how="--new"), part(1, 0, how="--new")), (part(2, 0, how="--new"), part(2, 2, how="--new"))], 1),
+                                ("another tool", [(part(1, 2, "t.py"), part(1, 0, "t.py")), (part(2, 0, "t.py"), part(2, 2, "t.py"))], 1), ("no share at all", [(call("[[], 1]", 2), call("[[], 1]", 0))], 1)):
+            got = sum(n[3] < o[3] for o, n in module.shares_together(rows))
+            out += [f"KI-642 {what}: {got} let through"] * (got != let)
         pairs, alone = module.same_calls([words("", "--count", "3", "x"), words("", "--force", "y")], [words("", "--count", "3", "--jobs", "1", "x"), words("", "y")])
         out += ["the same call with one more option"] * (len(pairs) != 1 or "--jobs" not in pairs[0][1][2] or [json.loads(c[2])[0][0] for c in alone] != ["--force"])
         hook = lambda level, *args: ["g", "gate_check.py", json.dumps([list(args), "in"]), level]
@@ -46408,7 +46417,8 @@ def test_ki_419_what_was_stopped_is_stopped(tmp):
     for name, swap in (("strength", ('"ask": 1}', '"ask": 0}')), ("help text", ('r"^[ \\t]*(?=\\{)", re.M', 'r"(?=\\{)"')), ("cut answer", ("part, at = out[start.end():], len(out)", "part, at = '', len(out)")), ("words", ("(\"user_words\", \"covers\")", "(\"user_words\",)")), ("case", ("not all(str(r.get(k) or \"\").strip() for k in FALSE_STOP)", "False")),
                        ("check", ('if r["still_caught"] not in checks:', "if False:")), ("ways", ('for words in VAGUE_PATHS:', "for words in ():")),
                        ("through", ("for n in stops if not new[n][0]]", "for n in stops[:0]]")),
-                       ("more words", ("all(word in left for word in args)", "True")), ("replay", ("if levels[0] == call[3] else None", "if True else None"))):
+                       ("more words", ("all(word in left for word in args)", "True")), ("each share alone", ("if set(held) == set(range(1, n + 1)):", "if False:")),
+                       ("a round that is not whole", ("if set(held) == set(range(1, n + 1)):", "if held:")), ("the shares of any tool", ('if at >= 0 and call[1] == "regress_all.py" else None', "if at >= 0 else None")), ("replay", ("if levels[0] == call[3] else None", "if True else None"))):
         module = fresh(name, swap)
         if module is not None:
             try:
