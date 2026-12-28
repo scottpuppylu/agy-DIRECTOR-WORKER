@@ -47784,7 +47784,7 @@ print(json.dumps({"ok": bool(found), "sha": (found or {}).get("transcript_sha256
 
 def test_ki_427_a_huge_conversation(tmp):
     """6.0.0 KI-427: a conversation can be over 2 GB, and a check that held it whole nearly stopped the user's PC. With 200 MB the check before an action
-    and the approval of a card take under 100 MB, the first reads the file three times at most and parses next to none of it (6.1.0 KI-634: counted; six times the time of a plain reading was red at 6.1 on a busy machine), and what the user said right after his yes or at the very end is still seen."""
+    and the approval of a card take under 100 MB, the first reads the file three times at most and parses next to none of it, with a reader of a platform each line once at most (6.1.0 KI-634: counted; six times the time of a plain reading was red at 6.1 on a busy machine), and what the user said right after his yes or at the very end is still seen."""
     k, _ = p520_consent(tmp, "ki425", steady=True)
     u, drop = k.user, "git branch -D feature-x"
     line = lambda entry: json.dumps(entry, ensure_ascii=False) + "\n"
@@ -47811,11 +47811,13 @@ def test_ki_427_a_huge_conversation(tmp):
     before = os.environ.get("CLAUDE_CONFIG_DIR")
     os.environ["CLAUDE_CONFIG_DIR"] = str(k.home / "claude")
     slow, big, wrong = [], [], []
+    # what a tool answered is passed over unparsed in Claude Code's own form only (said_since); a platform with a reader of its own parses each line, once
+    most = 0.5 if k.consent.platform_reader() else 0.02
 
     def look(what, got, want, times=None):
         wrong.extend([(what, got)] if not want(got) else [])
         big.extend([(what, got["grew"])] if got["grew"] > 100 else [])
-        slow.extend([(what, got["read"], got["parsed"])] if times and (got["read"] > times + 0.1 or got["parsed"] > 0.02) else [])
+        slow.extend([(what, got["read"], got["parsed"])] if times and (got["read"] > times + 0.1 or got["parsed"] > most) else [])
     try:
         action = k.consent.resolve(shlex.split(drop), str(k.repo))
         for what, first, last, want in (("nothing said since", [yes], [], lambda g: g["ok"] is True), ("taken back right after", [yes, no], [], lambda g: g["ok"] is False and "先留著" in g["why"]),
@@ -47865,7 +47867,7 @@ def test_ki_427_a_huge_conversation(tmp):
             path.unlink()
     check("ki425 what he said is seen wherever it stands", not wrong, wrong)
     check("ki425 200 MB of conversation take under 100 MB of memory", not big, big)
-    check("ki425 the check before an action reads the conversation three times at most, another one twice, and parses next to nothing of it", not slow, slow)
+    check("ki425 the check before an action reads the conversation three times at most, another one twice, and parses no more of it than its reader needs", not slow, slow)
 
 
 def test_ki_427_the_readers_keep_little(tmp):

@@ -4,7 +4,7 @@
 
 ## 6.1.1+agy.16 — 2026-12-28
 
-跟到基板 DIRECTOR-WORK 6.1.1（commit `30945f2012f2ee82fecbad699ada94cea33aea86`），接著 6.1.0+agy.15。PATCH：收工檢查少打斷你，自測少跑重複的部分。守門、同意和刪檔的規則都沒有改。基板的改動見 `CHANGELOG-upstream.md` 的 6.1.1 段。
+跟到基板 DIRECTOR-WORK 6.1.1（commit `37efdc43f6c4044bea1cb1698b951fb35268b869`），接著 6.1.0+agy.15。PATCH：收工檢查少打斷你，自測少跑重複的部分。守門、同意和刪檔的規則都沒有改。基板的改動見 `CHANGELOG-upstream.md` 的 6.1.1 段。
 
 | 上游項目 | 怎麼處理（沿用／改寫／不做） | 理由 |
 |---|---|---|
