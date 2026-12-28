@@ -401,3 +401,172 @@ def test_f610_522_a_failed_check_is_one_line(tmp):
     broken = mutant(TOOLS / "regress_all.py", [('for mark in ("FAIL ", "- "):', 'for mark in ("- ", "FAIL "):')], "f610fail")
     if broken:
         killed("f610 522 the lines of a tool are taken for checks", broken.failed_checks(now) != ["x-1: listed: LOCK a"])
+
+
+# 6.1.0 KI-621, KI-624, KI-625, KI-626, KI-628: what a check decided is said, whatever happens to its notes. The files here really cannot be written or read.
+S610_TODO = "PROGRESS: a\nDOING: b\nNEXT_STEP: c\nCOMMS: d\n\n## TODO\n- [ ] write the file owner=me due=2026-01-02\n"
+
+
+@contextlib.contextmanager
+def s610_stuck(*paths):
+    """PATHS cannot be written: a folder stands where the file is to go, as good for an administrator as for anybody, on Windows and Linux."""
+    kept = []
+    try:
+        for path in paths:
+            old = path.read_bytes() if path.is_file() else None
+            if old is not None:
+                path.unlink()
+            path.mkdir(parents=True)
+            kept.append((path, old))
+        yield
+    finally:
+        for path, old in kept:
+            path.rmdir()
+            if old is not None:
+                path.write_bytes(old)
+
+
+@contextlib.contextmanager
+def s610_read_only(path):
+    """PATH can be read and not replaced: read-only on Windows, in a folder without the right to write elsewhere (None: this user may do it all the same)."""
+    os.chmod(path, 0o444)
+    folder = path.parent.stat().st_mode
+    if os.name != "nt":
+        os.chmod(path.parent, 0o555)
+    try:
+        yield os.name == "nt" or os.geteuid() != 0
+    finally:
+        os.chmod(path.parent, folder)
+        os.chmod(path, 0o644)
+
+
+def s610_run(tool, call, root, *args, tools=None, limit=180):
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str((tools or TOOLS) / tool), *args], input=json.dumps(call), capture_output=True, encoding="utf-8", cwd=root, timeout=limit)
+    return done.returncode, done.stdout + done.stderr
+
+
+def s610_stops(root, most, **more):
+    """How many times in a row a turn with the same open work is held before it may end; MOST: never within so many."""
+    for n in range(most):
+        given = {k: v(n) if callable(v) else v for k, v in more.items()}
+        code, said = f610_stop_again(root, "", given.pop("message", "x"), **given)
+        if code != 2:
+            return n, said
+    return most, said
+
+
+def test_610_621_a_stop_is_held_without_its_record(tmp):
+    """KI-621: the record of a stop cannot be written: the turn is held all the same and the file is named. It ends at the second stop where the host says
+    that it was held before; a host that says nothing is not held for ever."""
+    root = f610_project(tmp, "s610_621", S610_TODO)
+    record = root / "DIRECTOR/state/stop_gate-s.json"
+    code, said = f610_stop_again(root, "", "x", stop_hook_active=False)
+    check("s610 621 the record can be written: held, no word about it", code == 2 and "N16" in said and "NOT_KEPT" not in said and record.is_file(), said)
+    with s610_read_only(record) as real:
+        code, said = f610_stop_again(root, "", "another", stop_hook_active=False)
+        check("s610 621 a read-only record: held, and the file is named", not real or code == 2 and "BLOCK N16" in said and "NOT_KEPT" in said and record.name in said, (code, said))
+    counts = {"host": lambda n: n > 0, "never": False}
+    with s610_stuck(record):
+        code, said = f610_stop_again(root, "", "x", stop_hook_active=False)
+        check("s610 621 no place for the record: held, and the file is named", code == 2 and "BLOCK N16" in said and "NOT_KEPT" in said and record.name in said, (code, said))
+        held, said = s610_stops(root, 6, stop_hook_active=counts["host"])
+        check("s610 621 the host says it was held: the second stop ends the turn", held == 1 and "already blocked once" in said, (held, said))
+        held, said = s610_stops(root, 6)
+        check("s610 621 nobody can count: it is said and not held", held == 0 and "STOP_GATE: BLOCK" not in said and "N16" in said and record.name in said, (held, said))
+    held, said = s610_stops(root, 9, session="new", message=lambda n: f"new words {n}")
+    check("s610 621 a host that says nothing, the record in order: three times at most", held == 3, (held, said))
+    f502_write(root, {"DIRECTOR/RS.md": S610_TODO.replace("- [ ]", "- [x]")})
+    f502_write(root, {"DIRECTOR/state/stop_gate-s.json": json.dumps({"consecutive": 2})})
+    with s610_read_only(record) as real:
+        code, said = f610_stop_again(root, "", "x")
+        check("s610 621 a turn that may end ends, and says what was not kept", not real or code == 0 and "NOT_KEPT" in said and "Traceback" not in said, (code, said))
+
+
+def test_610_624_one_bad_character_is_one_bad_line(tmp):
+    """KI-624: a byte that is no UTF-8 in the to-do file, the wake file or the order log took the whole check at the end of a turn with it."""
+    gate = {"wake_file": "WAKE.md", "dispatch_log": "LOG.md"}
+    root = f610_project(tmp, "s610_624", S610_TODO, **gate)
+    director = root / "DIRECTOR"
+    for name, before in (("RS.md", S610_TODO), ("WAKE.md", ""), ("LOG.md", "")):
+        f502_write(root, {"DIRECTOR/RS.md": S610_TODO, "DIRECTOR/WAKE.md": "a\n", "DIRECTOR/LOG.md": "a\n"})
+        (director / name).write_bytes(before.encode() + b"one\ntwo \x80\xff\n")
+        line = before.count("\n") + 2
+        code, said = f610_stop_again(root, "", "x", session=name, stop_hook_active=False)
+        check(f"s610 624 {name}: held for the open work, the file and the line are named", code == 2 and "BLOCK N16" in said and f"{name} 第 {line} 行" in said, (code, said))
+        held, said = s610_stops(root, 6, session=f"{name}2", stop_hook_active=lambda n: n > 0)
+        check(f"s610 624 {name}: the second stop ends the turn", held == 1, (held, said))
+        held, said = s610_stops(root, 9, session=f"{name}3", message=lambda n: f"words {n}")
+        check(f"s610 624 {name}: a host that says nothing: three times at most", held == 3, (held, said))
+    f502_write(root, {"DIRECTOR/WAKE.md": "a\n", "DIRECTOR/LOG.md": "a\n"})
+    (director / "RS.md").write_bytes(S610_TODO.encode("utf-16"))
+    code, said = f610_stop_again(root, "", "x", session="u16", stop_hook_active=False)
+    check("s610 624 a to-do file in another encoding is not an empty list", code == 2 and "TODO_UNKNOWN" in said and "UTF-8" in said and "RS.md" in said, (code, said))
+    f502_write(root, {"DIRECTOR/RS.md": S610_TODO.replace("- [ ]", "- [x]")})
+    (director / "LOG.md").write_bytes(b"\xff\n")
+    code, said = f610_stop_again(root, "", "x", session="done")
+    check("s610 624 nothing open: the turn ends", code == 0 and "Traceback" not in said, (code, said))
+    f502_write(root, {"DIRECTOR/RS.md": S610_TODO, "DIRECTOR/LOG.md": "a\n"})
+    with s610_stuck(director / "LOG.md"):
+        code, said = f610_stop_again(root, "", "x", session="dir", stop_hook_active=False)
+        check("s610 624 an order log that cannot be opened: that part is named, the rest is checked", code == 2 and "BLOCK N16" in said and "NOT_CHECKED" in said and "派工紀錄" in said, (code, said))
+
+
+def test_610_628_the_block_does_not_wait_for_reminders(tmp):
+    """KI-628: a reminder that takes long stood before the block, and a host with a time limit saw no block. It comes at the next stop, and is not lost."""
+    root = f610_project(tmp, "s610_628", S610_TODO)
+    talk = f610_talk(root, [("Bash", {"command": "python serve.py", "description": "the demo server", "run_in_background": True}, "Command running in background with ID: b1", False)])
+    slow = tmp / "s610_628_tools"
+    shutil.copytree(TOOLS, slow, ignore=shutil.ignore_patterns("selftest*", "__pycache__", "samples"))
+    with open(slow / "rule_hints.py", "a", encoding="utf-8") as out:
+        out.write("\nimport time\ntime.sleep(45)\n")
+    call = {"hook_event_name": "Stop", "session_id": "slow", "cwd": str(root), "transcript_path": str(talk), "last_assistant_message": "x", "stop_hook_active": False}
+    try:
+        code, said = s610_run("stop_gate.py", call, root, "--hook", "stop", tools=slow, limit=30)
+    except subprocess.TimeoutExpired:
+        code, said = None, "no answer in 30 s"
+    check("s610 628 a reminder that takes 45 s: the block is out before", code == 2 and "BLOCK N16" in said, (code, said))
+    code, first = f610_stop_again(root, talk, "x", stop_hook_active=False)
+    check("s610 628 held: the reminder is not in it", code == 2 and "the demo server" not in first, first)
+    code, second = f610_stop_again(root, talk, "x", stop_hook_active=True)
+    box = root / "DIRECTOR/.dw_state/notices.json"
+    waits = box.read_text(encoding="utf-8") if box.is_file() else ""
+    check("s610 628 the next stop says it, to the user and to the agent", code == 0 and "the demo server" in second and "the demo server" in waits, (second, waits))
+
+
+def test_610_625_a_loop_is_stopped_without_its_record(tmp):
+    """KI-625: the same call the fifth time, and the count cannot be written: it is stopped, and the file is named."""
+    root = f610_project(tmp, "s610_625", S610_TODO)
+    config = str(root / "DIRECTOR/director_work.json")
+    call = {"hook_event_name": "PreToolUse", "session_id": "s", "cwd": str(root), "tool_name": "Bash", "tool_input": {"command": "python run.py --all"}}
+    ask = lambda **more: s610_run("loop_guard.py", {**call, **more}, root, "hook", "--config", config)  # noqa: E731
+    codes = [ask()[0] for _ in range(5)]
+    record = next(root.rglob("loop_guard-s.json"))
+    check("s610 625 the fifth time is stopped", codes == [0, 0, 0, 0, 2], codes)
+    with s610_read_only(record) as real:
+        code, said = ask()
+        check("s610 625 the count cannot be written: stopped, and the file is named", not real or code == 2 and "LOOP_BLOCK" in said and "NOT_KEPT" in said and record.name in said, (code, said))
+        code, said = ask(tool_input={"command": "python other.py"})
+        check("s610 625 another call runs, and it is said that nothing was counted", not real or code == 0 and "NOT_KEPT" in said and "Traceback" not in said, (code, said))
+    with s610_stuck(record):
+        code, said = ask()
+        check("s610 625 no place for the count: no crash, and it is said", code == 0 and "NOT_KEPT" in said and "Traceback" not in said, (code, said))
+
+
+def test_610_626_a_question_nobody_can_note_is_asked(tmp):
+    """KI-626: a tool nobody has read about is given back once with the question. Where that cannot be noted it ran without a word."""
+    root = f610_project(tmp, "s610_626", S610_TODO)
+    call = {"hook_event_name": "PreToolUse", "session_id": "s", "cwd": str(root), "tool_name": "mcp__shopx__runjob", "tool_input": {"to": "a"}, "tool_use_id": "t"}
+    ask = lambda talk: s610_run("safe_hook_guard.py", {**call, "session_id": talk}, root, "--rules", str(TOOLS / "guard_rules.json"), "--mode", "block")  # noqa: E731
+    code, said = ask("one")
+    check("s610 626 the first time: the question", code == 2 and "mcp__shopx__runjob" in said and "照原樣再呼叫一次就會執行" in said, said)
+    time.sleep(2.1)
+    check("s610 626 the second time it runs", ask("one")[0] == 0)
+    record = next(root.rglob("judgements.json"))
+    spare = root / "DIRECTOR/.dw_state" / record.parent.name / record.name
+    with s610_stuck(record, spare):
+        for n in range(2):
+            code, said = ask("two")
+            check(f"s610 626 it cannot be noted ({n}): asked, the way to repair first, no promise that the next call runs", code == 2 and "mcp__shopx__runjob" in said and "照原樣再呼叫一次" not in said
+                  and record.parent.name in said and 0 < said.find("唯讀") < said.find("使用者自己同意"), (code, said))
+        code, said = s610_run("safe_hook_guard.py", {**call, "tool_name": "mcp__shopx__get_order"}, root, "--rules", str(TOOLS / "guard_rules.json"), "--mode", "block")
+        check("s610 626 a tool that only looks runs", code == 0, (code, said))

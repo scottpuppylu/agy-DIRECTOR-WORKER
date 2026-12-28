@@ -97,6 +97,7 @@ Usage and the stop line come from usage_line.py (runtime.usage, its accounts map
 counts as the usage stop line.
 """
 import argparse
+import contextlib
 import datetime
 import hashlib
 import importlib.util
@@ -931,6 +932,36 @@ def item_reminders(items, gate, now, todo_text):
     return remind, notes
 
 
+def words_in(path):
+    """6.1.0 (KI-624): the text of PATH. One byte that is no UTF-8 is a mark in its line, not a file nobody can read: it took the whole closing check
+    with it. A file in another encoding (UTF-16) is an OSError, like one that cannot be opened."""
+    text = path.read_bytes().decode("utf-8-sig", errors="replace")
+    if "\0" in text:
+        raise OSError("not UTF-8 text, save it as UTF-8")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def bad_lines(path):
+    """[line number] of PATH that hold bytes which are no UTF-8; [] when there are none or it cannot be read."""
+    out = []
+    with contextlib.suppress(OSError):
+        for n, line in enumerate(path.read_bytes().splitlines(), 1):
+            try:
+                line.decode("utf-8")
+            except UnicodeDecodeError:
+                out.append(n)
+    return out
+
+
+def tried(notes, what, look, instead):
+    """6.1.0 (KI-624): LOOK(), or INSTEAD with a line in NOTES that says WHAT was not checked: one part that fails takes no other part with it."""
+    try:
+        return look()
+    except Exception as error:  # noqa: BLE001 - said, and the other parts still decide
+        notes.append(f"~ NOT_CHECKED {what}沒有查（{type(error).__name__}: {str(error)[:120]}）；其他的照查")
+        return instead
+
+
 def todo_items(settings, base, now=None):
     """(items, why): items [(text, state)] with state open / blocked / waiting / done / cancelled, or (None, why) when unreadable."""
     now = now or rt.now_utc()
@@ -958,9 +989,9 @@ def todo_items(settings, base, now=None):
         return items, None
     path = rt.at(base, gate["todo_file"])
     try:
-        text = path.read_text(encoding="utf-8-sig")
+        text = words_in(path)
     except OSError as error:
-        return None, f"todo_file {path.name}: " + ("no such file yet (FileNotFoundError)" if isinstance(error, FileNotFoundError) else type(error).__name__)
+        return None, f"todo_file {path.name}: " + ("no such file yet (FileNotFoundError)" if isinstance(error, FileNotFoundError) else f"{type(error).__name__}: {error}" if not error.errno else type(error).__name__)
     heading, inside, items, seen = gate["todo_heading"], False, [], False
     for line in text.splitlines():
         if line.startswith("#"):
@@ -982,7 +1013,7 @@ def wake_windows(settings, base, now):
     """{window: wake time} of the future WAKE_AT lines in the wake file (an unreadable file gives {})."""
     path = rt.at(base, settings["stop_gate"]["wake_file"])
     try:
-        text = path.read_text(encoding="utf-8-sig")
+        text = words_in(path)
     except OSError:
         return {}
     out = {}
@@ -998,7 +1029,7 @@ def last_reset(settings, base, window, now):
     """5.1.0 (KI-290): the latest RESET_AT of the window in the wake file (else the latest WAKE_AT that is not a 30-minute
     poll) when it has passed; None when there is none, it cannot be read or it is still ahead."""
     try:
-        text = rt.at(base, settings["stop_gate"]["wake_file"]).read_text(encoding="utf-8-sig")
+        text = words_in(rt.at(base, settings["stop_gate"]["wake_file"]))
     except OSError:
         return None
     found = {"RESET_AT": [], "WAKE_AT": []}
@@ -1021,7 +1052,7 @@ def both(stamp):
 def next_resets(settings, base, now):
     """5.1.0 (KI-291): {window: the recorded reset still ahead}, from the RESET_AT lines of the wake file."""
     try:
-        text = rt.at(base, settings["stop_gate"]["wake_file"]).read_text(encoding="utf-8-sig")
+        text = words_in(rt.at(base, settings["stop_gate"]["wake_file"]))
     except OSError:
         return {}
     hits = [m for m in map(RESET_OR_WAKE.match, text.splitlines()) if m and m["kind"] == "RESET_AT"]
@@ -1092,8 +1123,8 @@ def overdue_lines(settings, base, now):
     if not log:
         return []
     try:
-        text = rt.at(base, log).read_text(encoding="utf-8-sig")
-    except OSError:
+        text = words_in(rt.at(base, log))
+    except FileNotFoundError:
         return []
     return [f"OVERDUE {wo} ack_by={rt.iso(at)}" for wo, at in sibling("dispatch_check").overdue(text, now, rt.at(base, settings["stop_gate"]["state_dir"]))]
 
@@ -1251,7 +1282,16 @@ def verdict(message, settings, base, now, strict=False, transcript=None, stopped
     """evaluate() without the plan tables: N16 / N17 / N2, the PO source check and N13. stopped: the change this conversation was already
     stopped for; it is not stopped for the same one again. "changed": the change N13 stops for now. shown,
     "shown": the same for a proof this conversation never saw."""
-    result = closing(message, settings, base, now, transcript)
+    try:
+        result = closing(message, settings, base, now, transcript)
+    except Exception as error:  # noqa: BLE001 - KI-624: work nobody could look for is not work that is done
+        result = {"state": "BLOCK", "notes": [], "why": f"NOT_CHECKED: 待辦和喚醒時間沒有查完（{type(error).__name__}: {str(error)[:200]}），不知道還有沒有沒做完的事；"
+                  f"看一下 {settings['stop_gate'].get('todo_file')} 和 {settings['stop_gate'].get('wake_file')}"}
+    broken = [f"{path.name} 第 {'、'.join(map(str, lines[:5]))} 行" for name in dict.fromkeys(settings["stop_gate"].get(k) for k in ("todo_file", "wake_file", "dispatch_log")) if name
+              for path in [rt.at(base, name)] for lines in [bad_lines(path)] if lines]
+    if broken:
+        text = f"有不是 UTF-8 的字元，那幾個字讀不出來：{'；'.join(broken)}。改掉那幾行，或用 UTF-8 存檔"
+        result = {**result, "why": f"{result['why']} | {text}"} if result["state"] == "BLOCK" else {**result, "later": [*(result.get("later") or []), text]}
     if strict or settings["stop_gate"].get("po_source_strict") is True:  # 6.1.0 (KI-515): a reading of words, so only where the project asked for it
         po = po_unsourced(message, settings, base)
         if po is not None:
@@ -1277,7 +1317,7 @@ def verdict(message, settings, base, now, strict=False, transcript=None, stopped
         names = "、".join(fact["files"][:3]) + (f" 等 {len(fact['files'])} 個檔案" if len(fact["files"]) > 3 else "")
         why = (f"N13: 改了 {names} 之後（{fact['at'].astimezone():%H:%M}），還沒有跑過、開起來看過，或跑過但失敗。補一次驗證，或在回覆裡寫一行「沒測：原因」，兩種都會放行；同一次修改只停這一次")
         return {**result, "state": "BLOCK", "changed": fact["id"], "why": why + " | " + result["why"] if result["state"] != "BLOCK" else result["why"] + " | " + why}
-    claim = output_missing(message, settings, base, now, transcript)
+    claim = tried(result["notes"], "回覆有沒有附結果", lambda: output_missing(message, settings, base, now, transcript), None)
     if claim is None:
         return result
     why = (f"N13: 讀不到這個對話做過什麼，只看到回覆裡有「{claim}」，沒有附結果。你自己判斷：是在說做完了，就貼指令輸出（``` 段）、寫出這次產生的檔或證據紀錄，"
@@ -1341,16 +1381,16 @@ def closing(message, settings, base, now, transcript=None):
     remind = []
     if sent and not wakes:
         remind.append(f"N2: {sent} 交出去了，還沒排什麼時候回頭看：要等回覆就記 WAKE_AT 或計時器；對方做完會自己叫你就不用")
-    overdue = overdue_lines(settings, base, now)
+    overdue = tried(notes, "派工紀錄有沒有逾期", lambda: overdue_lines(settings, base, now), [])
     if overdue:
         remind.append("N2: dispatch records past ACK_BY with no ACK: " + "; ".join(overdue))
-    remind += timer_reminders(settings, base, now)
-    remind += log_time_reminders(settings, base, now)  # 5.1.0 (KI-322)
+    remind += tried(notes, "計時器", lambda: timer_reminders(settings, base, now), [])
+    remind += tried(notes, "紀錄裡的時間", lambda: log_time_reminders(settings, base, now), [])  # 5.1.0 (KI-322)
     marker = gate["legal_marker"]
     todo_text = ""
     if not gate.get("todo_json"):
         try:
-            todo_text = rt.at(base, gate["todo_file"]).read_text(encoding="utf-8-sig")
+            todo_text = words_in(rt.at(base, gate["todo_file"]))
         except OSError:
             todo_text = ""
     if items is None:  # 5.0.0 (KI-045): an unreadable list is not "all done"
@@ -1358,7 +1398,7 @@ def closing(message, settings, base, now, transcript=None):
         if legal is None and gap:  # 6.1.0 (KI-555): not written yet is no reason to stop; said at the start of the next round, for a missing file only when something was changed
             found = calls_of(transcript)
             quiet = not gap[1] and found and not any(c.name in WRITERS for c in found[0])
-            return {"state": "REMIND" if remind else "PASS", "why": " | ".join([NOTHING_DUE] + remind), "notes": [], "later": [] if quiet else [
+            return {"state": "REMIND" if remind else "PASS", "why": " | ".join([NOTHING_DUE] + remind), "notes": notes, "later": [] if quiet else [
                 f"TODO_UNKNOWN: {why}；還沒做完的事寫進 {gate.get('todo_file')} 的 `## {gate['todo_heading']}`，一件一行：`- [ ] 事情 owner=工單 due=日期`"]}
         notes.append(f"~ WARN TODO_UNKNOWN {why}")
         if legal is not None:
@@ -1504,6 +1544,15 @@ def handed_in(call, base):
         return []
 
 
+def kept_state(path, state):
+    """6.1.0 (KI-621): keep STATE, or the line that says it was not kept and what to look at. The record is beside the check: it never costs the answer."""
+    try:
+        sibling("_common").write_json_atomic(path, state)
+        return ""
+    except Exception as error:  # noqa: BLE001 - said
+        return f"~ NOT_KEPT 收工的次數記不進去：{path}（{type(error).__name__}）。看一下它是不是唯讀、被別的程式占用，或磁碟滿了"
+
+
 def hook(call, settings, base, now, fmt, config=None):
     message = call.get("last_assistant_message") if isinstance(call.get("last_assistant_message"), str) else ""
     path = state_path(settings, base, call.get("session_id") if isinstance(call.get("session_id"), str) else None)
@@ -1515,20 +1564,22 @@ def hook(call, settings, base, now, fmt, config=None):
     added = add_todo(settings, base)
     result = evaluate(message, settings, base, now, transcript=call.get("transcript_path"), config=config, stopped=state.get("changed"), shown=state.get("shown"))
     later = [*([added] if added else []), *(result.get("later") or [])]  # KI-555: for the start of the next round, once
-    hints = asked_once(call, base, result, message, settings, now) + rule_hint_lines(call, settings, base, now) + still_open(call, base) + handed_in(call, base)  # 5.0.0 C3W hook #1: after the verdict, never part of it
-    tail = "".join("\n" + line for line in hints)
-    try:
-        note = sibling("tool_use").ledger_note(base, "stop", config)  # 5.1.0 (KI-319): said once per change, never a block
-    except Exception:  # noqa: BLE001 - a reminder that cannot be made never stops the gate
-        note = None
     digest = hashlib.sha256(message.encode("utf-8", "replace")).hexdigest()[:16]
     again = state.get("hash") == digest and state.get("blocks", 0) >= settings["stop_gate"]["max_blocks"] and not result.get("changed") and not result.get("shown")  # another one: asked about again
     again = result["state"] == "BLOCK" and (call.get("stop_hook_active") is True or again or state.get("consecutive", 0) >= CONSECUTIVE)
+    # 6.1.0 (KI-628): a turn that is held goes on and stops again: what is only a reminder waits for that stop, so nothing slow stands before the block
+    held = result["state"] == "BLOCK" and not again
+    hints = [] if held else asked_once(call, base, result, message, settings, now) + rule_hint_lines(call, settings, base, now) + still_open(call, base) + handed_in(call, base)  # 5.0.0 C3W hook #1: after the verdict, never part of it
+    tail = "".join("\n" + line for line in hints)
+    try:
+        note = None if held else sibling("tool_use").ledger_note(base, "stop", config)  # 5.1.0 (KI-319): said once per change, never a block
+    except Exception:  # noqa: BLE001 - a reminder that cannot be made never stops the gate
+        note = None
     # KI-486: what a block says reaches the model by itself; why the turn may end is for the user only; a time that came is said once
     fresh, before, keys = rt.times_once(result["why"], rt.at(base, settings["stop_gate"].get("todo_file")), state.get("times") or [])
+    before_all = json.dumps(state)
     if keys != (state.get("times") or []):
         state["times"] = keys
-        sibling("_common").write_json_atomic(path, state)
     mark, rule = lambda p: hashlib.sha256(p.encode("utf-8")).hexdigest()[:12], lambda p: p.split(":")[0]  # noqa: E731
     told = state.get("told") if isinstance(state.get("told"), list) else []
     if again:  # KI-555: what the stop before said is named, not said once more; another case of its rule is one sentence
@@ -1547,20 +1598,22 @@ def hook(call, settings, base, now, fmt, config=None):
         kept = [*kept, *(mark(x) for x in [*fresh_stuck, *said])]
     if kept != known:
         state["later"] = kept
-        sibling("_common").write_json_atomic(path, state)
     if before and result["state"] == "REMIND":
         result = {**result, "why": " | ".join(fresh), "state": "PASS" if result["state"] == "REMIND" and len(fresh) < 2 else result["state"]}
-    keep_for_agent(call, base, [] if result["state"] == "BLOCK" and not again else [*lines, *hints], now, before)
+    if not held:
+        keep_for_agent(call, base, [*lines, *hints], now, before)
     if note and result["state"] == "PASS":
         result = {**result, "state": "REMIND", "why": f"{result['why']} | {note}"}
     elif note:
         tail += "\n" + note
     for line in result["notes"]:
         print(line)
+    if result["state"] != "BLOCK" and state.get("consecutive"):
+        state["consecutive"] = 0
+    lost = "" if held or json.dumps(state) == before_all else kept_state(path, state)
+    if lost:
+        print(lost)
     if result["state"] != "BLOCK":
-        if state.get("consecutive"):
-            state["consecutive"] = 0
-            sibling("_common").write_json_atomic(path, state)
         if result["state"] == "REMIND":
             return rt.hook_remind(f"STOP_GATE: REMIND {result['why']}{tail}")
         if tail or result["notes"] or result["why"] not in ("legal stop: all done", NOTHING_DUE):  # 6.1.0: nothing to say, nothing printed
@@ -1570,8 +1623,10 @@ def hook(call, settings, base, now, fmt, config=None):
         return rt.hook_remind(f"STOP_GATE: REMIND (already blocked once) {result['why']}{tail}")
     state = {"hash": digest, "blocks": (state.get("blocks", 0) + 1) if state.get("hash") == digest else 1,
              "consecutive": state.get("consecutive", 0) + 1, "at": rt.iso(now), "times": keys, "told": [m(p) for p in fresh for m in (mark, rule)], "later": state.get("later"), "changed": result.get("changed") or state.get("changed"), "shown": result.get("shown") or state.get("shown")}
-    sibling("_common").write_json_atomic(path, state)
-    return rt.hook_block(f"STOP_GATE: BLOCK {result['why']}\n{LAST_WORD}{tail}", fmt)
+    lost = kept_state(path, state)
+    if lost and not isinstance(call.get("stop_hook_active"), bool):  # neither this file nor the host counts the stops: it would hold for ever
+        return rt.hook_remind(f"STOP_GATE: REMIND（本來要停下來，但{lost.partition('NOT_KEPT ')[2]}，這個平台也沒有說是第幾次收工；怕停不完，這次只提醒）{result['why']}")
+    return rt.hook_block("\n".join([f"STOP_GATE: BLOCK {result['why']}", LAST_WORD, *([lost] if lost else [])]), fmt)
 
 
 def temp_files(base, conf):

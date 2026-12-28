@@ -2592,6 +2592,46 @@ def test_ki_359_agy_delivery(tmp):
     check("KI-359 agy a broken box: the hook still answers", "測試四" in before_model(), "")
 
 
+def test_610_622_agy_a_stop_is_held_whatever_happens_to_its_notes(tmp):
+    """6.1.0 KI-622, KI-627: the queue of reminders or the mark that the turn was held before cannot be written (a folder stands in its place, on Windows and
+    Linux): the turn with open work, or with an old RESUME_STATE.md, is held all the same. It ends when the host says that it was held before."""
+    repo, bridge, cid = init_git_repo(tmp / "ki622 repo"), HERE / "agy_hook_bridge.py", "ki622-conv"
+    director, state = repo / "DIRECTOR", tmp / "ki622_state"
+    director.mkdir()
+    resume = director / "RESUME_STATE.md"
+    resume.write_text("PROGRESS: x\nDOING: y\nNEXT_STEP: z\nCOMMS: w\n\n## TODO\n- [ ] write the file owner=me due=2026-01-02\n", encoding="utf-8")
+    (director / "director_work.json").write_text(json.dumps({"schema_version": 1, "language": {"user": "zh-Hant-TW", "label": "繁體中文（台灣用語）"}}), encoding="utf-8")
+    english = "I finished the whole change and every test passes now, so there is nothing else left to do for you today. " * 3
+    ask = lambda *flags, **more: hook_call(bridge, ["stop-check", "--resume", str(resume), "--repo", str(repo), "--state-dir", str(state), "--config",  # noqa: E731
+                                                    str(director / "director_work.json"), *flags],
+                                           {"conversationId": cid, "terminationReason": "NO_TOOL_CALL", "last_assistant_message": english, **more}, cwd=repo)
+    (state / f"pending_{cid}.jsonl").mkdir(parents=True)
+    rc, answer, out, err = ask("--lang-hook", "--stop-gate", continuationActive=False)
+    check("610 622 agy no place for a reminder: held for the open work", rc == 0 and answer.get("decision") == "continue" and "N16" in answer.get("reason", ""), out + err)
+    held = next(n for n in range(6) if ask("--lang-hook", "--stop-gate", continuationActive=n > 0, last_assistant_message=f"{english}{n}")[1].get("decision") == "allow")
+    check("610 622 agy the host says it was held: the second stop ends the turn", held == 1, held)
+    resume.write_text("PROGRESS: x\nDOING: y\nNEXT_STEP: z\nCOMMS: w\nFIX_ROUNDS:\n- bug-1: round=4 set=2 study=NONE\n", encoding="utf-8")
+    rc, answer, out, err = ask("--lang-hook", "--round-guard", continuationActive=False)
+    check("610 622 agy no place for a reminder: held by the round check", rc == 0 and answer.get("decision") == "continue" and "ROUND_GUARD" in answer.get("reason", ""), out + err)
+    (state / f"unchecked_{cid}.json").unlink()  # said once in a conversation, and it was
+    rc, answer, out, err = ask("--lang-hook", continuationActive=False, last_assistant_message="The report is ready and you can open it whenever you like, there is nothing that waits for you. " * 3)
+    check("610 622 agy nothing holds it: the turn ends, and it is said what was not kept", answer == {"decision": "allow"} and "收尾的提醒" in err, out + err)
+    (state / f"pending_{cid}.jsonl").rmdir()
+    resume.write_text("PROGRESS: x\nDOING: y\nNEXT_STEP: z\nCOMMS: w\n", encoding="utf-8")
+    os.utime(resume, (1700000000,) * 2)
+    (repo / "new.py").write_text("x = 1\n", encoding="utf-8")
+    mark = state / f"stop_guard_{cid}.json"
+    mark.mkdir()
+    rc, answer, out, err = ask("--enforce-resume", continuationActive=False)
+    check("610 627 agy no place for the mark: held for the old RESUME_STATE.md, the file is named", answer.get("decision") == "continue" and "Stop guard" in answer.get("reason", "") and mark.name in answer["reason"], out + err)
+    held = next(n for n in range(6) if ask("--enforce-resume", continuationActive=n > 0)[1].get("decision") == "allow")
+    check("610 627 agy the host says it was held: the second stop ends the turn", held == 1, held)
+    check("610 627 agy nobody can count: said and not held", ask("--enforce-resume")[1].get("decision") == "allow")
+    mark.rmdir()
+    got = [ask("--enforce-resume")[1].get("decision") for _ in range(2)]
+    check("610 627 agy the mark in order: held once", got == ["continue", "allow"], got)
+
+
 def test_ki_383_agy_git_silent(tmp):
     """6.0.0 KI-383 on Antigravity: git that gave no answer is not known, so the Stop hook lets the turn end but says that
     RESUME_STATE.md was not checked, and a push is stopped with that reason, never `no remote named origin`; git that answers
@@ -6992,6 +7032,7 @@ def main(argv=None):
         _group(test_ki_372_agy_two_shapes, tmp)
         _group(test_ki_359_agy_delivery, tmp)
         _group(test_ki_383_agy_git_silent, tmp)
+        _group(test_610_622_agy_a_stop_is_held_whatever_happens_to_its_notes, tmp)
         _group(test_ki_369_agy_own_scratch, tmp)
         _group(test_ki_409_agy_real_pause, tmp)
         _group(test_ki_410_agy_plugin_tool_name, tmp)

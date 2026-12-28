@@ -22069,7 +22069,7 @@ def test_safety_400(tmp):
     code, out = sf_hook_400("stop_gate.py", args, {"session_id": "s5", "last_assistant_message": "not done yet"}, st)
     check("n13 stop: 'not done' is no done claim", code == 0 and "N13" not in out, out)
     settings, base = rt.load_runtime(str(st / "stop_done.json"))
-    module = mutant(TOOLS / "stop_gate.py", [("    claim = output_missing(message, settings, base, now, transcript)", "    claim = None")],
+    module = mutant(TOOLS / "stop_gate.py", [("    claim = tried(result[\"notes\"], \"回覆有沒有附結果\", lambda: output_missing(message, settings, base, now, transcript), None)", "    claim = None")],
                     "n13_stop_no_output")
     if module is not None:
         at = datetime.datetime(2026, 12, 4, 12, tzinfo=datetime.timezone.utc)
@@ -29028,7 +29028,7 @@ def test_ki_294_overdue_timers_and_second_file(tmp):
     for name, swap, word in (("the limit is a year", ("timedelta(days=1)", "timedelta(days=366)"), "TIMER_OVERDUE"),
                              ("the second file is not looked for", ("for path in other_registries(settings, base):",
                                                                     "for path in []:"), "TIMER_FILE"),
-                             ("the closing does not say it", ("    remind += timer_reminders(settings, base, now)\n", ""),
+                             ("the closing does not say it", ("    remind += tried(notes, \"計時器\", lambda: timer_reminders(settings, base, now), [])\n", ""),
                               "nightly")):
         module = mutant(TOOLS / "stop_gate.py", [swap], "stop_gate_ki294_" + str(len(name)))
         killed("ki 294: " + name, module is None or word not in module.evaluate("stopping", settings, at_base, at)["why"])
@@ -46534,8 +46534,8 @@ def test_ki_410_a_tool_name_only_asks(tmp):
     check("ki410 the hook lets the registered tool run", again.returncode == 0 and again.stdout + again.stderr == "", again)
     check("ki410 while paused only what reads", [guard.pause_verdict(call(n), data) for n in ("get_order", "send_message", "sort_order")] == [True, False, False])
     broken = mutant(TOOLS / "hook_guard.py", [("        if not held and not load_consent().ask_tool(", "        if load_consent().no_such_thing(")], "ki410_state")
-    if broken is not None:
-        check("ki410 no place to remember it: the tool is not held", asked(call("wire_money", talk="n"), m=broken) is None)
+    if broken is not None:  # 6.1.0 (KI-626): was let go without a word
+        check("ki410 no place to remember it: the tool is still held", asked(call("wire_money", talk="n"), m=broken) == "MCP")
     for name, swap in (("the server question", ("        if not held and not load_consent().ask_tool(", "        if rule is None or not held and not load_consent().ask_tool(")),
                        ("the word question", ("    if rule is None and server[5:]", "    rule = None\n    if rule is None and server[5:]"))):
         module = mutant(TOOLS / "hook_guard.py", [swap], "ki410_" + name.split()[1])

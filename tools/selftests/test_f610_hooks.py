@@ -287,7 +287,8 @@ def test_f610_517_the_stop_asks_once(tmp):
         row(0, "user", "請把 x 改成 2", -60), row(1, "assistant", [{"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "python make.py"}}], -50),
         row(2, "user", [{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}], 5), row(3, "assistant", [{"type": "text", "text": "改好了。"}], 6))), encoding="utf-8")
     f502_write(repo, {"src/app.py": "x = 2\n", "RESUME_STATE.md": "NEXT: x\n\n## TODO\n- [x] a owner=WO-1\n"})
-    given = json.dumps({"hook_event_name": "Stop", "session_id": "s", "cwd": str(repo), "transcript_path": str(talk), "stop_hook_active": False, "last_assistant_message": "改好了。"})
+    # held once already: a stop that is held asks for no reminder (KI-628)
+    given = json.dumps({"hook_event_name": "Stop", "session_id": "s", "cwd": str(repo), "transcript_path": str(talk), "stop_hook_active": True, "last_assistant_message": "改好了。"})
     ask = lambda name, folder: f610_asked(notes / name, folder / "stop_gate.py", "--hook", "stop", input=given, cwd=repo)  # noqa: E731
     states = lambda asked: [x for x in asked if x.endswith("status --porcelain -z --untracked-files=all")]  # noqa: E731
     done, asked = ask("new", TOOLS)

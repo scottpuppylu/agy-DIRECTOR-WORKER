@@ -4212,7 +4212,7 @@ def mcp_question(call, data, profile="worker", now=None, config=None):
     text asks for the whole server at once: the answer about one says nothing about another (KI-533: apply_migration after create_api_key). A name that
     begins with a reading word is let go there as until 6.0.1, but not in a server registered as one that pays, sends or deletes. A tool registered as one that looks
     or can be undone is never asked about again; one that pays, sends or deletes needs a consent of the user that covers this call, every time.
-    -> (rule id, text). Every platform's guard calls this one; a record that cannot be kept asks nothing."""
+    -> (rule id, text). Every platform's guard calls this one; a question that cannot be noted is asked every time (KI-626)."""
     call = mcp_call(call)
     tool = call.get("tool_name") if isinstance(call.get("tool_name"), str) else ""
     rules = [r for r in (data or {}).get("rules", []) if rule_decision(r, profile) != "none"]
@@ -4258,8 +4258,10 @@ def mcp_question(call, data, profile="worker", now=None, config=None):
     try:
         if not held and not load_consent().ask_tool(call, tool, server, now=now):
             return None
-    except Exception:  # noqa: BLE001 - a question that cannot be remembered would come back for ever
-        return None
+    except Exception as error:  # noqa: BLE001 - KI-626: a question nobody can note is still a question; it was let go without a word
+        return rule or "MCP", (f"還沒執行：`{tool}` {MCP_ASK}\n這一問記不下來，所以每次都會停：{str(error)[:300] or type(error).__name__}\n先修好寫不進去的檔案或資料夾："
+                               "看它是不是唯讀、被別的程式占用、磁碟滿了，或這個對話沒有寫入的權限；修好以後同一個呼叫只問一次。"
+                               "修不好才考慮關掉這一問（專案規則 mcp_question）：那要使用者自己同意，不要自己關掉來過關。" + NOT_YET)
     record = load_consent().run_line() + " tool"
     text = (f"還沒執行：`{tool}` {own['use'] if own else MCP_ASK}\n"
             + (f"先讀它的說明，總監登記它是哪一類，再照原樣呼叫。{FIRST.get(hit['category'], '')}" if held else "沒有這些後果，或使用者同意過這一次：照原樣再呼叫一次就會執行。") + NOT_YET)

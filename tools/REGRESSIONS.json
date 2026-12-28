@@ -5921,7 +5921,10 @@
     },
     {
       "name": "test_b20_speed_the_parts_of_a_release",
-      "ki": ["KI-499", "KI-561"],
+      "ki": [
+        "KI-499",
+        "KI-561"
+      ],
       "added": "6.0.1",
       "layer": "base",
       "suite": "tools/selftest.py",
@@ -6105,7 +6108,10 @@
     },
     {
       "name": "test_b20_speed_dealt_to_the_machines",
-      "ki": ["KI-513", "KI-561"],
+      "ki": [
+        "KI-513",
+        "KI-561"
+      ],
       "added": "6.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
@@ -7302,6 +7308,46 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a file that is not there yet gets its whole name, a link in the project stays a part of it, and where the system cannot tell the name stays as given, with no error"
+    },
+    {
+      "name": "test_610_621_a_stop_is_held_without_its_record",
+      "ki": "KI-621",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a stop with open work is held although its record cannot be written, and the file is named; the second stop ends the turn where the host says it was held, a host that says nothing is not held for ever"
+    },
+    {
+      "name": "test_610_624_one_bad_character_is_one_bad_line",
+      "ki": "KI-624",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a byte that is no UTF-8 in the to-do file, the wake file or the order log: the stop is still held for the open work, the file and the line are named, and the turn can end"
+    },
+    {
+      "name": "test_610_628_the_block_does_not_wait_for_reminders",
+      "ki": "KI-628",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a reminder that takes 45 seconds does not stand before the block of a stop; it is said at the next stop, to the user and to the agent"
+    },
+    {
+      "name": "test_610_625_a_loop_is_stopped_without_its_record",
+      "ki": "KI-625",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the fifth same call is stopped although the count cannot be written, and the file is named"
+    },
+    {
+      "name": "test_610_626_a_question_nobody_can_note_is_asked",
+      "ki": "KI-626",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a tool of a plug-in nobody has read about is given back every time when the question cannot be noted; the repair of the file is named first, turning the question off last and only with the yes of the user"
     }
   ]
 }

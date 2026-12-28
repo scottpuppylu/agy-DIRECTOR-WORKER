@@ -579,6 +579,14 @@
       "layer": "agy",
       "suite": "adapters/antigravity/selftest_antigravity.py",
       "expect": "a new conversation gets what the user decided, his next message only what is new, a compaction all of it once more with the time of his last word; a worker gets none of it"
+    },
+    {
+      "name": "test_610_622_agy_a_stop_is_held_whatever_happens_to_its_notes",
+      "ki": "KI-622",
+      "added": "6.1.0",
+      "layer": "agy",
+      "suite": "adapters/antigravity/selftest_antigravity.py",
+      "expect": "the queue of reminders or the mark of the stop cannot be written: a turn with open work, a fourth fix round without a study or an old RESUME_STATE.md is held all the same, and ends at the second stop"
     }
   ]
 }

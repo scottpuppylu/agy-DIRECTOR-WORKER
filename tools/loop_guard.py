@@ -698,15 +698,20 @@ def hook_run(a):
     now = float(a.now) if a.now else datetime.datetime.now().timestamp()
     verdict, count = hook_decide(ring, fp, is_write, is_poll, now, conf)
     ring = (ring + [[fp, now, bool(is_write)]])[-int(conf["keep"]):]
-    rt.ready_state_dir(state.parent)  # 5.0.0 C4B B3: a .dw_state folder ignores itself
-    load_sibling("_common").write_json_atomic(state, {"ring": ring})
+    lost = ""
+    try:
+        rt.ready_state_dir(state.parent)  # 5.0.0 C4B B3: a .dw_state folder ignores itself
+        load_sibling("_common").write_json_atomic(state, {"ring": ring})
+    except Exception as error:  # noqa: BLE001 - KI-625: what was decided stands, and it is said what was not kept
+        lost = f"~ NOT_KEPT 這一次沒有記下來，之後重複幾次數不準：{state}（{type(error).__name__}）。看一下它是不是唯讀、被別的程式占用，或磁碟滿了"
     if verdict == "block" and rt.is_saving(call):
         verdict = "warn"  # 6.0.0 (KI-412): saving is reminded, never stopped
     said = []
     if verdict in ("poll", "block") and isinstance(call.get("cwd"), str):  # KI-404: waiting again can be right (a cold device, a long render)
         left, said = rt.director_read("repeat_call", cwd, [f"{name}: {command[:300]}"], None, session)
         if not left:
-            return rt.hook_remind(f"LOOP_WARN {verdict}: {said[0]}")
+            return rt.hook_remind("\n".join([f"LOOP_WARN {verdict}: {said[0]}", *([lost] if lost else [])]))
+    said = [*said, *([lost] if lost else [])]
     more = "".join(f"\n{x}" for x in said)
     if verdict == "poll":
         return rt.hook_block(f"LOOP_BLOCK poll: the same poll again within {conf['poll_window_s'] // 60} min and "
@@ -717,8 +722,8 @@ def hook_run(a):
                              f"{conf['block']}). Allowed: change the approach or the input, or ask" + more, a.hook_format)
     if verdict == "warn":
         return rt.hook_remind(f"LOOP_WARN repeat: the same call {count} times with no change in between (warn at "
-                              f"{conf['warn']}, block at {conf['block']})")
-    return 0
+                              f"{conf['warn']}, block at {conf['block']})" + more)
+    return rt.hook_remind(lost) if lost else 0
 
 
 def main(argv=None):

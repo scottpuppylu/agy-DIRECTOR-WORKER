@@ -893,10 +893,26 @@ def is_stop_check_eligible(payload):
 GIT_SILENT = []  # 6.0.0 (KI-383): the git calls of this run that gave no answer; not known is not the same as `nothing changed`
 
 
+def _queue(args, conv_id, line):
+    """6.1.0 (KI-622): keep a reminder of the Stop hook for the next PreInvocation. One that cannot be kept is told and takes no answer with it."""
+    try:
+        if args.state_dir:
+            queue_alert(args.state_dir, conv_id, line)
+    except Exception as exc:  # noqa: BLE001 - said (main)
+        UNCHECKED.append((f"收尾的提醒（沒有存進去，內容是：{str(line)[:80]}）", exc))
+
+
+def _hold(reason):
+    """The turn goes on, for REASON; what could not be looked at or kept stands below it."""
+    more = [f"~ NOT_CHECKED {what}：{type(error).__name__ + ': ' if isinstance(error, BaseException) else ''}{error}"[:300] for what, error in UNCHECKED]
+    print(json.dumps({"decision": "continue", "reason": "\n".join([reason, *more])}, ensure_ascii=False), flush=True)
+    return 0
+
+
 def _stop_allow(args, conv_id):
     """Let the turn end; when git was too slow to look, say so at the next PreInvocation. A reminder, never a block."""
     if GIT_SILENT and args.state_dir:
-        queue_alert(args.state_dir, conv_id, f"~ WARN RESUME_NOT_CHECKED {'、'.join(dict.fromkeys(GIT_SILENT))} 沒有回答（電腦很忙時會這樣），"
+        _queue(args, conv_id, f"~ WARN RESUME_NOT_CHECKED {'、'.join(dict.fromkeys(GIT_SILENT))} 沒有回答（電腦很忙時會這樣），"
                                              "這次沒查到 RESUME_STATE.md 是不是最新的；請自己看一次")
     print(json.dumps({"decision": "allow"}))
     return 0
@@ -1011,16 +1027,19 @@ def repo_has_newer_changes(repo, resume_path):
 def _stop_already_blocked(state_dir, conv_id, fp):
     if not state_dir or not fp:
         return False
-    folder = pathlib.Path(state_dir)
-    folder.mkdir(parents=True, exist_ok=True)
-    rec = folder / f"stop_guard_{safe_cid(conv_id)}.json"
+    rec = pathlib.Path(state_dir) / f"stop_guard_{safe_cid(conv_id)}.json"
     try:
         old = json.loads(rec.read_text(encoding="utf-8")) if rec.is_file() else {}
     except (OSError, ValueError):
         old = {}
     if old.get("fingerprint") == fp:
         return True
-    _COMMON.write_text_atomic(rec, json.dumps({"fingerprint": fp}))
+    try:
+        rec.parent.mkdir(parents=True, exist_ok=True)
+        _COMMON.write_text_atomic(rec, json.dumps({"fingerprint": fp}))
+    except OSError as exc:  # 6.1.0 (KI-627): the turn is held all the same, unless the host does not say either that it was held before: that would never end
+        UNCHECKED.append((f"收工擋過一次的記號（寫不進 {rec}；看是不是唯讀、被別的程式占用，或磁碟滿了）", exc))
+        return not isinstance((SEEN.get("payload") or {}).get("continuationActive"), bool)
     return False
 
 
@@ -1178,38 +1197,20 @@ def cmd_stop_check(args):
     if term_ok and (getattr(args, "lang_hook", False) or getattr(args, "stop_gate", False) or getattr(args, "round_guard", False)):
         b7_stop = {
             "session_id": conv_id or "",
-            "stop_hook_active": bool(payload.get("continuationActive")),
+            "stop_hook_active": payload.get("continuationActive"),  # None: the host does not say (KI-621)
             "last_assistant_message": extract_last_assistant_message(payload),
             "transcript_path": _talk_copy(payload),
             "cwd": payload.get("cwd") or resolve_stop_repo(args.repo, payload),
         }
-        if getattr(args, "lang_hook", False):
-            lc_args = ["--hook", "stop"]
-            if cfg_path:
-                lc_args += ["--config", str(cfg_path)]
-            if args.state_dir:
-                lc_args += ["--state", str(pathlib.Path(args.state_dir) / "lang_stop.json")]
-            blk, rems = _run_b7_stop_tool("lang_check.py", lc_args, b7_stop)
-            if blk:
-                print(json.dumps({"decision": "continue", "reason": blk}, ensure_ascii=False))
-                return 0
-            for r in rems:
-                if args.state_dir:
-                    queue_alert(args.state_dir, conv_id, r)
-            if rems and args.state_dir:
-                _queued(args, payload, f"lang:{conv_id}")  # 6.0.0: lang_check keeps it in notices.py too; said once
+        # 6.1.0 (KI-622): what can hold the turn is asked and answered first; the reminders come after it, and a turn that is held gets them at its next stop
+        stop_rems = round_rems = []
         if getattr(args, "stop_gate", False):
             sg_args = ["--hook", "stop", "--hook-format", "json"]
             if cfg_path:
                 sg_args += ["--config", str(cfg_path)]
-            blk, rems = _run_b7_stop_tool("stop_gate.py", sg_args, b7_stop)
-            _after_stop_gate(args, payload, rems)
+            blk, stop_rems = _run_b7_stop_tool("stop_gate.py", sg_args, b7_stop)
             if blk:
-                print(json.dumps({"decision": "continue", "reason": blk}, ensure_ascii=False))
-                return 0
-            for r in rems:
-                if args.state_dir:
-                    queue_alert(args.state_dir, conv_id, r)
+                return _hold(blk)
         if getattr(args, "round_guard", False):
             rg_args = ["--hook", "stop", "--hook-format", "json"]
             if cfg_path:
@@ -1220,13 +1221,26 @@ def cmd_stop_check(args):
                     rg_args += ["--across", str(rp.parent)]
                 elif rp.is_file() or rp.is_dir():
                     rg_args += ["--across", str(rp)]
-            blk, rems = _run_b7_stop_tool("round_check.py", rg_args, b7_stop)
+            blk, round_rems = _run_b7_stop_tool("round_check.py", rg_args, b7_stop)
             if blk:
-                print(json.dumps({"decision": "continue", "reason": blk}, ensure_ascii=False))
-                return 0
+                return _hold(blk)
+        if getattr(args, "stop_gate", False):
+            _after_stop_gate(args, payload, stop_rems)
+        for r in (*stop_rems, *round_rems):
+            _queue(args, conv_id, r)
+        if getattr(args, "lang_hook", False):
+            lc_args = ["--hook", "stop"]
+            if cfg_path:
+                lc_args += ["--config", str(cfg_path)]
+            if args.state_dir:
+                lc_args += ["--state", str(pathlib.Path(args.state_dir) / "lang_stop.json")]
+            blk, rems = _run_b7_stop_tool("lang_check.py", lc_args, b7_stop)
+            if blk:
+                return _hold(blk)
             for r in rems:
-                if args.state_dir:
-                    queue_alert(args.state_dir, conv_id, r)
+                _queue(args, conv_id, r)
+            if rems and args.state_dir:
+                _queued(args, payload, f"lang:{conv_id}")  # 6.0.0: lang_check keeps it in notices.py too; said once
 
     if term_ok and not getattr(args, "stop_gate", False) and args.state_dir:
         # 5.0.0 C4V A8: with --stop-gate the base stop_gate gives the rule_hints Stop lines (relayed above); without it
@@ -1237,7 +1251,7 @@ def cmd_stop_check(args):
                     "last_assistant_message": extract_last_assistant_message(payload),
                     "stop_hook_active": bool(payload.get("continuationActive"))}
             for line in _rule_hint_lines("Stop", call, repo):
-                queue_alert(args.state_dir, conv_id, line)
+                _queue(args, conv_id, line)
 
     if not is_stop_check_eligible(payload) or not args.enforce_resume or not args.resume:
         print(json.dumps({"decision": "allow"}))
@@ -1262,19 +1276,11 @@ def cmd_stop_check(args):
         if local_resume is not None:
             stale, why, fp = _check_resume_freshness(repo, local_resume, check_head=True)
             if stale and not _stop_already_blocked(args.state_dir, conv_id, fp):
-                print(json.dumps({
-                    "decision": "continue",
-                    "reason": f"agydw Stop guard: {why}. Update `{local_resume.as_posix()}` before finishing.",
-                }, ensure_ascii=False))
-                return 0
+                return _hold(f"agydw Stop guard: {why}. Update `{local_resume.as_posix()}` before finishing.")
             return _stop_allow(args, conv_id)
         stale, why, fp = _check_resume_freshness(repo, resume_path, check_head=False)
         if stale and not _stop_already_blocked(args.state_dir, conv_id, fp):
-            print(json.dumps({
-                "decision": "continue",
-                "reason": f"agydw Stop guard: {why}. Commit/clean your linked worktree changes and send your TASK_REPORT to the Director before finishing.",
-            }, ensure_ascii=False))
-            return 0
+            return _hold(f"agydw Stop guard: {why}. Commit/clean your linked worktree changes and send your TASK_REPORT to the Director before finishing.")
         return _stop_allow(args, conv_id)
 
     if resume_path.is_file():
@@ -1282,19 +1288,11 @@ def cmd_stop_check(args):
         head_ok = all(re.search(rf"^{k}\s*:", text, re.M) for k in ("PROGRESS", "DOING", "NEXT_STEP", "COMMS"))
         if not head_ok:
             if not _stop_already_blocked(args.state_dir, conv_id, "missing_header"):
-                print(json.dumps({
-                    "decision": "continue",
-                    "reason": f"agydw Stop guard: `{resume_path.as_posix()}` is missing the 4-line header (PROGRESS / DOING / NEXT_STEP / COMMS). Update it before ending.",
-                }, ensure_ascii=False))
-                return 0
+                return _hold(f"agydw Stop guard: `{resume_path.as_posix()}` is missing the 4-line header (PROGRESS / DOING / NEXT_STEP / COMMS). Update it before ending.")
             return _stop_allow(args, conv_id)
     stale, why, fp = _check_resume_freshness(repo, resume_path, check_head=True)
     if stale and not _stop_already_blocked(args.state_dir, conv_id, fp):
-        print(json.dumps({
-            "decision": "continue",
-            "reason": f"agydw Stop guard: {why}. Update `{resume_path.as_posix()}` (PROGRESS / DOING / NEXT_STEP / COMMS) before finishing.",
-        }, ensure_ascii=False))
-        return 0
+        return _hold(f"agydw Stop guard: {why}. Update `{resume_path.as_posix()}` (PROGRESS / DOING / NEXT_STEP / COMMS) before finishing.")
     return _stop_allow(args, conv_id)
 
 
