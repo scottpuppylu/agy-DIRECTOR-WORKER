@@ -555,13 +555,17 @@ def main():
                 (done.returncode, done.stdout, done.stderr.count("BLOCKED"), done.stderr.count("\n")) == (2, "", 1, 1)
         except ValueError:
             fine = False
-        return fine, "guard" if re.search('"guard"|BLOCKED guard', done.stdout + done.stderr) else "time", (done.returncode, done.stdout, done.stderr)
+        who = "guard" if re.search('"guard"|BLOCKED guard', done.stdout + done.stderr) else "time"
+        return fine and (who == "guard" or done.returncode == 2 or '"permissionDecision": "deny"' in done.stdout), who, (done.returncode, done.stdout, done.stderr)  # a push nobody has judged never goes on for want of time
     with busy() as heavy, concurrent.futures.ThreadPoolExecutor(6) as pool:
         rows = [(form, 15 if heavy else 3, random.uniform(-0.04, 0.04)) for form in ("json", "exit2") * 3]
         got = list(pool.map(lambda row: asked(whole, *row), rows))
     check("f610 556 one answer, whole, with its exit code", all(fine for fine, _, _ in got), [(row, said) for row, (fine, _, said) in zip(rows, got) if not fine])
     print("MEASURED", json.dumps({"answered": [who for _, who, _ in got]}))
     killed("f610 556 both of them answer", not asked(both, "json", 3, 0.2)[0])
+    for name, folder in (("own", whole), ("lets it go", f556_copy(tmp / "f610_556_goes", {"safe_hook_guard.py": ('instead(raw, argv, "", late=answer_by)', '(0, "{}\\n", "")')}, whole))):
+        fine, who, said = asked(folder, "json", 1, -30)
+        (check if name == "own" else killed)("f610 556 the time is over: a push is stopped" if name == "own" else "f610 556 over time, and it goes", fine if name == "own" else not fine and who == "time", *([said] if name == "own" else []))
 
 
 def f556_copy(folder, changes, source=None):

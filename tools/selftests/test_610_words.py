@@ -163,9 +163,25 @@ def test_610_words_what_a_row_is_checked_by(tmp):
 
 
 def test_610_words_an_order_already_sent(tmp):
-    """A1: an order approved under older rules and not changed since goes on: the three real orders of 6.0.0, in work and handed in."""
+    """A1: an order approved under older rules and not changed since goes on: the three real orders of 6.0.0, in work and handed in. The one of them these rules
+    stop when it is new stands in orders_sent/; those in orders/ pass as they are, or the next version has nothing to break (KI-642)."""
     gate = load_tool_240("gate_check")
-    for file in sorted((TOOLS / "samples/orders").glob("*.md")):
+    regress, now = load_tool_240("regress_all"), {}
+    regress.broken_orders = lambda text: [("as it is", text)]
+    for side in ("old", "dw"):
+        shutil.copytree(TOOLS, tmp / "w642" / side / "tools", ignore=lambda folder, names: [n for n in names if (pathlib.Path(folder) / n).is_dir() or n == "selftest.py"])
+    for what, more in (("those of orders/", []), ("the old form too", [TOOLS / "samples/orders_sent/review.md"])):
+        shutil.rmtree(tmp / "w642/orders", ignore_errors=True)
+        tree = {regress.ORDERS + ("old_" * (file in more) + file.name): file.read_bytes() for file in [*(TOOLS / "samples/orders").glob("*.md"), *more]}
+        try:
+            now[what] = regress.order_examples(tmp / "w642", tree, "this version", [])[:4]
+        except ValueError as error:
+            now[what] = str(error)
+    check("610 sent: every order regress_all.py breaks for the next version passes in this one", now["those of orders/"] == (1, 1, 5, 0), now)  # one lacks what the strict settings ask for
+    check("610 sent: one that does not is named, with the reason", "plain old_review: as it is (" in now["the old form too"] and "判不出" in now["the old form too"], now)
+    for file in sorted([*(TOOLS / "samples/orders").glob("*.md"), *(TOOLS / "samples/orders_sent").glob("*.md")], key=lambda p: (p.name, p.parent.name)):
+        if file.name == "review.md" and file.parent.name == "orders":
+            continue  # as it is written for these rules
         home = tmp / f"w610_{file.stem}"
         old = file.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
         f502_write(home, {f"orders/{file.name}": old, "DIRECTOR_LOG.md": "# log\n"})

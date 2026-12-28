@@ -990,6 +990,7 @@ def test_b20_505_the_old_tests_are_those_that_version_runs(tmp):
           "os.access = lambda path, how: print('MARK', path, flush=True); r.record(sys.argv[2], sys.argv[3], ['--only', 'test_zz_beta'])"
     said = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", ask, str(TOOLS / "regress_all.py"), str(repo / "calls.txt"), str(suite)], cwd=repo, stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8").stdout
     check("b20 505 what an old test looks at is counted from its start, not from that of the program", 0 <= said.find("MARK /dw-selftest-group/test_zz_beta") < said.find("ok test_zz_beta"), said[-500:])
+    recorded_as_it_was(tmp / "b20_505_as")
     tree = regress.tree_of("v1.0.0", repo)
     names = regress.old_groups(tree)
     for what, wrong, word in (("a name in a text", [*names, "test_zz_ghost"], "old group test_zz_ghost: that version does not run it"),
@@ -1000,6 +1001,58 @@ def test_b20_505_the_old_tests_are_those_that_version_runs(tmp):
             with contextlib.redirect_stdout(out):
                 code = module.main(["--kept", "v1.0.0", "--repo", str(repo)])
             killed(f"b20 505 the list: {what}", code == 1 and word in out.getvalue())
+
+
+def recorded_as_it_was(folder):
+    """KI-642: what an old test does is the same while it is written down. A suite that has leaves_a_run() of its own (6.1.0) keeps the run of a yes when the
+    conversation is written anew; and the answer of a guard the test made up, let go or stopped by a hair, is not taken for one of the starter."""
+    suite = f502_write(folder, {
+        "tools/consent.py": "MARKED = 'mark'\n\n\ndef seal_of(session, made):\n    return 'S-1'\n\n\ndef seal(*a):\n    return 'S-2'\n\n\ndef ready(*a):\n    return None\n\n\n"
+                            "def grant(message, words, cwd, talk):\n    return {'session': 's', 'transcript': talk}, {'id': 'G-1', 'action': {'text': 'x'}}\n",
+        "made/hook_guard.py": "import json, sys, time\n\n\ndef main():\n    time.sleep(json.load(sys.stdin)['ready'])\n    print('{}')\n    return 0\n",
+        "tools/hook_guard.py": "def main():\n    print('{}')\n    return 0\n",
+        "tools/selftest.py": """import importlib.util, json, pathlib, subprocess, sys
+TOOLS = pathlib.Path(__file__).resolve().parent
+
+
+def load(path, name):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+load(TOOLS / "consent.py", "one")
+changed, talk = TOOLS.parent / "changed.py", TOOLS.parent / "talk.jsonl"
+changed.write_text((TOOLS / "consent.py").read_text(encoding="utf-8"), encoding="utf-8")
+module = load(TOOLS / "regress_all.py", "two").leaves_a_run(load(changed, "three"))
+talk.write_text("first\\n", encoding="utf-8")
+module.grant("first", ["x"], ".", str(talk))
+talk.write_text("first\\nsecond\\n", encoding="utf-8")
+print("KEPT", "mark S-1" in talk.read_text(encoding="utf-8"))
+for where, wait in (("made", 0), ("made", 60), ("tools", 0)):
+    subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS.parent / where / "safe_hook_guard.py"), "--answer-by", "1" if wait else "60"],
+                   input=json.dumps({"ready": wait, "tool_name": "Bash", "tool_input": {"command": "git push origin main"}}), capture_output=True, encoding="utf-8")
+"""}) / "tools/selftest.py"
+    for place, name in (("tools", "regress_all.py"), ("tools", "safe_hook_guard.py"), ("made", "safe_hook_guard.py")):
+        shutil.copy(TOOLS / name, folder / place)
+
+    def said(tool):
+        (folder / "calls").write_bytes(b"")
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tool), "--record", str(folder / "calls"), str(suite)], cwd=folder, stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8")
+        return "KEPT True" in done.stdout, [(json.loads(json.loads(line)[2])[1].count('"ready": 60'), json.loads(line)[3]) for line in (folder / "calls").read_text(encoding="utf-8").splitlines()], done.stderr[-500:]
+    got = said(TOOLS / "regress_all.py")
+    check("b20 642 the run of a yes is there after the conversation is written anew", got[0], got)
+    check("b20 642 taken: what the starter says when the time is over, and the guard of this version; not the one made up", got[1] == [(1, 2), (0, 0)], got)
+    text = (TOOLS / "regress_all.py").read_text(encoding="utf-8")
+    for what, was, now, wrong in (("a list of its own", "            module.RUNS = RUNS  #", "            pass  #", lambda got: not got[0]),
+                                  ("the made-up guard is taken", "return path.name == \"safe_hook_guard.py\" and", "return False and", lambda got: len(got[1]) == 3),
+                                  ("the starter's own answer is not", " and not re.search(r\"\\[HOOK_(?:BUSY|ERROR)\\]\", said)", "", lambda got: got[1] == [(0, 0)])):
+        if text.count(was) != 1:
+            check(f"b20 642 {what}: the line to change is there", False, text.count(was))
+            continue
+        other = f502_write(folder / "other", {"regress_all.py": text.replace(was, now)}) / "regress_all.py"
+        killed(f"b20 642 {what}", wrong(said(other)))
 
 
 def test_b20_513_an_old_test_starts_ready_made(tmp):

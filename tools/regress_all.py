@@ -882,6 +882,11 @@ def record(log, suite, args, program=None):
         except OSError:
             return False
 
+    def by_another(path, said):
+        """6.1.1 (KI-642): the starter beside a guard a test made up. What that one answers is no answer of a tool; what the starter says itself, in its place, is."""
+        path = pathlib.Path(path)
+        return path.name == "safe_hook_guard.py" and not ours(path.with_name("hook_guard.py")) and not re.search(r"\[HOOK_(?:BUSY|ERROR)\]", said)
+
     def note(*row):
         with lock, open(log, "a", encoding="utf-8", newline="\n") as out:
             out.write(json.dumps([group, *row], ensure_ascii=False) + "\n")
@@ -920,7 +925,8 @@ def record(log, suite, args, program=None):
             at = next((i for i, x in enumerate(cmd[1:], 1) if x.endswith(".py")), None)
             if at and not getattr(here, "deep", 0) and ours(pathlib.Path(k.get("cwd") or ".") / cmd[at]):
                 text = lambda x: x.decode("utf-8", "replace") if isinstance(x, bytes) else x or ""
-                write(cmd[at], [cmd[at + 1:], text(k.get("input"))], strength(done.returncode, text(done.stdout)))
+                if not by_another(pathlib.Path(k.get("cwd") or ".") / cmd[at], text(done.stdout) + text(done.stderr)):
+                    write(cmd[at], [cmd[at + 1:], text(k.get("input"))], strength(done.returncode, text(done.stdout)))
         except (TypeError, ValueError):
             pass
         return done
@@ -950,6 +956,8 @@ def record(log, suite, args, program=None):
         path, inner = getattr(module, "__file__", None), getattr(module, "main", None)
         if path and pathlib.Path(path).name == "consent.py" and pathlib.Path(path).parent == tools:
             leaves_a_run(module)
+        if path and pathlib.Path(path).name == "regress_all.py" and pathlib.Path(path).parent == tools and hasattr(module, "RUNS"):
+            module.RUNS = RUNS  # 6.1.1 (KI-642): since 6.1.0 a suite has leaves_a_run() of its own; what is written anew asks one list only, the one here
         if not path or not callable(inner) or pathlib.Path(path).parent != tools or not ours(path):
             return
 
@@ -1167,7 +1175,7 @@ def order_examples(tmp, new_tree, was, note, jobs=1, sides=("old", "dw")):
     with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
         got = list(pool.map(answers, [(side, part) for side in sides for part in range(jobs)]))
     old, new = ({k: v for part in half for k, v in part.items()} for half in (got[:jobs], got[jobs:]))
-    wrong = [names[n] for n in names if names[n].startswith("plain") and names[n].endswith(": as it is") and old[n][0] or 99 in (old[n][0], new[n][0])]
+    wrong = [f"{names[n]} ({' / '.join(old[n][1][1:])[:200]})" for n in names if names[n].startswith("plain") and names[n].endswith(": as it is") and old[n][0] or 99 in (old[n][0], new[n][0])]
     if wrong:
         raise ValueError(f"the whole work orders must pass in {was}, and the check may not crash: {'; '.join(wrong[:5])}")
     stops = [n for n in names if old[n][0]]

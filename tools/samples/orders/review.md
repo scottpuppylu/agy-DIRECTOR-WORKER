@@ -73,11 +73,11 @@ WORKSPACE\DIRECTOR\。不要對副本做 git add／commit／push。
 | ID | 類型 | 要求 | 驗證方法 | 預期 |
 |---|---|---|---|---|
 | AC-1 | AUTO | reviews/REVIEW-01.md 存在且含 BLIND、TECHNICAL、需求對照表三部分 | 檔案檢查 | PASS |
-| AC-2 | AUTO | 需求對照表 B-1…B-11 每條都有「有／無證據」與證據檔名 | 檔案內容檢查 | PASS |
-| AC-3 | AUTO | 每個發現都有級別與可重現指令；沒有發現時明確寫「本輪未發現」 | 檔案內容檢查 | PASS |
-| AC-4 | AUTO | evidence/ 至少 6 份實際輸出檔（CLI 表格、xlsx 解壓清單、json、壞檔案例、測試輸出） | 檔案檢查 | PASS |
+| AC-2 | AUTO | 需求對照表 B-1…B-11 每條都有「有／無證據」與證據檔名 | 看 `DIRECTOR/reviews/REVIEW-01.md` 的需求對照表 | 11 條，缺 0 條 |
+| AC-3 | AUTO | 每個發現都有級別與可重現指令；沒有發現時明確寫「本輪未發現」 | 看 `DIRECTOR/reviews/REVIEW-01.md` 的發現 | 缺級別或指令的 0 個 |
+| AC-4 | AUTO | evidence/ 至少 6 份實際輸出檔（CLI 表格、xlsx 解壓清單、json、壞檔案例、測試輸出） | 看 `DIRECTOR/evidence/` | 6 份以上 |
 | AC-5 | AUTO | 全套 python -I -m unittest 在審查時仍全綠，且報告貼上測試數與結果 | python -I -m unittest -v | PASS |
-| AC-6 | AUTO | 明文結論只能是「建議 PO 驗收」或「不建議驗收（列出 BLOCKER）」，不得自稱 PO 已驗收 | 檔案內容檢查 | PASS |
+| AC-6 | AUTO | 明文結論只能是「建議 PO 驗收」或「不建議驗收（列出 BLOCKER）」，不得自稱 PO 已驗收 | 看 `DIRECTOR/reviews/REVIEW-01.md` 的結論 | 自稱已驗收 0 處 |
 
 ```text
 CHECKS:
