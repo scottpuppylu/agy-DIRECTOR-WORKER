@@ -705,7 +705,7 @@ SAID_LINES = "said_lines.json"  # what a conversation was told: rule_hints.SAID_
 PASSING = {"temp", "tmp", "scratchpad", "$recycle.bin"}  # folders of what is thrown away again
 
 
-def new_things(tool_input, command, cwd, inside=()):
+def new_things(tool_input, command, cwd, inside=(), bash=False):
     """The scripts and tables this call is about to make: files that are not there yet, by where it writes, not by the names its text speaks of. What goes into a temporary
     folder that is not in the project (INSIDE), and a report or notes with a table in it, is no new tool."""
     at, names, text = pathlib.Path(cwd or "."), [], command
@@ -714,9 +714,9 @@ def new_things(tool_input, command, cwd, inside=()):
             return []
         for m in MADE.finditer(_load("hook_guard").strip_heredocs(command) if "<<" in command else command):
             if m["cd"]:
-                at = at / here(m["cd"])
+                at = at / here(m["cd"], bash)
             else:
-                names.append(at / here(m["to"] or m["put"]))
+                names.append(at / here(m["to"] or m["put"], bash))
     else:
         name, _, text = named_in(tool_input, "", cwd)
         names = [at / here(n) for n in name]
@@ -725,8 +725,11 @@ def new_things(tool_input, command, cwd, inside=()):
         table = path.suffix.lower() in (".tsv", ".csv", ".xlsx") or path.suffix.lower() == ".md" and re.search(r"(?m)^\s*\|[\s:|-]*--[\s:|-]*$", text)
         if not (SCRIPT.search(path.name) or table and not NOT_IN_USE.search(path.name)) or path.exists():
             continue
-        if not PASSING & {x.lower() for x in path.parts} or any(pathlib.Path(top) in path.parents for top in inside if top):
-            out.append(path)
+        if PASSING & {x.lower() for x in path.parts} or bash and pathlib.Path(here("/tmp", True)) in path.parents:
+            below = _load("_runtime").below  # KI-598: the project may be open through a link
+            if not any(below(top, path) for top in inside if top):
+                continue
+        out.append(path)
     return out
 
 
@@ -814,8 +817,10 @@ def said_first(text, name):
     return re.sub(r"\s+", " ", f"{pathlib.PurePath(name).stem.replace('_', ' ').replace('-', ' ')} {re.sub(r'(?m)^[ ]*(?:#|//|/?[*]+)', '', found[1]) if found else ''}")[:300].strip()
 
 
-def here(name):
-    """A path as this system has it: Git Bash writes the letter of a drive as the first folder."""
+def here(name, bash=False):
+    """A path as this system has it: Git Bash writes the letter of a drive as the first folder, and (BASH: it is on a line of it) /tmp is the user's temporary one."""
+    if bash and name[:1] == "/":  # KI-598
+        return _load("_runtime").git_bash(name)
     return re.sub(r"^/([A-Za-z])(?=/)", r"\1:", name) if os.name == "nt" else name
 
 
@@ -875,14 +880,14 @@ def about_to(tool_input, command, cwd, director, repo, transcript=None):
     user decided (the decision register) is written down unasked."""
     names, cwd, text = named_in(tool_input, command, cwd or repo)
     gone = [] if command else [line for e in [tool_input, *(tool_input.get("edits") or [])] if isinstance(e, dict) and isinstance(e.get("old_string"), str) for line in e["old_string"].splitlines()]
-    out = []
+    out, whole = [], _load("_runtime").whole if names else None  # KI-598: the project may be open through a link
     places = practice_places(director, repo, transcript, watch=True) if names else []  # most calls write nothing: nothing is looked up for them
     for name in names:
         path = pathlib.Path(os.path.normpath(cwd / here(re.sub(r"^\$\{?\w+\}?/", "", name))))
         there = path.is_file()
         held = read(path) if there and path.stat().st_size <= RECORD_LIMIT else ""
         if path.suffix.lower() == ".md":
-            rule = any(path.parent == (pathlib.Path(folder) / pattern).parent and fnmatch.fnmatch(path.name.lower(), pathlib.PurePath(pattern).name.lower())
+            rule = any(fnmatch.fnmatch(path.name.lower(), pathlib.PurePath(pattern).name.lower()) and whole(path.parent) == whole((pathlib.Path(folder) / pattern).parent)
                        and not (kind == "總監的檔" and STATE_FILES.search(path.name)) for kind, folder, pattern in places)
             if not rule or path.name.upper().startswith("DECISION_REGISTER"):
                 continue

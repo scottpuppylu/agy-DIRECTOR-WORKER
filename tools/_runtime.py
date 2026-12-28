@@ -835,6 +835,40 @@ def at(base, value):
     return state_home(base).joinpath(*path.parts[1:]) if path.parts[:1] == (STATE_DIR_NAME,) else base / path
 
 
+def whole(path):
+    """KI-598: PATH with no link and no short name (8.3) left in it, as far as it is there; as it was given when the system cannot tell."""
+    try:
+        return pathlib.Path(os.path.realpath(path))
+    except (OSError, ValueError, RuntimeError):
+        return pathlib.Path(path)
+
+
+def below(top, path):
+    """KI-598: PATH as a name below the folder TOP, or None when it is not in there. A project that was opened through a link or by a short name has
+    its files under that name, while the program knows the project by its whole one: the place that is in TOP gets its whole name, what comes after
+    it stays as written, so a link in the project is a part of it. Asks from the top down and no further than what is there."""
+    top, path = whole(top), pathlib.Path(path)
+    if top in path.parents:
+        return path
+    for place in reversed(path.parents):
+        if not os.path.isdir(place):
+            break
+        real = whole(place)
+        if real == top or top in real.parents:
+            return real / path.relative_to(place)
+    return None
+
+
+def git_bash(text):
+    """KI-598: the path a line of Git Bash names, as Windows has it: /c/x lies on drive c, and /tmp is the temporary folder of the user. Only for such a line:
+    in PowerShell /tmp is a folder of the disk. Anywhere else a path is what it says."""
+    if os.name != "nt" or text[:1] != "/":
+        return text
+    temp = os.environ.get("TMP") or os.environ.get("TEMP") or tempfile.gettempdir()
+    text = re.sub(r"(?i)^/(?:\./|[^/]+/\.\./)*tmp(?=/|$)", lambda _: temp.replace("\\", "/").rstrip("/"), text)
+    return re.sub(r"^/(?:\./|[^/]+/\.\./)*(?:cygdrive/)?([A-Za-z])(?=/|$)", r"\1:", text)
+
+
 def project_state(folder, passed=False):
     """The state folder of the project FOLDER is in: that of its DIRECTOR folder (the one with the log, else with director_work.json), or None.
     Looked for from FOLDER up to the top of its checkout, so a worktree and a repo inside a repo keep their own. KI-521: a wide() folder above that

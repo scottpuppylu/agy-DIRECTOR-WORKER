@@ -1707,7 +1707,7 @@ def written_lines(state, place, text, now):
     """6.1.0 (KI-540): the lines about the to-do list, the plan or the log that PLACE is, with TEXT in it: what the check before a stop would say of it."""
     config = rt.config_for(state)
     (settings, base), gate = rt.load_runtime(config), None
-    same = lambda path: path is not None and os.path.normcase(os.path.abspath(path)) == os.path.normcase(os.path.abspath(place))  # noqa: E731
+    same = lambda path: path is not None and rt.whole(path) == rt.whole(place)  # noqa: E731
     gate, plan = settings["stop_gate"], sibling("plan_rows_check")
     logs = [name for name in ("dispatch_log", "todo_file", "wake_file") if gate.get(name) and same(rt.at(base, gate[name]))]
     planned = bool(config) and any(same(p) for p in plan.configured(config))

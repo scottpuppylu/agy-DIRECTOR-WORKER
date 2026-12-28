@@ -303,8 +303,8 @@ def main(argv=None):
         return 2
     given_root = a.root
     if a.root is None:
-        here = pathlib.Path.cwd()
-        a.root = next((str(p) for p in (here, *here.parents) if (p / dw_common().TRASH_DIR).is_dir()), ".") if a.restore or a.trash_list else "."
+        here, seen = pathlib.Path(os.path.realpath(os.getcwd())), pathlib.Path.cwd()  # KI-598: from a link to a folder of the project, that project's trash
+        a.root = next((str(p) for p in (here, *here.parents, seen, *seen.parents) if (p / dw_common().TRASH_DIR).is_dir()), ".") if a.restore or a.trash_list else "."
     if a.restore or a.trash_list:
         return trash_only(a)
     try:

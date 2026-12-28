@@ -7128,6 +7128,30 @@
       "expect": "git subtree push is asked about as any push in both hooks; a commit message, a file name, a search or another subtree command is not"
     },
     {
+      "name": "test_610_598_guard_a_link_in_a_scratch_folder",
+      "ki": "KI-598",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a delete whose name goes through a link in a scratch folder is asked about when the thing lies in a project, also by a pattern, after a cd, in PowerShell and with shred; a thing in a scratch folder, a link to another one, a link that leads nowhere and a temporary folder of the system that is a link itself are not"
+    },
+    {
+      "name": "test_610_598_guard_the_names_of_git_bash",
+      "ki": "KI-598",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "on Windows a delete in Git Bash is judged by the file it means: /tmp is the temporary folder of the user and /c/x is a file of drive c, so a link in it that leads into a project is asked about by every way to write it; an ordinary file in /tmp is not, and in PowerShell /tmp stays a folder of the disk"
+    },
+    {
+      "name": "test_610_598_guard_the_line_it_prints",
+      "ki": "KI-598",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the line to the recycle folder names the file from where it runs, and works there, however the project was opened; on another disk it is the whole name and no error"
+    },
+    {
       "name": "test_610_592_a_director_outside_the_repository",
       "ki": "KI-592",
       "added": "6.1.0",
@@ -7198,6 +7222,62 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a conversation the sandbox does not let the program read is named as that, not as a folder nothing can be written in"
+    },
+    {
+      "name": "test_610_598_the_old_version_is_kept",
+      "ki": "KI-598",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "in a project with no git that was opened through a link, a link to a folder of it or a short name, the version before a write is kept once and comes back in its real place; a file beside the project, one in the recycle folder and a new one are not kept"
+    },
+    {
+      "name": "test_610_598_a_name_in_tmp",
+      "ki": "KI-598",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "in Git Bash on Windows a file of the project named through a link in /tmp is kept before it is written over, and a new tool of the project written that way brings the list; a draft in /tmp does not"
+    },
+    {
+      "name": "test_610_598_what_is_written_into_the_list",
+      "ki": "KI-598",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the to-do list is known and gets the same reminder however the project was opened; a file of that name in another folder does not"
+    },
+    {
+      "name": "test_610_598_what_is_work",
+      "ki": "KI-598",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "what the check before an answer takes for work is the same however the project was opened, with git and without"
+    },
+    {
+      "name": "test_610_598_a_new_tool_of_the_project",
+      "ki": "KI-598",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a new script of a project in a folder called temp brings the list of what is there, also through a link; a draft beside the project does not"
+    },
+    {
+      "name": "test_610_598_a_rule_that_is_there",
+      "ki": "KI-598",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a rule written a second time into a paper of the Director is held back once, also through a link; a paper of that name in another folder is not"
+    },
+    {
+      "name": "test_610_598_one_way_to_the_whole_name",
+      "ki": "KI-598",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a file that is not there yet gets its whole name, a link in the project stays a part of it, and where the system cannot tell the name stays as given, with no error"
     }
   ]
 }
