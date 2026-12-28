@@ -5928,6 +5928,14 @@
       "expect": "Every group the plan chose reaches a machine and has ended there; the last job is red otherwise."
     },
     {
+      "name": "test_610_602_a_round_is_as_long_as_by_itself",
+      "ki": "KI-602",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a round is as long as its own machines need when it has all of the account: standing in line behind other versions, or the plan waiting for the round of the base, is told and not counted; up to ten minutes by itself is OK, up to fifteen is told with what got slower, more is red, as is every round of that day with its machines twice as slow"
+    },
+    {
       "name": "test_b20_speed_what_a_group_looked_at",
       "ki": "KI-472",
       "added": "6.0.0",
@@ -7160,6 +7168,14 @@
       "expect": "a DIRECTOR outside the repository is found where the setup wrote it down and a kept reminder reaches the agent once; another repository beside it is not taken for the project"
     },
     {
+      "name": "test_610_604_a_release_agreed_to_in_a_folder_of_the_repository",
+      "ki": "KI-604",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a yes to gh release create recorded in one folder of a repository counts in all of it; not in a repository inside it, a submodule or another project, not for another line or a second time; a line that hands over a file and npm publish belong to their folder"
+    },
+    {
       "name": "test_610_586_the_line_to_record_it_again",
       "ki": "KI-586",
       "added": "6.1.0",
@@ -7190,6 +7206,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a lasting consent recorded by 6.0.1 goes on without a question; changed, or when its run is not in the conversation, the director records it again and the user is not asked"
+    },
+    {
+      "name": "test_610_601_a_use_is_looked_for_where_it_is_named",
+      "ki": "KI-601",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "on a platform with its own reader a use of a yes for one time is found, and only the lines that name the action are taken apart (counted, not timed); a tool of a server is still looked for in every line"
     },
     {
       "name": "test_610_584_a_yes_in_a_conversation_that_was_packed",

@@ -7195,9 +7195,11 @@ def consent_action(action, text):
     """The action as consent.py records and compares it (after action_facts)."""
     if action["kind"] == "run":
         folder = action["folder"] or os.getcwd()
-        return {"kind": "run", "gone": action["gone"], "hard": False, "folder": folder, "repo": common_dir(folder), "remote": None, "url": None,
+        repo = common_dir(folder)
+        top = git_text(folder, "rev-parse", "--show-toplevel") if repo and action.get("whole") else None  # a repository inside this one has a top of its own, and another `repo`
+        return {"kind": "run", "gone": action["gone"], "hard": False, "folder": folder, "repo": repo, "remote": None, "url": None,
                 "names": action["names"], "at": action.get("at") or {}, "called": action.get("called") or {}, "text": " ".join(text.split()), "head": action.get("head"),
-                "args": None if action["gone"] or action["names"][0].startswith("edit ") else rule_path(folder, None),
+                "args": None if action["gone"] or action["names"][0].startswith("edit ") else rule_path(top.strip() if top else folder, None),
                 **({"facts": {"words": action["words"]}} if action.get("words") else {})}  # facts: of this line, never recorded (KI-535)
     tree = action["kind"] == "worktree"
     remote = action.get("remote")
@@ -7293,6 +7295,28 @@ LOOSER = {"bypassPermissions", "dontAsk", "auto", "acceptEdits"}
 def first_words(m, name, rest):
     """The command and the words the match asked for (gh release create), which a lasting yes covers."""
     return " ".join([name, *positional(name, rest)[:len(m.get("args") or m.get("args_search") or [])]])
+
+
+RELEASE_WORDS = {"-t", "--title", "-n", "--notes", "-R", "--repo", "--target", "--notes-start-tag", "--discussion-category"}  # each takes a word that names no file
+RELEASE_ALONE = {"-d", "--draft", "-p", "--prerelease", "--latest", "--generate-notes", "--notes-from-tag", "--verify-tag", "--fail-on-no-commits"}
+
+
+def same_anywhere(rest, text):
+    """KI-604: does `gh release create ...` do the same from every folder of one repository? Not when it hands over a file without its full path (another
+    one from there), nor when a part of the line is worked out where it runs; an option nobody listed here counts as such."""
+    words = list(rest)
+    if words[:2] != ["release", "create"] or re.search(r"[$`%]", text) or any(getattr(w, "unknown", False) for w in words):
+        return False
+    words, tagged, whole = iter(map(str, words[2:])), False, re.compile(r"(?:[A-Za-z]:)?[\\/]")
+    for word in words:
+        option, given, value = word.partition("=")
+        if option in RELEASE_ALONE or option in RELEASE_WORDS and (given or next(words, None) is not None) \
+                or option in ("-F", "--notes-file") and whole.match(value if given else next(words, "")) or tagged and whole.match(word):
+            continue
+        if tagged or word.startswith("-"):
+            return False
+        tagged = True
+    return True
 
 
 def nobody_sees(name, rest):
@@ -7560,7 +7584,8 @@ def run_action(text, shell, folder, data, profile="worker"):
                 "called": {full: [word, full.rstrip("/").rsplit("/", 1)[-1]] for word, full in named}}, ""
     if hit and not (hit[0] == "send" and nobody_sees(name, rest)):
         return {"kind": "run", "gone": False, "folder": folder, "names": [line], "words": list(map(str, rest)),
-                "head": None if hit[0] == "data" else first_words(hit[1], name, rest)}, ""  # data: never for good
+                "head": None if hit[0] == "data" else first_words(hit[1], name, rest),  # data: never for good
+                **({"whole": True} if name == "gh" and same_anywhere(rest, text) else {})}, ""
     if name == "git" and git_loses(rest, folder) and git_split(rest)[0] in ("reset", "clean"):
         return None, WIPE  # as 5.1.0: no yes lets it through, for nobody can name what is lost
     if name == "git" and git_loses(rest, folder) and git_split(rest)[0] == "stash":

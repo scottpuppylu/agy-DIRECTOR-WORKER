@@ -143,7 +143,7 @@ jobs:
           command -v strace > /dev/null || sudo apt-get install -y -q strace
           python -I -X utf8 tools/selftest.py --release-part linux ${{ matrix.part }}
 
-  # 6.1.0 (KI-561): `fast` counts too: what it ran on Python 3.12 is not run again. Red as well when two rounds running took longer than ten minutes
+  # 6.1.0 (KI-561): `fast` counts too: what it ran on Python 3.12 is not run again. Red as well when the round takes longer than 15 minutes by itself
   counted:
     needs: [fast, plan, chosen-windows, chosen-linux]
     if: ${{ !cancelled() && needs.plan.outputs.mode == 'chosen' }}

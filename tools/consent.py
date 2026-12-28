@@ -587,18 +587,23 @@ def calls_in(path, start=0, word=b"", stop=None):
             return
         if own is None and (b'"api-request-blob"' in raw[:400] or not (b'"tool_use"' in raw and word in raw or b'"tool_result"' in raw)):
             continue
-        entry = entry_of(raw)
-        try:
-            found = (own or parts)(entry) if entry else ()
-        except Exception as error:  # noqa: BLE001 - a reader that breaks has read nothing
-            raise NotRead(f"平台的讀取模組讀不懂對話紀錄（calls_of：{type(error).__name__}）") from None
-        yield from (one for one in found or () if isinstance(one, dict))
+        yield from calls_of_line(raw, own)
+
+
+def calls_of_line(raw, own):
+    """The calls and answers one line holds; OWN: calls_of() of the platform."""
+    entry = entry_of(raw)
+    try:
+        found = (own or parts)(entry) if entry else ()
+    except Exception as error:  # noqa: BLE001 - a reader that breaks has read nothing
+        raise NotRead(f"平台的讀取模組讀不懂對話紀錄（calls_of：{type(error).__name__}）") from None
+    return [one for one in found or () if isinstance(one, dict)]
 
 
 def calls_near(path, start, word, asked):
     """calls_in(), of the lines that hold WORD only, and behind one of them of each line until ASKED (the calls whose answer the caller still waits for) is empty:
     a use is looked for on every check, and nearly all of a long conversation has nothing of it (ki425)."""
-    done = start
+    done, own = start, getattr(platform_reader(), "calls_of", None) if platform_reader() else None
     for spot, _ in spots(path, [word], start, length(path)):
         if spot < done:
             continue
@@ -606,8 +611,8 @@ def calls_near(path, start, word, asked):
             if at > spot and not asked:
                 break
             done = at + len(raw)
-            if b'"api-request-blob"' not in raw[:400] and (b'"tool_use"' in raw or b'"tool_result"' in raw):
-                yield from (one for one in parts(entry_of(raw) or {}) or () if isinstance(one, dict))
+            if own or b'"api-request-blob"' not in raw[:400] and (b'"tool_use"' in raw or b'"tool_result"' in raw):
+                yield from calls_of_line(raw, own)
 
 
 def words_of(entry):
@@ -1051,7 +1056,7 @@ def used_there(book, grant):
     try:
         start = line_at(path, size)[0] if type(size) is int and 0 <= size <= length(path) else 0
         word = max(re.findall(r"[\w.-]+", action["names"][0] if action["kind"] == "mcp" else str(action.get("text") or ""), re.A), key=len, default="").encode()
-        for one in calls_near(path, start, word, asked) if word and not platform_reader() else calls_in(path, start):
+        for one in calls_near(path, start, word, asked) if word and (not platform_reader() or action["kind"] != "mcp" and hasattr(platform_reader(), "calls_of")) else calls_in(path, start):
             given = one.get("input") if isinstance(one.get("input"), dict) else {}
             if "name" in one:
                 same = one["name"] == action["names"][0] and action.get("args") in (None, call_key(one["name"], given)) if action["kind"] == "mcp" \

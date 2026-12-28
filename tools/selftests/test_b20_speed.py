@@ -525,7 +525,7 @@ def test_b20_speed_the_parts_of_a_release(tmp):
         logs = {"windows": [("first", some["first"]), ("again", some["again"]), ("without", some["without"]), ("again 3.9", some["again"])], "linux": [("first", some["first"]), ("3.11", some["3.11"]), ("old", some["old"]), ("small", some["small"]), ("without", some["without"])]}
         plans = {f"PLAN_{leg.upper()}": packed(dict(phases)) for leg, phases in logs.items()}
 
-        def counted(change=None, minutes=7, beside=0, git=("test_gate",), slow={}, fast=("test_gate", "test_not_planned"), rounds=(), **more):
+        def counted(change=None, minutes=7, beside=0, behind=None, git=("test_gate",), slow={}, fast=("test_gate", "test_not_planned"), rounds=(), **more):
             def log(leg):
                 if leg == "fast":
                     yield from [f"RUN_ON linux python=3.12.1 jobs=4 groups={len(fast)}", *(f"[{k}/{len(fast)}] ok {name} 1/1 0s" for k, name in enumerate(fast, 1))]
@@ -547,8 +547,8 @@ def test_b20_speed_the_parts_of_a_release(tmp):
 
             def api(path):
                 if path.endswith("per_page=100"):
-                    at = lambda minute: f"2026-12-26T{4 + minute // 60:02}:{minute % 60:02}:00Z"  # noqa: E731
-                    return json.dumps({"jobs": [{"id": 9, "name": "plan"}, {"id": 3, "name": "fast"}, *({"id": n, "name": f"chosen-{leg} (1/1)", "created_at": at(0), "started_at": at(1), "completed_at": at(1 + minutes)}
+                    at = lambda minute, late=(behind or 0) // 60: f"2026-12-26T{4 + (minute + late) // 60:02}:{(minute + late) % 60:02}:00Z"  # noqa: E731
+                    return json.dumps({"jobs": [{"id": 9, "name": "plan", **({"created_at": at(0, 0), "started_at": at(0, 0), "completed_at": at(0)} if behind else {})}, {"id": 3, "name": "fast"}, *({"id": n, "name": f"chosen-{leg} (1/1)", "created_at": at(0), "started_at": at(1), "completed_at": at(1 + minutes)}
                                                 for n, leg in ((1, "windows"), (2, "linux")) if minutes is not None),
                                                 *({"id": n, "name": f"browser ({n})", "started_at": at(1), "completed_at": at(7)} for n in range(50, 50 + beside))] if minutes is not None else [{"id": 1, "name": "chosen-windows (1/1)"}, {"id": 2, "name": "chosen-linux (1/1)"}]}).encode()
                 if path.endswith("/runs/77"):
@@ -562,6 +562,8 @@ def test_b20_speed_the_parts_of_a_release(tmp):
                         z.writestr("1_a.txt", "\n".join(["RELEASE_PLAN chosen", f"RUN_ON win32 python=3.12.1 jobs=4 groups={len(names)}", *(f"[{k}/{len(names)}] ok {name} 1/1 {seconds}s started=0 inside=0 git=no" for k, name in enumerate(sorted(names), 1)),
                                                          *([f"ROUND_TIME: {word}"] if word else [])]) + "\n")
                     return pack.getvalue()
+                if "/jobs/9/" in path:
+                    return f"2026-12-26T04:00:00.1Z   waited {behind} s for the round of the base\r\n".encode() if behind else b"2026-12-26T04:00:00.1Z nothing\r\n"
                 return "".join(f"2026-12-26T04:00:00.1Z {line}\r\n" for line in log({"1": "windows", "2": "linux", "3": "fast"}[re.search(r"/jobs/(\d)/", path)[1]])).encode()
             out, now = io.StringIO(), datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             with contextlib.redirect_stdout(out):
@@ -576,19 +578,22 @@ def test_b20_speed_the_parts_of_a_release(tmp):
         check("ki561 the process that runs the groups keeps every pattern it made", re._MAXCACHE == 1 << 20, re._MAXCACHE)
         # KI-561: how long it took, what looks for git now, and the groups the job `fast` ran on Python 3.12
         got = counted()
-        check("ki561 a round says how long it took, from its start to the last machine", got[0] == 0 and "ROUND_TIME: OK 9.0 minutes from the start to the last machine (at most 10); 2 machines, 14 minutes together" in got[1], got)
+        check("ki561 a round says how long it took, from its start to the last machine", got[0] == 0 and "ROUND_TIME: OK 8.0 minutes by itself (wanted: 10, at most 15); 9.0 minutes from the start to the last machine, 1.0 of them in line behind other rounds; 2 machines, 14 minutes together" in got[1], got)
         got = counted(minutes=8, beside=30)
         check("ki561 ten minutes are not too long, and what the machines work together decides nothing", got[0] == 0 and "ROUND_TIME: OK 10.0 minutes" in got[1] and "32 machines, 196 minutes together" in got[1], got)
-        got = counted(minutes=9, slow={"test_scope": 400, "test_gate": 3})
-        check("ki561 it took too long: red, and the groups that made it long, the longest first", got[0] == 1 and "ROUND_TIME: FAIL 11.0 minutes" in got[1] and re.search(r"test_scope \+800 s, test_gate \+15 s", got[1]), got)
+        got = counted(behind=540)
+        check("ki602 the plan waited nine minutes for the round of the base: said, and not counted", got[0] == 0 and "ROUND_TIME: OK 8.0 minutes by itself" in got[1] and "18.0 minutes from the start to the last machine, 10.0 of them in line" in got[1], got)
+        got = counted(minutes=10, slow={"test_scope": 400, "test_gate": 3})
+        check("ki561 more than ten minutes: said, not red, and the groups that made it long, the longest first", got[0] == 0 and "ROUND_TIME: WARN 11.0 minutes" in got[1] and re.search(r"test_scope \+800 s, test_gate \+15 s", got[1]), got)
         whole = {name for phases in logs.values() for _, chosen in phases for name in chosen if name.startswith("test_")}
-        fine, long_ = "OK 9.9 minutes from the start to the last machine (at most 10); 3 machines, 200 minutes together", "WARN 10.1 minutes from the start to the last machine (at most 10); 3 machines, 20 minutes together"
-        for what, rounds, want in (("the round before was not: said, not red", [("success", fine, whole, 1)], "WARN"), ("the round before was too: red", [("success", long_, whole, 1), ("success", fine, whole, 1)], "FAIL"),
-                                   ("red before, red again", [("failure", long_.replace("WARN", "FAIL"), whole, 1), ("success", fine, whole, 1)], "FAIL"), ("a round of one group excuses nothing", [("success", fine, {"test_gate"}, 1), ("success", long_, whole, 1)], "FAIL"),
-                                   ("a round that was stopped excuses nothing", [("cancelled", fine, whole, 1)], "FAIL"), ("a round that said no time excuses nothing", [("success", None, whole, 1)], "FAIL")):
-            got = counted(minutes=9, slow={"test_scope": 400}, rounds=rounds)
-            check(f"ki561 too long, {what}", got[0] == int(want == "FAIL") and f"ROUND_TIME: {want} 11.0 minutes" in got[1] and "test_scope +" in got[1], got)
-        check("ki561 it compares with a round that was not too long itself", "longer than in round 101:" in counted(minutes=9, rounds=[("success", long_, whole, 1), ("success", fine, whole, 1)])[1])
+        fine, long_ = "OK 9.9 minutes by itself (wanted: 10, at most 15); 30.0 minutes from the start to the last machine, 20.1 of them in line behind other rounds; 3 machines, 200 minutes together", "WARN 10.1 minutes by itself (wanted: 10, at most 15); 10.1 minutes from the start to the last machine, 0.0 of them in line behind other rounds; 3 machines, 20 minutes together"
+        for what, rounds, number in (("the newest green one that was within ten minutes", [("success", long_, whole, 1), ("success", fine, whole, 1)], 101), ("a red one says nothing", [("failure", fine, whole, 1), ("success", fine, whole, 1)], 101),
+                                     ("a round of one group says nothing", [("success", fine, {"test_gate"}, 1), ("success", fine, whole, 1)], 101), ("one that was stopped says nothing", [("cancelled", fine, whole, 1), ("success", fine, whole, 1)], 101),
+                                     ("none was within ten minutes: the newest green one", [("success", long_, whole, 1), ("success", long_, whole, 1)], 100)):
+            got = counted(minutes=10, slow={"test_scope": 400}, rounds=rounds)
+            check(f"ki561 what it compares with: {what}", got[0] == 0 and "ROUND_TIME: WARN 11.0 minutes" in got[1] and f"longer than in round {number}:" in got[1] and "test_scope +" in got[1], got)
+        got = counted(minutes=15, rounds=[("success", fine, whole, 1)])
+        check("ki602 more than fifteen minutes: red, whatever the round before took", got[0] == 1 and "ROUND_TIME: FAIL 16.0 minutes" in got[1], got)
         check("ki561 nobody can tell how long: red", counted(minutes=None)[0] == 1 and "nobody could tell" in counted(minutes=None)[1], counted(minutes=None))
         got = counted(git=("test_gate", "test_scope"))
         check("ki561 a group left out without git looks for git: red", got[0] == 1 and "windows without git: FAIL 1 group(s)" in got[1] and "test_scope" in got[1], got)
@@ -610,6 +615,61 @@ def test_b20_speed_the_parts_of_a_release(tmp):
         with env_patch({"PATH": os.pathsep.join([str(more), os.environ.get("PATH", "")])}):
             path = path_without_git(folder)
         check("b20 499 no git on PATH, the rest is still there", not shutil.which("git", path=path) and shutil.which("other", path=path) and shutil.which("sh", path=path), path)
+
+
+ROUNDS_602 = {  # KI-602: four versions pushed together on 2026-12-28: when each machine of a round started and how long it worked, in seconds; the job `plan` first, `fast` next
+    "cld": "12+31 60+114 11+15 71+120 124+180 168+150 177+124 235+179 247+203 307+141 307+163 315+208 452+163 473+168 550+126 558+267 618+107 619+102 666+118 702+240 727+186 733+182 758+237 813+198 821+258 840+191 840+218 850+240 918+246 1014+178 1134+160 1244+164 1318+237 1379+209 1382+252 1418+267 1444+157 1483+254 1523+251 1579+246 1603+168 1622+203 1642+200",
+    "dsh": "43+17 27+149 123+11 126+187 164+138 183+121 233+231 298+169 304+269 321+142 356+261 389+211 390+222 417+199 445+233 467+156 575+200 580+257 603+244 615+216 615+222 617+202 626+184 759+146 804+225 828+245 834+187 928+193 1016+136 1024+217 1032+220 1034+105 1155+211 1167+212 1240+140 1245+197 1297+132 1383+193 1433+214 1604+212 1637+153 1670+246 1688+151",
+    "cdx": "62+15 52+128 28+9 158+303 304+221 451+127 465+148 469+287 526+229 620+275 644+157 678+284 697+228 898+287 908+134 1040+102 1060+298 1092+230 1142+235 1180+236 1187+243 1253+225 1325+337 1361+279 1367+253 1393+274 1403+201 1423+523 1444+304 1456+237 1590+194 1701+121 1763+286 1773+260 1776+304 1778+347 1786+101 1793+380 1818+89 1825+205 1827+107",
+    "agy": "39+19 32+123 27+13 79+216 157+285 179+208 285+270 364+125 464+235 491+172 527+167 680+237 724+289 778+623 786+252 916+261 920+212 945+248 965+200 998+245 1044+320 1075+156 1081+156 1124+127 1145+376 1168+274 1194+121 1195+97 1235+185 1255+135 1295+234 1371+82 1410+245 1432+267 1532+68 1557+218 1606+391 1650+305 1658+102 1664+169 1696+209 1740+240 1751+216",
+}
+
+
+def test_610_602_a_round_is_as_long_as_by_itself(tmp):
+    """Four versions ran at the same time on one account, and each was told that it took half an hour: the machines the others had were counted as its own time. Now a
+    round is as long as its machines need when it has all of them, and what it waited for the others is told beside it. Its own work still counts, all of it: up to 10 minutes OK, up to 15 told
+    with what got slower, more is red."""
+    begun = datetime.datetime(2026, 12, 28, 1)
+
+    def told(rows, times=1, late=0, others=0, made=True, before=()):
+        """What the last job says of a round. TIMES: every machine works so much longer; LATE: it starts so many seconds later; OTHERS: how long the plan waited for the base."""
+        at = lambda second: (begun + datetime.timedelta(seconds=second)).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
+        rows = [tuple(map(int, row.split("+"))) for row in rows.split()] if isinstance(rows, str) else rows
+        ready = rows[0][0] + rows[0][1]
+        planned, jobs = ready * times + others, []
+        for n, (start, seconds) in enumerate(rows):
+            after = n > 0 and start >= ready  # made when the plan was there
+            start += (late + planned - ready) * after
+            jobs.append({"name": {0: "plan", 1: "fast"}.get(n, f"chosen-linux ({n - 1})"), "started_at": at(start), "completed_at": at(planned if n == 0 else start + seconds * times), "conclusion": "success",
+                         **({"created_at": at(planned if after else 0)} if made else {})})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            good = round_in_time(jobs, collections.Counter(test_gate=9), lambda path: json.dumps({"created_at": at(0)} if path.endswith("/77") else {"workflow_runs": []}).encode(),
+                                 {"GITHUB_REPOSITORY": "me/repo", "GITHUB_RUN_ID": "77"}, others)
+        said = re.match(r"ROUND_TIME: (OK|WARN|FAIL) ([\d.]+) minutes by itself \(wanted: 10, at most 15\); ([\d.]+) minutes from the start to the last machine, ([\d.]+) of them in line", out.getvalue())
+        return (good, said[1], *map(float, said.groups()[1:])) if said else (good, out.getvalue())
+    wants = {"cld": (True, "OK", 8.9, 30.7, 21.8), "dsh": (True, "OK", 8.9, 31.9, 23.0), "cdx": (True, "WARN", 11.6, 36.2, 24.6), "agy": (True, "WARN", 11.0, 33.3, 22.3)}
+    for name, rows in ROUNDS_602.items():
+        check(f"602 {name}: as long as it takes by itself, and how long it stood in line", told(rows) == wants[name], told(rows))
+        check(f"602 {name}: every machine twice as slow: red", told(rows, times=2)[:2] == (False, "FAIL") and told(rows, times=2)[2] > 16, told(rows, times=2))
+        check(f"602 {name}: later still, for the others had the machines: the same", told(rows, late=1200)[:3] == wants[name][:3], told(rows, late=1200))
+        check(f"602 {name}: the plan waited for the round of the base: the same", told(rows, others=540)[:3] == wants[name][:3], told(rows, others=540))
+    small = [(0, 60), (0, 120)]
+    for what, rows, want in (("ten minutes to the second", [*small, (60, 540)], (True, "OK", 10.0, 10.0, 0.0)), ("one machine that works longer than ten minutes", [*small, (60, 630)], (True, "WARN", 11.5, 11.5, 0.0)),
+                             ("fifteen minutes to the second", [*small, (60, 840)], (True, "WARN", 15.0, 15.0, 0.0)), ("a little more than fifteen", [*small, (60, 846)], (False, "FAIL", 15.1, 15.1, 0.0)),
+                             ("more machines than there are: its own wait for its own", [*small, *[(60, 300)] * 19, *[(360, 300)] * 5], (True, "WARN", 11.0, 11.0, 0.0)),
+                             ("a plan that takes long", [(0, 420), (0, 120), (420, 240)], (True, "WARN", 11.0, 11.0, 0.0)), ("nobody else was there: as long as it was", [*small, *[(60, 300)] * 10], (True, "OK", 6.0, 6.0, 0.0))):
+        check(f"602 by itself: {what}", told(rows) == want, told(rows))
+    check("602 a job that does not say when it was made: when it started counts", told([*small, (60, 630)], made=False)[:3] == (True, "WARN", 11.5), told([*small, (60, 630)], made=False))
+    wrong = lambda: [name for name, rows in ROUNDS_602.items() if told(rows) != wants[name]]  # noqa: E731
+    keep = by_itself
+    try:
+        for what, other in (("the wait counts as before", lambda done, begun, others: (max(end for *_, end in done) - begun).total_seconds()),
+                            ("its own jobs wait for nobody", lambda done, begun, others: max((end - start).total_seconds() for *_, start, end in done))):
+            round_in_time.__globals__["by_itself"] = other
+            killed(f"602 {what}", wrong())
+    finally:
+        round_in_time.__globals__["by_itself"] = keep
 
 
 def test_b20_speed_what_a_group_looked_at(tmp):

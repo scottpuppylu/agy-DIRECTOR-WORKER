@@ -1562,6 +1562,66 @@ def test_610_586_a_record_of_the_version_before(tmp):
     check("586 before: the remote and the record were both changed: refused", not went, said)
 
 
+def test_610_601_a_use_is_looked_for_where_it_is_named(tmp):
+    """On a platform with its own reader the check before an action took a whole conversation apart to see whether a yes for one time was used: every line, on every
+    check. It takes apart the lines that name the action now, and those until its answer came. Counted in lines, not in seconds; a tool of a server is still
+    looked for in every line, for a platform may write its name in two parts."""
+    own = load_tool_240("consent")
+    line, tool, many = TOPIC586, "mcp__shop__buy", 400
+    call = lambda ident, name, given: {"ran": ident, "tool": name, "given": given}  # noqa: E731 - no line of Claude Code's: only calls_of() can read it
+    came = lambda ident, text="ok", failed=False: {"came": ident, "text": text, "failed": failed}  # noqa: E731
+    idle = lambda first: [row for n in range(first, first + many // 2) for row in (call(f"i{n}", "Bash", {"command": f"echo {n}"}), came(f"i{n}"))]  # noqa: E731
+    used = [call("u1", "Bash", {"command": line}), call("i9999", "Bash", {"command": "echo between"}), came("i9999"), came("u1")]
+
+    def calls_of(entry):
+        if "ran" in entry:
+            return [{"id": entry["ran"], "name": entry["tool"], "input": entry["given"]}]
+        return [{"id": entry["came"], "text": entry["text"], "failed": entry["failed"], "at": "2026-12-28T01:00:00+08:00"}] if "came" in entry else []
+
+    def look(module, rows, kind="branch", reader=types.SimpleNamespace(calls_of=calls_of)):
+        """(was the yes used, how many lines were taken apart) when ROWS stand in the conversation."""
+        path = tmp / "601.jsonl"
+        path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
+        action = {"kind": "mcp", "names": [tool], "text": tool} if kind == "mcp" else {"kind": "branch", "names": ["topic"], "text": line}
+        grant = {"id": "G-1", "state": "open", "at": "2026-12-28T00:00:00+08:00", "size": 0, "times": 1, "action": action}
+        taken, real, kept = [], module.entry_of, module._READER[:]
+        module._READER[:], module.entry_of = [reader], lambda raw: taken.append(raw) or real(raw)
+        try:
+            module.used_there({"transcript": str(path), "places": [], "session": "chat"}, grant)
+        finally:
+            module._READER[:], module.entry_of = kept, real
+        return grant["state"] == "done", len(taken)
+    cases = {"used in the middle of a long conversation": ([*idle(0), *used, *idle(1000)], True), "never used": ([*idle(0), *idle(1000)], False),
+             "the first line": ([*used, *idle(0)], True), "stopped by the guard": ([*idle(0), used[0], came("u1", "BLOCKED by hook_guard"), *idle(1000)], False),
+             "it failed": ([*idle(0), used[0], came("u1", failed=True), *idle(1000)], False), "a command that only names it": ([*idle(0), call("u1", "Bash", {"command": f"echo '{line}'"}), came("u1"), *idle(1000)], False)}
+
+    def wrong(module):
+        out = []
+        for what, (rows, want) in cases.items():
+            got, taken = look(module, rows)
+            out += [f"{what}: used={got}, {taken} of {len(rows)} lines"] if got is not want or taken > 8 and what not in ("stopped by the guard", "it failed") else []  # after those two it goes on looking: no answer yet that counts
+        return out
+    check("601 a use is found, and only the lines about it are taken apart", wrong(own) == [], wrong(own))
+    got = look(own, [*idle(0), call("u1", tool, {"amount": 1}), came("u1"), *idle(1000)], "mcp")
+    check("601 a tool of a server: found, every line is looked at", got == (True, 2 * many + 2), got)
+    twice = types.SimpleNamespace(calls_of=lambda entry: calls_of({**entry, "tool": "__".join(entry["parts"])} if "parts" in entry else entry))
+    split = {"ran": "u1", "parts": ["mcp", "shop", "buy"], "given": {}}
+    check("601 a tool of a server whose name stands there in parts: found", look(own, [*idle(0), split, came("u1"), *idle(1000)], "mcp", twice)[0])
+    broken = types.SimpleNamespace(calls_of=lambda entry: 1 / 0)
+    try:
+        look(own, cases["the first line"][0], reader=broken)
+        check("601 a reader that breaks has read nothing", False)
+    except own.NotRead:
+        check("601 a reader that breaks has read nothing", True)
+    new = 'if word and (not platform_reader() or action["kind"] != "mcp" and hasattr(platform_reader(), "calls_of"))'
+    module = mutant(TOOLS / "consent.py", [(new, "if word and not platform_reader()")], "ki601_all")
+    killed("601 the whole conversation is taken apart, as before", module is None or wrong(module))
+    module = mutant(TOOLS / "consent.py", [("            if own or b'\"api-request-blob\"'", "            if b'\"api-request-blob\"'")], "ki601_form")
+    killed("601 only lines of Claude Code's form are read", module is None or wrong(module))
+    module = mutant(TOOLS / "consent.py", [(new, "if word")], "ki601_mcp")
+    killed("601 a tool of a server is looked for by its name", module is None or not look(module, [*idle(0), split, came("u1"), *idle(1000)], "mcp", twice)[0])
+
+
 # ---- 6.1.0 KI-586 to KI-592: what a trial installation in a real project found: the two hooks before a call knew the Director and the cleaner in two
 # ways, `git subtree push` was no push, a DIRECTOR outside the repository had no box, and the line to record a yes again could not be copied. ----
 
@@ -1683,6 +1743,66 @@ def test_610_592_a_director_outside_the_repository(tmp):
     check("592: it reaches the agent, and once", "還有一件沒做完" in out[0] and "還有一件沒做完" not in out[1], out)
     (home / "DIRECTOR" / "director_work.json").unlink()
     check("592: the file is gone: nothing is made up", runtime.project_state(home / "repo") is None)
+
+
+def test_610_604_a_release_agreed_to_in_a_folder_of_the_repository(tmp):
+    """A yes to `gh release create`, recorded in a folder below the top, did not count at the top, and he was asked again. It is a thing of the whole repository, so it
+    counts in all of it, and nowhere else: a repository inside this one is another one, and a line that hands over a file means another file from there."""
+    k = Tied586(tmp, "p604").k
+    k.open()
+    top, sub, line = k.repo, k.repo / "sub", "gh release create v1"
+    git = lambda *args, cwd=top: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "protocol.file.allow=always", *map(str, args)], cwd=cwd, check=True, capture_output=True)  # noqa: E731
+    (top / "sub" / "deep").mkdir()
+    git("clone", "-q", "--no-hardlinks", top, top / "sub" / "inner")
+    git("remote", "set-url", "origin", "https://example.invalid/x.git", cwd=top / "sub" / "inner")  # the same address, and still another repository
+    git("submodule", "add", "-q", k.home / "repo" / "sub" / "inner", "part")
+    inner, part, other = top / "sub" / "inner", top / "part", k.home / "other"
+    guard = load_tool_240("hook_guard")
+    rules = guard.load_rules(str(TOOLS / "guard_rules.json"))
+
+    def ask(what, cwd):
+        """(does it run in CWD, what the hook said)"""
+        given = dict(k.call(k.said, what), cwd=str(cwd))
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "hook_guard.py"), "--rules", str(TOOLS / "guard_rules.json"), "--mode", "block", "--profile", "director"],
+                              input=json.dumps(given), capture_output=True, encoding="utf-8", cwd=cwd)
+        out = done.stdout + done.stderr
+        return done.returncode == 0 and '"deny"' not in out and '"ask"' not in out, out
+
+    def agreed(what, cwd, *more):
+        k.start_again(k.user(f"好，{what} 發出去"))
+        return k.command("grant", "--message", k.said[0]["uuid"], *more, "--", *shlex.split(what), cwd=cwd)
+    k.start_again(k.user("這個做得怎麼樣"))
+    check("604 nothing recorded: stopped", not ask(line, top)[0], ask(line, top))
+    for there, here in ((sub, top), (top, sub / "deep")):
+        name = f"recorded in {there.name}, run in {here.name}"
+        code, out = agreed(line, there)
+        check(f"604 {name}: recorded", code == 0 and "GRANTED" in out, out)
+        for what, where, words in (("a repository inside this one", inner, line), ("a submodule", part, line), ("another project", other, line), ("another version", here, "gh release create v2"),
+                                   ("another repository named on the line", here, line + " --repo acme/other"), ("another thing on GitHub", here, "gh release delete v1"), ("a file handed over", here, line + " a"))[:None if there is sub else 3]:
+            went, said = ask(words, where)
+            check(f"604 {name}: {what}: stopped", not went, said)
+        went, said = ask(line, here)
+        check(f"604 {name}: it runs", went, said)
+        k.ran(line, "done", hours=2)
+        k.ran("ls", "a")
+        went, said = ask(line, here)
+        check(f"604 {name}: used once: stopped", not went and "用過" in said, said)
+    for there in (inner, part):
+        code, out = agreed(line, there)
+        check(f"604 recorded in {there.name}: not for the project around it", code == 0 and not ask(line, top)[0], out)
+    for words, same in (("gh release create v1 --title 'v1 (new)' --notes 'fixed 3' --verify-tag -R acme/shop", True), ("gh release create v1 --title=v1 --draft=false", True), ("gh release create v1 a", False),
+                        ("gh release create v1 /srv/notes/a -F /srv/notes/b --notes-file=/srv/notes/c", True), ("gh release create v1 --notes-file a", False), ("gh release create v1 --notes-file -", False), ("gh release create v1 -F a", False), ("gh release create v1 --notes-file=a", False), ('gh release create v1 --notes "$(cat a)"', False),
+                        ("gh release create v1 --notes $TEXT", False), ("gh release create v1 --new-option a", False), ("gh release upload v1 a", False), ("npm publish", False)):
+        action = guard.run_action(words, "bash", str(sub), rules, "director")[0]
+        up = guard.run_action(words, "bash", str(top), rules, "director")[0]
+        got = bool(action and up) and guard.consent_action(action, words)["args"] == guard.consent_action(up, words)["args"]
+        check(f"604 {'the same everywhere' if same else 'of its folder'}: {words}", got is same, (action, up))
+    code, out = agreed("npm publish", sub)
+    check("604 npm publish belongs to its folder", code == 0 and ask("npm publish", sub)[0] and not ask("npm publish", top)[0], out)
+    module = mutant(TOOLS / "hook_guard.py", [('**({"whole": True} if name == "gh" and same_anywhere(rest, text) else {})', "")], "ki604")
+    if module:
+        args = [module.consent_action(module.run_action(line, "bash", str(where), rules, "director")[0], line)["args"] for where in (top, sub)]
+        killed("604 a release belongs to its folder, as before", args[0] != args[1])
 
 
 def test_610_586_the_line_to_record_it_again(tmp):
