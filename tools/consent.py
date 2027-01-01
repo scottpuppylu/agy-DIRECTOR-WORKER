@@ -2379,9 +2379,9 @@ def run_by_agent(*talks):
         agents = [p for p in with_agents(path)[1:] if os.path.getmtime(p) > fresh]
         if not agents:
             continue
-        read, who = {}, []
+        read, who, apart = {}, [], []
         for n, wait in enumerate(WAITS):
-            if n > 3 and not who:
+            if n > 3 and not who and not apart:
                 break  # nobody at work is seen: a terminal of the user, or a run in the background
             time.sleep(wait)
             for p in agents:
@@ -2389,15 +2389,17 @@ def run_by_agent(*talks):
                 if read.get(p, (None,))[0] != size:  # many long files: only what grew is read again
                     read[p] = size, [(one, runs, guard.consent_run(one["input"]["command"], kind(one)) if runs or alone(one) else None) for one, runs in last_calls(p) if not (runs and left(one))]
             mine = [one for one, runs in last_calls(path) if runs]
-            sure = [p for p, (_, calls) in read.items() for one, runs, records in calls if records and (runs or not mine and alone(one))]
+            sure = [p for p, (_, calls) in read.items() for _, runs, records in calls if records and runs]
             if sure:
                 return pathlib.Path(sure[0]).stem, True
+            # KI-685: one it started apart may be at work still, or be over for hours: only when the conversation the user writes in had the time above
+            apart = [p for p, (_, calls) in read.items() for one, _, records in calls if records and not mine and alone(one)]
             if any(name in one["input"]["command"] for one in mine for name in names):
-                who = []
+                who, apart = [], []
                 break  # the conversation the user writes in runs it itself
             who = [p for p, (_, calls) in read.items() if any(runs for _, runs, _ in calls)]
-        if who:
-            return pathlib.Path(who[0]).stem, False
+        if who or apart:
+            return pathlib.Path((apart or who)[0]).stem, bool(apart)
     return "", False
 
 

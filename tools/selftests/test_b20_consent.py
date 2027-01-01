@@ -1344,6 +1344,18 @@ def test_610_541_who_records(tmp):
                                                "            who = [p for p, (_, calls) in read.items() if any(runs for _, runs, _ in calls)]\n            if who:\n                break\n")], "610 562")
         if hasty is not None:
             killed("610 562 decided at the first look", looked(hasty, 5) != ("", False))
+        # KI-685: a subagent that was done hours ago had started the line apart once: that was taken for a run of now, and his yes was not recorded
+        running(sub, "python tools/consent.py grant --message x -- git push origin main &", 3)
+        ident = json.loads(sub.read_text(encoding="utf-8").splitlines()[-1])["message"]["content"][0]["id"]
+        with sub.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"type": "user", "uuid": "r", "timestamp": k.at(2.9), "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": ident, "content": "ok"}]}}) + "\n")
+        check("620 685 one started apart long ago, and the director's line comes late: his", looked(consent, 5) == ("", False), looked(consent, 5))
+        check("620 685 ... and no line of the director at all: the subagent's", looked(consent) == ("agent-w1", True), looked(consent))
+        hasty = mutant(TOOLS / "consent.py", [("            if any(name in one[\"input\"][\"command\"] for one in mine for name in names):\n                who, apart",
+                                               "            if apart:\n                break\n            if any(name in one[\"input\"][\"command\"] for one in mine for name in names):\n                who, apart")], "620 685")
+        if hasty is not None:
+            killed("620 685 decided at the first look", looked(hasty, 5) != ("", False))
+        running(sub, "bash do_it.sh")
         running(chat, "python tools/consent.py " + " ".join(map(str, line)))
         code, out = run("consent.py", *line)
         check("610 541 the director runs it while a subagent works: recorded", code == 0 and "GRANTED" in out, out)
