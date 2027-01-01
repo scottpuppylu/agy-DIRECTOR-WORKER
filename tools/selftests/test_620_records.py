@@ -31,10 +31,46 @@ def test_620_many_writers(tmp):
         f502_write(folder, {"book.json": '{"before": 1}', "log.jsonl": "before\n"})
         path, want, said = writers_620(folder, name, how)
         text = path.read_text(encoding="utf-8")
-        have = set(json.loads(text)) if how == "json" else {line.split()[0] for line in text.splitlines() if how == "line" and (line == "before" or len(line.split()[-1]) == 200)}
+        have = set(load_tool_240("_common").read_kept(path, {})) if how == "json" else {line.split()[0] for line in text.splitlines() if how == "line" and (line == "before" or len(line.split()[-1]) == 200)}
         check(f"ki620 {how}: all of them are there", have == want | {"before"} and not said, (len(want - have), sorted(have - want)[:3], said[:1]))
         left = sorted(p.name for p in folder.iterdir() if p.name.endswith(".tmp") or p.name == "not_written.jsonl")
         check(f"ki620 {how}: nothing is left over", not left, left)
+
+
+def test_620_its_turn_did_not_come(tmp):
+    """A program whose turn does not come (a slow disk, one that hangs) wrote without it: what the other one was writing was gone, or its own, without a
+    word. Now it leaves the change beside the file, whoever reads sees it, and the next one to write takes it along."""
+    common = load_tool_240("_common")
+    common.LOCK_WAIT = 0.1
+    book = tmp / "k620t" / "book.json"
+    f502_write(book.parent, {"book.json": '{"before": 1, "gone": 1}'})
+    beside = lambda: [p.name for p in (book.parent / common.LATER).iterdir()]  # noqa: E731
+    fd = os.open(book.parent / ".dw_lock", os.O_RDWR | os.O_CREAT)
+    try:
+        with common.alone(fd) as ours:
+            common.write_kept(book, {"before": 1, "mine": 1}, {"before": 1, "gone": 1})
+            common.write_kept(book, {"before": 1, "mine": 2, "list": [1]}, {"before": 1, "mine": 1})
+            check("ki620 turn: the file of the one at work is not touched", ours and json.loads(book.read_text(encoding="utf-8")) == {"before": 1, "gone": 1} and len(beside()) == 2, beside())
+            check("ki620 turn: who reads sees it", common.read_kept(book, {}) == {"before": 1, "mine": 2, "list": [1]}, common.read_kept(book, {}))
+            common.write_bytes_atomic(book, b'{"before": 1, "gone": 1, "theirs": 1}')
+    finally:
+        os.close(fd)
+    common.write_kept(book, {"before": 1, "next": 1}, {"before": 1})
+    got = json.loads(book.read_text(encoding="utf-8"))
+    check("ki620 turn: the next one takes it along", got == {"before": 1, "theirs": 1, "mine": 2, "list": [1], "next": 1} and not beside(), (got, beside()))
+    common.write_kept(book, got, got)
+    check("ki620 turn: once", json.loads(book.read_text(encoding="utf-8")) == got)
+    source = (TOOLS / "_common.py").read_text(encoding="utf-8")
+    lost = {}
+    for name, old, new in (("as it is", "LOCK_WAIT = 3 ", "LOCK_WAIT = 0.02 "), ("writes without its turn", "if not ours:", "if False:")):
+        assert source.count(old) == 1, old
+        source = source.replace(old, new)
+        folder = tmp / f"k620t-{len(lost)}"
+        shutil.copytree(TOOLS, folder / "tools", ignore=shutil.ignore_patterns("__pycache__", "selftest*"))
+        f502_write(folder, {"book.json": '{"before": 1}', "tools/_common.py": source})
+        path, want, said = writers_620(folder, "book.json", "json", folder / "tools/rule_hints.py")
+        lost[name] = len(want - set(common.read_kept(path, {}))) if not said else said[0][-300:]
+    check("ki620 turn: many at once, hardly any wait: none is gone, and without this some are", lost["as it is"] == 0 and lost["writes without its turn"] in range(1, 240), lost)
 
 
 def test_620_only_what_changed(tmp):

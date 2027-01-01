@@ -1090,7 +1090,7 @@ def git_reason(args):
     if sub == "worktree" and rest[:1] in (["remove"], ["prune"]):
         return ours("刪工作樹要使用者同意（docs/08）。Allowed: 用資料夾名問他；同意後登記（tools/consent.py grant），再跑 `git worktree remove PATH`")
     if sub == "branch" and {"-d", "-D", "--delete"} & set(rest):
-        return ours("刪分支要使用者同意（docs/08）。Allowed: 問他「刪本機分支 NAME？」（完整名字）；同意後登記（tools/consent.py grant），再跑 `git branch -d NAME`（還沒合併用 -D）")
+        return ours("刪分支要使用者同意（docs/08）。Allowed: 問他「刪本機分支 完整名字？」；同意後登記（tools/consent.py grant），再跑 `git branch -d NAME`（還沒合併用 -D）")
     if sub in ("filter-branch", "filter-repo") and not {"--analyze", "--dry-run", "--help", "-h"} & set(rest):
         return "git filter-branch、filter-repo 會改寫歷史，拿掉的內容就沒了（docs/08）。Allowed: 用新的提交拿掉內容；已經公開的密碼要換掉，回報總監"
     # 5.0.0 (KI-164): git tag -d / -f is rule G53 in guard_rules.json (ask), not a built-in deny

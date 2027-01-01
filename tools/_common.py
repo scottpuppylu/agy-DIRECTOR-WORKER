@@ -120,6 +120,8 @@ def write_bytes_atomic(path, data, exclusive=False):
 # be read just then counted as empty and was written back as that; a write that failed said nothing. So: one at a time, what is there now is read
 # again, and only what this program changed goes into it.
 
+LOCK_WAIT = 3  # seconds for its turn; a hook may not take longer
+LATER = ".dw_later"  # beside the file: what a program could not write in its turn; the next one to write takes it along
 WAITS = (0, 0.01, 0.02, 0.04, 0.08, 0.15, 0.3, 0.6)  # seconds between tries; Windows refuses while another program has the file open
 
 
@@ -135,7 +137,7 @@ def again(act):
 
 @contextlib.contextmanager
 def alone(fd):
-    """One program at a time. The system gives it back when the program ends, however it ends. Not ours within the tries: it goes on without."""
+    """One program at a time. The system gives it back when the program ends, however it ends. False: not ours within LOCK_WAIT."""
     held = False
     if os.name == "nt":
         import msvcrt
@@ -152,7 +154,7 @@ def alone(fd):
     else:
         import fcntl
         take, give = (lambda: fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)), (lambda: fcntl.flock(fd, fcntl.LOCK_UN))
-    end = time.monotonic() + 3
+    end = time.monotonic() + LOCK_WAIT
     while not held:
         try:
             take()
@@ -180,12 +182,36 @@ def add_line(path, line):
 
 
 def read_kept(path, default):
-    """The JSON in PATH, DEFAULT when there is none or it is of another kind. OSError when it is there and cannot be read: that is not "empty"."""
+    """The JSON in PATH, with what still waits beside it; DEFAULT when there is none or it is of another kind. OSError when it is there and cannot be read:
+    that is not "empty"."""
+    path = pathlib.Path(path)
     try:
-        data = json.loads(again(lambda: pathlib.Path(path).read_bytes()).decode("utf-8-sig"))
+        data = json.loads(again(path.read_bytes).decode("utf-8-sig"))
     except (FileNotFoundError, NotADirectoryError, ValueError):
-        return default
+        data = None
+    data = with_later(path, data)[0]
     return data if isinstance(data, type(default)) else default
+
+
+def with_later(path, now):
+    """(NOW with the changes that wait for PATH, the files they are in)."""
+    try:
+        names = sorted(n for n in os.listdir(path.parent / LATER) if n.startswith(path.name + "@") and not n.endswith(".tmp"))
+    except (FileNotFoundError, NotADirectoryError):
+        return now, []
+    found = []
+    for file in (path.parent / LATER / n for n in names):
+        try:
+            one = json.loads(again(file.read_bytes).decode("utf-8"))
+        except (FileNotFoundError, ValueError):  # the one whose turn it is took it along just now
+            continue
+        now = merged(one["base"], one["new"], now)
+        found.append(file)
+    return now, found
+
+
+def merged(base, new, now):
+    return new if now is None else with_changes(type(new)() if base is None else base, new, now)
 
 
 def with_changes(base, new, now):
@@ -222,7 +248,11 @@ def write_kept(path, new, base=None):
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = again(lambda: os.open(path.parent / ".dw_lock", os.O_RDWR | os.O_CREAT | getattr(os, "O_NOINHERIT", 0), 0o644))
     try:
-        with alone(fd):
+        with alone(fd) as ours:
+            if not ours:  # written now, one of the two changes would be gone without a word
+                (path.parent / LATER).mkdir(exist_ok=True)
+                again(lambda: write_bytes_atomic(path.parent / LATER / f"{path.name}@{time.time_ns()}-{os.getpid()}", json.dumps({"base": base, "new": new}).encode("utf-8")))
+                return new
             try:
                 now = json.loads(again(path.read_bytes).decode("utf-8-sig"))
             except FileNotFoundError:
@@ -230,11 +260,14 @@ def write_kept(path, new, base=None):
             except ValueError:
                 now = None
                 again(lambda: os.replace(path, path.with_name(f"{path.name}.broken-{time.strftime('%m%d-%H%M%S')}")))
-            if now is not None:
-                new = with_changes(type(new)() if base is None else base, new, now)
+            all_of_it, waited = with_later(path, now)
+            new = merged(base, new, all_of_it)
             if new != now:
                 text = json.dumps(new, ensure_ascii=False)
                 again(lambda: write_bytes_atomic(path, text.encode("utf-8")))
+            for file in waited:
+                with contextlib.suppress(FileNotFoundError):
+                    again(file.unlink)
     finally:
         os.close(fd)
     return new
