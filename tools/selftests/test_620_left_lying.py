@@ -98,7 +98,11 @@ def test_620_the_half_hour_look_is_not_waited_for(tmp):
     notices, state = load_tool_240("notices"), root / "DIRECTOR" / ".dw_state"
     asked_here = []
     notices.asked = lambda *a: asked_here.append(a) or []
-    check("620 apart: it is started", notices.project_check(state, apart=True) and not asked_here, asked_here)
+    import unittest.mock
+    begin, stands = subprocess.Popen, []
+    with unittest.mock.patch.object(subprocess, "Popen", lambda *a, **k: stands.append(k.get("cwd")) or begin(*a, **k)):
+        check("620 apart: it is started", notices.project_check(state, apart=True) and not asked_here, asked_here)
+    check("620 apart: it stands outside the tools, so an update can replace them", len(stands) == 1 and pathlib.Path(stands[0]).resolve() not in (TOOLS, *TOOLS.parents), stands)
     ends = time.time() + 60
     while time.time() < ends and "REQUEST_OVERDUE" not in str(notices.read_box(state).get("project")):
         time.sleep(0.2)

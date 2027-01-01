@@ -2598,6 +2598,7 @@ def test_ki_359_agy_delivery(tmp):
         call = {"conversationId": who, "cwd": str(folder), "workspacePaths": [str(folder)], "terminationReason": "NO_TOOL_CALL", "fullyIdle": True, "continuationActive": True,
                 "transcriptPath": str(brain / who / ".system_generated" / "logs" / "transcript.jsonl")}
         flags = ["--state-dir", str(state), "--config", str(config)]
+        notices.look(box)  # 6.2.0: the hook has it looked at in a program of its own, and a slow machine had nothing in the box yet; also after the box was taken away below
         _, answer, out, err = hook_call(script, ["stop-check", "--repo", str(repo), "--stop-gate", *flags], call, cwd=folder, env_extra=env)
         texts = [_inject_text(hook_call(script, ["pre-invocation", *flags, "--tools", str(TOOLS), "--brain-root", str(brain)], dict(call, cwd=str(place), workspacePaths=[str(place)]),
                                         cwd=place, env_extra=env)[1]) for place in (folder, repo)]

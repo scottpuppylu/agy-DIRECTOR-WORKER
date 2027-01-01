@@ -335,9 +335,10 @@ def start(report, order, state, session, repo=None):
     run = f"{os.getpid()}-{time.time_ns()}"
     common.write_json_atomic(path, {"run": run, "state": "running", "report": str(report), "order": str(order), "repo": repo, "session": session, "version": version, "tries": tries + 1,
                                     "ends": time.time() + RUN_SECONDS + SETTLE + 5})
+    import tempfile  # noqa: PLC0415 - only for this start
     how = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
     subprocess.Popen([sys.executable, "-I", "-X", "utf8", str(HERE / "dw.py"), "done", str(report), str(order), "--repo", repo, "--record", str(path), "--run", run],
-                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=str(HERE), **how)
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=tempfile.gettempdir(), **how)  # in tools/ Windows would not let an update replace that folder while it runs
     return True
 
 

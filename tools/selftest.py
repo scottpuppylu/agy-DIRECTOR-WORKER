@@ -46257,6 +46257,12 @@ def test_ki_419_what_was_stopped_is_stopped(tmp):
         call = lambda text, level: ["g", "t.py", text, level]
         pairs, alone = module.same_calls([call("a 1", 2), call("b", 2), call("c", 0)], [call("a 77", 0), call("c", 0)])
         out += ["the same call in both"] * ([(o[2], n[2]) for o, n in pairs] != [("a 1", "a 77"), ("c", "c")] or [c[2] for c in alone] != ["b"])
+        there = lambda place, level: ["g", place, "same", level]
+        for what, a, b, want in (("three copies asked at once, in another order", [there("{tmp}/x/t.py", 2), there("{tmp}/y/t.py", 0)], [there("{tmp}/y/t.py", 0), there("{tmp}/x/t.py", 2)], [(2, 2), (0, 0)]),
+                                 ("one of them goes now", [there("{tmp}/x/t.py", 2), there("{tmp}/y/t.py", 0)], [there("{tmp}/y/t.py", 2), there("{tmp}/x/t.py", 0)], [(2, 0), (0, 2)]),
+                                 ("a folder with a new name", [there("{tmp}/x/t.py", 2)], [there("{tmp}/z/t.py", 0)], [(2, 0)])):
+            pairs, alone = module.same_calls(a, b)
+            out += [f"6.2.0 {what}"] * (sorted((o[3], n[3]) for o, n in pairs) != sorted(want) or bool(alone))
         words = lambda text, *args: call(json.dumps([list(args), text]), 2)
         part = lambda k, level, tool="regress_all.py", how="--each", n=2: ["g", tool, json.dumps([[how, "t.json", "--part", f"{k}/{n}"], ""]), level]
         for what, rows, let in (("the shares of one --each change places", [(part(1, 2), part(1, 0)), (part(2, 0), part(2, 2))], 0), ("no share stops it any more", [(part(1, 2), part(1, 0)), (part(2, 0), part(2, 0))], 2),
@@ -46297,7 +46303,8 @@ def test_ki_419_what_was_stopped_is_stopped(tmp):
                        ("check", ('if r["still_caught"] not in checks:', "if False:")), ("ways", ('for words in VAGUE_PATHS:', "for words in ():")),
                        ("through", ("for n in stops if not new[n][0]]", "for n in stops[:0]]")),
                        ("more words", ("all(word in left for word in args)", "True")), ("each share alone", ("if set(held) == set(range(1, n + 1)):", "if False:")),
-                       ("a round that is not whole", ("if set(held) == set(range(1, n + 1)):", "if held:")), ("the shares of any tool", ('if at >= 0 and call[1] == "regress_all.py" else None', "if at >= 0 else None")), ("replay", ("if levels[0] == call[3] else None", "if True else None"))):
+                       ("a round that is not whole", ("if set(held) == set(range(1, n + 1)):", "if held:")), ("the shares of any tool", ('if at >= 0 and call[1].split("/")[-1] == "regress_all.py" else None', "if at >= 0 else None")),
+                       ("copies are one tool", ('c[1] if place else c[1].split("/")[-1]', 'c[1].split("/")[-1]')), ("replay", ("if levels[0] == call[3] else None", "if True else None"))):
         module = fresh(name, swap)
         if module is not None:
             try:

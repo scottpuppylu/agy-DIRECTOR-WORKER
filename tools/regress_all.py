@@ -756,7 +756,7 @@ def shares_together(pairs):
             k, n = map(int, re.fullmatch(r"([0-9]+)/([0-9]+)", args[at + 1]).groups())
         except (ValueError, TypeError, AttributeError, IndexError):
             return None
-        return (json.dumps([args[:at] + args[at + 2:], given]), k, n) if at >= 0 and call[1] == "regress_all.py" else None
+        return (json.dumps([args[:at] + args[at + 2:], given]), k, n) if at >= 0 and call[1].split("/")[-1] == "regress_all.py" else None
     pairs, rounds = list(pairs), {}
     for at, (old, new) in enumerate(pairs):
         mine = share(old)
@@ -922,13 +922,17 @@ def record(log, suite, args, program=None):
             out.write(json.dumps([group, *row], ensure_ascii=False) + "\n")
 
     def write(tool, asked, level, *here_):
-        text = json.dumps(asked, ensure_ascii=False, default=str)
+        """One taken call. 6.2.0: of a copy of the tools the place is kept too: a test that asks three copies the same at once is three calls, whoever is first."""
+        tool = pathlib.Path(tool)
+        note(tool.name if tool.parent == tools else plain(tool.as_posix()), plain(json.dumps(asked, ensure_ascii=False, default=str))[:4000], level, *here_)
+
+    def plain(text):
         for place, name in ((tmp, "{tmp}"), (tools.parent, "{dw}")):
             for form in {str(place), place.as_posix(), json.dumps(str(place))[1:-1], json.dumps(json.dumps(str(place))[1:-1])[1:-1]}:
                 text = text.replace(form, name)
         text = re.sub(r"\{tmp\}(?:[\\/]+[\w.-]+)?(?:[\\/]+(?:g|next_day)_[a-z0-9_]{8}(?![\w.-]))*", "{tmp}", text)  # the first folder and that of a group (KI-525) have names made up at each run
         text = re.sub(re.escape(re.sub(r"[^A-Za-z0-9]", "-", str(tmp))) + r"-director-work-selftest-[\w-]{8}(?:-(?:g|next-day)-[a-z0-9-]{8}(?![a-z0-9]))*", "{tmp}", text)  # the same folder as a project name
-        note(pathlib.Path(tool).name, text[:4000], level, *here_)
+        return text
 
     def answers(inner):
         @functools.wraps(inner)
@@ -956,7 +960,7 @@ def record(log, suite, args, program=None):
             if at and not getattr(here, "deep", 0) and ours(pathlib.Path(k.get("cwd") or ".") / cmd[at]):
                 text = lambda x: x.decode("utf-8", "replace") if isinstance(x, bytes) else x or ""
                 if not by_another(pathlib.Path(k.get("cwd") or ".") / cmd[at], text(done.stdout) + text(done.stderr)):
-                    write(cmd[at], [cmd[at + 1:], text(k.get("input"))], strength(done.returncode, text(done.stdout)))
+                    write(pathlib.Path(k.get("cwd") or ".").resolve() / cmd[at], [cmd[at + 1:], text(k.get("input"))], strength(done.returncode, text(done.stdout)))
         except (TypeError, ValueError):
             pass
         return done
@@ -1027,10 +1031,10 @@ def record(log, suite, args, program=None):
     run_suite(suite, program)
 
 
-def same_calls(old, new):
+def same_calls(old, new, place=True):
     """(pairs, calls of OLD nobody can compare). The suite is the same, so its calls come in the same order; a number, a time or an
     id in one is not what tells them apart. A call at the same place with every word of the old one and some more is the same call."""
-    key = lambda c: (c[1], re.sub(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{7,}|\d+", "#", c[2]))
+    key = lambda c: (re.sub(r"\d+", "#", c[1] if place else c[1].split("/")[-1]), re.sub(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{7,}|\d+", "#", c[2]))
     pairs, alone = [], []
 
     def more_of(one, other):
@@ -1059,6 +1063,10 @@ def same_calls(old, new):
         if seen[0][key(call)] == seen[1][key(call)] == 1:
             pairs.append((call, dict(left)[key(call)]))
             alone.remove(call)
+    if place and alone:  # a copy whose folder has another name this time: compared without the place, as every call was before 6.2.0
+        used = {id(new_one) for _, new_one in pairs}
+        more, alone = same_calls(alone, [c for c in new if id(c) not in used], False)
+        pairs += more
     return pairs, alone
 
 
@@ -1069,7 +1077,7 @@ def replayed(call, sides, home, env, timeout):
         args, given = json.loads(call[2])
     except (ValueError, TypeError):
         return None
-    if not given or not isinstance(args, list) or "{tmp}" in call[2]:
+    if not given or not isinstance(args, list) or "{tmp}" in call[2] or "/" in call[1]:
         return None
     levels = []
     for side in sides:
@@ -1473,7 +1481,7 @@ def old_tests(a, repo):
             return done.returncode == 0
 
         def why(name, call):
-            row = next((r for r in rows if r.get("kind") == "looser" and r.get("name") == name and r.get("tool") == call[1]
+            row = next((r for r in rows if r.get("kind") == "looser" and r.get("name") == name and r.get("tool") == call[1].split("/")[-1]
                         and str(r.get("call") or "") and r["call"] in call[2]), None)
             needed.append(row)
             return row

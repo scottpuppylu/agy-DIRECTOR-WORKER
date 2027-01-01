@@ -474,6 +474,24 @@
     "s7 library check() of the base is empty"
    ],
    "because": "KI-515：舊題拿 6.1.1 的登記表和文件配新的程式，表上指的讀字函式拿掉了；這一版的登記表照過"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_187_judgment_rows_verified",
+   "checks": [
+    "ki187 the base registry passes with verify required",
+    "ki187 guard_check passes on the base (text_only OK)"
+   ],
+   "because": "KI-515：舊題拿 6.1.1 的登記表配新的程式，表上指的讀字函式拿掉了；這一版的登記表照過，由同名的新題查"
+  },
+  {
+   "kind": "old test",
+   "name": "test_b1_bad_examples_stop_and_normal_work_goes_on",
+   "checks": [
+    "b1 examples: audit 7 done, with no output: stops",
+    "b1 examples: audit 8 his words with no source: stops"
+   ],
+   "because": "KI-515：收尾不再從用字猜「說做完了」「轉述沒寫出處」；改過成品之後沒有跑過、沒看過照擋，由同名的新題查"
   }
  ],
  "calls": []
