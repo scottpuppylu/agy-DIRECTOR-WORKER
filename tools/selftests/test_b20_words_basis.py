@@ -46,6 +46,7 @@ def test_b20_words_the_form_of_a_reminder(tmp):
     root, notices = tmp / "b20 send", load_tool_240("notices")
     f502_write(root, {"DIRECTOR/DIRECTOR_LOG.md": "# log\n", "DIRECTOR/director_work.json": json.dumps({"language": {"user": "zh-TW", "check": "warn"}, "runtime": {"stop_gate": {"todo_file": "RS.md", "wake_file": "RS.md"}, "hints": {"off": ["H-559"]}}})})
     config, state = root / "DIRECTOR" / "director_work.json", notices.home(root)
+    f502_write(root, {f"DIRECTOR/.dw_state/{notices.TICK}": ""})  # 6.2.0: the half-hour look runs in a program of its own; what it finds came into the box here at a moment of chance
 
     def hook(tool, args, **more):
         call = {"session_id": "s", "cwd": str(root), **more}
