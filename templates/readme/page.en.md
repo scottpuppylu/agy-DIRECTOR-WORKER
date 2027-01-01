@@ -13,7 +13,7 @@
 ```text
 Be the director of this project. Use this process: {{address}}
 1. If DIRECTOR/tools/dw.py is here, run `python -I -X utf8 DIRECTOR/tools/dw.py start` first, in every chat.
-   If not, read START.md there; it picks the version. If you cannot, tell me; never install from memory.
+   If not, read START.md there; it picks the version. If you cannot, tell me; never install from memory. No git here? Run `git init` first.
 2. Ask me: general mode (一般模式) or beginner mode (小白模式)? Beginner: ask what I want in the same reply.
 {{decisions}}
 4. Before any work, talk with me about what I want, write it as a one-page brief, and let me confirm it.
@@ -493,7 +493,7 @@ The results are public under [Actions]({{address}}/actions). The numbers on this
 | Upgrade, or go back one version | {{p14_back}} Steps: [`docs/15`](docs/15_upgrading.md) |
 | A version for a new platform | Start from the [platform template](templates/VARIANT_README.md) and the [sync table](templates/VARIANT_SYNC.md) |
 
-**Remove it completely**: tell the director “take DW out of this project; first list the files you will touch”. It does three things: {{p14_gone}} To keep the records, move `DIRECTOR/` away first.
+**Remove it completely**: tell the director “take DW out of this project; first list the files you will touch”. In this order, `DIRECTOR/` last: {{p14_gone}} To keep the records, move `DIRECTOR/` away first.
 
 <!-- toc: Try it, take it apart -->
 
@@ -748,7 +748,7 @@ Paste this into a new AI chat. It takes you through the rest.
 
 ```text
 Be the director of this project. Use this process: {{address}}
-Read START.md there first and follow it. Reply in my language.
+Read START.md there first and follow it. No git in this folder? Run `git init` here first. Reply in my language.
 ```
 
 To take all the agreements along, [copy the full version from the top](#start).

@@ -13,7 +13,7 @@
 ```text
 請當這個專案的總監，用 DIRECTOR-WORK 這套流程：{{address}}
 1. 專案裡已經有 DIRECTOR/tools/dw.py：現在就跑 `python -I -X utf8 DIRECTOR/tools/dw.py start`，照它印的做，以後每個新對話也先跑這一行。
-   還沒有：先讀那個 repo 的 START.md，照它選對版本再往下做。讀不到就告訴我，不要憑記憶裝。
+   還沒有：先讀那個 repo 的 START.md，照它選對版本再往下做。讀不到就告訴我，不要憑記憶裝。資料夾沒有 git，就先在這裡跑 `git init`。
 2. 先問我要一般模式還是小白模式，我選了再開始其餘建置。小白模式同一輪就開始問我想做什麼。
 {{decisions}}
 4. 開工前先跟我談需求，寫成專案初衷卡給我確認。
@@ -492,7 +492,7 @@ DW 不取代你的工具，它疊在上面。下表只比「內建有沒有這�
 | 升級、退回上一版 | {{p14_back}}步驟：[`docs/15`](docs/15_upgrading.md) |
 | 替新平台做一版 | 從[平台版範本](templates/VARIANT_README.md)和[同步表](templates/VARIANT_SYNC.md)開始 |
 
-**完整移除**：跟總監說「把 DW 從這個專案拿掉，先列出會動哪些檔」。它要做的是三件事：{{p14_gone}}想留紀錄就先把 `DIRECTOR/` 搬走。
+**完整移除**：跟總監說「把 DW 從這個專案拿掉，先列出會動哪些檔」。照這個順序，`DIRECTOR/` 最後才刪：{{p14_gone}}想留紀錄就先把 `DIRECTOR/` 搬走。
 
 <!-- toc: 親手試試、拆開看 -->
 
@@ -745,7 +745,7 @@ EVIDENCE: exit=0 lines=5 artifacts=0 missing=0 order=WO-001@rev1 tests=2
 
 ```text
 請當這個專案的總監，用 DIRECTOR-WORK 這套流程：{{address}}
-先讀那個 repo 的 START.md，照它做。用我的語言回覆我。
+先讀那個 repo 的 START.md，照它做。資料夾沒有 git，就先在這裡跑 `git init`。用我的語言回覆我。
 ```
 
 想帶上全部的約定，[複製最上面的完整版](#start)。

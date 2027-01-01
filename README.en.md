@@ -13,7 +13,7 @@ DIRECTOR-WORK for Antigravity. One AI acts as your director: it hands out the wo
 ```text
 Be the director of this project. Use this process: https://github.com/scottpuppylu/agy-DIRECTOR-WORKER
 1. If DIRECTOR/tools/dw.py is here, run `python -I -X utf8 DIRECTOR/tools/dw.py start` first, in every chat.
-   If not, read START.md there; it picks the version. If you cannot, tell me; never install from memory.
+   If not, read START.md there; it picks the version. If you cannot, tell me; never install from memory. No git here? Run `git init` first.
 2. Ask me: general mode (一般模式) or beginner mode (小白模式)? Beginner: ask what I want in the same reply.
 3. You may write the minimum state files in DIRECTOR/; note what I must decide in DIRECTOR/PO_PENDING.md.
    You may write this pack's own statusLine and hooks into ~/.gemini/ (only those; back up first).
@@ -673,7 +673,7 @@ It only adds files of its own: a `DIRECTOR/` folder, `.agent/rules/director-work
 | Upgrade, or go back one version | `agy_setup.py --repo PROJECT --apply`; to go back, `agy_setup.py rollback --to PROJECT/DIRECTOR --version THAT_ONE --execute`. Steps: [`docs/15`](docs/15_upgrading.md) |
 | A version for a new platform | Start from the [platform template](templates/VARIANT_README.md) and the [sync table](templates/VARIANT_SYNC.md) |
 
-**Remove it completely**: tell the director “take DW out of this project; first list the files you will touch”. It does three things: it takes DW's hooks out of `.agents/hooks.json`, deletes `.agent/rules/director-work.md`, and deletes `DIRECTOR/`. To keep the records, move `DIRECTOR/` away first.
+**Remove it completely**: tell the director “take DW out of this project; first list the files you will touch”. In this order, `DIRECTOR/` last: (1) it lists every working folder with `git worktree list` and in each one takes the hooks that start with `agydw-` out of `.agents/hooks.json`, and keeps your own; (2) it takes the entry that points into `DIRECTOR/` out of `.agents/plugins.json` and deletes `.agent/rules/director-work.md`; (3) only when no folder has a hook left that points into `DIRECTOR/`, it deletes `DIRECTOR/`. To keep the records, move `DIRECTOR/` away first.
 
 <a id="p15"></a>
 
@@ -1017,7 +1017,7 @@ Paste this into a new AI chat. It takes you through the rest.
 
 ```text
 Be the director of this project. Use this process: https://github.com/scottpuppylu/agy-DIRECTOR-WORKER
-Read START.md there first and follow it. Reply in my language.
+Read START.md there first and follow it. No git in this folder? Run `git init` here first. Reply in my language.
 ```
 
 To take all the agreements along, [copy the full version from the top](#start).
