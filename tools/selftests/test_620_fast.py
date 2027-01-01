@@ -51,7 +51,7 @@ def test_620_the_record_from_its_end(tmp):
     wanted = {"第一行 1": True, "長的 2": True, "第三行 3": True, "最後 4": True, "只有我說過 7": False, "沒有 9": False}
     wrong = []
     for end in ("\n", ""):
-        path.write_text("\n".join(lines) + end, encoding="utf-8", newline="\n")
+        path.write_bytes(("\n".join(lines) + end).encode("utf-8"))
         for sg.BLOCK in (1, 7, 64, 333, 1024, 1 << 20):
             whole = path.read_bytes()
             if b"".join(reversed(list(sg.blocks_back(open(path, "rb"), 0, len(whole))))) != whole:

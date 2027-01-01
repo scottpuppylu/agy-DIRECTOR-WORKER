@@ -29320,7 +29320,7 @@ def test_ki_304_config_is_remembered(tmp):
     wrong = ki304_finder_wrong(mutant(rt_path, [], "ki304_rt"), root)
     check("ki304 the config is found, remembered, or a clear problem", not wrong, str(wrong))
     for name, what, swaps in [
-        ("ki304_named", "DIRECTOR/<name>/ is not looked at", [('glob("*/" + CONFIG_NAME)', 'glob("no/" + CONFIG_NAME)')]),
+        ("ki304_named", "DIRECTOR/<name>/ is not looked at", [('sorted((root / "DIRECTOR").glob("*/" + CONFIG_NAME))', 'sorted((root / "DIRECTOR").glob("no/" + CONFIG_NAME))')]),
         ("ki304_first", "the first of two is picked", [("        if len(found) > 1:\n", "        if False:\n")]),
         ("ki304_gone", "a --config that is not there is taken", [('(path, "--config", None) if path.is_file() else',
                                                                   '(path, "--config", None) if True else')]),
@@ -40572,7 +40572,7 @@ def test_ki_178_message_count_reminds(tmp):
     """5.0.0 KI-178 (lesson 11: messages between sessions have a limit; write a file instead): the ninth message sent
     in one round gives HINT H-178M (default limit 8, runtime.hints.message_limit), once a round; Stop starts a new
     round with a new count."""
-    repo = c3l5_hint_repo(tmp, "k178m")
+    repo = c3l5_hint_repo(tmp / "k178m", "DIRECTOR")  # its own folder: the lists beside a project are looked at too
     send = lambda: c3l5_hint(repo, "PostToolUse", tool_name="SendMessage", tool_input={"to": "x", "message": "m"})
     quiet = [send() for _ in range(8)]
     check("ki178 eight messages: quiet", quiet == [[]] * 8, quiet)
@@ -40581,7 +40581,7 @@ def test_ki_178_message_count_reminds(tmp):
     check("ki178 the tenth in the same round: not again", send() == [])
     check("ki178 Stop of that round: already shown, not again", c3l5_hint(repo, "Stop") == [])
     check("ki178 the next round starts at 0", [send() for _ in range(8)] == [[]] * 8)
-    repo2 = c3l5_hint_repo(tmp, "k178m2", hints={"message_limit": 2})
+    repo2 = c3l5_hint_repo(tmp / "k178m2", "DIRECTOR", hints={"message_limit": 2})
     out = [c3l5_hint(repo2, "PostToolUse", tool_name="mcp__ccd_session_mgmt__send_message", tool_input={}) for _ in range(3)]
     check("ki178 the limit comes from runtime.hints.message_limit", out[:2] == [[], []] and "H-178M" in out[2][0], out)
 

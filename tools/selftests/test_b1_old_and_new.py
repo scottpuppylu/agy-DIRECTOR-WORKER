@@ -60,7 +60,8 @@ def b1_examples(tmp):
     config = _write_text(base / "director_work.json", json.dumps({"schema_version": 1, "runtime": {"stop_gate": {"todo_file": "RS.md"}}}))
     settings, root = load_tool_240("_runtime").load_runtime(str(config))
     now = datetime.datetime(2026, 12, 4, 12, tzinfo=datetime.timezone.utc)
-    for name, bad, text, strict in (("7 done, with no output", True, "全部做完了，測試都通過", False), ("8 his words with no source", True, "PO 說可以合併。", True),
+    for name, bad, text, strict in (("7 words alone, nothing was changed", False, "全部做完了，測試都通過", False), ("8 words alone about what he said", False, "PO 說可以合併。", True),  # 6.2.0 (KI-515): what was done counts
+                                   
                                     ("7 what is still open", False, "還在做，測試還沒跑", False)):
         said = stop.verdict(text, settings, root, now, strict=strict)
         add(f"audit {name}", bad, said["state"] == "BLOCK", said)

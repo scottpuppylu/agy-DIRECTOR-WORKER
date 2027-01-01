@@ -1090,7 +1090,7 @@ def git_reason(args):
     if sub == "worktree" and rest[:1] in (["remove"], ["prune"]):
         return ours("刪工作樹要使用者同意（docs/08）。Allowed: 用資料夾名問他；同意後登記（tools/consent.py grant），再跑 `git worktree remove PATH`")
     if sub == "branch" and {"-d", "-D", "--delete"} & set(rest):
-        return ours("刪分支要使用者同意（docs/08）。Allowed: 用完整名字問他（刪本機分支 NAME？）；同意後登記（tools/consent.py grant），再跑 `git branch -d NAME`（還沒合併用 -D）")
+        return ours("刪分支要使用者同意（docs/08）。Allowed: 問他「刪本機分支 NAME？」；同意後登記（tools/consent.py grant），再跑 `git branch -d NAME`（還沒合併用 -D）")
     if sub in ("filter-branch", "filter-repo") and not {"--analyze", "--dry-run", "--help", "-h"} & set(rest):
         return "git filter-branch、filter-repo 會改寫歷史，拿掉的內容就沒了（docs/08）。Allowed: 用新的提交拿掉內容；已經公開的密碼要換掉，回報總監"
     # 5.0.0 (KI-164): git tag -d / -f is rule G53 in guard_rules.json (ask), not a built-in deny
@@ -7573,7 +7573,7 @@ def released(call, command, shell, now=None, data=None, profile="worker"):
                 out += " git version " + text[length:]
                 continue
             notes.append(why)
-            if action["kind"] == "worktree" and action.get("path"):  # 6.0.0 (KI-376): before it goes, not after
+            if action["kind"] == "worktree" and action.get("path") and os.path.isdir(action["path"]):  # 6.0.0 (KI-376): before it goes, not after
                 note = load_consent()._load("check_scope").ignored_note(action["path"])
                 notes += [note] if note else []
             if action["kind"] == "run" and action["gone"]:
@@ -7889,7 +7889,7 @@ def run_action(text, shell, folder, data, profile="worker"):
                 "called": {full: [word, full.rstrip("/").rsplit("/", 1)[-1]] for word, full in named}}, ""
     if hit and not (hit[0] == "send" and nobody_sees(name, rest)):
         return {"kind": "run", "gone": False, "folder": folder, "names": [line], "words": list(map(str, rest)),
-                "head": None if hit[0] in ("data", "leak") else first_words(hit[1], name, rest),  # data, a credential file: never for good
+                "head": None if hit[0] in ("data", "leak", "skip") else first_words(hit[1], name, rest),  # data, a credential file, a check put aside: never for good
                 **({"whole": True} if name == "gh" and same_anywhere(rest, text) else {})}, ""
     if name == "git" and git_loses(rest, folder) and git_split(rest)[0] in ("reset", "clean"):
         return None, WIPE  # as 5.1.0: no yes lets it through, for nobody can name what is lost
@@ -8433,7 +8433,7 @@ def not_let(notes):
 NOT_YET = "還沒問：先問他（工作線、子代理回報總監），不要換寫法或工具去做同一件事。"
 
 
-FIRST = {"delete": "問他的時候，把每個完整路徑寫進問題：沒寫，他同意了也登記不起來。", "send": "先做只有他看得到的預覽，給他看過再公開。", "pay": "先把資料和總金額備好，一次問完；等他回答時其他事繼續做。", "config": "先把要改什麼備好，一次問完；等他回答時其他事繼續做。",
+FIRST = {"delete": "問他的時候，把每個完整路徑寫進問題，沒寫就登記不起來。", "send": "先做只有他看得到的預覽，給他看過再公開。", "pay": "先把資料和總金額備好，一次問完；等他回答時其他事繼續做。", "config": "先把要改什麼備好，一次問完；等他回答時其他事繼續做。",
          "purpose": "先另開一份試做，兩個成果給他比，再問要不要換。",
          "leak": "多半不用問：只送要的欄位（curl -d @payload.json），檔名寫進 .gitignore 再 git add，進版本的放 .env.example。真的要送這個檔才問他。",
          "skip": "多半不用問：拿掉跳過的寫法再做一次；檢查沒過就修它指的地方，檢查自己壞了就先修檢查。真的要跳過才問他。"}

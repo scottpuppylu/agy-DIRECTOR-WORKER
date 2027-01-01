@@ -230,6 +230,250 @@
    "name": "tools/rule_hints.py PO_FILE",
    "changed": "工單引用使用者的話有沒有出處，改看 TRACES_TO 欄位（spec_gate 和 dispatch_check 的欄位檢查）；不再從句子認",
    "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
+  },
+  {
+   "kind": "old test",
+   "name": "test_f610_515_changed_and_not_checked_in_any_language",
+   "checks": [
+    "f610 515 no conversation (zh): the model is asked to judge",
+    "f610 515 no conversation (en): the model is asked to judge",
+    "test_f610_515_changed_and_not_checked_in_any_language DIED: AttributeError: module 'stop_gate_under_test_240' has no attribute 'done_claim'"
+   ],
+   "because": "KI-515：收尾不再從用字猜「說做完了」，讀字的函式拿掉了；改看改過成品之後有沒有跑過、看過。讀不到對話時沒有事實可看，就不為一句話停；改過沒驗證照擋，由新的同名題查"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_289_done_claim_means_now",
+   "checks": [
+    "test_ki_289_done_claim_means_now DIED: AttributeError: module 'stop_gate_under_test_240' has no attribute 'done_claim'"
+   ],
+   "because": "KI-515：收尾不再從用字猜「說做完了」，讀字的函式拿掉了；改看改過成品之後有沒有跑過、看過。舊題直接呼叫那個函式；同一批句子在新的同名題和 test_b2a_done_is_read_from_what_was_done 各配「改過沒驗證」和「沒改」查一次"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_326_done_claim_sentences",
+   "checks": [
+    "test_ki_326_done_claim_sentences DIED: AttributeError: module 'stop_gate_under_test_240' has no attribute 'done_claim'"
+   ],
+   "because": "KI-515：收尾不再從用字猜「說做完了」，讀字的函式拿掉了；改看改過成品之後有沒有跑過、看過。舊題直接呼叫那個函式；同一批句子在新的同名題和 test_b2a_done_is_read_from_what_was_done 各配「改過沒驗證」和「沒改」查一次"
+  },
+  {
+   "kind": "old test",
+   "name": "test_c3w_r1_counts_and_empty",
+   "checks": [
+    "R-1: rules_registry check prints how many rows it read"
+   ],
+   "because": "KI-515：舊題拿 6.1.1 的登記表配新的程式，表上指的 stop_gate.py:done_claim 已經拿掉；這一版的登記表改指現在的檢查，新的同名題照過"
+  },
+  {
+   "kind": "old test",
+   "name": "test_610_540_said_before_the_writing_not_at_the_end",
+   "checks": [
+    "540: the user's words without where he said them"
+   ],
+   "because": "KI-515：記錄檔裡提到使用者的句子，不再從用字認它有沒有出處（只提醒、不擋的那一條）；工單的出處看 TRACES_TO 欄位"
+  },
+  {
+   "kind": "looser",
+   "name": "test_f610_515_changed_and_not_checked_in_any_language",
+   "tool": "stop_gate.py",
+   "call": "zhno con",
+   "user_words": "DD-4129、DD-4210：使用者定過程式不准從用字判斷意思，6.2.0 前又確認一次（原話在本機的決定紀錄）",
+   "covers": "讀不到對話紀錄、只剩一句「做完了」時不停；有對話時，改過成品沒驗證照擋"
+  },
+  {
+   "kind": "looser",
+   "name": "test_f610_515_changed_and_not_checked_in_any_language",
+   "tool": "stop_gate.py",
+   "call": "enno con",
+   "user_words": "DD-4129、DD-4210：使用者定過程式不准從用字判斷意思，6.2.0 前又確認一次（原話在本機的決定紀錄）",
+   "covers": "讀不到對話紀錄、只剩一句「做完了」時不停；有對話時，改過成品沒驗證照擋"
+  },
+  {
+   "kind": "old test",
+   "name": "test_610_540_a_word_before_the_work",
+   "checks": [
+    "610 540 a stop: with the words, and what it was given"
+   ],
+   "because": "KI-650：停下的地方現在也把這次呼叫的編號交給檢查；舊題把交出去的欄位寫死，多一個就紅。停下的條件沒變"
+  },
+  {
+   "kind": "old test",
+   "name": "test_610_558_words_that_take_nothing_back",
+   "checks": [
+    "610 558: not before all of it was shown"
+   ],
+   "because": "KI-656：沒給總監看過的話照樣不能拿來登記；拒絕的訊息現在直接把那幾則列出來，說法跟著換"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_408_one_consent_cell",
+   "checks": [
+    "ki408 the consent cell"
+   ],
+   "because": "KI-656：沒看過的話照樣登記不了；拒絕時就把內容列出來，所以之後 show 不再重列一次"
+  },
+  {
+   "kind": "old test",
+   "name": "test_f610_572_a_file_in_use_is_not_empty",
+   "checks": [
+    "mutation f610 572 not read is not empty"
+   ],
+   "because": "KI-640：寫之前再讀一次、併進別人剛寫的，所以拿掉舊的那道檢查，內容仍然不會掉；新的同名題把兩道都拿掉，照樣抓到"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_359_reminders_reach_the_agent",
+   "checks": [
+    "ki359 the box"
+   ],
+   "because": "KI-646：半小時查一次清單改在另一支程式做，工作不用等它；結果在下一次呼叫說。舊題要求同一次呼叫就說"
+  },
+  {
+   "kind": "old test",
+   "name": "test_hook_rules",
+   "checks": [
+    "hook_guard rules G60 example_block",
+    "hook_guard rules G61 example_block"
+   ],
+   "because": "KI-680、KI-681：新加的兩條先停下，登記過使用者的同意才放行，和 G20、G45、G53、G59 一樣；舊題不認得這兩條，以為會問一次。比舊題要的嚴"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_039_po_message_decide",
+   "checks": [
+    "ki039 --plain warns PLAIN_MANUAL on a step for the PO"
+   ],
+   "because": "KI-515：不再從用字猜意思（收尾的「說做完了」、轉述使用者的話有沒有出處）；改看做過什麼。給使用者的話有沒有要他動手，由範本說明、總監自己看；公開文件在發版前還是逐份查"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_383_words_that_stopped_still_stop",
+   "checks": [
+    "ki383 dispatch_check.py --order stops",
+    "ki383 the closing check stops both",
+    "mutation ki383 a done claim only reminds"
+   ],
+   "because": "KI-515：不再從用字猜意思（收尾的「說做完了」、轉述使用者的話有沒有出處）；改看做過什麼。工單有沒有出處看 TRACES_TO 欄位，新的同名題查它照擋"
+  },
+  {
+   "kind": "looser",
+   "name": "test_ki_383_words_that_stopped_still_stop",
+   "tool": "dispatch_check.py",
+   "call": "say.md",
+   "user_words": "DD-4129、DD-4210：使用者定過程式不准從用字判斷意思，6.2.0 前又確認一次（原話在本機的決定紀錄）",
+   "covers": "工單內文提到使用者的一句話，不再因為用字停；TRACES_TO 沒有出處照擋"
+  },
+  {
+   "kind": "old test",
+   "name": "test_safety_400",
+   "checks": [
+    "n5: every good / bad sample gives its exit and text",
+    "n13 stop: done with no output blocks",
+    "n13 stop: the same claim again only reminds",
+    "mutation n13: a done claim with no output would stop"
+   ],
+   "because": "KI-515：不再從用字猜意思（收尾的「說做完了」、轉述使用者的話有沒有出處）；改看做過什麼。改過成品沒驗證照擋，由 test_b2a_done_is_read_from_what_was_done 查"
+  },
+  {
+   "kind": "looser",
+   "name": "test_safety_400",
+   "tool": "stop_gate.py",
+   "call": "all done",
+   "user_words": "DD-4129、DD-4210：使用者定過程式不准從用字判斷意思，6.2.0 前又確認一次（原話在本機的決定紀錄）",
+   "covers": "沒有對話紀錄、只有一句「做完了」時不停；改過成品沒驗證照擋"
+  },
+  {
+   "kind": "old test",
+   "name": "test_f610_522_nothing_to_say_is_nothing",
+   "checks": [
+    "f610 515 a project that asked for it is still stopped"
+   ],
+   "because": "KI-515：不再從用字猜意思（收尾的「說做完了」、轉述使用者的話有沒有出處）；改看做過什麼。設定 po_source_strict 留著不影響"
+  },
+  {
+   "kind": "looser",
+   "name": "test_f610_522_nothing_to_say_is_nothing",
+   "tool": "stop_gate.py",
+   "call": "quiet_strict",
+   "user_words": "DD-4129、DD-4210：使用者定過程式不准從用字判斷意思，6.2.0 前又確認一次（原話在本機的決定紀錄）",
+   "covers": "收尾轉述使用者的一句話，不再因為沒寫出處停"
+  },
+  {
+   "kind": "old test",
+   "name": "test_b2a_done_without_a_conversation",
+   "checks": [
+    "b2a n13 none: done with nothing to show still stops",
+    "b2a n13 no such file: done with nothing to show still stops",
+    "b2a n13 another form: done with nothing to show still stops"
+   ],
+   "because": "KI-515：不再從用字猜意思（收尾的「說做完了」、轉述使用者的話有沒有出處）；改看做過什麼。讀不到對話時，一小時內改過的檔點名問一次（新的同名題查）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_372_files_hold_words_remind",
+   "checks": [
+    "ki372 a done claim with nothing to show blocks as in 5.1.0"
+   ],
+   "because": "KI-515：不再從用字猜意思（收尾的「說做完了」、轉述使用者的話有沒有出處）；改看做過什麼。讀不到對話時不為一句話停"
+  },
+  {
+   "kind": "old test",
+   "name": "test_fix8_a_proof_nobody_saw",
+   "checks": [
+    "fix8 proof: every case",
+    "mutation fix8 proof"
+   ],
+   "because": "KI-515：不再從用字猜意思（收尾的「說做完了」、轉述使用者的話有沒有出處）；改看做過什麼。貼出沒有工具跑出來的測試結果照擋；只指著舊檔、或貼的不是測試結果，改成問一次，不擋"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_293_po_status_is_not_an_instruction",
+   "checks": [
+    "test_ki_293_po_status_is_not_an_instruction DIED: AttributeError: module 'stop_gate_under_test_240' has no attribute 'po_flagged'"
+   ],
+   "because": "KI-515：不再從用字猜意思（收尾的「說做完了」、轉述使用者的話有沒有出處）；改看做過什麼。舊題直接呼叫讀字的函式，它拿掉了"
+  },
+  {
+   "kind": "old test",
+   "name": "test_guard_fixes_400b9a",
+   "checks": [
+    "test_guard_fixes_400b9a DIED: AttributeError: module 'stop_gate_under_test_240' has no attribute 'done_claim'"
+   ],
+   "because": "KI-515：不再從用字猜意思（收尾的「說做完了」、轉述使用者的話有沒有出處）；改看做過什麼。舊題最後一段直接呼叫讀字的函式，它拿掉了；其他 106 條照過"
+  },
+  {
+   "kind": "old test",
+   "name": "test_runtime_known_400",
+   "checks": [
+    "test_runtime_known_400 DIED: AttributeError: module 'dispatch_check_under_test_240' has no attribute 'po_unsourced'"
+   ],
+   "because": "KI-515：不再從用字猜意思（收尾的「說做完了」、轉述使用者的話有沒有出處）；改看做過什麼。舊題直接呼叫讀字的函式，它拿掉了；其他的新的同名題照查"
+  },
+  {
+   "kind": "old test",
+   "name": "test_py39_newline",
+   "checks": [
+    "ki629 broken on purpose: what a test changes in a copy of a tool stands there once"
+   ],
+   "because": "KI-629：舊題查的是 6.1.1 測試檔裡寫的舊程式行，這一版的程式改過，所以對不上；這一版自己的測試檔由同一題查，照過"
+  },
+  {
+   "kind": "old test",
+   "name": "test_b20_words_every_stop_says_what_it_goes_by",
+   "checks": [
+    "b20 words the registry passes"
+   ],
+   "because": "KI-515：舊題拿 6.1.1 的登記表配新的程式，表上指的讀字函式拿掉了；這一版的登記表照過"
+  },
+  {
+   "kind": "old test",
+   "name": "test_s7_rules_registry_rows",
+   "checks": [
+    "s7 the base registry itself is in order",
+    "s7 library check() of the base is empty"
+   ],
+   "because": "KI-515：舊題拿 6.1.1 的登記表和文件配新的程式，表上指的讀字函式拿掉了；這一版的登記表照過"
   }
  ],
  "calls": []

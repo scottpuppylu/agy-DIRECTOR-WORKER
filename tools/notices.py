@@ -642,9 +642,10 @@ def project_check(state_dir, config=None, now=None, apart=False):
         tick.write_text("", encoding="utf-8")
         os.utime(tick, (stamp, stamp))
         if apart and abs(stamp - time.time()) < 60:
+            own = {k: v for k, v in os.environ.items() if k != "GIT_TRACE2_EVENT"}  # its git calls are no part of what the caller traces
             how = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
             subprocess.Popen([sys.executable, "-I", "-X", "utf8", str(HERE / "notices.py"), "look", "--repo", str(director)],
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=str(HERE), **how)
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=str(HERE), env=own, **how)
             return True
         return look(state_dir, config, now)
     except Exception:  # noqa: BLE001
