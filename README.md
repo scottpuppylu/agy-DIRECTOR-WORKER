@@ -13,7 +13,7 @@ DIRECTOR-WORK 的 Antigravity 版。讓一個 AI 當總監，替你派工、檢�
 ```text
 請當這個專案的總監，用 DIRECTOR-WORK 這套流程：https://github.com/scottpuppylu/agy-DIRECTOR-WORKER
 1. 專案裡已經有 DIRECTOR/tools/dw.py：現在就跑 `python -I -X utf8 DIRECTOR/tools/dw.py start`，照它印的做，以後每個新對話也先跑這一行。
-   還沒有：先讀那個 repo 的 START.md，照它選對版本再往下做。讀不到就告訴我，不要憑記憶裝。資料夾沒有 git，就先在這裡跑 `git init`。
+   還沒有：先讀那個 repo 的 START.md，照它選對版本再往下做。讀不到就告訴我，不要憑記憶裝。
 2. 先問我要一般模式還是小白模式，我選了再開始其餘建置。小白模式同一輪就開始問我想做什麼。
 3. 我同意你先在 DIRECTOR/ 寫最少的狀態檔，要我決定的事記在 DIRECTOR/PO_PENDING.md。
    我同意你把本套件的 statusLine／Hook 寫進 ~/.gemini/（只限這些，寫前先備份）。
@@ -672,7 +672,7 @@ DW 不取代你的工具，它疊在上面。下表只比「內建有沒有這�
 | 升級、退回上一版 | `agy_setup.py --repo 專案 --apply`；退回是 `agy_setup.py rollback --to 專案/DIRECTOR --version 那一版 --execute`。步驟：[`docs/15`](docs/15_upgrading.md) |
 | 替新平台做一版 | 從[平台版範本](templates/VARIANT_README.md)和[同步表](templates/VARIANT_SYNC.md)開始 |
 
-**完整移除**：跟總監說「把 DW 從這個專案拿掉，先列出會動哪些檔」。照這個順序，`DIRECTOR/` 最後才刪：一、用 `git worktree list` 列出每一個工作資料夾，每一個都從 `.agents/hooks.json` 拿掉 `agydw-` 開頭的掛鉤，你自己的留著；二、從 `.agents/plugins.json` 拿掉指到 `DIRECTOR/` 的那一筆，刪掉 `.agent/rules/director-work.md`；三、每個資料夾都查過，再也找不到指到 `DIRECTOR/` 的掛鉤，才刪掉 `DIRECTOR/`。想留紀錄就先把 `DIRECTOR/` 搬走。
+**完整移除**：跟總監說「把 DW 從這個專案拿掉，先列出會動哪些檔」。它要做的是三件事：一、用 `git worktree list` 列出每一個工作資料夾，每一個都從 `.agents/hooks.json` 拿掉 `agydw-` 開頭的掛鉤，你自己的留著；二、從 `.agents/plugins.json` 拿掉指到 `DIRECTOR/` 的那一筆，刪掉 `.agent/rules/director-work.md`；三、每個資料夾都查過，再也找不到指到 `DIRECTOR/` 的掛鉤，才刪掉 `DIRECTOR/`。想留紀錄就先把 `DIRECTOR/` 搬走。
 
 <a id="p15"></a>
 
@@ -1014,7 +1014,7 @@ STOP_GATE: BLOCK N13: 改了 app.py 之後（04:37），還沒有跑過、開起
 
 ```text
 請當這個專案的總監，用 DIRECTOR-WORK 這套流程：https://github.com/scottpuppylu/agy-DIRECTOR-WORKER
-先讀那個 repo 的 START.md，照它做。資料夾沒有 git，就先在這裡跑 `git init`。用我的語言回覆我。
+先讀那個 repo 的 START.md，照它做。用我的語言回覆我。
 ```
 
 想帶上全部的約定，[複製最上面的完整版](#start)。
