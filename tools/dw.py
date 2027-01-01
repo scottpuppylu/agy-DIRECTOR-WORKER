@@ -369,33 +369,64 @@ def behind(a):
     return 0
 
 
+TOLD_HAND_IN, FULL, STALE = "hand_in_told.json", 3, 86400
+
+
 def hand_in_lines(state, session):
-    """What to say at the end of a turn about the reports this conversation wrote, each once: what the check found, or that this version is not checked."""
-    out, hints = [], None
+    """What to say at the end of a turn about the reports this conversation wrote: what the check found, or that this version is not checked. 6.2.0: again only when
+    the report, its order or the result is another one. What was said was kept in a list of 50 for all reminders: with 69 reports each of them was said at every stop, and a
+    commit made all of them new. Nothing said is no pass: only a check that found nothing is."""
+    found, common, file = [], _load("_common"), state / TOLD_HAND_IN
+    try:
+        book = common.read_kept(file, {})
+    except OSError:
+        book = {}
+    told = dict(book)
     for path in sorted((state / "hand_in").glob("*.json")):
         if time.time() - path.stat().st_mtime > KEEP_DAYS * 86400:
             path.unlink()  # its own record of an old check
+            told.pop(path.stem, None)
             continue
         row = read_record(path)
         report, order = pathlib.Path(row.get("report") or "-"), pathlib.Path(row.get("order") or "-")
         if row.get("session") != session or not report.is_file() or not order.is_file():
             continue
-        version = version_of(report, order)
-        same = version == row.get("version")
-        again = f"dw.py done \"{report}\" \"{order}\""
+        version, kept = version_of(report, order), row.get("version") or []
+        same = version == kept
+        commit_only = not same and version[:2] == kept[:2] and len(version) == len(kept)
+        written = report.stat().st_mtime
+        if commit_only and row.get("state") == "done" and row.get("code") != 0 and time.time() - written > STALE:
+            same = True  # an old one that did not pass is not looked at again for every commit; it goes on being none
+        again, before = f"dw.py done \"{report}\" \"{order}\"", str(told.get(path.stem) or "")
         if same and row.get("state") == "done":
             if row.get("code") == 0:
                 continue
-            said = f"交件檢查 {report.name}：" + (f"{len(row['todo'])} 項要處理：{'；'.join(row['todo'])}" + (f"；另有 {len(row['failed'])} 項沒查成" if row.get("failed") else "") if row.get("todo") else f"沒查成，不算通過：{'；'.join(row.get('failed') or ['沒有一項跑成'])}")
-        elif same and time.time() < row.get("ends", 0):
-            said = f"交件檢查 {report.name}：還在背景跑，還不算通過；下次停下會再看，急著要就跑"
+            said = f"交件檢查 {report.name}：" + (f"{len(row['todo'])} 項要處理：{'；'.join(row['todo'])}" + (f"；另有 {len(row['failed'])} 項沒查成" if row.get("failed") else "") if row.get("todo") else f"沒查成，不算通過：{'；'.join(row.get('failed') or [])}")
+            what = said
         else:
-            said = f"交件檢查 {report.name}：" + ("還沒查到現在這一版，不算通過；已在背景重查，急著要就跑" if start(report, order, state, session, row.get("repo")) else
-                                              f"背景試了 {TRIES} 次都沒查完，不算通過；自己跑")
-        hints = hints or _load("hints")
-        key = hashlib.sha256("".join([*version, said]).encode("utf-8")).hexdigest()[:12]
-        line = hints.hint("H-522", hints.Ask(f"{said[:300]}（{again}）"), round_key=f"{session}:H-522:{key}", state_dir=state)
-        out += [line] if line else []
+            what = "".join(version[:2])  # said once for what was written, not for every commit
+            if same and time.time() < row.get("ends", 0):
+                said = f"交件檢查 {report.name}：還在背景跑，還不算通過；下次停下會再看，急著要就跑"
+            elif start(report, order, state, session, row.get("repo")):
+                said = f"交件檢查 {report.name}：還沒查到現在這一版，不算通過；已在背景重查，急著要就跑"
+            else:
+                said, what = f"交件檢查 {report.name}：背景試了 {TRIES} 次都沒查完，不算通過；自己跑", what + "tries"
+            if commit_only and before.startswith(f"{session} "):
+                continue
+        mark = f"{session} {hashlib.sha256(what.encode('utf-8')).hexdigest()[:12]}"
+        if mark != before:
+            told[path.stem] = mark
+            found.append((written, report.name, f"{said[:300]}（{again}）"))
+    if told != book:
+        try:
+            _load("_runtime").ready_state_dir(state)
+            common.write_kept(file, told, book)
+        except OSError as error:
+            common.not_written(file, error)
+    hints, found = _load("hints") if found else None, sorted(found, reverse=True)
+    out = [hints.hint("H-522", hints.Ask(line), state_dir=state) for _, _, line in found[:FULL]]
+    if found[FULL:]:
+        out.append(hints.hint("H-522", hints.Ask(f"另外 {len(found) - FULL} 份報告也還不算通過：{'、'.join(name for _, name, _ in found[FULL:])[:200]}（一份一份看：dw.py done <報告> <工單>）"), state_dir=state))
     return out
 
 

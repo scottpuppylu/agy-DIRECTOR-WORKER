@@ -22,6 +22,8 @@ belongs to another repository, lies in an evidence folder or is named by a work 
 another conversation uses it is looked at by the hook, which knows whose call it is). The last line says how much the folder holds now.
 KI-573, KI-574: --root names the project when it is not the one of the current folder; --made-here is for what lies outside every project: only what this
 conversation made itself (the hook looks) goes to the .dw_trash of its temporary folder, else of the first folder on its disk.
+6.2.0 (KI-655): --noted: the progress file (RESUME*) of the very conversation that made the thing names it, and it has read those lines (the hook looks whose both are
+and prints them first). Each line is printed again and kept in INDEX.jsonl (`named_by`); --trash-list shows it, and how long the oldest has lain there.
 --restore and --trash-list find the nearest .dw_trash above the current folder when --root is not given.
 
 Candidates come from the arguments and from --list (one path per line; blank lines and `#` lines skipped). Each
@@ -60,6 +62,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 
 SHOW = 5
 
@@ -166,8 +169,7 @@ def write_record(root, cands):
     entry = {"at": now.isoformat(timespec="seconds"), "at_epoch": round(now.timestamp(), 3), "result": "CLEAN",
              "paths": [c if MCP_TARGET.fullmatch(c) else os.path.realpath(c).replace("\\", "/") for c in cands]}
     path = pathlib.Path(root) / RECORD
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    dw_common().add_line(path, json.dumps(entry, ensure_ascii=False))
     return path
 
 
@@ -226,26 +228,61 @@ def dw_common():
 
 def trash_size(root):
     """`回收處現在 12.3 MB，3 次` of the project trash of ROOT."""
-    base, size = pathlib.Path(root).resolve() / dw_common().TRASH_DIR, 0
+    base, size, end = pathlib.Path(root).resolve() / dw_common().TRASH_DIR, 0, time.monotonic() + LOOK_SECONDS
+    more = ""
     for folder, _, files in os.walk(base):
         size += sum(os.lstat(os.path.join(folder, f)).st_size for f in files)
-    return f"回收處現在 {size / 1e6:.1f} MB，丟過 {len(dw_common().trash_entries(root))} 件：{base.as_posix()}（清空要使用者同意）"
+        if time.monotonic() > end:
+            more = "以上（太多，沒數完）"
+            break
+    entries = dw_common().trash_entries(root)
+    days = oldest(entries)
+    return f"回收處現在 {size / 1e6:.1f} MB{more}，丟過 {len(entries)} 件{'' if days is None else f'，最久的放了 {days} 天'}：{base.as_posix()}（清空要使用者同意）"
 
 
-def move_away(cands, root=None, made_here=False):
-    """--trash alone: what hook_guard.must_stay() has nothing against goes to the recycle folder of its project (ROOT: another one than of this folder), and
-    with MADE_HERE what spare_place() has nothing against to the one of its temporary folder or disk; the exit code."""
+LOOK_SECONDS = 3  # a report at the start of the work does not wait longer for the size
+
+
+def oldest(entries, now=None):
+    """The days since the oldest of ENTRIES that is still there was moved, or None."""
+    at = []
+    for e in entries:
+        try:
+            at += [datetime.datetime.fromisoformat(str(e.get("at")))] if os.path.lexists(e["stored"]) else []
+        except ValueError:
+            pass
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    return max(0, (now - min(t if t.tzinfo else t.replace(tzinfo=datetime.timezone.utc) for t in at)).days) if at else None
+
+
+def trash_places(cwd):
+    """KI-655: [trash_size()] of each recycle folder this project can have moved something to and that holds something: its own, those of its temporary folders."""
     spec = importlib.util.spec_from_file_location("dw_hook_guard", pathlib.Path(__file__).with_name("hook_guard.py"))
     guard = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(guard)
-    top, stays = guard.spare_place({"cwd": os.getcwd()}, cands, alone=True) if made_here else guard.must_stay(
-        {"cwd": os.path.abspath(root or ".")}, [os.path.abspath(c) for c in cands], alone=True)
+    roots = [guard.project_folder(cwd)[0], *guard.temp_places({"cwd": str(cwd)})[0]]
+    roots = list({os.path.normcase(os.path.realpath(r)): r for r in roots if r and (pathlib.Path(r) / dw_common().TRASH_DIR).is_dir()}.values())
+    return [trash_size(r) for r in roots if oldest(dw_common().trash_entries(r)) is not None]
+
+
+def move_away(cands, root=None, made_here=False, noted=False):
+    """--trash alone: what hook_guard.must_stay() has nothing against goes to the recycle folder of its project (ROOT: another one than of this folder), and
+    with MADE_HERE what spare_place() has nothing against to the one of its temporary folder or disk; the exit code. NOTED (KI-655): lines of a progress file that
+    name one do not stop it; they are printed and kept."""
+    spec = importlib.util.spec_from_file_location("dw_hook_guard", pathlib.Path(__file__).with_name("hook_guard.py"))
+    guard = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(guard)
+    notes = [] if noted else None
+    top, stays = guard.spare_place({"cwd": os.getcwd()}, cands, alone=True, notes=notes) if made_here else guard.must_stay(
+        {"cwd": os.path.abspath(root or ".")}, [os.path.abspath(c) for c in cands], alone=True, notes=notes)
     if stays:
         print(f"TRASH: ASK_FIRST {stays}；什麼都沒搬，先問使用者（工作線、子代理回報總監）")
         return 1
     common = dw_common()
+    for note in notes or ():
+        print(f"進度檔提到它：{note}")
     for cand in cands:
-        entry = common.trash(cand, top, use_system=False)
+        entry = common.trash(cand, top, use_system=False, **({"named_by": notes} if notes else {}))
         print(f"TRASHED {cand} -> {entry['stored']}")
         print(f"  找回：python -I -X utf8 \"{pathlib.Path(__file__).as_posix()}\" --restore {common.shell_words([entry['original']])}"
               + (f" --root {common.shell_words([str(top)])}" if root or made_here else ""))
@@ -261,6 +298,7 @@ def trash_only(a):
         print(trash_size(a.root)) if entries else None
         for e in entries:
             print(f"  {e.get('at')} {e.get('original')} -> {e.get('stored')}")
+            print("".join(f"    進度檔提到它：{note}\n" for note in e.get("named_by") or ()), end="")
         print(f"TRASH: {len(entries)} entries in {pathlib.Path(a.root).resolve() / common.TRASH_DIR}")
         return 0
     try:
@@ -290,6 +328,7 @@ def main(argv=None):
     ap.add_argument("--trash-list", action="store_true", help="4.0.0: list the project trash")
     ap.add_argument("--root", help="folder that holds .dw_trash (default: the current folder)")
     ap.add_argument("--made-here", action="store_true", help="6.1.0: with --trash: outside every project, made by this conversation (hook_guard looks whether it was)")
+    ap.add_argument("--noted", action="store_true", help="6.2.0: with --trash: its own progress file names it, and those lines were read (hook_guard looks whose it is)")
     ap.add_argument("--project-trash", action="store_true", help="always .dw_trash, never the system recycle bin")
     ap.add_argument("--keep", metavar="FILE", help="5.0.0: keep list; nothing on it may be a candidate or reclaimed")
     ap.add_argument("--reclaim", metavar="FILE", help="5.0.0: reclaim list; every candidate must be on it")
@@ -323,7 +362,7 @@ def main(argv=None):
         return 2
     lists = list_problems(cands, keep, reclaim)
     if a.trash and not (a.repo or a.refs or a.keep or a.reclaim or a.record):
-        return move_away(cands, given_root, a.made_here)
+        return move_away(cands, given_root, a.made_here, a.noted)
     git = shutil.which("git") if a.repo else None
     if a.repo and not git:
         print("FAIL input: --repo needs git on PATH")

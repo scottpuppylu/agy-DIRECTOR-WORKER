@@ -345,3 +345,42 @@ def test_b3b_the_release_a_platform_upgrades_from(tmp):
         f502_write(repo, {"VERSION": version + "\n"})
         check(f"b3b tag: {version} with {len(tags)} tags", (got := b3b_tag_510(repo)) == want, got)
     check("b3b tag: a missing one is no archive", subprocess.run(["git", "-C", str(repo), "archive", "v5.1.0+cdx.N"], capture_output=True).returncode != 0)
+
+
+def test_620_repair_says_what_is_still_broken(tmp):
+    """6.2.0 (KI-683): a repair says what is still broken. The settings file nobody can read, and the hook whose program is gone: both said OK. The note of a lock cut off in the middle: BUSY for good."""
+    repo, tools, old, new = b3b_project(tmp / "left")
+    safe = load_tool_240("safe_hook_guard")
+    path = b3b_settings(repo, tools)
+    for name in ("safe_hook_guard.py", "poll_hint.py"):
+        (tools / name).touch()
+    check("620 repair: whole settings, every program there: nothing to say", safe.unhooked(tools) == [], safe.unhooked(tools))
+    whole = path.read_text(encoding="utf-8")
+    gone = ("D:" if os.name == "nt" else "") + "/nowhere/adapters/claude/spec_gate_hook.py"
+    path.write_text(json.dumps({"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": f'python -I "{gone}" --x'}, {"type": "command", "command": "python", "args": ["$CLAUDE_PROJECT_DIR/DIRECTOR/tools/lost.py"]}]}]}}), encoding="utf-8")
+    said = safe.unhooked(tools)
+    check("620 repair: each hook whose program is gone is named", len(said) == 2 and all(s.startswith("HOOK_GONE") for s in said) and any(gone in s for s in said) and any("lost.py" in s for s in said), said)
+    path.write_text(whole[:-20], encoding="utf-8")
+    said = safe.unhooked(tools)
+    check("620 repair: settings nobody can read: nothing is checked, and where the copy is", len(said) == 1 and said[0].startswith("SETTINGS_BROKEN") and "director-settings-backup" in said[0], said)
+    safe.works = lambda folder: True
+    code, lines = safe.restore(tools)
+    check("620 repair: --restore is no OK then", code == 1 and "RESTORE: FAIL" in lines[-1], lines)
+    code, out = b3b_run({}, "install", "--rules", old, "--to", tools, "--execute")
+    check("620 repair: install.py says it too", "! SETTINGS_BROKEN" in out or "nothing to change" not in out, out[-500:])
+    path.write_text(whole, encoding="utf-8")
+    check("620 repair: and is silent when all is well", "! " not in b3b_run({}, "install", "--rules", old, "--to", tools, "--execute")[1])
+
+    lock = tools.parent / "tools.install.lock"
+
+    def cut(swaps):
+        lock.mkdir(exist_ok=True)
+        (lock / "owner.json").write_text(json.dumps({"pid": 999999999, "created": 1}), encoding="utf-8")
+        (lock / ".dw-0a1b2c3d.tmp").write_text("{", encoding="utf-8")
+        code, out = b3b_run(swaps, "install", "--rules", new, "--to", tools, "--execute")
+        left = lock.is_dir()
+        shutil.rmtree(lock, ignore_errors=True)
+        return code == 0 and "BUSY" not in out and not left, out[-400:]
+    killed("620 the half note is left", not cut({', *cut, lambda: os.rmdir(lock)': ', lambda: os.rmdir(lock)'})[0])
+    went, out = cut({})
+    check("620 repair: a lock cut off while its note was written is taken over and goes", went and b3b_version(tools) == "6.0.0", out)

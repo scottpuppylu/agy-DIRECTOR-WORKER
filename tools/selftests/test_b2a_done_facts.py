@@ -298,14 +298,19 @@ def test_b2a_done_in_a_very_long_turn(tmp):
 
 
 def test_b2a_done_without_a_conversation(tmp):
-    """N13: a platform that gives no conversation, or one of another form, keeps the check of 5.1.0: nothing gets looser where nothing can be read."""
+    """N13: a platform that gives no conversation, or one of another form: no word stops (6.2.0, DD-4210); what was changed within the hour is named once."""
     sg, root = load_tool_240("stop_gate"), b2a_done_project(tmp, "b2anone")
     settings, base = sg.rt.load_runtime(str(root / "DIRECTOR/director_work.json"))
     now = datetime.datetime.now(datetime.timezone.utc)
     other = _write_text(root / "talk2.jsonl", json.dumps({"type": "response_item", "payload": {"type": "function_call"}}) + "\n")
+    f502_write(root, {"app.py": "print(2)\n"})
     for name, path in (("none", None), ("no such file", str(root / "no.jsonl")), ("another form", str(other))):
-        check(f"b2a n13 {name}: done with nothing to show still stops", "N13" in (said := sg.verdict("全部做完了。", settings, base, now, transcript=path))["why"], said)
-        check(f"b2a n13 {name}: a plan does not", "N13" not in sg.verdict("另外兩件做完再一起跟你報。", settings, base, now, transcript=path)["why"])
+        said = {text: sg.verdict(text, settings, base, now, transcript=path) for text in ("全部做完了。", "另外兩件做完再一起跟你報。")}
+        check(f"b2a n13 {name}: the words stop nothing", not any("N13" in v["why"] for v in said.values()), said)
+        call = {"session_id": f"none{name}", "transcript_path": path}
+        ask = lambda: sg.asked_once(call, base, said["全部做完了。"], "全部做完了。", settings, datetime.datetime.now(datetime.timezone.utc))  # noqa: E731, B023
+        first, second = ask(), ask()
+        check(f"b2a n13 {name}: what was changed is named, once", len(first) == 1 and "app.py" in first[0] and second == [], (first, second))
 
 
 def fix8_shown_cases(root):
@@ -323,11 +328,13 @@ def fix8_shown_cases(root):
             "source code": ([look], "全部做完了，用法：\n" + fence.format("python", "print(total(3))")), "where it is from": ([look], done + fence.format("", "48 passed in 9.99s") + "\n出處：你昨天傳的截圖"),
             "not tested, and why": ([look], done + fence.format("", "48 passed in 9.99s") + "\n沒測：這台沒有瀏覽器"), "one real, one of its own": ([ran], done + fence.format("", "12 passed in 3.41s") + "\n" + fence.format("", "A -> B -> C")),
             "a file that a call wrote": ([("Bash", {"command": "python make.py", "writes": ["DIRECTOR/made.log"]}, "", False), look], "全部做完了，結果在 made.log。")}
-    return {**{k: (*v, True) for k, v in bad.items()}, **{k: (*v, False) for k, v in good.items()}}
+    # 6.2.0 (DD-4210): these were stopped for the word "done" beside them. The first is asked about, the others are not seen: nothing was changed, and an old file is named
+    by_word = ("what a command was given", "an old file", "an old file that was only listed", "an old file beside a command")
+    return {**{k: (*v, k not in by_word) for k, v in bad.items()}, **{k: (*v, False) for k, v in good.items()}}
 
 
 def test_fix8_a_proof_nobody_saw(tmp):
-    """N13: done, with an output no tool of this conversation gave or an old file nobody opened as the proof, stops once, as 5.1.0 did; a real, shortened or
+    """N13: with an output no tool of this conversation gave or an old file nobody opened as the proof, stops once, as 5.1.0 did; a real, shortened or
     given one, an explanation, and a record that cannot be read or has lost its beginning do not."""
     sg, root = load_tool_240("stop_gate"), b2a_done_project(tmp, "fix8shown")
     f502_write(root, {"DIRECTOR/old_report.md": "48 passed\n", "DIRECTOR/docs/guide.md": "說明第一段\n"})
@@ -338,6 +345,8 @@ def test_fix8_a_proof_nobody_saw(tmp):
     def wrong(module):
         return [name for name, (calls, said, bad) in cases.items() if b2a_done_stops(module, root, calls, said)[0] != bad]
     check("fix8 proof: every case", not (left := wrong(sg)), left)
+    asked = b2a_done_stops(sg, root, *cases["what a command was given"][:2])[1].get("asked")
+    check("fix8 proof: what no tool printed and is no test result is asked about", asked and "fixture-argument-0473" in asked["text"], asked)
     said = b2a_done_stops(sg, root, *cases["an output nobody saw"][:2])[1]["why"]
     check("fix8 proof: the stop says what, and both ways on in one sentence", "48 passed in 9.99s" in said and "這段是哪個指令跑出來的？" in said and "「出處：…」" in said, said)
     settings, base = sg.rt.load_runtime(str(root / "DIRECTOR/director_work.json"))
@@ -360,8 +369,26 @@ def test_fix8_a_proof_nobody_saw(tmp):
     args = ["--hook", "stop", "--config", root / "DIRECTOR/director_work.json"]
     got = [sf_hook_400("stop_gate.py", args, dict(call, last_assistant_message=t), root)[0] for t in (text, text + "\n再說一次。", text.replace("9.99", "8.88"))]
     check("fix8 proof: the hook stops once for one output, and again for another one", got == [2, 0, 2], got)
-    for what, swap in (("the look into the record is gone", ("    if seen or used:\n", "    if True:\n")),
-                       ("the user's and the tools' text does not count", ("            if any(t in whole for t in said):", "            if False:"))):
+    for what, swap in (("the look into the record is gone", ("    if seen or used:\n        return {}\n", "    if True:\n        return {}\n")),
+                       ("the user's and the tools' text does not count", ("        if any(t in whole for t in said):", "        if False:"))):
         module = mutant(TOOLS / "stop_gate.py", [swap], "fix8shown")
         if module:
             killed(f"fix8 proof: {what}", wrong(module))
+
+
+def test_620_657_written_and_read_back_in_one_line(tmp):
+    """KI-657: a table was written and shown again by the same command, and the closing check said that nobody had looked at it."""
+    root, module = b2a_done_project(tmp, "l657"), load_tool_240("stop_gate")
+    f502_write(root, {"data/list.tsv": "a\tb\n", "data/other.tsv": "c\td\n"})
+    write = "python - <<'E'\nopen('data/list.tsv', 'a').write('x\\ty\\n')\nE\n"
+    one = lambda command, out="x\ty", tool="Bash": [(tool, {"command": command, "writes": ["data/list.tsv"]}, out, False)]  # noqa: E731
+    stops = lambda calls, which=module: b2a_done_stops(which, root, calls, "做完了。")[0]  # noqa: E731
+    good = {"tail": one(write + "tail -n 1 data/list.tsv"), "after a cd": one(f"cd {root.as_posix()}/data; echo x >> list.tsv; cat list.tsv"), "through a pipe": one(write + "tail -n 1 data/list.tsv | cut -c1-80"),
+            "its whole path": one(write + f"grep x {root.as_posix()}/data/list.tsv")}
+    bad = {"not shown": one(write), "another file shown": one(write + "tail -n 1 data/other.tsv"), "a file whose name ends the same": one(write + "cat data/other_list.tsv"),
+           "shown before it was written": one("cat data/list.tsv; " + write), "it showed nothing": one(write + "tail -n 1 data/list.tsv", ""), "only listed": one(write + "ls data/list.tsv"),
+           "a program is run, not read": [("Bash", {"command": "echo x=2 > app.py; cat app.py", "writes": ["app.py"]}, "x=2", False)], "written again after the look": one("echo x > data/list.tsv; cat data/list.tsv; " + write)}
+    check("657 written and shown again in one line: looked at", not any(stops(c) for c in good.values()), [n for n, c in good.items() if stops(c)])
+    check("657 everything else is stopped as before", all(stops(c) for c in bad.values()), [n for n, c in bad.items() if not stops(c)])
+    old = mutant(TOOLS / "stop_gate.py", [("            back = work.read_back(did, files)\n", "            back = []\n")], "657")
+    check("657 killed: without it the reading back does not count", old is None or stops(good["tail"], old))

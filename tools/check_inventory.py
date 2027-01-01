@@ -416,8 +416,11 @@ def decide(a):
         return 1
     row = {"id": a.id, "what": found[a.id], "answer": a.answer, "why": a.why, "at": datetime.datetime.now().astimezone().isoformat(timespec="seconds")}
     path = decided_file(a.repo, a.director)
-    with open(path, "a", encoding="utf-8", newline="\n") as fh:
-        fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+    import importlib.util  # noqa: PLC0415
+    spec = importlib.util.spec_from_file_location("dw_common", pathlib.Path(__file__).with_name("_common.py"))
+    common = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(common)
+    common.add_line(path, json.dumps(row, ensure_ascii=False))
     print(f"INVENTORY_DECIDED: OK {a.id} {a.answer} -> {path.as_posix()}")
     return 0
 

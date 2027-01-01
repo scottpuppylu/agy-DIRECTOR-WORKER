@@ -226,7 +226,8 @@ def note_lock(lock, **more):
 
 
 def drop_lock(lock):
-    for step in (lambda: (pathlib.Path(lock) / OWNER).unlink(missing_ok=True), lambda: os.rmdir(lock)):
+    cut = [lambda p=p: p.unlink(missing_ok=True) for p in pathlib.Path(lock).glob(".dw-*.tmp")]  # 6.2.0 (KI-683): cut off while it wrote its note, the folder was never empty: BUSY for good
+    for step in (lambda: (pathlib.Path(lock) / OWNER).unlink(missing_ok=True), *cut, lambda: os.rmdir(lock)):
         try:
             step()
         except OSError:
@@ -318,6 +319,7 @@ def install(rules, to, execute=False, skip_optional=False, adopt=False, clean_st
         return code, put_back + out
     if not changed and old is not None and old.get("version") == new["version"]:
         lines += upgrade_lines(to, rules, new["version"], old.get("version"), execute)
+        lines += [f"! {line}" for line in neighbour("safe_hook_guard").unhooked(to)]  # 6.2.0 (KI-683)
         return 0, lines + [f"INSTALL: OK nothing to change version={new['version']} files={len(new['files'])}"]
     if first and not execute:
         what = "leaves them out" if clean_stale else "keeps them as the project's own (--clean-stale leaves them out)"

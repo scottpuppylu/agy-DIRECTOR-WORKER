@@ -140,7 +140,7 @@ def test_b20_479_a_settled_reminder_stays_home(tmp):
     for _ in range(3):
         notices.waiting(state, "s")
     check("b20 479 looked at once, not at every call", len(looks) == 1, looks)
-    lazy = mutant(TOOLS / "notices.py", [("    rows = still_open(state_dir, rows, now)\n", "")], "b20 479")
+    lazy = mutant(TOOLS / "notices.py", [("    rows = still_open(state_dir, not_over(state_dir, rows, now), now)\n", "    rows = not_over(state_dir, rows, now)\n")], "b20 479")
     check("b20 479 killed: without the look the old text goes out", lazy is None or "2 open" in "\n".join(lazy.take(project("lazy"), "s")))
 
 

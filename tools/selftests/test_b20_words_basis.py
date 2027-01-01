@@ -18,13 +18,13 @@ def test_b20_words_every_stop_says_what_it_goes_by(tmp):
     def spoil(data):
         stops = data["stops"]
         stops.pop("N13")
-        stops["PO"].pop("basis")
+        stops["LOOP"].pop("basis")
         stops["FB_MISSING"].pop("read_exit")
         stops["check_future_time:future"].update(read_exit="mark:沒有這個記號")
         stops["manual_step_scan:steps"].update(other_languages="same")
     check("b20 words the registry passes", (left := wrong(lambda d: None)) == [], left[:5])
     found = wrong(spoil)
-    for what, code, key in (("a stop nobody entered", "RULE_NO_BASIS", "N13"), ("a stop with no basis", "RULE_NO_BASIS", "PO"), ("words and no way out", "RULE_WORDS_NO_EXIT", "FB_MISSING"),
+    for what, code, key in (("a stop nobody entered", "RULE_NO_BASIS", "N13"), ("a stop with no basis", "RULE_NO_BASIS", "LOOP"), ("words and no way out", "RULE_WORDS_NO_EXIT", "FB_MISSING"),
                             ("a mark its code does not read is no way out", "RULE_WORDS_NO_EXIT", "check_future_time:future"), ("words cannot be the same in every language", "RULE_", "manual_step_scan:steps")):
         check(f"b20 words {what}", any(p.startswith(code) and re.search(rf"\b{key}\b", p) for p in found), found[:8])
     check("b20 words an older registry is left alone", (left := wrong(lambda d: (d.pop("stops"), d.update(rules=[r for r in d["rules"] if r.get("added", "") < "6"])))) == [], left[:5])

@@ -1,6 +1,7 @@
 # BOOTSTRAP — 新總監的第一輪
 
 有依賴的步驟照順序，其餘自己排。要問 PO 的（`docs/13`「步驟總覽」）放上待決頁（第 6 步）並列進第一份回報，不自己做。
+工具裝好之後（第 3 步），和以後每個新對話：第一個動作是 `python -I -X utf8 <WS>/DIRECTOR/tools/dw.py start`，照它印的做。
 照文件做不下去時（文件沒寫、寫錯、工具失敗），在 `DIRECTOR/DIRECTOR_LOG.md` 記一行 `BOOTSTRAP_STUCK 第 <n> 步 <原因>`；第 3 步之前卡住的，建好後補記。
 `<RULES>`＝規則包在本機的位置，`<REPO>`＝新專案的 git repo，`<WS>`＝`DIRECTOR/` 所在的位置，預設是 `<REPO>`（第 3 步）。
 各步的完整做法在 `docs/13_bootstrap_details.md`，步號相同，做到哪步讀哪段。

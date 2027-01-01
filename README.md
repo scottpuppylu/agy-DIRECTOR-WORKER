@@ -12,7 +12,8 @@ DIRECTOR-WORK 的 Antigravity 版。讓一個 AI 當總監，替你派工、檢�
 
 ```text
 請當這個專案的總監，用 DIRECTOR-WORK 這套流程：https://github.com/scottpuppylu/agy-DIRECTOR-WORKER
-1. 先讀那個 repo 的 START.md，照它選對版本再往下做。讀不到就告訴我，不要憑記憶裝。
+1. 專案裡已經有 DIRECTOR/tools/dw.py：現在就跑 `python -I -X utf8 DIRECTOR/tools/dw.py start`，照它印的做，以後每個新對話也先跑這一行。
+   還沒有：先讀那個 repo 的 START.md，照它選對版本再往下做。讀不到就告訴我，不要憑記憶裝。
 2. 先問我要一般模式還是小白模式，我選了再開始其餘建置。小白模式同一輪就開始問我想做什麼。
 3. 我同意你先在 DIRECTOR/ 寫最少的狀態檔，要我決定的事記在 DIRECTOR/PO_PENDING.md。
    我同意你把本套件的 statusLine／Hook 寫進 ~/.gemini/（只限這些，寫前先備份）。
@@ -465,11 +466,11 @@ AI 想打開放密碼的檔案，也會被擋下來。守門範圍和設定細�
   <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/decide-zh-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="assets/readme/decide-zh-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/decide-zh-wide-dark.svg">
-  <img src="assets/readme/decide-zh-wide-light.svg" alt="一條指令 git push origin main 怎麼被決定。先拆開，看清楚真正要跑的是什麼；再比 23 條規則，認出這是推送；再查同意紀錄。第一次查不到，停下並印出原因。你說可以，總監把原話登記起來。第二次查得到，放行。沒對到規則的指令直接照跑，其他有風險的附一行提醒照跑。" width="100%">
+  <img src="assets/readme/decide-zh-wide-light.svg" alt="一條指令 git push origin main 怎麼被決定。先拆開，看清楚真正要跑的是什麼；再比 25 條規則，認出這是推送；再查同意紀錄。第一次查不到，停下並印出原因。你說可以，總監把原話登記起來。第二次查得到，放行。沒對到規則的指令直接照跑，其他有風險的附一行提醒照跑。" width="100%">
 </picture>
 </p>
 
-規則表有 23 條，每條寫著要保護什麼。判斷不靠網路，也不靠另一個模型。
+規則表有 25 條，每條寫著要保護什麼。判斷不靠網路，也不靠另一個模型。
 
 停下時，AI 會讀到原因和下一步。這是真的印出來的字（節錄）：
 
@@ -946,7 +947,7 @@ STOP_GATE: BLOCK N13: 改了 app.py 之後（04:37），還沒有跑過、開起
 
 **想改哪件事，直接翻到那個檔。**
 
-| 23 | 100 | 900+ | 2 | 0 |
+| 25 | 100 | 900+ | 2 | 0 |
 |:-:|:-:|:-:|:-:|:-:|
 | 條守門規則 | 支工具 | 項測試 | 種作業系統每版都跑 | 個額外套件 |
 

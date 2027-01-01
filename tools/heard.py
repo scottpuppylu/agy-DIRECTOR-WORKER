@@ -58,16 +58,21 @@ def state_file(director):
     return _load("_runtime").state_home(director) / STATE
 
 
+AS_READ = {}  # 6.2.0: {director: the state as it was read}; only what changed since is written (_common.write_kept)
+
+
 def load_state(director):
     try:
         data = json.loads(state_file(director).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         data = {}
     data = data if isinstance(data, dict) else {}
-    return {"sessions": data.get("sessions") if isinstance(data.get("sessions"), dict) else {},
+    out = {"sessions": data.get("sessions") if isinstance(data.get("sessions"), dict) else {},
             "seen": data.get("seen") if isinstance(data.get("seen"), dict) else {},
             "yeses": data.get("yeses") if isinstance(data.get("yeses"), dict) else {},
             **({"placed": data["placed"]} if isinstance(data.get("placed"), dict) else {})}
+    AS_READ[str(director)] = json.dumps(out, ensure_ascii=False)
+    return out
 
 
 def save_state(director, data):
@@ -77,7 +82,8 @@ def save_state(director, data):
         data["sessions"].pop(next(iter(data["sessions"])))
     while len(data.get("yeses") or ()) > KEEP_YESES:
         data["yeses"].pop(next(iter(data["yeses"])))
-    _load("_common").write_json_atomic(path, data)
+    _load("_common").write_kept(path, data, json.loads(AS_READ.get(str(director)) or "null"))
+    AS_READ[str(director)] = json.dumps(data, ensure_ascii=False)
 
 
 def kept_at(director, data):

@@ -289,7 +289,7 @@ def test_610_540_a_word_before_the_work(tmp):
     said = line("echo SAY")
     check("610 540 a line: said, the call runs", said[0] == 0 and "先做首頁" in json.loads(said[1])["hookSpecificOutput"]["additionalContext"], said)
     held = line("echo ONCE")
-    check("610 540 a stop: with the words, and what it was given", held[0] == 2 and "先做首頁" in held[1] and "Bash, ['agent_id', 'cwd', 'session_id', 'transcript_path']" in held[1], held)
+    check("610 540 a stop: with the words, and what it was given", held[0] == 2 and "先做首頁" in held[1] and "Bash, ['agent_id', 'cwd', 'session_id', 'tool_use_id', 'transcript_path']" in held[1], held)
     check("610 540 each once in a conversation", line("echo ONCE") == line("echo SAY") == (0, ""))
     both = line("npm publish # ONCE", talk=None)
     check("610 540 with the guard's own stop: one message", both[0] == 2 and both[1].count("BLOCKED by hook_guard") == 1 and "另外：ONCE" in both[1], both)

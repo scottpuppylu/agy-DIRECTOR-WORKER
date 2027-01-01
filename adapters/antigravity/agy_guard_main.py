@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Antigravity PreToolUse seat-belt guard (6.1.1+agy.16). Fail-closed. The hook command starts it through agy_guard.py, which answers
+"""Antigravity PreToolUse seat-belt guard (6.2.0+agy.17). Fail-closed. The hook command starts it through agy_guard.py, which answers
 when this file cannot.
 
 Maps Antigravity native tool calls (`run_command`, `read_file`, `view_file`,
@@ -366,7 +366,10 @@ def _register_way(call, raw_payload, sessions, protect_dirs, hg):
         return ""
     words = _q_words([(pathlib.Path(__file__).resolve().parent / "agy_setup.py").as_posix(), "--repo", pathlib.Path(protect_dirs[0]).resolve().parent.as_posix(),
                       "--register-director", str(call.get("session_id") or ""), "--apply"])
-    return (f"這個檔只有總監能寫，這個對話還沒登記成總監。Allowed: 使用者說要在這個對話當總監，才跑 `python -B -I -X utf8 {words}`，再寫一次；"
+    known = ((sessions or {}).get("sessions") or {}).values()  # 6.2.0: a tool added to Antigravity, or a shell line, was sent to register, and before the brief the gate stops that
+    own = "" if call.get("tool_name") in hg.WRITE_TOOLS or any((e.get("profile") if isinstance(e, dict) else e) == "director" for e in known) else (
+        f"{'、'.join(OWN_PAGES)} 不用登記，改用平台自己的 write_to_file 或 replace_file_content 寫就可以；別的檔：")
+    return (f"這個檔只有總監能寫，這個對話還沒登記成總監。Allowed: {own}使用者說要在這個對話當總監，才跑 `python -B -I -X utf8 {words}`（初衷卡核准以後才跑得動），再寫一次；"
             "這個對話只是工作線，就寫進自己的報告交給總監，不要自己登記")
 
 

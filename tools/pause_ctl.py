@@ -146,8 +146,7 @@ def read_flag(flag):
 def log(path, text):
     if path is None:
         return
-    with open(path, "a", encoding="utf-8", newline="\n") as f:
-        f.write(text + "\n")
+    dw_common().add_line(path, text)
 
 
 # The process table on Windows, as JSON in plain ASCII: every other character is written \uXXXX by PowerShell itself.

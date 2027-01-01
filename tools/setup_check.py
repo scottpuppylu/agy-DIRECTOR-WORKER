@@ -415,12 +415,15 @@ NEIGHBOURS = (("PO_PENDING.md", check_po_pending), ("RESUME_STATE.md", check_res
               ("director_work.json", check_config))
 
 
-def _papers(folder):
+UNREAD = "NOT_CHECKED"
+
+
+def _papers(folder, ask="papers_read"):
     import importlib.util  # noqa: PLC0415
     spec = importlib.util.spec_from_file_location("setup_check_gate", pathlib.Path(__file__).with_name("gate_check.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.papers_read(folder)
+    return getattr(module, ask)(folder)
 
 
 def check_neighbours(folder, notes):
@@ -444,6 +447,7 @@ def check_neighbours(folder, notes):
     if (folder / "director_work.json").is_file():  # 6.0.0 (KI-420): what is registered is read right here
         bad, read = _papers(folder)
         problems += bad
+        problems += [f"{UNREAD} {name}: {what} is not there" for name, what in _papers(folder, "papers_missing")]  # 6.2.0 (KI-653)
         notes += read
     check_resume_todo(folder, notes)  # 5.0.0 (KI-045): a note, never a failure
     check_ci_timeout(folder, notes)  # 5.0.0 (C1C ruling 4): a note, never a failure
@@ -506,7 +510,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     failed = 0
     for path in a.dirs:
-        target, notes = state_file(path), []
+        target, notes, unread = state_file(path), [], False
         if target.is_file():
             try:
                 problems = check_setup(target.read_text(encoding="utf-8-sig"), notes)
@@ -516,12 +520,14 @@ def main(argv=None):
             problems = ["file not found"]
         if target.parent.is_dir() and (pathlib.Path(path).is_dir() or target.name == "DIRECTOR_STATE.md"):
             found = check_neighbours(target.parent, notes)
+            unread = any(p.startswith(("PAPER_NOT_READ", UNREAD)) for p in found)
             if a.strict:
                 problems += found
             else:
                 notes += [f"shadow: {problem}" for problem in found]
         failed += bool(problems)
-        print(f"{'FAIL' if problems else 'OK  '} setup {target}")
+        # 6.2.0 (KI-653): a paper nobody could read is no OK; the exit code is as before
+        print(f"{'FAIL' if problems else UNREAD if unread else 'OK  '} setup {target}")
         for line in [f"  - {p}" for p in problems] + [f"  ~ {n}" for n in notes]:
             print(line)
     return 1 if failed else 0

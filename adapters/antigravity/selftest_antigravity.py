@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-test suite for adapters/antigravity (agy-DIRECTOR-WORKER 6.1.1+agy.16).
+"""Self-test suite for adapters/antigravity (agy-DIRECTOR-WORKER 6.2.0+agy.17).
 
 Exercises R6 (`spec_gate_hook.py`), `agy_guard.py` (fail-closed, G00/G01/G02/AG43/G50/AG53,
 PowerShell `-Path:`, `find_by_name`, `--protect`, MCP mapping, `--pause-flag`, `--overwrite-utf8`),
@@ -6685,6 +6685,11 @@ def test_ki_536_agy_told_runs_alone(tmp):
                  script("rule_hints.py", "PreToolUse"), script("dw.py", "have release --record src/app.py"), script("dw.py", "start r.md WO-1.md --record x.json"), script("dw.py", "start r.md WO-1.md --rec x.json"), script("dw.py", "done DIRECTOR/r.md"), script("dw.py", "pretest src/app.py"), script("dw.py", "dispatch DIRECTOR/orders/WO-1.md")):
         got = {f: judge(line, f) for f in both}
         check(f"KI-540 agy waits for the brief: {line[-60:]}", all(got.values()), str(got)[:400])
+    fix = script("safe_hook_guard.py", "--restore")  # 6.2.0 (KI-682): the repair DW names itself
+    for line, runs in ((fix, True), (fix.replace("python ", "python -I -X utf8 "), True), (f"{fix} && git status", False), (f"{fix} > src/app.py", False), (f"PYTHONPATH=src {fix}", False),
+                       (script("safe_hook_guard.py", "--restore x"), False), (script("safe_hook_guard.py", ""), False), (fix.replace("python ", "python -i "), False)):
+        got = {f: judge(line, f) for f in both}
+        check(f"KI-682 agy the repair {'runs' if runs else 'waits'}: {line[-50:]}", not any(got.values()) if runs else all(got.values()), str(got)[:400])
     cid = "ki536aaa-conv"
     _agy_transcript(brain, cid, [_agy_user(0, "先看一下")])
     (director / "ANTI_REPEAT_INDEX.md").write_text("# 索引\n\n| 主題 | 結論 | 來源 |\n|---|---|---|\n| 顏色 | 使用者定：用藍色 | DD-1 |\n", encoding="utf-8")
@@ -6718,7 +6723,10 @@ def test_ki_450_agy_the_own_pending_page(tmp):
         check(f"ki450 still stopped: {name}", got[0] == "deny" and "AG_PROTECT" in got[1], str(got)[:300])
     check("ki450 still stopped: a subagent", write(page, "ki450sub-conv")[0] == "deny")
     check("ki450 still stopped: a conversation with no record", write(page, "ki450non-conv")[0] == "deny")
-    check("ki450 still stopped: by a shell line", ask("agy_guard.py", f"echo x > {_q(page)}", cid)[0] == "deny")
+    check("ki450 still stopped: by a shell line", (got := ask("agy_guard.py", f"echo x > {_q(page)}", cid))[0] == "deny")
+    check("620 agy: a shell line hears which tool writes the page, without registering", "write_to_file" in got[1].split("--register-director")[0], str(got)[:600])
+    got = ask("agy_guard.py", "", cid, "w", "mcp_agy-fast_fast_apply_edits", {"cwd": str(repo), "edits": [{"path": str(page), "hunks": [{"search": "", "replacement": "x"}]}]}, ("--hard-only",))
+    check("620 agy: a tool added to Antigravity hears it too", got[0] == "deny" and "write_to_file" in got[1].split("--register-director")[0], str(got)[:600])
     books = director / ".sessions.json"
     for who, sessions in (("a registered worker", {cid: "worker"}), ("beside a registered Director", {"other": {"profile": "director", "name": "Director"}})):
         books.write_text(json.dumps({"schema_version": 1, "default": "worker", "sessions": sessions}), encoding="utf-8")

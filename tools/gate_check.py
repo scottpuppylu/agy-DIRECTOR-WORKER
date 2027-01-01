@@ -3919,6 +3919,27 @@ def papers_read(base):
     return bad, read
 
 
+def papers_missing(base):
+    """[(file name, what it is)] of PAPERS that ought to be there and are not: the project has orders of DW 6 (paper()). One it names itself is a
+    problem of papers_read() already."""
+    problems, out = [], []
+    for rule, (name, what) in PAPERS.items():
+        if RUNTIME.project_rule(rule, str(base)):
+            continue
+        before = len(problems)
+        paper(pathlib.Path(base), rule, problems, [])
+        out += [(RUNTIME.registered(rule, base).name, what)] if len(problems) > before else []
+    return out
+
+
+def papers_left(base):
+    """6.2.0 (KI-653): [`CODE file：why`] of the papers nobody can check now, for the project's lists (notices.py): there and not readable, or not there."""
+    bad, gone = papers_read(pathlib.Path(base))[0], papers_missing(base)
+    fix = "指到讀得懂的檔（project_rules 的 use），或關掉並寫替代的檢查（instead、evidence）"
+    return [f"{line}。{fix}" for line in bad] + \
+        ([f"PAPER_MISSING {'、'.join(name for name, _ in gone)}：{'、'.join(what for _, what in gone)}該有卻找不到，等於沒查。從 templates/ 建一份，{fix}"] if gone else [])
+
+
 KEPT_LINE = re.compile(r"^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?(?:KEPT|原本有的)(?:（[^）\n]*）)?(?:\*\*)?[ \t]*[:：=][ \t]*([^\n]*(?:\n(?![ \t]*$|[ \t]*[A-Z][A-Z_ /]{2,40}?[:：=]|\*\*\d|---|```|#).+)*)", re.M)
 NOT_NEEDED = re.compile(r"(?i)(?:N/?A|不用|不適用)(?![A-Za-z])")
 STYLES = (".css", ".scss", ".sass", ".less", ".uss")
@@ -4185,8 +4206,9 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8")
     if a.papers:  # 6.0.0 (KI-420)
         bad, read = papers_read(pathlib.Path(a.papers))
-        print("\n".join([f"✗ {x}" for x in bad] + [f"~ {x}" for x in read]
-                        + [f"PAPERS: {'FAIL' if bad else 'OK' if read else 'NOT_CHECKED none of them is there'} read={len(read)} unread={len(bad)}"]))
+        gone = papers_missing(a.papers)  # 6.2.0 (KI-653): one that is not there was not looked at, so this is no OK; the exit code is as before
+        print("\n".join([f"✗ {x}" for x in bad] + [f"~ {x}" for x in read] + [f"~ NOT_CHECKED {name}：該有的{what}不在" for name, what in gone]
+                        + [f"PAPERS: {'FAIL' if bad else 'NOT_CHECKED' if gone else 'OK' if read else 'NOT_CHECKED none of them is there'} read={len(read)} unread={len(bad)}{f' missing={len(gone)}' if gone else ''}"]))
         return 1 if bad else 0 if read else 3
     if a.skip_old_e2e and not a.final:  # 3.0.0 B12
         ap.error("--skip-old-e2e works with --final")

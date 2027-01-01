@@ -306,6 +306,14 @@ def fitting(messages):
     return out
 
 
+def shown_now(book, messages):
+    """6.2.0 (KI-656): what nobody was shown yet of MESSAGES, shown here: the answer named the messages and sent the reader to another command for them."""
+    texts = {m["id"]: m["text"] for m in messages}
+    text = show_more(book["seen"], texts).rpartition("\nCONSENT: SHOWN")[0]
+    left = unseen(book["seen"], texts)
+    return text + ("\n" + not_seen_text(left) if left else "")
+
+
 def not_seen_text(left, ident=""):
     return (f"他的話還有 {sum(left.values())} 句沒看過（訊息 {'、'.join(left)}），看完才能記「同意」：{run_line()} show"
             + (f" {ident}" if ident else "") + "（一次看不完就再跑）")
@@ -1229,6 +1237,26 @@ def mark(path, offset):
         return hashlib.sha256(fh.read(min(offset, 400))).hexdigest()[:16]
 
 
+def with_context(path, offset, action, names):
+    """6.2.0 (KI-656): the ids of the newest things said to him before byte OFFSET that together name all of NAMES, or []. Only what the director said to
+    him or he said himself: a summary, a notice or the report of an agent is no list he was shown."""
+    rest, out = list(names), []
+    lines = [raw for at, raw in lines_from(path, line_at(path, max(0, offset - 8 * CHUNK))[0]) if at < offset and b'"api-request-blob"' not in raw[:400] and b'"tool_result"' not in raw]
+    for raw in reversed(lines):
+        entry = entry_of(raw)
+        if not entry or not entry.get("uuid") or entry.get("isSidechain") or entry.get("isCompactSummary") or entry.get("type") != "assistant" and not (spoken(entry) or {}).get("sure"):
+            continue
+        text = words_of(entry)
+        still = not_named(dict(action, names=rest), [text]) if text else rest
+        if len(still) < len(rest):
+            rest, out = still, [entry["uuid"], *out]
+        if not rest:
+            return out
+        if len(out) == 3:
+            break
+    return []
+
+
 def catch_up(book):
     """Read what was added to the conversation since the last look; the user's messages in it join the book."""
     path = book["transcript"]
@@ -1852,6 +1880,10 @@ def unread_text(book, messages, keep=True, at=""):
     more = f"（前面還有 {len(messages) - len(listed)} 則沒列出）\n" if len(messages) > len(listed) else ""
     left = unseen(book["seen"], {m["id"]: m["text"] for m in messages})
     running = [f"{g['id']} {shown(g['action'].get('text') or '', 80)}" for g in book.get("grants") or () if g["state"] == "open"]
+    here = {m["id"] for m in messages}  # 6.2.0 (KI-656): what an older grant still waits for goes with it, or the row below is refused for it
+    older = [m for m in pending(book) if m["id"] not in here and m["offset"] <= messages[-1]["offset"]] if keep and not at and book.get("grants") else []
+    older = [m for m in older if unseen(book["seen"], {m["id"]: m["text"]})]
+    more += f"更早的核准還在等你讀的，也一起列（共 {len(older)} 則）：\n{shown_now(book, older)}\n這次核准之後說的：\n" if older else ""
     return (f"使用者在核准之後又說了 {len(messages)} 則話，先讀完再決定：\n{more}{lines}\n" + (not_seen_text(left) + "\n" if left and keep else "")
             + f"讀完記一格（全部一起記）：{called()} read {at}--upto {messages[-1]['id']} --verdict 沒收回（原本的同意還算）／不同意／不確定。"
               f"不同意、不確定都不放行：{ASK_AGAIN}" + (f"。他說的只是其中一筆，就加 --grant 編號：{'、'.join(running)}" if len(running) > 1 else ""))
@@ -2695,6 +2727,15 @@ def grant(message, words, cwd, session=None, transcript=None, context=(), list_f
     left = not_named(action, evidence(book, record)) if deletion(action) else evidence(book, record) and []
     if left:
         near = "\n".join(f"  [{i}] {shown(t, 120)}" for i, t in who_names(path, cite["offset"], action, left))
+        listed = with_context(path, cite["offset"], action, left)
+        if listed:  # 6.2.0 (KI-656): the whole line, so that the next try is the one that counts
+            given = [("--message", message), *(("--context", c) for c in [*context, *listed]), *((("--session", session),) if session else ()), *((("--transcript", transcript),) if transcript else ()),
+                     *((("--list", list_file),) if list_file else ()), *((("--words", sentence),) if sentence else ()), *((("--note", note),) if note else ()), *(("--for", x) for x in also), ("--cwd", cwd)]
+            common = _load("_common")
+            row = [(k, common.shell_word(str(v))) for k, v in given]
+            near += ("\n這幾則合起來每個名字都有。先看過：是在他說可以之前就給他看的清單，他答的就是它，才照抄這一行：\n  "
+                     + (f"{run_line()} grant " + " ".join(f"{k} {v}" for k, v in row) + " " + common.shell_words(words, "--") if all(v for _, v in row)
+                        else "剛才那一行，加 " + " ".join(f"--context {c}" for c in listed)))
         raise NoConsent(f"刪除要點名：使用者那則和你引用的訊息都沒有提到 {'、'.join(left)}{which_one(action, left, evidence(book, record))}。列出名稱的那則（你的清單、選項卡）用 --context <編號> 帶上，"
                         "或用 --list <清單檔>" + (f"。之前提到它的有：\n{near}" if near else "。之前的對話也沒有提到：先列給使用者看"))
     if action["kind"] not in ("mcp", "run", *OWN_KINDS) and remote_moved(path, cite["offset"], action, record):
@@ -3027,8 +3068,9 @@ def mark_read(book, upto, verdict, only=(), now=None, sentence=None, note="", th
     back = {**({"said": since} if since else {}), **({"together": swept} if len(swept) > 1 and not only else {})}
     left = unseen(book["seen"], {m["id"]: m["text"] for m in pending(book) if m["offset"] <= last["offset"]})
     if left and len(ending) < len(running):  # a stop needs nothing; what goes on needs all of it read
+        text = shown_now(book, [m for m in pending(book) if m["offset"] <= last["offset"]])
         save(book)
-        raise NoConsent(not_seen_text(left))
+        raise NoConsent(f"還沒記：這幾則他的話沒有給你看過，現在列在下面。讀完，沒有收回的意思就再跑同一行：\n{text}")
     for m in done:
         book["read"][m["id"]] = kept
     for g in about:
@@ -3190,6 +3232,7 @@ def judgements(cwd):
     """{"rows": {key: row}, "asked": {conversation: {tool: ...}}} of the project of CWD; empty when there is none."""
     place = home(cwd)
     data, new = judged_file(place / JUDGED), False
+    JUDGED_WAS[str(place / JUDGED)] = json.dumps(data)
     for spare in stand_ins(place):
         if (spare / JUDGED).is_file():
             try:
@@ -3202,10 +3245,21 @@ def judgements(cwd):
                 data["rows"].setdefault(key, row)
     if new and cannot_write(place) is None:  # looked up once: from now on it stands in .git
         try:
-            write_file(place / JUDGED, {k: v for k, v in data.items() if k != "unproven"})
+            write_judged(place / JUDGED, {k: v for k, v in data.items() if k != "unproven"})
         except OSError:
             pass
     return data
+
+
+JUDGED_WAS = {}  # what each of these files said when this program read it
+
+
+def write_judged(path, data):
+    """6.2.0: two tools at work at once each wrote the whole file, and the judgement of one was gone."""
+    was = JUDGED_WAS.get(str(path))
+    if was is None:
+        return write_file(path, data)
+    JUDGED_WAS[str(path)] = json.dumps(_load("_common").write_kept(path, data, json.loads(was)))
 
 
 def judged_file(path):
@@ -3272,7 +3326,7 @@ def keep_judgements(cwd, data):
     def write(path, beside):
         more = {"rows": {**data["rows"], **{k: r for k, r in left["rows"].items() if not data["rows"].get(k, {}).get("judgement")}}, "small": [*left["small"], *data["small"]]} \
             if beside and left else {}
-        write_file(path, {**data, **more})
+        write_judged(path, {**data, **more})
     try:
         return put(home(cwd), JUDGED, write)
     finally:

@@ -115,6 +115,141 @@ def write_bytes_atomic(path, data, exclusive=False):
     return target
 
 
+# ---- records several programs change at the same time (6.2.0) -------------------------------------------------------
+# Every hook read the whole file, changed its own part and wrote the whole file back. Of two at the same moment one change was gone; a file that could not
+# be read just then counted as empty and was written back as that; a write that failed said nothing. So: one at a time, what is there now is read
+# again, and only what this program changed goes into it.
+
+WAITS = (0, 0.01, 0.02, 0.04, 0.08, 0.15, 0.3, 0.6)  # seconds between tries; Windows refuses while another program has the file open
+
+
+def again(act):
+    """act(), tried again while the system refuses it; the last refusal is raised."""
+    for wait in WAITS[1:]:
+        try:
+            return act()
+        except PermissionError:
+            time.sleep(wait)
+    return act()
+
+
+@contextlib.contextmanager
+def alone(fd):
+    """One program at a time. The system gives it back when the program ends, however it ends. Not ours within the tries: it goes on without."""
+    held = False
+    if os.name == "nt":
+        import msvcrt
+        far = 1 << 40  # no byte of the file itself: whoever reads it is not kept waiting
+
+        def turn(how):
+            at = os.lseek(fd, 0, os.SEEK_CUR)
+            os.lseek(fd, far, os.SEEK_SET)
+            try:
+                msvcrt.locking(fd, how, 1)
+            finally:
+                os.lseek(fd, at, os.SEEK_SET)
+        take, give = (lambda: turn(msvcrt.LK_NBLCK)), (lambda: turn(msvcrt.LK_UNLCK))
+    else:
+        import fcntl
+        take, give = (lambda: fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)), (lambda: fcntl.flock(fd, fcntl.LOCK_UN))
+    end = time.monotonic() + 3
+    while not held:
+        try:
+            take()
+            held = True
+        except OSError:
+            if time.monotonic() > end:
+                break
+            time.sleep(0.005)
+    try:
+        yield held
+    finally:
+        if held:
+            with contextlib.suppress(OSError):
+                give()
+
+
+def add_line(path, line):
+    """LINE at the end of PATH. open(path, "a") of two programs on Windows writes one line over the other."""
+    fd = again(lambda: os.open(path, os.O_RDWR | os.O_CREAT | os.O_APPEND | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOINHERIT", 0), 0o644))
+    try:
+        with alone(fd):
+            os.write(fd, line.rstrip("\n").encode("utf-8") + b"\n")
+    finally:
+        os.close(fd)
+
+
+def read_kept(path, default):
+    """The JSON in PATH, DEFAULT when there is none or it is of another kind. OSError when it is there and cannot be read: that is not "empty"."""
+    try:
+        data = json.loads(again(lambda: pathlib.Path(path).read_bytes()).decode("utf-8-sig"))
+    except (FileNotFoundError, NotADirectoryError, ValueError):
+        return default
+    return data if isinstance(data, type(default)) else default
+
+
+def with_changes(base, new, now):
+    """NOW with what changed from BASE to NEW."""
+    if now == base or type(now) is not type(new):
+        return new
+    if new == base:
+        return now
+    if isinstance(new, dict):
+        base = base if isinstance(base, dict) else {}
+        out = {k: with_changes(base.get(k), new[k], v) if k in new else v for k, v in now.items() if k in new or k not in base or base[k] != v}
+        return {**out, **{k: v for k, v in new.items() if k not in now and (k not in base or base[k] != v)}}
+    if isinstance(new, list):
+        key = lambda x: json.dumps(x, sort_keys=True, ensure_ascii=False)  # noqa: E731
+        had, have = (collections.Counter(map(key, x)) for x in (base if isinstance(base, list) else [], new))
+        gone, more, out, fresh = had - have, have - had, [], []
+        for x in now:
+            if gone[key(x)] > 0:
+                gone[key(x)] -= 1
+            else:
+                out.append(x)
+        for x in reversed(new):  # of equal ones the last is the new one
+            if more[key(x)] > 0:
+                more[key(x)] -= 1
+                fresh.insert(0, x)
+        return out + fresh
+    return new
+
+
+def write_kept(path, new, base=None):
+    """Write NEW, which was made from BASE (what read_kept() gave; None: nothing was read), into PATH. What others changed since stays. A file that cannot be
+    read as JSON is put beside it, not thrown away. Raises OSError when it cannot be written."""
+    path = pathlib.Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = again(lambda: os.open(path.parent / ".dw_lock", os.O_RDWR | os.O_CREAT | getattr(os, "O_NOINHERIT", 0), 0o644))
+    try:
+        with alone(fd):
+            try:
+                now = json.loads(again(path.read_bytes).decode("utf-8-sig"))
+            except FileNotFoundError:
+                now = None
+            except ValueError:
+                now = None
+                again(lambda: os.replace(path, path.with_name(f"{path.name}.broken-{time.strftime('%m%d-%H%M%S')}")))
+            if now is not None:
+                new = with_changes(type(new)() if base is None else base, new, now)
+            if new != now:
+                text = json.dumps(new, ensure_ascii=False)
+                again(lambda: write_bytes_atomic(path, text.encode("utf-8")))
+    finally:
+        os.close(fd)
+    return new
+
+
+NOT_WRITTEN = "not_written.jsonl"
+
+
+def not_written(path, error):
+    """A record that could not be written is named in the state folder (doctor.py reads it); never raises."""
+    path = pathlib.Path(path)
+    with contextlib.suppress(OSError):
+        add_line(path.parent / NOT_WRITTEN, json.dumps({"at": now_local(), "file": path.name, "why": f"{type(error).__name__} {getattr(error, 'winerror', None) or error.errno}"}, ensure_ascii=False))
+
+
 def free_path(path, tail=""):
     """6.0.0 (KI-422): path when nothing has that name, else the same name with -2, -3 ... (before `tail`, which the name
     ends with): two backups of one second never take each other's place."""
@@ -229,11 +364,11 @@ def _send2trash():
         return None
 
 
-def trash(path, root, use_system=None, now=None):
+def trash(path, root, use_system=None, now=None, **more):
     """Move a file or folder out of the way instead of deleting it. use_system None: the system recycle bin through
     send2trash when it is installed, else the project trash; False: always the project trash
     (<root>/.dw_trash/<UTC stamp>-<n>/<name>, with a line in INDEX.jsonl). Returns {"how", "original", "stored"};
-    raises FileNotFoundError when the path is not there. Never deletes."""
+    raises FileNotFoundError when the path is not there. MORE: what else its line in the index keeps. Never deletes."""
     source = pathlib.Path(path).resolve()
     if not source.exists() and not source.is_symlink():
         raise FileNotFoundError(str(source))
@@ -246,19 +381,19 @@ def trash(path, root, use_system=None, now=None):
         base = pathlib.Path(root).resolve() / TRASH_DIR
         if base == source or base in source.parents:
             raise ValueError(f"{source} is inside the trash; it is not moved again")
-        n = 1
-        while (base / f"{stamp:%Y%m%dT%H%M%SZ}-{n}").exists():
-            n += 1
-        folder = base / f"{stamp:%Y%m%dT%H%M%SZ}-{n}"
-        folder.mkdir(parents=True)
+        base.mkdir(parents=True, exist_ok=True)
+        for n in itertools.count(1):  # 6.2.0: made, not looked for first: two programs at the same second took the same number and one of them failed
+            folder = base / f"{stamp:%Y%m%dT%H%M%SZ}-{n}"
+            with contextlib.suppress(FileExistsError):
+                folder.mkdir()
+                break
         if not (base / ".gitignore").exists():  # 6.1.0 (KI-544): git add -A must not take what was thrown away
             (base / ".gitignore").write_text("*\n", encoding="utf-8")
         stored = folder / source.name
         os.replace(str(source), str(stored)) if _same_drive(source, folder) else _move(source, stored)
         entry = {"at": stamp.isoformat(timespec="seconds"), "how": "dw_trash", "original": str(source),
-                 "stored": str(stored)}
-        with open(base / TRASH_INDEX, "a", encoding="utf-8", newline="\n") as log:
-            log.write(json.dumps(entry, ensure_ascii=False) + "\n")
+                 "stored": str(stored), **more}
+        add_line(base / TRASH_INDEX, json.dumps(entry, ensure_ascii=False))
     return entry
 
 

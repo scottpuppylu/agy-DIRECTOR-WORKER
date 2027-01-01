@@ -1,4 +1,5 @@
-"""Report which runtime guards are really in force for one worktree. Reads only; writes nothing.
+"""Report which runtime guards are really in force for one worktree. Reads only. 6.2.0 (KI-651): a protection that is set up and not in force is
+also kept as a warning of the project (notices.py); the next run without it takes it away.
 
   python -I -X utf8 doctor.py [--repo R] [--probe]
 
@@ -157,13 +158,41 @@ def missing_hook_scripts(layers, repo):
 PLACEHOLDER = re.compile(r"\{(\w+)\}")
 
 
-def variant_hook_gaps(repo, variant=None, director=None, home=None):
+def wired_scripts(layers, repo, event, name):
+    """6.2.0 (KI-652): the files called NAME that the hooks of EVENT in the settings LAYERS really run, wherever the project put them. The path is read
+    as missing_hook_scripts() reads it; a script another program starts for the hook is named in the command too."""
+    out = []
+    for _, data in layers or ():
+        entries = (data.get("hooks") or {}).get(event) if isinstance(data, dict) and isinstance(data.get("hooks"), dict) else None
+        for entry in entries if isinstance(entries, list) else []:
+            for hook in (entry.get("hooks") or []) if isinstance(entry, dict) else []:
+                for m in HOOK_SCRIPT.finditer(str(hook.get("command", "")) if isinstance(hook, dict) else ""):
+                    text = m.group(1) or m.group(3) or m.group(2).replace("'\\''", "\0").strip("'").replace("\0", "'")
+                    for var in PROJECT_DIR:
+                        text = text.replace(var, str(repo))
+                    if re.split(r"[\\/]", text)[-1].lower() == name.lower() and not any(c in text for c in "$%<>~"):
+                        path = pathlib.Path(text)
+                        out.append(path if path.is_absolute() else pathlib.Path(repo) / path)
+    return list(dict.fromkeys(out))
+
+
+def cannot_run(path):
+    """"" or why Python cannot even read this program."""
+    try:
+        compile(pathlib.Path(path).read_bytes(), str(path), "exec")
+    except (OSError, SyntaxError, ValueError) as error:
+        return f"{type(error).__name__}: {str(error)[:120]}"
+    return ""
+
+
+def variant_hook_gaps(repo, variant=None, director=None, home=None, layers=None):
     """5.0.0 S5 (KI-240): [(status, detail, repair)] for each hook a variant's VARIANT.json "hooks" lists that is not
     where it must be. variant is the tools folder whose ../adapters/*/VARIANT.json are read (tools/variant_info.py;
     default: this doctor's own folder). A hook is looked for at "installed_as" ({repo}, {director}, {home} filled in;
     director defaults to <repo>/DIRECTOR) or, without it, at "path" in the DW checkout. Missing: NOT_ENFORCED with the
     entry's "repair" command, which doctor prints as the 重建: line (the agent runs it; the user does nothing). A file
-    that cannot be read or an entry without path / event / repair: WARN. No variant (the base): nothing."""
+    that cannot be read or an entry without path / event / repair: WARN. No variant (the base): nothing.
+    6.2.0 (KI-652): first the file the settings LAYERS really run counts, wherever it is; the usual place only when no settings file runs one."""
     tools_dir = pathlib.Path(variant) if variant else HERE
     values, problems = load("variant_info").variant_values("hooks", tools_dir)
     out = [("WARN", f"{problem}: its hooks are not checked", None) for problem in problems]
@@ -189,7 +218,16 @@ def variant_hook_gaps(repo, variant=None, director=None, home=None):
                 out.append(("WARN", f"VARIANT {name} hooks #{number} installed_as has {{{unknown[0]}}} (only {{repo}}, "
                                     "{director}, {home}): not checked", None))
                 continue
-            if not pathlib.Path(where).exists():
+            wired = wired_scripts(layers, repo, entry["event"], re.split(r"[\\/]", entry["path"])[-1])
+            there = [p for p in wired if p.is_file()]
+            broken = cannot_run(there[0]) if there else ""
+            if broken:
+                out.append(("NOT_ENFORCED", f"{entry['event']} hook {entry['path']} ({name}): {there[0].as_posix()} cannot be run ({broken}): that "
+                                            "protection is off", expand(entry["repair"]), () if entry.get("always_on") is True else (entry["path"], entry["path"].rsplit("/", 1)[-1])))
+            elif there:
+                pass
+            elif wired or not pathlib.Path(where).exists():
+                where = wired[0].as_posix() if wired else f"{where}, and no settings file runs one from another place"
                 # 5.1.0 (KI-306): "always_on": true marks a hook no project may waive
                 names = () if entry.get("always_on") is True else (entry["path"], entry["path"].rsplit("/", 1)[-1])
                 out.append(("NOT_ENFORCED", f"{entry['event']} hook {entry['path']} ({name}) is not at {where}: that "
@@ -197,12 +235,12 @@ def variant_hook_gaps(repo, variant=None, director=None, home=None):
     return out
 
 
-def install_gaps(repo, variant=None, director=None, home=None):
+def install_gaps(repo, variant=None, director=None, home=None, layers=None):
     """5.0.0 (KI-044): [(status, detail)] from the DIRECTOR/tools install record, when there is one; 5.0.0 S5 (KI-240):
     plus [(status, detail, repair)] for the variant's hooks (variant_hook_gaps)."""
     folders = [repo / "DIRECTOR" / "tools"] + ([pathlib.Path(director) / "tools"] if director else []) + [HERE]
     try:
-        hook_gaps = variant_hook_gaps(repo, variant, director, home)
+        hook_gaps = variant_hook_gaps(repo, variant, director, home, layers)
     except Exception as error:  # noqa: BLE001 - never stops doctor
         hook_gaps = [("WARN", f"the variant hooks cannot be checked ({type(error).__name__}: {error})", None)]
     out, seen = [], set()
@@ -769,6 +807,28 @@ def in_container(root):
         return False
 
 
+PROTECTIONS = ("hook script", "install", "hook_guard", "hook_guard pre-tool", "audit_log")
+
+
+def keep_off(repo, director, config, rows):
+    """6.2.0 (KI-651): the protections that are set up and not in force (ROWS: [(name, detail)]), kept with the project's warnings. What this machine
+    cannot have (isolation) and what was never set up is no warning somebody left lying."""
+    try:
+        if os.environ.get(load("_runtime").SAMPLE_ENV):
+            return
+        notices, home = load("notices"), pathlib.Path(director) if director else load("_runtime").tool_home(repo, config)
+        if home is None or not pathlib.Path(home).is_dir():
+            return
+        state = notices.home(pathlib.Path(home)) or pathlib.Path(home) / ".dw_state"
+        names = {}
+        for name, detail in rows:
+            script = re.search(r"([\w.-]+\.py)\b", detail) if name in ("hook script", "install") else None
+            names.setdefault(f"{name} {script[1]}" if script else name, detail)
+        notices.track_all(state, [("doctor", [f"~ WARN PROTECTION_OFF {name}：{' '.join(detail.split())[:200]}" for name, detail in names.items()])])
+    except Exception:  # noqa: BLE001 - what doctor prints stands without it
+        pass
+
+
 def license_rows(path):
     """[(tool, license, expires text)] from a JSON list / {"licenses": [...]} or a Markdown table."""
     text = pathlib.Path(path).read_text(encoding="utf-8-sig")
@@ -814,12 +874,36 @@ def license_items(path, today, days=3):
     return out
 
 
+LOST_DAYS = 7
+
+
+def lost_rows(repo, now=None):
+    """6.2.0: one WARN row for each record file something could not be written to lately: how often, when last, and why. A failed write costs its own
+    action nothing and was seen by nobody."""
+    state = load("_runtime").project_state(repo)
+    path = state and pathlib.Path(state) / load("_common").NOT_WRITTEN
+    if not path or not path.is_file():
+        return []
+    since, found = (now or datetime.datetime.now()).astimezone() - datetime.timedelta(days=LOST_DAYS), {}
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines()[-2000:]:
+        try:
+            row = json.loads(line)
+            if datetime.datetime.fromisoformat(row["at"]).astimezone() >= since:
+                found.setdefault(str(row["file"]), []).append(row)
+        except (ValueError, KeyError, TypeError):
+            continue
+    return [("WARN", "records", f"{name} 最近 {LOST_DAYS} 天有 {len(rows)} 次沒寫進去，最後一次 {rows[-1]['at']}（{rows[-1].get('why')}）；看磁碟空間、資料夾權限、有沒有程式一直開著它")
+            for name, rows in found.items()]
+
+
 def health_rows(repo, memory_index=None, audit=None, time_files=(), now=None):
     """5.0.0 C3W hook #3: three things for the reader, never a stop (each is a WARN or an INFO, counted as warn only):
       size       memory_size_check.size_limits(REPO, memory_index=...) (KI-170): the must-read chain, each platform
                  rule file and the memory index; anything not OK or SKIP is a WARN
       overrides  rule_change.overrides(AUDIT) (KI-161 ②): a project rule that won over DW's default; one on a safety
                  rule (delete, secret, push, publish, pay) is a WARN, the others INFO
+      trash      delete_guard.trash_places(REPO) (6.2.0, KI-655): how much each recycle folder holds and since when
+      lost       records that could not be written in the last LOST_DAYS days (_common.not_written, 6.2.0) are a WARN
       times      check_future_time.scan(TIME_FILES) (KI-179): a record time later than now is a WARN
     Returns [(status, name, detail)]; a tool that fails gives one WARN row with its error, never an exception."""
     rows = []
@@ -831,6 +915,14 @@ def health_rows(repo, memory_index=None, audit=None, time_files=(), now=None):
             rows.append(("INFO" if status in ("OK", "SKIP") or empty else "WARN", f"size {name}", f"{status} {detail}"))
     except Exception as error:  # noqa: BLE001 - never stops doctor
         rows.append(("WARN", "size", f"not measured ({type(error).__name__}: {str(error)[:200]})"))
+    try:
+        rows += [("INFO", "trash", line) for line in load("delete_guard").trash_places(repo)]
+    except Exception as error:  # noqa: BLE001 - never stops doctor
+        rows.append(("WARN", "trash", f"not looked at ({type(error).__name__}: {str(error)[:200]})"))
+    try:
+        rows += lost_rows(repo, now)
+    except Exception as error:  # noqa: BLE001 - never stops doctor
+        rows.append(("WARN", "records", f"not looked at ({type(error).__name__}: {str(error)[:200]})"))
     if audit:
         try:
             found = load("rule_change").overrides(audit)
@@ -985,7 +1077,7 @@ def main():
     setup = load("setup_project_settings")
     counts = {"ENFORCED": 0, "CONFIGURED_NOT_VERIFIED": 0, "NOT_ENFORCED": 0, "MISSING": 0, "WARN": 0}
 
-    waivers = {}  # 5.1.0 (KI-306): filled once the config is known
+    waivers, off = {}, []  # 5.1.0 (KI-306): filled once the config is known; 6.2.0 (KI-651): what is set up and not in force
 
     def item(status, name, detail, *names):
         """names: other names a waiver may use for this item (a hook's path, its file name)."""
@@ -993,6 +1085,7 @@ def main():
         if waiver:
             status, detail = "WAIVED", f"{load('_runtime').waived_text(waiver)}; {detail}"
         counts[status] = counts.get(status, 0) + 1
+        off.extend([(name, detail)] if status == "NOT_ENFORCED" and name in PROTECTIONS else [])
         print(f"{status:24} {name}: {detail}")
 
     top, why = git_top(a.repo or os.getcwd())
@@ -1076,7 +1169,7 @@ def main():
     for layer, event, name, path in missing_hook_scripts(data, repo):  # 5.0.0 KI-044: never silent
         item("NOT_ENFORCED", "hook script", f"{layer} {event} runs {name}, but {path.as_posix()} does not exist: that "
              "protection is off (a partial install?)")
-    for gap in install_gaps(repo, variant=a.variant_tools, director=a.director, home=home):
+    for gap in install_gaps(repo, variant=a.variant_tools, director=a.director, home=home, layers=data if platform is None else [*data, *platform[0]]):
         waived = len(gap) > 3 and load("_runtime").waiver_for(waivers, *gap[3])
         item(gap[0], "install", gap[1], *(gap[3] if len(gap) > 3 else ()))
         if len(gap) > 2 and gap[2] and not waived:  # 5.0.0 S5 (KI-240): the variant's own rebuild command
@@ -1411,6 +1504,7 @@ def main():
     except Exception as error:  # noqa: BLE001 - never stops doctor
         print(f"INFO                     tool use: not checked ({type(error).__name__})")
     c = counts
+    keep_off(repo, a.director, project_config, off)
     print(f"DOCTOR: enforced={c['ENFORCED']} not_verified={c['CONFIGURED_NOT_VERIFIED']} not_enforced={c['NOT_ENFORCED']} "
           f"missing={c['MISSING']} warn={c['WARN']}" + (f" waived={c['WAIVED']}" if c.get("WAIVED") else ""))
     return 1 if c["NOT_ENFORCED"] or c["MISSING"] else 0
@@ -1665,8 +1759,7 @@ def rules_load_record(log):
             raise ValueError("not an object")
         data["recorded_at"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         pathlib.Path(log).parent.mkdir(parents=True, exist_ok=True)
-        with open(log, "a", encoding="utf-8", newline="\n") as stream:
-            stream.write(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n")
+        load("_common").add_line(log, json.dumps(data, ensure_ascii=False, separators=(",", ":")))
     except (OSError, ValueError) as error:
         sys.stderr.write(f"~ WARN RULES_LOAD_RECORD not written: {type(error).__name__}: {error}\n")
     return 0

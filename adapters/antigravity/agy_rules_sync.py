@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate `.agent/rules/director-work.md` from the single-source base `templates/AGENTS.md` (6.1.1+agy.16, N10).
+"""Generate `.agent/rules/director-work.md` from the single-source base `templates/AGENTS.md` (6.2.0+agy.17, N10).
 
 `agydw` keeps shared governance rules in the base `templates/AGENTS.md` without using Node/npm `ruler`:
 - Antigravity requires YAML frontmatter (`trigger: always_on`) at the top of `.agent/rules/*.md` or silently ignores it.
@@ -37,11 +37,7 @@ SHARED_NOTE = (
     "<!-- 由 adapters/antigravity/agy_rules_sync.py 從基板 templates/AGENTS.md 產生，貼在專案根目錄 AGENTS.md 最上方"
     "（原內容一字不刪）。把 <...> 換掉後刪除本行。 -->"
 )
-CHANGES = (
-    # 5.0.0 C2W: the base KI-066 slimming (06f874b) moved the URL into brackets after `<RULES>`
-    ("（https://github.com/scottpuppylu/DIRECTOR-WORK）",
-     "（https://github.com/scottpuppylu/agy-DIRECTOR-WORKER）"),
-)
+CHANGES = ()  # (base text, text here): none since 6.2.0, whose template no longer names the address of the rules package
 AGY_BLOCK = (
     "- **Antigravity 專屬**：總監資料夾在專案內 `DIRECTOR/`（已排除不進 git）；初衷卡過 "
     "`DIRECTOR/tools/spec_gate.py` 前不寫產品碼、不建分支、不派動手子代理；使用者在對話確認卡對，"

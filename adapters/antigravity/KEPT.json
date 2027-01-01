@@ -1,25 +1,20 @@
 {
  "schema": "dw-kept/1",
- "about": "6.1.1+agy.16: where each thing 6.1.0+agy.15 offered went, when it is not simply still there: the rows of this adapter only; those of the base are in tools/KEPT.json, which counts from 6.1.0 too. Check: python -I -X utf8 tools/regress_all.py --kept v6.1.0+agy.15",
- "from": "6.1.0+agy.15",
+ "about": "6.2.0+agy.17: where each thing 6.1.1+agy.16 offered went, when it is not simply still there: the rows of this adapter only; those of the base are in tools/KEPT.json, which counts from 6.1.0 too. Check: python -I -X utf8 tools/regress_all.py --kept v6.1.1+agy.16",
+ "from": "6.1.1+agy.16",
  "rows": [
   {
    "kind": "section",
-   "name": "adapters/antigravity/plugin/director-work/rules/AGENTS.md#Core Layout (6.1.0+agy.15)",
-   "now": "adapters/antigravity/plugin/director-work/rules/AGENTS.md#Core Layout (6.1.1+agy.16)",
-   "because": "版號換了，每次發版都會換"
+   "name": "adapters/antigravity/plugin/director-work/rules/AGENTS.md#Core Layout (6.1.1+agy.16)",
+   "now": "adapters/antigravity/plugin/director-work/rules/AGENTS.md#Core Layout (6.2.0+agy.17)",
+   "because": "標題帶版號，每次發版都跟著改"
   },
   {
    "kind": "section",
-   "name": "adapters/antigravity/plugin/director-work/rules/AGENTS.md#agy-DIRECTOR-WORKER (`agydw`) Plugin Rules (6.1.0+agy.15)",
-   "now": "adapters/antigravity/plugin/director-work/rules/AGENTS.md#agy-DIRECTOR-WORKER (`agydw`) Plugin Rules (6.1.1+agy.16)",
-   "because": "版號換了，每次發版都會換"
-  },
-  {
-   "kind": "check",
-   "name": "KI-556 agy {}: a late start counts, the answer comes 5 s after the process began",
-   "now": "KI-556 agy {}: a late start counts: its 2 s are taken from the 40",
-   "because": "KI-634：看秒數，電腦忙時會紅；改看剩下的時間有沒有扣掉啟動用掉的 2 秒，弄壞會紅"
+   "name": "adapters/antigravity/plugin/director-work/rules/AGENTS.md#agy-DIRECTOR-WORKER (`agydw`) Plugin Rules (6.1.1+agy.16)",
+   "now": "adapters/antigravity/plugin/director-work/rules/AGENTS.md#agy-DIRECTOR-WORKER (`agydw`) Plugin Rules (6.2.0+agy.17)",
+   "because": "標題帶版號，每次發版都跟著改"
   }
- ]
+ ],
+ "calls": []
 }

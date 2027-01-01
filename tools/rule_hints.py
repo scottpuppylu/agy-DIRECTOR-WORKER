@@ -50,7 +50,6 @@ state_dir defaults to <repo>/.dw_state.
   H-544, H-529  542   have_it.first_look(): what he said about the matter at hand, with number and date; the project's own line that says it is there    UserPromptSubmit, PreToolUse
   H-559   559   the_list(): what is there, one line each, to choose from by its meaning (have_it.ways()): once, before the first
                 new script or table, plan or work that goes out; later one line that reminds of it    PreToolUse
-  PO_FILE 540   an instruction of the user's is written into a DIRECTOR file with no source                 PreToolUse
   TODO, TODO_INLINE, PLAN, LOG_TIME  540   what the check before a stop says of these files, before they are written    PreToolUse
   H-405   405   work goes out for an order that has no file, or that dispatch_check.py --order did not see since it was last changed    PreToolUse, Stop
   H-455   455   the Director's own conversation changed a file of the project (by an edit or by a command: what changed on the disk) that no
@@ -200,7 +199,8 @@ def _load(name):
 def _config_path(repo):
     for path in (pathlib.Path(repo) / "director_work.json", pathlib.Path(repo) / "DIRECTOR" / "director_work.json"):
         if path.is_file():
-            return path
+            below = _load("_runtime").set_up_below(path.parent, repo) / path.name  # 6.2.0: DIRECTOR/<name>/, when that is the one it was set up with
+            return below if below.is_file() else path
     return None
 
 
@@ -221,24 +221,38 @@ def settings(repo):
     return merged, language, roles
 
 
+def _records():
+    """_common.py, loaded once: a hook reads some ten records."""
+    if "module" not in _ONCE:
+        _ONCE["module"] = _load("_common")
+    return _ONCE["module"]
+
+
+_ONCE = {}
+AS_READ = {}  # 6.2.0: {file: its text as this program last read or wrote it, None: it could not be read}
+
+
 def _read_json(path, default):
     try:
-        data = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
-        return data if isinstance(data, type(default)) else default
-    except (OSError, ValueError):
+        data = _records().read_kept(path, default)
+    except OSError:
+        AS_READ[str(path)] = None  # it is there: what is written next is added to it
         return default
+    AS_READ[str(path)] = json.dumps(data, ensure_ascii=False)
+    return data
 
 
 def _write_json(path, data):
+    """Only what changed since _read_json() goes into the file (_common.write_kept). -> False when it could not be written; that is noted beside it."""
+    path, common = pathlib.Path(path), _records()
     try:
-        path = pathlib.Path(path)
         _load("hints")._ready_state_dir(path.parent)  # 5.0.0 C4B B3
-        temp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-        with open(temp, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(json.dumps(data, ensure_ascii=False))
-        os.replace(temp, path)
-    except OSError:
-        pass
+        common.write_kept(path, data, json.loads(AS_READ.get(str(path)) or "null"))
+    except OSError as error:
+        common.not_written(path, error)
+        return False
+    AS_READ[str(path)] = json.dumps(data, ensure_ascii=False)
+    return True
 
 
 def _round(state_dir, session):
@@ -662,7 +676,8 @@ def long_agent(payload, state_dir, now=None):
         return []
     size = f"已經做了 {new['steps']} 步" + (f"、壓縮過 {new['squeezed']} 次" if new["squeezed"] else "")
     notices = _load("notices")
-    notices.post(notices.home(payload.get("cwd") or ".") or state_dir, f"long:{agent}", f"子代理 {agent} {size}。已提醒它做完手上這件、寫交接、結束；下一步開新的子代理接，不要用它接不相干的事（快做完就讓它做完）", now)
+    notices.post(notices.home(payload.get("cwd") or ".") or state_dir, f"long:{agent}", f"子代理 {agent} {size}。已提醒它做完手上這件、寫交接、結束；下一步開新的子代理接，不要用它接不相干的事（快做完就讓它做完）", now,
+                 str(payload["session_id"]) if payload.get("session_id") and pathlib.Path(main).stem == payload["session_id"] else None, {"record": str(path)})
     return [f"HINT H-425 {size}：做完手上這件、寫交接、結束，剩下的寫進交接給下一位。快完成就做完；存檔照常，這行只提醒一次、不擋"]
 
 
@@ -855,6 +870,8 @@ def not_checked_yet(state, orders):
 
 
 BETTER = "先想：有沒有比這幾個都好、或讓他不用選的做法？有就當第一個選項；小事自己決定"
+WHOLE_PATHS = "；問的是刪東西，就把每個完整路徑寫進問題，不然他同意了也登記不起來"  # KI-641
+A_PATH = re.compile(r"[\\/]")
 BETTER_WORK = "先想：有沒有更好的做法，或讓這個問題不會發生的做法？有就改派那個"
 ASKS = {"AskUserQuestion", "request_user_input"}  # the tools that put a choice to the user: Claude Code, Codex
 ASK_HIM = "還沒問：先問他"  # how a stop of the guard that waits for his yes ends: the beginning of NOT_YET in hook_guard.py
@@ -870,12 +887,42 @@ def sent_to_him(path):
     return False
 
 
-def handed_before(state, text):
-    """What was handed out before in the same words, as (when, its beginning); None: nothing."""
-    have, begin = _load("have_it"), text[:600]
+def refused(row):
+    """6.2.0 (KI-640): was the call of ROW stopped or did it fail, so nobody got the work? Seen in the record of its conversation; not known is no."""
+    try:
+        path = pathlib.Path(row["talk"])
+        for line in reversed(_tail_lines(path, 4_000_000)):
+            if row["id"] in line and '"tool_result"' in line:
+                blocks = (json.loads(line).get("message") or {}).get("content")
+                return any(isinstance(b, dict) and b.get("tool_use_id") == row["id"] and b.get("is_error") is True for b in blocks if isinstance(blocks, list))
+    except Exception:  # noqa: BLE001
+        pass
+    return False
+
+
+ORDER_NAMED = re.compile(r"(?<![\w-])WO[-_][\w-]*\w", re.I)
+
+
+def order_named(text):
+    """The first work order TEXT names, WO-042 for WO-042_switches.md; ""."""
+    found = ORDER_NAMED.search(text)
+    name = found[0].upper().replace("_", "-") if found else ""
+    number = re.match(r"WO-\d+(?![^\W_])", name)
+    return number[0] if number else name
+
+
+def handed_before(state, text, call=None):
+    """What was handed out before in the same words, as (when, its beginning); None: nothing. CALL: the host's id of the call in hand: a project may have
+    two guards, and the second one is not to take the note of the first for an earlier dispatch (KI-640)."""
+    have, begin, mine = _load("have_it"), text[:600], order_named(text)
     if len(have.pairs(begin)) >= 12:
         for row in reversed(_read_json(state / HANDED, [])):
-            if have.much_the_same(begin, row["text"]) and have.much_the_same(row["text"], begin):
+            if call and row.get("id") == call:
+                continue
+            theirs = row.get("order") or order_named(row["text"])
+            if mine and theirs and mine != theirs:  # 6.2.0: two orders are two things, also when both briefs begin in the same words
+                continue
+            if have.much_the_same(begin, row["text"]) and have.much_the_same(row["text"], begin) and not (row.get("id") and refused(row)):
                 return row["at"][5:16].replace("T", " "), row["text"]
     return None
 
@@ -887,13 +934,13 @@ def questions(tool, given, command, payload, repo, state, now):
     line = lambda text, most: have.short(" ".join(text.replace("*", "").split()), most)  # noqa: E731
     handed = handed_text(tool, given, payload)
     if handed:
-        again = handed_before(state, agent_prompt(tool, given) or handed)
+        again = handed_before(state, agent_prompt(tool, given) or handed, payload.get("tool_use_id"))
         if again:
             out.append(("H-543", [f"543:{digest(handed)}"], f"{again[0]} 交辦過一樣的事：「{line(again[1], 40)}」，那一次的結果還在；上次沒修好就先換做法，不要原樣再派"))
     if tool in ASKS and not _round(state, str(payload.get("session_id") or "-"))[1].get("counts", {}).get("asked") and not quietly(sent_to_him, payload.get("transcript_path")):  # KI-545
         asked = _load("transcript_reader").question_text(given.get("questions") or [])
         out += [(rule_id, [f"544:{key}"], words) for rule_id, words, key in quietly(first_look, repo, asked) if rule_id == "H-544"]
-        out.append(("H-545", [f"545:{digest(asked)}"], BETTER))
+        out.append(("H-545", [f"545:{digest(asked)}"], BETTER + ("" if A_PATH.search(asked) else WHOLE_PATHS)))
     if handed or WRITE_TOOLS.match(tool) or command and (have.REDIRECT.search(command) or have.WRITES.search(command)):
         recent = quietly(lambda: [str(m.get("content") or "") for m in read_messages(payload["transcript_path"], TAIL_BYTES) if is_user(m)][-6:]) if payload.get("transcript_path") else ()
         said = have.against(tool, given, command, payload.get("cwd"), state.parent, repo, handed, recent)
@@ -920,6 +967,15 @@ def handed_text(tool, given, payload):
 KEEP_MOST = 50 * 1024 * 1024  # a larger file is not copied while a hook runs
 
 
+def in_git_as_it_is(path):
+    """6.2.0: is this file committed somewhere with the content it has now? Then git has it, whatever the folder above is (a DIRECTOR outside the repository)."""
+    if not any((p / ".git").exists() for p in path.parents):
+        return False
+    asked = (("rev-parse", "--verify", "-q", f"HEAD:./{path.name}"), ("hash-object", "--", path.name))  # not `status`: a file can be marked as not to be looked at
+    done = [subprocess.run(["git", "-C", str(path.parent), *a], capture_output=True, timeout=10) for a in asked]
+    return all(d.returncode == 0 and d.stdout.strip() for d in done) and done[0].stdout == done[1].stdout
+
+
 def keep_old(tool, given, command, cwd, state, session):
     """KI-544 for a project with no git: what is written over cannot be had back, so the version of before this conversation is put into the recycle folder first, as
     NAME.old-TIME (delete_guard.py --trash-list, --restore), and nobody is asked. "" or why a file could not be kept."""
@@ -936,12 +992,16 @@ def keep_old(tool, given, command, cwd, state, session):
     for given_name in dict.fromkeys(pathlib.Path(os.path.normpath(pathlib.Path(cwd) / have.here(n.strip("\"'"), bool(command) and tool != "PowerShell"))) for n in names):
         path = below(top, given_name) if given_name.is_file() else None
         key = f"{session}:{os.path.normcase(path)}" if path else ""
-        if path is None or key in book or {common.TRASH_DIR, state.name} & set(path.parts):
+        if path is None or key in book or {common.TRASH_DIR, state.name} & set(path.parts) or quietly(in_git_as_it_is, path, instead=False):
             continue
         try:
             if path.stat().st_size > KEEP_MOST:
                 raise OSError("too large")
             old = path.with_name(f"{path.name}.old-{datetime.datetime.now():%m%d-%H%M%S}")
+            try:  # 6.2.0: two checks look at one action at the same time; the one that makes this name keeps the version, and says so when it cannot
+                os.close(os.open(old, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            except FileExistsError:
+                continue
             shutil.copy2(path, old)
             common.trash(old, top, use_system=False)
         except OSError:
@@ -981,7 +1041,7 @@ def before_work(tool, given, talk):
     sure = any(row[3] for row in found)
     stop = sure and os.path.isfile(str(talk.get("transcript_path") or ""))  # else the guard cannot remember what it said and holds nothing back
     if not found or stop and _round(state, session)[1].get("counts", {}).get("stops", 0) >= STOPS:
-        _handed(state, handed_text(tool, given, payload) and (agent_prompt(tool, given) or str(given.get("prompt") or "")), now)
+        _handed(state, handed_text(tool, given, payload) and (agent_prompt(tool, given) or str(given.get("prompt") or "")), now, payload)
         return None
     text, said, end = "還沒做，先看一眼：" if stop else "沒有停，回頭看一眼：" if sure else "", [], "。看過再做一次就會執行" if stop else ""
     for rule_id, _, words, _ in sorted(found, key=lambda row: (not row[3], RANK.get(row[0], 3))):
@@ -1134,11 +1194,15 @@ def said_anew(state, session, keys=()):
     _write_json(pathlib.Path(state) / SAID_FILE, dict(list(book.items())[-30:]))
 
 
-def _handed(state, text, now):
-    """Keep the beginning of what goes to somebody else."""
+def _handed(state, text, now, payload=None):
+    """Keep the beginning of what goes to somebody else, and which call it is: once, however many guards the project has."""
     if len(text) >= 40:
+        call, rows = (payload or {}).get("tool_use_id"), _read_json(state / HANDED, [])
+        if call and any(row.get("id") == call for row in rows):
+            return
         _load("_runtime").ready_state_dir(state)
-        _write_json(state / HANDED, [*_read_json(state / HANDED, []), {"at": now.astimezone().isoformat(timespec="minutes"), "text": text[:600]}][-60:])
+        _write_json(state / HANDED, [*rows, {"at": now.astimezone().isoformat(timespec="minutes"), "text": text[:600], **({"order": order_named(text)} if order_named(text) else {}),
+                                             **({"id": call, "talk": str(payload.get("transcript_path") or "")} if call else {})}][-60:])
 
 
 def own_hands(payload, roles):
@@ -1395,10 +1459,6 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pen
                     have.SCRIPT.search(path) and pathlib.PurePath(path).parent.name.lower() in have.TOOL_FOLDERS
                 one += quietly(first_look, repo, text if whole else "", os.path.join(payload.get("cwd") or repo, path), True, payload.get("transcript_path"))
                 found += quietly(_load("stop_gate").written_lines, _load("notices").home(payload.get("cwd") or repo), *text_after(tool_input, payload.get("cwd") or repo, event == "PostToolUse"), now)
-                if path.lower().endswith(".md") and "/DIRECTOR/" in f"/{path}" and not PO_PENDING.search(path):
-                    said = quietly(_load("stop_gate").po_flagged, text, [pathlib.Path(payload.get("cwd") or repo)])
-                    if said:
-                        found.append(("PO_FILE", ask("寫進檔案的使用者指示沒有寫出處：", said[0][1], "是他自己在哪裡說的？", "同一行加「出處：…」", "他沒說過就拿掉")))
             if RECORD_FILE.search(path) and text:
                 stamps = _load("check_future_time").future_stamps(text, now)
                 if stamps:
@@ -1488,7 +1548,7 @@ def waiting_notes(event, payload, repo, session, pending=None, now=None):
         if state is None:
             return []
         if event == "PostToolUse":
-            if notices.project_check(state, now=now):
+            if notices.project_check(state, now=now, apart=True):
                 _load("heard").hear(state.parent, payload, skip=True)  # KI-375: a project may have no Stop hook
         rows = notices.waiting(state, session)
         if not rows:

@@ -77,12 +77,11 @@ DEFAULTS = {
                   # 5.1.0 (KI-323): minutes after the reset to wake, 2-60; None = the tools' own (stop_gate 2, reset_time 3)
                   "wake_margin_min": None,
                   "max_blocks": 1, "dispatch_log": None, "legal_marker": "BLOCKED_ON_PO",
-                  # N13: work changed and not checked stops once (false: off); done_claim: the words where no conversation can be read
+                  # N13: work changed and not checked stops once (false: off); 6.2.0: done_claim and po_source_strict change nothing
                   "done_needs_output": True, "done_claim": None,
                   # 4.0.0 B9a (P2-4): with no transcript, a file named as output must be newer than this many seconds
                   "output_fresh_s": 3600,
-                  # 4.0.0 B8c: wake timers the wake tools set (leftovers lists them); a closing message that cites
-                  # a PO instruction with no source reminds (6.0.0: po_source_strict changes nothing)
+                  # 4.0.0 B8c: wake timers the wake tools set (leftovers lists them)
                   "timer_registry": ".dw_state/wake_timers.json", "po_source_strict": False},
     "stop_tree": {"log": "stop_tree.log", "pid_file": "dw_pids.txt", "match": []},
     # 4.0.0 B7 (N6): what stop_gate.py leftovers looks for before a piece of work ends
@@ -501,7 +500,8 @@ def project_rules(folder, config=None):
     """({name: {"rule", "use", "source"}}, [note]) from `project_rules` of the project's director_work.json. A row takes the place
     of DW's default of that name: "off" (as before 6.0.0), or the project's own words, used in the place of DW's. source: the
     project's file that says so (`CLAUDE.md:12`, `DIRECTOR/DECISION_REGISTER.md DD-012`); without it, with a file or line that is
-    not there, or with a name nobody knows, the row does not count and one note says why."""
+    not there, or with a name nobody knows, the row does not count and one note says why. `off` also takes `instead` (which check does
+    it now), `evidence` (the file that check writes) and `evidence_days` (how old it may be; EVIDENCE_DAYS): rules_off()."""
     try:
         path = pathlib.Path(config or CONFIG_IN_USE or project_config(folder, stops=True)[0] or "")
         rows = json.loads(path.read_text(encoding="utf-8-sig")).get("project_rules") if path.name else None
@@ -524,8 +524,33 @@ def project_rules(folder, config=None):
             notes.append(f"PROJECT_RULE_SOURCE {texts['rule']}: {texts['source']!r} is not a file (or line) of this project; write "
                          "where the user's words or the project's rule stands, such as CLAUDE.md:12; DW's default holds")
         else:
+            texts.update({k: row[k].strip() for k in ("instead", "evidence") if isinstance(row.get(k), str) and row[k].strip()})
+            texts.update({"evidence_days": row["evidence_days"]} if type(row.get("evidence_days")) in (int, float) and row["evidence_days"] > 0 else {})
             valid[texts["rule"]] = texts
     return valid, notes
+
+
+EVIDENCE_DAYS = 3
+
+
+def rules_off(director, config=None, now=None):
+    """6.2.0 (KI-651): [`CODE names：what to do`] for the checks this project switched off (`use: off`): one that does not say which check does it
+    now and what file shows that it ran, and one whose file is not there or was not written for `evidence_days`. Only said: `off` stays off."""
+    director, alone, old = pathlib.Path(director), [], []
+    moment = (now or datetime.datetime.now()).timestamp()
+    for name, row in project_rules(str(director), config)[0].items():
+        if row["use"].lower() != "off":
+            continue
+        if not row.get("instead") or not row.get("evidence"):
+            alone.append(name)
+            continue
+        proof = next((p for p in (director / row["evidence"], director.parent / row["evidence"]) if p.is_file()), None)
+        most = row.get("evidence_days") or EVIDENCE_DAYS
+        if proof is None or moment - proof.stat().st_mtime > most * 86400:
+            old.append(f"{name}（{row['instead'][:40]}：{row['evidence']} " + ("不在）" if proof is None else f"超過 {most:g} 天沒更新）"))
+    return ([f"RULE_OFF_ALONE {'、'.join(alone)}：這些檢查關掉了，沒寫現在由誰查：director_work.json 的 project_rules 那一列補 instead（替代的檢查）和 evidence（它寫出來的檔）；"
+             "沒有替代就打開，或寫先等的原因"] if alone else []) + \
+        ([f"RULE_OFF_PROOF_OLD {'、'.join(old)}：替代的檢查可能沒在跑：跑一次、看為什麼沒寫，或把原來的檢查打開"] if old else [])
 
 
 def project_rule(name, folder, config=None):
@@ -881,11 +906,21 @@ def project_state(folder, passed=False):
         for name in ("DIRECTOR_LOG.md", CONFIG_NAME):
             for director in (place, place / "DIRECTOR"):
                 if (director / name).is_file():
-                    return director / STATE_DIR_NAME if far == passed else None
+                    return (director if passed else set_up_below(director, folder)) / STATE_DIR_NAME if far == passed else None
         if (place / ".git").exists():
             break
     kept = None if passed else read_memory(folder).get("config")  # KI-592: the DIRECTOR stands outside the repository, where the setup wrote it down
     return pathlib.Path(kept).parent / STATE_DIR_NAME if isinstance(kept, str) and kept and pathlib.Path(kept).is_file() else None
+
+
+def set_up_below(director, folder):
+    """6.2.0: DIRECTOR, or the folder below it (DIRECTOR/<name>/) that this repository was set up with. An older DIRECTOR_LOG.md above that one was
+    taken for the project's: the checks wrote their records in one folder and the guards read the other, and said the check was not done."""
+    if not any(director.glob("*/" + CONFIG_NAME)):
+        return director
+    kept = read_memory(folder).get("config")
+    kept = pathlib.Path(kept) if isinstance(kept, str) and kept else None
+    return kept.parent if kept and kept.is_file() and kept.parent.parent.resolve() == director.resolve() else director
 
 
 def project_over(folder, old=False):
@@ -920,16 +955,17 @@ def state_home(folder):
         new = None  # without git, a settings file somewhere above says nothing about this folder: it may be another project's
     if new is None:
         new = (top or folder) / STATE_DIR_NAME
-    if new == old or not old.is_dir():
-        return new
-    try:
-        taken = json.loads((new / ADOPTED).read_text(encoding="utf-8")) if (new / ADOPTED).is_file() else {}
-        if old.as_posix() not in taken:
-            adopt(old, new)
-            taken[old.as_posix()] = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
-            whole_file(new / ADOPTED, json.dumps(taken, ensure_ascii=False, indent=1))
-    except (OSError, ValueError, AttributeError, TypeError):
-        return old
+    above = new.parent.parent  # 6.2.0: what was written one DIRECTOR too high (set_up_below)
+    wrong = [above / STATE_DIR_NAME] if above.name == "DIRECTOR" and set_up_below(above, folder) == new.parent else []
+    for kept in dict.fromkeys(p for p in (*wrong, old) if p != new and p.is_dir()):
+        try:
+            taken = json.loads((new / ADOPTED).read_text(encoding="utf-8")) if (new / ADOPTED).is_file() else {}
+            if kept.as_posix() not in taken:
+                adopt(kept, new)
+                taken[kept.as_posix()] = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+                whole_file(new / ADOPTED, json.dumps(taken, ensure_ascii=False, indent=1))
+        except (OSError, ValueError, AttributeError, TypeError):
+            return kept
     return new
 
 
@@ -1006,8 +1042,10 @@ def note_unread(text, hook=None, config=None):
         home = None if os.environ.get(SAMPLE_ENV) or not text.strip() else tool_home(os.getcwd(), config)
         path = home and ready_state_dir(home / STATE_DIR_NAME) / UNREAD
         if path and not (path.is_file() and path.stat().st_size > UNREAD_BYTES):
-            with open(path, "a", encoding="utf-8", newline="\n") as out:
-                out.write(json.dumps({"at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "hook": hook or pathlib.Path(sys.argv[0]).stem, "length": len(text)}) + "\n")
+            spec = importlib.util.spec_from_file_location("dw_common", pathlib.Path(__file__).with_name("_common.py"))
+            common = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(common)
+            common.add_line(path, json.dumps({"at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "hook": hook or pathlib.Path(sys.argv[0]).stem, "length": len(text)}))
     except Exception:  # noqa: BLE001 - a record is never worth a broken hook
         pass
 

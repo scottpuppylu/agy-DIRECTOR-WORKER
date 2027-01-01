@@ -115,6 +115,7 @@ def first_in_round(rule_id, round_key, state_dir):
     """True when RULE_ID has not been shown in ROUND_KEY yet (and marks it shown). Any file error -> True."""
     path = pathlib.Path(state_dir) / STATE_NAME
     seen = _read_seen(path)
+    base = json.loads(json.dumps(seen))
     ids = seen.pop(round_key, [])
     if rule_id in ids:
         return False
@@ -123,11 +124,9 @@ def first_in_round(rule_id, round_key, state_dir):
         seen.pop(next(iter(seen)))
     try:
         _ready_state_dir(path.parent)  # 5.0.0 C4B B3
-        temp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-        temp.write_text(json.dumps(seen, ensure_ascii=False), encoding="utf-8")
-        os.replace(temp, path)
-    except OSError:
-        pass
+        _load("_common").write_kept(path, seen, base)
+    except OSError as error:
+        _load("_common").not_written(path, error)
     return True
 
 

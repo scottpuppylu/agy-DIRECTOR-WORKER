@@ -90,7 +90,8 @@ def test_f610_572_a_file_in_use_is_not_empty(tmp):
         except PermissionError:
             check("f610 572 a file that stays in use is an error, the old one is whole and nothing is left over", json.loads(real_read(state / "x.json", encoding="utf-8")) == {"a": 1} and not list(state.glob(".dw-*")))
         left["put"] = 0
-        module = mutant(TOOLS / "notices.py", [("            if last and change:\n                raise\n", "")], "f610_572_empty")
+        module = mutant(TOOLS / "notices.py", [("            if last and change:\n                raise\n", ""),  # 6.2.0: and what is there is read again when it is written
+                                                   ("write_kept(path, data, json.loads(AS_READ.get(str(path)) or \"null\"))", "write_json_atomic(path, data)")], "f610_572_empty")
         left["read"] = 9
         module.post(state, "four", "fourth")
         left["read"] = 0
@@ -192,12 +193,10 @@ def test_f610_522_nothing_to_say_is_nothing(tmp):
     check("f610 515 a call that hands out is seen in any language", code == 0 and "N2:" in out, out)
     po = "PO 說：改成紅色。"
     check("f610 515 a relayed word is no reminder by itself", f610_stop(root, F610_READ, po, "po") == (0, ""))
-    strict = f610_project(tmp, "quiet_strict", "## TODO\n- [x] a\n", po_source_strict=True)
-    check("f610 515 a project that asked for it is still stopped", f610_stop(strict, F610_READ, po)[0] == 2)
 
 
 def test_f610_515_changed_and_not_checked_in_any_language(tmp):
-    """KI-515: a changed file with nothing run or looked at since stops, whatever language the message is in; the words for done only cover what no fact can."""
+    """KI-515: a changed file with nothing run or looked at since stops, whatever language the message is in; no word does."""
     root = f610_project(tmp, "facts", "## TODO\n- [x] a\n")
     run_it = ("Bash", {"command": "python -m pytest -q"}, "3 passed", False)
     for lang, say in {**F610_DONE, "nothing said about it": "See above."}.items():
@@ -205,15 +204,15 @@ def test_f610_515_changed_and_not_checked_in_any_language(tmp):
         check(f"f610 515 changed, not checked ({lang}): stopped", code == 2 and "N13" in out, f"{code} {out}")
         check(f"f610 515 changed and run ({lang}): goes", f610_stop(root, [f610_edit(root), run_it], say, "b" + lang)[0] == 0)
     for lang in ("zh", "en"):
-        for what, calls, say in (("no conversation", None, F610_DONE[lang]), ("output nobody printed", F610_READ, F610_DONE[lang] + "\n```\n27 passed in 3.1s\n```\n")):
+        for what, calls, say in (("output nobody printed", F610_READ, F610_DONE[lang] + "\n```\n27 passed in 3.1s\n```\n"),):
             code, out = f610_stop(root, calls, say, lang + what[:6])
-            again = f610_stop_again(root, root / "talk.jsonl" if calls else "", say, lang + what[:6])
-            check(f"f610 515 {what} ({lang}): the model is asked to judge", code == 2 and "照原樣再停一次" in out and (calls is not None or "你自己判斷" in out), f"{code} {out}")
+            again = f610_stop_again(root, root / "talk.jsonl", say, lang + what[:6])
+            check(f"f610 515 {what} ({lang}): the model is asked to judge", code == 2 and "照原樣再停一次" in out, f"{code} {out}")
             check(f"f610 515 {what} ({lang}): the same message again goes", again[0] == 0, str(again))
     gate = load_tool_240("stop_gate")
     settings, base = load_tool_240("_runtime").load_runtime(str(root / "DIRECTOR/director_work.json"))
     talk = f610_talk(root, [f610_edit(root)])
-    check("f610 515 the words are not asked where a fact answers", gate.unverified(F610_DONE["es"], settings, base, str(talk)) and gate.done_claim(F610_DONE["es"]) is None)
+    check("f610 515 the words are not asked where a fact answers", gate.unverified(F610_DONE["es"], settings, base, str(talk)) and not hasattr(gate, "done_claim"))
 
 
 def test_f610_515_what_is_waited_for_can_be_pointed_at(tmp):
@@ -354,7 +353,7 @@ def test_f610_522_what_the_result_is_worth(tmp):
         change()
         check(f"f610 522 the {('report', 'order', 'commit')[n]} changed: the old result is none", "不算通過" in told(10 + n, version=old))
         old = dw.version_of(report, order)
-    module = mutant(TOOLS / "dw.py", [('same = version == row.get("version")', "same = True")], "f610_any_version")
+    module = mutant(TOOLS / "dw.py", [("same = version == kept", "same = True")], "f610_any_version")
     if module is not None:
         told(20, version=["x"])
         module.start = lambda *a, **k: False

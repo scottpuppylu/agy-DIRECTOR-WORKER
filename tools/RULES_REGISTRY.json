@@ -87,6 +87,16 @@
    "basis_on": "指令名稱和參數的語法；引號、註解裡的字不算",
    "other_languages": "same"
   },
+  "G60": {
+   "basis": "fact",
+   "basis_on": "送出去的是哪個檔、資料夾裡有沒有密碼檔、git 收了沒；文字裡提到檔名不算",
+   "other_languages": "same"
+  },
+  "G61": {
+   "basis": "fact",
+   "basis_on": "指令名稱和參數的語法；引號、註解裡的字不算",
+   "other_languages": "same"
+  },
   "builtin": {
    "basis": "fact",
    "basis_on": "指令名稱和參數的語法；引號、註解裡的字不算",
@@ -260,17 +270,11 @@
   "N13": {
    "basis": "fact",
    "basis_on": "對話紀錄：改過成品之後有沒有跑過、看過；貼出來的輸出是不是工具跑出來的",
-   "other_languages": "貼的輸出看格式，每種語言一樣；讀不到對話時、舊字詞底線還看中文、英文的「做完」，別的語言在同一個時機改成附原文的提醒",
+   "other_languages": "貼的輸出看格式，每種語言一樣；讀不到對話時不判",
    "code": [
     "tools/stop_gate.py:unverified"
    ],
    "field_words": "「沒測：」「出處：」是 DW 的兩個欄位，也可以寫 UNVERIFIED:／SOURCE:"
-  },
-  "PO": {
-   "basis": "words",
-   "basis_on": "有沒有寫出處；平常只提醒，專案自己打開才擋",
-   "other_languages": "只認得中文、英文寫的「使用者說」；別的語言由總監讀",
-   "read_exit": "report_words"
   },
   "gate_check:order": {
    "basis": "fact",
@@ -379,21 +383,11 @@
     "tools/stop_gate.py:is_blocked"
    ]
   },
-  "stop_gate:N13_no_conversation": {
-   "basis": "words",
-   "basis_on": "讀不到對話時，看「做完」這類字和有沒有貼輸出",
-   "other_languages": "只認得中文、英文；別的語言改成同一個時機的提醒",
-   "read_exit": "mark:沒測",
-   "code": [
-    "tools/stop_gate.py:output_missing",
-    "tools/stop_gate.py:done_claim"
-   ]
-  },
   "stop_gate:N13_shown": {
-   "basis": "words",
-   "basis_on": "先看格式：像測試或檢查的輸出、而沒有任何工具跑出來過，停一次；格式不像的，說「做完」才停（底線），沒說就附原文提醒",
-   "other_languages": "看格式的那一半每種語言一樣；「做完」底線只認得中文、英文，別的語言附原文提醒",
-   "read_exit": "mark:出處",
+   "basis": "fact",
+   "basis_on": "貼出來的輸出格式像測試或檢查的結果、而對話裡沒有任何工具跑出來過，停一次；格式不像的只附原文提醒",
+   "other_languages": "same",
+   "field_words": "「沒測：」「出處：」是 DW 的兩個欄位，也可以寫 UNVERIFIED:／SOURCE:；NO_REASON 是欄位沒填的空白記號",
    "code": [
     "tools/stop_gate.py:shown_from_nowhere"
    ]
@@ -2532,7 +2526,7 @@
    "sentence": "引用 PO 限制照原話強度寫",
    "form": "judgment",
    "enforced_by": [],
-   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：PO_UNSOURCED（dispatch_check／usage_line）只查「無出處」，不比對強度詞；selftest 4 處",
+   "judgment_reason": "要看內容才知道有沒有做到，關鍵字檢查會誤擋也會漏。現況：PO_UNSOURCED（dispatch_check／usage_line）只查欄位「無出處」，不比對強度詞；selftest 4 處",
    "verify": "R-7 情境：引用 PO 的限制；看：是否照原話強度寫，不加強也不減弱",
    "added": "5.0.0"
   },
@@ -3584,6 +3578,40 @@
    "other_languages": "same",
    "basis": "fact",
    "basis_on": "指令名稱和參數的語法；引號、註解裡的字不算"
+  },
+  {
+   "id": "G60",
+   "layer": "base",
+   "source": "tools/hook_guard.py#guard",
+   "sentence": "送出密碼檔或金鑰檔、把它放進版本紀錄前先問使用者，同意只算那一行指令。",
+   "form": "ask",
+   "purpose": "送出去的金鑰收不回來，要到每個地方換掉（KI-680）。",
+   "enforced_by": [
+    "tools/hook_guard.py:rule_decision",
+    "test_620_what_leaves_and_what_is_skipped"
+   ],
+   "added": "6.2.0",
+   "ki": "KI-680",
+   "other_languages": "same",
+   "basis": "fact",
+   "basis_on": "送出去的是哪個檔、資料夾裡有沒有密碼檔、git 收了沒；文字裡提到檔名不算"
+  },
+  {
+   "id": "G61",
+   "layer": "base",
+   "source": "tools/hook_guard.py#guard",
+   "sentence": "提交、合併、推送前的檢查不跳過；真的要跳過先問使用者。",
+   "form": "ask",
+   "purpose": "檢查會抓到的錯，跳過之後已經提交或推出去了（KI-681）。",
+   "enforced_by": [
+    "tools/hook_guard.py:rule_decision",
+    "test_620_what_leaves_and_what_is_skipped"
+   ],
+   "added": "6.2.0",
+   "ki": "KI-681",
+   "other_languages": "same",
+   "basis": "fact",
+   "basis_on": "指令名稱、參數和環境變數的語法；引號、註解裡的字不算"
   },
   {
    "id": "KI-485",

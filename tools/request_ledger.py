@@ -128,6 +128,7 @@ DECIDED = r"保留|不用|不做|已放進"
 SETTLED = re.compile(rf"[\s*`]*(?:{DECIDED})[\s*`]*(?:[（(:：].*)?", re.I | re.S)
 KEPT = re.compile(r"(?:backups?|archived?|archives|keep|attic)[/_-]", re.I)  # a branch whose name says it stays on purpose
 CHERRY_LIMIT = 8
+IN_TRUNK = "in_trunk.json"  # what git said about a branch: the same answer as long as both commits are the same
 SWITCH_WORDS = {"flag", "flags", "feature", "features", "switch", "switches", "toggle", "toggles"}
 SWITCH_TYPES = {".json", ".yaml", ".yml", ".toml", ".ini", ".cfg"}
 OFF_LINE = re.compile(r"^\s*[\"']?([A-Za-z][\w.-]*)[\"']?\s*[:=]\s*[\"']?(?:false|off|disabled)[\"']?\s*,?\s*(?:[#;/].*)?$", re.I)
@@ -1447,9 +1448,8 @@ def check_worktrees(repo, conf, director, records, today, quick=False):
     time, and the time is short; the ones left come first the next time."""
     trees, state = worktrees(repo), _load("_runtime").state_home(director) / TREES
     try:
-        kept = json.loads(state.read_text(encoding="utf-8"))
-        kept = kept if isinstance(kept, dict) else {}
-    except (OSError, ValueError):
+        kept = _load("_common").read_kept(state, {})
+    except OSError:
         kept = {}
     now, new, failed = time.time(), {}, []
     ask = [t for t, _ in trees if not (quick and 0 <= now - (kept.get(t) or {}).get("at", 0) < TREES_FRESH)]
@@ -1472,7 +1472,7 @@ def check_worktrees(repo, conf, director, records, today, quick=False):
     if new:
         try:
             _load("_runtime").ready_state_dir(state.parent)
-            _load("_common").write_json_atomic(state, data)
+            _load("_common").write_kept(state, data, kept)
         except OSError:
             pass
     days = conf.get("results_days") if isinstance(conf.get("results_days"), int) else 7
@@ -1513,6 +1513,39 @@ def decided_row(lines_of, today, home=None):
     return False
 
 
+def in_trunk(repo, branches, home):
+    """A question: is every commit of BRANCH in the trunk under another number? 6.2.0: asked once for the two commits; git worked it out again for eight branches
+    at every start of a conversation, 1.4 to 2.1 seconds in one project. An answer git did not give is not kept."""
+    common, path = _load("_common"), _load("_runtime").state_home(home) / IN_TRUNK if home else None
+    _, trunk = git(repo.folder, "rev-parse", "--verify", "-q", f"refs/heads/{repo.trunk}")
+    trunk = trunk.strip()
+    try:
+        book = common.read_kept(path, {}) if path else {}
+    except OSError:
+        book = {}
+    known, answers = book.get(trunk) if isinstance(book.get(trunk), dict) else {}, {}
+
+    def ask(branch):
+        at = branches.get(branch)
+        if trunk and at and isinstance(known.get(at), bool):
+            answers[at] = known[at]
+            return known[at]
+        code, picked = git(repo.folder, "cherry", f"refs/heads/{repo.trunk}", f"refs/heads/{branch}", timeout=10)
+        found = code == 0 and not any(l.startswith("+") for l in picked.splitlines())
+        if trunk and at and code == 0:
+            answers[at] = found
+        return found
+
+    def keep():
+        if path and trunk and answers and answers != known:
+            try:
+                _load("_runtime").ready_state_dir(path.parent)
+                common.write_json_atomic(path, {trunk: answers})  # only of this trunk, only what was asked now
+            except OSError:
+                pass  # asked again next time
+    return ask, keep
+
+
 def check_results(repo, conf, register, records, today, home=None):
     """KI-342: (undecided results, number looked at, number of branches kept on purpose)."""
     days = conf.get("results_days") if isinstance(conf.get("results_days"), int) else 7
@@ -1525,9 +1558,10 @@ def check_results(repo, conf, register, records, today, home=None):
             named.setdefault(word, []).append(line)
     if repo.trunk:
         _, out = git(repo.folder, "for-each-ref", "--sort=-committerdate", "--no-merged", f"refs/heads/{repo.trunk}",
-                     "--format=%(refname:short)\t%(committerdate:short)", "refs/heads")
-        for line in out.splitlines():
-            branch, _, stamp = line.partition("\t")
+                     "--format=%(refname:short)\t%(committerdate:short)\t%(objectname)", "refs/heads")
+        found = [line.split("\t") for line in out.splitlines() if line.count("\t") == 2]
+        picked, keep = in_trunk(repo, {branch: at for branch, _, at in found}, home)
+        for branch, stamp, _ in found:
             if KEPT.match(branch) or any(fnmatch.fnmatchcase(branch, str(g)) for g in fine):
                 kept += 1
                 continue
@@ -1537,10 +1571,10 @@ def check_results(repo, conf, register, records, today, home=None):
                 continue
             if asked < CHERRY_LIMIT:  # a slow question: only for the newest ones, the ones that are shown
                 asked += 1
-                code, picked = git(repo.folder, "cherry", f"refs/heads/{repo.trunk}", f"refs/heads/{branch}", timeout=10)
-                if code == 0 and not any(l.startswith("+") for l in picked.splitlines()):
+                if picked(branch):
                     continue  # every commit is in the trunk under another number
             left.append(f"分支 {branch}（{stamp}）")
+        keep()
     for header, cells in section(register, "成果"):
         what = cell(header, cells, "成果") or cells[0]
         if len([c for c in cells if not blank(c)]) < 2 or what.startswith("<"):
@@ -1738,12 +1772,8 @@ def register_lines(register):
 
 def mentions_state(director):
     path = _load("_runtime").state_home(director) / MENTIONS
-    try:
-        data = json.loads(read(path) or "{}")
-    except ValueError:
-        data = {}
-    return path, {"own": dict(data.get("own") or {}), "read": dict(data.get("read") or {}), "seen": dict(data.get("seen") or {})} \
-        if isinstance(data, dict) else {"own": {}, "read": {}, "seen": {}}
+    data = _load("_common").read_kept(path, {})
+    return path, {"own": dict(data.get("own") or {}), "read": dict(data.get("read") or {}), "seen": dict(data.get("seen") or {})}
 
 
 def mentions(director, register, waiting, known=()):
@@ -1755,6 +1785,7 @@ def mentions(director, register, waiting, known=()):
             if not name[0].isdigit() and re.match(r"[A-Z][A-Z0-9]*(?:-[A-Z]+)*-\d", name) and name != where and not names(what.lstrip("|-*# `")[:len(name) + 1], name):
                 wanted.setdefault(name, []).append(where)
     path, state = mentions_state(director)
+    base = {k: dict(v) for k, v in state.items()}
     blocks, out, fresh = {}, [], False
     for ident, line in lines:
         blocks.setdefault(ident, []).append(line)
@@ -1776,13 +1807,14 @@ def mentions(director, register, waiting, known=()):
     if fresh:
         with contextlib.suppress(OSError):
             _load("_runtime").ready_state_dir(path.parent)
-            _load("_common").write_json_atomic(path, state)
+            _load("_common").write_kept(path, state, base)
     return sorted(rows, key=lambda row: -state["seen"][row[0]])  # what was written last comes first, before the old ones nobody answered
 
 
 def answer_mentions(director, asked, keys, answer, note=""):
     """Write down what the director said of these mentions; the keys that are not on the list."""
     path, state = mentions_state(director)
+    base = {k: dict(v) for k, v in state.items()}
     rows = {row[0]: row for row in asked}
     keys = list(rows) if keys == ["all"] else keys
     for key in keys:
@@ -1790,7 +1822,7 @@ def answer_mentions(director, asked, keys, answer, note=""):
             state["read"][key] = {"decision": rows[key][1], "name": rows[key][2], "answer": answer, "note": note,
                                   "at": datetime.datetime.now().astimezone().isoformat(timespec="seconds")}
     _load("_runtime").ready_state_dir(path.parent)
-    _load("_common").write_json_atomic(path, state)
+    _load("_common").write_kept(path, state, base)
     return [key for key in keys if key not in rows]
 
 
@@ -2076,15 +2108,15 @@ def rows_history(path, director, rows, today, quick=False):
         return known, before, ""
     state = _load("_runtime").state_home(director) / ROWS_SEEN
     try:
-        data = json.loads(read(state) or "{}")
-        known = data.setdefault(str(path.resolve()), {})
+        data = _load("_common").read_kept(state, {})
         old = json.dumps(data, sort_keys=True)
+        known = data.setdefault(str(path.resolve()), {})
         before = {ident for ident, row in known.items() if row["since"] < str(today)}
         for cells in rows:
             fold_row(known, cells, today)
         if json.dumps(data, sort_keys=True) != old:
             _load("_runtime").ready_state_dir(state.parent)
-            _load("_common").write_json_atomic(state, data)
+            _load("_common").write_kept(state, data, json.loads(old))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return {}, set(), "紀錄讀寫不了"
     return known, before, ""

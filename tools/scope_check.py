@@ -119,7 +119,9 @@ def covers(text, rel):
     """Does the order with this TEXT hold the file REL? See covering_order()."""
     scope = parse_list(text, "SCOPE")
     if scope is not None:
-        return any(g != "NONE" and glob_regex(g).fullmatch(rel) for g in scope)
+        whole = [g for g in scope if g != "NONE"]
+        whole += [without_note(g)[:-3] for g in whole if without_note(g).endswith("/**")]  # 6.2.0: X/** holds the folder X itself
+        return any(glob_regex(g).fullmatch(rel) for g in whole)
     said = set(re.findall(r"[\w.@+~*?-]+(?:/[\w.@+~*?-]*)*", text.replace("\\", "/")))
     return any(w.rstrip("/") in (rel, rel.rsplit("/", 1)[-1]) or "/" in w and (rel.startswith(w.rstrip("/*") + "/") or glob_regex(w).fullmatch(rel)) for w in said if len(w) > 2)
 

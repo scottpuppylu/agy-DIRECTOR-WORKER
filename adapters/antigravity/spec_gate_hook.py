@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Antigravity PreToolUse Spec Gate hook (6.1.1+agy.16, item R6; WO-410-10 KI-015/KI-016). Fail-closed.
+"""Antigravity PreToolUse Spec Gate hook (6.2.0+agy.17, item R6; WO-410-10 KI-015/KI-016). Fail-closed.
 
 Before `DIRECTOR/BRIEF.md` passes `spec_gate.py` (LOCKED) it gates only the KNOWN dangerous
 tool classes listed in GATE_RULES.json: file writes (`write_tools`), shell (`shell_tools`),
@@ -1093,6 +1093,8 @@ def _readonly_python_problem(rest, cwd, director_p, tools_p, rules, hg, line=Non
     in_allowed_root = any(_rel_under(script_p, root) is not None for root in allowed_roots)
     if not in_allowed_root or not script_p.is_file():
         return generic
+    if (script_p.name, script_args) == ("safe_hook_guard.py", ["--restore"]):  # 6.2.0 (KI-682): DW tells to run it; it puts back a kept guard that was proved to work
+        return None if _alone_on_line(line, rest) else "`safe_hook_guard.py --restore` runs before BRIEF.md is LOCKED, but only alone on its line; run it by itself"
     allowed_map = rules.get("readonly_dw_scripts") or {}
     if script_p.name not in allowed_map:
         return generic

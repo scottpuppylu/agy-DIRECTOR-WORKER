@@ -342,7 +342,7 @@ def test_610_540_said_before_the_writing_not_at_the_end(tmp):
     check("540: an item about to be dropped without a reason", "TODO" in told and "換字型" in told, told)
     given = {"file_path": str(root / "DIRECTOR" / "DIRECTOR_LOG.md"), "content": "- PO 說要先做選單\n"}
     told = u610_event(root, "PreToolUse", "Write", given)
-    check("540: the user's words without where he said them", "PO_FILE" in told and "先做選單" in told, told)
+    check("540: a sentence about the user is not asked about for its words (6.2.0)", "先做選單" not in told, told)
     check("540: nothing is written yet, and it is not said again afterwards", not (root / "DIRECTOR" / "DIRECTOR_LOG.md").exists() and "PO_FILE" not in u610_event(root, "PostToolUse", "Write", given), "")
     long = "每一關存一列，欄位有時間、位置、分數和道具；讀檔時一次讀進來，改動先記在記憶體，離開時才寫回去。" * 8
     for rule, given in (("H-179", {"file_path": str(root / "DIRECTOR" / "DIRECTOR_LOG.md"), "content": "2031-05-01 10:00 PASS\n"}),

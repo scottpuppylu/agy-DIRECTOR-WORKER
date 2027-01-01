@@ -1363,7 +1363,7 @@ def test_610_558_words_that_take_nothing_back(tmp):
             check(f"610 558 {n}: he is read first, and the line to run names the answer", not went and said[:12] in out and "--verdict 沒收回" in out, out)
             if said is long_one:
                 code, out = k.command("read", "--upto", later, "--verdict", "沒收回")
-                check("610 558: not before all of it was shown", code == 1 and "沒看過" in out and not k.push()[0], out)
+                check("610 558: not before all of it was shown", code == 1 and "沒有給你看過" in out and said[-12:] in out and not k.push()[0], out)
                 k.command("show"), k.command("show")
             code, out = k.command("read", "--upto", later, "--verdict", "沒收回")
             check(f"610 558 {n}: kept without a sentence of his, resting on the yes", code == 0 and "沒收回：依據仍是原本的「推 main」" in out and said[:12] not in out and "同意：" not in out, out)
@@ -1843,3 +1843,46 @@ def test_610_535_the_line_says_how_a_lasting_yes_is_recorded(tmp):
     check("535: another branch is still another question", (ask(MAIN586) or [""])[0] == "H-185S", ask(MAIN586))
     given()
     check("535: a yes for one time: the advice stays", (ask(TOPIC586) or [""])[0] == "H-185S", ask(TOPIC586))
+
+
+def test_620_656_a_yes_to_a_delete_takes_one_line(tmp):
+    """KI-656: he had said yes; it took five commands to write that down. What counts as a yes is the same: a list he was not shown, a name that is in none
+    and a word of his nobody read still stop it."""
+    with talks_b20(tmp, "l656") as (k, _):
+        for name in ("out/one", "out/two", "out/late"):
+            f502_write(k.repo, {f"{name}/a.txt": "x"})
+        line = ("--", "rm", "-r", "out/one", "out/two")
+        k.say(k.user("可以推 main 分支"))
+        code, out = k.command("grant", "--message", k.said[-1]["uuid"], "--", "git", "push", "origin", "main")
+        check("656 an older yes is still open", code == 0, out)
+        k.say(k.user("這草地的顏色不對"), k.user("圖片解析度太低"))
+        summary = dict(k.user("上次的摘要提過 out/one 和 out/two"), isCompactSummary=True, origin=None)
+        listed = k.agent("用不到的兩個資料夾：out/one、out/two。可以刪嗎？")
+        k.say(summary, k.agent("先說別的"), listed, k.agent("等你"))
+        yes = k.say(k.user("可以"))
+        code, out = k.command("grant", "--message", yes, *line, keep=False)
+        row = next((x.strip() for x in out.splitlines() if x.strip().startswith("python -I") and " grant " in x), "")
+        check("656 refused, with the whole line and the list in it", code == 1 and f"--message {yes}" in row and f"--context {listed['uuid']}" in row and summary["uuid"] not in row and row.endswith("rm -r out/one out/two") and "照抄" in out, out)
+        k.say(k.user("之前球場的資料不要弄歪"))
+        words = shlex.split(row)[6:]
+        cut = words.index("--")
+        keep = [w for n, w in enumerate(words[:cut]) if w not in ("--session", "--transcript", "--cwd") and (not n or words[n - 1] not in ("--session", "--transcript", "--cwd"))]
+        code, out = k.command("grant", *keep, *words[cut:])
+        check("656 the line it gave is taken as it is", code == 0 and "GRANTED" in out, out)
+        check("656 every word of his that is still to be read is there at once", all(w in out for w in ("這草地的顏色不對", "圖片解析度太低", "球場的資料不要弄歪")), out)
+        went, said = k.push("rm -r out/one out/two")
+        check("656 what he said since is still to be judged first", not went, said)
+        ident = re.search(r"--upto (\S+)", out)[1]
+        code, out = k.command("read", "--upto", ident, "--verdict", "沒收回", "--grant", "G-2")
+        check("656 and one row is enough: then it goes", code == 0 and "READ" in out and k.push("rm -r out/one out/two")[0], (out, k.push("rm -r out/one out/two")))
+        check("656 a name in no list: no line to copy", "照抄" not in k.command("grant", "--message", yes, "--", "rm", "-r", "out/one", "out/late", keep=False)[1])
+        late = k.agent("還有 out/late")
+        k.say(late)
+        check("656 a list from after his yes is not offered", late["uuid"] not in k.command("grant", "--message", yes, "--", "rm", "-r", "out/late", keep=False)[1])
+        old = mutant(TOOLS / "consent.py", [("        listed = with_context(path, cite[\"offset\"], action, left)\n", "        listed = []\n")], "656")
+        try:
+            old and old.grant(yes, ["rm", "-r", "out/one", "out/two"], str(k.repo), "chat", k.transcript)
+            why = ""
+        except old.NoConsent as error:
+            why = str(error)
+        check("656 killed: without it the line has to be made by hand", "刪除要點名" in why and "照抄" not in why, why)

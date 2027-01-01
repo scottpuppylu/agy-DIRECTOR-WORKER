@@ -42,8 +42,6 @@ Rules, in order:
        KI-291: items whose UNBLOCK_AT / CHECK_BY has the digits of a recorded reset with another offset (UTC read as local time): one REMIND line.
   N2   a call of this turn handed an order to another conversation and no wake is recorded: REMIND (never blocks);
        dispatch records past ACK_BY are listed too (runtime.stop_gate.dispatch_log, read by dispatch_check.py --overdue).
-  PO   only with check --strict or runtime.stop_gate.po_source_strict: the last message cites a PO instruction with no
-       source (dispatch_check.po_unsourced): BLOCK. A yes of the user is proved by consent.py, not here.
   report  (6.1.0, KI-522) the check of a report this conversation wrote (dw.py, in the background): what it found, or
        that this version is not checked yet; never a block, never taken for a pass.
   LOG_TIME  (KI-322) a record time among the last lines of the project's log (dispatch_log) or state files (todo_file, wake_file,
@@ -53,18 +51,11 @@ Rules, in order:
   N13  6.0.0: read from the conversation, not from the words of the message: work of this conversation (or of an agent it started that has
        ended) was changed and since then nothing was run without an error, opened as a picture or a page, or, for a small change, read
        again: BLOCK, once per change. Ways on: do the check, or a line `沒測：<reason>` (UNVERIFIED: <reason>). Nothing changed: never. Not
-       work: DIRECTOR records, what git ignores, logs, a note git does not hold, a word mended in a document. A message that says done and
-       shows as proof an output that came back from no tool in this conversation, or an old file nothing here read or wrote: BLOCK, once; ways
-       on: `出處：<where it is from>` (SOURCE:) or the line 沒測 (shown_from_nowhere). Below is what holds where no
-       conversation can be read (no transcript_path, or a platform with another form):
-       the last message says the work is done (runtime.stop_gate.done_claim; default: done, finished, completed, RESULT: PASS, 完成, 做完 and
-       the like, not after a "not" / 未 / 沒) and shows no real output: BLOCK; the way out is the output, or saying what is still to do. Only "this
-       work is finished now" counts: not a part, a plan, a condition, a question, a name for something, quoted words, code, a table header, another
-       team's work, or a worker's claim you say is not checked yet (KI-289, KI-326). runtime.stop_gate.done_needs_output false turns it off.
-       Real output is a ``` block (not a RESULT line) one of whose lines is in a tool result of the transcript (with no transcript any such block
-       counts), or a file the message names that was written in this turn (after the last prompt in the transcript, else within
-       runtime.stop_gate.output_fresh_s seconds, default 3600) or is an evidence record (evidence_record.py); a relative name is looked up from the
-       config's folder, and from the current folder only when that is in the workspace (output_roots).
+       work: DIRECTOR records, what git ignores, logs, a note git does not hold, a word mended in a document. A message that shows a test result that
+       came back from no tool in this conversation: BLOCK, once; ways on: `出處：<where it is from>` (SOURCE:) or the line 沒測
+       (shown_from_nowhere). Where no conversation can be read (no transcript_path, or a platform with another form): what was changed within the
+       hour is named once, when the message shows no output (asked_once); never a block. runtime.stop_gate.done_needs_output false turns all of it
+       off. 6.2.0 (DD-4210): no list of words says any more whether a message means "done", or relays the user.
 Block once: with stop_hook_active true in the input, or when this session was already blocked for the same last
 message (state file in state_dir: session id + message hash), or after max_consecutive blocks in a row, a BLOCK
 becomes a REMIND. Output: `STOP_GATE: PASS|BLOCK|REMIND <why>`, and `STOP_GATE: RUNNING <what>` for the user alone (KI-638); hook exit codes as in _runtime.py.
@@ -147,157 +138,6 @@ RESET_OR_WAKE = re.compile(r"^\s*(?:[-*]\s+)?(?P<kind>RESET_AT|WAKE_AT):\s*(?P<a
 WAKE_LINE = re.compile(r"^\s*(?:[-*]\s+)?WAKE_AT:\s*(?P<at>\S+)\s+window=(?P<window>\S+)")
 UNKNOWN_POLL_MIN = 30
 CONSECUTIVE = 3
-# KI-515: the words for "done" (from here to CLAIM_UNCHECKED) are a floor under the facts, for the two cases no fact settles: a conversation that cannot
-# be read, and output shown as proof that no tool printed. They stop once, the model judges what it meant, and nothing is added to them: work that was
-# changed and not checked is found by `unverified`, in every language.
-DONE_CLAIM = (r"\b(?:all done|done|finished|completed|complete|RESULT:\s*PASS)\b|已完成|完成了|全部完成|做完了?|"
-              r"大功告成|搞定了|都(?:已經?)?[修改]好了|(?:工作|任務|工單)完成(?=\s*(?:[，,。.!！;；\n]|\Z))")
-NOT_BEFORE = re.compile(r"(?:\bnot(?:\s+yet)?|n't(?:\s+yet)?|\bnever|\bun|尚未|還沒有?|未|沒有?|不)\s*$", re.I)
-# 4.0.0 B9a (P2-4): a claim word that only says part of the work, or leads on to the next step, is not a done claim
-PART_BEFORE = re.compile(r"(?:\bhalf|\bpartly|\bpartially|\bmostly|\balmost|\bnearly|\bnot quite|差不多|快要?|接近|"
-                         r"部分|一半)\s*$", re.I)
-PART_AFTER = re.compile(r"^\s*(?:了?一半|一部分|部分|大半|[;；,，:：]\s*(?:next|then|now|after that|接下來|下一步|"
-                        r"然後|再來)|[.。]\s*(?:next|then)\b)", re.I)
-SENTENCE_END = re.compile(r"[.!?。！？\n]")
-# 5.1.0 (KI-289): only "this work is finished now" is a claim. Words that are not the writer's own statement (quotes,
-# inline code, a table header) are taken out first (own_words); these say the claim word is about a part, a plan, a
-# condition, or names a thing.
-QUOTED = re.compile(r"`[^`\n]+`|「[^「」\n]*」|『[^『』\n]*』|“[^“”\n]*”|\"[^\"\n]*\"")
-QUOTE_LABEL = re.compile(r"(?:結果|結論|狀態|總結|進度|status|result|summary|state)\s*[:：]\s*$", re.I)
-TABLE_RULE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$")
-CLAUSE_END = re.compile(r"[,，;；:：、()（）|]|\s[-–—]+\s|——")
-CLAIM_BEFORE = re.compile(  # right before the word: only a part / still to do / named as a word
-    r"(?:(?<!不)[只僅光]|(?:(?<![重主首次緊])要|(?<![員大社協機])會|必須|應該|需要|打算|準備|預計|可以|(?<![功性職智效技才可])能|將|希望)"
-    r"(?:[先再去全都]|一起|儘快|盡快|一次|全部|[再先去]?把[^,，。]{1,20})*|亂說|宣稱|聲稱|謊稱|假裝|[記標寫算當]成|標為|(?<!總)算|"
-    r"(?:沒有?|未|別|不要)[先能]?把[^,，。]{1,20}|"
-    r"\b(?:only|be|will|can|a|the|an|must|should|may|could|would|please|getting?|definition of))\s*$", re.I)
-CLAIM_CONDITION = re.compile(
-    r"(?:^\s*|[我先再還在要就請])等(?![級同於])|直到|如果|倘若|^\s*若|要是|一旦|除非|假如|是否|有沒有|"
-    r"\b(?:until|once|when|if|unless|whether|as soon as)\b", re.I)
-CLAIM_AFTER = re.compile(  # the word names a thing or a moment: 做完的樣子, 做完兩個字, 做完之前, done means
-    r"^\s*(?:[嗎呢]|了?的(?!(?:項目|工作|部分|事項|事情|內容|有)?(?:如下)?\s*(?:[:：]|$))|這?[兩二三幾]個字|一詞|字樣|"
-    r"不(?:是|等於|算|代表)|(?:[之以]前|前(?![端台面半後一二三四五六七八九十兩幾\s\d]))|時(?![間程鐘區段刻])|"
-    r"(?:if|once|when|means|criteria|unless)\b)", re.I)
-CLAIM_LATER = re.compile(  # what happens once it is done: 做完再報, 做完會附, 全部做完後，跑比較輪
-    r"^\s*(?:再(?![訓生製現])|會(?![議話員計場])|就(?![緒地業])|才|要(?![件點求素])|可以|即可|卻|"
-    r"[之以]?後(?![端台續製備勤])(?!.*(?:已|了|通過)))")
-PLAN_LEAD = re.compile(r"會(?![議話員計場])|就做|接下來|下一步|之後|明天|打算|計畫|預計")
-PAST = re.compile(r"已經?\s*$")
-# 5.1.0 (KI-326): five more ways a sentence with a claim word does not say "my work is finished now". Each is judged
-# with the claim word in place, and says no more than it names: a relayed "done" is let go only when the writer also
-# says it is not checked yet, and someone else's work only when the words say it is someone else.
-CLAIM_DENIED = re.compile(  # 不能說已完成, 沒有一項是做完了的, nothing is finished, can't say it's complete
-    r"(?:(?:不能|不敢|不可以?|無法|沒辦法|不該|不應該|不會|別|不要)\s*(?:就|先|直接)?\s*(?:說|講|稱|當|報|寫|標)\S{0,4}|"
-    r"沒有(?:任何)?[一半][項個件步條樣]\S{0,6}|"
-    r"\b(?:nothing|none|neither|nobody)\b(?! (?:left|else|more)\b)(?:(?!\b(?:and|but|so|now)\b)[^,;])*|"
-    r"\b(?:(?:can|could|would|will|do|did|should)(?:n't| ?not)|can't|rather not|never|too early to|refuse to)\s+"
-    r"(?:yet\s+)?(?:say|call|claim|consider|mark|report)\b[^,;]*)$", re.I)
-CLAIM_TARGET = re.compile(  # 預計下午三點全部完成, 目標是本週內做完
-    r"(?:預計|預定|預期|打算|爭取|力拚|目標[是為])(?!\S*(?:的|現在|已|了))\S{0,16}$|"
-    r"\b(?:aim|plan|hope|need|want|expect|try)\w*\s+to\s+(?:have|get)\b[^,;]*$", re.I)
-CLAIM_AMOUNT = re.compile(  # 完成了七成, 完成了 40%
-    r"^\s*(?:大?約|將近|快|不到|差不多)?\s*(?:[一二三四五六七八九]成|(?!100(?:\.0*)?\s*[%％])\d{1,3}(?:\.\d+)?\s*[%％]|"
-    r"百分之(?!百))")
-CLAIM_SHARE = re.compile(r"(?<![\d.])(?!100(?:\.0*)?\s*%)\d{1,3}(?:\.\d+)?\s*%\s*$")  # 60% complete
-CLAIM_REST_OPEN = re.compile(  # 第一步做完了，還有三步; step 1 is done; steps 2 to 4 are still open
-    r"^\s*[，,;；]\s*(?:但是?|不過|可是|but\s+)?(?:(?:還有|還剩|剩下?|尚有|其餘|其他)[^，,。]{0,12}(?:[步項個件條題段批]|沒|未|待)|"
-    r"(?:(?!\b(?:no|nothing|none)\b)[^,;])*\b(?:still (?:open|to do|to come|pending|missing|not)|remains?|to go|"
-    r"(?:is|are) (?:left|not))\b)", re.I)
-WHOLE = re.compile(r"全部|全都|都|\b(?:all|every\w*)\b", re.I)
-CLAIM_OTHERS = re.compile(
-    r"(?:(?:隔壁|別的?|其他|另外?一?)(?:組|人|團隊|工人|工作線)|\b(?:the other|another|a different) (?:team|group|worker|"
-    r"session|person)|\bsomeone else)(?!'s|的|\S*(?:要|提|交代|指定|問)|\s+(?:asked|wanted|requested|needs?|for)\b)"
-    r"(?:(?!\b(?:I|we)\b|我)[^,;])*$", re.I)
-CLAIM_RELAYED = re.compile(r"(?:[^\s，,]\s*(?:說|表示|回報|報告)|\b(?:says?|said|reports?|reported|claims?|claimed)\b)"
-                           r"(?!\s*[:：]\s*$)[^，,]*$", re.I)
-CLAIM_UNCHECKED = re.compile(
-    r"(?:還沒有?|尚未|未)(?:去|來|能)?(?:核對|驗收|驗證|確認|檢查|查|看)|(?:正在|在|要|來|會|再|先|開始)(?:去)?(?:核對|驗收|驗證|確認|檢查)|"
-    r"\b(?:not|n't) (?:yet )?(?:been )?(?:checked|verified|confirmed|reviewed)|\b(?:checking|verifying|reviewing) (?:it|that|this|them)\b|"
-    r"\bwill (?:check|verify|review)\b", re.I)
-
-
-def own_words(text):
-    """5.1.0 (KI-289): the message with what is not the writer's own statement blanked out (same length): inline code
-    and quoted words (kept when they are the whole line or follow a label such as 狀態：/ Status:), and the header row
-    of a table. A ``` block and the body of a table stay as they are."""
-    lines = text.replace("**", "").replace("~~", "").replace("\u2019", "'").split("\n")
-    for n, line in enumerate(lines):
-        below = lines[n + 1] if n + 1 < len(lines) and "|" in line else ""
-        if TABLE_RULE.match(below):
-            lines[n] = ""
-            continue
-
-        def blank(hit):
-            alone = not line[:hit.start()].strip(" \t-*#>") and not line[hit.end():].strip(" \t.。!！")
-            return hit.group(0) if alone or QUOTE_LABEL.search(line[:hit.start()]) else "＿" * len(hit.group(0))
-
-        for _ in range(4):  # quotes inside quotes
-            line, old = QUOTED.sub(blank, line), line
-            if line == old:
-                break
-        lines[n] = line
-    return "\n".join(lines)
-
-
-def other_meaning(text, hit, lead, clause, rest):
-    """5.1.0 (KI-326): True when the sentence denies the claim, sets it as a target, gives an amount below the whole,
-    names what is still open, tells of someone else's work, or relays a claim the writer says is not checked."""
-    if CLAIM_DENIED.search(clause) or CLAIM_TARGET.search(clause) or CLAIM_AMOUNT.match(rest) or \
-            CLAIM_SHARE.search(clause):
-        return True
-    if CLAIM_REST_OPEN.match(rest) and not WHOLE.search(clause + hit.group(0)):
-        return True
-    if CLAIM_OTHERS.search(clause):
-        return True
-    return CLAIM_RELAYED.search(clause) is not None and CLAIM_UNCHECKED.search(text[hit.end():hit.end() + 60]) is not None
-
-
-def claims_now(text, hit):
-    """5.1.0 (KI-289): False when the sentence around the claim word says a part, a plan or a condition, or uses the
-    word to name a thing; the judgement is made in the word's own clause and sentence only."""
-    starts = [m.end() for m in SENTENCE_END.finditer(text, 0, hit.start())]
-    lead = text[starts[-1] if starts else 0:hit.start()]
-    end = SENTENCE_END.search(text, hit.end())
-    rest = text[hit.end():end.start() if end else len(text)]
-    clause = lead[max([m.end() for m in CLAUSE_END.finditer(lead)], default=0):]
-    past = hit.group(0).startswith("已") or PAST.search(clause) is not None
-    if hit.group(0).lower() == "complete" and re.search(r"\bto\s+$", clause, re.I):  # "two steps to complete"
-        return False
-    if other_meaning(text, hit, lead, clause, rest):
-        return False
-    if CLAIM_BEFORE.search(clause) and not past or CLAIM_CONDITION.search(clause) or CLAIM_AFTER.match(rest):
-        return False
-    if past:
-        return True
-    if CLAIM_LATER.match(rest):
-        return False
-    # "... I will do it first, 做完用新會話問": a bare 做完 that opens the next step of a plan
-    bare = hit.group(0) == "做完" and not clause.strip() and re.match(r"\s*\w(?![^,，、]*了)", rest) is not None
-    return not (bare and PLAN_LEAD.search(lead))
-
-
-def done_claim(message, pattern=None):
-    """4.0.0 B7 (N13): the first done-claim word in the message that no "not" / 未 / 沒 comes right before, or None.
-    4.0.0 B9a: a word in a question (its sentence ends with ? / ？) or one that says part of the work ("half done",
-    完成一半, "completed; next ...") is not a claim either. 5.1.0 (KI-289): nor is one that is quoted, a plan, a
-    condition or a name for something (own_words, claims_now)."""
-    try:
-        claim = re.compile(pattern or DONE_CLAIM, re.I)
-    except re.error:
-        claim = re.compile(DONE_CLAIM, re.I)
-    text = own_words(message or "")
-    for hit in claim.finditer(text):
-        before, after = text[max(0, hit.start() - 12):hit.start()], text[hit.end():hit.end() + 24]
-        if NOT_BEFORE.search(before[-8:]) or PART_BEFORE.search(before) or PART_AFTER.search(after):
-            continue
-        end = SENTENCE_END.search(text, hit.end())
-        if end and end.group(0) in "?？":
-            continue
-        if claims_now(text, hit):
-            return hit.group(0)
-    return None
-
-
 def transcript_facts(path, limit=8 << 20):
     """(start of this turn, text of every non-assistant entry) from a JSONL transcript the platform names (Claude
     Code: transcript_path), or (None, None) when there is none or it cannot be read. The turn starts at the last
@@ -408,22 +248,10 @@ def real_output(message, settings, base, now, transcript=None):
     return found
 
 
-def output_missing(message, settings, base, now=None, transcript=None):
-    """4.0.0 B7 (N13): the done-claim word when the message claims done and shows no real output (real_output),
-    else None."""
-    gate = settings["stop_gate"]
-    if gate.get("done_needs_output") is False:
-        return None
-    claim = done_claim(message, gate.get("done_claim"))
-    if claim is None:
-        return None
-    now = now or rt.now_utc()
-    return None if real_output(message, settings, base, now, transcript) else claim
-
-
 # ---- 6.0.0 N13 from facts: was something of the work changed, and was anything run or looked at after that. Nothing here reads what a message means. ----
 WRITERS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 DOC_FILES = (".md", ".rst", ".txt")
+TABLE_FILES = (".tsv", ".csv", ".json", ".jsonl")  # like a document: nothing runs one, to read it back is the check
 PROGRAMS = (".py", ".sh", ".ps1", ".bat", ".cmd", ".js", ".ts")
 COPIES = {"cp", "copy", "copy-item", "cpi", "mv", "move", "move-item", "mi"}
 NO_LOOK = re.compile(r"^mcp__ccd_|send_message|start_session")  # tools of the host and of messages: nothing of the work is seen in them
@@ -617,6 +445,24 @@ class Work:
             paths = []
         return paths, runs, folders, before
 
+    def read_back(self, did, files):
+        """6.2.0 (KI-657): those of FILES that the same line shows again after all in it that wrote or ran something: written, then read, in one
+        step. Another file shown is none, nor one shown before it was written, nor a look that gave nothing."""
+        command, shell = did.given.get("command"), "powershell" if did.name == "PowerShell" else "bash"
+        if not isinstance(command, str) or did.failed or did.later or not did.text.strip():
+            return []
+        try:
+            commands = list(self.guard.simple_commands(self.guard.strip_heredocs(command) if shell == "bash" else command, shell))
+            quiet = [n.lower() in LOOKING and not self.guard.writes_file(n, r) for n, r in commands] if shell == "bash" else [bool(SHOWS.match(f"{n} ")) for n, _ in commands]
+            last = max((k for k, only_looks in enumerate(quiet) if not only_looks), default=-1)
+            folders, seen = self.folders(did, commands), set()
+            for name, rest in commands[last + 1:]:
+                if SHOWS.match(f"{name} {' '.join(map(str, rest))} "):
+                    seen |= {pathlib.Path(self.place(w, f)) for w in rest if isinstance(w, str) and not re.search(r"[*?$]", w) for f in folders}
+        except Exception:  # noqa: BLE001 - a line nobody can read shows nothing
+            return []
+        return [f for f in files if f in seen]
+
     def copied(self, did, files):
         """Did this call only copy or move FILES here, their text as it was?"""
         command, shell = did.given.get("command"), "powershell" if did.name == "PowerShell" else "bash"
@@ -699,8 +545,9 @@ def last_change(calls, work, now=None):
         if files:
             if not did.failed and (runs > 1 or runs and "<<" in str(did.given.get("command")) and not re.search(r"(?:^|[\s;&|/])py(?:thon)?[\d.]*(?:\.exe)?\s[^\n|;&]*<<", str(did.given.get("command")))):
                 return None, [], None  # wrote it, then ran it, in one line
-            shown = [f for f in files if any(f.name in text for text in looked)]
-            small = all(f.name.lower().endswith(DOC_FILES) for f in files) or did.name == "Edit" and len(str(did.given.get("new_string") or "")) < DOC_BIG
+            back = work.read_back(did, files)
+            shown = [f for f in files if f in back or any(f.name in text for text in looked)]
+            small = all(f.name.lower().endswith(DOC_FILES + TABLE_FILES) for f in files) or did.name == "Edit" and len(str(did.given.get("new_string") or "")) < DOC_BIG
             return (None, [], None) if small and len(shown) == len(files) else (did, files, waits)
         if did.image and not did.failed or did.name.startswith("mcp__") and not NO_LOOK.search(did.name) and not did.failed:
             return None, [], None  # a picture, a page or an outside tool was looked at after the change
@@ -784,50 +631,88 @@ LISTED_ONLY = re.compile(r"\s*(?:ls|dir|find|stat|get-childitem|gci|git\s+(?:sta
 ALL_BYTES = 512 << 20
 
 
+BLOCK = 16 << 20
+
+
+def blocks_back(handle, low, high):
+    """The bytes from LOW to HIGH in pieces that end at a line, the last piece first."""
+    room = BLOCK
+    while high > low:
+        at = max(low, high - room)
+        handle.seek(at)
+        data = handle.read(high - at)
+        cut = data.find(b"\n", 0, len(data) - 1) + 1 if at > low else 0
+        if at > low and not cut:  # one line is longer than this
+            room *= 2
+            continue
+        yield data[cut:]
+        high, room = at + cut, BLOCK
+
+
 def in_record(path, texts, names, most=ALL_BYTES):
-    """(did one of TEXTS come from anybody but the assistant, the NAMES of files a call was given or the user named, is a part of the record gone). The
-    whole file, a line at a time; only a line that holds one of them is parsed."""
-    forms = lambda x: {json.dumps(x, ensure_ascii=plain)[1:-1].encode("utf-8") for plain in (True, False)}  # noqa: E731
-    texts, names = [(t, forms(t)) for t in texts], [(n, forms(n)) for n in names]
-    size, used, held = os.path.getsize(path), set(), False
-    cut = size > most
+    """(did one of TEXTS come from anybody but the assistant, NAMES of files a call was given or the user named, is a part of the record gone). 6.2.0: the newest
+    part first, and no further than the first that is found: what is shown was mostly printed just now. It is looked for in a whole piece at a time, and only a
+    line that holds it is parsed; every line was looked at once for every sentence, 10 seconds for 40 sentences in 700 MB."""
+    forms = lambda x: [json.dumps(x, ensure_ascii=plain)[1:-1].encode("utf-8") for plain in (False, True)]  # noqa: E731
+    wanted = [(x, kind, *forms(x)) for kind, xs in (("text", texts), ("name", names)) for x in xs]
+    size = os.path.getsize(path)
+    low = max(0, size - most)
 
     def strings(value):
         for item in value.values() if isinstance(value, dict) else value if isinstance(value, list) else ():
             yield from strings(item)
         if isinstance(value, str):
             yield value
+
+    def proof(raw, said, near):
+        """(a text of SAID, the names of NEAR) this line of the record proves."""
+        if b'"api-request-blob"' in raw[:400]:
+            return False, set()
+        try:
+            entry = json.loads(raw)
+        except ValueError:
+            return False, set()
+        if not isinstance(entry, dict):
+            return False, set()
+        message = entry.get("message") if isinstance(entry.get("message"), dict) else {}
+        parts = [c for c in message.get("content") if isinstance(c, dict)] if isinstance(message.get("content"), list) else []
+        if (message.get("role") or entry.get("type") or entry.get("role")) == "assistant":
+            used = set()
+            for c in parts:
+                given = c.get("input") if c.get("type") == "tool_use" and c.get("name") != "Glob" and isinstance(c.get("input"), dict) else {}
+                if not LISTED_ONLY.fullmatch(str(given.get("command") or "")):
+                    used.update(n for n in near if any(n in x for x in strings(given)))
+            return False, used
+        whole = "\n".join(strings(entry))
+        if any(t in whole for t in said):
+            return True, set()
+        answered = any(c.get("type") == "tool_result" for c in parts)
+        return False, {n for n in near if n in whole and not answered or re.search(re.escape(n) + r"[:-]\d+[:-]", whole)}  # the user, or a search that shows its lines
+
     with open(path, "rb") as handle:
-        handle.seek(max(0, size - most))
-        for raw in handle:
+        for data in blocks_back(handle, low, size):
+            escaped, lines = b"\\u" in data, {}
+            for x, kind, plain, ascii_ in wanted:
+                for form in (plain, ascii_) if escaped and ascii_ != plain else (plain,):
+                    at = data.find(form)
+                    while at >= 0:
+                        first, last = data.rfind(b"\n", 0, at) + 1, data.find(b"\n", at)
+                        last = len(data) if last < 0 else last
+                        lines.setdefault((first, last), {"text": set(), "name": set()})[kind].add(x)
+                        at = data.find(form, last)
+            for (first, last), held in sorted(lines.items(), reverse=True):
+                seen, used = proof(data[first:last], held["text"], held["name"])
+                if seen or used:
+                    return seen, used, size > most
+        handle.seek(low)
+        cut = size > most
+        for raw in handle:  # what came before is not in this file, when it was pressed together before the first result
             if b'"api-request-blob"' in raw[:400]:
                 continue
-            held = held or b'"tool_result"' in raw
-            if not held and (b'"compact_boundary"' in raw or re.search(rb'"isCompactSummary":\s*true', raw)):
-                cut = True  # what came before is not in this file
-            said, near = ([x for x, how in rows if any(f in raw for f in how)] for rows in (texts, names))
-            if not said and not near:
-                continue
-            try:
-                entry = json.loads(raw)
-            except ValueError:
-                continue
-            message = entry.get("message") if isinstance(entry, dict) and isinstance(entry.get("message"), dict) else {}
-            if not isinstance(entry, dict):
-                continue
-            parts = [c for c in message.get("content") if isinstance(c, dict)] if isinstance(message.get("content"), list) else []
-            if (message.get("role") or entry.get("type") or entry.get("role")) == "assistant":
-                for c in parts:
-                    given = c.get("input") if c.get("type") == "tool_use" and c.get("name") != "Glob" and isinstance(c.get("input"), dict) else {}
-                    if not LISTED_ONLY.fullmatch(str(given.get("command") or "")):
-                        used.update(n for n in near if any(n in x for x in strings(given)))
-                continue
-            whole = "\n".join(strings(entry))
-            if any(t in whole for t in said):
-                return True, used, cut
-            answered = any(c.get("type") == "tool_result" for c in parts)
-            used.update(n for n in near if n in whole and not answered or re.search(re.escape(n) + r"[:-]\d+[:-]", whole))  # the user, or a search that shows its lines
-    return False, used, cut
+            if cut or b'"tool_result"' in raw:
+                break
+            cut = b'"compact_boundary"' in raw or re.search(rb'"isCompactSummary":\s*true', raw) is not None
+    return False, set(), cut
 
 
 def shown_from_nowhere(message, settings, base, transcript):
@@ -835,10 +720,9 @@ def shown_from_nowhere(message, settings, base, transcript):
     record is gone, so nobody can tell. One proof that is real is enough. Source code and commands in a ``` block are no output.
     KI-485, the same in every language: a ``` block with a line in the form a test program prints its result in (evidence_record.result_line) that
     came back from no tool (nor from the user) is stopped for once. Any other block is only asked about ("remind": True): a summary by hand, a
-    form or an example is nothing wrong. The words for "done" (Chinese, English) still stop as before: the floor under the facts."""
+    form or an example is nothing wrong. 6.2.0 (DD-4210): whether the message says the work is done is not asked; no list of words can tell."""
     if any(m and not NO_REASON.fullmatch(m["why"]) for m in (NOT_TESTED.search(message), FROM_WHERE.search(message))):
         return {}
-    claim = done_claim(message, settings["stop_gate"].get("done_claim")) is not None
     blocks = []
     for block in FENCED.finditer(message):
         lines = [x.strip() for x in block[3].splitlines() if len(x.strip()) >= 4]
@@ -847,13 +731,13 @@ def shown_from_nowhere(message, settings, base, transcript):
     result = sibling("evidence_record").result_line
     forms = [part for lines in blocks for part in map(result, lines) if part]
     form = next((f for f in forms if "exit" not in f.lower()), forms[0] if forms else None)
-    named = sorted(set(sibling("gate_check").FILE_WORD.findall(FENCED.sub("", message)))) if claim or blocks else []
-    if not blocks and not named:
+    named = sorted(set(sibling("gate_check").FILE_WORD.findall(FENCED.sub("", message))))
+    if not blocks:
         return {}
     calls, start, _ = calls_of(transcript)
     if form and "exit" in form.lower() and any(c.name in ("Bash", "PowerShell") and (start is None or c.at >= start) for c in calls):
         form = None  # the platform does not print the exit code of a run that went well: one written by hand behind a run is no made-up result
-    if not (claim or form or any(start is None or c.at >= start for c in calls)):
+    if not (form or any(start is None or c.at >= start for c in calls)):
         return {}  # nothing was run or changed in this turn: talk
     now, files, size = rt.now_utc().timestamp(), {}, os.path.getsize(transcript)
     turn = (start or (calls[0].at if calls else rt.now_utc())).timestamp() - 2
@@ -864,7 +748,7 @@ def shown_from_nowhere(message, settings, base, transcript):
                 if not path.is_file():
                     continue
                 wrote = path.stat().st_mtime
-                if form and not claim:  # the result itself stands in the file the message names, or the file proves nothing about it
+                if form:  # the result itself stands in the file the message names, or the file proves nothing about it
                     if path.stat().st_size <= MOST_BYTES and form in path.read_text(encoding="utf-8", errors="replace"):
                         return {}
                     continue
@@ -875,22 +759,16 @@ def shown_from_nowhere(message, settings, base, transcript):
                     return {}  # written while this conversation ran, before the part whose calls are known
             except (OSError, ValueError, OverflowError):
                 pass
-    if not blocks and not files:
-        return {}
     texts = {x for lines in blocks for line in lines for x in (line, *(p.strip() for p in re.split(r"…|\.{3,}|⋯", line) if len(p.strip()) >= 8 and p.strip() != line))} | ({form} if form and len(form) >= 4 else set())
-    seen, used, cut = in_record(transcript, texts, files, ALL_BYTES if claim or form else MOST_BYTES)
+    seen, used, cut = in_record(transcript, texts, files, ALL_BYTES if form else MOST_BYTES)
     if seen or used:
         return {}
     if cut:
         return {"cut": True}
-    if blocks and (form or not claim):
-        words = form or " ⏎ ".join(blocks[0][:4])
-        text = sibling("hints").ask("回覆裡貼的這段不是這個對話裡任何工具跑出來的：", words, "這段是哪個指令跑出來的？", "沒跑就去跑一次再貼；是手寫的、別處抄的，就在旁邊寫明",
-                                    "用「出處：…」寫一行也可以；都不是就照原樣再停一次，會放行" if form else "給使用者照著做的指令或範例不用改")
-        return {"id": hashlib.sha256(words.encode("utf-8")).hexdigest()[:16], "why": "N13: " + text, "text": text, "remind": not form}
-    what = f"貼的輸出「{blocks[0][0][:60]}」不是這個對話裡任何工具跑出來的" if blocks else f"拿來當證明的 {'、'.join(list(files.values())[:3])} 是舊檔，這個對話沒有讀過也沒有寫過"
-    return {"id": hashlib.sha256(what.encode("utf-8")).hexdigest()[:16], "why": f"N13: {what}。你自己判斷：是拿它證明做完了，就真的跑一次再貼，或寫一行「出處：從哪裡來的」「沒測：原因」；"
-            "不是，就照原樣再停一次，會放行"}
+    words = form or " ⏎ ".join(blocks[0][:4])
+    text = sibling("hints").ask("回覆裡貼的這段不是這個對話裡任何工具跑出來的：", words, "這段是哪個指令跑出來的？", "沒跑就去跑一次再貼；是手寫的、別處抄的，就在旁邊寫明",
+                                "用「出處：…」寫一行也可以；都不是就照原樣再停一次，會放行" if form else "給使用者照著做的指令或範例不用改")
+    return {"id": hashlib.sha256(words.encode("utf-8")).hexdigest()[:16], "why": "N13: " + text, "text": text, "remind": not form}
 
 
 def began(path):
@@ -1166,57 +1044,12 @@ def overdue_lines(settings, base, now):
     return [f"OVERDUE {wo} ack_by={rt.iso(at)}" for wo, at in sibling("dispatch_check").overdue(text, now, rt.at(base, settings["stop_gate"]["state_dir"]))]
 
 
-PO_WORD = r"(?:(?<![A-Za-z0-9_])PO(?![A-Za-z0-9_]|-\d)|(?i:product owner)|產品負責人)"
-PO_PAUSE = re.compile("|".join((  # 5.1.0 (KI-293): why the work stopped, not what to do next
-    PO_WORD + r"[ \t]*(?:指示|要求|決定|交代|吩咐|說)的[ \t]*(?:暫停|停止|停工|收尾)(?!條件|規則|標準|使用|支援)",
-    r"(?:(?:依照?|照|按照?|根據|遵照)[ \t]*)?" + PO_WORD + r"[ \t]*的?[ \t]*(?:指示|要求|決定)[ \t]*(?:暫停|停止|停工|收尾)(?:中|了)?"
-    r"(?=[ \t]*(?:$|[。；;）)」』]|[，,、][ \t]*(?:等|沒有|目前|待)))",
-    r"\b(?i:paused|stopped|on hold)[ \t]+(?i:by|per|at)[ \t]+(?:(?i:the)[ \t]+)?" + PO_WORD +
-    r"(?i:'s[ \t]+(?:order|request|instruction|decision))?(?=[ \t]*(?:$|[.;)]))")))
-RELAY_LEAD = re.compile(  # another session and a word for saying, right before its quoted words
-    r"(?:總監|總管|協調者|會話|工作線|\b(?:session|worker|director|coordinator)\b)[^\n。；;「『“\"]{0,30}?"
-    r"(?:說|回報|回覆|表示|寫道?|轉述|來訊|通知|\b(?:said|says|reported|wrote|replied|relayed)\b)[ \t]*[:：,，]?[ \t]*$", re.I)
-PO_GRANT = re.compile(r"同意|核准|批准|准了|授權|\b(?:approv|agree|authori[sz])", re.I)
-
-
-def po_flagged(message, bases):
-    """5.1.0 (KI-293): dispatch_check.po_unsourced without what is no instruction of the writer's: a sentence naming
-    the pause the PO ordered, and the words of another session in quotes (or a `>` block under "<session> wrote:"). An
-    authorisation stays in: relayed or not, it needs its source. Line numbers and snippets are those of the message."""
-    check, lines, relayed = sibling("dispatch_check").po_unsourced, (message or "").splitlines(), False
-    blank = lambda hit: "＿" * len(hit.group(0))
-    out = []
-    for line in lines:
-        if line.lstrip().startswith(">"):
-            out.append("" if relayed and not PO_GRANT.search(line) else line)
-            continue
-        relayed = bool(RELAY_LEAD.search(line)) or (relayed and not line.strip())
-
-        def quoted(hit):
-            skip = RELAY_LEAD.search(line[:hit.start()]) and not PO_GRANT.search(hit.group(0))
-            return blank(hit) if skip else hit.group(0)
-
-        line = QUOTED.sub(quoted, line)
-        out.append(PO_PAUSE.sub(blank, line))
-    return [(n, lines[n - 1].strip()[:80]) for n, _ in check("\n".join(out), bases)]
-
-
-def po_unsourced(message, settings, base):
-    """4.0.0 B8c: the reason text when the message cites a PO instruction with no source, else None."""
-    found = po_flagged(message, [base, pathlib.Path.cwd()])
-    if not found:
-        return None
-    line, snippet = found[0]
-    return "PO: " + sibling("hints").ask(f"回覆第 {line} 行轉述使用者的指示，沒有寫出處：", snippet, "是使用者自己在哪裡說的？", "同一行加「出處：…」（原話檔或 DD-／PO-／OD- 編號）；轉述來的不算他同意",
-                                          "他沒說過就拿掉")
-
-
 # 5.0.0 (KI-156): the stops of this file, each with its purpose, why a reminder is not enough and closings it must let
 # through (rules_purpose_check.py check runs every negative through false_block_probe).
 BLOCK_RULES = [
     {"id": "N13", "purpose": "work that was changed is run or looked at before the turn ends, or the answer says it was not (6.0.0: from the "
-     "conversation; with none to read, a closing that says done must show the real output)", "why_not_remind": "a done claim with nothing to check is what made the PO redo work; the "
-     "turn can still add the output", "negatives": ["做到一半，下一步是跑測試", "Is it done?", "沒有完成，卡在登入",
+     "conversation, never from the words)", "why_not_remind": "work handed over with nobody having looked at it is what made the PO redo it; the "
+     "turn can still run it", "negatives": ["做到一半，下一步是跑測試", "Is it done?", "沒有完成，卡在登入",
                                                   "the build is half done; next I add the tests",
                                                   # 5.1.0 (KI-289): a plan, a part, quoted words, a name for something
                                                   "另外兩件做完再一起跟你報。", "只做完盤點，歸檔還沒開始",
@@ -1228,20 +1061,13 @@ BLOCK_RULES = [
                                                   "不能說已完成，因為測試還沒跑。", "預計下午三點全部完成。", "下載完成了 40%，繼續等。",
                                                   "工人說做完了，我正在驗收。", "The other team finished their API last week, so I "
                                                   "can start now."]},
-    {"id": "PO", "purpose": "a relayed PO instruction names its source", "why_not_remind": "it only blocks with "
-     "--strict or po_source_strict; by default it is a reminder", "negatives": [
-         "PO 說要先做 UI（出處：DD-016）", "下一步：跑 selftest", "the Director asked for a short report",
-         # 5.1.0 (KI-293): why the work stopped, and what another session wrote
-         "合法停止（PO 指示的暫停），沒有任何 WARN", "依 PO 指示暫停中，等下一個指令。", "總監回報：「PO 說先做 UI」，我這邊沒有動作。"]},
 ]
 
 
 def false_block_probe(rule_id, negative):
-    """True when the check RULE_ID would stop NEGATIVE (a closing message)."""
+    """True when the check RULE_ID would stop NEGATIVE (a closing message) by itself: nothing was changed, no tool was run."""
     if rule_id == "N13":
-        return done_claim(negative) is not None
-    if rule_id == "PO":
-        return bool(po_flagged(negative, []))
+        return any(sibling("evidence_record").result_line(line.strip()) for block in FENCED.finditer(negative) for line in block[3].splitlines())
     raise KeyError(rule_id)
 
 
@@ -1334,16 +1160,11 @@ def verdict(message, settings, base, now, strict=False, transcript=None, stopped
     if broken:
         text = f"有不是 UTF-8 的字元，那幾個字讀不出來：{'；'.join(broken)}。改掉那幾行，或用 UTF-8 存檔"
         result = {**result, "why": f"{result['why']} | {text}"} if result["state"] == "BLOCK" else {**result, "later": [*(result.get("later") or []), text]}
-    if strict or settings["stop_gate"].get("po_source_strict") is True:  # 6.1.0 (KI-515): a reading of words, so only where the project asked for it
-        po = po_unsourced(message, settings, base)
-        if po is not None:
-            result = {**result, "state": "BLOCK",
-                      "why": (result["why"] + " | " + po) if result["state"] == "BLOCK" else po + " | " + result["why"]}
     under_way = []
     try:
         fact = None if settings["stop_gate"].get("done_needs_output") is False else unverified(message, settings, base, transcript, now, under_way)
-    except Exception as error:  # noqa: BLE001 - facts nobody can read: the check by words still stands
-        fact, result = None, {**result, "notes": [*result["notes"], f"~ WARN N13 the conversation could not be read ({type(error).__name__}: {error}); judged by the words of the message"]}
+    except Exception as error:  # noqa: BLE001 - facts nobody can read are said, and no guess is made
+        fact, result = None, {**result, "notes": [*result["notes"], f"~ WARN N13 the conversation could not be read ({type(error).__name__}: {error}): nobody looked whether what was changed was checked"]}
     if under_way and under_way[0]["id"] != stopped:
         result = {**result, "runs": runs_line(under_way[0])}
     if fact is not None:
@@ -1362,14 +1183,7 @@ def verdict(message, settings, base, now, strict=False, transcript=None, stopped
         names = "、".join(fact["files"][:3]) + (f" 等 {len(fact['files'])} 個檔案" if len(fact["files"]) > 3 else "")
         why = (f"N13: 改了 {names} 之後（{fact['at'].astimezone():%H:%M}），還沒有跑過、開起來看過，或跑過但失敗。補一次驗證，或在回覆裡寫一行「沒測：原因」，兩種都會放行；同一次修改只停這一次")
         return {**result, "state": "BLOCK", "changed": fact["id"], "why": why + " | " + result["why"] if result["state"] != "BLOCK" else result["why"] + " | " + why}
-    claim = tried(result["notes"], "回覆有沒有附結果", lambda: output_missing(message, settings, base, now, transcript), None)
-    if claim is None:
-        return result
-    why = (f"N13: 讀不到這個對話做過什麼，只看到回覆裡有「{claim}」，沒有附結果。你自己判斷：是在說做完了，就貼指令輸出（``` 段）、寫出這次產生的檔或證據紀錄，"
-           "不能驗證就寫一行「沒測：原因」；不是，就照原樣再停一次，會放行")
-    if result["state"] == "BLOCK":
-        return {**result, "why": result["why"] + " | " + why}
-    return {**result, "state": "BLOCK", "why": why + " | " + result["why"]}
+    return result
 
 
 def handed_out(transcript):
@@ -1522,7 +1336,7 @@ def keep_for_agent(call, base, lines, now, said=()):
     try:
         session, state = str(call.get("session_id") or "-"), rt.state_home(base)
         rt.keep_for_model(state, f"stop:{session}", lines, session, now, "上一次停下時的提醒（使用者看得到，你當時收不到）：", said)
-        sibling("notices").project_check(state, now=now)
+        sibling("notices").project_check(state, now=now, apart=True)
         sibling("heard").hear(state.parent, call)  # KI-375: for the start of the next round
     except Exception:  # noqa: BLE001 - a reminder never changes what the gate decided
         pass

@@ -209,7 +209,7 @@ def test_610_541_its_own_temporary_files(tmp):
             ("where it lies", "no temporary folder", "            if root is None or full", "            root = root or os.path.dirname(full)\n            if full"),
             ("evidence", "evidence", " or any((full + \"/\").startswith(e + \"/\") or (e + \"/\").startswith(full + \"/\") for e in evidence):\n                return False", ":\n                return False"),
             ("a link in it", "a link in it leads outside", "            if is_link(info) or one.name", "            if one.name"), ("a repository in it", "a repository in it", ' or one.name.lower() == ".git"', ""),
-            ("history", "was in git once", ' or git_text(base, "log", "--all", "-1", "--format=%h", "--", path) != ""', ""), ("a report in it", "a report in it", "if any(HANDED.search(os.path.basename(p)) for p, _ in found) or not made_alone", "if not made_alone"),
+            ("history", "was in git once", '            if found is None or load_runtime().git_folders(base)[0] and (git_text(base, "ls-files", "--", path) != "" or git_text(base, "log", "--all", "-1", "--format=%h", "--", path) != ""', '            if found is None or load_runtime().git_folders(base)[0] and (git_text(base, "ls-files", "--", path) != ""'), ("a report in it", "a report in it", "if any(HANDED.search(os.path.basename(p)) for p, _ in found) or not made_alone", "if not made_alone"),
             ("a report names it", "a report names it", "            if named_in_papers([full], papers", "            if False and named_in_papers([full], papers"), ("other conversations", "another conversation wrote into it", "    for talk in others:\n", "    for talk in ():\n"),
             ("a subagent at work", "of a subagent at work", "        if time.time() - os.path.getmtime(path) > AT_REST or re", "        if True or re"), ("what is not there", "a wildcard that takes nothing", "                return False  # nothing is there now", "                pass  # nothing is there now"), ("filled just before", "filled just before", "                return False  # what this line puts", "                pass  # what this line puts")):
         module = mutant(TOOLS / "hook_guard.py", [(old, new)], "f610_541_own")
@@ -261,3 +261,107 @@ def test_610_deploys_wait_for_a_yes(tmp):
     check("610 deploy: looking, building, trying and git rm are not", not any(asks(x) for x in go), [x for x in go if asks(x)])
     piece = guard.run_action("npx vercel@latest deploy --prod", "bash", str(repo), guard.load_rules(str(TOOLS / "guard_rules.json")))[0]
     check("610 deploy: a yes names the program, not npx", piece["head"] == "npx vercel@latest", piece)
+
+
+def room_655(top):
+    """({name: (the thing, may it be offered)}, room): a line of work made test output, and its own progress file says what lies there."""
+    k = Own541(top)
+    _write_text(k.repo / "DIRECTOR" / "director_work.json", json.dumps({"runtime": {"temp": {"dirs": [], "evidence": ["../evidence"]}}}))
+    for who in ("boss", "a2", "other1"):
+        k.path(who).write_text("", encoding="utf-8")
+    put_541(k.repo, "src/keep.txt", "runs/old_one/a.txt", "runs/tracked/a.txt")
+    git = lambda *argv: subprocess.run(["git", "-C", str(k.repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *argv], check=True, capture_output=True, encoding="utf-8")  # noqa: E731
+    git("add", "src", "runs/tracked")
+    git("commit", "-q", "-m", "x")
+    _write_text(k.repo / "RESUME_theirs.md", "runs/theirs_note 還要用\n")
+    time.sleep(4.5)
+    own = ("one", "two", "three", "kept_word", "話 資料", "used", "reported", "ordered", "packed", "theirs_note", "both_notes", "linked", "has_report", "restless", "once", "v1.2")
+    for name in own:
+        k.ran("a1", f'python tools/sim.py --out "runs/{name}"', lambda name=name: put_541(k.repo / "runs" / name, "a.txt", "deep/b.bin"), ended=False)
+    k.ran("a1", "python tools/sim.py --out evidence/run9", lambda: put_541(k.repo / "evidence/run9", "a.txt"), ended=False)
+    k.ran("a1", f"ln -s ../../src {k.repo.as_posix()}/runs/linked/way", lambda: junction_541(k.repo / "runs/linked/way", k.repo / "src"), ended=False)
+    k.ran("a1", "python report.py --to runs/has_report", lambda: put_541(k.repo / "runs/has_report", "REPORT_1.md"), ended=False)
+
+    def write(who, rel, text, said=None):
+        k.ran(who, "", lambda: f502_write(k.repo, {rel: text}), tool="Write", ended=False, file_path=str(k.repo / rel), content=text if said is None else said)
+    lines = [f"- runs/{name}{'/' if name == 'three' else ''}：可以刪" for name in own if name not in ("theirs_note", "kept_word")] + ["- runs/kept_word：這份要留，給下一輪比", "- runs/old_one、runs/tracked：以前的", "- evidence/run9：證據", "- runs/late：可以刪"]
+    write("a1", "RESUME_sim.md", "\n".join(lines) + "\n")
+    write("a1", "REPORT_sim.md", "結果在 runs/reported\n")
+    write("a1", "DIRECTOR/orders/WO-007.md", "完成條件：看 runs/ordered\n")
+    write("a1", "REVIEW_pack.md", "請看 runs/packed\n")
+    write("a1", "RESUME_changed.md", "runs/restless 可以刪\n")
+    write("other1", "RESUME_other.md", "- runs/both_notes 我也要用\n")
+    k.ran("other1", "cat runs/used/a.txt")
+    k.ran("a2", "cat RESUME_sim.md", ended=False)  # another one only read the progress file
+    blob = git("hash-object", "-w", "src/keep.txt").stdout.strip()  # runs/once was in the history once; the file itself is not touched
+    git("update-index", "--add", "--cacheinfo", f"100644,{blob},runs/once/a.txt")
+    git("commit", "-q", "-m", "y")
+    git("rm", "-q", "--cached", "runs/once/a.txt")
+    git("commit", "-q", "-m", "z")
+    time.sleep(4.5)
+    _write_text(k.repo / "RESUME_changed.md", "runs/restless 不要刪\n")  # nobody's call: somebody else changed it
+    return {"its own output": ("runs/one", True), "a second one": ("runs/two", True), "a name with dots": ("runs/v1.2", True), "the note says keep: shown, not guessed": ("runs/kept_word", True), "a name with a blank": ("runs/話 資料", True),
+            "another line uses it": ("runs/used", False), "a report names it": ("runs/reported", False), "an order names it": ("runs/ordered", False), "a review pack names it": ("runs/packed", False),
+            "the progress file of another line names it": ("runs/theirs_note", False), "two lines name it": ("runs/both_notes", False), "same name, there before": ("runs/old_one", False), "in git": ("runs/tracked", False), "was in git once": ("runs/once", False), "a file in it that no call of it named": ("runs/three/a.txt", False),
+            "a link in it": ("runs/linked", False), "a report in it": ("runs/has_report", False), "evidence": ("evidence/run9", False), "its note was changed by somebody else": ("runs/restless", False), "not there": ("runs/late", False)}, k
+
+
+def test_620_655_its_own_progress_file_does_not_stop_the_move(tmp):
+    """KI-655: a line of work could not clear away its own test output, because its own progress file named it. It may now move it to the recycle folder, never
+    delete it, after it was shown the lines that name it. Every other reason stands: another line, a report, an order, git, evidence, a link, not known."""
+    cases, k = room_655(tmp)
+    (tmp / "far").mkdir()
+    show = lambda text: (re.search(r"照抄：\n  ([^\n]+)", text) or [None, None])[1]  # noqa: E731
+
+    def looked(module, *only):
+        """{case: what the stop of the delete says}"""
+        module.DELETE_CHECK["skip"] = []
+        with far_temp_541(tmp / "far"):
+            return {name: (module.asks_first(k.call(f'rm -rf "{path}"', "a1")) or [None, None, ""])[2] for name, (path, _) in cases.items() if not only or name in only}
+    guard = load_tool_240("hook_guard")
+    said = looked(guard)
+    check("620 655 a delete itself is stopped, but for what git gives back and what is not there", {n for n, text in said.items() if not text} == {"in git", "not there"}, [n for n, text in said.items() if not text])
+    good, bad = [n for n, (_, may) in cases.items() if may], [n for n, (_, may) in cases.items() if not may]
+    check(f"620 655 its own ({len(good)}): the line that moves it, and what its note says", all("--trash" in (show(said[n]) or "") and "--noted" in show(said[n]) and "RESUME_sim.md:" in said[n] for n in good), {n: said[n] for n in good if "--noted" not in (show(said[n]) or "") or "RESUME_sim.md:" not in said[n]})
+    check("620 655 a note that says keep is there to be read", "這份要留，給下一輪比" in said["the note says keep: shown, not guessed"] and "寫著要留，就不要搬" in said["the note says keep: shown, not guessed"])
+    check(f"620 655 the others ({len(bad)}): asked, nothing offered", not any(show(said[n]) for n in bad), {n: said[n] for n in bad if show(said[n])})
+    move = f'python -I -X utf8 "{(TOOLS / "delete_guard.py").as_posix()}" --trash '
+    with far_temp_541(tmp / "far"):
+        ask = lambda line, who="a1": guard.asks_first(k.call(line, who))  # noqa: E731
+        check("620 655 the line that was given goes", all(ask(show(said[n])) is None for n in good), [n for n in good if ask(show(said[n]))])
+        check("620 655 by hand with --noted: the others stay", all(ask(f'{move}"{cases[n][0]}" --noted') is not None for n in bad if n != "not there"), [n for n in bad if n != "not there" and ask(f'{move}"{cases[n][0]}" --noted') is None])
+        first = ask(f'{move}"runs/one"')
+        check("620 655 without --noted: the lines first, then the line that goes", first is not None and "RESUME_sim.md:" in first[2] and "--noted" in (show(first[2]) or "") and ask(show(first[2])) is None, first)
+        check("620 655 another line of work may not", ask(show(said["its own output"]), "a2") is not None)
+        check("620 655 nor one whose conversation cannot be read", guard.asks_first({**k.call(show(said["its own output"]), "a1"), "transcript_path": "gone.jsonl"}) is not None)
+    env = dict(os.environ, TEMP=str(tmp / "far"), TMP=str(tmp / "far"), TMPDIR=str(tmp / "far"))
+
+    def do(line):
+        with own_clock():
+            return subprocess.run([sys.executable, *shlex.split(line)[1:]], cwd=k.repo, env=env, capture_output=True, encoding="utf-8", timeout=120)
+    files = lambda: {p.relative_to(k.repo).as_posix(): p.read_bytes() for p in (k.repo / "runs/one").rglob("*") if p.is_file()}  # noqa: E731
+    was, moved = files(), do(show(said["its own output"]))
+    check("620 655 moved, with the lines of the note", moved.returncode == 0 and not (k.repo / "runs/one").exists() and "RESUME_sim.md:1 " in moved.stdout and "可以刪" in moved.stdout, (moved.stdout, moved.stderr))
+    kept = [json.loads(x) for x in (k.repo / ".dw_trash/INDEX.jsonl").read_text(encoding="utf-8").splitlines()]
+    check("620 655 the lines are kept in the list, and the list shows them", len(kept) == 1 and "RESUME_sim.md:1 " in kept[0]["named_by"][0] and "RESUME_sim.md:1 " in do(f'python "{TOOLS / "delete_guard.py"}" --trash-list').stdout, kept)
+    listed = "\n".join(load_tool_240("delete_guard").trash_places(k.repo))
+    check("620 655 how much lies there and since when", "MB" in listed and "放了 0 天" in listed, listed)
+    check("620 655 the health report says it", any(n == "trash" and "最久的放了" in d for _, n, d in load_tool_240("doctor").health_rows(k.repo)))
+    opened = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "resume_inject.py"), "--file", str(k.repo / "RESUME_sim.md")], cwd=k.repo, env=env, capture_output=True, encoding="utf-8", input="", timeout=120)
+    check("620 655 and so does the start of the work", "TRASH 回收處現在" in opened.stdout, opened.stdout[-800:] + opened.stderr)
+    with far_temp_541(tmp / "far"):
+        for line in ("rm -rf .dw_trash", "rm -rf .dw_trash/*"):
+            stop = guard.asks_first(k.call(line, "a1"))
+            check(f"620 655 emptying it waits for him, with the list first: {line}", stop is not None and not show(stop[2]) and "--trash-list" in stop[2], stop)
+    back = do(re.search(r"找回：(.+)", moved.stdout)[1])
+    check("620 655 it comes back as it was", back.returncode == 0 and was and files() == was, back.stdout)
+    for name, case, swap in (("a report counts as a note", "a report names it", ('NOTED, PROGRESS = "--noted", re.compile(r"(?i)^resume.*', 'NOTED, PROGRESS = "--noted", re.compile(r"(?i)^(?:resume|report).*')),
+                             ("whose the thing is", "same name, there before", ("    if not made_alone(call, path, found, end) or not made_alone(call, note,", "    if not made_alone(call, note,")),
+                             ("whose the note is", "its note was changed by somebody else", ("(note, os.lstat(note))], end, reads=True):\n        return False\n    said = []", "(note, os.lstat(note))], end, reads=True):\n        pass\n    return True\n    said = []")),
+                             ("in git", "was in git once", ('    if found is None or load_runtime().git_folders(base)[0] and (git_text(base, "ls-files", "--", path) != "" or git_text(base, "log", "--all", "-1", "--format=%h", "--", path) != ""):\n        return False\n    if not made_alone(call, path, found, end) or',
+                                                   "    if found is None:\n        return False\n    if"))):
+        module = mutant(TOOLS / "hook_guard.py", [swap], "f620_655")
+        if module is not None:
+            killed(f"620 655 {name}", bool(show(looked(module, case)[case])))
+    old = mutant(TOOLS / "hook_guard.py", [("    return None if notes is None else own\n", "    return None\n")], "f620_655")
+    check("620 655 killed: without it its own output is asked about", old is None or not show(looked(old, "its own output")["its own output"]))

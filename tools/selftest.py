@@ -2124,7 +2124,7 @@ def test_hook_rules(tmp):
                 # 5.0.0 (KI-165; C1A rulings 19-20 for G11): a G10 / G11 ask with no delete_guard record is a deny
                 want = "deny" if rule["id"] in ("G10", "G11") and decision == "ask" else decision
                 # 6.0.0 (KI-418): what waits for the user's yes stops for the Director too, in every mode; G42 waits to be registered
-                want = {"G20": "deny", "G45": "deny", "G53": "deny", "G59": "deny", "G42": "look"}.get(rule["id"], want) if decision == "ask" else want
+                want = {"G20": "deny", "G45": "deny", "G53": "deny", "G59": "deny", "G60": "deny", "G61": "deny", "G42": "look"}.get(rule["id"], want) if decision == "ask" else want
                 want = "deny" if rule["id"] == "G55" and n == 0 else want  # 6.1.0 (KI-504): a line of his that goes stops
                 check(f"{rule['id']} example_block {n}", call, profile, "silent" if decision == "none" else f"{want}:{rule['id']}")
             for n, call in enumerate(rule["example_allow"] if isinstance(rule["example_allow"], list) else [rule["example_allow"]]):
@@ -22158,24 +22158,9 @@ def test_safety_400(tmp):
     check("n13: the real check names the missing output", any("no real output" in p for p in gc.check_report(no_output, [], rep)))
     st = copy_samples(d / "stop", "stop_done.json", "RS_done.md", "usage_ok.json")
     args = ["--hook", "stop", "--config", st / "stop_done.json", "--now", "2026-12-04T12:00:00Z"]
-    claim = {"session_id": "s2", "last_assistant_message": "all done"}
-    code, out = sf_hook_400("stop_gate.py", args, claim, st)
-    check("n13 stop: done with no output blocks", code == 2 and "STOP_GATE: BLOCK" in out and "N13" in out, out)
-    code, out = sf_hook_400("stop_gate.py", args, claim, st)
-    check("n13 stop: the same claim again only reminds (blocked once)", code == 0 and "STOP_GATE: REMIND" in out, out)
-    code, out = sf_hook_400("stop_gate.py", args, dict(claim, session_id="s3", stop_hook_active=True), st)
-    check("n13 stop: stop_hook_active only reminds", code == 0 and "STOP_GATE: BLOCK" not in out, out)
-    code, out = sf_hook_400("stop_gate.py", args, {"session_id": "s4", "last_assistant_message":
-                                                   "all done\n```\nunit 12/12 passed\n```"}, st)
-    check("n13 stop: done with the output pasted passes", code == 0 and out == "", out)
-    code, out = sf_hook_400("stop_gate.py", args, {"session_id": "s5", "last_assistant_message": "not done yet"}, st)
-    check("n13 stop: 'not done' is no done claim", code == 0 and "N13" not in out, out)
-    settings, base = rt.load_runtime(str(st / "stop_done.json"))
-    module = mutant(TOOLS / "stop_gate.py", [("    claim = tried(result[\"notes\"], \"回覆有沒有附結果\", lambda: output_missing(message, settings, base, now, transcript), None)", "    claim = None")],
-                    "n13_stop_no_output")
-    if module is not None:
-        at = datetime.datetime(2026, 12, 4, 12, tzinfo=datetime.timezone.utc)
-        killed("n13: a done claim with no output would stop", module.evaluate("all done", settings, base, at)["state"] != "BLOCK")
+    for number, said in enumerate(("all done", "全部做完了", "not done yet", "all done\n```\nunit 12/12 passed\n```")):
+        code, out = sf_hook_400("stop_gate.py", args, {"session_id": f"s{number}", "last_assistant_message": said}, st)
+        check(f"n13 stop: {said[:10]!r} alone stops nothing (6.2.0)", code == 0 and "N13" not in out, out)
 
     # ---- DW6: the director does not write; a worker does ----
     roles = copy_samples(d / "roles", "roles.json")
@@ -22868,26 +22853,22 @@ def test_runtime_known_400(tmp):
         if module is not None:
             killed(name, wrong(module))
 
-    # ---- item 2: a relayed PO instruction needs its source ----
+    # ---- item 2: what an order serves is a record, not a sentence about the PO (6.2.0: the field is read, the sentences are not) ----
     (d / "po_words.md").write_text("PO 原話\n", encoding="utf-8")
-    cases = (("PO 12-05：「全部修完」", True), ("PO 說可以直接合併。 出處: DD-016", False), ("由 PO 決定美術", False),
-             ("請 PO 核准後再做", False), ("依 PO 指示，先做 B8c。\n- 出處: NONE", True),
-             ("依 PO 指示，先做 B8c。\n- 出處: po_words.md", False), ("The PO said ship it.", True),
-             ("Per the PO, skip the test (see po_words.md).", False), ("Ask the PO whether to skip.", False),
-             ("PO 本人或總監任一方同意即可", False), ("PO 說可以 (見 gone.md)", True),
-             ("```\nPO 說 inside a fence\n```", False), ("repo said; PO_ERROR said", False))
-    wrong_cases = [t for t, want in cases if bool(dc.po_unsourced(t, [d])) != want]
-    check("b8c PO source: cited without a source is found, sourced / asking / fenced text is not", not wrong_cases,
-          str(wrong_cases))
-    (d / "order_po.md").write_text("LANG = zh-Hant-TW\nPO 12-05 說：先做 B8c。\n", encoding="utf-8")
-    (d / "order_po_ok.md").write_text("LANG = zh-Hant-TW\nPO 12-05 說：先做 B8c。\n出處: DD-016\n", encoding="utf-8")
-    expect("b8c PO source: an order citing the PO with no source warns", "dispatch_check.py", 0, "--order",
-           d / "order_po.md", says=["~ WARN PO_UNSOURCED", "line 2", "PO_SOURCE: WARN files=1 warnings=1"])
+    cases = (("TRACES_TO: PO 說可以", True), ("TRACES_TO: DD-016", False), ("TRACES_TO: po_words.md", False), ("TRACES_TO: 「全部修完」", False), ("TRACES_TO: NONE", False),
+             ("PO 12-05 說：先做 B8c。", False), ("依 PO 指示，先做 B8c。", False), ("The PO said ship it.", False))
+
+    def unsourced(module, text):
+        (d / "order_po.md").write_text(f"LANG = zh-Hant-TW\n{text}\n", encoding="utf-8")
+        return bool(module.source_warnings(d / "order_po.md"))
+    wrong_cases = [text for text, want in cases if unsourced(dc, text) != want]
+    check("b8c PO source: the field says what it serves, or is asked about; a sentence is not", not wrong_cases, str(wrong_cases))
+    unsourced(dc, cases[0][0])
+    expect("b8c PO source: an order that serves nothing with a number warns", "dispatch_check.py", 0, "--order",
+           d / "order_po.md", says=["~ WARN PO_UNSOURCED", "PO_SOURCE: WARN files=1 warnings=1"])
     expect("b8c PO source: --strict blocks it", "dispatch_check.py", 1, "--order", d / "order_po.md", "--strict")
-    expect("b8c PO source: the next 出處 line is a source", "dispatch_check.py", 0, "--order", d / "order_po_ok.md",
-           "--strict", says="PO_SOURCE: OK files=1 warnings=0")
-    expect("b8c PO source: a closing report is checked too (--report)", "dispatch_check.py", 1, "--report",
-           d / "order_po.md", "--strict", says="~ WARN PO_UNSOURCED")
+    expect("b8c PO source: a report has no such field", "dispatch_check.py", 0, "--report", d / "order_po.md", "--strict", says="PO_SOURCE: OK files=1 warnings=0")
+    expect("b8c PO source: a report nobody can read is named", "dispatch_check.py", 1, "--report", d / "order_gone.md", "--strict", says="~ WARN PO_UNSOURCED")
     logdir = d / "polog"
     (logdir / "orders").mkdir(parents=True)
     (logdir / "DIRECTOR_LOG.md").write_text(f"DISPATCH WO-7 rev=1 sha={'0' * 64} | class=dev effort=high\n",
@@ -22895,43 +22876,17 @@ def test_runtime_known_400(tmp):
     shutil.copy(d / "order_po.md", logdir / "orders" / "WO-7.md")
     code, out = run("dispatch_check.py", "--log", logdir / "DIRECTOR_LOG.md")
     check("b8c PO source: --log checks the dispatched order and counts it as a warning",
-          "~ WARN PO_UNSOURCED WO-7 WO-7.md line 2" in out and "warnings=1" in out, out)
+          "~ WARN PO_UNSOURCED WO-7 WO-7.md" in out and "warnings=1" in out, out)
+    module = mutant(TOOLS / "dispatch_check.py", [("    if not said or re.search(", "    if True or re.search(")], "b8c_po_field")
+    if module is not None:
+        killed("b8c_po_field", not unsourced(module, cases[0][0]))
     gate_dir = d / "po_gate"
     gate_dir.mkdir()
     (gate_dir / "RESUME_STATE.md").write_text("## TODO\n- [x] done\n", encoding="utf-8")
     gcfg = gate_dir / "director_work.json"
-    gcfg.write_text(json.dumps({"runtime": {"stop_gate": {"done_needs_output": False}}}), encoding="utf-8")
-    msg = "PO 說今天先停。"
-    expect("b8c PO source: the closing check looks at it only where the project asked (6.1.0)", "stop_gate.py", 0, "check", "--config", gcfg, "--message", msg,
-           says="STOP_GATE: PASS", lacks="PO:")
-    expect("b8c PO source: the closing check blocks with --strict", "stop_gate.py", 1, "check", "--config", gcfg,
-           "--message", msg, "--strict", says="STOP_GATE: BLOCK")
-    expect("b8c PO source: a sourced citation passes", "stop_gate.py", 0, "check", "--config", gcfg, "--message",
-           msg + " 出處: DD-016", "--strict", says="STOP_GATE: PASS")
-    gcfg.write_text(json.dumps({"runtime": {"stop_gate": {"done_needs_output": False, "po_source_strict": True}}}),
-                    encoding="utf-8")
-    expect("b8c PO source: runtime.stop_gate.po_source_strict blocks", "stop_gate.py", 1, "check", "--config", gcfg,
-           "--message", msg, says="STOP_GATE: BLOCK")
-    settings_g, base_g = rt.load_runtime(str(gcfg))
-    at = datetime.datetime(2026, 12, 5, 1, tzinfo=datetime.timezone.utc)
-    for name, path, swaps, wrong in (
-            ("b8c_po_source_ignored", "dispatch_check.py", [("        if po_sourced(line, bases) or (",
-                                                             "        if False and (")],
-             lambda m: bool(m.po_unsourced("PO 說可以合併。出處: DD-016", [d]))),
-            ("b8c_po_ask_counted", "dispatch_check.py", [("if not PO_ASK.search(line[max(0, m.start() - 12):m.start()])]",
-                                                          "if True]")],
-             lambda m: bool(m.po_unsourced("由 PO 決定美術", [d]))),
-            ("b8c_po_never_found", "dispatch_check.py", [("        if not cited:\n            continue",
-                                                          "        if True:\n            continue")],
-             lambda m: not m.po_unsourced("PO 說可以合併。", [d])),
-            ("b8c_po_not_strict", "stop_gate.py", [('    if strict or settings["stop_gate"].get("po_source_strict") '
-                                                    'is True:', "    if False:")],
-             lambda m: m.evaluate(msg, settings_g, base_g, at)["state"] != "BLOCK"),
-            ("b8c_po_not_checked", "stop_gate.py", [("        po = po_unsourced(message, settings, base)", "        po = None")],
-             lambda m: m.evaluate(msg, settings_g, base_g, at)["state"] != "BLOCK")):
-        module = mutant(TOOLS / path, swaps, name)
-        if module is not None:
-            killed(name, wrong(module))
+    gcfg.write_text(json.dumps({"runtime": {"stop_gate": {"po_source_strict": True}}}), encoding="utf-8")
+    expect("b8c PO source: the closing check reads no sentence, also where an old project asked for it", "stop_gate.py", 0, "check", "--config", gcfg,
+           "--message", "PO 說今天先停。", "--strict", says="STOP_GATE: PASS", lacks="PO:")
 
     # ---- item 3: lock registry shared by projects ----
     shared = d / "shared"
@@ -23081,6 +23036,7 @@ def test_runtime_known_400(tmp):
         {"id": "wake-5h", "at": "2026-12-04T03:00:00Z", "by": "stop_gate.py wake"},
         {"id": "b", "at": "2026-12-05T03:00:00Z", "by": "x"}]}), encoding="utf-8")
     settings_l, base_l = rt.load_runtime(str(lcfg))
+    at = datetime.datetime(2026, 12, 5, 1, tzinfo=datetime.timezone.utc)
     for name, swaps, wrong in (
             ("b8c_done_listed", [('        if t.get("done"):\n            continue', '        if False:\n            continue')],
              lambda m: any(" a " in f" {x} " for x in m.timer_lines(settings_l, base_l, at)[0])),
@@ -24637,11 +24593,6 @@ def test_guard_fixes_400b9a(tmp):
                                                                         "wake_windows": []}}}), encoding="utf-8")
     (sgd / "RESUME_STATE.md").write_text("# R\n## TODO\n- [x] a\n", encoding="utf-8")
     settings_sg, base_sg = rt.load_runtime(str(sgd / "cfg.json"))
-    for message in ("The upload completed; next I will run tests.", "這個問題已完成一半…", "Is it done? Let me check.",
-                    "half done, the rest follows", "測試尚未完成。"):
-        check(f"b9a P2-4: {message!r} is no done claim", sg.done_claim(message) is None, sg.done_claim(message))
-    for message in ("全部完成。", "all done.", "Done: the report is written."):
-        check(f"b9a P2-4: {message!r} is a done claim", sg.done_claim(message) is not None, message)
     now = rt.now_utc()
     old = time.time() - 2 * 86400
     (sgd / "README.md").write_text("x\n", encoding="utf-8")
@@ -24652,7 +24603,7 @@ def test_guard_fixes_400b9a(tmp):
     ten = time.time() - 600
     (sgd / "ten.log").write_text("ok\n", encoding="utf-8")
     os.utime(sgd / "ten.log", (ten, ten))
-    missing = lambda message, transcript=None: sg.output_missing(message, settings_sg, base_sg, now, transcript)  # noqa: E731
+    missing = lambda message, transcript=None: None if sg.real_output(message, settings_sg, base_sg, now, transcript) else message  # noqa: E731
     check("b9a P2-4: a file that only exists (old README.md) is no output", missing("全部完成，見 README.md。") is not None)
     check("b9a P2-4: a file written in this turn is output", missing("全部完成，見 run.log。") is None)
     check("b9a P2-4: an evidence record is output however old", missing("all done, see ev.json") is None)
@@ -24673,31 +24624,16 @@ def test_guard_fixes_400b9a(tmp):
     check("b9a P2-4: a file written before this turn's prompt is no output (transcript)",
           missing("all done, see ten.log", t) is not None)
     check("b9a P2-4: with no transcript a file within output_fresh_s counts", missing("all done, see ten.log") is None)
-    code, out = sf_hook_400("stop_gate.py", ["--hook", "stop", "--config", sgd / "cfg.json"],
-                            {"session_id": "s1", "last_assistant_message": "全部完成，見 README.md。"}, sgd)
-    check("b9a P2-4: the stop hook blocks a done claim that names only an old file", code == 2 and "N13" in out, out)
-    code, out = sf_hook_400("stop_gate.py", ["--hook", "stop", "--config", sgd / "cfg.json"],
-                            {"session_id": "s2", "last_assistant_message": "Is it done? Let me check."}, sgd)
-    check("b9a P2-4: the stop hook lets a question pass", code == 0 and "N13" not in out, out)
-    module = mutant(TOOLS / "stop_gate.py", [('        if end and end.group(0) in "?？":', "        if False:")],
-                    "b9a_question_is_claim")
-    if module is not None:
-        killed("b9a P2-4: a question would be a done claim", module.done_claim("Is it done? Let me check.") is not None)
-    module = mutant(TOOLS / "stop_gate.py", [("if NOT_BEFORE.search(before[-8:]) or PART_BEFORE.search(before) or PART_AFTER.search(after):",
-                                              "if NOT_BEFORE.search(before[-8:]):")], "b9a_partial_is_claim")
-    if module is not None:
-        killed("b9a P2-4: 'completed; next' would be a done claim",
-               module.done_claim("The upload completed; next I will run tests.") is not None)
     module = mutant(TOOLS / "stop_gate.py", [("fresh = path.is_file() and (", "fresh = path.is_file() or (")],
                     "b9a_any_file_is_output")
     if module is not None:
         killed("b9a P2-4: an old README.md would count as output",
-               module.output_missing("全部完成，見 README.md。", settings_sg, base_sg, now) is None)
+               bool(module.real_output("全部完成，見 README.md。", settings_sg, base_sg, now)))
     module = mutant(TOOLS / "stop_gate.py", [("        if seen is None or any(x in seen for x in lines):", "        if True:")],
                     "b9a_any_block_is_output")
     if module is not None:
         killed("b9a P2-4: a ``` block no tool printed would count as output",
-               module.output_missing("all done\n```\nunit 99/99 passed\n```", settings_sg, base_sg, now, t) is None)
+               bool(module.real_output("all done\n```\nunit 99/99 passed\n```", settings_sg, base_sg, now, t)))
     # B9c: a relative file name is looked up from base and from the current folder only when it is in the workspace
     # (WSL run of 3844276: the runner's fresh clone was the current folder and its new README.md counted as output).
     other = d / "sg_other"
@@ -24721,24 +24657,24 @@ def test_guard_fixes_400b9a(tmp):
         check("b9c P2-4: an unrelated current folder is not looked in",
               sg.output_roots(base_sg) == [base_sg.resolve()], sg.output_roots(base_sg))
         check("b9c P2-4: a <repo>/../DIRECTOR config, current folder outside that workspace: no output",
-              sg.output_missing("all done, see done.log", settings_ws, base_ws, now) is not None)
+              not sg.real_output("all done, see done.log", settings_ws, base_ws, now))
         module = mutant(TOOLS / "stop_gate.py", [("[root / name for root in roots]",
                                                   "[base / name, pathlib.Path.cwd() / name]")], "b9c_any_cwd")
         if module is not None:
             killed("b9c P2-4: looking in any current folder would count the unrelated fresh README.md",
-                   module.output_missing("全部完成，見 README.md。", settings_sg, base_sg, now) is None)
+                   bool(module.real_output("全部完成，見 README.md。", settings_sg, base_sg, now)))
         module = mutant(TOOLS / "stop_gate.py", [(
             "    if cwd != base and inside.startswith(os.path.normcase(str(home)).rstrip(os.sep) + os.sep):\n",
             "    if cwd != base:\n")], "b9c_cwd_not_in_workspace")
         if module is not None:
             killed("b9c P2-4: a current folder outside the workspace would be looked in",
-                   module.output_missing("全部完成，見 README.md。", settings_sg, base_sg, now) is None)
+                   bool(module.real_output("全部完成，見 README.md。", settings_sg, base_sg, now)))
         os.chdir(sgd / "sub")
         check("b9c P2-4: a current folder inside base is still looked in (a file written there this turn counts)",
               missing("all done, see sub_run.log") is None)
         os.chdir(ws / "repo")
         check("b9c P2-4: a <repo>/../DIRECTOR config, current folder <repo>: a file written there counts",
-              sg.output_missing("all done, see done.log", settings_ws, base_ws, now) is None)
+              bool(sg.real_output("all done, see done.log", settings_ws, base_ws, now)))
     finally:
         os.chdir(here)
 
@@ -27825,18 +27761,14 @@ def test_ki_038_decision_wording(tmp):
 
 
 def test_ki_039_po_message_decide(tmp):
-    """5.0.0 KI-039: the PO message template asks for decisions only; lang_check --plain warns on a sentence that
-    hands the PO a step (PLAIN_MANUAL), and not on a decision."""
+    """5.0.0 KI-039: the PO message template asks for decisions only. 6.2.0: lang_check --plain does not guess from words whether a sentence
+    hands him a step; the template says it, and the release reads the public documents for it."""
     template = (TOOLS.parent / "templates/PO_MESSAGE.md").read_text(encoding="utf-8")
     check("ki039 PO_MESSAGE heading is 要你決定的事", "## 要你決定的事" in template and "要你做的事" not in template, "")
     step = tmp / "ki039_step.md"
     step.write_text("## 要你決定的事\n\n- 請 PO 自己跑設定指令，再把結果貼到終端機。\n", encoding="utf-8")
-    decide = tmp / "ki039_decide.md"
-    decide.write_text("## 要你決定的事\n\n- 要不要今天發版？請選 A 或 B。\n", encoding="utf-8")
     _, out = run("lang_check.py", "--plain", step)
-    check("ki039 --plain warns PLAIN_MANUAL on a step for the PO", "PLAIN_MANUAL" in out, out)
-    _, out = run("lang_check.py", "--plain", decide)
-    check("ki039 --plain says nothing about a decision", "PLAIN_MANUAL" not in out, out)
+    check("ki039 --plain does not guess a step from its words", "PLAIN_CHECK" in out and "MANUAL" not in out, out)
 
 
 KI040_STEPS = ("- 請使用者自己跑 `setup.py`。", "- 叫 PO 手動合併設定。", "- 把這段貼到終端機。",
@@ -28799,44 +28731,22 @@ KI289_BLOCK = (  # what must still block without output: the first three were ri
 
 
 def test_ki_289_done_claim_means_now(tmp):
-    """5.1.0 (KI-289, N13): only "this work is finished now" is a done claim. A part, a plan, a condition, an
-    attributive, quoted words, inline code and a table header are not; a real claim with no output still blocks, the
-    quoted or coded word after a label and the body of a table included. Mutation tested: each of the filters taken
-    out stops a sentence that must pass, and one filter made too wide lets a real claim through."""
+    """5.1.0 (KI-289, N13), 6.2.0 (DD-4210): the sentences that were once stopped for their words, a plan, a part, a condition, a quoted word, and the ones that do say
+    "done": none of them stops by itself, by the hook or by the check; what was changed and not checked does (test_b2a_done_is_read_from_what_was_done)."""
     d, cfg, hook, _ = ki045_gate(tmp, "ki289", KI045_USAGE, done_needs_output=None)
     sg = load_tool_240("stop_gate")
-    for name, text in KI289_PASS:
-        check(f"ki 289: {name} is no done claim", sg.done_claim(text) is None, f"{sg.done_claim(text)!r} in {text}")
-    for name, text in KI289_BLOCK:
-        check(f"ki 289: {name} is a done claim", sg.done_claim(text) is not None, text)
-    todo = "## TODO\n- [x] a\n"
-    code, out, err = hook(todo, {"session_id": "a", "last_assistant_message": KI289_PASS[0][1]})
-    check("ki 289: the stop hook lets a plan go", code == 0 and "N13" not in out + err, out + err)
-    code, out, err = hook(todo, {"session_id": "b", "last_assistant_message": KI289_BLOCK[0][1]})
-    check("ki 289: the stop hook blocks a claim with no output and says the ways out", code == 2 and "N13" in err
-          and "``` 段" in err and "沒測：" in err and "照原樣再停一次" in err, out + err)
-    code, out, err = hook(todo, {"session_id": "c", "last_assistant_message":
-                                 KI289_BLOCK[0][1] + "\n```\n12 findings, 3 open\n```\n"})
-    check("ki 289: the same claim with its output goes", code == 0, out + err)
+    settings, base = sg.rt.load_runtime(str(cfg))
+    now = datetime.datetime.now(datetime.timezone.utc)
+    stopped = [name for name, text in (*KI289_PASS, *KI289_BLOCK) if "N13" in sg.verdict(text, settings, base, now)["why"]]
+    check("ki 289: no sentence stops for its words", not stopped, stopped)
+    for number, (name, text) in enumerate((KI289_PASS[0], KI289_BLOCK[0])):
+        code, out, err = hook("## TODO\n- [x] a\n", {"session_id": f"w{number}", "last_assistant_message": text})
+        check(f"ki 289: the stop hook lets it go: {name}", code == 0 and "N13" not in out + err, out + err)
     rule = next(r for r in sg.BLOCK_RULES if r["id"] == "N13")
     check("ki 289: the rule names such sentences as counter-examples", sum(
         any(w in n for w in ("做完", "已完成", "完成")) for n in rule["negatives"]) >= 6, str(rule["negatives"]))
-    passes = dict(KI289_PASS)
-    for name, swap, text in (
-            ("quotes would not be read", ("    text = own_words(message or \"\")", "    text = message or \"\""),
-             passes["a bare mention in quotes"]),
-            ("a table header would claim", ("        if TABLE_RULE.match(below):", "        if False:"),
-             passes["a table header with a status column"]),
-            ("a part or a plan would claim", ("CLAIM_BEFORE.search(clause) and not past", "False"), passes["a plan (2)"]),
-            ("a condition would claim", ("CLAIM_CONDITION.search(clause)", "False"), passes["a condition (2)"]),
-            ("what follows would not be read", ("CLAIM_AFTER.match(rest)", "False"), passes["a bare mention without quotes"]),
-            ("a later step would claim", ("CLAIM_LATER.match(rest)", "False"), passes["future, reported together later"]),
-            ("the plan around it would not be read", ("PLAN_LEAD.search(lead)", "False"), passes["a plan for later"])):
-        module = mutant(TOOLS / "stop_gate.py", [swap], "stop_gate_ki289_" + name.split()[1])
-        killed("ki 289: " + name, module is None or module.done_claim(text) is not None)
-    module = mutant(TOOLS / "stop_gate.py", [("and not past", "")], "stop_gate_ki289_wide")
-    killed("ki 289: a modal before 已經 would hide a claim", module is None or module.done_claim(
-        "這兩項應該已完成") is None)
+    check("ki 289: a result of a test with nothing behind it is what the rule stops", sg.false_block_probe("N13", "```\n48 passed in 9.99s\n```")
+          and not any(sg.false_block_probe("N13", n) for n in rule["negatives"]))
 
 
 def test_ki_290_week_reset_inferred(tmp):
@@ -29028,10 +28938,8 @@ def test_ki_292_blocked_expires_cancelled_inline(tmp):
 
 
 def test_ki_293_po_status_is_not_an_instruction(tmp):
-    """5.1.0 (KI-293): the PO source reminder of the closing check is for a relayed instruction. A sentence that only
-    names why the work stopped (the pause the PO ordered) and the quoted words of another session are not one; an
-    instruction, an authorisation and the PO's own quoted words still need their source. Orders and reports
-    (dispatch_check) are checked as before. Mutation tested."""
+    """5.1.0 (KI-293), 6.2.0 (DD-4210): a sentence that names the PO, whatever it means, stops nothing and is not asked about: not at the end of a turn, not in an
+    order. What an order serves is read from its TRACES_TO field (test_runtime_known_400)."""
     d = tmp / "ki293"
     d.mkdir()
     (d / "RESUME_STATE.md").write_text("## TODO\n- [x] done\n", encoding="utf-8")
@@ -29045,32 +28953,13 @@ def test_ki_293_po_status_is_not_an_instruction(tmp):
             "依 PO 指示暫停，改做 B。", "總監回報：「PO 已核准發版」。", "The Director wrote: \"the PO approved the release\".",
             "總監說 PO 說「先做 B」。", "PO：「全部修完」", "Paused per the PO, use the new tool instead.",
             "> PO 指示改用新的資料夾", "PO 說：「照總監說的做」")
-    sg = load_tool_240("stop_gate")
-    said = {t: sg.po_flagged(t, [d]) for t in quiet + loud}
-    check("ki 293: naming the pause or quoting another session is not a relayed instruction",
-          not [t for t in quiet if said[t]], str([t for t in quiet if said[t]]))
-    check("ki 293 counter: instructions, authorisations and the PO's own words still need a source",
-          all(said[t] for t in loud), str([t for t in loud if not said[t]]))
-    both_lines = sg.po_flagged("依 PO 指示暫停中。\nPO 說改做 B。", [d])
-    check("ki 293: the line number and the original words are kept", both_lines == [(2, "PO 說改做 B。")], str(both_lines))
-    expect("ki 293: the closing check passes", "stop_gate.py", 0, "check", "--config", cfg, "--message", quiet[0],
-           "--strict", says="STOP_GATE: PASS", lacks="PO:")
-    expect("ki 293 counter: --strict still blocks a new instruction", "stop_gate.py", 1, "check", "--config", cfg,
-           "--message", loud[1], "--strict", says=["STOP_GATE: BLOCK", "PO: 回覆第"])
-    order = d / "order.md"
-    order.write_text("LANG = zh-Hant-TW\n依 PO 指示暫停中。\n", encoding="utf-8")
-    expect("ki 293 counter: an order still names the source", "dispatch_check.py", 0, "--order", order,
-           says="~ WARN PO_UNSOURCED")
-    for name, swap, wrong in (
-            ("the status sentence is read as an instruction", ("PO_PAUSE.sub(blank, line)", "line"),
-             lambda m: bool(m.po_flagged(quiet[0], [d]))),
-            ("the words of another session are read as ours", ("RELAY_LEAD.search(line[:hit.start()])", "False"),
-             lambda m: bool(m.po_flagged(quiet[5], [d]))),
-            ("a relayed authorisation would pass", ("not PO_GRANT.search(hit.group(0))", "True"),
-             lambda m: not m.po_flagged(loud[5], [d])),
-            ("stopping the use of a thing would pass", ("(?!條件", "(?!沒有"), lambda m: not m.po_flagged(loud[3], [d]))):
-        module = mutant(TOOLS / "stop_gate.py", [swap], "stop_gate_ki293_" + str(len(name)))
-        killed("ki 293: " + name, module is None or wrong(module))
+    sg, dc = load_tool_240("stop_gate"), load_tool_240("dispatch_check")
+    settings, base = sg.rt.load_runtime(str(cfg))
+    now = datetime.datetime.now(datetime.timezone.utc)
+    stopped = [text for text in quiet + loud if sg.verdict(text, settings, base, now, strict=True)["state"] == "BLOCK"]
+    check("ki 293: no sentence about the PO stops a turn", not stopped, str(stopped))
+    asked = [text for text in quiet + loud if dc.source_warnings(_write_text(d / "order.md", f"LANG = zh-Hant-TW\n{text}\n"))]
+    check("ki 293: nor is an order asked about one", not asked, str(asked))
 
 
 def test_ki_294_overdue_timers_and_second_file(tmp):
@@ -34995,7 +34884,7 @@ def test_ki_220_substitutions_and_unknown_reads(tmp):
          [("            listed = bool(items) and all((w.quoted or w.alts) and not w.unknown for w in items)\n",
            "            listed = False\n")]),
         ("ki220_one_pipe", "a command inside a $(...) cuts the pipe of the line",
-         [('        level = getattr(args, "depth", 0)', "        level = 0")]),
+         [('        level, before, args = found.pop(0)', "        _, before, args = found.pop(0)\n        level = 0")]),
         ("ki220_no_ps_strings", "quoted strings piped in PowerShell are not handed on",
          [("            piped += [a for w in args for a in word_alts(w) if a]\n", "            pass\n")]),
         ("ki220_no_braces_in_script", "{} inside the script of sh -c is not replaced",
@@ -39300,26 +39189,19 @@ def test_ki_325_wake_says_cancel_and_reads_back(tmp):
 
 
 def test_ki_326_done_claim_sentences(tmp):
-    """5.1.0 KI-326: samples/done_claim_sentences.json holds real Chinese and English sentences that name finishing
-    (denied, questions, relayed, conditions, part of the work, future, another's work, lists, rhetorical), labelled before
-    the code was run: every `block` one is a claim that the work is done, every `pass` one is not. Five mutations."""
+    """5.1.0 KI-326, 6.2.0 (DD-4210): samples/done_claim_sentences.json holds real Chinese and English sentences that name finishing (denied, questions, relayed,
+    conditions, part of the work, future, another's work, lists, rhetorical) and some that say it is done. With no conversation to read none of them stops;
+    with one, test_b2a_done_is_read_from_what_was_done gives each of them to a change nobody checked and to no change."""
     data = json.loads((TOOLS / "samples" / "done_claim_sentences.json").read_text(encoding="utf-8"))
+    d, cfg, _, _ = ki045_gate(tmp, "ki326", KI045_USAGE, done_needs_output=None)
     sg = load_tool_240("stop_gate")
-
-    def wrong(module):
-        return [s for kind, want in (("block", True), ("pass", False)) for _, s in data[kind]
-                if bool(module.done_claim(s)) != want]
-
+    settings, base = sg.rt.load_runtime(str(cfg))
+    now = datetime.datetime.now(datetime.timezone.utc)
     check("ki326 the file holds at least 20 of each kind, no sentence twice", len(data["block"]) >= 20
           and len(data["pass"]) >= 20 and len({s for k in ("block", "pass") for _, s in data[k]})
           == len(data["block"]) + len(data["pass"]), (len(data["block"]), len(data["pass"])))
-    got = wrong(sg)
-    check("ki326 every sentence is judged as labelled", got == [], got)
-    for label in ("CLAIM_DENIED", "CLAIM_AMOUNT", "CLAIM_REST_OPEN", "CLAIM_OTHERS", "CLAIM_UNCHECKED"):
-        module = load_tool_240("stop_gate")
-        setattr(module, label, re.compile(r"(?!)"))
-        killed(f"ki326 without {label}", bool(wrong(module)))
-# ---- 5.1.0 batch 2 group D end ----
+    stopped = [s for kind in ("block", "pass") for _, s in data[kind] if "N13" in sg.verdict(s, settings, base, now)["why"]]
+    check("ki326 no sentence stops for its words", not stopped, stopped)
 
 
 def test_ki_240_doctor_reads_variant_hooks(tmp):
@@ -39381,8 +39263,8 @@ def test_ki_240_doctor_reads_variant_hooks(tmp):
     check("ki-240 doctor CLI: NOT_ENFORCED install line, then the 重建: line with {repo} filled in, exit 1",
           at is not None and code == 1 and lines[at + 1].strip()
           == f"重建: python -I -X utf8 {repo2.as_posix()}/DIRECTOR/tools/install.py install --execute", out[-800:])
-    module = mutant(TOOLS / "doctor.py", [("            if not pathlib.Path(where).exists():",
-                                           "            if False:")], "ki240_no_exists")
+    module = mutant(TOOLS / "doctor.py", [("            elif wired or not pathlib.Path(where).exists():",
+                                           "            elif False:")], "ki240_no_exists")
     if module is not None:
         killed("ki-240: without the existence check a missing variant hook passes",
                not [g for g in module.install_gaps(d / "proj3", variant=tools_dir, director=d / "proj3" / "DIRECTOR")
@@ -44442,12 +44324,16 @@ def test_ki_359_reminders_reach_the_agent(tmp):
         lines = lambda event, *a, **k: "\n".join(module.hook_lines(event, call(event, *a, **k), root))  # noqa: E731
         out, first = [], lines("PostToolUse", agent_id="x")
         out += ["a subagent got it"] if first else []
-        out += [] if "REQUEST_OVERDUE" in lines("PostToolUse") else ["no Stop hook: the lists were not looked at"]
+        said, until = lines("PostToolUse"), time.time() + 30
+        while "REQUEST_OVERDUE" not in said and time.time() < until and (root / "DIRECTOR/.dw_state/project_check.txt").is_file():  # 6.2.0: the look is a program of its own
+            time.sleep(.1)
+            said = lines("PostToolUse")
+        out += [] if "REQUEST_OVERDUE" in said else ["no Stop hook: the lists were not looked at"]
         out += ["said twice"] if "REQUEST_OVERDUE" in lines("PreToolUse") else []
         out += [] if "REQUEST_OVERDUE" in lines("PreToolUse", "other") else ["another session of the project did not get it"]
         return out
     check("ki359 the box", not (left := wrong(load_tool_240("rule_hints"))), left)
-    module = mutant(TOOLS / "rule_hints.py", [("            if notices.project_check(state, now=now):", "            if False:")], "ki359")
+    module = mutant(TOOLS / "rule_hints.py", [("            if notices.project_check(state, now=now, apart=True):", "            if False:")], "ki359")
     if module:
         killed("ki359 the lists", wrong(module))
     notices = load_tool_240("notices")
@@ -44804,8 +44690,8 @@ def test_ki_372_files_hold_words_remind(tmp):
     settings, base = load_tool_240("_runtime").load_runtime(None)
     at = datetime.datetime(2026, 12, 22, 1, tzinfo=datetime.timezone.utc)
     seen = [sg.verdict(t, settings, base, at) for t in ("全部做完了。", "all done", "還沒做完，下一步是跑測試。")]
-    check("ki372 a done claim with nothing to show blocks as in 5.1.0, a plain status does not for that",
-          [v["state"] == "BLOCK" and "N13" in v["why"] for v in seen] == [True, True, False] and {r["id"] for r in sg.BLOCK_RULES} >= {"N13", "PO"}, seen)
+    check("ki372 with no conversation to read, no wording stops for N13 (6.2.0)", not any("N13" in str(v["why"]) for v in seen)
+          and "N13" in {r["id"] for r in sg.BLOCK_RULES}, seen)
     f502_write(dl, {"DIRECTOR/DECISION_REGISTER.md": "# 決策\n"})
     report = next((TOOLS / "samples").rglob("report_no_output.md"))
     expect("ki372 --final still fails with no run", "gate_check.py", 1, "--final", dl / "DIRECTOR", "--warn", says="  - E2E: no end-to-end")
@@ -45922,12 +45808,12 @@ def test_ki_383_future_time_field(tmp):
 
 def test_ki_383_words_that_stopped_still_stop(tmp):
     """6.0.0 KI-383: what 5.1.0 stops on a sentence still stops: a row of the plan with nowhere to go, a step handed to the user, a visible
-    part put off with no decision, the user's words with no source and a leading review request (--strict), a done claim with no output,
+    part put off with no decision, an order that serves no record and a leading review request (--strict),
     a plain date later than now, a conclusion in the blind text whatever reason the author gives for it."""
     d = tmp / "ki383w"
     head = "| 項目 | 狀態 | 去處 |\n|---|---|---|\n"
     f502_write(d, {"plan.md": head + "| 跑測試 | 等 PO | — |\n| 打包 | 沒工單 | — |\n", "fine.md": head + "| 跑測試 | 等 PO 付款 | — |\n| 打包 | 沒工單 | WO-3 |\n",
-                   "say.md": "LANG = zh-Hant-TW\n請使用者自己跑 setup\nPO 說可以合併。\n", "ask.md": "這版已修好，8/10\n",
+                   "say.md": "LANG = zh-Hant-TW\n請使用者自己跑 setup\nTRACES_TO: PO 說可以合併\n", "ask.md": "這版已修好，8/10\n",
                    "score.md": "| ID | item | score | evidence | visibility | phase |\n|---|---|---|---|---|---|\n| A1 | x | 50 | say.md | high | after alpha |\n",
                    "log.md": "# log\n\n- 2099-01-01 09:00 跑完全套\n"})
     for tool, args, shown in (("plan_rows_check.py", ["plan.md"], ("✗ PLAN_ORPHAN_ROW", "✗ PLAN_WAIT_OWNER_NO_REASON", "FAIL ")),
@@ -45946,13 +45832,6 @@ def test_ki_383_words_that_stopped_still_stop(tmp):
     f502_write(d, {"director_work.json": json.dumps({"schema_version": 1, "plan_table": "plan.md", "runtime": {"stop_gate": {"todo_file": "RS.md"}}}),
                    "RS.md": "## TODO\n- [x] a\n"})
     check("ki383 the closing check gets the rows", len(gate.plan_lines(d / "director_work.json")) == 2, gate.plan_lines(d / "director_work.json"))
-    settings, base = load_tool_240("_runtime").load_runtime(str(d / "director_work.json"))
-    now = datetime.datetime(2026, 12, 4, 12, tzinfo=datetime.timezone.utc)
-    states = lambda m: [m.verdict(text, settings, base, now, strict=strict)["state"] for text, strict in (("全部做完了", False), ("PO 說可以合併。", True), ("PO 說可以合併。", False))]
-    check("ki383 the closing check stops both", states(gate) == ["BLOCK", "BLOCK", "PASS"], states(gate))
-    module = mutant(TOOLS / "stop_gate.py", [('return {**result, "state": "BLOCK", "why": why + " | " + result["why"]}', 'return {**result, "state": "REMIND", "why": why}')], "ki383n13")
-    if module:
-        killed("ki383 a done claim only reminds", states(module)[0] != "BLOCK")
     pack = ki68_pack(tmp / "ki383 包", "pack", "The sign reads 新版.\n")
     _wt260(pack.with_name("pack.blind_allow.json"), json.dumps({"schema": "blind-allow-v1", "allowed": [{"file": "notes.md", "line": 1, "reason": "招牌",
            "line_sha256": hashlib.sha256("The sign reads 新版.".encode("utf-8")).hexdigest()}]}))
@@ -46975,11 +46854,11 @@ def test_ki_408_one_consent_cell(tmp):
         k.grant(lines[:1], push, consent=consent)
         ok, text = go(lines, push, consent)
         out += ["cut without a word"] * (ok or "名字先不要" in text or not re.search(r"還有 \d+ 句沒看過", text) or "consent.py" not in text or " show" not in text)
-        code, printed = p520_main(consent, ["read", "--upto", lines[-1]["uuid"], "--verdict", "同意", "--words", "弄好", *here])
         yes = ["read", "--upto", lines[-1]["uuid"], "--verdict", "同意", "--words", "只是把背景講清楚", *here]
-        out += ["同意 before it was shown"] * (p520_main(consent, yes)[0] == 0 or go(lines, push, consent)[0])
-        printed = p520_main(consent, ["show", *here])[1]
-        out += ["show"] * ("名字先不要" not in printed or "全部看完了" not in printed)
+        code, printed = p520_main(consent, yes)
+        out += ["同意 before it was shown"] * (code == 0 or go(lines, push, consent)[0])
+        out += ["the refusal shows it"] * ("名字先不要" not in printed)  # 6.2.0 (KI-656): what he was not shown stands in the refusal itself
+        out += ["show"] * ("全部看完了" not in p520_main(consent, ["show", *here])[1])
         out += ["同意 after it was shown"] * (p520_main(consent, yes)[0] != 0 or not go(lines, push, consent)[0])
         # the same for the message of the grant itself, and for a text of another tool
         k.forget()

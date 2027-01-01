@@ -1,57 +1,235 @@
 {
  "schema": "dw-kept/1",
- "about": "6.0.0 KI-407: where each thing 6.1.0 offered went, when it is not simply still there. Check: python -I -X utf8 tools/regress_all.py --kept previous. This file is public: because and user_words give the reason and the KI or DD number; what the user said is put into a clear sentence first, same meaning and same strength, and his own sentence stays in the local record (KI-553)",
- "from": "6.1.0",
+ "about": "6.0.0 KI-407: where each thing 6.1.1 offered went, when it is not simply still there. Check: python -I -X utf8 tools/regress_all.py --kept previous. This file is public: because and user_words give the reason and the KI or DD number; what the user said is put into a clear sentence first, same meaning and same strength, and his own sentence stays in the local record (KI-553)",
+ "from": "6.1.1",
  "rows": [
   {
    "kind": "check",
-   "name": "b20 499 started by hand: everything",
-   "now": "ki597 started by hand: as after a push, and everything when that is asked for",
-   "because": "KI-597：手動開的一輪以前一律全跑，平台版多半是手動開，等於每次都把基板整套再跑一遍；改成和推送一樣照計畫，要全跑時加 everything=true"
+   "name": "540: the user's words without where he said them",
+   "changed": "工單引用使用者的話有沒有出處，改看 TRACES_TO 欄位（spec_gate 和 dispatch_check 的欄位檢查）；不再從句子認",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
   },
   {
    "kind": "check",
-   "name": "g5: resident rules within 8 KB",
-   "changed": "由 test_must_read_size 查：同四份文件、同一個 8,192 上限",
-   "because": "KI-593：同一個上限兩題都查，文件長一點就紅兩題"
+   "name": "b2a n13 {}: a plan does not",
+   "changed": "收尾不再看「做完了」這類字；改看改過成品之後有沒有跑過，以及貼出來的結果是不是工具跑出來的（test_b2a_done_facts.py）",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
   },
   {
    "kind": "check",
-   "name": "ki251: the shipped tree (no adapters/) passes silently",
-   "now": "ki156 purpose: shipped rules and BLOCK_RULES pass silently",
-   "because": "KI-593：同一個指令、同一份規則，七題都要它整套通過，平台一條規則寫漏就紅七題；整套由 ki156 查，其他六題只看自己那條規則"
+   "name": "b2a n13 {}: done with nothing to show still stops",
+   "changed": "收尾不再看「做完了」這類字；改看改過成品之後有沒有跑過，以及貼出來的結果是不是工具跑出來的（test_b2a_done_facts.py）",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
   },
   {
    "kind": "check",
-   "name": "ki362 the chain keeps its room, the rules file counted",
-   "now": "ki362 the chain is measured, the rules file counted",
-   "because": "KI-593：留多少空間由 test_ki_066_must_read_margin_crlf_2k 查（同一個 2,048）；這題只查有沒有把規則檔算進去"
+   "name": "b8c PO source: a closing report is checked too (--report)",
+   "changed": "工單引用使用者的話有沒有出處，改看 TRACES_TO 欄位（spec_gate 和 dispatch_check 的欄位檢查）；不再從句子認",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
   },
   {
    "kind": "check",
-   "name": "ki425 the check before an action takes at most six times a plain reading of the conversation",
-   "now": "ki425 the check before an action reads the conversation three times at most, another one twice, and parses next to nothing of it",
-   "because": "KI-634：電腦忙時量到 6.1 倍就紅；改數對話檔讀了幾遍、解析了多少，多讀一遍就紅"
+   "name": "b8c PO source: a sourced citation passes",
+   "changed": "工單引用使用者的話有沒有出處，改看 TRACES_TO 欄位（spec_gate 和 dispatch_check 的欄位檢查）；不再從句子認",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
   },
   {
    "kind": "check",
-   "name": "ki 011: the start time is Unix seconds (within 10 s of time.time())",
-   "now": "ki 011: the start time is Unix seconds (between the moments before and after the start)",
-   "because": "KI-631：電腦忙時晚 10 秒才讀到就紅；改看它落在啟動前後兩個時刻之間，比原來準"
-  },
-  {
-   "kind": "old test",
-   "name": "test_b2a_done_is_read_from_what_was_done",
-   "checks": [
-    "b2a n13 changed and not checked stops, checked or not changed does not"
-   ],
-   "because": "KI-638（總監決定 2026-12-28）：改動之後才開、還在背景跑的測試，以前收工照擋，使用者因此多收到一次重複的回覆；現在不停，給使用者看一行，等它結束再判。舊題的「the tests still run」要求擋下，所以會紅；它的其他例子和新的「改動之前就開的」「只有等待的」都在新的同名題，結束後失敗、被停掉、超過三小時沒看到結束照擋，由 test_ki_638_a_check_under_way_is_waited_for 查"
+   "name": "b8c PO source: an order citing the PO with no source warns",
+   "changed": "工單引用使用者的話有沒有出處，改看 TRACES_TO 欄位（spec_gate 和 dispatch_check 的欄位檢查）；不再從句子認",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
   },
   {
    "kind": "check",
-   "name": "s610 628 a reminder that takes 45 s: the block is out before",
-   "now": "s610 628 the block is out and no reminder was asked for before it",
-   "because": "KI-634：原來看 45 秒內有沒有出來，但那個時限從沒真的設上，弄壞了也不會紅；改看擋下之前有沒有去要提醒，弄壞會紅"
+   "name": "b8c PO source: cited without a source is found, sourced / asking / fenced text is not",
+   "changed": "工單引用使用者的話有沒有出處，改看 TRACES_TO 欄位（spec_gate 和 dispatch_check 的欄位檢查）；不再從句子認",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
+  },
+  {
+   "kind": "check",
+   "name": "b8c PO source: runtime.stop_gate.po_source_strict blocks",
+   "changed": "工單引用使用者的話有沒有出處，改看 TRACES_TO 欄位（spec_gate 和 dispatch_check 的欄位檢查）；不再從句子認",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
+  },
+  {
+   "kind": "check",
+   "name": "b8c PO source: the closing check blocks with --strict",
+   "changed": "工單引用使用者的話有沒有出處，改看 TRACES_TO 欄位（spec_gate 和 dispatch_check 的欄位檢查）；不再從句子認",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
+  },
+  {
+   "kind": "check",
+   "name": "b8c PO source: the closing check looks at it only where the project asked (6.1.0)",
+   "changed": "工單引用使用者的話有沒有出處，改看 TRACES_TO 欄位（spec_gate 和 dispatch_check 的欄位檢查）；不再從句子認",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
+  },
+  {
+   "kind": "check",
+   "name": "b8c PO source: the next 出處 line is a source",
+   "changed": "工單引用使用者的話有沒有出處，改看 TRACES_TO 欄位（spec_gate 和 dispatch_check 的欄位檢查）；不再從句子認",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
+  },
+  {
+   "kind": "check",
+   "name": "b9a P2-4: the stop hook blocks a done claim that names only an old file",
+   "changed": "收尾不再看「做完了」這類字；改看改過成品之後有沒有跑過，以及貼出來的結果是不是工具跑出來的（test_b2a_done_facts.py）",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
+  },
+  {
+   "kind": "check",
+   "name": "b9a P2-4: the stop hook lets a question pass",
+   "changed": "收尾不再看「做完了」這類字；改看改過成品之後有沒有跑過，以及貼出來的結果是不是工具跑出來的（test_b2a_done_facts.py）",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
+  },
+  {
+   "kind": "check",
+   "name": "b9a P2-4: {} is a done claim",
+   "changed": "收尾不再看「做完了」這類字；改看改過成品之後有沒有跑過，以及貼出來的結果是不是工具跑出來的（test_b2a_done_facts.py）",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
+  },
+  {
+   "kind": "check",
+   "name": "b9a P2-4: {} is no done claim",
+   "changed": "收尾不再看「做完了」這類字；改看改過成品之後有沒有跑過，以及貼出來的結果是不是工具跑出來的（test_b2a_done_facts.py）",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
+  },
+  {
+   "kind": "check",
+   "name": "f610 515 a project that asked for it is still stopped",
+   "changed": "收尾不再看「做完了」這類字；改看改過成品之後有沒有跑過，以及貼出來的結果是不是工具跑出來的（test_b2a_done_facts.py）",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
+  },
+  {
+   "kind": "check",
+   "name": "ki 289: the same claim with its output goes",
+   "changed": "收尾不再看「做完了」這類字；改看改過成品之後有沒有跑過，以及貼出來的結果是不是工具跑出來的（test_b2a_done_facts.py）",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
+  },
+  {
+   "kind": "check",
+   "name": "ki 289: the stop hook blocks a claim with no output and says the ways out",
+   "changed": "收尾不再看「做完了」這類字；改看改過成品之後有沒有跑過，以及貼出來的結果是不是工具跑出來的（test_b2a_done_facts.py）",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
+  },
+  {
+   "kind": "check",
+   "name": "ki 289: the stop hook lets a plan go",
+   "changed": "收尾不再看「做完了」這類字；改看改過成品之後有沒有跑過，以及貼出來的結果是不是工具跑出來的（test_b2a_done_facts.py）",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
+  },
+  {
+   "kind": "check",
+   "name": "ki 289: {} is a done claim",
+   "changed": "收尾不再看「做完了」這類字；改看改過成品之後有沒有跑過，以及貼出來的結果是不是工具跑出來的（test_b2a_done_facts.py）",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
+  },
+  {
+   "kind": "check",
+   "name": "ki 289: {} is no done claim",
+   "changed": "收尾不再看「做完了」這類字；改看改過成品之後有沒有跑過，以及貼出來的結果是不是工具跑出來的（test_b2a_done_facts.py）",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
+  },
+  {
+   "kind": "check",
+   "name": "ki 293 counter: --strict still blocks a new instruction",
+   "changed": "工單引用使用者的話有沒有出處，改看 TRACES_TO 欄位（spec_gate 和 dispatch_check 的欄位檢查）；不再從句子認",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
+  },
+  {
+   "kind": "check",
+   "name": "ki 293 counter: an order still names the source",
+   "changed": "工單引用使用者的話有沒有出處，改看 TRACES_TO 欄位（spec_gate 和 dispatch_check 的欄位檢查）；不再從句子認",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
+  },
+  {
+   "kind": "check",
+   "name": "ki 293 counter: instructions, authorisations and the PO's own words still need a source",
+   "changed": "工單引用使用者的話有沒有出處，改看 TRACES_TO 欄位（spec_gate 和 dispatch_check 的欄位檢查）；不再從句子認",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
+  },
+  {
+   "kind": "check",
+   "name": "ki 293: naming the pause or quoting another session is not a relayed instruction",
+   "changed": "工單引用使用者的話有沒有出處，改看 TRACES_TO 欄位（spec_gate 和 dispatch_check 的欄位檢查）；不再從句子認",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
+  },
+  {
+   "kind": "check",
+   "name": "ki 293: the closing check passes",
+   "changed": "工單引用使用者的話有沒有出處，改看 TRACES_TO 欄位（spec_gate 和 dispatch_check 的欄位檢查）；不再從句子認",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
+  },
+  {
+   "kind": "check",
+   "name": "ki 293: the line number and the original words are kept",
+   "changed": "工單引用使用者的話有沒有出處，改看 TRACES_TO 欄位（spec_gate 和 dispatch_check 的欄位檢查）；不再從句子認",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
+  },
+  {
+   "kind": "check",
+   "name": "ki039 --plain says nothing about a decision",
+   "changed": "寫作檢查不再猜哪一句把步驟丟給使用者；公開文件的那一支（release 前的 manual_step_scan）照舊",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
+  },
+  {
+   "kind": "check",
+   "name": "ki039 --plain warns PLAIN_MANUAL on a step for the PO",
+   "changed": "寫作檢查不再猜哪一句把步驟丟給使用者；公開文件的那一支（release 前的 manual_step_scan）照舊",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
+  },
+  {
+   "kind": "check",
+   "name": "ki326 every sentence is judged as labelled",
+   "changed": "寫作檢查不再猜哪一句把步驟丟給使用者；公開文件的那一支（release 前的 manual_step_scan）照舊",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
+  },
+  {
+   "kind": "check",
+   "name": "ki372 a done claim with nothing to show blocks as in 5.1.0, a plain status does not for that",
+   "changed": "收尾不再看「做完了」這類字；改看改過成品之後有沒有跑過，以及貼出來的結果是不是工具跑出來的（test_b2a_done_facts.py）",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
+  },
+  {
+   "kind": "check",
+   "name": "ki383 the closing check stops both",
+   "changed": "工單引用使用者的話有沒有出處，改看 TRACES_TO 欄位（spec_gate 和 dispatch_check 的欄位檢查）；不再從句子認",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
+  },
+  {
+   "kind": "check",
+   "name": "n13 stop: 'not done' is no done claim",
+   "changed": "收尾不再看「做完了」這類字；改看改過成品之後有沒有跑過，以及貼出來的結果是不是工具跑出來的（test_b2a_done_facts.py）",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
+  },
+  {
+   "kind": "check",
+   "name": "n13 stop: done with no output blocks",
+   "changed": "收尾不再看「做完了」這類字；改看改過成品之後有沒有跑過，以及貼出來的結果是不是工具跑出來的（test_b2a_done_facts.py）",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
+  },
+  {
+   "kind": "check",
+   "name": "n13 stop: done with the output pasted passes",
+   "changed": "收尾不再看「做完了」這類字；改看改過成品之後有沒有跑過，以及貼出來的結果是不是工具跑出來的（test_b2a_done_facts.py）",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
+  },
+  {
+   "kind": "check",
+   "name": "n13 stop: stop_hook_active only reminds",
+   "changed": "收尾不再看「做完了」這類字；改看改過成品之後有沒有跑過，以及貼出來的結果是不是工具跑出來的（test_b2a_done_facts.py）",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
+  },
+  {
+   "kind": "check",
+   "name": "n13 stop: the same claim again only reminds (blocked once)",
+   "changed": "收尾不再看「做完了」這類字；改看改過成品之後有沒有跑過，以及貼出來的結果是不是工具跑出來的（test_b2a_done_facts.py）",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
+  },
+  {
+   "kind": "report",
+   "name": "tools/rule_hints.py PO_FILE",
+   "changed": "工單引用使用者的話有沒有出處，改看 TRACES_TO 欄位（spec_gate 和 dispatch_check 的欄位檢查）；不再從句子認",
+   "because": "KI-515：看字判斷，講法一變就看漏，只是提到又誤擋；使用者定不准用字判斷，改看做過什麼"
   }
  ],
  "calls": []

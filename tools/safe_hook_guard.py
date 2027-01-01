@@ -249,10 +249,35 @@ def backup_number(folder):
         return 0
 
 
+def unhooked(folder):
+    """6.2.0 (KI-683): why the platform calls no check, or stops every call, although the files of this folder are right: [line]. A settings file nobody can
+    read turns all of them off, a hook whose program is gone stops everything; the repair looked at this folder only and said OK."""
+    root, out = next((p for p in pathlib.Path(folder).resolve().parents if (p / ".claude").is_dir()), None), []
+    for name in ("settings.json", "settings.local.json") if root else ():
+        path = root / ".claude" / name
+        try:
+            hooks = json.loads(path.read_text(encoding="utf-8-sig")).get("hooks") if path.is_file() else None
+        except (OSError, ValueError, AttributeError) as error:
+            out.append(f"SETTINGS_BROKEN {path.as_posix()} ({type(error).__name__})：讀不到設定，現在所有檢查都沒在跑。告訴使用者；"
+                       "修成正確的 JSON，或換回 .git/director-settings-backup 裡最新的備份")
+            continue
+        named, stack = set(), [hooks]
+        while stack:
+            item = stack.pop()
+            if isinstance(item, str):
+                line = item.replace("\\", "/").replace("${CLAUDE_PROJECT_DIR}", root.as_posix()).replace("$CLAUDE_PROJECT_DIR", root.as_posix())
+                named.update(a or b for a, b in re.findall(r'"([^"\n]+\.py)"|((?:[A-Za-z]:)?/[^\s"\']+\.py)', line))
+            stack += item.values() if isinstance(item, dict) else item if isinstance(item, list) else ()
+        out += [f"HOOK_GONE {p}：設定要平台叫它，檔案卻不在，現在每個動作都會被擋。在一般終端機重裝這個平台的部分（Claude Code：adapters/claude/hooks.py apply）"
+                for p in sorted(named) if os.path.isabs(p) and not os.path.isfile(p)]
+    return out
+
+
 def restore(folder=HERE):
     """(exit, lines)."""
     if works(folder):
-        return 0, ["RESTORE: OK the guard answers right, nothing changed"]
+        lost = unhooked(folder)
+        return (1, [*lost, "RESTORE: FAIL 這個資料夾是好的，什麼都沒改；壞的是上面那幾行"]) if lost else (0, ["RESTORE: OK the guard answers right, nothing changed"])
     backups = sorted(folder.parent.glob(f"{folder.name}.bak-*"), key=lambda p: (backup_number(p), p.stat().st_mtime), reverse=True)
     lines, stamp = [], time.strftime("%Y%m%d-%H%M%S")
     trial = folder.parent / f"{folder.name}.trial-{stamp}"

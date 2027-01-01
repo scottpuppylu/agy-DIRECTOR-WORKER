@@ -443,6 +443,8 @@ def project_lines_of(path, text, config=None, now=None, stdin_text=""):
         old = load("check_future_time").stale_header(text, moment)
         if old:
             out.append(f"~ WARN RESUME_HEADER_OLD 開頭四行停在 {old[0]}，下面已經記到 {old[1]}：先看下面最新一段，再把開頭改成現況")
+        if any((p / ".dw_trash").is_dir() for p in list(path.resolve().parents)[:3]):  # 6.2.0 (KI-655): what was put aside takes room until he lets it go
+            out += [f"~ NOTE TRASH {line}" for line in load("delete_guard").trash_places(path.resolve().parent)]
         first, waiting = len(out), False
         call = json.loads(stdin_text) if stdin_text.strip() else None
         notices = load("notices")

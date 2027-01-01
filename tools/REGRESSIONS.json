@@ -709,7 +709,7 @@
       "name": "test_ki_039_po_message_decide",
       "ki": "KI-039",
       "added": "5.0.0",
-      "expect": "PO_MESSAGE asks for decisions; --plain warns PLAIN_MANUAL",
+      "expect": "PO_MESSAGE asks for decisions; --plain does not guess a step from its words",
       "layer": "base"
     },
     {
@@ -2806,7 +2806,7 @@
       "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "5.1.0: N13 stops only a claim that the work is finished now with no real output; a part, a plan, a condition, an attributive, quoted words, inline code and a table header are not claims; a claim after a label, in a table body, or followed by a problem list still blocks"
+      "expect": "6.2.0: no wording of a last message stops the closing, whatever it says about being done; what was changed and not run does"
     },
     {
       "name": "test_ki_290_week_reset_inferred",
@@ -2838,7 +2838,7 @@
       "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "5.1.0: the PO source reminder of the closing check skips a sentence that only names the pause the PO ordered and the quoted words of another session; a new instruction, an authorisation and the PO's own words still need a source"
+      "expect": "6.2.0: no wording that names the PO stops the closing or warns, in any project setting"
     },
     {
       "name": "test_ki_294_overdue_timers_and_second_file",
@@ -3028,7 +3028,7 @@
       "added": "5.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "every sentence of samples/done_claim_sentences.json is judged as labelled: a claim that the work is done blocks, a denied, planned, partial, relayed or conditional one does not"
+      "expect": "6.2.0: none of the sentences of samples/done_claim_sentences.json stops the closing by its words"
     },
     {
       "name": "test_ki_331_partial_runs_say_what_they_leave_out",
@@ -5397,6 +5397,22 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a verdict with an empty missing line is reminded."
+    },
+    {
+      "name": "test_620_repair_says_what_is_still_broken",
+      "ki": "KI-683",
+      "added": "6.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "safe_hook_guard.py --restore and install.py name a settings file nobody can read and a hook whose program is gone; an install cut off while it wrote its lock note does not leave the next one BUSY"
+    },
+    {
+      "name": "test_620_what_leaves_and_what_is_skipped",
+      "ki": "KI-680",
+      "added": "6.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "each way a credential file leaves the machine or enters a version is asked about, each way around the checks before a commit, a merge or a push too; the same words in a text, a login, a download, a localhost address or a folder without such a file are not"
     },
     {
       "name": "test_b20_guard_data_is_asked_first",

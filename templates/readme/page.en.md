@@ -12,9 +12,9 @@
 
 ```text
 Be the director of this project. Use this process: {{address}}
-1. Read START.md there first; it picks the version. If you cannot, tell me; never install from memory.
-2. Ask me first: general mode (一般模式) or beginner mode (小白模式). Set up the rest after I choose.
-   In beginner mode, start asking what I want to make in the same reply.
+1. If DIRECTOR/tools/dw.py is here, run `python -I -X utf8 DIRECTOR/tools/dw.py start` first, in every chat.
+   If not, read START.md there; it picks the version. If you cannot, tell me; never install from memory.
+2. Ask me: general mode (一般模式) or beginner mode (小白模式)? Beginner: ask what I want in the same reply.
 {{decisions}}
 4. Before any work, talk with me about what I want, write it as a one-page brief, and let me confirm it.
 5. Anything that affects other projects, costs money, touches accounts, pushes, publishes,

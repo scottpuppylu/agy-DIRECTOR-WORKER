@@ -69,14 +69,10 @@ prints `OVERDUE <WO-ID> ack_by=<time>` per record past its ACK_BY with no ACK / 
 `ACK_CHECK: OK|OVERDUE n records_with_ack_by=n` (6.0.0: hours of a project pause or a usage stop do not count); exit 1 when any is overdue. The effort and spec gate checks do not
 run in this mode. stop_gate.py lists the same records when the turn ends (runtime.stop_gate.dispatch_log).
 
-PO source (4.0.0 B8c, lesson: a PO instruction relayed in an order or a report was taken as an authorisation). An
-order (`--order`, and with --log each DISPATCH record's orders/<WO-ID>.md) or a closing report (`--report FILE ...`)
-that cites a PO instruction (PO 說 / PO 12-05：「...」 / 依 PO 指示 / per the PO / the PO said ...) with no source on
-that line or the next `出處:` line (出處 / 來源 / source: <PO 原話檔 or record line>, a decision-record id DD- / PO- /
-OD- / CH- / ACT-n, or a file that exists) prints `~ WARN PO_UNSOURCED <file> line <n>: ...`; with --log these
-count in DISPATCH_CHECK's warnings, for --order / --report a line `PO_SOURCE: OK|WARN files=n warnings=n` follows.
-Asking the PO (由 / 請 / 待 PO 決定, ask the PO) is not a citation. 6.1.0 (KI-515): a TRACES_TO line that names no decision or requirement
-number, no file, no words in quotes and not NONE is one too.
+PO source (4.0.0 B8c, lesson: a PO instruction relayed in an order was taken as an authorisation). A TRACES_TO line of an order that names no
+decision or requirement number, no file, no words in quotes and not NONE prints `~ WARN PO_UNSOURCED <file>: ...`; with --log these count in
+DISPATCH_CHECK's warnings, for --order / --report a line `PO_SOURCE: OK|WARN files=n warnings=n` follows. 6.2.0 (DD-4210): the field is read, not the
+sentences; a list of words that guessed which sentence relays him stopped what he had not been quoted in, and missed the rest.
 
 Borrow table (5.0.0 C3W, KI-155, WO-410-06: "worker 交件附抄誰表"). A closing report (`--report`) whose `RESEARCH:`
 line points at a C0 survey (anything but N/A / ROUTINE / NONE) needs a `BORROWED:` line: a table under it (one row per
@@ -85,11 +81,16 @@ they were not used) or `BORROWED: NONE <reason>` on the line. Without one it pri
 <file>` and a last line `BORROW_TABLE: OK|WARN reports=n warnings=n`. A warning, never a block (--strict makes it
 exit 1 like every other warning); a report with no RESEARCH line or RESEARCH: N/A is not asked.
 
+Warnings left lying (6.2.0, KI-651): before work goes out (--log, --order) the project's lists are looked at (notices.py, every half hour at most).
+What is open there is only said and changes no exit code. The same warning about the same thing for more than 24 hours is listed first (`~ WARN WARNING_LEFT`), with
+how long it lies there and what to do: deal with it, or keep a reason and a day (`notices.py answer CODE --until DAY --text WHY`).
+
 Exit 0 (warnings included) unless --strict, then 1 on a warning; the reminders new in 6.0.0 (HAVE_IT_MISSING,
 STOPPED_WORK, ORDER_BLANK) never count for it; 1 on a spec gate failure; 2 on an input error
 (missing, empty or non-UTF-8 --log, bad table, no --log, --dup or --order, a --repo that git cannot read).
 """
 import argparse
+import contextlib
 import glob
 import json
 import os
@@ -194,63 +195,7 @@ def order_lang_warning(path, where=None):
 
 
 # 4.0.0 B8c: a relayed PO instruction is not an authorisation unless it names its source
-PO_REF = r"(?:(?<![A-Za-z0-9_])PO(?![A-Za-z0-9_]|-\d)|(?i:product owner)|產品負責人)"
-PO_CITE = re.compile("|".join((
-    PO_REF + r"\s*(?:\d{1,2}[-/]\d{1,2}\s*)?(?:已經?|有|曾|親口|本人)?\s*的?\s*"
-             r"(?:說|講|表示|指示|要求|決定|裁示|同意|核准|批准|准了|交代|吩咐|指定|規定|原話(?!檔)|意思)",
-    PO_REF + r"\s*\d{1,2}[-/]\d{1,2}\s*[：:]",
-    PO_REF + r"\s*[：:]\s*[「『\"“]",
-    r"(?:依|照|按|根據|遵照|遵循)\s*" + PO_REF,
-    PO_REF + r"\s+(?i:(?:has\s+|had\s+|just\s+)?(?:said|says|asked|wants|instructed|approved|decided|ordered|told|"
-             r"requested|agreed))\b",
-    r"\b(?i:per\s+(?:the\s+)?)" + PO_REF,
-    PO_REF + r"(?i:'s\s+(?:instruction|order|decision|request|words|approval))",
-    r"\b(?i:(?:instruction|order|decision|request|approval)s?\s+(?:from|of|by)\s+(?:the\s+)?)" + PO_REF)))
-PO_ASK = re.compile(r"(?:由|要|等|請|問|待|讓|給|需|交給|留給|向|跟|找|引用|轉述的?)\s*$|"
-                    r"\b(?i:(?:ask|asks|asking|until|unless|if|when|wait\s+for|for)\s+(?:the\s+)?)$")
-PO_SOURCE = re.compile(r"(?:出處|來源|原話檔|\b(?i:source))\s*[:：=]\s*(\S+)")
-PO_RECORD = re.compile(r"(?<![A-Za-z0-9])(?:DD|PO|OD|CH|ACT)-\d{1,4}\b")
 PO_FILE = re.compile(r"[\w./\\:~-]+\.(?:md|txt|json|jsonl|log)\b")
-NO_SOURCE = ("none", "無", "待補", "tbd", "todo", "-", "?", "unknown")
-
-
-def po_sourced(text, bases):
-    """True when the text names a source for a PO instruction: 出處 / 來源 / source: <value>, a decision-record id
-    (DD- / PO- / OD- / CH- / ACT-n) or a file that exists (relative to one of bases, or absolute)."""
-    hit = PO_SOURCE.search(text)
-    if hit and hit.group(1).strip("`'\"「」()（）,，。").lower() not in NO_SOURCE \
-            and not hit.group(1).startswith("<"):
-        return True
-    if PO_RECORD.search(text):
-        return True
-    for word in PO_FILE.findall(text):
-        path = pathlib.Path(re.sub(r"(#L?\d+.*|:\d+)$", "", word))
-        if any((path if path.is_absolute() else pathlib.Path(b) / path).is_file() for b in bases):
-            return True
-    return False
-
-
-def po_unsourced(text, bases=()):
-    """4.0.0 B8c: [(line number, snippet)] for lines that cite a PO instruction (PO 說 / PO 12-05： / per the PO ...)
-    and give no source on that line or on a next line that starts with 出處 / 來源 / source. Asking the PO (由 / 請 /
-    待 PO 決定, ask the PO) is not a citation. Text inside ``` fences is skipped."""
-    bases = [pathlib.Path(b) for b in bases] or [pathlib.Path.cwd()]
-    lines, out, fence = (text or "").splitlines(), [], False
-    for n, line in enumerate(lines, 1):
-        if line.lstrip().startswith("```"):
-            fence = not fence
-            continue
-        if fence:
-            continue
-        cited = [m for m in PO_CITE.finditer(line) if not PO_ASK.search(line[max(0, m.start() - 12):m.start()])]
-        if not cited:
-            continue
-        follow = lines[n] if n < len(lines) else ""
-        if po_sourced(line, bases) or (re.match(r"\s*(?:[-*>]\s*)?(?:出處|來源|(?i:source))", follow)
-                                       and po_sourced(follow, bases)):
-            continue
-        out.append((n, line.strip()[:80]))
-    return out
 
 
 def said_anything(path):
@@ -261,27 +206,15 @@ def said_anything(path):
         return False
 
 
-def po_warnings(path, where=None, bases=()):
-    """`~ WARN PO_UNSOURCED` lines for one order or report file."""
-    path = pathlib.Path(path)
-    try:
-        text = path.read_text(encoding="utf-8-sig", errors="replace")
-    except OSError as error:
-        return [f"~ WARN PO_UNSOURCED {where or path}: cannot read ({type(error).__name__})"]
-    found = po_unsourced(text, list(bases) + [path.parent])
-    return [f"~ WARN PO_UNSOURCED {where or path} line {n}: cites a PO instruction with no source (add 出處: <PO 原話檔 "
-            f"or record line>; a relayed PO instruction is not an authorisation): {snippet}" for n, snippet in found]
-
-
-def source_warnings(path, where=None):
+def source_warnings(path, where=None, order=True):
     """`~ WARN PO_UNSOURCED` lines for the TRACES_TO field of an order: what it serves is a record with a number, a file, his own words in quotes,
-    or NONE (6.1.0, KI-515)."""
+    or NONE (6.1.0, KI-515). A file that cannot be read is named; a report (ORDER false) has no such field."""
     try:
         text = pathlib.Path(path).read_text(encoding="utf-8-sig", errors="replace")
-    except OSError:
-        return []  # po_warnings already names an unreadable file
+    except OSError as error:
+        return [f"~ WARN PO_UNSOURCED {where or path}: cannot read ({type(error).__name__})"]
     line = re.search(r"(?m)^[ \t]*TRACES_TO[ \t]*[:：=][ \t]*(.*)$", text)
-    said = line[1].strip() if line else ""
+    said = line[1].strip() if line and order else ""
     if not said or re.search(r"[A-Z]-\w*\d|「[^」]+」|『[^』]+』|“[^”]+”|\"[^\"]+\"", said) or re.match(r"(?i)NONE\b|N/A\b|無|—|<", said) or PO_FILE.search(said):
         return []
     return [f"~ WARN PO_UNSOURCED {where or path}: TRACES_TO names no decision number, file or words of his ({said[:80]}); write the DD- / PO- / B- "
@@ -301,7 +234,7 @@ def borrow_warning(path):
     try:
         text = path.read_text(encoding="utf-8-sig", errors="replace")
     except OSError:
-        return None  # po_warnings already names an unreadable file
+        return None  # source_warnings already names an unreadable file
     text = re.sub(r"(?ms)^[ \t]*```.*?^[ \t]*```[^\n]*$", "", text)
     research = RESEARCH_LINE.search(text)
     value = research.group(1).strip() if research else ""
@@ -329,7 +262,7 @@ def log_po_warnings(records, log):
         order = orders / f"{pathlib.Path(wo).name}.md"
         if order.is_file() and order.name not in seen:
             seen.add(order.name)
-            warns += po_warnings(order, f"{wo} {order.name}", [pathlib.Path(log).parent]) + source_warnings(order, f"{wo} {order.name}")
+            warns += source_warnings(order, f"{wo} {order.name}")
     return warns
 
 
@@ -439,6 +372,24 @@ def project_says(log, config=None):
     except Exception:  # noqa: BLE001 - a reminder that cannot be made never stops a dispatch
         note = None
     return rows, note
+
+
+def left_lying(homes, config=None):
+    """6.2.0 (KI-651): what to print about the warnings of the DIRECTOR folders HOMES that nobody dealt with. Said only: work goes out (DD-4188). Any error is said too."""
+    out = []
+    for home in dict.fromkeys(pathlib.Path(h).resolve() for h in homes if h):
+        try:
+            notices = neighbour("notices")
+            state = notices.home(home) or home / ".dw_state"
+            notices.project_check(state, config)
+            left = notices.left_text(state, None, config)
+            out += [f"~ WARN {left}"] if left else []
+            book = notices.read_json(state / notices.PROBLEMS)  # what has no other line of this check
+            out += [line for row in book.values() if row.get("open") and row.get("from") in ("papers", "rules", "looks", "doctor")
+                    for line in row.get("lines") or [] if not left]
+        except Exception as error:  # noqa: BLE001 - said, never a stop
+            out.append(f"~ NOTE NOT_CHECKED 放著沒處理的警告（{type(error).__name__}）")
+    return out
 
 
 def blank_order(path):
@@ -1094,6 +1045,12 @@ def main(argv=None):
               "(PO source)")
         return 2
     warned = failed = False
+    if a.log or a.order:  # 6.2.0 (KI-651): what is new is said and counts for nothing here, so an older project's exit codes stay as they were
+        homes = [pathlib.Path(a.log).parent] if a.log and pathlib.Path(a.log).is_file() else []
+        with contextlib.suppress(Exception):
+            homes += [neighbour("_runtime").tool_home(pathlib.Path(path).resolve().parent, a.config) for path in a.order if pathlib.Path(path).is_file()]
+        said = left_lying([h for h in homes if h and any((pathlib.Path(h) / n).exists() for n in ("director_work.json", "orders", ".dw_state"))], a.config)
+        print("".join(f"{line}\n" for line in said), end="")
     if a.log:
         try:
             own = None if a.table else adapter_table()  # 3.0.0 B11
@@ -1184,7 +1141,7 @@ def main(argv=None):
                 failed = failed or bool(left)
     files = list(a.order) + list(a.report)
     if files:  # 4.0.0 B8c: a PO instruction an order or a report relays needs its source
-        po_said = [w for path in files for w in po_warnings(path, None, [pathlib.Path.cwd()])] + [w for path in a.order for w in source_warnings(path)]
+        po_said = [w for n, path in enumerate(files) for w in source_warnings(path, None, n < len(a.order))]
         for w in po_said:
             print(w)
         empty = [path for path in files if not said_anything(path)]
