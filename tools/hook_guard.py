@@ -7233,9 +7233,9 @@ def record(a, data, call, decision, rule, message=None):
 PUSH_FLAGS = {"-u", "--set-upstream", "-v", "--verbose", "-q", "--quiet", "--progress", "--no-progress", "--porcelain",
               "--verify", "--no-follow-tags"}
 CD_WORDS = {"cd", "chdir", "pushd", "popd", "set-location", "sl", "push-location", "pop-location"}
-# git config / remote edits: after one of them origin may be another place than the PO meant
-REMOTE_EDIT = re.compile(r"(?i)\bgit\b[^\"\n]{0,80}\b(?:remote\s+(?:add|set-url|rename|remove|rm)|config\b[^\"\n]{0,80}(?:url|insteadof|"
-                         r"remote\.|pushdefault|include))|\.git[/\\]+config|\.gitconfig")
+# git config / remote edits: after one of them origin may be another place than the PO meant. 6.2.0 (KI-684): a look at the settings is no edit, and curl is no url
+REMOTE_EDIT = re.compile(r"(?i)\bgit\b[^\"\n]{0,80}\b(?:remote\s+(?:add|set-url|rename|remove|rm)|config\b(?!(?:\s+--?[\w=-]+)*?\s+(?:--get(?:-all|-regexp|-urlmatch)?|--list|-l|get|list)(?![\w-]))"
+                         r"[^\"\n]{0,80}(?:\burl|pushurl|insteadof|remote\.|pushdefault|include))|\.git[/\\]+config|\.gitconfig")
 KEPT_BRANCHES = {"main", "master", "trunk"}  # with init.defaultBranch and each remote's HEAD: no yes deletes them
 BRANCH_DELETE = {"-d", "-D", "--delete"}
 

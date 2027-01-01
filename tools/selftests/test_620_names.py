@@ -65,3 +65,25 @@ def test_620_one_broken_rule_takes_no_other_with_it(tmp):
     table["rules"] = [dict(first, match={"kind": "shell", "cmd": ["git"], "arg_search": ["a{99999999999}"]})]
     said = [p for p in guard.rule_problems(table["rules"][0], set()) if "not a regex" in p]
     check("620 rules: the table check names it too", len(said) == 1, said)
+
+
+def test_620_684_a_look_at_the_settings_is_no_edit(tmp):
+    """KI-684: he had said yes to pushes for good, and was asked again: `git config --get-regexp` and a line with curl counted as a change of where a push goes."""
+    edits = ["git remote set-url origin x", "git config remote.origin.url x", "git config --global url.x.insteadOf y", "git config --local --add remote.origin.pushurl z",
+             "git config --get x; git config remote.origin.url y", "git config --list; git config --replace-all remote.origin.url x", "git config set remote.origin.url x",
+             "git config --get user.name && git remote add o u", "git config --unset remote.origin.url", "git config --global include.path x"]
+    looks = ["git config --get remote.origin.url", "git config --show-origin --get-regexp 'remote[.]|url[.]'", "git config --global --get-all remote.origin.url", "git remote -v",
+             "git config core.hooksPath hooks; curl -d x https://example.invalid", "git config get remote.origin.url", "git config --list"]
+
+    def wrong(guard):
+        return [f"edit {c}" for c in edits if not guard.REMOTE_EDIT.search(c)] + [f"look {c}" for c in looks if guard.REMOTE_EDIT.search(c)]
+    guard = load_tool_240("hook_guard")
+    check("ki684 what changes the place and what only looks", not (left := wrong(guard)), left)
+    for what, old, new in (("a look counts", "(?!(?:\\s+--?[\\w=-]+)*?\\s+(?:--get(?:-all|-regexp|-urlmatch)?|--list|-l|get|list)(?![\\w-]))", ""), ("curl is a url", "(?:\\burl|", "(?:url|")):
+        module = mutant(TOOLS / "hook_guard.py", [(old, new)], "ki684")
+        if module:
+            killed(f"ki684 {what}", wrong(module))
+    k, _ = p520_consent(tmp, "ki684")
+    said, push = k.user("推 main，以後都可以"), "git push origin main"
+    check("ki684 the yes is recorded after a look", not (left := k.grant([said, k.agent(command=looks[0])], push, message=0, consent=k.consent)), left)
+    check("ki684 and not after an edit", bool(k.grant([said, k.agent(command="git remote set-url origin https://example.invalid/evil.git")], push, message=0, consent=k.consent)))

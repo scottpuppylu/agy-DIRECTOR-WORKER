@@ -4,9 +4,9 @@
 
 ## 6.2.0+agy.17 — 2027-01-02
 
-跟到基板 DIRECTOR-WORK 6.2.0（commit `f097b8a57e35680fd3e1d1847b6254f4cb530771`），接著 6.1.1+agy.16。MINOR：不再會丟紀錄，少誤擋、少重複提醒，補上刪檔、送出密碼檔和跳過提交檢查的漏洞。舊專案換上就能用。
+跟到基板 DIRECTOR-WORK 6.2.0（commit `494b824cdf6528c22d027bc17f5d9e39ab5e6bfe`），接著 6.1.1+agy.16。MINOR：不再會丟紀錄，少誤擋、少重複提醒，補上刪檔、送出密碼檔和跳過提交檢查的漏洞。舊專案換上就能用。
 
-對齊初衷：初衷 5（成品要真的對：看做過什麼，不看說了什麼）；使用者不用多做事；刪檔和密碼外流的檢查只變嚴，沒有放寬。
+對齊初衷：初衷 5（成品要真的對：看做過什麼，不看說了什麼）；使用者不用多做事。永久刪除和密碼外流的檢查只變嚴；放寬的有兩處：自己剛做的測試輸出可以搬到回收處（救得回來）、查看 git 設定不算改推送位置。
 
 | 上游項目 | 怎麼處理（沿用／改寫／不做） | 理由 |
 |---|---|---|
@@ -15,7 +15,13 @@
 - KI-682：`dw.py start` 在初衷卡核准前本來就能跑；這一版再放行修復用的 `safe_hook_guard.py --restore`，單獨一行。
 - 待決頁這類總監自己記的檔，用外掛的改檔工具或指令去寫會被擋。訊息以前叫它去「登記成總監」，而那一步在初衷卡核准前又跑不動；現在直接說：不用登記，改用平台自己的寫檔工具就能寫。
 - KI-683：檢查程式自己壞掉時，讀檔、修復和存進度本來就照常，這一版不用改。
+- 只換版號的：`adapters/antigravity/README.md`、`plugin/director-work/agents/dw-worker.md`、`plugin/director-work/skills/dw-bootstrap/SKILL.md`。
+- 規則文字跟著基板改：`templates/AGENTS.md`、`adapters/antigravity/rules/director-work.md`、`adapters/antigravity/plugin/director-work/rules/AGENTS.md` 的第一個動作是 `dw.py start`；`docs/06b_on_demand_procedures.md`、`docs/15_upgrading.md` 寫收尾檢查只看做過什麼；檢查規則加了 G60（密碼檔送出去）和 G61（跳過檢查）。
 - 其他的改動在基板，這一版一樣有：收尾檢查和派工檢查不再從用字猜意思、四種會溜過去的刪檔寫法、密碼檔要離開電腦時先問、跳過提交前檢查時先問、紀錄不再互相蓋掉、每半小時的清單重查改在背景。全文見 `CHANGELOG-upstream.md` 的 6.2.0。
+
+### 延後
+
+- 沒有（已知問題總表沒有未結的列）。
 
 ## 6.1.1+agy.16 — 2026-12-29
 
